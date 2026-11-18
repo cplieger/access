@@ -40,9 +40,10 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	return live, nil
 }
 
-// RenameSession labels one of p's own sessions: at most 64 runes on one line
-// (*TextError), the empty label clearing it. A session of another user, or
-// none, is ErrNotFound.
+// RenameSession labels one of p's own sessions with the
+// [access.NormalizeDisplayName] form of in.Label, at most 64 code points
+// (*TextError); a label that maps to empty clears it. A session of another
+// user, or none, is ErrNotFound.
 func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if _, err := s.begin(); err != nil {
 		return err
@@ -50,10 +51,11 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 	if err := requireSession(p); err != nil {
 		return err
 	}
-	if err := checkLine(TextFieldLabel, in.Label, maxSessionLabelRunes); err != nil {
+	label, err := checkName(TextFieldLabel, in.Label, maxSessionLabelRunes)
+	if err != nil {
 		return err
 	}
-	if err := s.store.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, in.Label); err != nil {
+	if err = s.store.UpdateSessionLabel(ctx, access.SessionRef{ID: in.ID, UserID: p.User.ID}, label); err != nil {
 		return answer(refusedBy(err, ErrNotFound))
 	}
 	return nil

@@ -58,7 +58,7 @@ func TestTextErrors(t *testing.T) {
 
 // TestReasonProducers reads the package's own producers: every Reason a
 // PolicyError, UsernameError, TextError, LogFilterError or AppEntryError
-// literal sets, and every Field checkLine is given, is a listed constant,
+// literal sets, and every Field checkName is given, is a listed constant,
 // and every listed value has a producer.
 func TestReasonProducers(t *testing.T) {
 	t.Parallel()
@@ -167,7 +167,7 @@ func scanProducers(t *testing.T) producers {
 				fn, ok := n.Fun.(*ast.Ident)
 				switch {
 				case !ok || len(n.Args) == 0:
-				case fn.Name == "checkLine":
+				case fn.Name == "checkName":
 					record(p.fields, n.Args[0])
 				case fn.Name == "refuse":
 					if id, isID := n.Args[0].(*ast.Ident); isID && strings.HasPrefix(id.Name, "Reason") {

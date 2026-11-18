@@ -10,13 +10,15 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// checkKeyLabel is the key label rule at create and at rename: not empty,
-// one line of at most maxDisplayRunes runes.
-func checkKeyLabel(label string) error {
-	if label == "" {
-		return &TextError{Field: TextFieldLabel, Reason: ReasonEmpty}
+// checkKeyLabel is the key label rule at create and at rename: checkName at
+// maxDisplayRunes, refusing a label that maps to empty. It answers the label
+// to store and compare.
+func checkKeyLabel(label string) (string, error) {
+	enforced, err := checkName(TextFieldLabel, label, maxDisplayRunes)
+	if err == nil && enforced == "" {
+		return "", &TextError{Field: TextFieldLabel, Reason: ReasonEmpty}
 	}
-	return checkLine(TextFieldLabel, label, maxDisplayRunes)
+	return enforced, err
 }
 
 // requireLabelFree refuses with ErrKeyLabelTaken a label an unexpired key

@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/aaguidgen"
 )
 
@@ -115,4 +116,28 @@ func TestPasskeyFriendlyName_numbers_a_listed_provider(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAAGUIDNamesAreNicknames checks RFC 8266 §2.3: every name
+// PasskeyFriendlyName gives a new passkey is its own Nickname enforced form
+// at account's passkey-name limit of 128 code points, so renaming a passkey
+// to the name it was given is never refused.
+func TestAAGUIDNamesAreNicknames(t *testing.T) {
+	t.Parallel()
+	const limit = 128
+	check := func(t *testing.T, aaguid []byte, existing []string) string {
+		t.Helper()
+		name := PasskeyFriendlyName(aaguid, existing)
+		if got, err := access.NormalizeDisplayName(name, limit); err != nil || got != name {
+			t.Errorf("NormalizeDisplayName(%q, %d) = %q, %v; want the name unchanged", name, limit, got, err)
+		}
+		return name
+	}
+	for _, e := range knownAAGUIDTable {
+		aaguid := parseAAGUID(e.UUID)
+		first := check(t, aaguid, nil)
+		check(t, aaguid, []string{first})
+	}
+	check(t, nil, nil)
+	check(t, nil, []string{"Passkey 1"})
 }

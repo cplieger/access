@@ -326,7 +326,8 @@ func (*RulesError) Is(target error) bool { return target == ErrRulesInvalid }
 func (e *RulesError) Unwrap() error { return e.Err }
 
 // The UsernameError and TextError Reasons. A TextError is ReasonEmpty only
-// for a key label: every other display text may be empty.
+// for a key label: every other display text may be empty, and one that maps
+// to empty clears it.
 const (
 	ReasonEmpty               = "empty"
 	ReasonDisallowedCharacter = "disallowed_character"
@@ -375,8 +376,8 @@ func (e *UsernameError) Error() string { return "account: invalid username: " + 
 
 // TextError is a display text an operation refuses before any write. Field
 // is one of TextErrorFields, Reason one of TextErrorReasons, and the pair
-// one of TextErrors: disallowed_character is invalid UTF-8, a control, bidi
-// control or line separator character.
+// one of TextErrors: disallowed_character is a name
+// [access.NormalizeDisplayName] refuses as access.ErrDisplayNameInvalid.
 type TextError struct {
 	Field  string
 	Reason string

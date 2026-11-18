@@ -11,8 +11,9 @@ import (
 
 // NewKey is the input of CreateAPIKey.
 type NewKey struct {
-	// Label is required, one line of at most 128 runes, and no label of the
-	// user's unexpired keys after NFC and case folding (ErrKeyLabelTaken).
+	// Label is required and stored in its [access.NormalizeDisplayName] form
+	// of at most 128 code points, which no label of the user's unexpired keys
+	// matches after NFC and case folding (ErrKeyLabelTaken).
 	Label     string
 	Scopes    []string
 	ExpiresIn time.Duration // 0 = never; a negative value is ErrKeyExpiryInvalid
@@ -50,7 +51,8 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	if inputErr := checkKeyInput(r, in); inputErr != nil {
+	label, inputErr := checkKeyInput(r, in)
+	if inputErr != nil {
 		return CreatedKey{}, inputErr
 	}
 	gen, err := access.GenerateAPIKey(r.KeyPrefix)
@@ -60,7 +62,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 	now := s.now()
 	draft := access.Key{
 		UserID: userID, KeyHash: gen.Hash, KeyPrefix: gen.DisplayPrefix, KeySuffix: gen.DisplaySuffix,
-		Label: in.Label, Scopes: slices.Clone(in.Scopes), CreatedAt: now,
+		Label: label, Scopes: slices.Clone(in.Scopes), CreatedAt: now,
 	}
 	if in.ExpiresIn > 0 {
 		draft.ExpiresAt = now.Add(in.ExpiresIn)
@@ -117,20 +119,22 @@ func (s *Service) admitMinter(r Rules, a Actor, userID int64) (minter, error) { 
 }
 
 // checkKeyInput is the shared rule on a minted key's request: known scopes,
-// a one-line label, a non-negative expiry.
-func checkKeyInput(r Rules, in NewKey) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+// a label checkKeyLabel accepts, a non-negative expiry. It answers the label
+// to store.
+func checkKeyInput(r Rules, in NewKey) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	for _, scope := range in.Scopes {
 		if !slices.Contains(r.Scopes, scope) {
-			return ErrUnknownScope
+			return "", ErrUnknownScope
 		}
 	}
-	if err := checkKeyLabel(in.Label); err != nil {
-		return err
+	label, err := checkKeyLabel(in.Label)
+	if err != nil {
+		return "", err
 	}
 	if in.ExpiresIn < 0 {
-		return ErrKeyExpiryInvalid
+		return "", ErrKeyExpiryInvalid
 	}
-	return nil
+	return label, nil
 }
 
 // authorizeMint decides a mint inside its Update. A key minter's parent is
@@ -303,8 +307,9 @@ func (s *Service) RenameAPIKey(ctx context.Context, p access.Principal, id int64
 	if err := s.admitOwnKeys(p); err != nil {
 		return err
 	}
-	if err := checkKeyLabel(label); err != nil {
-		return err
+	label, textErr := checkKeyLabel(label)
+	if textErr != nil {
+		return textErr
 	}
 	ref, now := access.KeyRef{ID: id, UserID: p.User.ID}, s.now()
 	return s.update(ctx, func(tx Tx) error {

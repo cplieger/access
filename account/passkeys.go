@@ -360,9 +360,9 @@ func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, 
 }
 
 // RenamePasskey renames p's own passkey id, for a full session, with or
-// without an RP(). A name of more than 128 runes or not on one line is a
-// *TextError with Field label; a passkey p's user does not hold is
-// ErrNotFound.
+// without an RP(), to the [access.NormalizeDisplayName] form of name, at
+// most 128 code points (a *TextError with Field label); a name that maps to
+// empty clears it. A passkey p's user does not hold is ErrNotFound.
 func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if _, err := s.begin(); err != nil {
 		return err
@@ -370,10 +370,11 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 	if err := requireSession(p); err != nil {
 		return err
 	}
-	if err := checkLine(TextFieldLabel, name, maxDisplayRunes); err != nil {
+	name, err := checkName(TextFieldLabel, name, maxDisplayRunes)
+	if err != nil {
 		return err
 	}
-	if err := s.store.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name); err != nil {
+	if err = s.store.RenamePasskey(ctx, access.PasskeyRef{ID: id, UserID: p.User.ID}, name); err != nil {
 		return answer(refusedBy(err, ErrNotFound))
 	}
 	return nil
