@@ -670,6 +670,43 @@ describe("CeremonyResponse.public_key", () => {
   });
 });
 
+// The engine's own options dictionaries, as webauthn's TestWireGolden writes them: each decodes
+// as its begin routes' answer and is refused as the other's (WebAuthn L3 §5.1.8, §5.1.9).
+const engineOptions: ReadonlyMap<string, unknown> = new Map(
+  Object.entries(
+    import.meta.glob<unknown>("../testdata/webauthn/*.json", { eager: true, import: "default" }),
+  ).map(([path, value]) => [path.slice(path.lastIndexOf("/") + 1, -".json".length), value]),
+);
+
+describe("the engine's options dictionaries", () => {
+  it("are the two the engine writes", () => {
+    expect([...engineOptions.keys()].sort()).toEqual([
+      "PublicKeyCredentialCreationOptionsJSON",
+      "PublicKeyCredentialRequestOptionsJSON",
+    ]);
+  });
+
+  it("decode as a registration begin's answer only", () => {
+    const public_key = engineOptions.get("PublicKeyCredentialCreationOptionsJSON");
+    expect(public_key).toBeDefined();
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toEqual({
+      ceremony: "c",
+      public_key,
+    });
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+  });
+
+  it("decode as a sign-in, step-up or second-factor begin's answer only", () => {
+    const public_key = engineOptions.get("PublicKeyCredentialRequestOptionsJSON");
+    expect(public_key).toBeDefined();
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key })).toEqual({
+      ceremony: "c",
+      public_key,
+    });
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+  });
+});
+
 describe("AuthCode", () => {
   it("is codes.json, in access.Codes() order", () => {
     expect([...CODES]).toEqual(codes);

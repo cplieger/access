@@ -2,10 +2,12 @@ package webauthn
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 )
@@ -77,14 +79,18 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	user := &User{AuthUser: &access.User{ID: 7, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}}
-	_, registration, err := BeginRegistration(rp, user, origin)
+	ops, now := rp.ops(), time.Now()
+	user := &access.User{ID: 7, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	_, registration, err := ops.BeginRegistration(user, nil, origin, now)
 	if err != nil {
 		f.Fatal(err)
 	}
-	_, login, err := BeginLogin(rp, origin)
+	_, login, err := ops.BeginLogin(origin, now)
 	if err != nil {
 		f.Fatal(err)
+	}
+	none := func(context.Context, []byte, []byte) (*access.User, access.PasskeyCredential, bool, error) {
+		return nil, access.PasskeyCredential{}, false, nil
 	}
 
 	f.Fuzz(func(t *testing.T, seed []byte, size uint32) {
@@ -95,11 +101,11 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 		body := bytes.Repeat(seed, int(size)/len(seed)+1)[:size]
 		legs := map[string]func(io.Reader) error{
 			"FinishRegistration": func(r io.Reader) error {
-				_, err := FinishRegistration(rp, user, registration, r)
+				_, err := ops.FinishRegistration(user, registration, r, now)
 				return err
 			},
-			"CompleteLogin": func(r io.Reader) error {
-				_, err := CompleteLogin(t.Context(), rp, &loginStore{}, login, r)
+			"FinishAssertion": func(r io.Reader) error {
+				_, err := ops.FinishAssertion(t.Context(), login, r, none, now)
 				return err
 			},
 		}

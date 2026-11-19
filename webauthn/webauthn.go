@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
@@ -68,10 +69,7 @@ func (u *User) WebAuthnName() string {
 
 // WebAuthnDisplayName returns the display name, falling back to username.
 func (u *User) WebAuthnDisplayName() string {
-	if u.AuthUser.DisplayName != "" {
-		return u.AuthUser.DisplayName
-	}
-	return u.AuthUser.Username
+	return displayName(u.AuthUser)
 }
 
 //go:generate go run ../internal/cmd/genaaguids
@@ -326,9 +324,10 @@ var (
 // floor of 16 random bytes.
 const challengeBytes = 32
 
-// newCeremony starts a ceremony of kind at origin. It copies userHandle and
-// each allowed ID, so the state never changes after Begin.
-func newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte) *ceremonyState {
+// newCeremony starts a ceremony of kind at origin, expiring
+// access.PasskeyCeremonyTimeout after now. It copies userHandle and each
+// allowed ID, so the state never changes after Begin.
+func newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte, now time.Time) *ceremonyState {
 	challenge := make([]byte, challengeBytes)
 	rand.Read(challenge) // never returns an error (Go 1.24+); it crashes instead
 	st := &ceremonyState{
@@ -336,7 +335,7 @@ func newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, all
 		origin:     origin,
 		challenge:  challenge,
 		userHandle: slices.Clone(userHandle),
-		expires:    time.Now().Add(access.PasskeyCeremonyTimeout),
+		expires:    now.Add(access.PasskeyCeremonyTimeout),
 	}
 	for _, id := range allowed {
 		st.allowed = append(st.allowed, slices.Clone(id))
@@ -355,6 +354,15 @@ func checkUserHandle(handle []byte) error {
 // timeoutMillis is the options' timeout member, the ceremony's own deadline.
 func timeoutMillis() int {
 	return int(access.PasskeyCeremonyTimeout.Milliseconds())
+}
+
+// displayName is the name an authenticator shows for u: its display name,
+// else its username.
+func displayName(u *access.User) string {
+	if u.DisplayName != "" {
+		return u.DisplayName
+	}
+	return u.Username
 }
 
 // credentialDescriptors lists creds for excludeCredentials or
@@ -377,32 +385,31 @@ func credentialDescriptors(creds []access.PasskeyCredential) []CredentialDescrip
 	return out
 }
 
-// BeginRegistration starts a WebAuthn registration ceremony at origin, the
-// browser origin the request arrived from (see [access.ParseOrigin]). An origin
-// that fails [RelyingParty.CheckOrigin] returns its *[access.OriginError]
-// unchanged; the ceremony verifies the response against exactly that origin. A
-// user handle outside 1 to 64 bytes is refused (WebAuthn §5.4.3). The three
-// ML-DSA parameter sets are offered ahead of EdDSA, ES256 and RS256, so a
-// post-quantum authenticator registers a post-quantum credential and every
-// other one still registers.
-func BeginRegistration(rp *RelyingParty, user *User, origin access.Origin) (*CredentialCreation, Ceremony, error) {
+// registrationOptions starts a registration ceremony for u at origin, at
+// now, excluding creds: WebAuthn §5.4's creation options and the state that
+// verifies their answer. An origin that fails [RelyingParty.CheckOrigin]
+// returns its *[access.OriginError] unchanged, and a user handle outside 1 to
+// 64 bytes is refused (WebAuthn §5.4.3). The three ML-DSA parameter sets are
+// offered ahead of EdDSA, ES256 and RS256, so a post-quantum authenticator
+// registers a post-quantum credential and every other one still registers.
+func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (*CredentialCreationOptions, *ceremonyState, error) {
 	if err := rp.CheckOrigin(origin); err != nil {
-		return nil, Ceremony{}, err
+		return nil, nil, err
 	}
-	if err := checkUserHandle(user.WebAuthnID()); err != nil {
-		return nil, Ceremony{}, err
+	if err := checkUserHandle(u.WebAuthnHandle); err != nil {
+		return nil, nil, err
 	}
-	st := newCeremony(ceremonyRegistration, origin, user.WebAuthnID(), nil)
+	st := newCeremony(ceremonyRegistration, origin, u.WebAuthnHandle, nil, now)
 	offered := cose.Offered()
 	params := make([]CredentialParameter, len(offered))
 	for i, alg := range offered {
 		params[i] = CredentialParameter{Type: PublicKeyCredentialType, Algorithm: COSEAlgorithm(alg)}
 	}
-	return &CredentialCreation{Response: CredentialCreationOptions{
+	return &CredentialCreationOptions{
 		RelyingParty: RelyingPartyEntity{Name: rp.displayName, ID: rp.id},
 		User: UserEntity{
-			Name:        user.WebAuthnName(),
-			DisplayName: user.WebAuthnDisplayName(),
+			Name:        u.Username,
+			DisplayName: displayName(u),
 			ID:          slices.Clone(st.userHandle),
 		},
 		Challenge:  slices.Clone(st.challenge),
@@ -412,10 +419,54 @@ func BeginRegistration(rp *RelyingParty, user *User, origin access.Origin) (*Cre
 			RequireResidentKey: true,
 			UserVerification:   VerificationRequired,
 		},
-		ExcludeCredentials: credentialDescriptors(user.Credentials),
+		ExcludeCredentials: credentialDescriptors(creds),
 		Timeout:            timeoutMillis(),
 		Extensions:         RegistrationExtensions{CredProps: true},
-	}}, Ceremony{st: st}, nil
+	}, st, nil
+}
+
+// assertionOptions starts an assertion ceremony of kind at origin, at now:
+// WebAuthn §5.5's request options and their state. u and allow, the passkeys
+// it may answer with, are a reauthentication's user and nil for a login.
+func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind, u *access.User, allow []access.PasskeyCredential, now time.Time) (*CredentialRequestOptions, *ceremonyState, error) {
+	if err := rp.CheckOrigin(origin); err != nil {
+		return nil, nil, err
+	}
+	var handle []byte
+	var allowed [][]byte
+	if u != nil {
+		handle = u.WebAuthnHandle
+		if err := checkUserHandle(handle); err != nil {
+			return nil, nil, err
+		}
+		if len(allow) == 0 {
+			return nil, nil, errNoPasskeys
+		}
+		for i := range allow {
+			allowed = append(allowed, allow[i].CredentialID)
+		}
+	}
+	st := newCeremony(kind, origin, handle, allowed, now)
+	return &CredentialRequestOptions{
+		RelyingPartyID:   rp.id,
+		UserVerification: VerificationRequired,
+		Challenge:        slices.Clone(st.challenge),
+		AllowCredentials: credentialDescriptors(allow),
+		Timeout:          timeoutMillis(),
+	}, st, nil
+}
+
+// BeginRegistration starts a WebAuthn registration ceremony at origin, the
+// browser origin the request arrived from (see [access.ParseOrigin]). An origin
+// that fails [RelyingParty.CheckOrigin] returns its *[access.OriginError]
+// unchanged; the ceremony verifies the response against exactly that origin. A
+// user handle outside 1 to 64 bytes is refused (WebAuthn §5.4.3).
+func BeginRegistration(rp *RelyingParty, user *User, origin access.Origin) (*CredentialCreation, Ceremony, error) {
+	options, st, err := rp.registrationOptions(user.AuthUser, user.Credentials, origin, time.Now())
+	if err != nil {
+		return nil, Ceremony{}, err
+	}
+	return &CredentialCreation{Response: *options}, Ceremony{st: st}, nil
 }
 
 // FinishRegistration completes a registration from the PublicKeyCredential JSON
@@ -430,48 +481,18 @@ func FinishRegistration(rp *RelyingParty, user *User, ceremony Ceremony, respons
 	if err != nil {
 		return nil, err
 	}
-	return finishRegistration(rp, ceremony.st, user, body)
-}
-
-// beginAssertion is the Begin half the three assertion ceremonies share.
-// allow is the user's passkeys for a reauthentication and nil for a login.
-func beginAssertion(rp *RelyingParty, origin access.Origin, kind ceremonyKind, user *User, allow []access.PasskeyCredential) (*CredentialRequestOptions, Ceremony, error) {
-	if err := rp.CheckOrigin(origin); err != nil {
-		return nil, Ceremony{}, err
-	}
-	var handle []byte
-	var allowed [][]byte
-	if user != nil {
-		handle = user.WebAuthnID()
-		if err := checkUserHandle(handle); err != nil {
-			return nil, Ceremony{}, err
-		}
-		if len(allow) == 0 {
-			return nil, Ceremony{}, errNoPasskeys
-		}
-		for i := range allow {
-			allowed = append(allowed, allow[i].CredentialID)
-		}
-	}
-	st := newCeremony(kind, origin, handle, allowed)
-	return &CredentialRequestOptions{
-		RelyingPartyID:   rp.id,
-		UserVerification: VerificationRequired,
-		Challenge:        slices.Clone(st.challenge),
-		AllowCredentials: credentialDescriptors(allow),
-		Timeout:          timeoutMillis(),
-	}, Ceremony{st: st}, nil
+	return rp.register(ceremony.st, user.AuthUser, body, time.Now())
 }
 
 // BeginLogin starts a WebAuthn assertion ceremony (discoverable login) at
 // origin, which must pass [RelyingParty.CheckOrigin] and is bound into the
 // ceremony exactly as in [BeginRegistration].
 func BeginLogin(rp *RelyingParty, origin access.Origin) (*CredentialAssertion, Ceremony, error) {
-	options, ceremony, err := beginAssertion(rp, origin, ceremonyLogin, nil, nil)
+	options, st, err := rp.assertionOptions(origin, ceremonyLogin, nil, nil, time.Now())
 	if err != nil {
 		return nil, Ceremony{}, err
 	}
-	return &CredentialAssertion{Response: *options}, ceremony, nil
+	return &CredentialAssertion{Response: *options}, Ceremony{st: st}, nil
 }
 
 // BeginReauthentication starts an assertion bound to one user's credentials,
@@ -480,11 +501,11 @@ func BeginLogin(rp *RelyingParty, origin access.Origin) (*CredentialAssertion, C
 // passkey cannot begin one, and a user handle outside 1 to 64 bytes is
 // refused (WebAuthn §5.4.3).
 func BeginReauthentication(rp *RelyingParty, user *User, origin access.Origin) (*CredentialAssertion, Ceremony, error) {
-	options, ceremony, err := beginAssertion(rp, origin, ceremonyReauthentication, user, user.Credentials)
+	options, st, err := rp.assertionOptions(origin, ceremonyReauthentication, user.AuthUser, user.Credentials, time.Now())
 	if err != nil {
 		return nil, Ceremony{}, err
 	}
-	return &CredentialAssertion{Response: *options}, ceremony, nil
+	return &CredentialAssertion{Response: *options}, Ceremony{st: st}, nil
 }
 
 // LoginResult is a verified assertion whose custody update is stored.
@@ -499,17 +520,25 @@ type LoginResult struct {
 // CompleteLogin verifies a discoverable assertion read from response (at most
 // [access.MaxPasskeyResponseBytes], else [access.ErrPasskeyResponseTooLarge])
 // for a ceremony from [BeginLogin] ([access.ErrCeremonyInvalid] for one no
-// Begin function returned) and stores
-// the custody update. The caller MUST check User.Enabled before creating a
-// session. A handle with no account, or an account without the credential, is
-// [access.ErrUnknownCredential]; a store failure, in the lookup or the custody
-// write, matches [access.ErrAuthBackend].
+// Begin function returned) and stores the custody update. The caller MUST
+// check User.Enabled before creating a session. A handle with no account, or
+// an account without the credential, is [access.ErrUnknownCredential]; a
+// store failure, in the lookup or the custody write, matches
+// [access.ErrAuthBackend].
 func CompleteLogin(ctx context.Context, rp *RelyingParty, store Store, ceremony Ceremony, response io.Reader) (LoginResult, error) {
+	now := time.Now()
+	if err := ceremony.st.check(now, ceremonyLogin); err != nil {
+		return LoginResult{}, err
+	}
 	body, err := readResponse(response)
 	if err != nil {
 		return LoginResult{}, err
 	}
-	return verifyLogin(ctx, rp, store, ceremony.st, body)
+	a, err := rp.assert(ctx, ceremony.st, body, storeFinder(store), now)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return recordAssertion(ctx, store, a)
 }
 
 // CompleteReauthentication verifies a step-up assertion, read from response as
@@ -519,11 +548,62 @@ func CompleteLogin(ctx context.Context, rp *RelyingParty, store Store, ceremony 
 // a credential user does not hold is [access.ErrUnknownCredential]; a failed
 // custody write matches [access.ErrAuthBackend].
 func CompleteReauthentication(ctx context.Context, rp *RelyingParty, store Store, user *User, ceremony Ceremony, response io.Reader) (LoginResult, error) {
+	now := time.Now()
+	if err := ceremony.st.check(now, ceremonyReauthentication); err != nil {
+		return LoginResult{}, err
+	}
+	if err := ceremony.st.heldBy(user.WebAuthnID()); err != nil {
+		return LoginResult{}, err
+	}
 	body, err := readResponse(response)
 	if err != nil {
 		return LoginResult{}, err
 	}
-	return verifyReauthentication(ctx, rp, store, user, ceremony.st, body)
+	a, err := rp.assert(ctx, ceremony.st, body, heldFinder(user), now)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	return recordAssertion(ctx, store, a)
+}
+
+// storeFinder finds a credential through store's two lookups.
+func storeFinder(store Store) wiring.PasskeyFinder {
+	return func(ctx context.Context, userHandle, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
+		u, found, err := store.UserByWebAuthnHandle(ctx, userHandle)
+		if err != nil || !found || u == nil {
+			return nil, access.PasskeyCredential{}, false, err
+		}
+		creds, err := store.PasskeysByUserID(ctx, u.ID)
+		if err != nil {
+			return nil, access.PasskeyCredential{}, false, err
+		}
+		cred, held := (&User{AuthUser: u, Credentials: creds}).credential(credentialID)
+		if !held {
+			return nil, access.PasskeyCredential{}, false, nil
+		}
+		return u, *cred, true, nil
+	}
+}
+
+// heldFinder answers user and its passkey credentialID whatever handle is
+// asked, so assert refuses a ceremony begun for another user.
+func heldFinder(user *User) wiring.PasskeyFinder {
+	return func(_ context.Context, _, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
+		cred, held := user.credential(credentialID)
+		if !held {
+			return nil, access.PasskeyCredential{}, false, nil
+		}
+		return user.AuthUser, *cred, true, nil
+	}
+}
+
+// recordAssertion stores a's custody update in store (Store.RecordAssertion's
+// contract).
+func recordAssertion(ctx context.Context, store Store, a wiring.PasskeyAssertion) (LoginResult, error) {
+	if err := store.RecordAssertion(ctx, a.User.ID, a.CredentialID, a.Update); err != nil {
+		return LoginResult{}, fmt.Errorf("%w: access/webauthn: post-login passkey update: %w", access.ErrAuthBackend, err)
+	}
+	return LoginResult{User: a.User, CredentialID: a.CredentialID, CloneWarning: a.Update.CloneWarning}, nil
 }
 
 // readResponse reads one authenticator response under the

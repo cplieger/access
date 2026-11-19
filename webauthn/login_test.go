@@ -18,82 +18,79 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
-// recordedAssertion is one custody write a loginStore was handed.
-type recordedAssertion struct {
-	upd    access.PasskeyLoginUpdate
-	credID []byte
-	userID int64
-}
-
-// lookupAnswer bends a loginStore's account lookup off the store contract,
+// lookupAnswer bends a loginFinder's answer off the PasskeyFinder contract,
 // for the finish to refuse.
 type lookupAnswer uint8
 
 const (
-	lookupHonest    lookupAnswer = iota
-	lookupNotFound               // the account beside found false
-	lookupNoAccount              // found true with a nil account
+	lookupHonest       lookupAnswer = iota
+	lookupNotFound                  // the account and record beside found false
+	lookupNoAccount                 // found true with a nil account
+	lookupOtherAccount              // another account than the handle names
+	lookupOtherRecord               // a record whose id is not the one asked
 )
 
-// loginStore is a Store over fixed accounts and passkeys that records each
-// custody write; a set error fails its method.
-type loginStore struct {
-	lookupErr, passkeysErr, recordErr error
-	passkeys                          map[int64][]access.PasskeyCredential
-	users                             []*access.User
-	recorded                          []recordedAssertion
-	lookup                            lookupAnswer
+// loginFinder is a PasskeyFinder over fixed accounts and passkeys that counts
+// its calls and keeps the handle last asked; a set err fails it.
+type loginFinder struct {
+	err      error
+	passkeys map[int64][]access.PasskeyCredential
+	users    []*access.User
+	asked    []byte
+	calls    int
+	lookup   lookupAnswer
 }
 
-func (s *loginStore) UserByWebAuthnHandle(_ context.Context, handle []byte) (*access.User, bool, error) {
-	if s.lookupErr != nil {
-		return nil, false, s.lookupErr
+func (f *loginFinder) find(_ context.Context, handle, credID []byte) (*access.User, access.PasskeyCredential, bool, error) {
+	f.calls++
+	f.asked = bytes.Clone(handle)
+	if f.err != nil {
+		return nil, access.PasskeyCredential{}, false, f.err
 	}
-	for _, u := range s.users {
-		if bytes.Equal(u.WebAuthnHandle, handle) {
-			switch s.lookup {
+	for _, u := range f.users {
+		if !bytes.Equal(u.WebAuthnHandle, handle) {
+			continue
+		}
+		for _, c := range f.passkeys[u.ID] {
+			if !bytes.Equal(c.CredentialID, credID) {
+				continue
+			}
+			switch f.lookup {
 			case lookupHonest:
 			case lookupNotFound:
-				return u, false, nil
+				return u, c, false, nil
 			case lookupNoAccount:
-				return nil, true, nil
+				return nil, c, true, nil
+			case lookupOtherAccount:
+				return bob(), c, true, nil
+			case lookupOtherRecord:
+				c.CredentialID = []byte("another credential")
+				return u, c, true, nil
 			}
-			return u, true, nil
+			return u, c, true, nil
 		}
 	}
-	return nil, false, nil
+	return nil, access.PasskeyCredential{}, false, nil
 }
-
-func (s *loginStore) PasskeysByUserID(_ context.Context, userID int64) ([]access.PasskeyCredential, error) {
-	if s.passkeysErr != nil {
-		return nil, s.passkeysErr
-	}
-	return s.passkeys[userID], nil
-}
-
-func (s *loginStore) RecordAssertion(_ context.Context, userID int64, credID []byte, upd access.PasskeyLoginUpdate) error {
-	s.recorded = append(s.recorded, recordedAssertion{userID: userID, credID: bytes.Clone(credID), upd: upd})
-	return s.recordErr
-}
-
-var _ Store = (*loginStore)(nil)
 
 // bob is a second account, holding no passkey.
 func bob() *access.User {
 	return &access.User{ID: 43, Username: "bob", WebAuthnHandle: []byte("bob's user handle")}
 }
 
-// loginCase is one assertion finish: the relying party, the ceremony, the
-// store, the reauthenticating user, and the response's members. A nil
+// loginCase is one assertion finish at now: the relying party, the
+// ceremony, the finder, the account, and the response's members. A nil
 // userHandle sends none; sign re-signs the members with signer.
 type loginCase struct {
+	now        time.Time
 	rp         *RelyingParty
 	st         *ceremonyState
-	store      *loginStore
-	user       *User
+	finder     *loginFinder
+	user       *access.User
 	signer     crypto.Signer
 	ext        any
 	userHandle []byte
@@ -108,24 +105,25 @@ type loginCase struct {
 func assertCase(t testing.TB, kind ceremonyKind, half vectorHalf, cred access.PasskeyCredential) *loginCase {
 	t.Helper()
 	user := regUser()
-	user.Credentials = []access.PasskeyCredential{cred}
+	now := time.Now()
 	st := &ceremonyState{
 		kind:      kind,
 		challenge: half.bytes(t, "challenge"),
 		origin:    mustParseOrigin(t, vectorOrigin),
-		expires:   time.Now().Add(access.PasskeyCeremonyTimeout),
+		expires:   now.Add(access.PasskeyCeremonyTimeout),
 	}
 	if kind == ceremonyReauthentication {
-		st.userHandle = user.WebAuthnID()
+		st.userHandle = user.WebAuthnHandle
 		st.allowed = [][]byte{cred.CredentialID}
 	}
 	return &loginCase{
+		now:        now,
 		rp:         mustNew(t, RPConfig{ID: vectorRPID}),
 		st:         st,
-		store:      &loginStore{users: []*access.User{user.AuthUser, bob()}, passkeys: map[int64][]access.PasskeyCredential{42: {cred}}},
+		finder:     &loginFinder{users: []*access.User{user, bob()}, passkeys: map[int64][]access.PasskeyCredential{42: {cred}}},
 		user:       user,
 		ext:        map[string]any{},
-		userHandle: user.WebAuthnID(),
+		userHandle: user.WebAuthnHandle,
 		rawID:      cred.CredentialID,
 		clientData: half.bytes(t, "clientDataJSON"),
 		authData:   half.bytes(t, "authenticatorData"),
@@ -134,7 +132,7 @@ func assertCase(t testing.TB, kind ceremonyKind, half vectorHalf, cred access.Pa
 }
 
 // resigned is section's authentication half against the record
-// finishRegistration returns for its registration half, its authData with UV
+// register returns for its registration half, its authData with UV
 // set, signed anew with the vector's private key.
 func resigned(t testing.TB, kind ceremonyKind, section string) *loginCase {
 	t.Helper()
@@ -146,7 +144,7 @@ func resigned(t testing.TB, kind ceremonyKind, section string) *loginCase {
 	return c
 }
 
-// registered is the record finishRegistration stores for section's
+// registered is the record register stores for section's
 // credential: WebAuthn §16.3's self attestation as published, every other
 // with UV set under none.
 func registered(t testing.TB, section string) access.PasskeyCredential {
@@ -157,7 +155,7 @@ func registered(t testing.TB, section string) access.PasskeyCredential {
 	}
 	rec, err := c.finish(t)
 	if err != nil {
-		t.Fatalf("finishRegistration(%s) = %v", section, err)
+		t.Fatalf("register(%s) = %v", section, err)
 	}
 	return *rec
 }
@@ -248,51 +246,42 @@ func (c *loginCase) body(t testing.TB) []byte {
 	return marshal(t, c.members())
 }
 
-func (c *loginCase) login(t testing.TB) (LoginResult, error) {
+// finish runs the case's assertion through the finder.
+func (c *loginCase) finish(t testing.TB) (wiring.PasskeyAssertion, error) {
 	t.Helper()
-	return verifyLogin(t.Context(), c.rp, c.store, c.st, c.body(t))
+	return c.assert(t, c.body(t))
 }
 
-func (c *loginCase) reauth(t testing.TB) (LoginResult, error) {
+func (c *loginCase) assert(t testing.TB, body []byte) (wiring.PasskeyAssertion, error) {
 	t.Helper()
-	return verifyReauthentication(t.Context(), c.rp, c.store, c.user, c.st, c.body(t))
+	return c.rp.assert(t.Context(), c.st, body, c.finder.find, c.now)
 }
 
-// finish runs the finish of the case's ceremony kind.
-func (c *loginCase) finish(t testing.TB) (LoginResult, error) {
-	t.Helper()
-	if c.st != nil && c.st.kind == ceremonyReauthentication {
-		return c.reauth(t)
-	}
-	return c.login(t)
-}
-
-func wantNoLogin(t *testing.T, c *loginCase, res LoginResult, err, want error) {
+func wantNoLogin(t *testing.T, a wiring.PasskeyAssertion, err, want error) {
 	t.Helper()
 	if !errors.Is(err, want) {
 		t.Errorf("finish = %v, want %v", err, want)
 	}
-	if res.User != nil || res.CredentialID != nil {
-		t.Errorf("finish returned %+v beside its refusal", res)
-	}
-	if len(c.store.recorded) != 0 {
-		t.Errorf("a refused assertion wrote custody: %+v", c.store.recorded)
+	if a.User != nil || a.CredentialID != nil || a.Update != (access.PasskeyLoginUpdate{}) {
+		t.Errorf("finish returned %+v beside its refusal", a)
 	}
 }
 
-func wantLoggedIn(t *testing.T, c *loginCase, res LoginResult, err error) {
+// wantLoggedIn checks a is user 42's assertion of the case's credential,
+// found by one finder call, its custody update taken at the case's now.
+func wantLoggedIn(t *testing.T, c *loginCase, a wiring.PasskeyAssertion, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("finish = %v, want a login", err)
 	}
-	if res.User == nil || res.User.ID != 42 || !bytes.Equal(res.CredentialID, c.rawID) {
-		t.Errorf("LoginResult = %+v, want user 42 and credential %x", res, c.rawID)
+	if a.User == nil || a.User.ID != 42 || !bytes.Equal(a.CredentialID, c.rawID) {
+		t.Errorf("assertion = %+v, want user 42 and credential %x", a, c.rawID)
 	}
-	if len(c.store.recorded) != 1 {
-		t.Fatalf("%d custody writes, want 1", len(c.store.recorded))
+	if c.finder.calls != 1 {
+		t.Errorf("%d finder calls, want 1", c.finder.calls)
 	}
-	if w := c.store.recorded[0]; w.userID != 42 || !bytes.Equal(w.credID, c.rawID) {
-		t.Errorf("custody written for user %d credential %x, want 42 and %x", w.userID, w.credID, c.rawID)
+	if !a.Update.At.Equal(c.now) {
+		t.Errorf("Update.At = %v, want the finish's now %v", a.Update.At, c.now)
 	}
 }
 
@@ -301,65 +290,50 @@ var bothKinds = []struct {
 	kind ceremonyKind
 }{{"login", ceremonyLogin}, {"reauthentication", ceremonyReauthentication}}
 
-// TestVerifyLogin_WebAuthn7_2_ceremony checks that the response answers this
-// login: a ceremony from a Begin function (access.ErrCeremonyInvalid
-// otherwise), of the login kind, holding a challenge that has not outlived it
-// (WebAuthn §13.4.3).
-func TestVerifyLogin_WebAuthn7_2_ceremony(t *testing.T) {
+// TestAssert_WebAuthn7_2_ceremony checks that the response answers an
+// assertion ceremony: one from a Begin function (access.ErrCeremonyInvalid
+// otherwise), of a login or reauthentication kind, holding a challenge that
+// has not outlived it at the finish's now (WebAuthn §13.4.3). Every refusal
+// is an access.ErrCeremonyInvalid.
+func TestAssert_WebAuthn7_2_ceremony(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		edit func(*loginCase)
-		want error
-		name string
-	}{
-		{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
-		{name: "a registration ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyRegistration }, want: errCeremonyKind},
-		{name: "a reauthentication ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyReauthentication }, want: errCeremonyKind},
-		{name: "a ceremony of no kind", edit: func(c *loginCase) { c.st.kind = 0 }, want: errCeremonyKind},
-		{name: "expired", edit: func(c *loginCase) { c.st.expires = time.Now().Add(-time.Second) }, want: errCeremonyExpired},
-		{name: "no expiry", edit: func(c *loginCase) { c.st.expires = time.Time{} }, want: errCeremonyExpired},
-	} {
-		t.Run(c.name, func(t *testing.T) {
+	for _, k := range bothKinds {
+		for _, c := range []struct {
+			edit func(*loginCase)
+			want error
+			name string
+		}{
+			{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
+			{name: "a registration ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyRegistration }, want: errCeremonyKind},
+			{name: "a ceremony of no kind", edit: func(c *loginCase) { c.st.kind = 0 }, want: errCeremonyKind},
+			{name: "at its expiry", edit: func(c *loginCase) { c.now = c.st.expires }, want: errCeremonyExpired},
+			{name: "no expiry", edit: func(c *loginCase) { c.st.expires = time.Time{} }, want: errCeremonyExpired},
+		} {
+			t.Run(k.name+" "+c.name, func(t *testing.T) {
+				t.Parallel()
+				lc := resigned(t, k.kind, "16.2")
+				c.edit(lc)
+				a, err := lc.finish(t)
+				wantNoLogin(t, a, err, c.want)
+				if !errors.Is(err, access.ErrCeremonyInvalid) {
+					t.Errorf("finish = %v, want an access.ErrCeremonyInvalid", err)
+				}
+			})
+		}
+		t.Run(k.name+" an instant before its expiry", func(t *testing.T) {
 			t.Parallel()
-			lc := resigned(t, ceremonyLogin, "16.2")
-			c.edit(lc)
-			res, err := lc.login(t)
-			wantNoLogin(t, lc, res, err, c.want)
+			lc := resigned(t, k.kind, "16.2")
+			lc.now = lc.st.expires.Add(-time.Nanosecond)
+			a, err := lc.finish(t)
+			wantLoggedIn(t, lc, a, err)
 		})
 	}
 }
 
-// TestVerifyReauthentication_WebAuthn7_2_ceremony checks that the response
-// answers this step-up: a ceremony of the reauthentication kind, not
-// expired, begun for the user it finishes for (WebAuthn §7.2's identified-user
-// branch).
-func TestVerifyReauthentication_WebAuthn7_2_ceremony(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		edit func(*loginCase)
-		want error
-		name string
-	}{
-		{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
-		{name: "a login ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyLogin }, want: errCeremonyKind},
-		{name: "a registration ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyRegistration }, want: errCeremonyKind},
-		{name: "expired", edit: func(c *loginCase) { c.st.expires = time.Now().Add(-time.Second) }, want: errCeremonyExpired},
-		{name: "begun for another user", edit: func(c *loginCase) { c.st.userHandle = bob().WebAuthnHandle }, want: errCeremonyUser},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			lc := resigned(t, ceremonyReauthentication, "16.2")
-			c.edit(lc)
-			res, err := lc.reauth(t)
-			wantNoLogin(t, lc, res, err, c.want)
-		})
-	}
-}
-
-// TestVerifyLogin_WebAuthn7_2_response checks that both finishes read the
-// response as WebAuthn §5.1's AuthenticationResponseJSON before any other
-// step, its userHandle 1 to 64 bytes when present (WebAuthn §5.4.3).
-func TestVerifyLogin_WebAuthn7_2_response(t *testing.T) {
+// TestAssert_WebAuthn7_2_response checks that the finish reads the response
+// as WebAuthn §5.1's AuthenticationResponseJSON before any other step, its
+// userHandle 1 to 64 bytes when present (WebAuthn §5.4.3).
+func TestAssert_WebAuthn7_2_response(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		for _, c := range []struct {
@@ -383,35 +357,27 @@ func TestVerifyLogin_WebAuthn7_2_response(t *testing.T) {
 			t.Run(k.name+" "+c.name, func(t *testing.T) {
 				t.Parallel()
 				lc := resigned(t, k.kind, "16.2")
-				body := c.body(t, lc.members())
-				var (
-					res LoginResult
-					err error
-				)
-				if k.kind == ceremonyLogin {
-					res, err = verifyLogin(t.Context(), lc.rp, lc.store, lc.st, body)
-				} else {
-					res, err = verifyReauthentication(t.Context(), lc.rp, lc.store, lc.user, lc.st, body)
-				}
-				wantNoLogin(t, lc, res, err, c.want)
+				a, err := lc.assert(t, c.body(t, lc.members()))
+				wantNoLogin(t, a, err, c.want)
 			})
 		}
 		t.Run(k.name+" a userHandle of 65 bytes", func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")
 			lc.userHandle = bytes.Repeat([]byte{'h'}, 65)
-			res, err := lc.finish(t)
-			wantNoLogin(t, lc, res, err, errUserHandle)
+			a, err := lc.finish(t)
+			wantNoLogin(t, a, err, errUserHandle)
 		})
 	}
 }
 
-// TestVerifyLogin_WebAuthn7_2_identification checks §7.2's identification
-// step for a user not identified before the ceremony: userHandle is
-// required, and the account it names must hold a credential record whose id
-// is rawId; anything else is access.ErrUnknownCredential, and a store failure is
-// access.ErrAuthBackend.
-func TestVerifyLogin_WebAuthn7_2_identification(t *testing.T) {
+// TestAssert_WebAuthn7_2_identification checks §7.2's identification step
+// for a user not identified before the ceremony: userHandle is required, and
+// the account it names must hold a credential record whose id is rawId;
+// anything else is access.ErrUnknownCredential, and a finder failure is
+// access.ErrAuthBackend. The finder's answer is checked against the handle
+// and rawId it was asked for.
+func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 	t.Parallel()
 	errStore := errors.New("store down")
 	for _, c := range []struct {
@@ -422,37 +388,48 @@ func TestVerifyLogin_WebAuthn7_2_identification(t *testing.T) {
 		{name: "no userHandle", edit: func(c *loginCase) { c.userHandle = nil }, want: errNoUserHandle},
 		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: access.ErrUnknownCredential},
 		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: access.ErrUnknownCredential},
-		{name: "the account holds no such credential", edit: func(c *loginCase) { c.store.passkeys[42] = nil }, want: access.ErrUnknownCredential},
+		{name: "the account holds no such credential", edit: func(c *loginCase) { c.finder.passkeys[42] = nil }, want: access.ErrUnknownCredential},
 		{name: "another credential of the account", edit: func(c *loginCase) {
-			c.store.passkeys[42] = []access.PasskeyCredential{registered(t, "16.3")}
+			c.finder.passkeys[42] = []access.PasskeyCredential{registered(t, "16.3")}
 		}, want: access.ErrUnknownCredential},
-		{name: "the account lookup fails", edit: func(c *loginCase) { c.store.lookupErr = errStore }, want: access.ErrAuthBackend},
-		{name: "not found beside an account", edit: func(c *loginCase) { c.store.lookup = lookupNotFound }, want: access.ErrUnknownCredential},
-		{name: "found with no account", edit: func(c *loginCase) { c.store.lookup = lookupNoAccount }, want: access.ErrUnknownCredential},
-		{name: "the passkey lookup fails", edit: func(c *loginCase) { c.store.passkeysErr = errStore }, want: access.ErrAuthBackend},
+		{name: "the finder fails", edit: func(c *loginCase) { c.finder.err = errStore }, want: access.ErrAuthBackend},
+		{name: "not found beside an account", edit: func(c *loginCase) { c.finder.lookup = lookupNotFound }, want: access.ErrUnknownCredential},
+		{name: "found with no account", edit: func(c *loginCase) { c.finder.lookup = lookupNoAccount }, want: access.ErrUnknownCredential},
+		{name: "found as another account", edit: func(c *loginCase) { c.finder.lookup = lookupOtherAccount }, want: errAssertionUser},
+		{name: "found as another record", edit: func(c *loginCase) { c.finder.lookup = lookupOtherRecord }, want: access.ErrUnknownCredential},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, ceremonyLogin, "16.2")
 			c.edit(lc)
-			res, err := lc.login(t)
-			wantNoLogin(t, lc, res, err, c.want)
+			a, err := lc.finish(t)
+			wantNoLogin(t, a, err, c.want)
 			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(err, errStore) {
-				t.Errorf("finish = %v, want it to wrap the store's error", err)
+				t.Errorf("finish = %v, want it to wrap the finder's error", err)
 			}
 			if errors.Is(c.want, access.ErrUnknownCredential) && errors.Is(err, access.ErrAuthBackend) {
 				t.Errorf("finish = %v, an unknown credential is not a backend failure", err)
 			}
 		})
 	}
+	t.Run("the finder is asked for the response's userHandle", func(t *testing.T) {
+		t.Parallel()
+		lc := resigned(t, ceremonyLogin, "16.2")
+		a, err := lc.finish(t)
+		wantLoggedIn(t, lc, a, err)
+		if !bytes.Equal(lc.finder.asked, lc.userHandle) {
+			t.Errorf("finder asked for %x, want the response's userHandle %x", lc.finder.asked, lc.userHandle)
+		}
+	})
 }
 
-// TestVerifyReauthentication_WebAuthn7_2_identification checks §7.2's
-// identification step for an identified user: rawId must be on the
-// ceremony's allowCredentials and among the user's passkeys now, so one
-// deleted since Begin fails, and a userHandle, when present, must be the
-// user's.
-func TestVerifyReauthentication_WebAuthn7_2_identification(t *testing.T) {
+// TestAssertReauthentication_WebAuthn7_2_identification checks §7.2's
+// identification step for a user identified before the ceremony: rawId must
+// be on the ceremony's allowCredentials and the user's passkey now, so one
+// deleted since Begin fails; a userHandle, when present, must be the
+// ceremony's user's; and the finder is asked for the ceremony's user, so a
+// ceremony begun for another user signs nobody in.
+func TestAssertReauthentication_WebAuthn7_2_identification(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		edit func(*loginCase)
@@ -461,31 +438,39 @@ func TestVerifyReauthentication_WebAuthn7_2_identification(t *testing.T) {
 	}{
 		{name: "held but not allowed", edit: func(c *loginCase) { c.st.allowed = [][]byte{[]byte("another credential")} }, want: access.ErrUnknownCredential},
 		{name: "no allowed credential", edit: func(c *loginCase) { c.st.allowed = nil }, want: access.ErrUnknownCredential},
-		{name: "deleted since Begin", edit: func(c *loginCase) { c.user.Credentials = nil }, want: access.ErrUnknownCredential},
+		{name: "deleted since Begin", edit: func(c *loginCase) { c.finder.passkeys[42] = nil }, want: access.ErrUnknownCredential},
 		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: errAssertionUser},
+		{name: "begun for another user", edit: func(c *loginCase) { c.st.userHandle = bob().WebAuthnHandle }, want: errAssertionUser},
+		{name: "begun for another user, no userHandle", edit: func(c *loginCase) {
+			c.st.userHandle = bob().WebAuthnHandle
+			c.userHandle = nil
+		}, want: access.ErrUnknownCredential},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, ceremonyReauthentication, "16.2")
 			c.edit(lc)
-			res, err := lc.reauth(t)
-			wantNoLogin(t, lc, res, err, c.want)
+			a, err := lc.finish(t)
+			wantNoLogin(t, a, err, c.want)
 		})
 	}
 	t.Run("no userHandle", func(t *testing.T) {
 		t.Parallel()
 		lc := resigned(t, ceremonyReauthentication, "16.2")
 		lc.userHandle = nil
-		res, err := lc.reauth(t)
-		wantLoggedIn(t, lc, res, err)
+		a, err := lc.finish(t)
+		wantLoggedIn(t, lc, a, err)
+		if !bytes.Equal(lc.finder.asked, lc.st.userHandle) {
+			t.Errorf("finder asked for %x, want the ceremony's user handle %x", lc.finder.asked, lc.st.userHandle)
+		}
 	})
 }
 
-// TestVerifyLogin_WebAuthn7_2_clientData checks §7.2's client data steps
-// against the ceremony, each response re-signed so only the step refuses:
-// type webauthn.get, the ceremony's challenge, the origin it began at, so a
+// TestAssert_WebAuthn7_2_clientData checks §7.2's client data steps against
+// the ceremony, each response re-signed so only the step refuses: type
+// webauthn.get, the ceremony's challenge, the origin it began at, so a
 // second allowlisted origin is refused (WebAuthn §13.4.9), and no frame.
-func TestVerifyLogin_WebAuthn7_2_clientData(t *testing.T) {
+func TestAssert_WebAuthn7_2_clientData(t *testing.T) {
 	t.Parallel()
 	challenge := b64(s16Section(t, "16.2").Authentication.bytes(t, "challenge"))
 	for _, k := range bothKinds {
@@ -506,26 +491,25 @@ func TestVerifyLogin_WebAuthn7_2_clientData(t *testing.T) {
 				lc.rp = mustNew(t, RPConfig{ID: vectorRPID, Origins: []string{vectorOrigin, "https://login.example.org"}})
 				lc.clientData = c.clientData
 				lc.sign(t)
-				res, err := lc.finish(t)
-				wantNoLogin(t, lc, res, err, c.want)
+				a, err := lc.finish(t)
+				wantNoLogin(t, a, err, c.want)
 			})
 		}
 	}
 }
 
-// TestVerifyLogin_WebAuthn7_2_extensions checks §7.2's extension step: no
-// Begin requests an extension, and unsolicited client outputs
-// (WebAuthn §16.17's prf, appid) and authenticator outputs (ED set, one CBOR
-// map) are ignored.
-func TestVerifyLogin_WebAuthn7_2_extensions(t *testing.T) {
+// TestAssert_WebAuthn7_2_extensions checks §7.2's extension step: no Begin
+// requests an extension, and unsolicited client outputs (WebAuthn §16.17's
+// prf, appid) and authenticator outputs (ED set, one CBOR map) are ignored.
+func TestAssert_WebAuthn7_2_extensions(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		t.Run(k.name+" client outputs", func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")
 			lc.ext = map[string]any{"prf": map[string]any{"results": map[string]any{"first": b64([]byte("prf output"))}}, "appid": true}
-			res, err := lc.finish(t)
-			wantLoggedIn(t, lc, res, err)
+			a, err := lc.finish(t)
+			wantLoggedIn(t, lc, a, err)
 		})
 		t.Run(k.name+" authenticator outputs", func(t *testing.T) {
 			t.Parallel()
@@ -533,18 +517,18 @@ func TestVerifyLogin_WebAuthn7_2_extensions(t *testing.T) {
 			lc.authData = append(lc.authData, cborEnc(cborMap{"credProtect", 2})...)
 			lc.authData[32] |= flagExtensions
 			lc.sign(t)
-			res, err := lc.finish(t)
-			wantLoggedIn(t, lc, res, err)
+			a, err := lc.finish(t)
+			wantLoggedIn(t, lc, a, err)
 		})
 	}
 }
 
-// TestVerifyLogin_WebAuthn7_2_authData checks §7.2's authenticator-data
-// steps, each response re-signed so only the step refuses: the rpIdHash, UP,
-// UV (access always requires it), BS only with BE (WebAuthn §6.1.3), BE equal
+// TestAssert_WebAuthn7_2_authData checks §7.2's authenticator-data steps,
+// each response re-signed so only the step refuses: the rpIdHash, UP, UV
+// (access always requires it), BS only with BE (WebAuthn §6.1.3), BE equal
 // to the stored record's, which never changes (WebAuthn §6.1.3), and no
 // attested credential data (WebAuthn §6.1).
-func TestVerifyLogin_WebAuthn7_2_authData(t *testing.T) {
+func TestAssert_WebAuthn7_2_authData(t *testing.T) {
 	t.Parallel()
 	// WebAuthn §16.2's credential is registered BE and BS (0x5d), §16.11's
 	// with BE clear (0x45).
@@ -561,15 +545,12 @@ func TestVerifyLogin_WebAuthn7_2_authData(t *testing.T) {
 			{name: "BS without BE", section: "16.11", edit: func(c *loginCase) { c.authData[32] |= 0x10 }, want: errBackupState},
 			{name: "BE cleared", section: "16.2", edit: func(c *loginCase) { c.authData[32] &^= 0x18 }, want: errBackupEligibility},
 			{name: "BE set", section: "16.11", edit: func(c *loginCase) { c.authData[32] |= 0x08 }, want: errBackupEligibility},
-			{name: "a store that dropped RawFlags", section: "16.2", edit: func(c *loginCase) {
-				c.user.Credentials[0].RawFlags = 0
-				c.store.passkeys[42][0].RawFlags = 0
-			}, want: errBackupEligibility},
+			{name: "a store that dropped RawFlags", section: "16.2", edit: func(c *loginCase) { c.finder.passkeys[42][0].RawFlags = 0 }, want: errBackupEligibility},
 			{name: "AT set", section: "16.2", edit: func(c *loginCase) {
 				id := c.rawID
 				c.authData = append(c.authData, make([]byte, 16)...)
 				c.authData = binary.BigEndian.AppendUint16(c.authData, uint16(len(id)))
-				c.authData = append(append(c.authData, id...), c.store.passkeys[42][0].PublicKey...)
+				c.authData = append(append(c.authData, id...), c.finder.passkeys[42][0].PublicKey...)
 				c.authData[32] |= flagAttested
 			}, want: errAttestedData},
 		} {
@@ -578,8 +559,8 @@ func TestVerifyLogin_WebAuthn7_2_authData(t *testing.T) {
 				lc := resigned(t, k.kind, c.section)
 				c.edit(lc)
 				lc.sign(t)
-				res, err := lc.finish(t)
-				wantNoLogin(t, lc, res, err, c.want)
+				a, err := lc.finish(t)
+				wantNoLogin(t, a, err, c.want)
 			})
 		}
 		t.Run(k.name+" BS cleared", func(t *testing.T) {
@@ -587,19 +568,19 @@ func TestVerifyLogin_WebAuthn7_2_authData(t *testing.T) {
 			lc := resigned(t, k.kind, "16.2")
 			lc.authData[32] &^= 0x10
 			lc.sign(t)
-			res, err := lc.finish(t)
-			wantLoggedIn(t, lc, res, err)
-			if got := lc.store.recorded[0].upd.RawFlags; got != 0x0d {
-				t.Errorf("RawFlags written = %#x, want the assertion's 0x0d", got)
+			a, err := lc.finish(t)
+			wantLoggedIn(t, lc, a, err)
+			if got := a.Update.RawFlags; got != 0x0d {
+				t.Errorf("Update.RawFlags = %#x, want the assertion's 0x0d", got)
 			}
 		})
 	}
 }
 
-// TestVerifyLogin_WebAuthn7_2_signature checks §7.2's signature step: sig
-// over authData ‖ SHA-256(cData) as received, under the stored key, which is
-// read under the parser's rules each time.
-func TestVerifyLogin_WebAuthn7_2_signature(t *testing.T) {
+// TestAssert_WebAuthn7_2_signature checks §7.2's signature step: sig over
+// authData ‖ SHA-256(cData) as received, under the stored key, which is read
+// under the parser's rules each time.
+func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		for _, c := range []struct {
@@ -618,21 +599,18 @@ func TestVerifyLogin_WebAuthn7_2_signature(t *testing.T) {
 			}, want: errAssertionSignature},
 			{name: "a stored key of an algorithm not offered", edit: func(c *loginCase) {
 				v := s16Section(t, "16.8")
-				key := vectorAuthData(t, v)[55+len(v.Registration.bytes(t, "credential_id")):]
-				c.user.Credentials[0].PublicKey = key
-				c.store.passkeys[42][0].PublicKey = key
+				c.finder.passkeys[42][0].PublicKey = vectorAuthData(t, v)[55+len(v.Registration.bytes(t, "credential_id")):]
 			}, want: cose.ErrUnsupported},
 			{name: "a stored key that does not parse", edit: func(c *loginCase) {
-				c.user.Credentials[0].PublicKey = c.user.Credentials[0].PublicKey[:10]
-				c.store.passkeys[42][0].PublicKey = c.user.Credentials[0].PublicKey
+				c.finder.passkeys[42][0].PublicKey = c.finder.passkeys[42][0].PublicKey[:10]
 			}, want: errCredentialKey},
 		} {
 			t.Run(k.name+" "+c.name, func(t *testing.T) {
 				t.Parallel()
 				lc := resigned(t, k.kind, "16.2")
 				c.edit(lc)
-				res, err := lc.finish(t)
-				wantNoLogin(t, lc, res, err, c.want)
+				a, err := lc.finish(t)
+				wantNoLogin(t, a, err, c.want)
 			})
 		}
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
@@ -640,17 +618,18 @@ func TestVerifyLogin_WebAuthn7_2_signature(t *testing.T) {
 			lc := resigned(t, k.kind, "16.2")
 			lc.clientData = append(bytes.Clone(utf8BOM), lc.clientData...)
 			lc.sign(t)
-			res, err := lc.finish(t)
-			wantLoggedIn(t, lc, res, err)
+			a, err := lc.finish(t)
+			wantLoggedIn(t, lc, a, err)
 		})
 	}
 }
 
-// TestVerifyLogin_WebAuthn7_2_signCount checks §7.2's signCount step against
-// the count the ceremony read: when either is nonzero and the new one is not
-// greater, the result signals a clone. The write carries the asserted count,
-// flags and this assertion's signal; merging them is the store's.
-func TestVerifyLogin_WebAuthn7_2_signCount(t *testing.T) {
+// TestAssert_WebAuthn7_2_signCount checks §7.2's signCount step against the
+// count the finder read: when either is nonzero and the new one is not
+// greater, the update signals a clone. The update carries the asserted
+// count, flags and this assertion's signal; merging them with the stored
+// record is the caller's.
+func TestAssert_WebAuthn7_2_signCount(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		for _, c := range []struct {
@@ -670,63 +649,34 @@ func TestVerifyLogin_WebAuthn7_2_signCount(t *testing.T) {
 			t.Run(k.name+" "+c.name, func(t *testing.T) {
 				t.Parallel()
 				lc := resigned(t, k.kind, "16.2")
-				lc.user.Credentials[0].SignCount, lc.store.passkeys[42][0].SignCount = c.stored, c.stored
-				lc.user.Credentials[0].CloneWarning, lc.store.passkeys[42][0].CloneWarning = c.storedWarning, c.storedWarning
+				lc.finder.passkeys[42][0].SignCount = c.stored
+				lc.finder.passkeys[42][0].CloneWarning = c.storedWarning
 				binary.BigEndian.PutUint32(lc.authData[33:37], c.asserted)
 				lc.sign(t)
-				before := time.Now()
-				res, err := lc.finish(t)
-				wantLoggedIn(t, lc, res, err)
-				if res.CloneWarning != c.regressed {
-					t.Errorf("LoginResult.CloneWarning = %v, want %v", res.CloneWarning, c.regressed)
-				}
-				upd := lc.store.recorded[0].upd
-				if upd.SignCount != c.asserted || upd.CloneWarning != c.regressed || upd.RawFlags != lc.authData[32] {
-					t.Errorf("written %+v, want SignCount %d, CloneWarning %v, RawFlags %#x", upd, c.asserted, c.regressed, lc.authData[32])
-				}
-				if upd.At.Before(before) || upd.At.After(time.Now()) {
-					t.Errorf("At = %v, want the finish's time", upd.At)
+				a, err := lc.finish(t)
+				wantLoggedIn(t, lc, a, err)
+				if upd := a.Update; upd.SignCount != c.asserted || upd.CloneWarning != c.regressed || upd.RawFlags != lc.authData[32] {
+					t.Errorf("Update = %+v, want SignCount %d, CloneWarning %v, RawFlags %#x", upd, c.asserted, c.regressed, lc.authData[32])
 				}
 			})
 		}
 	}
 }
 
-// TestVerifyLogin_WebAuthn7_2_custody checks §7.2's last step: a failed
-// custody write fails the ceremony as access.ErrAuthBackend.
-func TestVerifyLogin_WebAuthn7_2_custody(t *testing.T) {
-	t.Parallel()
-	errDiskFull := errors.New("disk full")
-	for _, k := range bothKinds {
-		t.Run(k.name, func(t *testing.T) {
-			t.Parallel()
-			lc := resigned(t, k.kind, "16.2")
-			lc.store.recordErr = errDiskFull
-			res, err := lc.finish(t)
-			if !errors.Is(err, access.ErrAuthBackend) || !errors.Is(err, errDiskFull) {
-				t.Errorf("finish = %v, want access.ErrAuthBackend wrapping the store's error", err)
-			}
-			if res.User != nil {
-				t.Errorf("finish returned %+v beside its failure", res)
-			}
-		})
-	}
-}
-
-// TestVerifyLogin_resultOwnsItsBytes checks that the result's credential ID
-// is not the stored record's slice.
-func TestVerifyLogin_resultOwnsItsBytes(t *testing.T) {
+// TestAssert_resultOwnsItsBytes checks that the assertion's credential ID is
+// not the finder's record's slice.
+func TestAssert_resultOwnsItsBytes(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		t.Run(k.name, func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")
 			want := slices.Clone(lc.rawID)
-			res, err := lc.finish(t)
-			wantLoggedIn(t, lc, res, err)
-			res.CredentialID[0] ^= 0xff
-			if !bytes.Equal(lc.user.Credentials[0].CredentialID, want) || !bytes.Equal(lc.store.passkeys[42][0].CredentialID, want) {
-				t.Error("changing the result's CredentialID changed a stored record")
+			a, err := lc.finish(t)
+			wantLoggedIn(t, lc, a, err)
+			a.CredentialID[0] ^= 0xff
+			if !bytes.Equal(lc.finder.passkeys[42][0].CredentialID, want) {
+				t.Error("changing the assertion's CredentialID changed the stored record")
 			}
 		})
 	}

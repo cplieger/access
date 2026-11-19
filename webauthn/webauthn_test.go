@@ -355,10 +355,11 @@ func TestBegin_WebAuthn5_4_3_userHandle(t *testing.T) {
 
 // TestFinish_WebAuthn7_ceremonyKind checks that each finish takes only the
 // ceremony kind it answers (WebAuthn §7.1, §7.2 pkOptions): registration for
-// FinishRegistration, a login or conditional login for CompleteLogin, a
-// reauthentication for CompleteReauthentication; and a Ceremony no Begin
-// returned is access.ErrCeremonyInvalid. A matching kind passes on to the
-// response, which "{}" fails at its type (WebAuthn §5.1).
+// FinishRegistration, a login for CompleteLogin, a reauthentication for
+// CompleteReauthentication; and a Ceremony no Begin returned is
+// access.ErrCeremonyInvalid. A matching kind passes on to the response,
+// which "{}" fails at its type (WebAuthn §5.1) before any store read, so the
+// finishes take no store.
 func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 	t.Parallel()
 	rp := testRelyingParty(t)
@@ -369,19 +370,18 @@ func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 			return err
 		},
 		"CompleteLogin": func(c Ceremony) error {
-			_, err := CompleteLogin(t.Context(), rp, &loginStore{}, c, strings.NewReader("{}"))
+			_, err := CompleteLogin(t.Context(), rp, nil, c, strings.NewReader("{}"))
 			return err
 		},
 		"CompleteReauthentication": func(c Ceremony) error {
-			_, err := CompleteReauthentication(t.Context(), rp, &loginStore{}, user, c, strings.NewReader("{}"))
+			_, err := CompleteReauthentication(t.Context(), rp, nil, user, c, strings.NewReader("{}"))
 			return err
 		},
 	}
 	takes := map[string]string{
-		"registration":      "FinishRegistration",
-		"login":             "CompleteLogin",
-		"conditional_login": "CompleteLogin",
-		"reauthentication":  "CompleteReauthentication",
+		"registration":     "FinishRegistration",
+		"login":            "CompleteLogin",
+		"reauthentication": "CompleteReauthentication",
 	}
 	for kind, begin := range begins(rp, user) {
 		_, c, err := begin(exampleOrigin(t))
