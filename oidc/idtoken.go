@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc/internal/jsonmember"
 )
 
@@ -16,7 +17,7 @@ type claimRules struct {
 	issuer   string
 	clientID string
 	nonce    string
-	flow     Flow
+	flow     wiring.OIDCFlow
 }
 
 const (
@@ -47,30 +48,30 @@ type idClaims struct {
 }
 
 // checkIDToken checks payload, a verified JWS payload, as an ID token (OpenID
-// Connect Core 1.0 §2, §3.1.3.7 steps 2 to 12) and decodes its Claims. Every
+// Connect Core 1.0 §2, §3.1.3.7 steps 2 to 12) and decodes its claims. Every
 // claim is read and type-checked before any is compared. A malformed or failing
 // claim is access.ErrOIDCTokenInvalid, a nonce that is a string other than the
 // sealed one access.ErrOIDCNonceMismatch, and any intent but sign-in whose
 // auth_time is absent or more than 60 seconds before the flow began
 // access.ErrOIDCStaleAuthentication.
-func checkIDToken(payload []byte, r *claimRules) (Claims, error) {
+func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	m, err := jsonmember.Object(payload)
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: payload: %w", access.ErrOIDCTokenInvalid, err)
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: payload: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	ic, err := readIDClaims(m)
 	if err != nil {
-		return Claims{}, err
+		return wiring.OIDCClaims{}, err
 	}
-	c, err := decodeClaims(m)
+	c, authTime, err := decodeClaims(m)
 	if err != nil {
-		return Claims{}, err
+		return wiring.OIDCClaims{}, err
 	}
 	if err := r.compare(&ic); err != nil {
-		return Claims{}, err
+		return wiring.OIDCClaims{}, err
 	}
-	if r.flow.Intent != IntentSignIn && (c.AuthTime.IsZero() || c.AuthTime.Before(r.flow.BeganAt.Add(-authTimeSkew))) {
-		return Claims{}, access.ErrOIDCStaleAuthentication
+	if r.flow.Intent != wiring.OIDCSignIn && (authTime.IsZero() || authTime.Before(r.flow.BeganAt.Add(-authTimeSkew))) {
+		return wiring.OIDCClaims{}, access.ErrOIDCStaleAuthentication
 	}
 	c.Identity = access.OIDCIdentity{Issuer: r.issuer, Subject: ic.sub}
 	return c, nil
@@ -176,29 +177,36 @@ func validSubject(sub string) bool {
 	return true
 }
 
-// decodeClaims reads Claims' profile fields and auth_time from m, each
-// null reading as absent, and keeps m as Raw.
-func decodeClaims(m map[string]jsontext.Value) (Claims, error) {
-	c := Claims{Raw: m}
-	for name, dst := range map[string]*string{claimEmail: &c.Email, claimPreferredUsername: &c.PreferredUsername, "name": &c.Name} {
-		v, present := nonNull(m, name)
+// decodeClaims reads the profile claims account reads, and auth_time, from
+// m, each null reading as absent, and fills Strings from every member.
+func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, authTime time.Time, _ error) {
+	for claim, dst := range map[string]*string{claimEmail: &c.Email, claimPreferredUsername: &c.PreferredUsername} {
+		v, present := nonNull(m, claim)
 		var ok bool
 		if *dst, ok = jsonmember.String(v); present && !ok {
-			return Claims{}, fmt.Errorf("%w: claim %s is not a string", access.ErrOIDCTokenInvalid, name)
+			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: claim %s is not a string", access.ErrOIDCTokenInvalid, claim)
 		}
 	}
 	var ok bool
 	if v, present := nonNull(m, "email_verified"); present {
 		if c.EmailVerified, ok = emailVerified(v); !ok {
-			return Claims{}, fmt.Errorf("%w: email_verified is neither a boolean nor \"true\" or \"false\"", access.ErrOIDCTokenInvalid)
+			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: email_verified is neither a boolean nor \"true\" or \"false\"", access.ErrOIDCTokenInvalid)
 		}
 	}
 	if v, present := nonNull(m, "auth_time"); present {
-		if c.AuthTime, ok = jsonmember.NumericDate(v); !ok {
-			return Claims{}, fmt.Errorf("%w: auth_time is not a NumericDate", access.ErrOIDCTokenInvalid)
+		if authTime, ok = jsonmember.NumericDate(v); !ok {
+			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: auth_time is not a NumericDate", access.ErrOIDCTokenInvalid)
 		}
 	}
-	return c, nil
+	c.Strings = make(map[string][]string, len(m))
+	for claim, v := range m {
+		if one, isString := jsonmember.String(v); isString {
+			c.Strings[claim] = []string{one}
+		} else if many, isStrings := jsonmember.Strings(v); isStrings {
+			c.Strings[claim] = many
+		}
+	}
+	return c, authTime, nil
 }
 
 // emailVerified reads a JSON boolean, or the string "true" or "false",

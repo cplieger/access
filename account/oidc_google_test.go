@@ -23,7 +23,7 @@ func googleRig(t *testing.T, iss string) *oidcRig {
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: googleIssuer, ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: oidcCallback, HTTPClient: idp.Client(),
+		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: "Google",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)

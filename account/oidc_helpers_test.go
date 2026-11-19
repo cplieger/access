@@ -35,7 +35,7 @@ func newOIDCRig(t testing.TB, o accesstest.IdPOptions) *oidcRig {
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: oidcCallback, HTTPClient: idp.Client(),
+		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)

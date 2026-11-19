@@ -203,7 +203,7 @@ func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims oidc.Claims, ca
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: testRedirectURI, HTTPClient: idp.Client(),
+		RedirectURL: testRedirectURI, HTTPClient: idp.Client(), Name: "Test IdP",
 	})
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
@@ -258,8 +258,8 @@ func TestIdPSignInVerifiesAtProvider(t *testing.T) {
 			if want := (access.OIDCIdentity{Issuer: idp.Issuer(), Subject: accesstest.DefaultIdPSubject}); claims.Identity != want {
 				t.Errorf("Identity = %+v, want %+v", claims.Identity, want)
 			}
-			if claims.Email != accesstest.DefaultIdPEmail || claims.PreferredUsername != accesstest.DefaultIdPUsername || !claims.EmailVerified || claims.AuthTime.IsZero() {
-				t.Errorf("claims = email %q, username %q, verified %v, auth_time %v", claims.Email, claims.PreferredUsername, claims.EmailVerified, claims.AuthTime)
+			if claims.Email != accesstest.DefaultIdPEmail || claims.PreferredUsername != accesstest.DefaultIdPUsername || !claims.EmailVerified {
+				t.Errorf("claims = email %q, username %q, verified %v", claims.Email, claims.PreferredUsername, claims.EmailVerified)
 			}
 			auths := idp.Authorizations()
 			if len(auths) != 1 || auths[0].Get("nonce") == "" || auths[0].Get("code_challenge_method") != "S256" {
@@ -364,6 +364,19 @@ func TestIdPClaimKnobs(t *testing.T) {
 			g, ok := c["groups"].([]any)
 			if !ok || len(g) != 2 || g[0] != "admins" || g[1] != "users" {
 				t.Errorf("groups = %v", c["groups"])
+			}
+		}},
+		{name: "groups_raw", opts: accesstest.IdPOptions{Groups: json.RawMessage(`7`)}, check: claimIs("groups", json.Number("7"))},
+		{name: "claims", opts: accesstest.IdPOptions{Groups: "admins", Claims: map[string]any{"name": map[string]string{"given": "Ana"}, "groups": []string{"x"}, "nonce": "fixed-nonce"}}, check: func(t *testing.T, _ *accesstest.IdP, _, c map[string]any, _ string, _ []byte) {
+			name, isObject := c["name"].(map[string]any)
+			groups, isArray := c["groups"].([]any)
+			if !isObject || name["given"] != "Ana" || !isArray || len(groups) != 1 || groups[0] != "x" || c["nonce"] != "fixed-nonce" {
+				t.Errorf("claims = %v, want name, groups and nonce as Claims gives them", c)
+			}
+		}},
+		{name: "claims_keep_iss_and_the_times", opts: accesstest.IdPOptions{Claims: map[string]any{"iss": "https://other.example", "iat": 1, "exp": 2, "auth_time": 3}}, check: func(t *testing.T, idp *accesstest.IdP, _, c map[string]any, _ string, _ []byte) {
+			if c["iss"] != idp.Issuer() || unix(t, c["iat"]) != idpT0.Unix() || unix(t, c["exp"]) != idpT0.Add(5*time.Minute).Unix() || unix(t, c["auth_time"]) != idpT0.Unix() {
+				t.Errorf("claims = %v, want the IdP's iss, iat, exp and auth_time", c)
 			}
 		}},
 		{name: "alg_es256", opts: accesstest.IdPOptions{Algorithm: accesstest.AlgES256}, check: func(t *testing.T, _ *accesstest.IdP, h, _ map[string]any, _ string, sig []byte) {
@@ -612,10 +625,15 @@ func TestIdPAuthorizationsRecordsEveryRequest(t *testing.T) {
 func TestNewIdPCopiesOptions(t *testing.T) {
 	nonce, sub := "nonce-before", "sub-before"
 	aud, groups, verified := []string{"aud-before"}, []string{"group-before"}, []string{"verified-before"}
-	idp := accesstest.NewIdP(t, accesstest.IdPOptions{Nonce: &nonce, Subject: &sub, Audience: aud, Groups: groups, EmailVerified: verified})
+	extra := map[string]any{"x": "x-before"}
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{Nonce: &nonce, Subject: &sub, Audience: aud, Groups: groups, EmailVerified: verified, Claims: extra})
 	nonce, sub = "after", "after"
 	aud[0], groups[0], verified[0] = "after", "after", "after"
+	extra["x"], extra["y"] = "after", "after"
 	_, c, _, _ := decodeJWS(t, issue(t, idp, nil))
+	if c["x"] != "x-before" || c["y"] != nil {
+		t.Errorf("x = %v and y = %v, want the x Claims held at NewIdP and no y", c["x"], c["y"])
+	}
 	for name, want := range map[string]string{"nonce": "nonce-before", "sub": "sub-before", "aud": "aud-before"} {
 		if c[name] != want {
 			t.Errorf("%s = %v, want %q", name, c[name], want)

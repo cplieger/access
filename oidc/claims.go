@@ -1,37 +1,20 @@
 package oidc
 
 import (
-	"encoding/json"
-	"time"
-
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc/internal/jsonmember"
 )
 
 // Claims are the claims of an ID token Finish verified.
 type Claims struct {
-	// AuthTime is the auth_time claim, zero when the token has none.
-	AuthTime time.Time
-	// Raw holds every verified claim, by name.
-	Raw               map[string]json.RawMessage
+	// Strings holds every claim whose value is a string, as one element,
+	// or an array of strings, as given (OpenID Connect Core 1.0 §5.1).
+	Strings           map[string][]string
 	Identity          access.OIDCIdentity
-	Email             string
 	PreferredUsername string
-	Name              string
+	Email             string
 	// EmailVerified is decoded from a JSON boolean or the strings "true"
 	// and "false", which some providers send.
 	EmailVerified bool
-}
-
-// Strings reads a claim that is a string or an array of strings, the two
-// shapes providers use for groups. It reports false for an absent claim
-// and for any other shape, null included.
-func (c Claims) Strings(name string) ([]string, bool) { //nolint:gocritic // hugeParam: a value receiver keeps it callable on a non-addressable Claims
-	v := c.Raw[name]
-	if one, ok := jsonmember.String(v); ok {
-		return []string{one}, true
-	}
-	return jsonmember.Strings(v)
 }
 
 // The claims UsernameCandidate reads.

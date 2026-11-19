@@ -109,7 +109,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
 			"access.Principal.KeyLabel",
 			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
-			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Scopes",
+			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 			// The discovered public endpoints and algorithm rows, and the key
 			// set: the jwks_uri and the public keys fetched from it.
 			"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.keys",
@@ -169,7 +169,7 @@ func inventory(t *testing.T) []inventoryRow {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: printingClientSecret})
 	ocfg := oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
-		RedirectURL: testCallback, HTTPClient: idp.Client(),
+		RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	}
 	provider, err := oidc.NewProvider(t.Context(), ocfg)
 	if err != nil {
@@ -375,7 +375,7 @@ func checkRequestLogs(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: clientSecret})
 		p, err := oidc.NewProvider(t.Context(), oidc.Config{
 			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
-			RedirectURL: testCallback, HTTPClient: idp.Client(),
+			RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 		})
 		if err != nil {
 			t.Fatalf("oidc.NewProvider: %v", err)

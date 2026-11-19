@@ -213,6 +213,7 @@ Once per `Prune` interval, each dimension that evicted keys at their limit logs 
 | `IssuerURL` | The identity provider's issuer | required |
 | `ClientID`, `ClientSecret` | The client registration; the secret is an `access.Secret` | required |
 | `RedirectURL` | The callback URL registered with the provider | required |
+| `Name` | The provider's display name, which the sign-in screens show. It must pass `access.NormalizeDisplayName` at 64 code points, and the provider keeps the mapped form | required |
 | `Scopes` | The requested scopes, which must include `openid` | `openid`, `profile` and `email` |
 | `HTTPClient` | The client for discovery, JWKS and token calls. The provider uses a copy, wraps its transport to refuse a body over 1 MiB, and refuses a negative timeout. `CheckRedirect` applies to the token call only, since discovery and JWKS calls follow no redirect | a client with a 10 s timeout |
 | `FlowSealer` | The `*access.Sealer` for the flow cookie | a new ephemeral sealer per provider |

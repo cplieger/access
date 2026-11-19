@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"math/big"
 	"net"
@@ -122,10 +123,16 @@ type IdPOptions struct {
 	// is the boolean true. NewIdP fails the test when it does not encode as
 	// JSON.
 	EmailVerified any
-	// Groups, when non-nil, is written as the groups claim as given, a
-	// string or a []string; nil omits the claim. NewIdP fails the test when
-	// it does not encode as JSON.
+	// Groups, when non-nil, is written as the groups claim as given, such
+	// as a string, a []string or a json.RawMessage of another shape; nil
+	// omits the claim. NewIdP fails the test when it does not encode as
+	// JSON.
 	Groups any
+	// Claims, when non-nil, are further ID-token claims, each written as
+	// given in place of any claim of its name the options above set; iss,
+	// iat, exp and auth_time stay the IdP's. NewIdP fails the test when one
+	// does not encode as JSON.
+	Claims map[string]any
 	// URL, when non-empty, is the issuer in place of the listener's URL and,
 	// less any final "/", the base of every endpoint
 	// (OpenID Connect Discovery 1.0 section 4.1). It is https with a DNS host
@@ -511,6 +518,7 @@ func frozenClaims(o *IdPOptions, clientID string) (map[string]json.RawMessage, e
 	if o.Groups != nil {
 		set["groups"] = o.Groups
 	}
+	maps.Copy(set, o.Claims)
 	out := make(map[string]json.RawMessage, len(set))
 	for name, v := range set {
 		b, err := json.Marshal(v)

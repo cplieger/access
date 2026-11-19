@@ -49,6 +49,7 @@ func configFor(idp *accesstest.IdP) oidc.Config {
 		ClientID:     idp.ClientID(),
 		ClientSecret: access.NewSecret(idp.ClientSecret()),
 		RedirectURL:  appCallback,
+		Name:         "Authelia",
 	}
 }
 
@@ -232,11 +233,8 @@ func flowAccepted(t *testing.T) {
 	if c.Email != accesstest.DefaultIdPEmail || !c.EmailVerified || c.PreferredUsername != accesstest.DefaultIdPUsername {
 		t.Errorf("Claims = %+v, want the IdP's user", c)
 	}
-	if c.AuthTime.IsZero() {
-		t.Error("AuthTime is zero, want the IdP's auth_time")
-	}
-	if _, ok := c.Raw["sub"]; !ok {
-		t.Error("Raw lacks sub")
+	if got := c.Strings["sub"]; !slices.Equal(got, []string{accesstest.DefaultIdPSubject}) {
+		t.Errorf("Strings[sub] = %q, want the IdP's subject", got)
 	}
 	if !cleared(f.resp, b.flowCookie()) {
 		t.Error("Finish did not clear the flow cookie")
@@ -346,13 +344,13 @@ func flowClaims(t *testing.T) {
 			}
 		}, accesstest.IdPOptions{EmailVerified: "false"}},
 		"groups_string": {func(t *testing.T, c oidc.Claims) {
-			if got, ok := c.Strings("groups"); !ok || !slices.Equal(got, []string{"admins"}) {
-				t.Errorf("Strings(groups) = %q, %t; want [admins]", got, ok)
+			if got, ok := c.Strings["groups"]; !ok || !slices.Equal(got, []string{"admins"}) {
+				t.Errorf("Strings[groups] = %q, %t; want [admins]", got, ok)
 			}
 		}, accesstest.IdPOptions{Groups: "admins"}},
 		"groups_array": {func(t *testing.T, c oidc.Claims) {
-			if got, ok := c.Strings("groups"); !ok || !slices.Equal(got, []string{"staff", "admins"}) {
-				t.Errorf("Strings(groups) = %q, %t; want [staff admins]", got, ok)
+			if got, ok := c.Strings["groups"]; !ok || !slices.Equal(got, []string{"staff", "admins"}) {
+				t.Errorf("Strings[groups] = %q, %t; want [staff admins]", got, ok)
 			}
 		}, accesstest.IdPOptions{Groups: []string{"staff", "admins"}}},
 	}
@@ -1073,7 +1071,7 @@ func outboundTokenRedirect(t *testing.T) {
 func flowConfig(t *testing.T) {
 	t.Run("http_issuer", func(t *testing.T) {
 		t.Parallel()
-		cfg := oidc.Config{IssuerURL: "http://idp.example", ClientID: "c", RedirectURL: appCallback}
+		cfg := oidc.Config{IssuerURL: "http://idp.example", ClientID: "c", RedirectURL: appCallback, Name: "Authelia"}
 		if _, err := oidc.NewProvider(t.Context(), cfg); !errors.Is(err, oidc.ErrConfigInvalid) {
 			t.Errorf("NewProvider with a non-loopback http issuer = %v, want ErrConfigInvalid", err)
 		}
@@ -1387,7 +1385,7 @@ func TestProviderPrinting(t *testing.T) {
 			// TestSealerPrinting pins the sealer's ring.
 			Types: []string{"access.Sealer"},
 			Fields: []string{
-				"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Scopes",
+				"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 				// The app's own logger.
 				"oidc.Config.Logger",
 				// The caller's own transport and jar, the SSRF guard among them.

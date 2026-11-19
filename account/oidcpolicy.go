@@ -48,7 +48,7 @@ func (a OIDCAdmission) admit(claims oidc.Claims) error { //nolint:gocritic // hu
 	if a.Claim == "" {
 		return nil
 	}
-	if values, ok := claims.Strings(a.Claim); ok && slices.ContainsFunc(values, func(v string) bool { return slices.Contains(a.AllowedValues, v) }) {
+	if slices.ContainsFunc(claims.Strings[a.Claim], func(v string) bool { return slices.Contains(a.AllowedValues, v) }) {
 		return nil
 	}
 	return ErrNotAdmitted
@@ -97,7 +97,7 @@ func (p Provisioning) role(claims oidc.Claims) (role access.Role, readable bool)
 	if p.RoleClaim == "" {
 		return base, true
 	}
-	values, ok := claims.Strings(p.RoleClaim)
+	values, ok := claims.Strings[p.RoleClaim]
 	if !ok {
 		return base, false
 	}

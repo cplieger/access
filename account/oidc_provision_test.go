@@ -47,13 +47,13 @@ func TestRoleSync(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: opsAdmin(!tc.disabled)})
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: opsAdmin(!tc.disabled)})
 			mustOwner(t, f.mem, "root")
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			u.Role, u.Owner = tc.start, tc.owner
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, withClaim(claims, "groups", tc.raw))
+			out, err := f.complete(t, localClient, flow, claims)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("OIDCComplete = %+v, %v; want SignedIn", out, err)
 			}
@@ -97,7 +97,7 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: opsAdmin(true)})
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: opsAdmin(true)})
 			mustOwner(t, f.mem, "root")
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			u.Role = tc.start
@@ -107,7 +107,7 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 				t.Fatalf("the phone's session before the sync has role %s, want %s", before.User.Role, tc.start)
 			}
 			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, withClaim(claims, "groups", tc.raw))
+			out, err := f.complete(t, localClient, flow, claims)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
 				t.Fatalf("OIDCComplete = %+v, %v; want SignedIn", out, err)
 			}

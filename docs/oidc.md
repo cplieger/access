@@ -4,7 +4,7 @@ The `oidc` package signs a user in with an OpenID Connect provider. It verifies 
 
 ## The provider
 
-`oidc.NewProvider` takes an `oidc.Config`, runs discovery and fetches the provider's key set. `Config.Validate` requires a client ID and an `https` issuer and redirect URL. It also accepts `http` on a loopback host, such as a local test provider. `Scopes` defaults to `openid`, `profile` and `email`, and a list you set must include `openid`. `Validate` also checks that the largest flow cookie fits, as "The flow cookie" describes. It makes no request, and `NewProvider` calls it first, so every `ErrConfigInvalid` a configuration can earn comes from `Validate`: call it when an owner saves the settings, and show its error on the field it names.
+`oidc.NewProvider` takes an `oidc.Config`, runs discovery and fetches the provider's key set. `Config.Validate` requires a client ID, a `Name` and an `https` issuer and redirect URL. It also accepts `http` on a loopback host, such as a local test provider. `Name` is the provider's display name, which the sign-in screens show: it must pass `access.NormalizeDisplayName` at 64 code points (RFC 8266's Nickname profile), and the provider keeps the mapped form, so `"  Authelia  "` is shown as `Authelia`. `Scopes` defaults to `openid`, `profile` and `email`, and a list you set must include `openid`. `Validate` also checks that the largest flow cookie fits, as "The flow cookie" describes. It makes no request, and `NewProvider` calls it first, so every `ErrConfigInvalid` a configuration can earn comes from `Validate`: call it when an owner saves the settings, and show its error on the field it names.
 
 Discovery reads the issuer with one trailing `/` removed, followed by `/.well-known/openid-configuration`, so an issuer such as `https://tenant.auth0.com/` works. The document's `issuer` must equal `Config.IssuerURL` exactly, trailing slash included.
 
@@ -134,10 +134,10 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 | `nbf` | no | a time no later than now plus 5 minutes |
 | `nonce` | yes | a string equal to the sealed nonce |
 | `auth_time` | for a link, a step-up and an invite | a time no earlier than 60 seconds before the flow began |
-| `email`, `preferred_username`, `name` | no | a string |
+| `email`, `preferred_username` | no | a string |
 | `email_verified` | no | a boolean, or the string `"true"` or `"false"` |
 
-A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified`, `preferred_username` and `name`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. Any other claim is never type-checked and stays in `Claims.Raw`. `at_hash` is not checked, because the access token is never used.
+A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. Any other claim, `name` among them, is never type-checked. `Claims.Strings` holds every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape; the admission and role rules read it. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. `Claims.Identity.Issuer` is always `Config.IssuerURL`, so both forms give one identity.
 
@@ -194,7 +194,7 @@ These stay as they were:
 - the discovery URL for an issuer with a trailing slash
 - Google's `iss` without a scheme
 - a token without a `kid`, tried against every key that fits, and a shared `kid`, tried across its keys
-- `null` read as absent on `nbf`, `auth_time`, `email`, `email_verified`, `preferred_username` and `name`
+- `null` read as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`
 - no type check on any claim the claim table does not name
 
 The tests check the package against RFC 7515, 7517, 7518, 7519 and 8037, OpenID Connect Core 1.0 and Discovery 1.0, with their published examples and the Wycheproof test vectors. `THIRD_PARTY_NOTICES.md` credits the copied test data and the list of primes the CVE-2017-15361 check takes from the ROCA detector.

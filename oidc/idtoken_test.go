@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 const (
@@ -23,10 +24,10 @@ const (
 
 var tokenNow = time.Unix(1_760_000_000, 0)
 
-func rulesFor(intent Intent) *claimRules {
+func rulesFor(intent wiring.OIDCIntent) *claimRules {
 	return &claimRules{
 		now:      tokenNow,
-		flow:     Flow{Intent: intent, BeganAt: tokenNow.Add(-30 * time.Second)},
+		flow:     wiring.OIDCFlow{Intent: intent, BeganAt: tokenNow.Add(-30 * time.Second)},
 		issuer:   testIssuer,
 		clientID: testClient,
 		nonce:    testNonce,
@@ -61,7 +62,7 @@ func withMember(payload []byte, member string) []byte {
 
 func raw(s string) json.RawMessage { return json.RawMessage(s) }
 
-func mustAccept(t *testing.T, payload []byte, r *claimRules) Claims {
+func mustAccept(t *testing.T, payload []byte, r *claimRules) wiring.OIDCClaims {
 	t.Helper()
 	c, err := checkIDToken(payload, r)
 	if err != nil {
@@ -76,38 +77,27 @@ func wantRefused(t *testing.T, payload []byte, r *claimRules, want error) {
 	if !errors.Is(err, want) {
 		t.Errorf("checkIDToken(%.200s) = %v, want %v", payload, err, want)
 	}
-	if !reflect.DeepEqual(c, Claims{}) {
+	if !reflect.DeepEqual(c, wiring.OIDCClaims{}) {
 		t.Errorf("checkIDToken(%.200s) Claims = %+v on a refusal, want zero", payload, c)
 	}
 }
 
 // OpenID Connect Core 1.0 §2 and §3.1.3.7: a token carrying every required
 // claim, each of its type and rule, is accepted; the identity is the
-// configured issuer and the subject, and Raw holds every claim.
+// configured issuer and the subject.
 func TestIDToken_Accepted(t *testing.T) {
 	t.Parallel()
 	payload := idToken(t, map[string]any{
-		"email": "a@example.com", "email_verified": true, "preferred_username": "alice", "name": "Alice",
+		"email": "a@example.com", "email_verified": true, "preferred_username": "alice",
 		"auth_time": tokenNow.Add(-10 * time.Second).Unix(), "groups": []string{"g"}, "azp": testClient,
 		"nbf": tokenNow.Add(-time.Minute).Unix(),
 	})
-	c := mustAccept(t, payload, rulesFor(IntentSignIn))
+	c := mustAccept(t, payload, rulesFor(wiring.OIDCSignIn))
 	if want := (access.OIDCIdentity{Issuer: testIssuer, Subject: testSubject}); c.Identity != want {
 		t.Errorf("Identity = %+v, want %+v", c.Identity, want)
 	}
-	if c.Email != "a@example.com" || !c.EmailVerified || c.PreferredUsername != "alice" || c.Name != "Alice" {
+	if c.Email != "a@example.com" || !c.EmailVerified || c.PreferredUsername != "alice" {
 		t.Errorf("Claims = %+v, want the profile claims read", c)
-	}
-	if want := tokenNow.Add(-10 * time.Second); !c.AuthTime.Equal(want) {
-		t.Errorf("AuthTime = %v, want %v", c.AuthTime, want)
-	}
-	for _, name := range []string{"iss", "sub", "aud", "nonce", "iat", "exp", "nbf", "azp", "auth_time", "email", "groups"} {
-		if _, ok := c.Raw[name]; !ok {
-			t.Errorf("Raw lacks %s", name)
-		}
-	}
-	if got := string(c.Raw["groups"]); got != `["g"]` {
-		t.Errorf(`Raw["groups"] = %s, want ["g"]`, got)
 	}
 }
 
@@ -117,7 +107,7 @@ func TestIDToken_Accepted(t *testing.T) {
 // (PyJWT CVE-2024-53861, a partial issuer match).
 func TestIDToken_Issuer(t *testing.T) {
 	t.Parallel()
-	mustAccept(t, idToken(t, nil), rulesFor(IntentSignIn))
+	mustAccept(t, idToken(t, nil), rulesFor(wiring.OIDCSignIn))
 	for name, iss := range map[string]any{
 		"a number":       5,
 		"null":           raw(`null`),
@@ -134,12 +124,12 @@ func TestIDToken_Issuer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"iss": iss}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"iss": iss}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "iss"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+		wantRefused(t, idToken(t, nil, "iss"), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -149,7 +139,7 @@ func TestIDToken_Issuer(t *testing.T) {
 func TestIDToken_Subject(t *testing.T) {
 	t.Parallel()
 	for _, sub := range []string{"a", strings.Repeat("a", 255), "a b", "!~", "248289761001"} {
-		if c := mustAccept(t, idToken(t, map[string]any{"sub": sub}), rulesFor(IntentSignIn)); c.Identity.Subject != sub {
+		if c := mustAccept(t, idToken(t, map[string]any{"sub": sub}), rulesFor(wiring.OIDCSignIn)); c.Identity.Subject != sub {
 			t.Errorf("Identity.Subject = %q, want %q", c.Identity.Subject, sub)
 		}
 	}
@@ -168,12 +158,12 @@ func TestIDToken_Subject(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"sub": sub}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"sub": sub}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "sub"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+		wantRefused(t, idToken(t, nil, "sub"), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -190,7 +180,7 @@ func TestIDToken_Audience(t *testing.T) {
 	} {
 		t.Run("accepted "+name, func(t *testing.T) {
 			t.Parallel()
-			mustAccept(t, idToken(t, map[string]any{"aud": aud}), rulesFor(IntentSignIn))
+			mustAccept(t, idToken(t, map[string]any{"aud": aud}), rulesFor(wiring.OIDCSignIn))
 		})
 	}
 	for name, aud := range map[string]any{
@@ -208,12 +198,12 @@ func TestIDToken_Audience(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"aud": aud}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"aud": aud}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "aud"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+		wantRefused(t, idToken(t, nil, "aud"), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -221,8 +211,8 @@ func TestIDToken_Audience(t *testing.T) {
 // string equal to the client ID, whatever the audience count.
 func TestIDToken_AuthorizedParty(t *testing.T) {
 	t.Parallel()
-	mustAccept(t, idToken(t, map[string]any{"azp": testClient}), rulesFor(IntentSignIn))
-	mustAccept(t, idToken(t, map[string]any{"azp": testClient, "aud": []string{testClient, testClient}}), rulesFor(IntentSignIn))
+	mustAccept(t, idToken(t, map[string]any{"azp": testClient}), rulesFor(wiring.OIDCSignIn))
+	mustAccept(t, idToken(t, map[string]any{"azp": testClient, "aud": []string{testClient, testClient}}), rulesFor(wiring.OIDCSignIn))
 	for name, azp := range map[string]any{
 		"another client": "other",
 		"empty":          "",
@@ -232,7 +222,7 @@ func TestIDToken_AuthorizedParty(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"azp": azp}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"azp": azp}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -254,8 +244,8 @@ var numericDateRefusals = map[string]json.RawMessage{
 // seconds past it is accepted and one at 5 minutes is not.
 func TestIDToken_Expiry(t *testing.T) {
 	t.Parallel()
-	mustAccept(t, idToken(t, map[string]any{"exp": tokenNow.Add(-4*time.Minute - 59*time.Second).Unix()}), rulesFor(IntentSignIn))
-	mustAccept(t, idToken(t, map[string]any{"exp": raw(`1760000000.5`), "iat": tokenNow.Add(-time.Hour).Unix()}), rulesFor(IntentSignIn))
+	mustAccept(t, idToken(t, map[string]any{"exp": tokenNow.Add(-4*time.Minute - 59*time.Second).Unix()}), rulesFor(wiring.OIDCSignIn))
+	mustAccept(t, idToken(t, map[string]any{"exp": raw(`1760000000.5`), "iat": tokenNow.Add(-time.Hour).Unix()}), rulesFor(wiring.OIDCSignIn))
 	for name, exp := range map[string]int64{
 		"5 minutes past":          tokenNow.Add(-5 * time.Minute).Unix(),
 		"5 minutes 1 second past": tokenNow.Add(-5*time.Minute - time.Second).Unix(),
@@ -263,18 +253,18 @@ func TestIDToken_Expiry(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"exp": exp, "iat": exp - 60}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"exp": exp, "iat": exp - 60}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	for name, exp := range numericDateRefusals {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"exp": exp}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"exp": exp}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "exp"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+		wantRefused(t, idToken(t, nil, "exp"), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -283,18 +273,18 @@ func TestIDToken_Expiry(t *testing.T) {
 func TestIDToken_IssuedAt(t *testing.T) {
 	t.Parallel()
 	for _, ahead := range []time.Duration{4*time.Minute + 59*time.Second, 5 * time.Minute} {
-		mustAccept(t, idToken(t, map[string]any{"iat": tokenNow.Add(ahead).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(IntentSignIn))
+		mustAccept(t, idToken(t, map[string]any{"iat": tokenNow.Add(ahead).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(wiring.OIDCSignIn))
 	}
-	wantRefused(t, idToken(t, map[string]any{"iat": tokenNow.Add(5*time.Minute + time.Second).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+	wantRefused(t, idToken(t, map[string]any{"iat": tokenNow.Add(5*time.Minute + time.Second).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	for name, iat := range numericDateRefusals {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"iat": iat}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"iat": iat}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "iat"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+		wantRefused(t, idToken(t, nil, "iat"), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -303,15 +293,15 @@ func TestIDToken_IssuedAt(t *testing.T) {
 func TestIDToken_NotBefore(t *testing.T) {
 	t.Parallel()
 	for _, nbf := range []any{tokenNow.Add(4*time.Minute + 59*time.Second).Unix(), tokenNow.Add(5 * time.Minute).Unix(), raw(`null`), 0} {
-		mustAccept(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(IntentSignIn))
+		mustAccept(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(wiring.OIDCSignIn))
 	}
-	wantRefused(t, idToken(t, map[string]any{"nbf": tokenNow.Add(5*time.Minute + time.Second).Unix()}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+	wantRefused(t, idToken(t, map[string]any{"nbf": tokenNow.Add(5*time.Minute + time.Second).Unix()}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 	refusals := maps.Clone(numericDateRefusals)
 	delete(refusals, "null")
 	for name, nbf := range refusals {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -324,7 +314,7 @@ func TestIDToken_NotBefore(t *testing.T) {
 func TestIDToken_Nonce(t *testing.T) {
 	t.Parallel()
 	fresh := tokenNow.Unix()
-	for _, intent := range []Intent{IntentSignIn, IntentLink, IntentStepUp} {
+	for _, intent := range []wiring.OIDCIntent{wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp} {
 		for name, tc := range map[string]struct {
 			want    error
 			payload []byte
@@ -363,38 +353,35 @@ func TestIDToken_TypesBeforeComparisons(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			set["nonce"] = "other-nonce"
-			wantRefused(t, idToken(t, set), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, set), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
 
-// OpenID Connect Core 1.0 §5.1: email, preferred_username and name are
-// strings and email_verified a boolean; auth_time is a NumericDate
-// (Core 1.0 §2). null reads as absent on each, and email_verified also takes
-// the strings "true" and "false", as providers send and go-oidc's
-// stringAsBool read.
+// OpenID Connect Core 1.0 §5.1: email and preferred_username are strings
+// and email_verified a boolean; auth_time is a NumericDate (Core 1.0 §2).
+// null reads as absent on each, and email_verified also takes the strings
+// "true" and "false", as providers send and go-oidc's stringAsBool read.
 func TestIDToken_ProfileClaims(t *testing.T) {
 	t.Parallel()
 	c := mustAccept(t, idToken(t, map[string]any{
-		"email": raw(`null`), "preferred_username": raw(`null`), "name": raw(`null`),
+		"email": raw(`null`), "preferred_username": raw(`null`),
 		"email_verified": raw(`null`), "auth_time": raw(`null`),
-	}), rulesFor(IntentSignIn))
-	if c.Email != "" || c.PreferredUsername != "" || c.Name != "" || c.EmailVerified || !c.AuthTime.IsZero() {
+	}), rulesFor(wiring.OIDCSignIn))
+	if c.Email != "" || c.PreferredUsername != "" || c.EmailVerified {
 		t.Errorf("Claims of null profile claims = %+v, want zero fields", c)
 	}
 	for v, want := range map[string]bool{`true`: true, `false`: false, `"true"`: true, `"false"`: false, `null`: false} {
-		if c := mustAccept(t, idToken(t, map[string]any{"email_verified": raw(v)}), rulesFor(IntentSignIn)); c.EmailVerified != want {
+		if c := mustAccept(t, idToken(t, map[string]any{"email_verified": raw(v)}), rulesFor(wiring.OIDCSignIn)); c.EmailVerified != want {
 			t.Errorf("email_verified %s: EmailVerified = %v, want %v", v, c.EmailVerified, want)
 		}
 	}
-	if c := mustAccept(t, idToken(t, nil), rulesFor(IntentSignIn)); c.EmailVerified || c.Email != "" || !c.AuthTime.IsZero() {
+	if c := mustAccept(t, idToken(t, nil), rulesFor(wiring.OIDCSignIn)); c.EmailVerified || c.Email != "" || c.PreferredUsername != "" {
 		t.Errorf("Claims without profile claims = %+v, want zero fields", c)
 	}
 	for name, set := range map[string]map[string]any{
 		"email a number":              {"email": 5},
 		"preferred_username an array": {"preferred_username": []string{"a"}},
-		"name an object":              {"name": map[string]string{}},
-		"name a boolean":              {"name": true},
 		`email_verified "yes"`:        {"email_verified": "yes"},
 		`email_verified "TRUE"`:       {"email_verified": "TRUE"},
 		"email_verified a number":     {"email_verified": 1},
@@ -407,26 +394,25 @@ func TestIDToken_ProfileClaims(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, set), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, idToken(t, set), rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
 
 // RFC 7519 §4: claims an implementation does not understand must be
-// ignored, so a null at_hash, picture, groups or custom claim is never
-// type-checked; it stays in Raw, where Strings reports false for null.
+// ignored, so a null at_hash, picture, groups or custom claim, and a claim of
+// any other shape, a number past float64's range included (RFC 8259 §6), is
+// never type-checked; none is a string or an array of strings, so none is in
+// Strings.
 func TestIDToken_UnreadClaims(t *testing.T) {
 	t.Parallel()
 	c := mustAccept(t, idToken(t, map[string]any{
 		"at_hash": raw(`null`), "picture": raw(`null`), "groups": raw(`null`), "x-custom": raw(`null`),
-		"amr": raw(`5`), "hd": raw(`{"a":[1,{"b":null}]}`),
-	}), rulesFor(IntentSignIn))
-	if got, ok := c.Strings("groups"); ok {
-		t.Errorf(`Strings("groups") = %q, true for null; want false`, got)
-	}
-	for _, name := range []string{"at_hash", "picture", "groups", "x-custom", "amr", "hd"} {
-		if _, ok := c.Raw[name]; !ok {
-			t.Errorf("Raw lacks %s", name)
+		"amr": raw(`5`), "hd": raw(`{"a":[1,{"b":null}]}`), "big": raw(`1E1000`),
+	}), rulesFor(wiring.OIDCSignIn))
+	for _, name := range []string{"at_hash", "picture", "groups", "x-custom", "amr", "hd", "big"} {
+		if got, ok := c.Strings[name]; ok {
+			t.Errorf("Strings[%s] = %q, want absent", name, got)
 		}
 	}
 }
@@ -435,7 +421,7 @@ func TestIDToken_UnreadClaims(t *testing.T) {
 // flow and the access token is never used, so a wrong one is not checked.
 func TestIDToken_AccessTokenHashUnchecked(t *testing.T) {
 	t.Parallel()
-	mustAccept(t, idToken(t, map[string]any{"at_hash": "not-the-hash"}), rulesFor(IntentSignIn))
+	mustAccept(t, idToken(t, map[string]any{"at_hash": "not-the-hash"}), rulesFor(wiring.OIDCSignIn))
 }
 
 // RFC 7519 §7.2 step 10 and RFC 8259 §4, §8.1: the payload is one JSON
@@ -461,7 +447,7 @@ func TestIDToken_Payload(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, payload, rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
+			wantRefused(t, payload, rulesFor(wiring.OIDCSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -473,7 +459,7 @@ func TestIDToken_Payload(t *testing.T) {
 // alone. Either form is one identity, the configured issuer's.
 func TestIDToken_GoogleIssuer(t *testing.T) {
 	t.Parallel()
-	google := rulesFor(IntentSignIn)
+	google := rulesFor(wiring.OIDCSignIn)
 	google.issuer = googleIss
 	for _, iss := range []string{googleIss, "accounts.google.com"} {
 		c := mustAccept(t, idToken(t, map[string]any{"iss": iss}), google)
@@ -484,9 +470,9 @@ func TestIDToken_GoogleIssuer(t *testing.T) {
 	for _, iss := range []string{"http://accounts.google.com", "accounts.google.com/", "ACCOUNTS.GOOGLE.COM", "https://accounts.google.com/", "www.accounts.google.com"} {
 		wantRefused(t, idToken(t, map[string]any{"iss": iss}), google, access.ErrOIDCTokenInvalid)
 	}
-	slash := rulesFor(IntentSignIn)
+	slash := rulesFor(wiring.OIDCSignIn)
 	slash.issuer = googleIss + "/"
-	for name, r := range map[string]*claimRules{"another issuer": rulesFor(IntentSignIn), "Google with a slash": slash} {
+	for name, r := range map[string]*claimRules{"another issuer": rulesFor(wiring.OIDCSignIn), "Google with a slash": slash} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			wantRefused(t, idToken(t, map[string]any{"iss": "accounts.google.com"}), r, access.ErrOIDCTokenInvalid)
@@ -499,8 +485,8 @@ func TestIDToken_GoogleIssuer(t *testing.T) {
 // began, less 60 seconds of skew; a sign-in needs none.
 func TestIDToken_AuthTime(t *testing.T) {
 	t.Parallel()
-	began := rulesFor(IntentLink).flow.BeganAt
-	for _, intent := range []Intent{IntentLink, IntentStepUp, IntentInvite} {
+	began := rulesFor(wiring.OIDCLink).flow.BeganAt
+	for _, intent := range []wiring.OIDCIntent{wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite} {
 		t.Run(string(intent), func(t *testing.T) {
 			t.Parallel()
 			for _, before := range []time.Duration{59 * time.Second, 60 * time.Second, 0, -10 * time.Second} {
@@ -520,6 +506,6 @@ func TestIDToken_AuthTime(t *testing.T) {
 			}
 		})
 	}
-	mustAccept(t, idToken(t, nil), rulesFor(IntentSignIn))
-	mustAccept(t, idToken(t, map[string]any{"auth_time": began.Add(-time.Hour).Unix()}), rulesFor(IntentSignIn))
+	mustAccept(t, idToken(t, nil), rulesFor(wiring.OIDCSignIn))
+	mustAccept(t, idToken(t, map[string]any{"auth_time": began.Add(-time.Hour).Unix()}), rulesFor(wiring.OIDCSignIn))
 }

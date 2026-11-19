@@ -2,7 +2,6 @@ package oidc
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"math"
 	"net/http"
@@ -15,12 +14,13 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"pgregory.net/rapid"
 )
 
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
-	valid := Config{IssuerURL: "https://idp.example", ClientID: "client", RedirectURL: "https://app.example/callback"}
+	valid := Config{IssuerURL: "https://idp.example", ClientID: "client", RedirectURL: "https://app.example/callback", Name: "Authelia"}
 	accepted := map[string]func(*Config){
 		"https":               func(*Config) {},
 		"issuer with path":    func(c *Config) { c.IssuerURL = "https://idp.example/realms/main" },
@@ -79,8 +79,8 @@ func TestConfigValidate(t *testing.T) {
 func sampleFlowState() flowState {
 	return flowState{
 		state: "state", nonce: "nonce", verifier: "verifier",
-		flow: Flow{
-			Intent: IntentStepUp, SessionID: "session", UserID: 42,
+		flow: wiring.OIDCFlow{
+			Intent: wiring.OIDCStepUp, SessionID: "session", UserID: 42,
 			BeganAt: time.UnixMilli(1_760_000_000_123), Redirect: "/settings?tab=keys",
 		},
 		issuer: "https://idp.example", clientID: "client", redirectURL: "https://app.example/cb",
@@ -92,7 +92,7 @@ func TestFlowFrame(t *testing.T) {
 	t.Run("round_trip", func(t *testing.T) {
 		t.Parallel()
 		rapid.Check(t, func(t *rapid.T) {
-			intent := rapid.SampledFrom([]Intent{IntentSignIn, IntentLink, IntentStepUp, IntentInvite}).Draw(t, "intent")
+			intent := rapid.SampledFrom([]wiring.OIDCIntent{wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite}).Draw(t, "intent")
 			s := flowState{
 				state:       rapid.String().Draw(t, "state"),
 				nonce:       rapid.String().Draw(t, "nonce"),
@@ -100,17 +100,17 @@ func TestFlowFrame(t *testing.T) {
 				issuer:      rapid.String().Draw(t, "issuer"),
 				clientID:    rapid.String().Draw(t, "clientID"),
 				redirectURL: rapid.String().Draw(t, "redirectURL"),
-				flow: Flow{
+				flow: wiring.OIDCFlow{
 					Intent:   intent,
 					Redirect: rapid.String().Draw(t, "redirect"),
 					BeganAt:  time.UnixMilli(rapid.Int64().Draw(t, "beganAt")),
 				},
 			}
 			switch intent {
-			case IntentLink, IntentStepUp:
+			case wiring.OIDCLink, wiring.OIDCStepUp:
 				s.flow.SessionID = rapid.StringN(1, -1, maxSessionIDBytes).Draw(t, "sessionID")
 				s.flow.UserID = rapid.Int64Range(1, math.MaxInt64).Draw(t, "userID")
-			case IntentInvite:
+			case wiring.OIDCInvite:
 				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, MaxInviteHashBytes).Draw(t, "inviteHash")
 			}
 			got, ok := decodeFlowState(s.encode())
@@ -150,19 +150,19 @@ func TestFlowFrame(t *testing.T) {
 			"unknown intent":          func(s *flowState) { s.flow.Intent = "admin" },
 			"step-up no session":      func(s *flowState) { s.flow.SessionID = "" },
 			"step-up no user":         func(s *flowState) { s.flow.UserID = 0 },
-			"sign-in with a user":     func(s *flowState) { s.flow.Intent = IntentSignIn },
+			"sign-in with a user":     func(s *flowState) { s.flow.Intent = wiring.OIDCSignIn },
 			"step-up with a hash":     func(s *flowState) { s.flow.InviteHash = hash },
-			"sign-in with a hash":     func(s *flowState) { s.flow = Flow{Intent: IntentSignIn, InviteHash: hash} },
-			"invite without a hash":   func(s *flowState) { s.flow = Flow{Intent: IntentInvite} },
-			"invite with a session":   func(s *flowState) { s.flow.Intent, s.flow.InviteHash = IntentInvite, hash },
-			"invite with a long hash": func(s *flowState) { s.flow = Flow{Intent: IntentInvite, InviteHash: append(hash, 'f')} },
+			"sign-in with a hash":     func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCSignIn, InviteHash: hash} },
+			"invite without a hash":   func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite} },
+			"invite with a session":   func(s *flowState) { s.flow.Intent, s.flow.InviteHash = wiring.OIDCInvite, hash },
+			"invite with a long hash": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite, InviteHash: append(hash, 'f')} },
 		} {
 			s := sampleFlowState()
 			mod(&s)
 			cases[name] = s.encode()
 		}
 		overflow := []byte{flowFrameVersion}
-		for _, v := range []string{"s", "n", "v", string(IntentLink), "sid"} {
+		for _, v := range []string{"s", "n", "v", string(wiring.OIDCLink), "sid"} {
 			overflow = appendString(overflow, v)
 		}
 		overflow = append(overflow, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01)
@@ -189,25 +189,6 @@ func version1Frame(s *flowState) []byte {
 		b = appendString(b, v)
 	}
 	return b
-}
-
-func TestClaimsStrings(t *testing.T) {
-	t.Parallel()
-	c := Claims{Raw: map[string]json.RawMessage{
-		"one": json.RawMessage(`"admins"`), "many": json.RawMessage(`["a","b"]`), "empty": json.RawMessage(`[]`),
-		"null": json.RawMessage(`null`), "number": json.RawMessage(`3`), "mixed": json.RawMessage(`["a",1]`),
-		"null element": json.RawMessage(`["a",null]`),
-	}}
-	for name, want := range map[string][]string{"one": {"admins"}, "many": {"a", "b"}, "empty": {}} {
-		if got, ok := c.Strings(name); !ok || !slices.Equal(got, want) {
-			t.Errorf("Strings(%q) = %q, %t; want %q, true", name, got, ok, want)
-		}
-	}
-	for _, name := range []string{"absent", "null", "number", "mixed", "null element"} {
-		if got, ok := c.Strings(name); ok {
-			t.Errorf("Strings(%q) = %q, true; want false", name, got)
-		}
-	}
 }
 
 func TestUsernameCandidate(t *testing.T) {
@@ -267,7 +248,7 @@ func TestProviderError(t *testing.T) {
 func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 	t.Parallel()
 	newWith := func(clientID string) error {
-		_, err := NewProvider(t.Context(), Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb"})
+		_, err := NewProvider(t.Context(), Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia"})
 		return err
 	}
 	if err := newWith("client"); !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
@@ -297,7 +278,7 @@ func TestValidateSizesTheFlow(t *testing.T) {
 	}
 	clock := func() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
 	configWith := func(clientID string, own bool) Config {
-		c := Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb"}
+		c := Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia"}
 		if own {
 			c.FlowSealer, c.Now = appSealer, clock
 		}
@@ -337,7 +318,7 @@ func TestValidateSizesTheFlow(t *testing.T) {
 func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	t.Parallel()
 	configWith := func(clientID string) Config {
-		return Config{IssuerURL: "https://idp.example", ClientID: clientID, RedirectURL: "https://app.example/cb", FlowSealer: access.NewEphemeralSealer(), Now: time.Now}
+		return Config{IssuerURL: "https://idp.example", ClientID: clientID, RedirectURL: "https://app.example/cb", Name: "Authelia", FlowSealer: access.NewEphemeralSealer(), Now: time.Now}
 	}
 	longest := sort.Search(access.MaxSealPayload, func(n int) bool {
 		cfg := configWith(strings.Repeat("c", n))
@@ -346,14 +327,14 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	p := &Provider{cfg: configWith(strings.Repeat("c", longest))}
 	session := access.CookieConfig{Name: strings.Repeat("n", access.MaxCookieNameBytes)}
 	redirect := "/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1)
-	for name, req := range map[string]BeginRequest{
-		"step_up": {Intent: IntentStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), UserID: math.MaxInt64, Redirect: redirect},
-		"invite":  {Intent: IntentInvite, InviteHash: []byte(strings.Repeat("f", MaxInviteHashBytes)), Redirect: redirect},
+	for name, req := range map[string]wiring.OIDCBegin{
+		"step_up": {Intent: wiring.OIDCStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), UserID: math.MaxInt64, Redirect: redirect},
+		"invite":  {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("f", MaxInviteHashBytes)), Redirect: redirect},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
-			if _, err := p.Begin(rec, httptest.NewRequest(http.MethodPost, "https://app.example/auth/start", nil), session, req); err != nil {
+			if _, err := p.begin(rec, httptest.NewRequest(http.MethodPost, "https://app.example/auth/start", nil), session, req); err != nil {
 				t.Fatalf("Begin under a %d-byte client ID: %v", longest, err)
 			}
 			set := rec.Result().Cookies()
@@ -367,23 +348,23 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	}
 }
 
-// TestBeginRequestInviteHash is BeginRequest.check's invite arm: a hash of
-// 1 to MaxInviteHashBytes bytes, and no session or user.
-func TestBeginRequestInviteHash(t *testing.T) {
+// TestCheckBeginInviteHash is checkBegin's invite arm: a hash of 1 to
+// MaxInviteHashBytes bytes, and no session or user.
+func TestCheckBeginInviteHash(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{0: false, 1: true, MaxInviteHashBytes: true, MaxInviteHashBytes + 1: false} {
-		req := BeginRequest{Intent: IntentInvite, InviteHash: make([]byte, n)}
-		if err := req.check(); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
+		req := wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: make([]byte, n)}
+		if err := checkBegin(&req); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
 			t.Errorf("check() of a %d-byte invite hash = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
 		}
 	}
 }
 
-func TestBeginRequestSessionIDBound(t *testing.T) {
+func TestCheckBeginSessionIDBound(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{64: true, 65: false} {
-		req := BeginRequest{Intent: IntentLink, SessionID: strings.Repeat("f", n), UserID: 1}
-		if err := req.check(); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
+		req := wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: strings.Repeat("f", n), UserID: 1}
+		if err := checkBegin(&req); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
 			t.Errorf("check() of a %d-byte session ID = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
 		}
 	}

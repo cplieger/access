@@ -3,7 +3,6 @@ package account_test
 import (
 	"encoding/json"
 	"errors"
-	"maps"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,19 +13,13 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
-// withClaim is claims with name set to the raw JSON value, or removed when
+// groupsClaim is the IdP's groups claim written as raw JSON, or absent when
 // raw is empty.
-func withClaim(claims oidc.Claims, name, raw string) oidc.Claims {
-	claims.Raw = maps.Clone(claims.Raw)
-	if claims.Raw == nil {
-		claims.Raw = map[string]json.RawMessage{}
-	}
+func groupsClaim(raw string) any {
 	if raw == "" {
-		delete(claims.Raw, name)
-	} else {
-		claims.Raw[name] = json.RawMessage(raw)
+		return nil
 	}
-	return claims
+	return json.RawMessage(raw)
 }
 
 // staffAdmission admits a token whose groups claim holds "staff".
@@ -215,11 +208,11 @@ func TestOIDCAdmission(t *testing.T) {
 	} {
 		t.Run("shape_"+name, func(t *testing.T) {
 			t.Parallel()
-			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: admitted})
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: admitted})
 			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			flow, claims := f.rig.signInFlow(t)
-			_, err := f.complete(t, localClient, flow, withClaim(claims, "groups", tc.raw))
+			_, err := f.complete(t, localClient, flow, claims)
 			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
 				t.Errorf("groups %s: OIDCComplete = %v, want %v", tc.raw, err, tc.want)
 			}
@@ -229,13 +222,14 @@ func TestOIDCAdmission(t *testing.T) {
 	// _claim_names, which admission cannot read and so refuses.
 	t.Run("entra_overage", func(t *testing.T) {
 		t.Parallel()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: admitted})
+		overage := accesstest.IdPOptions{Claims: map[string]any{
+			"_claim_names":   map[string]string{"groups": "src1"},
+			"_claim_sources": map[string]any{"src1": map[string]string{"endpoint": "https://graph.microsoft.com/v1.0/users/x/getMemberObjects"}},
+		}}
+		f := newOIDCFixture(t, newOIDCRig(t, overage), pwOptions{rules: admitted})
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		flow, claims := f.rig.signInFlow(t)
-		claims = withClaim(claims, "groups", "")
-		claims = withClaim(claims, "_claim_names", `{"groups":"src1"}`)
-		claims = withClaim(claims, "_claim_sources", `{"src1":{"endpoint":"https://graph.microsoft.com/v1.0/users/x/getMemberObjects"}}`)
 		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrNotAdmitted) {
 			t.Errorf("an overage token = %v, want ErrNotAdmitted", err)
 		}
@@ -259,19 +253,26 @@ func TestOIDCAdmission(t *testing.T) {
 func TestSingleUserOIDCIdentity(t *testing.T) {
 	t.Parallel()
 	for name, pol := range singleUserPolicies() {
-		setup := func(t *testing.T, rules func() account.Rules) (*oidcFixture, *access.User, *oidcRig) {
+		// setup is an app whose owner's identity is the IdP's default subject,
+		// whose groups claim holds groups.
+		setup := func(t *testing.T, rules func() account.Rules, groups any) (*oidcFixture, *access.User) {
 			t.Helper()
-			other := rigFor(t, "other-subject")
-			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: "staff"}), pwOptions{rules: rules, edit: func(c *account.Config) { c.Policy = pol }})
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groups}), pwOptions{rules: rules, edit: func(c *account.Config) { c.Policy = pol }})
 			owner := mustOwner(t, f.mem, "owner")
 			linkIdentity(t, f.mem, owner, f.rig.identity())
-			return f, owner, other
+			return f, owner
+		}
+		// other is an IdP signing in another subject, whose groups claim holds
+		// groups.
+		other := func(t *testing.T, groups any) *oidcRig {
+			t.Helper()
+			return newOIDCRig(t, accesstest.IdPOptions{Subject: new("other-subject"), Groups: groups})
 		}
 		t.Run(name+"/other_identity_sign_in", func(t *testing.T) {
 			t.Parallel()
-			f, _, other := setup(t, nil)
-			flow, claims := other.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, withClaim(claims, "groups", `"staff"`))
+			f, _ := setup(t, nil, "staff")
+			flow, claims := other(t, "staff").signInFlow(t)
+			out, err := f.complete(t, localClient, flow, claims)
 			if !errors.Is(err, account.ErrInvalidCredentials) || out.Kind == account.OutcomeNotLinked {
 				t.Fatalf("another identity's sign-in = %+v, %v; want ErrInvalidCredentials and no pending link", out, err)
 			}
@@ -284,44 +285,45 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 		})
 		t.Run(name+"/other_identity_step_up", func(t *testing.T) {
 			t.Parallel()
-			f, owner, other := setup(t, nil)
+			f, owner := setup(t, nil, "staff")
 			sess := putSession(t, f.mem, liveSession(t, owner))
-			flow, claims := other.sessionFlow(t, oidc.IntentStepUp, owner, sess.ID)
+			flow, claims := other(t, nil).sessionFlow(t, oidc.IntentStepUp, owner, sess.ID)
 			if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("a step-up by another identity = %v, want ErrInvalidCredentials", err)
 			}
 		})
 		t.Run(name+"/admission_unknown_identity", func(t *testing.T) {
 			t.Parallel()
-			f, _, other := setup(t, rulesWith(staffAdmission))
-			flow, claims := other.signInFlow(t)
+			f, _ := setup(t, rulesWith(staffAdmission), "staff")
+			flow, claims := other(t, nil).signInFlow(t)
 			if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("an unknown identity outside the group = %v, want ErrInvalidCredentials, which reveals no owner", err)
 			}
 		})
 		t.Run(name+"/admission_owner_identity", func(t *testing.T) {
 			t.Parallel()
-			f, _, _ := setup(t, rulesWith(staffAdmission))
+			f, _ := setup(t, rulesWith(staffAdmission), "guests")
 			flow, claims := f.rig.signInFlow(t)
-			if _, err := f.complete(t, localClient, flow, withClaim(claims, "groups", `"guests"`)); !errors.Is(err, account.ErrNotAdmitted) {
+			if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrNotAdmitted) {
 				t.Errorf("the owner's identity outside the group = %v, want ErrNotAdmitted", err)
 			}
 		})
 		for _, allowed := range []bool{false, true} {
 			t.Run(name+"/owner_link_admitted_"+map[bool]string{false: "false", true: "true"}[allowed], func(t *testing.T) {
 				t.Parallel()
-				f, owner, other := setup(t, rulesWith(staffAdmission))
+				f, owner := setup(t, rulesWith(staffAdmission), "staff")
 				linkIdentity(t, f.mem, owner, access.OIDCIdentity{})
 				sess := putSession(t, f.mem, liveSession(t, owner))
-				flow, claims := other.sessionFlow(t, oidc.IntentLink, owner, sess.ID)
-				group := `"guests"`
+				group := "guests"
 				if allowed {
-					group = `"staff"`
+					group = "staff"
 				}
-				_, err := f.complete(t, localClient, flow, withClaim(claims, "groups", group))
+				newcomer := other(t, group)
+				flow, claims := newcomer.sessionFlow(t, oidc.IntentLink, owner, sess.ID)
+				_, err := f.complete(t, localClient, flow, claims)
 				got := storedUser(t, f.mem, owner.ID).OIDC
 				switch {
-				case allowed && (err != nil || got != other.identity()):
+				case allowed && (err != nil || got != newcomer.identity()):
 					t.Errorf("the owner's admitted link = %v, link %+v; want linked", err, got)
 				case !allowed && (!errors.Is(err, account.ErrNotAdmitted) || !got.IsZero()):
 					t.Errorf("the owner's link outside the group = %v, link %+v; want ErrNotAdmitted and no link", err, got)

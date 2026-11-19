@@ -161,7 +161,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	provider, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), RedirectURL: "https://app.example.com/api/auth/oidc/callback", HTTPClient: idp.Client(),
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), RedirectURL: "https://app.example.com/api/auth/oidc/callback", HTTPClient: idp.Client(), Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatal(err)

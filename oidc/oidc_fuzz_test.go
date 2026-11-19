@@ -2,6 +2,7 @@ package oidc
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	json2 "encoding/json/v2"
 	"errors"
 	"slices"
@@ -9,26 +10,37 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
-// FuzzClaimsStrings: any claim value either reads as the string or the
-// strings it holds, by RFC 8259's grammar with unique names and valid
-// UTF-8, or reports false; it never panics.
+// FuzzClaimsStrings: any claim value is in Strings as the string, or the
+// strings it holds, when it is one or an array of them
+// (OpenID Connect Core 1.0 §5.1), and absent for any other value, a number
+// past float64's range included (RFC 8259 §6 leaves the range to the
+// implementation); a payload that is no JSON object with unique names and
+// valid UTF-8 is refused; it never panics.
 func FuzzClaimsStrings(f *testing.F) {
-	for _, seed := range []string{`"admins"`, `["a","b"]`, `[]`, `null`, `3`, `["a",1]`, `{"a":"b"}`, `"\u0000"`, `[`, ``, `[null]`, `["a"] x`, "\"\xff\"", `[{"a":1,"a":2}]`} {
+	for _, seed := range []string{`"admins"`, `["a","b"]`, `[]`, `null`, `3`, `1E1000`, `["a",1E1000]`, `["a",1]`, `{"a":"b"}`, `"\u0000"`, `[`, ``, `[null]`, `["a"] x`, "\"\xff\"", `[{"a":1,"a":2}]`} {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, raw []byte) {
-		got, ok := Claims{Raw: map[string]json.RawMessage{"g": raw}}.Strings("g")
-		var v any
-		if json2.Unmarshal(raw, &v) != nil {
-			if ok {
-				t.Fatalf("Strings(%q) = %q, true for invalid JSON", raw, got)
+		base := fuzzToken(t)
+		payload := []byte(`{"g":` + string(raw) + "," + string(base[1:]))
+		c, err := checkIDToken(payload, rulesFor(wiring.OIDCSignIn))
+		var doc map[string]jsontext.Value
+		if json2.Unmarshal(payload, &doc) != nil {
+			if err == nil {
+				t.Fatalf("checkIDToken accepted %q, which json/v2 refuses as an object", payload)
 			}
 			return
 		}
+		if err != nil {
+			return
+		}
+		got, ok := c.Strings["g"]
+		var v any
+		wantOK := json2.Unmarshal(doc["g"], &v) == nil
 		var want []string
-		wantOK := true
 		switch x := v.(type) {
 		case string:
 			want = []string{x}
@@ -46,7 +58,7 @@ func FuzzClaimsStrings(f *testing.F) {
 			wantOK = false
 		}
 		if ok != wantOK || ok && !slices.Equal(got, want) {
-			t.Fatalf("Strings(%q) = %q, %t; want %q, %t", raw, got, ok, want, wantOK)
+			t.Fatalf("Strings[g] of %q = %q, %t; want %q, %t", raw, got, ok, want, wantOK)
 		}
 	})
 }
@@ -61,7 +73,7 @@ func FuzzEmailVerified(f *testing.F) {
 	f.Fuzz(func(t *testing.T, raw []byte) {
 		base := fuzzToken(t)
 		payload := []byte(`{"email_verified":` + string(raw) + "," + string(base[1:]))
-		got, err := checkIDToken(payload, rulesFor(IntentSignIn))
+		got, err := checkIDToken(payload, rulesFor(wiring.OIDCSignIn))
 		var v any
 		valid := json2.Unmarshal(payload, &v) == nil
 		var verified any
@@ -106,7 +118,7 @@ func FuzzIDTokenClaims(f *testing.F) {
 		f.Add([]byte(seed))
 	}
 	f.Fuzz(func(t *testing.T, payload []byte) {
-		r := rulesFor(IntentSignIn)
+		r := rulesFor(wiring.OIDCSignIn)
 		c, err := checkIDToken(payload, r)
 		if err != nil {
 			return

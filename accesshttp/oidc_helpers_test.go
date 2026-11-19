@@ -38,7 +38,7 @@ func newProvider(t testing.TB, idp *accesstest.IdP, sealer *access.Sealer) *oidc
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: testCallback, HTTPClient: idp.Client(), FlowSealer: sealer,
+		RedirectURL: testCallback, HTTPClient: idp.Client(), FlowSealer: sealer, Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
