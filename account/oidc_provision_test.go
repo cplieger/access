@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // opsAdmin maps the groups claim's "ops" to an admin, syncing at each
@@ -52,10 +51,10 @@ func TestRoleSync(t *testing.T) {
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			u.Role, u.Owner = tc.start, tc.owner
 			linkIdentity(t, f.mem, u, f.rig.identity())
-			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, claims)
+			cb := f.signInFlow(t)
+			out, err := f.complete(t, localClient, cb)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
-				t.Fatalf("OIDCComplete = %+v, %v; want SignedIn", out, err)
+				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 			}
 			if got := storedUser(t, f.mem, u.ID).Role; got != tc.want || out.SignedIn.User.Role != tc.want {
 				t.Errorf("role = %s (answered %s), want %s", got, out.SignedIn.User.Role, tc.want)
@@ -106,10 +105,10 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 			if before, _ := f.principalOf(t, &phone); before.User.Role != tc.start {
 				t.Fatalf("the phone's session before the sync has role %s, want %s", before.User.Role, tc.start)
 			}
-			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, claims)
+			cb := f.signInFlow(t)
+			out, err := f.complete(t, localClient, cb)
 			if err != nil || out.Kind != account.OutcomeSignedIn {
-				t.Fatalf("OIDCComplete = %+v, %v; want SignedIn", out, err)
+				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 			}
 			want := []string{out.SignedIn.Session.ID}
 			if !tc.ends {
@@ -187,10 +186,10 @@ func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: []string{"ops"}}), o)
 	mustOwner(t, f.mem, "root")
 	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-	flow, claims := f.rig.signInFlow(t)
-	out, err := f.complete(t, localClient, flow, claims)
+	cb := f.signInFlow(t)
+	out, err := f.complete(t, localClient, cb)
 	if err != nil || out.Kind != account.OutcomeNotLinked || out.Pending.Provision == nil {
-		t.Fatalf("OIDCComplete = %+v, %v; want NotLinked offering a creation", out, err)
+		t.Fatalf("OIDCFinish = %+v, %v; want NotLinked offering a creation", out, err)
 	}
 	return f, out.Pending
 }
@@ -473,10 +472,10 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if got := taken(); !slices.Equal(got, []access.Method{access.MethodPassword}) {
 		t.Errorf("SessionCaps calls at a password sign-in = %v, want [password]", got)
 	}
-	flow, claims := f.rig.signInFlow(t)
-	out, err := f.complete(t, localClient, flow, claims)
+	cb := f.signInFlow(t)
+	out, err := f.complete(t, localClient, cb)
 	if err != nil {
-		t.Fatalf("OIDCComplete = %v", err)
+		t.Fatalf("OIDCFinish = %v", err)
 	}
 	if got := taken(); !slices.Equal(got, []access.Method{access.MethodOIDC}) {
 		t.Errorf("SessionCaps calls at an OIDC sign-in = %v, want [oidc]", got)
@@ -491,8 +490,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if _, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
 	}
-	stepFlow, stepClaims := f.rig.sessionFlow(t, oidc.IntentStepUp, alice, in.Session.ID)
-	if _, err := f.complete(t, localClient, stepFlow, stepClaims); err != nil {
+	if _, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, pr)); err != nil {
 		t.Fatalf("OIDC step-up = %v", err)
 	}
 	if got := taken(); len(got) != 0 {

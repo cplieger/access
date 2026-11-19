@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -422,9 +424,10 @@ func TestPasswordLoginDefault(t *testing.T) {
 
 func TestAccessors(t *testing.T) {
 	t.Parallel()
-	first, second := &oidc.Provider{}, &oidc.Provider{}
+	first := newOIDCRig(t, accesstest.IdPOptions{ClientID: "first-client"})
+	second := newOIDCRig(t, accesstest.IdPOptions{ClientID: "second-client"})
 	var current atomic.Pointer[oidc.Provider]
-	current.Store(first)
+	current.Store(first.provider)
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.AdminScope, c.ManageUsersScope, c.CreateKeysScope = "admin", "manage_users", "create_keys"
 		c.OIDC = current.Load
@@ -435,29 +438,36 @@ func TestAccessors(t *testing.T) {
 	if got := []string{f.svc.AdminScope(), f.svc.ManageUsersScope(), f.svc.CreateKeysScope()}; got[0] != "admin" || got[1] != "manage_users" || got[2] != "create_keys" {
 		t.Errorf("scope accessors = %q, want the Config fields", got)
 	}
-	// admitted is the provider a secure session-bound start is admitted
-	// with, nil when OIDC is off.
-	admitted := func(t *testing.T, f *fixture) *oidc.Provider {
+	// begunWith is the client ID of the provider a sign-in begins with,
+	// "" when single sign-on is off.
+	begunWith := func(t *testing.T, f *fixture) string {
 		t.Helper()
-		p, err := f.svc.AdmitOIDCSession(account.Client{Secure: true}, access.Principal{Secure: true})
-		if err != nil && !errors.Is(err, account.ErrOIDCUnavailable) {
-			t.Fatalf("AdmitOIDCSession: %v", err)
+		authURL, err := f.svc.OIDCStart(localClient, httptest.NewRecorder(), startRequest(t), "/")
+		switch {
+		case errors.Is(err, account.ErrOIDCUnavailable):
+			return ""
+		case err != nil:
+			t.Fatalf("OIDCStart: %v", err)
 		}
-		return p
+		u, err := url.Parse(authURL)
+		if err != nil {
+			t.Fatalf("authorization URL %q: %v", authURL, err)
+		}
+		return u.Query().Get("client_id")
 	}
-	if admitted(t, f) != first {
-		t.Error("the admitted provider is not Config.OIDC's")
+	if got := begunWith(t, f); got != "first-client" {
+		t.Errorf("a sign-in began with client %q, want Config.OIDC's first-client", got)
 	}
-	current.Store(second)
-	if admitted(t, f) != second {
-		t.Error("the admitted provider after the app swapped its provider is not the new one")
+	current.Store(second.provider)
+	if got := begunWith(t, f); got != "second-client" {
+		t.Errorf("after the app swapped its provider, a sign-in began with client %q, want second-client", got)
 	}
 	current.Store(nil)
-	if admitted(t, f) != nil {
-		t.Error("the admitted provider with a nil result is not nil")
+	if got := begunWith(t, f); got != "" {
+		t.Errorf("with a nil result, a sign-in began with client %q, want none", got)
 	}
 	none := newFixture(t, options{})
-	if admitted(t, none) != nil {
-		t.Error("the admitted provider with a nil Config.OIDC is not nil")
+	if got := begunWith(t, none); got != "" {
+		t.Errorf("with a nil Config.OIDC, a sign-in began with client %q, want none", got)
 	}
 }

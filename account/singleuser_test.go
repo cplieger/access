@@ -456,13 +456,13 @@ func rowOwnerMarking(t *testing.T, ap appPolicy) {
 // nothing journalled, and answers a pending link in a multi-user one.
 func rowUnknownIdentity(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
-	flow, claims := rigFor(t, "other-subject").signInFlow(t)
-	out, err := w.complete(t, localClient, flow, claims)
+	*w.rig = *rigFor(t, "other-subject")
+	out, err := w.complete(t, localClient, w.signInFlow(t))
 	switch {
 	case ap.single && (!errors.Is(err, account.ErrInvalidCredentials) || out.Kind == account.OutcomeNotLinked || len(w.events.all()) != 0):
-		t.Errorf("OIDCComplete = %+v, %v, events %v; want ErrInvalidCredentials, no pending link, nothing journalled", out, err, w.events.all())
+		t.Errorf("OIDCFinish = %+v, %v, events %v; want ErrInvalidCredentials, no pending link, nothing journalled", out, err, w.events.all())
 	case !ap.single && (err != nil || out.Kind != account.OutcomeNotLinked):
-		t.Errorf("OIDCComplete = %+v, %v; want a pending link", out, err)
+		t.Errorf("OIDCFinish = %+v, %v; want a pending link", out, err)
 	}
 }
 

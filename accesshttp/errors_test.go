@@ -14,7 +14,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -244,7 +243,7 @@ func TestSessionGoneCodes(t *testing.T) {
 		errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
 		w := httptest.NewRecorder()
 		c := &call{w: w, r: httptest.NewRequest(rt.Method, rt.Path, nil), spec: specNamed(t, rt.Name), desc: &rt.Descriptor}
-		e.h.redirectFailure(c, fmt.Errorf("link: %w", account.ErrSessionGone), oidc.Flow{Intent: oidc.IntentLink, Redirect: "/settings"})
+		e.h.redirectFailure(c, fmt.Errorf("link: %w", account.ErrSessionGone), "/settings")
 		if loc := w.Header().Get("Location"); w.Code != http.StatusFound || loc != "/settings?auth_error=auth_session_expired" {
 			t.Errorf("status %d Location %q, want 302 /settings?auth_error=auth_session_expired", w.Code, loc)
 		}

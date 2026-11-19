@@ -66,6 +66,20 @@ func TestInviteAcceptOIDC(t *testing.T) {
 		}
 		e.wantInviteSpent(t, token)
 	})
+	// An invite flow that fails after its flow cookie opened returns to the
+	// sign-in page, the page an invite link lands on.
+	t.Run("failure_returns_to_sign_in", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{})
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		token := e.invite(t)
+		b := newBrowser(t)
+		cb := authorize(t, idp, e.startInvite(t, b, token))
+		e.revoke(t, storedHash(token))
+		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_token_invalid" {
+			t.Errorf("Location %q, want /signin?auth_error=auth_token_invalid", loc)
+		}
+	})
 	// The create route answers a pending cookie that does not
 	// open as not found, before any other check.
 	t.Run("create_without_pending", func(t *testing.T) {

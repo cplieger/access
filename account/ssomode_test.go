@@ -905,8 +905,8 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		if n := len(sessionsOf(t, f.mem, other.ID)); n != 0 {
 			t.Errorf("the ex-owner holds %d sessions, want none", n)
 		}
-		flow, claims := f.rig.signInFlow(t)
-		out, err := f.complete(t, localClient, flow, claims)
+		cb := f.signInFlow(t)
+		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.ID != other.ID {
 			t.Errorf("the ex-owner's SSO sign-in = %+v, %v; want signed in", out, err)
 		}
@@ -935,8 +935,8 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		boss := mustOwner(t, f.mem, "boss")
 		linkIdentity(t, f.mem, boss, f.rig.identity())
 		storeMode(t, f.mem, account.SSOOnly)
-		flow, claims := f.rig.signInFlow(t)
-		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrNotAdmitted) {
+		cb := f.signInFlow(t)
+		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
 			t.Fatalf("the owner's SSO sign-in outside the group = %v, want ErrNotAdmitted", err)
 		}
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, boss.ID, account.TemporaryPasswordOptions{})
@@ -997,16 +997,16 @@ func TestLastMethodUnderMode(t *testing.T) {
 func TestLinkUnderMode(t *testing.T) {
 	t.Parallel()
 	paths := map[string]func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error{
-		"intent_link": func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error {
-			flow, claims := f.rig.sessionFlow(t, oidc.IntentLink, u, sess.ID)
-			_, err := f.complete(t, localClient, flow, claims)
+		"intent_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
+			pr, _ := f.principalOf(t, &sess)
+			_, err := f.complete(t, localClient, f.sessionFlow(t, startLink, pr))
 			return err
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
-			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, claims)
+			cb := f.signInFlow(t)
+			out, err := f.complete(t, localClient, cb)
 			if err != nil || out.Kind != account.OutcomeNotLinked {
-				t.Fatalf("OIDCComplete = %+v, %v; want NotLinked", out, err)
+				t.Fatalf("OIDCFinish = %+v, %v; want NotLinked", out, err)
 			}
 			pr, _ := f.principalOf(t, &sess)
 			_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, out.Pending)
@@ -1024,9 +1024,6 @@ func TestLinkUnderMode(t *testing.T) {
 				authTime := time.Now().Add(-2 * time.Minute)
 				cur := liveSession(t, u)
 				cur.AuthTime = authTime
-				if path == "intent_link" {
-					cur = putSession(t, f.mem, cur)
-				}
 				other := putSession(t, f.mem, liveSession(t, u))
 				before := time.Now()
 				if err := link(t, f, u, cur); err != nil {

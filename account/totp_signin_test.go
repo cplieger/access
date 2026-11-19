@@ -748,9 +748,9 @@ func TestOIDCSignInNeverAskedForTheCode(t *testing.T) {
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	sealTOTP(t, f.mem, sealer, u)
 	linkIdentity(t, f.mem, u, f.rig.identity())
-	flow, claims := f.rig.signInFlow(t)
-	out, err := f.complete(t, localClient, flow, claims)
+	cb := f.signInFlow(t)
+	out, err := f.complete(t, localClient, cb)
 	if err != nil || out.Kind != account.OutcomeSignedIn {
-		t.Fatalf("OIDCComplete for a TOTP user = %+v, %v; want a session", out, err)
+		t.Fatalf("OIDCFinish for a TOTP user = %+v, %v; want a session", out, err)
 	}
 }

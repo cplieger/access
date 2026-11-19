@@ -52,15 +52,14 @@ func creationPaths() []creationPath {
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			putSession(t, f.mem, liveSession(t, u))
 			old := sessionIDsOf(t, f.fixture, u.ID)
-			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, c, flow, claims)
+			cb := f.signInFlow(t)
+			out, err := f.complete(t, c, cb)
 			return out.SignedIn, old, err
 		}},
 		{name: "oidc_provisioning", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			mustUser(t, f.mem, "owner", access.RoleAdmin)
-			flow, claims := f.rig.signInFlow(t)
-			claims.PreferredUsername = "newcomer"
-			out, err := f.complete(t, c, flow, claims)
+			*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &f.rig.subject, PreferredUsername: new("newcomer")})
+			out, err := f.complete(t, c, f.signInFlow(t))
 			return out.SignedIn, nil, err
 		}},
 		{name: "setup_password", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {

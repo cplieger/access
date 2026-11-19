@@ -15,7 +15,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // secureState is want as a secure request reads it: Secure, nothing HTTPS
@@ -308,9 +307,9 @@ func (c *tokenCounting) AcceptInvitePassword(ctx context.Context, cl account.Cli
 	return c.accountAPI.AcceptInvitePassword(ctx, cl, in)
 }
 
-func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, token access.Secret) (oidc.BeginRequest, error) {
+func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
 	c.calls.Add(1)
-	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, token)
+	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, w, r, token)
 }
 
 func TestTokenOnlyInBody(t *testing.T) {

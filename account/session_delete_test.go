@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // TestDirectSessionDelete deletes a session through the store, outside
@@ -31,17 +31,17 @@ func TestDirectSessionDelete(t *testing.T) {
 			}
 		}},
 		{name: "oidc_link", begin: func(t *testing.T, w *opWorld, p access.Principal) func(context.Context) error {
-			flow, claims := w.rig.sessionFlow(t, oidc.IntentLink, w.alice, p.SessionID)
+			cb := w.sessionFlow(t, startLink, p)
 			return func(ctx context.Context) error {
-				_, err := w.svc.OIDCComplete(ctx, localClient, flow, claims)
+				_, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
 				return err
 			}
 		}},
 		{name: "oidc_step_up", begin: func(t *testing.T, w *opWorld, p access.Principal) func(context.Context) error {
 			linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), w.rig.identity())
-			flow, claims := w.rig.sessionFlow(t, oidc.IntentStepUp, w.alice, p.SessionID)
+			cb := w.sessionFlow(t, startStepUp, p)
 			return func(ctx context.Context) error {
-				_, err := w.svc.OIDCComplete(ctx, localClient, flow, claims)
+				_, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
 				return err
 			}
 		}},

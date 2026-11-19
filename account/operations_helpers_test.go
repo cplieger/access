@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -619,13 +620,31 @@ func publicOperations() []operation {
 				want: func() []account.Event { return []account.Event{signedIn(in, access.MethodPasskey)} },
 			}
 		}},
-		{name: "OIDCComplete", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "OIDCStart", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStart(w.client, httptest.NewRecorder(), startRequest(t), "/home")
+				return err
+			}, want: none}
+		}},
+		{name: "OIDCStartLink", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStartLink(w.client, p, httptest.NewRecorder(), startRequest(t), "/settings")
+				return err
+			}, want: none}
+		}},
+		{name: "OIDCStartStepUp", class: classSession, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStartStepUp(w.client, p, httptest.NewRecorder(), startRequest(t), "/settings")
+				return err
+			}, want: none}
+		}},
+		{name: "OIDCFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), w.rig.identity())
-			flow, claims := w.rig.signInFlow(t)
+			cb := w.signInFlow(t)
 			var out account.OIDCOutcome
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					out, err = w.svc.OIDCComplete(ctx, w.client, flow, claims)
+					out, _, err = w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
 					return err
 				},
 				want: func() []account.Event { return []account.Event{signedIn(out.SignedIn, access.MethodOIDC)} },
@@ -654,7 +673,7 @@ func publicOperations() []operation {
 			}
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.AcceptInviteOIDCBegin(ctx, w.client, inv.Plaintext)
+					_, err := w.svc.AcceptInviteOIDCBegin(ctx, w.client, httptest.NewRecorder(), startRequest(t), inv.Plaintext)
 					return err
 				},
 				want: none,

@@ -50,18 +50,16 @@ func TestAdmitOIDC(t *testing.T) {
 		if err := f.svc.Shutdown(t.Context()); err != nil {
 			t.Fatalf("Shutdown: %v", err)
 		}
-		p, err := f.svc.AdmitOIDC(localClient)
-		if !errors.Is(err, account.ErrServiceClosed) || p != nil {
-			t.Errorf("AdmitOIDC after Shutdown = %p, %v, want nil, ErrServiceClosed", p, err)
+		if err := f.svc.AdmitOIDC(localClient); !errors.Is(err, account.ErrServiceClosed) {
+			t.Errorf("AdmitOIDC after Shutdown = %v, want ErrServiceClosed", err)
 		}
 		requireUncharged(t, limiter, localClient)
 	})
 	t.Run("no_provider", func(t *testing.T) {
 		t.Parallel()
 		f, limiter := admitFixture(t, access.PostureSecure, nil)
-		p, err := f.svc.AdmitOIDC(localClient)
-		if !errors.Is(err, account.ErrOIDCUnavailable) || p != nil {
-			t.Errorf("AdmitOIDC with OIDC off = %p, %v, want nil, ErrOIDCUnavailable", p, err)
+		if err := f.svc.AdmitOIDC(localClient); !errors.Is(err, account.ErrOIDCUnavailable) {
+			t.Errorf("AdmitOIDC with OIDC off = %v, want ErrOIDCUnavailable", err)
 		}
 		requireUncharged(t, limiter, localClient)
 	})
@@ -71,9 +69,8 @@ func TestAdmitOIDC(t *testing.T) {
 			for _, provider := range []*oidc.Provider{rig.provider, nil} {
 				f, limiter := admitFixture(t, posture, provider)
 				plain := plainClientOf()
-				p, err := f.svc.AdmitOIDC(plain)
-				if !errors.Is(err, access.ErrHTTPSRequired) || p != nil {
-					t.Errorf("%s, OIDC on %t: plain AdmitOIDC = %p, %v, want nil, ErrHTTPSRequired", posture, provider != nil, p, err)
+				if err := f.svc.AdmitOIDC(plain); !errors.Is(err, access.ErrHTTPSRequired) {
+					t.Errorf("%s, OIDC on %t: plain AdmitOIDC = %v, want ErrHTTPSRequired", posture, provider != nil, err)
 				}
 				requireUncharged(t, limiter, plain)
 			}
@@ -82,96 +79,25 @@ func TestAdmitOIDC(t *testing.T) {
 	t.Run("window_refusal", func(t *testing.T) {
 		t.Parallel()
 		f, _ := admitFixture(t, access.PostureSecure, rig.provider)
-		if _, err := f.svc.AdmitOIDC(localClient); err != nil {
+		if err := f.svc.AdmitOIDC(localClient); err != nil {
 			t.Fatalf("first AdmitOIDC = %v, want admitted", err)
 		}
-		p, err := f.svc.AdmitOIDC(localClient)
-		if _, refused := errors.AsType[*ratelimit.RefusedError](err); !refused || p != nil {
-			t.Errorf("second AdmitOIDC from one IP = %p, %v, want nil, *ratelimit.RefusedError", p, err)
+		err := f.svc.AdmitOIDC(localClient)
+		if _, refused := errors.AsType[*ratelimit.RefusedError](err); !refused {
+			t.Errorf("second AdmitOIDC from one IP = %v, want *ratelimit.RefusedError", err)
 		}
-		if _, err := f.svc.AdmitOIDC(clientAt(1)); err != nil {
+		if err := f.svc.AdmitOIDC(clientAt(1)); err != nil {
 			t.Errorf("AdmitOIDC from another IP = %v, want admitted", err)
 		}
 	})
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
 		f, limiter := admitFixture(t, access.PostureSecure, rig.provider)
-		p, err := f.svc.AdmitOIDC(localClient)
-		if err != nil || p != rig.provider {
-			t.Fatalf("AdmitOIDC = %p, %v, want the configured provider %p", p, err, rig.provider)
+		if err := f.svc.AdmitOIDC(localClient); err != nil {
+			t.Fatalf("AdmitOIDC = %v, want admitted", err)
 		}
 		if err := limiter.Request(ratelimit.IPKey(localClient.IP())); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("Limiter.Request after an admission = %v, want refused: AdmitOIDC charged nothing", err)
 		}
-	})
-}
-
-func TestAdmitOIDCSession(t *testing.T) {
-	t.Parallel()
-	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	// session is a secure full session's principal in f, and f's
-	// limiter.
-	session := func(t *testing.T, posture access.CookiePosture, provider *oidc.Provider) (*fixture, *ratelimit.Limiter, access.Principal) {
-		t.Helper()
-		f, limiter := admitFixture(t, posture, provider)
-		u := mustUser(t, f.mem, "alice", access.RoleUser)
-		return f, limiter, f.sessionPrincipal(t, u, time.Now())
-	}
-	t.Run("closed", func(t *testing.T) {
-		t.Parallel()
-		f, _, sess := session(t, access.PosturePerRequest, rig.provider)
-		if err := f.svc.Shutdown(t.Context()); err != nil {
-			t.Fatalf("Shutdown: %v", err)
-		}
-		plain := sess
-		plain.Secure = false
-		for _, c := range []account.Client{localClient, plainClientOf()} {
-			p, err := f.svc.AdmitOIDCSession(c, plain)
-			if !errors.Is(err, account.ErrServiceClosed) || p != nil {
-				t.Errorf("AdmitOIDCSession(Secure %t) after Shutdown = %p, %v, want nil, ErrServiceClosed", c.Secure, p, err)
-			}
-		}
-	})
-	t.Run("plain", func(t *testing.T) {
-		t.Parallel()
-		for _, posture := range []access.CookiePosture{access.PosturePerRequest, access.PostureSecure} {
-			for _, provider := range []*oidc.Provider{rig.provider, nil} {
-				f, limiter, sess := session(t, posture, provider)
-				plainSession := sess
-				plainSession.Secure = false
-				for _, in := range []struct {
-					name string
-					c    account.Client
-					p    access.Principal
-				}{
-					{"plain_client", plainClientOf(), sess},
-					{"plain_principal", localClient, plainSession},
-					{"both_plain", plainClientOf(), plainSession},
-				} {
-					p, err := f.svc.AdmitOIDCSession(in.c, in.p)
-					if !errors.Is(err, access.ErrHTTPSRequired) || p != nil {
-						t.Errorf("%s, OIDC on %t, %s: AdmitOIDCSession = %p, %v, want nil, ErrHTTPSRequired", posture, provider != nil, in.name, p, err)
-					}
-				}
-				requireUncharged(t, limiter, localClient)
-			}
-		}
-	})
-	t.Run("no_provider", func(t *testing.T) {
-		t.Parallel()
-		f, _, sess := session(t, access.PosturePerRequest, nil)
-		p, err := f.svc.AdmitOIDCSession(localClient, sess)
-		if !errors.Is(err, account.ErrOIDCUnavailable) || p != nil {
-			t.Errorf("AdmitOIDCSession with OIDC off = %p, %v, want nil, ErrOIDCUnavailable", p, err)
-		}
-	})
-	t.Run("success", func(t *testing.T) {
-		t.Parallel()
-		f, limiter, sess := session(t, access.PostureSecure, rig.provider)
-		p, err := f.svc.AdmitOIDCSession(localClient, sess)
-		if err != nil || p != rig.provider {
-			t.Fatalf("AdmitOIDCSession = %p, %v, want the configured provider %p", p, err, rig.provider)
-		}
-		requireUncharged(t, limiter, localClient)
 	})
 }

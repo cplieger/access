@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"github.com/cplieger/access"
@@ -10,90 +11,148 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// AdmitOIDC is an anonymous OIDC request's one provider read, for the
-// sign-in and invite starts, the callback and the pending routes: ErrServiceClosed, then
-// access.ErrHTTPSRequired for a plain c, then ErrOIDCUnavailable for a nil
-// OIDC(), each charging nothing, then Limiter.Request on c's IP
-// (*ratelimit.RefusedError), else the provider for the whole request.
-func (s *Service) AdmitOIDC(c Client) (*oidc.Provider, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	if s.closed.Load() {
-		return nil, ErrServiceClosed
-	}
-	if err := s.transport(plainRefused, c.Secure); err != nil {
-		return nil, err
+// admitOIDC is an anonymous single sign-on operation's head, as OIDCStart
+// says, answering the operation's Rules and the one provider it runs on.
+func (s *Service) admitOIDC(c Client) (opRules, *oidc.Provider, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	r, err := s.beginOver(plainRefused, c.Secure)
+	if err != nil {
+		return opRules{}, nil, err
 	}
 	p := s.provider()
 	if p == nil {
-		return nil, ErrOIDCUnavailable
+		return opRules{}, nil, ErrOIDCUnavailable
 	}
 	if err := s.limiter.Request(ratelimit.IPKey(c.IP())); err != nil {
-		return nil, err
+		return opRules{}, nil, err
 	}
-	return p, nil
+	return r, p, nil
 }
 
-// AdmitOIDCSession is a session-bound OIDC start's one provider read, for
-// a link or a step-up by p from c: ErrServiceClosed, then
+// AdmitOIDC admits a request to a pending-link route from c as OIDCStart is
+// admitted, before the route reads the pending cookie.
+func (s *Service) AdmitOIDC(c Client) error { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, _, err := s.admitOIDC(c)
+	return err
+}
+
+// OIDCStart begins a single sign-on sign-in from c, which sets the flow
+// cookie on w and answers the provider's authorization URL; the callback
+// returns to redirect. It answers ErrServiceClosed, then
+// access.ErrHTTPSRequired for a plain c, then ErrOIDCUnavailable while
+// Config.OIDC answers nil, each charging nothing, then Limiter.Request on
+// c's IP (*ratelimit.RefusedError). A redirect over
+// access.MaxOIDCRedirectBytes is access.ErrOIDCRedirectTooLong.
+func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, provider, err := s.admitOIDC(c)
+	if err != nil {
+		return "", err
+	}
+	return provider.Begin(w, r, s.authn.Cookie(), oidc.BeginRequest{Intent: oidc.IntentSignIn, Redirect: redirect})
+}
+
+// OIDCStartLink begins linking a single sign-on identity to p's user from
+// p's session, admitted as OIDCStartStepUp is and with p's session also
+// signed in within RecentAuth (else access.ErrRecentAuthRequired) before
+// ErrOIDCUnavailable. The callback links the identity the provider proves
+// to that user while that session lives, and returns to redirect.
+func (s *Service) OIDCStartLink(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	if _, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p); err != nil {
+		return "", err
+	}
+	return s.startSession(p, w, r, oidc.BeginRequest{Intent: oidc.IntentLink, Redirect: redirect})
+}
+
+// OIDCStartStepUp begins re-proving p's session by its user's linked
+// identity, which sets the flow cookie on w and answers the authorization
+// URL; the callback returns to redirect. It answers ErrServiceClosed, then
 // access.ErrHTTPSRequired unless c and p are both secure, then
-// ErrOIDCUnavailable for a nil OIDC(), else the provider for the whole
-// request. It charges no limiter.
-func (s *Service) AdmitOIDCSession(c Client, p access.Principal) (*oidc.Provider, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	if s.closed.Load() {
-		return nil, ErrServiceClosed
+// ErrSessionRequired unless p is a session, then ErrOIDCUnavailable while
+// Config.OIDC answers nil, and charges no limiter.
+func (s *Service) OIDCStartStepUp(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	if _, err := s.beginOver(plainRefused, c.Secure && p.Secure); err != nil {
+		return "", err
 	}
-	if err := s.transport(plainRefused, c.Secure && p.Secure); err != nil {
-		return nil, err
+	if err := requireSession(p); err != nil {
+		return "", err
 	}
+	return s.startSession(p, w, r, oidc.BeginRequest{Intent: oidc.IntentStepUp, Redirect: redirect})
+}
+
+// startSession begins req bound to p's session and user once the start
+// admitted p.
+func (s *Service) startSession(p access.Principal, w http.ResponseWriter, r *http.Request, req oidc.BeginRequest) (string, error) { //nolint:gocritic // hugeParam: the admitted Principal and the BeginRequest, read once
 	provider := s.provider()
 	if provider == nil {
-		return nil, ErrOIDCUnavailable
+		return "", ErrOIDCUnavailable
 	}
-	return provider, nil
+	req.SessionID, req.UserID = p.SessionID, p.User.ID
+	return provider.Begin(w, r, s.authn.Cookie(), req)
 }
 
-// AcceptInviteOIDCBegin starts an invite's acceptance by OIDC after
-// AdmitOIDC, writing nothing: the IntentInvite request for Provider.Begin,
-// sealing token's stored hash. An absent, unknown, expired, used or
-// other-purpose token is access.ErrTokenInvalid before the Policy
-// (OpCreateUser, ViaInvite, its Role); plain: access.ErrHTTPSRequired; nil
-// OIDC(): ErrOIDCUnavailable. Its callback asks both again, then creates the
-// account linked, with the invite's role; a taken name commits nothing and
-// gives OutcomeNotLinked holding the invite.
-func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, token access.Secret) (oidc.BeginRequest, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
-		return oidc.BeginRequest{}, err
-	}
-	if s.provider() == nil {
-		return oidc.BeginRequest{}, ErrOIDCUnavailable
+// AcceptInviteOIDCBegin begins an invite's acceptance by single sign-on
+// from c, admitted as OIDCStart is and writing nothing to the store: the
+// flow cookie it sets on w seals token's stored hash. An absent, unknown,
+// expired, used or other-purpose token is access.ErrTokenInvalid before the
+// Policy (OpCreateUser, ViaInvite, its Role). The callback asks both again,
+// then creates the account linked, with the invite's role; a taken name
+// commits nothing and gives OutcomeNotLinked holding the invite.
+func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, provider, err := s.admitOIDC(c)
+	if err != nil {
+		return "", err
 	}
 	invite, err := s.peekToken(ctx, token, access.PurposeInvite)
 	if err != nil {
-		return oidc.BeginRequest{}, err
+		return "", err
 	}
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {
-		return oidc.BeginRequest{}, err
+		return "", err
 	}
-	return oidc.BeginRequest{Intent: oidc.IntentInvite, InviteHash: []byte(tokenHash(token).Reveal())}, nil
+	return provider.Begin(w, r, s.authn.Cookie(), oidc.BeginRequest{Intent: oidc.IntentInvite, InviteHash: []byte(tokenHash(token).Reveal())})
 }
 
-// OIDCComplete completes the callback Finish returned after AdmitOIDC,
-// charging no limiter (plain: access.ErrHTTPSRequired; nil OIDC():
-// ErrOIDCUnavailable), the outcome carrying flow.Redirect. A sign-in signs in
-// the linked user or a provisioned one, else gives one same OutcomeNotLinked
-// (disabled, or unlinked in a single-user app: ErrInvalidCredentials). A link
-// within RecentAuth or a step-up needs flow's live full session (else
-// ErrSessionGone); an invite answers as AcceptInviteOIDCBegin says. A token
-// Rules.OIDCAdmission refuses is then ErrNotAdmitted, journalled alone.
-func (s *Service) OIDCComplete(ctx context.Context, c Client, flow oidc.Flow, claims oidc.Claims) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client, Flow and Claims, read once
-	r, err := s.beginOver(plainRefused, c.Secure)
+// OIDCFinish completes the callback cb on r, admitted as OIDCStart is, in
+// one operation that clears the flow cookie: a sign-in signs in the linked
+// or a provisioned user, else gives OutcomeNotLinked (disabled, or unlinked
+// in a single-user app: ErrInvalidCredentials); a link within RecentAuth or
+// a step-up needs the flow's live full session (else ErrSessionGone); an
+// invite answers as AcceptInviteOIDCBegin says; a token Rules.OIDCAdmission
+// refuses is ErrNotAdmitted. A failed link or step-up whose flow cookie
+// opened answers its redirect as failureRedirect, any other failure "".
+func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	rules, provider, err := s.admitOIDC(c)
 	if err != nil {
-		return OIDCOutcome{}, err
+		return OIDCOutcome{}, "", err
 	}
-	if s.provider() == nil {
-		return OIDCOutcome{}, ErrOIDCUnavailable
+	flow, claims, err := provider.Finish(w, r, s.authn.Cookie(), cb)
+	if err == nil {
+		out, err = s.oidcComplete(ctx, rules, c, flow, claims)
 	}
+	if err != nil {
+		return OIDCOutcome{}, failureTarget(flow), err
+	}
+	return out, "", nil
+}
+
+// failureTarget is where a failed callback of flow returns: a link's or a
+// step-up's own redirect, a page of the session it began from; "" for a
+// sign-in or an invite, and for the zero flow Finish answers before the
+// flow cookie opened.
+func failureTarget(flow oidc.Flow) string { //nolint:gocritic // hugeParam: the Flow Finish returned, read once
+	if flow.Intent == oidc.IntentLink || flow.Intent == oidc.IntentStepUp {
+		return flow.Redirect
+	}
+	return ""
+}
+
+// oidcComplete runs flow's intent for claims under r, the outcome carrying
+// flow.Redirect.
+func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, flow oidc.Flow, claims oidc.Claims) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, Flow and Claims
 	admitted := r.OIDCAdmission.admit(claims) == nil
-	var out OIDCOutcome
+	var (
+		out OIDCOutcome
+		err error
+	)
 	switch flow.Intent {
 	case oidc.IntentSignIn:
 		out, err = s.oidcSignIn(ctx, r, c, claims, admitted)

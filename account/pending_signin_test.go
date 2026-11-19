@@ -12,7 +12,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
 )
@@ -629,10 +628,9 @@ func TestTicketsEnd(t *testing.T) {
 	t.Run("link_intent_under_for_linked", func(t *testing.T) {
 		t.Parallel()
 		f, rig, u, p := dormant(t, account.SSOForLinked, false)
-		sess := putSession(t, f.mem, liveSession(t, u))
-		flow, claims := rig.sessionFlow(t, oidc.IntentLink, u, sess.ID)
-		if out, err := f.svc.OIDCComplete(t.Context(), localClient, flow, claims); err != nil || out.Kind != account.OutcomeLinked {
-			t.Fatalf("OIDCComplete = %+v, %v; want Linked", out, err)
+		pr, _ := f.signedInVia(t, u, access.MethodPassword)
+		if out, err := complete(t, f.svc, localClient, rig.sessionFlow(t, f.svc, startLink, pr)); err != nil || out.Kind != account.OutcomeLinked {
+			t.Fatalf("OIDCFinish = %+v, %v; want Linked", out, err)
 		}
 		gone(t, f, p)
 	})

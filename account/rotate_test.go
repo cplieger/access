@@ -11,7 +11,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 func TestRotationKeepsSession(t *testing.T) {
@@ -38,13 +37,11 @@ func TestRotationKeepsSession(t *testing.T) {
 		}},
 		{name: "oidc_step_up", stepUp: access.MethodOIDC, rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
 			linkIdentity(t, p.mem, storedUser(t, p.mem, pr.User.ID), rig.identity())
-			flow, claims := rig.sessionFlow(t, oidc.IntentStepUp, pr.User, pr.SessionID)
-			out, err := p.svc.OIDCComplete(t.Context(), localClient, flow, claims)
+			out, err := complete(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startStepUp, pr))
 			return out.Issued, err
 		}},
 		{name: "oidc_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
-			flow, claims := rig.sessionFlow(t, oidc.IntentLink, pr.User, pr.SessionID)
-			out, err := p.svc.OIDCComplete(t.Context(), localClient, flow, claims)
+			out, err := complete(t, p.svc, localClient, rig.sessionFlow(t, p.svc, startLink, pr))
 			return out.Issued, err
 		}},
 		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {

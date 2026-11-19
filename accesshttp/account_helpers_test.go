@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // stubAccount answers every account operation, by its method name, with
@@ -69,16 +69,27 @@ func (s stubAccount) PasskeyLoginFinish(ctx context.Context, c account.Client, c
 	})
 }
 
-func (s stubAccount) AdmitOIDC(c account.Client) (*oidc.Provider, error) {
-	return stubbed(s, "AdmitOIDC", func() (*oidc.Provider, error) { return s.accountAPI.AdmitOIDC(c) })
+func (s stubAccount) OIDCStart(c account.Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	return stubbed(s, "OIDCStart", func() (string, error) { return s.accountAPI.OIDCStart(c, w, r, redirect) })
 }
 
-func (s stubAccount) AdmitOIDCSession(c account.Client, p access.Principal) (*oidc.Provider, error) {
-	return stubbed(s, "AdmitOIDCSession", func() (*oidc.Provider, error) { return s.accountAPI.AdmitOIDCSession(c, p) })
+func (s stubAccount) OIDCStartLink(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	return stubbed(s, "OIDCStartLink", func() (string, error) { return s.accountAPI.OIDCStartLink(c, p, w, r, redirect) })
 }
 
-func (s stubAccount) OIDCComplete(ctx context.Context, c account.Client, flow oidc.Flow, claims oidc.Claims) (account.OIDCOutcome, error) {
-	return stubbed(s, "OIDCComplete", func() (account.OIDCOutcome, error) { return s.accountAPI.OIDCComplete(ctx, c, flow, claims) })
+func (s stubAccount) OIDCStartStepUp(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	return stubbed(s, "OIDCStartStepUp", func() (string, error) { return s.accountAPI.OIDCStartStepUp(c, p, w, r, redirect) })
+}
+
+func (s stubAccount) OIDCFinish(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error) {
+	if ok, err := s.answer("OIDCFinish"); ok {
+		return account.OIDCOutcome{}, "", err
+	}
+	return s.accountAPI.OIDCFinish(ctx, c, w, r, cb)
+}
+
+func (s stubAccount) AdmitOIDC(c account.Client) error {
+	return stubbedErr(s, "AdmitOIDC", func() error { return s.accountAPI.AdmitOIDC(c) })
 }
 
 func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, pending account.PendingLink) (account.Issued, account.Me, error) {
@@ -88,8 +99,8 @@ func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, pe
 	return s.accountAPI.LinkPendingOIDC(ctx, p, pending)
 }
 
-func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, token access.Secret) (oidc.BeginRequest, error) {
-	return stubbed(s, "AcceptInviteOIDCBegin", func() (oidc.BeginRequest, error) { return s.accountAPI.AcceptInviteOIDCBegin(ctx, c, token) })
+func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
+	return stubbed(s, "AcceptInviteOIDCBegin", func() (string, error) { return s.accountAPI.AcceptInviteOIDCBegin(ctx, c, w, r, token) })
 }
 
 func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, pending account.PendingLink, username string) (account.SignedIn, error) {

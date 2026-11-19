@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // The pending-link cookie: its seal purpose and lifetime.
@@ -42,12 +41,7 @@ type pendingPayload struct {
 }
 
 func serveOIDCStartSignIn(h *Handler, c *call) error {
-	p, err := h.acct.AdmitOIDC(c.client)
-	if err != nil {
-		return err
-	}
-	q := queryOf[OIDCSignInQuery](c)
-	authURL, err := p.Begin(c.w, c.r, h.acct.Authenticator().Cookie(), oidc.BeginRequest{Intent: oidc.IntentSignIn, Redirect: q.Redirect})
+	authURL, err := h.acct.OIDCStart(c.client, c.w, c.r, queryOf[OIDCSignInQuery](c).Redirect)
 	if err != nil {
 		return err
 	}
@@ -55,9 +49,31 @@ func serveOIDCStartSignIn(h *Handler, c *call) error {
 	return nil
 }
 
-func serveOIDCStartLink(h *Handler, c *call) error { return h.startSessionFlow(c, oidc.IntentLink) }
+func serveOIDCStartLink(h *Handler, c *call) error {
+	req, err := sessionFlowRequest(c)
+	if err != nil {
+		return err
+	}
+	authURL, err := h.acct.OIDCStartLink(c.client, c.p, c.w, c.r, req.Redirect)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
+	return nil
+}
 
-func serveOIDCStartStepUp(h *Handler, c *call) error { return h.startSessionFlow(c, oidc.IntentStepUp) }
+func serveOIDCStartStepUp(h *Handler, c *call) error {
+	req, err := sessionFlowRequest(c)
+	if err != nil {
+		return err
+	}
+	authURL, err := h.acct.OIDCStartStepUp(c.client, c.p, c.w, c.r, req.Redirect)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
+	return nil
+}
 
 // serveInviteAcceptOIDC begins an invite's acceptance by OIDC; the
 // invite's hash travels sealed in the flow cookie.
@@ -73,15 +89,7 @@ func serveInviteAcceptOIDC(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	p, err := h.acct.AdmitOIDC(c.client)
-	if err != nil {
-		return err
-	}
-	begin, err := h.acct.AcceptInviteOIDCBegin(c.r.Context(), c.client, token)
-	if err != nil {
-		return err
-	}
-	authURL, err := p.Begin(c.w, c.r, h.acct.Authenticator().Cookie(), begin)
+	authURL, err := h.acct.AcceptInviteOIDCBegin(c.r.Context(), c.client, c.w, c.r, token)
 	if err != nil {
 		return err
 	}
@@ -90,7 +98,7 @@ func serveInviteAcceptOIDC(h *Handler, c *call) error {
 }
 
 // sameOriginFetch refuses a Sec-Fetch-Site other than same-origin, which
-// Provider.Begin would refuse for every intent but sign-in; the check is
+// the provider's begin refuses for every intent but sign-in; the check is
 // the handler's own, because CrossOriginProtection admits "none".
 func sameOriginFetch(c *call) error {
 	if site, sent := c.r.Header["Sec-Fetch-Site"]; sent && !slices.Equal(site, []string{"same-origin"}) {
@@ -99,54 +107,26 @@ func sameOriginFetch(c *call) error {
 	return nil
 }
 
-// startSessionFlow begins a link or step-up flow from c's session.
-func (h *Handler) startSessionFlow(c *call, intent oidc.Intent) error {
+// sessionFlowRequest is a link or step-up start's body, read once
+// sameOriginFetch admits the request.
+func sessionFlowRequest(c *call) (RedirectRequest, error) {
 	if err := sameOriginFetch(c); err != nil {
-		return err
+		return RedirectRequest{}, err
 	}
-	req, err := decodeJSON[RedirectRequest](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	p, err := h.acct.AdmitOIDCSession(c.client, c.p)
-	if err != nil {
-		return err
-	}
-	authURL, err := p.Begin(c.w, c.r, h.acct.Authenticator().Cookie(), oidc.BeginRequest{
-		Intent: intent, SessionID: c.p.SessionID, UserID: c.p.User.ID, Redirect: req.Redirect,
-	})
-	if err != nil {
-		return err
-	}
-	c.answer(OIDCStartResponse{URL: authURL})
-	return nil
+	return decodeJSON[RedirectRequest](c.w, c.r)
 }
 
 // serveOIDCCallback answers every outcome with a redirect, so it returns
 // no error for fail to write.
 func serveOIDCCallback(h *Handler, c *call) error {
-	if flow, err := h.completeCallback(c); err != nil {
-		h.redirectFailure(c, err, flow)
+	out, failure, err := h.acct.OIDCFinish(c.r.Context(), c.client, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+	if err == nil {
+		err = h.land(c, &out)
+	}
+	if err != nil {
+		h.redirectFailure(c, err, failure)
 	}
 	return nil
-}
-
-// completeCallback runs the callback to its redirect, or returns its
-// failure with the Flow Finish opened, zero before the flow cookie opened.
-func (h *Handler) completeCallback(c *call) (oidc.Flow, error) {
-	p, err := h.acct.AdmitOIDC(c.client)
-	if err != nil {
-		return oidc.Flow{}, err
-	}
-	flow, claims, err := p.Finish(c.w, c.r, h.acct.Authenticator().Cookie(), access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
-	if err != nil {
-		return flow, err
-	}
-	out, err := h.acct.OIDCComplete(c.r.Context(), c.client, flow, claims)
-	if err != nil {
-		return flow, err
-	}
-	return flow, h.land(c, &out)
 }
 
 // land sets the cookies out carries and redirects.
@@ -174,13 +154,12 @@ func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 	return nil
 }
 
-// redirectFailure answers a callback failure: to the sealed redirect of a
-// link or step-up flow Finish opened, else to SignInPath, with auth_error.
-func (h *Handler) redirectFailure(c *call, err error, flow oidc.Flow) { //nolint:gocritic // hugeParam: the Flow Finish returned, read once
+// redirectFailure answers a callback failure with auth_error: to target,
+// the redirect OIDCFinish answered with the failure, else to SignInPath.
+func (h *Handler) redirectFailure(c *call, err error, target string) {
 	e := h.refusal(c, err)
-	target := h.signIn
-	if flow.Intent == oidc.IntentLink || flow.Intent == oidc.IntentStepUp {
-		target = flow.Redirect
+	if target == "" {
+		target = h.signIn
 	}
 	c.redirect(withMarker(target, markerError, string(e.Code)))
 }
@@ -242,7 +221,7 @@ func (h *Handler) readPending(c *call) (account.PendingLink, bool) {
 // serveOIDCPending reads the pending cookie only once AdmitOIDC admits the
 // request.
 func serveOIDCPending(h *Handler, c *call) error {
-	if _, err := h.acct.AdmitOIDC(c.client); err != nil {
+	if err := h.acct.AdmitOIDC(c.client); err != nil {
 		return err
 	}
 	p, ok := h.readPending(c)
@@ -265,7 +244,7 @@ func serveOIDCCreatePending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	if _, admitErr := h.acct.AdmitOIDC(c.client); admitErr != nil {
+	if admitErr := h.acct.AdmitOIDC(c.client); admitErr != nil {
 		return admitErr
 	}
 	pending, _ := h.readPending(c)
@@ -293,7 +272,7 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 		return err
 	}
 	c.username = canonical(req.Username)
-	if _, admitErr := h.acct.AdmitOIDC(c.client); admitErr != nil {
+	if admitErr := h.acct.AdmitOIDC(c.client); admitErr != nil {
 		return admitErr
 	}
 	pending, _ := h.readPending(c)

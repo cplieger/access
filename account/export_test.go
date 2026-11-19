@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/oidc"
 )
 
 // Hooks are the test hooks of testHooks; each nil one is skipped.
@@ -46,6 +47,16 @@ func SweepRegistrations(ctx context.Context, s *Service) int {
 
 // SweepLog runs the log leg once at Config.Now, as the sweep does.
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
+
+// CompleteOIDC runs the callback's completion of flow for claims under the
+// current Rules, as OIDCFinish does once the provider verified them.
+func CompleteOIDC(ctx context.Context, s *Service, c Client, flow oidc.Flow, claims oidc.Claims) (OIDCOutcome, error) {
+	r, err := s.begin()
+	if err != nil {
+		return OIDCOutcome{}, err
+	}
+	return s.oidcComplete(ctx, r, c, flow, claims)
+}
 
 // AllowanceUsed is how many untrusted slots the current interval has taken.
 func AllowanceUsed(s *Service) int {
