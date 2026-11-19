@@ -36,10 +36,16 @@ type credentialHead struct {
 	Type  string `json:"type"`
 }
 
-// base64URL is a binary member that is hashed, parsed or verified as bytes,
-// so its spelling carries no meaning and the trailing padding some clients
-// send is tolerated.
+// base64URL is a binary member. Written, it is unpadded base64url, every
+// Base64URLString of the options and signal dictionaries (WebAuthn L3 §3,
+// RFC 4648 §5). Read from a response, it is hashed, parsed or verified as
+// bytes, so its spelling carries no meaning and the trailing padding some
+// clients send is tolerated.
 type base64URL []byte
+
+func (b base64URL) MarshalText() ([]byte, error) {
+	return base64.RawURLEncoding.AppendEncode(nil, b), nil
+}
 
 func (b *base64URL) UnmarshalText(text []byte) error {
 	d, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(string(text), "="))

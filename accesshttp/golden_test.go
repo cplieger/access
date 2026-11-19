@@ -434,7 +434,7 @@ func typeDoc(t *testing.T, typ reflect.Type) (*token.FileSet, []*ast.GenDecl, st
 // enumValues is the values of typ's constants, read from the non-test files
 // of the package that declares it, in declaration order, and whether typ's
 // doc comment says values outside them are app-defined; nil for a named
-// string type with no constants (any string, such as webauthn.Base64URL).
+// string type with no constants, which holds any string.
 func enumValues(t *testing.T, typ reflect.Type) (values []string, open bool) {
 	t.Helper()
 	fset, decls, docText := typeDoc(t, typ)

@@ -101,7 +101,7 @@ func (st *ceremonyState) identify(ctx context.Context, find wiring.PasskeyFinder
 
 // verifyAssertion runs WebAuthn §7.2's steps from the client data to the
 // signature against cred, the stored record, and returns the checked
-// authenticator data. Client extension outputs are not read: no Begin
+// authenticator data. Client extension outputs are not read: no begin
 // requests one.
 func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCredential, r *assertionResponse) (*authData, error) {
 	hash, err := verifyClientData(r.clientDataJSON, clientDataGet, st.challenge, st.origin)

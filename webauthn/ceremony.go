@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/access"
 )
 
-// ceremonyKind is the Begin function a ceremony came from, which decides the
+// ceremonyKind is the begin a ceremony came from, which decides the
 // finish that may complete it.
 type ceremonyKind uint8
 
@@ -26,7 +26,7 @@ var (
 	errCeremonyUser    = fmt.Errorf("%w: access/webauthn: the ceremony was begun for another user", access.ErrCeremonyInvalid)
 )
 
-// ceremonyState is one ceremony's server-side state, set at Begin and never
+// ceremonyState is one ceremony's server-side state, set at the begin and never
 // changed after.
 type ceremonyState struct {
 	expires time.Time
@@ -38,12 +38,12 @@ type ceremonyState struct {
 	// reauthentication.
 	userHandle []byte
 	// allowed is the reauthentication's allowCredentials, the user's
-	// credential IDs at Begin.
+	// credential IDs at the begin.
 	allowed [][]byte
 	kind    ceremonyKind
 }
 
-// check refuses st unless it came from a Begin function of one of kinds and
+// check refuses st unless it came from a begin of one of kinds and
 // its challenge has not outlived the ceremony timeout at now
 // (WebAuthn §13.4.3).
 func (st *ceremonyState) check(now time.Time, kinds ...ceremonyKind) error {

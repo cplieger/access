@@ -994,7 +994,7 @@ func TestLastMethodUnderMode(t *testing.T) {
 
 // Both links from a session, under a mode that then keeps the
 // user dormant, move the current session onto MethodOIDC and end the other
-// local sessions; only the IntentLink callback moves AuthTime.
+// local sessions; only the link intent's callback moves AuthTime.
 func TestLinkUnderMode(t *testing.T) {
 	t.Parallel()
 	paths := map[string]func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error{

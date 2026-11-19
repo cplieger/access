@@ -22,3 +22,6 @@ func ProviderHTTPClient(p *Provider) *http.Client { return p.cfg.HTTPClient }
 
 // ErrResponseTooLarge is the body cap's error.
 var ErrResponseTooLarge = bodycap.ErrTooLarge
+
+// MaxInviteHashBytes is the longest invite hash a flow accepts.
+const MaxInviteHashBytes = maxInviteHashBytes

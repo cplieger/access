@@ -111,7 +111,7 @@ func TestFlowFrame(t *testing.T) {
 				s.flow.SessionID = rapid.StringN(1, -1, maxSessionIDBytes).Draw(t, "sessionID")
 				s.flow.UserID = rapid.Int64Range(1, math.MaxInt64).Draw(t, "userID")
 			case wiring.OIDCInvite:
-				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, MaxInviteHashBytes).Draw(t, "inviteHash")
+				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, maxInviteHashBytes).Draw(t, "inviteHash")
 			}
 			got, ok := decodeFlowState(s.encode())
 			if !ok {
@@ -145,7 +145,7 @@ func TestFlowFrame(t *testing.T) {
 			"version 3":     append([]byte{3}, frame[1:]...),
 			"version 1":     version1Frame(&good),
 		}
-		hash := []byte(strings.Repeat("ab", MaxInviteHashBytes/2))
+		hash := []byte(strings.Repeat("ab", maxInviteHashBytes/2))
 		for name, mod := range map[string]func(*flowState){
 			"unknown intent":          func(s *flowState) { s.flow.Intent = "admin" },
 			"step-up no session":      func(s *flowState) { s.flow.SessionID = "" },
@@ -295,7 +295,7 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	redirect := "/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1)
 	for name, req := range map[string]wiring.OIDCBegin{
 		"step_up": {Intent: wiring.OIDCStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), UserID: math.MaxInt64, Redirect: redirect},
-		"invite":  {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("f", MaxInviteHashBytes)), Redirect: redirect},
+		"invite":  {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("f", maxInviteHashBytes)), Redirect: redirect},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -315,10 +315,10 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 }
 
 // TestCheckBeginInviteHash is checkBegin's invite arm: a hash of 1 to
-// MaxInviteHashBytes bytes, and no session or user.
+// maxInviteHashBytes bytes, and no session or user.
 func TestCheckBeginInviteHash(t *testing.T) {
 	t.Parallel()
-	for n, ok := range map[int]bool{0: false, 1: true, MaxInviteHashBytes: true, MaxInviteHashBytes + 1: false} {
+	for n, ok := range map[int]bool{0: false, 1: true, maxInviteHashBytes: true, maxInviteHashBytes + 1: false} {
 		req := wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: make([]byte, n)}
 		if err := checkBegin(&req); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
 			t.Errorf("check() of a %d-byte invite hash = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)

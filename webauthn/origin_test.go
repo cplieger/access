@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 )
@@ -351,18 +352,20 @@ func TestCeremonyBindsItsOrigin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			rp := mustNew(t, RPConfig{ID: "example.com", DisplayName: "Example", Origins: tt.origins, AllowSubdomains: tt.subdomains})
-			user := &User{AuthUser: &access.User{ID: 7, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}}
-			_, ceremony, err := BeginRegistration(rp, user, mustParseOrigin(t, tt.beginAt))
+			user := &access.User{ID: 7, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}
+			set, now := testSet(t, rp), time.Now()
+			_, c, err := set.BeginRegistration(user, nil, mustParseOrigin(t, tt.beginAt), now)
 			if err != nil {
 				t.Fatalf("BeginRegistration at %q: %v", tt.beginAt, err)
 			}
-			if ceremony.st == nil {
+			st := opened(c)
+			if st == nil {
 				t.Fatalf("BeginRegistration at %q returned no ceremony", tt.beginAt)
 			}
-			if _, err := FinishRegistration(rp, user, ceremony, registrationBody(t, ceremony.st.challenge, tt.responder)); !errors.Is(err, errOrigin) {
+			if _, err := set.FinishRegistration(user, c, registrationBody(t, st.challenge, tt.responder), now); !errors.Is(err, errOrigin) {
 				t.Errorf("FinishRegistration with client data from %q = %v, want errOrigin", tt.responder, err)
 			}
-			if _, err := FinishRegistration(rp, user, ceremony, registrationBody(t, ceremony.st.challenge, tt.beginAt)); err == nil || errors.Is(err, errOrigin) {
+			if _, err := set.FinishRegistration(user, c, registrationBody(t, st.challenge, tt.beginAt), now); err == nil || errors.Is(err, errOrigin) {
 				t.Errorf("FinishRegistration with client data from %q = %v, want it past the origin step and refused later", tt.beginAt, err)
 			}
 		})

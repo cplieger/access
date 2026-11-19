@@ -33,8 +33,8 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `accesshttp` | Every `account` operation as a JSON route with a descriptor, for your own mux |
 | `ratelimit` | Per-IP, per-account and per-device limits on failed attempts, with trusted-device cookies |
 | `totp` | Authenticator-app codes, RFC 6238 |
-| `webauthn` | Passkey ceremonies |
-| `oidc` | OpenID Connect sign-in, link, step-up and invite acceptance |
+| `webauthn` | The passkey relying party, wired into `account` with `Method` |
+| `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
 | `accesstest` | An in-memory store, the store contract suite, a test identity provider and a software passkey |
 | [`@cplieger/access`](web/README.md) | The browser client for `accesshttp`'s routes |
 
@@ -169,7 +169,8 @@ Neither `accesshttp` nor the gate writes an error body itself: every refusal rea
 - `access/gate`: `New` builds a `Gate` from a `Config` and a table of `Route` values, `Principal` reads the admitted caller, and `Codes` and `MountCodes` list the codes a route can answer.
 - `account`: `New` builds the `Service` that runs every operation over your `Store`, and `Actor` names who performs each operation.
 - `accesshttp`: `New` builds the `Handler` whose `Route` values carry each operation, and the request and view types are its wire format.
-- `ratelimit`, `oidc`, `webauthn` and `totp`: the `Limiter`, the `Provider` with its `Flow`, the `RelyingParty` with its ceremony functions, and `Match` with the secret and URI helpers.
+- `ratelimit` and `totp`: the `Limiter`, and `Match` with the secret and URI helpers.
+- `webauthn` and `oidc`: `New` and `NewProvider` build the `RelyingParty` and the `Provider`, and `Method` wires each into `account.Config`.
 - `accesstest`: `MemStore`, the `IdP` fake and `StoreContract`.
 
 The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).

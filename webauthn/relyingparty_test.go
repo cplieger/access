@@ -2,7 +2,6 @@ package webauthn
 
 import (
 	"testing"
-	"time"
 
 	"github.com/cplieger/access"
 )
@@ -32,40 +31,6 @@ func TestRelyingParty_ID(t *testing.T) {
 				t.Errorf("RelyingParty.ID() = %q, want %q", got, tt.id)
 			}
 		})
-	}
-}
-
-// TestCeremony_Expires_matchesTheConfiguredTimeout asserts the deadline a
-// ceremony carries is the one this package configures, because a consumer's
-// ceremony store evicts on it. A store that trusted its own clock instead could
-// hold a ceremony the authenticator has already abandoned, or drop one still in
-// flight.
-func TestCeremony_Expires_matchesTheConfiguredTimeout(t *testing.T) {
-	t.Parallel()
-	rp, err := New(RPConfig{ID: "example.com", DisplayName: "Example", Origins: []string{"https://example.com"}})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	before := time.Now()
-	_, ceremony, err := BeginLogin(rp, exampleOrigin(t))
-	if err != nil {
-		t.Fatalf("BeginLogin: %v", err)
-	}
-	got := ceremony.Expires()
-	lo, hi := before.Add(access.PasskeyCeremonyTimeout), time.Now().Add(access.PasskeyCeremonyTimeout)
-	if got.Before(lo) || got.After(hi) {
-		t.Errorf("Ceremony.Expires() = %v, want within [%v, %v] (access.PasskeyCeremonyTimeout %v)", got, lo, hi, access.PasskeyCeremonyTimeout)
-	}
-}
-
-// TestCeremony_zeroValueHasNoDeadline records why a ceremony lookup reports
-// absence with a separate boolean: a Ceremony is a value, so there is no nil to
-// distinguish "not found" from a real ceremony, and the zero value is not one.
-func TestCeremony_zeroValueHasNoDeadline(t *testing.T) {
-	t.Parallel()
-	var zero Ceremony
-	if !zero.Expires().IsZero() {
-		t.Errorf("zero Ceremony.Expires() = %v, want the zero time", zero.Expires())
 	}
 }
 

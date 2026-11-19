@@ -64,7 +64,7 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 			}
 			return rp.assert(ctx, opened(c), body, find, now)
 		},
-		Name: PasskeyFriendlyName,
+		Name: passkeyFriendlyName,
 		Signals: func(u *access.User, creds []access.PasskeyCredential) json.RawMessage {
 			return encodeJSON(signals(rp.id, u, creds))
 		},
@@ -88,7 +88,7 @@ func sealed(options any, st *ceremonyState, err error) (raw json.RawMessage, c w
 }
 
 // encodeJSON encodes one of the engine's own dictionaries. Their members are
-// strings, numbers, booleans, Base64URL and these, none of which
+// strings, numbers, booleans, base64URL and these, none of which
 // json.Marshal fails on; a member type it can fail on breaks that.
 func encodeJSON(v any) json.RawMessage {
 	b, _ := json.Marshal(v)

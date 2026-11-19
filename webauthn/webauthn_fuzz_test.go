@@ -79,7 +79,7 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	ops, now := rp.ops(), time.Now()
+	ops, now := testSet(f, rp), time.Now()
 	user := &access.User{ID: 7, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}
 	_, registration, err := ops.BeginRegistration(user, nil, origin, now)
 	if err != nil {

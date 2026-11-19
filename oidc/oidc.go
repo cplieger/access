@@ -1,12 +1,11 @@
-// Package oidc signs a user in with an OpenID Connect provider.
-// [Provider.Begin] seals the flow's state, nonce, PKCE
-// verifier and intent into a browser-bound cookie and returns the
-// authorization URL; [Provider.Finish] opens that cookie on the callback,
-// exchanges the code and verifies the ID token. Nothing is stored server-side.
-// The flow cookie always takes the secure name and the Secure flag, because
-// every OIDC route needs a secure request: over plain HTTP the browser drops
-// it, so the flow fails closed. It imports the root access package and never
-// the reverse.
+// Package oidc signs a user in with an OpenID Connect provider. Configure
+// one with [NewProvider] and wire it into account.Config.OIDC with [Method];
+// its flows run only through account's operations, each sealing its state,
+// nonce, PKCE verifier and intent into a browser-bound cookie, with nothing
+// stored server-side. The flow cookie always takes the secure name and the
+// Secure flag, because every OIDC route needs a secure request: over plain
+// HTTP the browser drops it, so the flow fails closed. It imports the root
+// access package and never the reverse.
 package oidc
 
 import (

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -328,13 +329,21 @@ func relabeled(t *testing.T, section string, alg, alg2 int) []byte {
 // own key type's label set, is refused at WebAuthn §7.1's alg step.
 func TestFinishRegistration_RFC9864_fullySpecifiedNotOffered(t *testing.T) {
 	t.Parallel()
-	creation, _, err := BeginRegistration(testRelyingParty(t), &User{AuthUser: regUser()}, exampleOrigin(t))
+	creation, _, err := testSet(t, testRelyingParty(t)).BeginRegistration(regUser(), nil, exampleOrigin(t), time.Now())
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	for _, p := range creation.Response.Parameters {
-		if p.Algorithm == -19 || p.Algorithm == -9 {
-			t.Errorf("pubKeyCredParams offers %d", p.Algorithm)
+	var dict struct {
+		Params []struct {
+			Alg int `json:"alg"`
+		} `json:"pubKeyCredParams"`
+	}
+	if err := json.Unmarshal(creation, &dict); err != nil || len(dict.Params) == 0 {
+		t.Fatalf("creation options %s: %v, want pubKeyCredParams", creation, err)
+	}
+	for _, p := range dict.Params {
+		if p.Alg == -19 || p.Alg == -9 {
+			t.Errorf("pubKeyCredParams offers %d", p.Alg)
 		}
 	}
 	for _, c := range []struct {

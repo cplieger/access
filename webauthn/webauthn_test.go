@@ -2,6 +2,9 @@ package webauthn
 
 import (
 	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -11,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // parseAAGUID parses a UUID string into 16 bytes.
@@ -38,22 +42,11 @@ func TestPasskeyFriendlyName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			aaguid := parseAAGUID(tc.aaguid)
-			got := PasskeyFriendlyName(aaguid, tc.existing)
+			got := passkeyFriendlyName(aaguid, tc.existing)
 			if got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestWebAuthnUser_interface_methods(t *testing.T) {
-	t.Parallel()
-	u := &User{AuthUser: &access.User{ID: 42, Username: "alice", DisplayName: "Alice Smith"}}
-	if u.WebAuthnName() != "alice" {
-		t.Errorf("WebAuthnName() = %q", u.WebAuthnName())
-	}
-	if u.WebAuthnDisplayName() != "Alice Smith" {
-		t.Errorf("WebAuthnDisplayName() = %q", u.WebAuthnDisplayName())
 	}
 }
 
@@ -108,44 +101,12 @@ func TestNew_empty_rp_id_rejected(t *testing.T) {
 	}
 }
 
-func TestNewUser(t *testing.T) {
-	t.Parallel()
-	t.Run("nil user returns error", func(t *testing.T) {
-		t.Parallel()
-		u, err := NewUser(nil, nil)
-		if err == nil {
-			t.Fatal("NewUser(nil, ...) error = nil, want non-nil")
-		}
-		if u != nil {
-			t.Errorf("NewUser(nil, ...) user = %v, want nil", u)
-		}
-	})
-	t.Run("valid user returns populated adapter", func(t *testing.T) {
-		t.Parallel()
-		au := &access.User{ID: 7, Username: "bob"}
-		creds := []access.PasskeyCredential{{CredentialID: []byte{1, 2}}}
-		u, err := NewUser(au, creds)
-		if err != nil {
-			t.Fatalf("NewUser error = %v, want nil", err)
-		}
-		if u == nil {
-			t.Fatal("NewUser user = nil, want non-nil")
-		}
-		if u.AuthUser != au {
-			t.Error("NewUser did not store the provided AuthUser")
-		}
-		if len(u.Credentials) != 1 {
-			t.Errorf("NewUser Credentials len = %d, want 1", len(u.Credentials))
-		}
-	})
-}
-
 func TestPasskeyFriendlyName_unknown_numbered(t *testing.T) {
 	t.Parallel()
 	aaguid := parseAAGUID("ffffffff-ffff-ffff-ffff-ffffffffffff")
-	got := PasskeyFriendlyName(aaguid, []string{"Passkey 1", "Passkey 2"})
+	got := passkeyFriendlyName(aaguid, []string{"Passkey 1", "Passkey 2"})
 	if got != "Passkey 3" {
-		t.Errorf("PasskeyFriendlyName(unknown, [Passkey 1, Passkey 2]) = %q, want %q", got, "Passkey 3")
+		t.Errorf("passkeyFriendlyName(unknown, [Passkey 1, Passkey 2]) = %q, want %q", got, "Passkey 3")
 	}
 }
 
@@ -177,12 +138,12 @@ func TestPasskeyFriendlyName_numbering_gap_no_collision(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := PasskeyFriendlyName(tc.aaguid, tc.existing)
+			got := passkeyFriendlyName(tc.aaguid, tc.existing)
 			if got != tc.want {
-				t.Errorf("PasskeyFriendlyName(%v) = %q, want %q", tc.existing, got, tc.want)
+				t.Errorf("passkeyFriendlyName(%v) = %q, want %q", tc.existing, got, tc.want)
 			}
 			if slices.Contains(tc.existing, got) {
-				t.Errorf("PasskeyFriendlyName returned %q, which collides with an existing name", got)
+				t.Errorf("passkeyFriendlyName returned %q, which collides with an existing name", got)
 			}
 		})
 	}
@@ -211,109 +172,113 @@ func TestPasskeyFriendlyName_single_numbered_entry(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := PasskeyFriendlyName(tc.aaguid, tc.existing)
+			got := passkeyFriendlyName(tc.aaguid, tc.existing)
 			if got != tc.want {
-				t.Errorf("PasskeyFriendlyName(%v) = %q, want %q", tc.existing, got, tc.want)
+				t.Errorf("passkeyFriendlyName(%v) = %q, want %q", tc.existing, got, tc.want)
 			}
 			if slices.Contains(tc.existing, got) {
-				t.Errorf("PasskeyFriendlyName returned %q, which collides with an existing name", got)
+				t.Errorf("passkeyFriendlyName returned %q, which collides with an existing name", got)
 			}
 		})
 	}
 }
 
-// beginFunc begins one kind of ceremony at an origin and returns the
-// challenge its options carry.
-type beginFunc func(o access.Origin) (challenge []byte, c Ceremony, err error)
+// beginFunc begins one kind of ceremony at o through the operation set and
+// returns the challenge its options carry and the ceremony it sealed.
+type beginFunc func(t *testing.T, o access.Origin) (challenge []byte, c wiring.Ceremony, err error)
 
-// begins is every Begin function, for rp and user (which must hold a
-// passkey for the reauthentication).
-func begins(rp *RelyingParty, user *User) map[string]beginFunc {
-	assertion := func(begin func(access.Origin) (*CredentialAssertion, Ceremony, error)) beginFunc {
-		return func(o access.Origin) ([]byte, Ceremony, error) {
+// begins is every begin of rp's operation set at now, for u and creds (which
+// must hold a passkey for the reauthentication).
+func begins(t *testing.T, rp *RelyingParty, u *access.User, creds []access.PasskeyCredential, now time.Time) map[string]beginFunc {
+	t.Helper()
+	set := testSet(t, rp)
+	read := func(begin func(access.Origin) (json.RawMessage, wiring.Ceremony, error)) beginFunc {
+		return func(t *testing.T, o access.Origin) ([]byte, wiring.Ceremony, error) {
+			t.Helper()
 			options, c, err := begin(o)
 			if err != nil {
 				return nil, c, err
 			}
-			return options.Response.Challenge, c, nil
+			var dict struct {
+				Challenge string `json:"challenge"`
+			}
+			if err := json.Unmarshal(options, &dict); err != nil {
+				t.Fatalf("options %s: %v", options, err)
+			}
+			challenge, err := base64.RawURLEncoding.Strict().DecodeString(dict.Challenge)
+			if err != nil {
+				t.Fatalf("challenge %q is not unpadded base64url: %v", dict.Challenge, err)
+			}
+			return challenge, c, nil
 		}
 	}
 	return map[string]beginFunc{
-		"registration": func(o access.Origin) ([]byte, Ceremony, error) {
-			creation, c, err := BeginRegistration(rp, user, o)
-			if err != nil {
-				return nil, c, err
-			}
-			return creation.Response.Challenge, c, nil
-		},
-		"login": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, o) }),
-		"reauthentication": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) {
-			return BeginReauthentication(rp, user, o)
+		"registration": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
+			return set.BeginRegistration(u, creds, o, now)
+		}),
+		"login": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) { return set.BeginLogin(o, now) }),
+		"reauthentication": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
+			return set.BeginReauthentication(u, creds, o, now)
 		}),
 	}
 }
 
-// TestBegin_WebAuthn13_4_3_challenge checks that every Begin sends a fresh
+// TestBegin_WebAuthn13_4_3_challenge checks that every begin sends a fresh
 // 32-byte challenge (WebAuthn §13.4.3 asks for at least 16 random bytes), the
-// one its ceremony verifies, expiring access.PasskeyCeremonyTimeout after
-// Begin, and that the ceremony shares no byte with the options or the user, so
-// neither can change it after Begin.
+// one its ceremony verifies, expiring access.PasskeyCeremonyTimeout after the
+// now it was handed, and that the ceremony shares no byte with the user or
+// the passkeys it was handed, so neither can change it after the begin.
 func TestBegin_WebAuthn13_4_3_challenge(t *testing.T) {
 	t.Parallel()
-	for name, begin := range begins(testRelyingParty(t), optionsUser()) {
+	now := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	u, creds := optionsUser()
+	for name, begin := range begins(t, testRelyingParty(t), u, creds, now) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			before := time.Now()
-			first, c, err := begin(exampleOrigin(t))
+			first, c, err := begin(t, exampleOrigin(t))
 			if err != nil {
 				t.Fatalf("Begin: %v", err)
 			}
-			second, _, err := begin(exampleOrigin(t))
+			second, _, err := begin(t, exampleOrigin(t))
 			if err != nil {
 				t.Fatalf("second Begin: %v", err)
 			}
 			if len(first) != 32 || len(second) != 32 || bytes.Equal(first, second) {
 				t.Errorf("challenges %x and %x, want two different 32-byte challenges", first, second)
 			}
-			if c.st == nil || !bytes.Equal(c.st.challenge, first) {
-				t.Fatalf("ceremony %+v, want one verifying the options' challenge %x", c.st, first)
+			st := opened(c)
+			if st == nil || !bytes.Equal(st.challenge, first) {
+				t.Fatalf("ceremony %+v, want one verifying the options' challenge %x", st, first)
 			}
-			if lo, hi := before.Add(access.PasskeyCeremonyTimeout), time.Now().Add(access.PasskeyCeremonyTimeout); c.Expires().Before(lo) || c.Expires().After(hi) {
-				t.Errorf("Expires() = %v, want within [%v, %v]", c.Expires(), lo, hi)
-			}
-			first[0] ^= 0xff
-			if bytes.Equal(c.st.challenge, first) {
-				t.Error("the ceremony's challenge aliases the options'")
+			if want := now.Add(access.PasskeyCeremonyTimeout); !st.expires.Equal(want) {
+				t.Errorf("ceremony expires %v, want %v", st.expires, want)
 			}
 		})
 	}
 	t.Run("user_handle_copied", func(t *testing.T) {
 		t.Parallel()
-		user := optionsUser()
-		for name, begin := range begins(testRelyingParty(t), user) {
-			_, c, err := begin(exampleOrigin(t))
-			if err != nil {
-				t.Fatalf("%s Begin: %v", name, err)
+		u, creds := optionsUser()
+		bs := begins(t, testRelyingParty(t), u, creds, now)
+		for _, name := range []string{"registration", "reauthentication"} {
+			_, c, err := bs[name](t, exampleOrigin(t))
+			st := opened(c)
+			if err != nil || st == nil {
+				t.Fatalf("%s Begin = %+v, %v; want a ceremony", name, st, err)
 			}
-			if c.st == nil {
-				t.Fatalf("%s Begin returned no ceremony", name)
+			handle := slices.Clone(u.WebAuthnHandle)
+			u.WebAuthnHandle[0] ^= 0xff
+			if !bytes.Equal(st.userHandle, handle) {
+				t.Errorf("%s ceremony's user handle %x moved with the user's, want %x", name, st.userHandle, handle)
 			}
-			if name == "registration" || name == "reauthentication" {
-				handle := slices.Clone(user.WebAuthnID())
-				user.AuthUser.WebAuthnHandle[0] ^= 0xff
-				if !bytes.Equal(c.st.userHandle, handle) {
-					t.Errorf("%s ceremony's user handle %x moved with the user's, want %x", name, c.st.userHandle, handle)
-				}
-				user.AuthUser.WebAuthnHandle[0] ^= 0xff
-			}
+			u.WebAuthnHandle[0] ^= 0xff
 		}
-		_, c, err := BeginReauthentication(testRelyingParty(t), user, exampleOrigin(t))
+		_, c, err := bs["reauthentication"](t, exampleOrigin(t))
 		if err != nil {
 			t.Fatalf("BeginReauthentication: %v", err)
 		}
-		user.Credentials[0].CredentialID[0] ^= 0xff
-		if len(c.st.allowed) != 2 || !bytes.Equal(c.st.allowed[0], []byte{1, 2, 3}) {
-			t.Errorf("reauthentication ceremony's allowed IDs %x moved with the user's passkeys, want 010203 first", c.st.allowed)
+		creds[0].CredentialID[0] ^= 0xff
+		if st := opened(c); len(st.allowed) != 2 || !bytes.Equal(st.allowed[0], []byte{1, 2, 3}) {
+			t.Errorf("reauthentication ceremony's allowed IDs %x moved with the user's passkeys, want 010203 first", st.allowed)
 		}
 	})
 }
@@ -324,27 +289,27 @@ func TestBegin_WebAuthn13_4_3_challenge(t *testing.T) {
 // answers.
 func TestBeginReauthentication_WebAuthn5_5_noPasskeys(t *testing.T) {
 	t.Parallel()
-	user := optionsUser()
-	user.Credentials = nil
-	options, c, err := BeginReauthentication(testRelyingParty(t), user, exampleOrigin(t))
-	if !errors.Is(err, errNoPasskeys) || options != nil || c.st != nil {
-		t.Errorf("BeginReauthentication(no passkeys) = %v, %+v, %v; want errNoPasskeys and no ceremony", options, c.st, err)
+	u, _ := optionsUser()
+	options, c, err := testSet(t, testRelyingParty(t)).BeginReauthentication(u, nil, exampleOrigin(t), time.Now())
+	if !errors.Is(err, errNoPasskeys) || options != nil || c != (wiring.Ceremony{}) {
+		t.Errorf("BeginReauthentication(no passkeys) = %s, %+v, %v; want errNoPasskeys and no ceremony", options, c, err)
 	}
 }
 
-// TestBegin_WebAuthn5_4_3_userHandle checks that the Begins that carry a user
+// TestBegin_WebAuthn5_4_3_userHandle checks that the begins that carry a user
 // handle refuse one outside 1 to 64 bytes (WebAuthn §5.4.3: "maximum size of 64
 // bytes", and not empty).
 func TestBegin_WebAuthn5_4_3_userHandle(t *testing.T) {
 	t.Parallel()
 	for _, size := range []int{0, 1, 64, 65} {
-		user := optionsUser()
-		user.AuthUser.WebAuthnHandle = bytes.Repeat([]byte{7}, size)
+		u, creds := optionsUser()
+		u.WebAuthnHandle = bytes.Repeat([]byte{7}, size)
 		refused := size == 0 || size > 64
+		bs := begins(t, testRelyingParty(t), u, creds, time.Now())
 		for _, name := range []string{"registration", "reauthentication"} {
 			t.Run(name+"_"+strconv.Itoa(size)+"_bytes", func(t *testing.T) {
 				t.Parallel()
-				_, _, err := begins(testRelyingParty(t), user)[name](exampleOrigin(t))
+				_, _, err := bs[name](t, exampleOrigin(t))
 				if refused != errors.Is(err, errUserHandleSize) || (!refused && err != nil) {
 					t.Errorf("Begin with a %d-byte user handle = %v, want refused %v", size, err, refused)
 				}
@@ -354,44 +319,40 @@ func TestBegin_WebAuthn5_4_3_userHandle(t *testing.T) {
 }
 
 // TestFinish_WebAuthn7_ceremonyKind checks that each finish takes only the
-// ceremony kind it answers (WebAuthn §7.1, §7.2 pkOptions): registration for
-// FinishRegistration, a login for CompleteLogin, a reauthentication for
-// CompleteReauthentication; and a Ceremony no Begin returned is
-// access.ErrCeremonyInvalid. A matching kind passes on to the response,
-// which "{}" fails at its type (WebAuthn §5.1) before any store read, so the
-// finishes take no store.
+// ceremony kinds it answers (WebAuthn §7.1, §7.2 pkOptions): a registration
+// for FinishRegistration, a login or a reauthentication for FinishAssertion.
+// A matching kind passes on to the response, which "{}" fails at its type
+// (WebAuthn §5.1) before the finder is asked.
 func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 	t.Parallel()
 	rp := testRelyingParty(t)
-	user := optionsUser()
-	finishes := map[string]func(Ceremony) error{
-		"FinishRegistration": func(c Ceremony) error {
-			_, err := FinishRegistration(rp, user, c, strings.NewReader("{}"))
+	set := testSet(t, rp)
+	u, creds := optionsUser()
+	now := time.Now()
+	finishes := map[string]func(*testing.T, wiring.Ceremony) error{
+		"FinishRegistration": func(_ *testing.T, c wiring.Ceremony) error {
+			_, err := set.FinishRegistration(u, c, strings.NewReader("{}"), now)
 			return err
 		},
-		"CompleteLogin": func(c Ceremony) error {
-			_, err := CompleteLogin(t.Context(), rp, nil, c, strings.NewReader("{}"))
-			return err
-		},
-		"CompleteReauthentication": func(c Ceremony) error {
-			_, err := CompleteReauthentication(t.Context(), rp, nil, user, c, strings.NewReader("{}"))
+		"FinishAssertion": func(t *testing.T, c wiring.Ceremony) error {
+			_, err := set.FinishAssertion(t.Context(), c, strings.NewReader("{}"), unaskedFinder(t), now)
 			return err
 		},
 	}
 	takes := map[string]string{
 		"registration":     "FinishRegistration",
-		"login":            "CompleteLogin",
-		"reauthentication": "CompleteReauthentication",
+		"login":            "FinishAssertion",
+		"reauthentication": "FinishAssertion",
 	}
-	for kind, begin := range begins(rp, user) {
-		_, c, err := begin(exampleOrigin(t))
+	for kind, begin := range begins(t, rp, u, creds, now) {
+		_, c, err := begin(t, exampleOrigin(t))
 		if err != nil {
 			t.Fatalf("%s Begin: %v", kind, err)
 		}
 		for name, finish := range finishes {
 			t.Run(kind+"_to_"+name, func(t *testing.T) {
 				t.Parallel()
-				err := finish(c)
+				err := finish(t, c)
 				if takes[kind] == name {
 					if !errors.Is(err, errCredentialType) {
 						t.Errorf("%s(%s ceremony, {}) = %v, want the response refused at its type", name, kind, err)
@@ -402,35 +363,36 @@ func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 			})
 		}
 	}
-	for name, finish := range finishes {
-		t.Run("unbound_to_"+name, func(t *testing.T) {
-			t.Parallel()
-			if err := finish(Ceremony{}); !errors.Is(err, access.ErrCeremonyInvalid) {
-				t.Errorf("%s(Ceremony{}) = %v, want access.ErrCeremonyInvalid", name, err)
-			}
-		})
+}
+
+// unaskedFinder fails the test when a finish asks it for a credential.
+func unaskedFinder(t *testing.T) wiring.PasskeyFinder {
+	return func(context.Context, []byte, []byte) (*access.User, access.PasskeyCredential, bool, error) {
+		t.Error("the finder was asked before the response was read")
+		return nil, access.PasskeyCredential{}, false, nil
 	}
 }
 
 // TestBegin_GHSA_22w3_693w_x895 checks GHSA-22w3-693w-x895's class at the
-// Begins: under AllowSubdomains for RP ID example.com, https://evilexample.com
+// begins: under AllowSubdomains for RP ID example.com, https://evilexample.com
 // shares the suffix without the dot and is refused (the registrable domain
 // suffix rule of WebAuthn §5.1.3 and §5.1.4.1), while a subdomain on any port
 // begins.
 func TestBegin_GHSA_22w3_693w_x895(t *testing.T) {
 	t.Parallel()
 	rp := mustNew(t, RPConfig{ID: "example.com", DisplayName: "Example", AllowSubdomains: true})
-	for name, begin := range begins(rp, optionsUser()) {
+	u, creds := optionsUser()
+	for name, begin := range begins(t, rp, u, creds, time.Now()) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			_, _, err := begin(mustParseOrigin(t, "https://evilexample.com"))
+			_, _, err := begin(t, mustParseOrigin(t, "https://evilexample.com"))
 			if oe, ok := errors.AsType[*access.OriginError](err); !ok || oe.Reason != access.OriginRejectHostNotCovered {
 				t.Errorf("Begin at https://evilexample.com = %v, want an *access.OriginError %q", err, access.OriginRejectHostNotCovered)
 			}
 			sub := mustParseOrigin(t, "https://sub.example.com:8443")
-			_, c, err := begin(sub)
-			if err != nil || c.st == nil || c.st.origin != sub {
-				t.Errorf("Begin at %v = %+v, %v; want a ceremony bound to it", sub, c.st, err)
+			_, c, err := begin(t, sub)
+			if st := opened(c); err != nil || st == nil || st.origin != sub {
+				t.Errorf("Begin at %v = %+v, %v; want a ceremony bound to it", sub, st, err)
 			}
 		})
 	}

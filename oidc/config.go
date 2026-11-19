@@ -206,7 +206,7 @@ func (p *Provider) LogValue() slog.Value {
 }
 
 // oauth2Config builds the per-call client config without the secret; only
-// Finish's code exchange sets it.
+// finish's code exchange sets it.
 func (p *Provider) oauth2Config() oauth2.Config {
 	return oauth2.Config{
 		ClientID:    p.cfg.ClientID,

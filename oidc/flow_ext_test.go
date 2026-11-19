@@ -31,16 +31,17 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
 )
 
 const appCallback = "https://app.example/auth/callback"
 
 var (
-	signIn = oidc.BeginRequest{Intent: oidc.IntentSignIn, Redirect: "/home?tab=1"}
-	link   = oidc.BeginRequest{Intent: oidc.IntentLink, SessionID: "session-1", UserID: 7, Redirect: "/settings"}
-	stepUp = oidc.BeginRequest{Intent: oidc.IntentStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"}
-	invite = oidc.BeginRequest{Intent: oidc.IntentInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
+	signIn = wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: "/home?tab=1"}
+	link   = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: "session-1", UserID: 7, Redirect: "/settings"}
+	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"}
+	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 )
 
 func configFor(idp *accesstest.IdP) oidc.Config {
@@ -62,8 +63,18 @@ func mustProvider(t *testing.T, cfg oidc.Config) *oidc.Provider {
 	return p
 }
 
+// opsOf is p's operation set, resolved as account resolves it.
+func opsOf(t testing.TB, p *oidc.Provider) wiring.OIDCOps {
+	t.Helper()
+	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
+	if !ok {
+		t.Fatal("ResolveOIDC(Method(p)) = false, want the set")
+	}
+	return set
+}
+
 // browser is one user agent: a cookie jar for the app's origin, and the
-// session cookie config the app passes to Begin and Finish.
+// session cookie config account passes to the set's Begin and Finish.
 type browser struct {
 	t       *testing.T
 	jar     *cookiejar.Jar
@@ -87,12 +98,12 @@ func (b *browser) flowCookie() string {
 }
 
 // begin calls Begin on a request from this browser and keeps what it set.
-func (b *browser) begin(p *oidc.Provider, req oidc.BeginRequest, header http.Header) (string, []*http.Cookie, error) {
+func (b *browser) begin(p *oidc.Provider, req wiring.OIDCBegin, header http.Header) (string, []*http.Cookie, error) {
 	b.t.Helper()
 	rec := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodPost, b.app.String()+"auth/start", nil)
 	maps.Copy(r.Header, header)
-	authURL, err := p.Begin(rec, r, b.session, req)
+	authURL, err := opsOf(b.t, p).Begin(rec, r, b.session, req)
 	set := rec.Result().Cookies()
 	b.jar.SetCookies(b.app, set)
 	return authURL, set, err
@@ -118,8 +129,8 @@ func (b *browser) authorize(idp *accesstest.IdP, authURL string) (access.OIDCCal
 
 type finished struct {
 	resp   *http.Response
-	flow   oidc.Flow
-	claims oidc.Claims
+	flow   wiring.OIDCFlow
+	claims wiring.OIDCClaims
 	err    error
 }
 
@@ -136,14 +147,14 @@ func (b *browser) finish(p *oidc.Provider, cb access.OIDCCallback, target string
 
 func (b *browser) finishRequest(p *oidc.Provider, cb access.OIDCCallback, r *http.Request) finished {
 	rec := httptest.NewRecorder()
-	flow, claims, err := p.Finish(rec, r, b.session, cb)
+	flow, claims, err := opsOf(b.t, p).Finish(rec, r, b.session, cb)
 	resp := rec.Result()
 	b.jar.SetCookies(b.app, resp.Cookies())
 	return finished{resp: resp, flow: flow, claims: claims, err: err}
 }
 
 // run is one whole flow: Begin, the IdP's authorize, Finish.
-func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req oidc.BeginRequest) finished {
+func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegin) finished {
 	b.t.Helper()
 	authURL, _, err := b.begin(p, req, nil)
 	if err != nil {
@@ -153,9 +164,9 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req oidc.BeginReque
 	return b.finish(p, cb, loc.String())
 }
 
-// wantFlow compares the request a flow began with to the Flow Finish
+// wantFlow compares the request a flow began with to the OIDCFlow Finish
 // returned.
-func wantFlow(t *testing.T, got oidc.Flow, req oidc.BeginRequest) {
+func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
 	if got.Intent != req.Intent || got.SessionID != req.SessionID || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.BeganAt.IsZero() {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
@@ -298,7 +309,7 @@ func flowRefused(t *testing.T) {
 			if !errors.Is(f.err, tc.want) {
 				t.Fatalf("Finish = %v, want %v", f.err, tc.want)
 			}
-			if !reflect.DeepEqual(f.claims, oidc.Claims{}) {
+			if !reflect.DeepEqual(f.claims, wiring.OIDCClaims{}) {
 				t.Errorf("Claims = %+v on a refusal, want zero", f.claims)
 			}
 			wantFlow(t, f.flow, signIn)
@@ -314,7 +325,7 @@ func flowRefused(t *testing.T) {
 		if !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 			t.Fatalf("Finish over another issuer's token = %v, want ErrTokenInvalid", f.err)
 		}
-		if !reflect.DeepEqual(f.claims, oidc.Claims{}) {
+		if !reflect.DeepEqual(f.claims, wiring.OIDCClaims{}) {
 			t.Errorf("Claims = %+v on a refusal, want zero", f.claims)
 		}
 		wantFlow(t, f.flow, signIn)
@@ -330,25 +341,25 @@ func flowRefused(t *testing.T) {
 
 func flowClaims(t *testing.T) {
 	cases := map[string]struct {
-		check func(*testing.T, oidc.Claims)
+		check func(*testing.T, wiring.OIDCClaims)
 		opts  accesstest.IdPOptions
 	}{
-		"email_verified_string_true": {func(t *testing.T, c oidc.Claims) {
+		"email_verified_string_true": {func(t *testing.T, c wiring.OIDCClaims) {
 			if !c.EmailVerified {
 				t.Error(`email_verified "true" decoded as false`)
 			}
 		}, accesstest.IdPOptions{EmailVerified: "true"}},
-		"email_verified_string_false": {func(t *testing.T, c oidc.Claims) {
+		"email_verified_string_false": {func(t *testing.T, c wiring.OIDCClaims) {
 			if c.EmailVerified {
 				t.Error(`email_verified "false" decoded as true`)
 			}
 		}, accesstest.IdPOptions{EmailVerified: "false"}},
-		"groups_string": {func(t *testing.T, c oidc.Claims) {
+		"groups_string": {func(t *testing.T, c wiring.OIDCClaims) {
 			if got, ok := c.Strings["groups"]; !ok || !slices.Equal(got, []string{"admins"}) {
 				t.Errorf("Strings[groups] = %q, %t; want [admins]", got, ok)
 			}
 		}, accesstest.IdPOptions{Groups: "admins"}},
-		"groups_array": {func(t *testing.T, c oidc.Claims) {
+		"groups_array": {func(t *testing.T, c wiring.OIDCClaims) {
 			if got, ok := c.Strings["groups"]; !ok || !slices.Equal(got, []string{"staff", "admins"}) {
 				t.Errorf("Strings[groups] = %q, %t; want [staff admins]", got, ok)
 			}
@@ -393,7 +404,7 @@ func flowCookie(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	// beginOnly starts a flow and authorizes it, so a case can tamper with
 	// the cookie before Finish.
-	beginOnly := func(t *testing.T, p *oidc.Provider, req oidc.BeginRequest) (*browser, access.OIDCCallback, *url.URL) {
+	beginOnly := func(t *testing.T, p *oidc.Provider, req wiring.OIDCBegin) (*browser, access.OIDCCallback, *url.URL) {
 		t.Helper()
 		b := newBrowser(t)
 		authURL, _, err := b.begin(p, req, nil)
@@ -588,7 +599,7 @@ func flowProviderErrors(t *testing.T) {
 // authorize request, and Core 1.0 §2's auth_time, required once max_age is
 // sent, no earlier than the flow's start less the skew.
 func flowReauthentication(t *testing.T) {
-	for _, req := range []oidc.BeginRequest{link, stepUp, invite} {
+	for _, req := range []wiring.OIDCBegin{link, stepUp, invite} {
 		t.Run(string(req.Intent), func(t *testing.T) {
 			t.Parallel()
 			t.Run("fresh", func(t *testing.T) {
@@ -681,7 +692,7 @@ func flowReauthentication(t *testing.T) {
 func flowBeginGuard(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	for _, req := range []oidc.BeginRequest{link, stepUp, invite} {
+	for _, req := range []wiring.OIDCBegin{link, stepUp, invite} {
 		for _, site := range []string{"cross-site", "same-site", "none"} {
 			t.Run(string(req.Intent)+"_"+site, func(t *testing.T) {
 				t.Parallel()
@@ -708,17 +719,17 @@ func flowBeginGuard(t *testing.T) {
 	})
 	t.Run("request_shape", func(t *testing.T) {
 		t.Parallel()
-		for name, req := range map[string]oidc.BeginRequest{
+		for name, req := range map[string]wiring.OIDCBegin{
 			"unknown intent":       {Intent: "admin"},
-			"sign-in with a user":  {Intent: oidc.IntentSignIn, UserID: 1},
-			"link without user":    {Intent: oidc.IntentLink, SessionID: "s"},
-			"step-up no session":   {Intent: oidc.IntentStepUp, UserID: 1},
-			"negative user":        {Intent: oidc.IntentLink, SessionID: "s", UserID: -1},
-			"sign-in with a hash":  {Intent: oidc.IntentSignIn, InviteHash: invite.InviteHash},
-			"link with a hash":     {Intent: oidc.IntentLink, SessionID: "s", UserID: 1, InviteHash: invite.InviteHash},
-			"invite with no hash":  {Intent: oidc.IntentInvite},
-			"invite with a user":   {Intent: oidc.IntentInvite, InviteHash: invite.InviteHash, SessionID: "s", UserID: 1},
-			"invite hash too long": {Intent: oidc.IntentInvite, InviteHash: make([]byte, oidc.MaxInviteHashBytes+1)},
+			"sign-in with a user":  {Intent: wiring.OIDCSignIn, UserID: 1},
+			"link without user":    {Intent: wiring.OIDCLink, SessionID: "s"},
+			"step-up no session":   {Intent: wiring.OIDCStepUp, UserID: 1},
+			"negative user":        {Intent: wiring.OIDCLink, SessionID: "s", UserID: -1},
+			"sign-in with a hash":  {Intent: wiring.OIDCSignIn, InviteHash: invite.InviteHash},
+			"link with a hash":     {Intent: wiring.OIDCLink, SessionID: "s", UserID: 1, InviteHash: invite.InviteHash},
+			"invite with no hash":  {Intent: wiring.OIDCInvite},
+			"invite with a user":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, SessionID: "s", UserID: 1},
+			"invite hash too long": {Intent: wiring.OIDCInvite, InviteHash: make([]byte, oidc.MaxInviteHashBytes+1)},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrFlowInvalid and none", name, err, len(set))
@@ -1166,7 +1177,7 @@ func flowCookieName(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
 			r := httptest.NewRequest(http.MethodPost, tc.app+"auth/start", nil)
-			if _, err := p.Begin(rec, r, tc.session, link); err != nil {
+			if _, err := opsOf(t, p).Begin(rec, r, tc.session, link); err != nil {
 				t.Fatalf("Begin: %v", err)
 			}
 			set := rec.Result().Cookies()
@@ -1649,7 +1660,7 @@ func flowKeyRotation(t *testing.T) {
 			if !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("the held token at a provider built after RetireOldKeys: Finish = %v, want ErrTokenInvalid", f.err)
 			}
-			if !reflect.DeepEqual(f.claims, oidc.Claims{}) {
+			if !reflect.DeepEqual(f.claims, wiring.OIDCClaims{}) {
 				t.Errorf("Claims = %+v on a refusal, want zero", f.claims)
 			}
 			if n := freshKeys.reads(); n != 2 {

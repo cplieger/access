@@ -17,44 +17,17 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// Intent is what a flow is for.
-type Intent string
-
-// The four intents. Every intent but sign-in makes the provider
-// authenticate the user again.
-const (
-	IntentSignIn = Intent(wiring.OIDCSignIn)
-	IntentLink   = Intent(wiring.OIDCLink)   // started from a session; links on return
-	IntentStepUp = Intent(wiring.OIDCStepUp) // started from a session; re-proves on return
-	IntentInvite = Intent(wiring.OIDCInvite) // started from an invite; creates the invited account on return
-)
-
 // sessionBound reports whether i starts from a session.
 func sessionBound(i wiring.OIDCIntent) bool { return i == wiring.OIDCLink || i == wiring.OIDCStepUp }
 
-// BeginRequest names what the flow is for. SessionID, at most 64 bytes, and
-// a positive UserID are required for IntentLink and IntentStepUp and must be
-// empty for the other intents.
-type BeginRequest struct {
-	Intent    Intent
-	SessionID string
-	// Redirect is the app's relative return path, at most
-	// access.MaxOIDCRedirectBytes, passed through access.ValidateRedirectURI,
-	// so an unsafe one becomes "/".
-	Redirect string
-	// InviteHash, opaque to oidc and at most MaxInviteHashBytes, is required
-	// for IntentInvite and must be empty for the others. It is sealed in the
-	// flow cookie and never sent to the provider.
-	InviteHash []byte
-	UserID     int64
-}
-
-// MaxInviteHashBytes is the longest BeginRequest.InviteHash Begin accepts:
-// the hex SHA-256 account stores a one-time token under.
-const MaxInviteHashBytes = 64
+// maxInviteHashBytes is the longest invite hash a flow accepts: the hex
+// SHA-256 account stores a one-time token under.
+const maxInviteHashBytes = 64
 
 // checkBegin refuses, with access.ErrOIDCFlowInvalid, an unknown intent, and
-// IDs or a hash that do not fit it, as BeginRequest states them.
+// IDs or a hash that do not fit it: a session ID of at most maxSessionIDBytes
+// and a positive user ID for exactly the session-bound intents, and an invite
+// hash of at most maxInviteHashBytes for exactly the invite intent.
 func checkBegin(req *wiring.OIDCBegin) error {
 	switch req.Intent {
 	case wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite:
@@ -71,13 +44,13 @@ func checkBegin(req *wiring.OIDCBegin) error {
 		return fmt.Errorf("%w: a session ID over %d bytes", access.ErrOIDCFlowInvalid, maxSessionIDBytes)
 	case (req.Intent == wiring.OIDCInvite) != (len(req.InviteHash) > 0):
 		return fmt.Errorf("%w: an invite hash belongs to the invite intent alone, which needs one", access.ErrOIDCFlowInvalid)
-	case len(req.InviteHash) > MaxInviteHashBytes:
-		return fmt.Errorf("%w: an invite hash over %d bytes", access.ErrOIDCFlowInvalid, MaxInviteHashBytes)
+	case len(req.InviteHash) > maxInviteHashBytes:
+		return fmt.Errorf("%w: an invite hash over %d bytes", access.ErrOIDCFlowInvalid, maxInviteHashBytes)
 	}
 	return nil
 }
 
-// maxSessionIDBytes bounds BeginRequest.SessionID, so NewProvider can size
+// maxSessionIDBytes bounds a flow's session ID, so NewProvider can size
 // the largest flow: twice the 32 hex characters account mints.
 const maxSessionIDBytes = 64
 
@@ -94,28 +67,6 @@ const (
 	// a longer one (RFC 6265bis section 5.6).
 	maxCookieBytes = 4096
 )
-
-// Flow is what Finish recovers from the flow cookie.
-type Flow struct {
-	BeganAt    time.Time
-	Intent     Intent
-	SessionID  string
-	Redirect   string
-	InviteHash []byte
-	UserID     int64
-}
-
-// Begin is the operation set's Begin over req.
-func (p *Provider) Begin(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req BeginRequest) (authURL string, err error) { //nolint:gocritic // hugeParam: the caller's request, read once
-	return p.begin(w, r, session, wiring.OIDCBegin{Intent: wiring.OIDCIntent(req.Intent), SessionID: req.SessionID, Redirect: req.Redirect, InviteHash: req.InviteHash, UserID: req.UserID})
-}
-
-// Finish is the operation set's Finish, its flow and claims as a Flow and
-// Claims.
-func (p *Provider) Finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (Flow, Claims, error) {
-	f, c, err := p.finish(w, r, session, cb)
-	return Flow{BeganAt: f.BeganAt, Intent: Intent(f.Intent), SessionID: f.SessionID, Redirect: f.Redirect, InviteHash: f.InviteHash, UserID: f.UserID}, Claims(c), err
-}
 
 // begin seals req into the flow cookie, session.Derive("oidc", Lax) under its
 // secure name, and answers the authorization URL, with max_age=0 and
@@ -218,7 +169,7 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 	return st, nil
 }
 
-// complete runs Finish past the cookie: the state, then the provider's
+// complete runs finish past the cookie: the state, then the provider's
 // error, the code exchange, the token checks and, for every intent but
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
 // makes auth_time required).
@@ -268,14 +219,14 @@ const flowFrameVersion = 2
 
 // checkFlowFits refuses a cfg whose largest flow would not seal, or whose
 // sealed value would not fit a flow cookie under the longest cookie name.
-// Begin has no size check of its own, so a flowState field Begin fills must
-// be filled at its largest here too, or Begin sets a cookie browsers drop.
+// begin has no size check of its own, so a flowState field begin fills must
+// be filled at its largest here too, or begin sets a cookie browsers drop.
 func checkFlowFits(cfg *Config) error {
 	now := cfg.Now()
 	redirect := string(make([]byte, access.MaxOIDCRedirectBytes))
 	for _, flow := range []wiring.OIDCFlow{
 		{Intent: wiring.OIDCStepUp, SessionID: string(make([]byte, maxSessionIDBytes)), UserID: math.MaxInt64, BeganAt: now, Redirect: redirect},
-		{Intent: wiring.OIDCInvite, InviteHash: make([]byte, MaxInviteHashBytes), BeganAt: now, Redirect: redirect},
+		{Intent: wiring.OIDCInvite, InviteHash: make([]byte, maxInviteHashBytes), BeganAt: now, Redirect: redirect},
 	} {
 		largest := flowState{
 			state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), flow: flow,

@@ -200,8 +200,9 @@ type limitedPath struct {
 	refusals []refusal
 }
 
-// The OIDC callback charges nothing here, since its caller charges before
-// Provider.Finish, and a ceremony's finish none, since its begin charged.
+// The OIDC callback is not here: OIDCFinish charges in its admission, which
+// TestOIDCAnonymousAdmission covers. A ceremony's finish charges nothing,
+// since its begin charged.
 func limitedPaths() []limitedPath {
 	userPresent := func(t *testing.T, e *limitEnv, call func() error) error {
 		u := mustUser(t, e.mem, "early", access.RoleUser)

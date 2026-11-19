@@ -28,6 +28,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
 )
 
@@ -197,9 +198,9 @@ func unix(t *testing.T, v any) int64 {
 	return i
 }
 
-// signInAtProvider runs one sign-in through an oidc.Provider configured
-// for idp: Begin, the IdP's authorize, Finish.
-func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims oidc.Claims, callback *url.URL, err error) {
+// signInAtProvider runs one sign-in through the operation set of an
+// oidc.Provider configured for idp: Begin, the IdP's authorize, Finish.
+func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims wiring.OIDCClaims, callback *url.URL, err error) {
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
@@ -208,9 +209,13 @@ func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims oidc.Claims, ca
 	if err != nil {
 		t.Fatalf("NewProvider: %v", err)
 	}
+	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
+	if !ok {
+		t.Fatal("ResolveOIDC(Method(p)) = false, want the set")
+	}
 	session := access.DefaultCookieConfig()
 	began := httptest.NewRecorder()
-	authURL, err := p.Begin(began, httptest.NewRequest(http.MethodPost, "https://app.example/auth/start", nil), session, oidc.BeginRequest{Intent: oidc.IntentSignIn, Redirect: "/"})
+	authURL, err := set.Begin(began, httptest.NewRequest(http.MethodPost, "https://app.example/auth/start", nil), session, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: "/"})
 	if err != nil {
 		t.Fatalf("Begin: %v", err)
 	}
@@ -224,7 +229,7 @@ func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims oidc.Claims, ca
 		r.AddCookie(c)
 	}
 	q := callback.Query()
-	_, claims, err = p.Finish(httptest.NewRecorder(), r, session, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")})
+	_, claims, err = set.Finish(httptest.NewRecorder(), r, session, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")})
 	return claims, callback, err
 }
 
