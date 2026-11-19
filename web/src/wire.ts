@@ -454,15 +454,20 @@ export interface PasswordLengthView {
 }
 
 /**
- * password_login, passkeys and oidc are each offered and admitted over this request's
- * transport. https_required lists what HTTPS would add; plain_session is set only on a plain
- * request under PosturePerRequest, and https_origin only on a plain request whose app set one.
+ * password_login and passkeys are each offered and admitted over this request's transport.
+ * https_required lists what HTTPS would add; plain_session is set only on a plain request under
+ * PosturePerRequest, and https_origin only on a plain request whose app set one.
  */
 export interface StateResponse {
   readonly setup_required: boolean;
   readonly password_login: boolean;
   readonly passkeys: boolean;
-  readonly oidc: boolean;
+  /**
+   * The single sign-on provider's display name, present whenever the app wires single sign-on
+   * and its provider is built, on any transport. Its button shows only while https_required does
+   * not list "oidc"; with the name absent, copy says "single sign-on".
+   */
+  readonly oidc_provider?: string;
   readonly secure: boolean;
   readonly plain_session?: PlainSessionView;
   readonly https_required: readonly HTTPSFeature[];
@@ -482,7 +487,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   password_login: req(bool),
   passkeys: req(bool),
-  oidc: req(bool),
+  oidc_provider: opt(nonEmpty),
   secure: req(bool),
   plain_session: opt(
     object<PlainSessionView>({ idle_seconds: req(count), absolute_seconds: req(count) }),

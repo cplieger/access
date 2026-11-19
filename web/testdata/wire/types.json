@@ -1340,6 +1340,10 @@
       "optional": true
     },
     {
+      "name": "oidc_provider",
+      "optional": true
+    },
+    {
       "name": "sso",
       "values": [
         "alongside",
@@ -1383,9 +1387,6 @@
     },
     {
       "name": "passkeys"
-    },
-    {
-      "name": "oidc"
     },
     {
       "name": "secure"

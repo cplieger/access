@@ -199,7 +199,7 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 			t.Errorf("events = %+v, want EventUserCreated of the admin, then EventSignedIn", evs)
 		}
 		st, err := f.svc.State(t.Context(), localClient)
-		if err != nil || st.SetupRequired || !st.PasswordLogin || st.Passkeys || st.OIDC {
+		if err != nil || st.SetupRequired || !st.PasswordLogin || st.Passkeys || st.OIDCProvider != "" {
 			t.Errorf("State after setup = %+v, %v, want setup done and only password sign-in", st, err)
 		}
 	})

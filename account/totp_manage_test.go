@@ -136,12 +136,13 @@ func TestFinishTOTP(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
-		code := codeNow(secret)
+		minted := totp.Step(time.Now()) // the finish may run a step later, inside the window
+		code := totp.Code(secret, minted)
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: code}); err != nil {
 			t.Fatalf("FinishTOTP = %v", err)
 		}
 		rec, found := totpRecord(t, f.mem, u.ID)
-		if !found || rec.LastStep != totp.Step(time.Now()) {
+		if !found || rec.LastStep != minted {
 			t.Fatalf("record = %+v, %t, want one whose LastStep is the confirming step", rec, found)
 		}
 		opened, current, err := f.sealer.OpenAtRest("totp:"+strconv.FormatInt(u.ID, 10), rec.Sealed)
@@ -899,12 +900,14 @@ func TestResealTOTP(t *testing.T) {
 		ticket := again(t, f, clientAt(1))
 		type walk struct{}
 		var once sync.Once
+		var minted int64
 		fs.onUpdate(func(ctx context.Context, _ int) {
 			if ctx.Value(walk{}) == nil {
 				return
 			}
 			once.Do(func() {
-				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
+				minted = totp.Step(time.Now())
+				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted)); err != nil {
 					t.Errorf("the sign-in during the walk = %v", err)
 				}
 			})
@@ -912,8 +915,8 @@ func TestResealTOTP(t *testing.T) {
 		if _, _, err := f.svc.ResealTOTP(context.WithValue(t.Context(), walk{}, true)); err != nil {
 			t.Fatalf("ResealTOTP = %v", err)
 		}
-		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != totp.Step(time.Now()) {
-			t.Errorf("LastStep after the walk = %d, want the sign-in's %d: a burned code would match again", rec.LastStep, totp.Step(time.Now()))
+		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
+			t.Errorf("LastStep after the walk = %d, want the sign-in's %d: a burned code would match again", rec.LastStep, minted)
 		}
 	})
 	t.Run("unwired", func(t *testing.T) {

@@ -43,10 +43,11 @@ func tokenHash(token access.Secret) access.Hash {
 }
 
 // State reports whether setup is needed, the stored SSO mode, the
-// registration mode a registration would meet, which sign-in
-// methods c's transport admits, and what HTTPS would add (docs/plain-http.md owns the table). It
-// checks no transport, so it answers a plain c under both postures, and it
-// writes nothing.
+// registration mode a registration would meet, the single sign-on
+// provider's name, which sign-in methods c's transport admits, and what
+// HTTPS would add (docs/plain-http.md owns the table). It checks no
+// transport, so it answers a plain c under both postures, and it writes
+// nothing.
 func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.begin()
 	if err != nil {
@@ -76,7 +77,10 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword, plainPerRequest)
 	admit(st.SetupRequired, HTTPSSetup, setupRule(r))
 	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys, plainRefused)
-	st.OIDC = admit(r.oidcOn, HTTPSOIDC, plainRefused)
+	if set, on := r.oidcOps(); on {
+		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
+	}
+	admit(r.oidcOn, HTTPSOIDC, plainRefused)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
 		st.TemporaryPasswordHTTPSOnly = r.RequireSecondFactor || r.DisablePasswordLogin || mode == SSOOnly

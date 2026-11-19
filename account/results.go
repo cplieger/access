@@ -60,6 +60,11 @@ type State struct {
 	PlainSession *access.SessionTimeouts
 	// HTTPSOrigin is Rules.HTTPSOrigin on a plain request, else empty.
 	HTTPSOrigin string
+	// OIDCProvider is the provider's display name, the enforced
+	// oidc.Config.Name, whenever single sign-on is wired and its provider
+	// is built, on any transport; empty otherwise. It names the provider,
+	// and HTTPSRequired says whether this transport offers it.
+	OIDCProvider string
 	// HTTPSRequired is each offered feature the request's transport
 	// withholds, in the HTTPSFeature constants' order; empty when secure.
 	HTTPSRequired []HTTPSFeature
@@ -68,9 +73,9 @@ type State struct {
 	// Registration is Rules.Registration, and RegistrationOff under the
 	// stored mode SSOOnly, which refuses every registration.
 	Registration RegistrationMode
-	// PasswordLogin, Passkeys and OIDC are each offered and admitted over
-	// the request's transport.
-	SetupRequired, PasswordLogin, Passkeys, OIDC bool
+	// PasswordLogin and Passkeys are each offered and admitted over the
+	// request's transport.
+	SetupRequired, PasswordLogin, Passkeys bool
 	// Secure is the request's Client.Secure.
 	Secure bool
 	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.

@@ -55,7 +55,8 @@ func TestSignInWithCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
-		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret))
+		minted := totp.Step(time.Now()) // the sign-in may run a step later, inside the window
+		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted))
 		if err != nil || out.Pending != nil || out.SignedIn.User == nil || out.SignedIn.User.ID != u.ID {
 			t.Fatalf("SignInWithCode = %+v, %v, want alice signed in", out.Pending, err)
 		}
@@ -68,8 +69,8 @@ func TestSignInWithCode(t *testing.T) {
 		if live(f, ticket) {
 			t.Error("the ticket outlived the sign-in it completed")
 		}
-		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != totp.Step(time.Now()) {
-			t.Errorf("LastStep = %d, want the matched step %d (RFC 6238 §5.2: accepted once)", rec.LastStep, totp.Step(time.Now()))
+		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
+			t.Errorf("LastStep = %d, want the matched step %d (RFC 6238 §5.2: accepted once)", rec.LastStep, minted)
 		}
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
 			t.Error("a matched code left its failure record")

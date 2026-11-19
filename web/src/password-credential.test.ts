@@ -5,7 +5,10 @@ import { forbidStorage } from "./test-helpers/storage.js";
 forbidStorage();
 
 class FakePasswordCredential {
-  constructor(readonly data: { id: string; password: string }) {}
+  readonly data: { id: string; password: string };
+  constructor(data: { id: string; password: string }) {
+    this.data = data;
+  }
 }
 
 describe("storePasswordCredential", () => {

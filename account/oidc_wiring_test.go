@@ -77,8 +77,8 @@ func TestOIDCUnavailable(t *testing.T) {
 			if err != nil {
 				t.Fatalf("State = %v", err)
 			}
-			if st.OIDC {
-				t.Error("State offers single sign-on")
+			if st.OIDCProvider != "" {
+				t.Errorf("State names the provider %q, want none", st.OIDCProvider)
 			}
 			if got := storedUser(t, p.mem, alice.ID).OIDC; !got.IsZero() {
 				t.Errorf("alice's link = %+v, want none", got)

@@ -521,6 +521,21 @@ describe("StateResponse", () => {
     ).toBeUndefined();
   });
 
+  it("reads oidc_provider, and an answer without it", () => {
+    expect(parseStateResponse(state)?.oidc_provider).toBe("Authelia");
+    const unnamed = without(state, "oidc_provider");
+    expect(parseStateResponse(unnamed)).toEqual(unnamed);
+  });
+
+  // RFC 8266 §2.3: an enforced name is never empty, so the server omits the member instead.
+  it.each(["", true, 1, null, ["Authelia"]])("refuses the oidc_provider %j", (name) => {
+    expect(parseStateResponse({ ...(state as object), oidc_provider: name })).toBeUndefined();
+  });
+
+  it("refuses the boolean oidc member", () => {
+    expect(parseStateResponse({ ...(state as object), oidc: true })).toBeUndefined();
+  });
+
   it("HTTPS_FEATURES is the value set types.json lists, in order", () => {
     const row = fieldsOf("StateResponse").find((f) => f.name === "https_required");
     expect(row?.values).toEqual([...HTTPS_FEATURES]);

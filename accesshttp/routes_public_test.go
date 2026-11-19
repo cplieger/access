@@ -92,8 +92,8 @@ func TestRouteAuthState(t *testing.T) {
 	t.Run("oidc_provider", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true, OIDC: true})) {
-			t.Errorf("state %+v, want OIDC sign-in on", got)
+		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true, OIDCProvider: "Authelia"})) {
+			t.Errorf("state %+v, want the provider named", got)
 		}
 	})
 }

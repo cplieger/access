@@ -203,8 +203,11 @@ type InviteRequest struct {
 // StateResponse is authState's answer: account.State on the wire, and the
 // password length bounds.
 type StateResponse struct {
-	PlainSession *PlainSessionView   `json:"plain_session,omitempty"`
-	HTTPSOrigin  string              `json:"https_origin,omitempty"`
+	PlainSession *PlainSessionView `json:"plain_session,omitempty"`
+	HTTPSOrigin  string            `json:"https_origin,omitempty"`
+	// OIDCProvider is account.State's; absent while single sign-on is
+	// unwired or its provider is not built.
+	OIDCProvider string              `json:"oidc_provider,omitempty"`
 	SSO          account.SSOModeName `json:"sso"` // the stored SSO mode
 	// Registration is account.State's: "off" in a single-user app and
 	// under the stored mode SSOOnly.
@@ -215,7 +218,6 @@ type StateResponse struct {
 	SetupRequired  bool               `json:"setup_required"`
 	PasswordLogin  bool               `json:"password_login"`
 	Passkeys       bool               `json:"passkeys"`
-	OIDC           bool               `json:"oidc"`
 	Secure         bool               `json:"secure"`
 	TOTP           bool               `json:"totp"` // the app offers TOTP
 	// TemporaryPasswordHTTPSOnly is account.State's; absent when false, as
@@ -690,8 +692,8 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	v := StateResponse{
-		SetupRequired: st.SetupRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, OIDC: st.OIDC, Secure: st.Secure,
-		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, SSO: st.SSO.Name(),
+		SetupRequired: st.SetupRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, Secure: st.Secure,
+		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, TemporaryPasswordHTTPSOnly: st.TemporaryPasswordHTTPSOnly, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
 	}

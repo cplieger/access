@@ -28,8 +28,15 @@ type oidcRig struct {
 	subject  string
 }
 
-// newOIDCRig starts an IdP presenting oidcIssuer for o and discovers it.
+// newOIDCRig starts an IdP presenting oidcIssuer for o and discovers it as
+// "Authelia".
 func newOIDCRig(t testing.TB, o accesstest.IdPOptions) *oidcRig {
+	t.Helper()
+	return newNamedRig(t, o, "Authelia")
+}
+
+// newNamedRig is newOIDCRig with the provider's oidc.Config.Name.
+func newNamedRig(t testing.TB, o accesstest.IdPOptions, name string) *oidcRig {
 	t.Helper()
 	o.URL = oidcIssuer
 	subject := accesstest.DefaultIdPSubject
@@ -39,7 +46,7 @@ func newOIDCRig(t testing.TB, o accesstest.IdPOptions) *oidcRig {
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: "Authelia", Now: o.Now,
+		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: name, Now: o.Now,
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
