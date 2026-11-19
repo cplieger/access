@@ -18,7 +18,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // testClientIP is httptest.NewRequest's RemoteAddr host, the address the
@@ -280,7 +279,7 @@ func (v vanishing) RemovePasskey(ctx context.Context, c account.Client, p access
 	return v.accountAPI.RemovePasskey(ctx, c, p, id, proof)
 }
 
-func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (webauthn.Signals, error) {
+func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.WebAuthnSignals(ctx, p)
 }

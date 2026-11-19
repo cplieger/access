@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 const (
@@ -122,7 +122,7 @@ func (p pendingPurpose) isTicket() bool {
 type pending struct {
 	enrol      enrolment
 	setupToken access.Hash // the setup token a setup finish spends; zero when setup asked for none
-	ceremony   webauthn.Ceremony
+	ceremony   wiring.Ceremony
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
 	ticketID access.Secret

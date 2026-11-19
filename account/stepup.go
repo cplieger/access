@@ -62,30 +62,30 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
 // charge, in its godoc's order, and the operation's Rules.
-func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (Rules, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(plainRefused, c.Secure && p.Secure)
 	if err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	if sessErr := requireSession(p); sessErr != nil {
-		return Rules{}, sessErr
+		return opRules{}, sessErr
 	}
 	if r.DisablePasswordLogin {
-		return Rules{}, ErrPasswordLoginDisabled
+		return opRules{}, ErrPasswordLoginDisabled
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
-		return Rules{}, modeErr
+		return opRules{}, modeErr
 	}
 	return r, answer(s.refuseHeld(ctx, s.store, r, u))
 }
 
 // refuseHeld is a refused ErrSecondFactorHeld, read through tx, for a user
 // holding a second factor: a password alone never steps them up.
-func (s *Service) refuseHeld(ctx context.Context, tx Tx, r Rules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) refuseHeld(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	switch {
 	case err != nil:

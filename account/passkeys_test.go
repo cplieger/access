@@ -3,6 +3,7 @@ package account_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -329,15 +330,29 @@ func TestCeremonyBeginRecordsItsUser(t *testing.T) {
 	}
 }
 
+// TestPasskeysUnavailable: unwired (Config.Passkeys zero) and wired to a
+// relying party that is off now, every passkey operation answers
+// ErrPasskeysUnavailable without a panic.
 func TestPasskeysUnavailable(t *testing.T) {
 	t.Parallel()
+	for world, wire := range map[string]func(*account.Config){"unwired": nil, "off_now": passkeysOff} {
+		t.Run(world, func(t *testing.T) {
+			t.Parallel()
+			passkeysUnavailable(t, wire)
+		})
+	}
+}
+
+func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
+	t.Helper()
 	// Request admits one call per IP and every op runs twice, so a begin
-	// that charged before its nil-RP refusal answers the second call with a
-	// *ratelimit.RefusedError. setup_begin runs on an empty store, where
-	// its setup refusals pass.
+	// that charged before its passkeys-off refusal answers the second call
+	// with a *ratelimit.RefusedError. setup_begin runs on an empty store,
+	// where its setup refusals pass.
 	oneRequest := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }
-	p := newPW(t, pwOptions{limiter: oneRequest})
-	empty := newPW(t, pwOptions{limiter: oneRequest, rules: noSetupToken})
+	p := newPW(t, pwOptions{limiter: oneRequest, edit: wire})
+	empty := newPW(t, pwOptions{limiter: oneRequest, rules: noSetupToken, edit: wire})
+	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration = account.RegistrationOpen })})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	origin, err := access.ParseOrigin("https://" + rpID)
@@ -360,6 +375,14 @@ func TestPasskeysUnavailable(t *testing.T) {
 		},
 		"setup_finish": func() error {
 			_, err := p.svc.SetupPasskeyFinish(t.Context(), localClient, "x", body())
+			return err
+		},
+		"registration_begin": func() error {
+			_, err := open.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "bob", Origin: origin})
+			return err
+		},
+		"registration_finish": func() error {
+			_, err := open.svc.RegisterPasskeyFinish(t.Context(), localClient, "x", body())
 			return err
 		},
 		"register_begin": func() error {
@@ -386,14 +409,17 @@ func TestPasskeysUnavailable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for call := range 2 {
 				if err := op(); !errors.Is(err, account.ErrPasskeysUnavailable) {
-					t.Errorf("%s call %d with no relying party = %v, want ErrPasskeysUnavailable", name, call+1, err)
+					t.Errorf("%s call %d with passkeys off = %v, want ErrPasskeysUnavailable", name, call+1, err)
 				}
 			}
 		})
 	}
 }
 
-func TestPasskeysWithoutRP(t *testing.T) {
+// TestPasskeysManagedWhileUnwired: with Config.Passkeys zero the stored
+// passkeys stay listable, renamable and removable, and deleting their user
+// deletes them.
+func TestPasskeysManagedWhileUnwired(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
@@ -402,12 +428,12 @@ func TestPasskeysWithoutRP(t *testing.T) {
 	t.Run("list", func(t *testing.T) {
 		got, err := p.svc.Passkeys(t.Context(), pr)
 		if err != nil || len(got) != 2 {
-			t.Errorf("Passkeys with no relying party = %d passkeys, %v; want both", len(got), err)
+			t.Errorf("Passkeys while unwired = %d passkeys, %v; want both", len(got), err)
 		}
 	})
 	t.Run("rename", func(t *testing.T) {
 		if err := p.svc.RenamePasskey(t.Context(), pr, kept.ID, "laptop"); err != nil {
-			t.Fatalf("RenamePasskey with no relying party = %v", err)
+			t.Fatalf("RenamePasskey while unwired = %v", err)
 		}
 		for _, pk := range passkeysOf(t, p.mem, u.ID) {
 			if pk.ID == kept.ID && pk.Name != "laptop" {
@@ -417,10 +443,22 @@ func TestPasskeysWithoutRP(t *testing.T) {
 	})
 	t.Run("remove", func(t *testing.T) {
 		if err := p.svc.RemovePasskey(t.Context(), localClient, pr, gone.ID, account.SecondFactorProof{}); err != nil {
-			t.Fatalf("RemovePasskey with no relying party = %v", err)
+			t.Fatalf("RemovePasskey while unwired = %v", err)
 		}
 		if got := passkeysOf(t, p.mem, u.ID); len(got) != 1 || got[0].ID != kept.ID {
 			t.Errorf("passkeys after the removal = %+v, want only %d", got, kept.ID)
+		}
+	})
+	t.Run("delete_cascade", func(t *testing.T) {
+		carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+		addPasskey(t, p.mem, carol, rpID)
+		admin := mustUser(t, p.mem, "root", access.RoleAdmin)
+		adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
+		if err := p.svc.DeleteUser(t.Context(), adminPr, carol.ID); err != nil {
+			t.Fatalf("DeleteUser = %v", err)
+		}
+		if got := passkeysOf(t, p.mem, carol.ID); len(got) != 0 {
+			t.Errorf("carol's passkeys after DeleteUser = %+v, want none", got)
 		}
 	})
 }
@@ -644,18 +682,47 @@ func TestPasskeysAndSignals(t *testing.T) {
 	if want := []int64{usable.ID, foreign.ID}; !slices.Equal(ids, want) {
 		t.Errorf("Passkeys = %v, want alice's own %v", ids, want)
 	}
-	sig, err := p.svc.WebAuthnSignals(t.Context(), pr)
-	if err != nil {
-		t.Fatalf("WebAuthnSignals = %v", err)
-	}
+	sig := signalsOf(t, p.svc, pr)
 	acc := sig.AllAcceptedCredentials
-	if acc.RPID != rpID || !bytes.Equal(acc.UserID, alice.WebAuthnHandle) || len(acc.AllAcceptedCredentialIDs) != 1 || !bytes.Equal(acc.AllAcceptedCredentialIDs[0], usable.CredentialID) {
+	if acc.RPID != rpID || acc.UserID != b64(alice.WebAuthnHandle) || !slices.Equal(acc.IDs, []string{b64(usable.CredentialID)}) {
 		t.Errorf("allAcceptedCredentials = %+v, want only alice's passkey under %s", acc, rpID)
 	}
-	if cur := sig.CurrentUserDetails; cur.RPID != rpID || cur.Name != "alice" || !bytes.Equal(cur.UserID, alice.WebAuthnHandle) {
+	if cur := sig.CurrentUserDetails; cur.RPID != rpID || cur.Name != "alice" || cur.UserID != b64(alice.WebAuthnHandle) {
 		t.Errorf("currentUserDetails = %+v, want alice under %s", cur, rpID)
 	}
 }
+
+// signals is the Signal API payloads in their member names, each ID
+// unpadded base64url: WebAuthn L3 §5.1.10.3 AllAcceptedCredentialsOptions
+// and WebAuthn L3 §5.1.10.4 CurrentUserDetailsOptions.
+type signals struct {
+	CurrentUserDetails struct {
+		RPID   string `json:"rpId"`
+		UserID string `json:"userId"`
+		Name   string `json:"name"`
+	} `json:"currentUserDetails"`
+	AllAcceptedCredentials struct {
+		IDs    []string `json:"allAcceptedCredentialIds"`
+		RPID   string   `json:"rpId"`
+		UserID string   `json:"userId"`
+	} `json:"allAcceptedCredentials"`
+}
+
+// signalsOf is pr's WebAuthnSignals, decoded strictly.
+func signalsOf(t *testing.T, svc *account.Service, pr access.Principal) signals {
+	t.Helper()
+	raw, err := svc.WebAuthnSignals(t.Context(), pr)
+	if err != nil {
+		t.Fatalf("WebAuthnSignals = %v", err)
+	}
+	var sig signals
+	if err := json.Unmarshal(raw, &sig); err != nil {
+		t.Fatalf("WebAuthnSignals = %s: %v", raw, err)
+	}
+	return sig
+}
+
+func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 func TestStepUpPasskeyRefusals(t *testing.T) {
 	t.Parallel()

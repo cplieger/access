@@ -7,7 +7,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // SecondFactorProof is a current second factor sent with a change that
@@ -36,7 +35,7 @@ func (p SecondFactorProof) IsZero() bool { return p.code == "" && p.ceremony == 
 // matched once, as StepUpCode's; under a TOTP that is not usable it is
 // ErrTOTPDisabled. An assertion needs a secure c and p, and spends its
 // ceremony. The caller's Update commits the result and settles it.
-func (s *Service) verifyProof(ctx context.Context, r Rules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	switch {
 	case proof.IsZero():
 		return proven{}, ErrSecondFactorProofRequired
@@ -49,23 +48,16 @@ func (s *Service) verifyProof(ctx context.Context, r Rules, c Client, p access.P
 	if !c.Secure || !p.Secure {
 		return proven{}, access.ErrHTTPSRequired
 	}
-	rp := s.relyingParty()
-	if rp == nil || !passkeysAllowed(ctx, s.store, r, rp.ID(), u) {
+	set, on := r.passkeyOps()
+	if !on || !passkeysAllowed(ctx, s.store, r.Rules, set.ID, u) {
 		return proven{}, ErrPasskeysUnavailable
 	}
-	entry, err := s.takeOwn(proof.ceremony, purposeStepUp, p)
+	now := s.now()
+	entry, err := s.takeOwn(proof.ceremony, purposeStepUp, p, now)
 	if err != nil {
 		return proven{}, err
 	}
-	wu, err := s.webauthnUser(ctx, u)
-	if err != nil {
-		return proven{}, err
-	}
-	wu.Credentials = currentRP(wu.Credentials, rp)
-	if _, err := webauthn.CompleteReauthentication(ctx, rp, ceremonyStore{s.store}, wu, entry.ceremony, bytes.NewReader(proof.assertion)); err != nil {
-		return proven{}, err
-	}
-	return proven{}, nil
+	return proven{}, s.reauthenticate(ctx, set, u, entry.ceremony, bytes.NewReader(proof.assertion), now)
 }
 
 // verifyCode counts and matches raw, input field, against u's record for a
@@ -88,7 +80,7 @@ func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw,
 
 // heldWithout is secondFactorHeld once gone is gone: a TOTP that is no
 // longer read, or one passkey fewer.
-func (s *Service) heldWithout(ctx context.Context, tx Tx, r Rules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) heldWithout(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if gone.method != access.MethodTOTP {
 		if held, err := s.usableTOTP(ctx, tx, r, u); err != nil || held {
 			return held, err
@@ -97,14 +89,14 @@ func (s *Service) heldWithout(ctx context.Context, tx Tx, r Rules, u *access.Use
 	if !r.RequireSecondFactor || u.PasswordHash.IsZero() {
 		return false, nil
 	}
-	n, err := usablePasskeys(ctx, tx, r, s.rpID(), u, gone)
+	n, err := usablePasskeys(ctx, tx, r.Rules, r.rpID(), u, gone)
 	return n > 0, err
 }
 
 // guardSecondFactor is ErrLastSecondFactor's guard, inside tx: under
 // Rules.RequireSecondFactor, a removal of gone that leaves u, who holds a
 // second factor now, none is refused.
-func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r Rules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if !r.RequireSecondFactor {
 		return nil
 	}
@@ -121,7 +113,7 @@ func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r Rules, u *acce
 // removable reports whether a removal of gone would pass both guards, the
 // last-method guard for a passkey and the second-factor guard; a store
 // error is returned as it is.
-func (s *Service) removable(ctx context.Context, tx Tx, r Rules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) removable(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	err := s.guardSecondFactor(ctx, tx, r, u, gone)
 	if err == nil && gone.method == access.MethodPasskey {
 		err = s.guardLastMethod(ctx, tx, r, u, gone)

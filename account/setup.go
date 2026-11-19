@@ -75,7 +75,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	}
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword, plainPerRequest)
 	admit(st.SetupRequired, HTTPSSetup, setupRule(r))
-	st.Passkeys = admit(s.passkeysAvailable(), HTTPSPasskeys, plainRefused)
+	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys, plainRefused)
 	st.OIDC = admit(s.provider() != nil, HTTPSOIDC, plainRefused)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
@@ -187,7 +187,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 // setupRule is password setup's plain rule under r: per request, but
 // refused under Rules.RequireSecondFactor, where setup enrols a second
 // factor, which needs HTTPS.
-func setupRule(r Rules) plainRule { //nolint:gocritic // hugeParam: the operation's one Rules value
+func setupRule(r opRules) plainRule { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if r.RequireSecondFactor {
 		return plainRefused
 	}
@@ -222,7 +222,7 @@ func createdAt(u *access.User, sess *access.Session) time.Time {
 // hash nor a ceremony: the user count, the token when the rule asks for
 // one, then the username rule. It returns the hash of the token setup must
 // spend, zero when the rule asks for none, and the canonical username.
-func (s *Service) setupChecks(ctx context.Context, r Rules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token access.Secret, name string) (spend access.Hash, username string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
 	n, err := s.store.UserCount(ctx)
 	if err != nil {
 		return access.Hash{}, "", storeErr(err)

@@ -486,6 +486,13 @@ type PasskeyView struct {
 	Removable bool `json:"removable"`
 }
 
+// Signals is authWebAuthnSignals' answer: the Signal API payloads
+// (WebAuthn L3 §5.1.10) as the passkey engine encoded them, sent unchanged.
+type Signals json.RawMessage
+
+// MarshalJSON answers s as it is.
+func (s Signals) MarshalJSON() ([]byte, error) { return json.RawMessage(s).MarshalJSON() }
+
 // SessionView is one session.
 type SessionView struct {
 	CreatedAt    time.Time `json:"created_at"`

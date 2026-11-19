@@ -94,7 +94,7 @@ func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 
 // initialPassword checks and hashes a new user's optional password; the
 // zero Secret is no password and the zero Hash.
-func (s *Service) initialPassword(ctx context.Context, r Rules, username string, pw access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) initialPassword(ctx context.Context, r opRules, username string, pw access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if pw.IsZero() {
 		return access.Hash{}, nil
 	}

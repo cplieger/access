@@ -264,9 +264,17 @@ func TestFinishRegistration_WebAuthn7_1_authData(t *testing.T) {
 	t.Parallel()
 	t.Run("credential scoped to another RP ID", func(t *testing.T) {
 		t.Parallel()
+		a := uvSet(t, s16Section(t, "16.2"))
+		h := sha256.Sum256([]byte("login.example.org"))
+		copy(a[:32], h[:])
+		wantRefused(t, regCaseWith(t, "16.2", attObj(formatNone, cborMap{}, a)), errRPIDHash)
+	})
+	// WebAuthn §7.1's C.origin step reads the relying party at the finish.
+	t.Run("an origin the relying party no longer expects", func(t *testing.T) {
+		t.Parallel()
 		c := noneCase(t, "16.2")
-		c.rp = mustNew(t, RPConfig{ID: "login.example.org"})
-		wantRefused(t, c, errRPIDHash)
+		c.rp = mustNew(t, RPConfig{ID: vectorRPID, Origins: []string{"https://login.example.org"}})
+		wantRefused(t, c, errOriginRemoved)
 	})
 	t.Run("BS without BE", func(t *testing.T) {
 		t.Parallel()

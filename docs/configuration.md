@@ -234,7 +234,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `Limiter` | The `*ratelimit.Limiter` every attempt goes through | required |
 | `Rules` | A function returning the app's `Rules`, read once per operation | required |
 | `FailureKey` | The 32-byte HMAC key that names failure records. Persist it beside the device-cookie key ring: a new key resets every count and clears every lock, with no event | required |
-| `RP` | A function returning the passkey relying party | nil: passkeys off |
+| `Passkeys` | `webauthn.Method(current)`, `current` returning the passkey relying party; a nil answer is passkeys off for that operation | zero: passkeys unwired |
 | `TOTP` | `TOTPConfig{Sealer, Issuer}`: the sealer that keeps each TOTP secret at rest, and the app's name in an authenticator. `New` refuses a half-set value, a sealer with no key, and an issuer holding a colon | zero: TOTP off |
 | `OIDC` | A function returning the OIDC provider | nil: OIDC off |
 | `OnEvent` | Receives every event after its commit, in the committing goroutine, with the `Seq` of its security-log entry, or 0 for `EventSessionsExpired`, which the log does not hold. It must not block. It is called at most once per event: a crash after the commit loses the call, never the log entry | nil: none |
@@ -250,7 +250,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `Logger` | The `*slog.Logger` | `slog.Default()` at each call |
 | `Now` | The clock | `time.Now` |
 
-Each sign-in method beside the password is optional: wire TOTP with `Config.TOTP`, passkeys with `Config.RP` and OIDC with `Config.OIDC`, or leave the field unset. `New` refuses two settings an unwired method cannot meet: `Rules.RequireSecondFactor` with neither TOTP nor passkeys wired, and a stored SSO mode other than `SSOAlongside` with `Config.OIDC` unset. [Second factors and temporary passwords](totp.md) and [Identity and single sign-on](identity.md) explain the methods and the recovery paths.
+Each sign-in method beside the password is optional: wire TOTP with `Config.TOTP`, passkeys with `Config.Passkeys` and OIDC with `Config.OIDC`, or leave the field unset. `New` refuses two settings an unwired method cannot meet: `Rules.RequireSecondFactor` with neither TOTP nor passkeys wired, and a stored SSO mode other than `SSOAlongside` with `Config.OIDC` unset. [Second factors and temporary passwords](totp.md) and [Identity and single sign-on](identity.md) explain the methods and the recovery paths.
 
 ### Pending sign-ins
 
@@ -286,7 +286,7 @@ Before an app saves `RequireSecondFactor` on, it calls `Service.CheckSecondFacto
 
 `Service.SecurityLog` returns `account.DefaultLogPage` (50) entries when `LogFilter.Limit` is zero, and at most `account.MaxLogPage` (500). [The security log](security-log.md) explains the classes, the caps and reading the log.
 
-`RP` and `OIDC` are read on every operation, so an app that swaps its provider at run time does so by returning the new value. A provider swapped in mid-flow fails that flow closed.
+`Passkeys` and `OIDC` are read once per operation, so an app that swaps its relying party or provider at run time does so by returning the new value. A passkey ceremony finishes under a relying party rebuilt from the same `RPConfig`, and fails under one with another RP ID or one that no longer accepts the origin it began at. A provider swapped in mid-flow fails that flow closed.
 
 `RolePolicy` has one field. `KeysAdminOnly` lets only admins mint keys for themselves, and rotate their own keys; by default any enabled user may. An out-of-band actor may rotate the key of any enabled user. `SingleOwnerPolicy` keeps one user, the owner, and refuses every change to the user set; the owner and an out-of-band actor may rotate the owner's keys.
 
@@ -345,7 +345,7 @@ A dormant method is kept, never deleted, and a looser mode brings it back. A loc
 | `MaxSessionsPerUser` | The most sessions per user; a new one past it ends the user's least recently active | 0: unlimited |
 | `DisablePasswordLogin` | Refuses password step-up; password sign-in then accepts only a live temporary password, and any other value fails as a wrong password | false: allowed |
 | `DisableTOTP` | Turns TOTP enrolment and the code step off. A stored TOTP record is kept, counts as absent, and works again once this is off | false: TOTP offered where `Config.TOTP` wires it |
-| `RequireSecondFactor` | Every password sign-in proves a second factor, or binds one first ([Pending sign-ins](#pending-sign-ins)); passkey and OIDC sign-ins meet it already. It needs `Config.TOTP` or `Config.RP` set: `New`, every operation and `CheckRules` refuse it otherwise, as a `*RulesError` for `RequireSecondFactor` | false |
+| `RequireSecondFactor` | Every password sign-in proves a second factor, or binds one first ([Pending sign-ins](#pending-sign-ins)); passkey and OIDC sign-ins meet it already. It needs `Config.TOTP` or `Config.Passkeys` set: `New`, every operation and `CheckRules` refuse it otherwise, as a `*RulesError` for `RequireSecondFactor` | false |
 | `RevokeKeysOnCredentialChange` | Deletes the user's API keys, and the tokens they issued, when `SetPassword` sets or changes the password. Disabling and deleting a user always delete the keys | false |
 | `HTTPSOrigin` | The app's HTTPS origin, `https://host` or `https://host:port`, which `Service.State` answers a plain request as `https_origin` so the sign-in screen can link there ([Plain HTTP](plain-http.md#what-the-screens-learn)). A link only; nothing trusts it. `Validate` refuses any other scheme, user info, a host that is not a hostname or an IP address in its browser form, an invalid port, the default port `:443`, an uppercase host, a path (`/` included), a query and a fragment | empty: none |
 

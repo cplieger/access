@@ -6,7 +6,7 @@ access stores nothing itself. This page is for the developer writing the storage
 
 A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
 
-`access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `webauthn.CompleteLogin` takes a `webauthn.Store`, whose `RecordAssertion` merges a sign-in's custody atomically. `account` implements it over your `account.Store`, so a store written for `account` needs nothing more.
+`access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
 ## The transaction boundary
 
@@ -23,7 +23,7 @@ What your store must give that callback:
 
 `Rules.MethodUsable` receives the transaction the last-method count reads: the removal's own `Update` when the guard decides, the store itself for `RemovePassword`'s check before its `Update`, and the caller's `tx` in `Service.UsableMethods`. A store-backed app may type-assert that `tx` to its own transaction type and read its in-transaction view of its own settings. `MethodUsable` must not block, and must not call the store outside `tx`.
 
-`Config.OIDC()` and `Config.RP()` are read as published, not from the store. An app whose identity provider or relying party is a store record folds that record into `MethodUsable`. Before the app saves a settings change that could leave a user with no sign-in method (password sign-in off, the provider removed, the relying-party ID moved), it can call `Service.UsableMethods` inside its own `Update` with the new values in an `account.MethodState`, and refuse the change when a user would be left with nothing.
+`Config.OIDC` and `Config.Passkeys` are read as published, not from the store. An app whose identity provider or relying party is a store record folds that record into `MethodUsable`. Before the app saves a settings change that could leave a user with no sign-in method (password sign-in off, the provider removed, the relying-party ID moved), it can call `Service.UsableMethods` inside its own `Update` with the new values in an `account.MethodState`, and refuse the change when a user would be left with nothing.
 
 ## The contract rules
 

@@ -22,8 +22,10 @@ import (
 
 const regenerateGolden = "UPDATE_GOLDEN=1 go test ./webauthn/ -run '^TestWireGolden$'"
 
-// The TypeScript wire test reads both directories; the module cache holds no
-// web/, so a run there has nothing to compare against.
+// The TypeScript wire test reads the options directory and the signals
+// route's fixture, which this test writes beside accesshttp's wire files;
+// the module cache holds no web/, so a run there has nothing to compare
+// against.
 const (
 	optionsDir = "../web/testdata/webauthn"
 	signalsFix = "../web/testdata/wire/Signals.json"
@@ -205,8 +207,12 @@ func TestWireGolden(t *testing.T) {
 		"PublicKeyCredentialCreationOptionsJSON.json": append(slices.Clone(creation), '\n'),
 		"PublicKeyCredentialRequestOptionsJSON.json":  append(slices.Clone(request), '\n'),
 	}
+	signals := set.Signals(user, creds)
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
 		writeOptionsDir(t, want)
+		if err := os.WriteFile(signalsFix, append(slices.Clone(signals), '\n'), 0o600); err != nil {
+			t.Fatalf("write %s: %v", signalsFix, err)
+		}
 	}
 	t.Run("options_files", func(t *testing.T) {
 		entries, err := os.ReadDir(optionsDir)
@@ -234,13 +240,12 @@ func TestWireGolden(t *testing.T) {
 		checkIDL(t, "PublicKeyCredentialRequestOptionsJSON", decodeJSON(t, request), requestIDL)
 	})
 	t.Run("signals", func(t *testing.T) {
-		signals := set.Signals(user, creds)
 		fixture, err := os.ReadFile(signalsFix)
 		if err != nil {
-			t.Fatalf("read %s: %v", signalsFix, err)
+			t.Fatalf("read %s: %v; run %s", signalsFix, err, regenerateGolden)
 		}
 		if !bytes.Equal(append(slices.Clone(signals), '\n'), fixture) {
-			t.Errorf("Signals = %s, want %s, the bytes web/src/wire.node.test.ts reads", signals, fixture)
+			t.Errorf("Signals = %s, want %s; run %s and check web/src/wire.node.test.ts", signals, fixture, regenerateGolden)
 		}
 		checkIDL(t, "Signals", decodeJSON(t, signals), signalsIDL)
 		empty := set.Signals(user, nil)

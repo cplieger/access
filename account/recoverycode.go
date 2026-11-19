@@ -86,7 +86,7 @@ func (s *Service) issuingChange(ctx context.Context, o origin, drawFirst bool, f
 // stores code's hash, journals EventRecoveryCodeIssued by actor and returns
 // the code to show once; otherwise the zero Secret. A code due with code nil
 // is errRecoveryCodeUndrawn, for issuingChange.
-func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r Rules, u *access.User, code *issuable, actor EventActor) (access.Secret, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, u *access.User, code *issuable, actor EventActor) (access.Secret, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if u.PasswordHash.IsZero() {
 		return access.Secret{}, nil
 	}

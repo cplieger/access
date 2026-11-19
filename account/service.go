@@ -13,9 +13,9 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/scopetoken"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/keylock"
 )
 
@@ -27,14 +27,15 @@ type Service struct {
 	authn   *access.Authenticator
 	hasher  hashing
 	limiter *ratelimit.Limiter
-	rp      func() *webauthn.RelyingParty
-	oidc    func() *oidc.Provider
-	rulesFn func() Rules
-	onEvent func(Event)
-	breach  *http.Client
-	log     *slog.Logger
-	clock   func() time.Time
-	pending *pendingCache
+	// passkeys is Config.Passkeys, resolved once per operation.
+	passkeys wiring.Passkeys
+	oidc     func() *oidc.Provider
+	rulesFn  func() Rules
+	onEvent  func(Event)
+	breach   *http.Client
+	log      *slog.Logger
+	clock    func() time.Time
+	pending  *pendingCache
 	// names orders the verifiers of one account's temporary password: at
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
@@ -107,7 +108,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		authn:       cfg.Authenticator,
 		hasher:      hasherOf{cfg.Hasher},
 		limiter:     cfg.Limiter,
-		rp:          cfg.RP,
+		passkeys:    cfg.Passkeys,
 		oidc:        cfg.OIDC,
 		rulesFn:     cfg.Rules,
 		onEvent:     cfg.OnEvent,
@@ -152,7 +153,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, cfg.Rules().withDefaults()); err != nil {
+	if err := s.markOwners(ctx, s.operationRules(cfg.Rules().withDefaults())); err != nil {
 		return nil, err
 	}
 	if err := cfg.Authenticator.UseSessionRevoker(s); err != nil {
@@ -296,7 +297,7 @@ func (s *Service) RequireRecentAuth(p access.Principal) error { //nolint:gocriti
 	return s.recentAuth(r, p)
 }
 
-func (s *Service) recentAuth(r Rules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) recentAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	return access.RequireRecentAuth(p, r.RecentAuth, s.now())
 }
 
@@ -348,7 +349,7 @@ func (*Service) admitKey(p access.Principal, scope string, session func() error)
 // admitPermission is RequireKeyPermission under scope for a's principal,
 // then the principal's user: the zero Actor and a principal naming no user
 // are ErrSessionRequired.
-func (s *Service) admitPermission(r Rules, a Actor, scope string) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) admitPermission(r opRules, a Actor, scope string) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
@@ -363,24 +364,46 @@ func (s *Service) admitPermission(r Rules, a Actor, scope string) (access.Princi
 }
 
 // begin is the first call of every operation: ErrServiceClosed after
-// Shutdown began, else the one Rules value the operation uses throughout,
-// with its defaults applied. An invalid value fails the operation closed,
-// logged at ERROR; no earlier value is reused.
-func (s *Service) begin() (Rules, error) {
+// Shutdown began, else what the operation runs under throughout (opRules).
+// An invalid Rules value fails the operation closed, logged at ERROR; no
+// earlier value is reused.
+func (s *Service) begin() (opRules, error) {
 	if s.closed.Load() {
-		return Rules{}, ErrServiceClosed
+		return opRules{}, ErrServiceClosed
 	}
 	r := s.rulesFn()
 	if err := s.checkRules(r); err != nil {
 		s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
-		return Rules{}, err
+		return opRules{}, err
 	}
-	return r.withDefaults(), nil
+	return s.operationRules(r.withDefaults()), nil
 }
+
+// opRules is what one operation runs under, read once at its begin: the
+// Rules with their defaults, and the passkey set Config.Passkeys resolved
+// to, so one operation never mixes two relying parties.
+type opRules struct {
+	passkeys wiring.PasskeyOps
+	Rules
+	passkeysOn bool
+}
+
+// operationRules resolves Config.Passkeys once for an operation under r.
+func (s *Service) operationRules(r Rules) opRules { //nolint:gocritic // hugeParam: as withDefaults
+	set, on := wiring.ResolvePasskeys(s.passkeys)
+	return opRules{Rules: r, passkeys: set, passkeysOn: on}
+}
+
+// passkeyOps answers the operation's passkey set, false while passkeys are
+// unwired or off.
+func (r *opRules) passkeyOps() (wiring.PasskeyOps, bool) { return r.passkeys, r.passkeysOn }
+
+// rpID is the operation's relying party ID, empty while passkeys are off.
+func (r *opRules) rpID() string { return r.passkeys.ID }
 
 // checkRules is Rules.Validate plus the rules Validate cannot see: a
 // breach mode needs Config.Breach, RequireSecondFactor a wired second
-// factor (Config.TOTP or Config.RP set), and the kept single-user
+// factor (Config.TOTP or Config.Passkeys set), and the kept single-user
 // declaration refuses provisioning and registration.
 func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if err := r.Validate(); err != nil {
@@ -389,8 +412,8 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
-	case r.RequireSecondFactor && s.totp.Sealer == nil && s.rp == nil:
-		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.RP"}
+	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
+		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:
@@ -402,7 +425,7 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 // totpOn reports whether TOTP is usable under r: wired by Config.TOTP and
 // not turned off by Rules.DisableTOTP. Every reader of a TOTP record asks
 // it, so a record reads as absent while it is false.
-func (s *Service) totpOn(r Rules) bool { return s.totp.Sealer != nil && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
 
 func (s *Service) now() time.Time {
 	if s.clock != nil {

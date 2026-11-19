@@ -30,7 +30,7 @@ func (s *Service) newAccount(username string, role access.Role) access.User {
 // ticket holds the account, created only by its enrolment finish, so
 // nothing is written and no token spent. A draft replaces its token's
 // earlier one (pendingCache.put).
-func (s *Service) passwordDraft(ctx context.Context, r Rules, c Client, password access.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		u       access.User
 		d       draftOf
@@ -70,7 +70,7 @@ func (s *Service) passwordDraft(ctx context.Context, r Rules, c Client, password
 // enrolAccountIn is a pending enrolment finish's user inside tx under the
 // finish's r: the ticket's user re-checked (ticketUserIn), or a draft's new
 // account (draftAccountIn), with acc what its creation did.
-func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r Rules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if entry.ticket.draft == nil {
 		return s.ticketUserIn(ctx, tx, entry)
 	}
@@ -83,7 +83,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r Rules, entry *pen
 // registration's admitRegistrantIn under the finish's r, or an
 // invite's stored mode, Policy and acceptIn. An invite spent or whose
 // issuer is refused since step 1 sets acc.spent and creates no one.
-func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r Rules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	now := s.now()
 	*acc = accepted{user: entry.user}
 	acc.user.CreatedAt, acc.user.UpdatedAt = now, now

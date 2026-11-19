@@ -539,7 +539,13 @@ func TestAssert_WebAuthn7_2_authData(t *testing.T) {
 			name    string
 			section string
 		}{
-			{name: "another RP ID", section: "16.2", edit: func(c *loginCase) { c.rp = mustNew(t, RPConfig{ID: "login.example.org"}) }, want: errRPIDHash},
+			{name: "scoped to another RP ID", section: "16.2", edit: func(c *loginCase) {
+				h := sha256.Sum256([]byte("login.example.org"))
+				copy(c.authData[:32], h[:])
+			}, want: errRPIDHash},
+			{name: "an origin the relying party no longer expects", section: "16.2", edit: func(c *loginCase) {
+				c.rp = mustNew(t, RPConfig{ID: vectorRPID, Origins: []string{"https://login.example.org"}})
+			}, want: errOriginRemoved},
 			{name: "UP clear", section: "16.2", edit: func(c *loginCase) { c.authData[32] &^= 0x01 }, want: errUserPresence},
 			{name: "UV clear", section: "16.2", edit: func(c *loginCase) { c.authData[32] &^= 0x04 }, want: errUserVerification},
 			{name: "BS without BE", section: "16.11", edit: func(c *loginCase) { c.authData[32] |= 0x10 }, want: errBackupState},

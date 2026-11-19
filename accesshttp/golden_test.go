@@ -23,7 +23,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 const regenerateGolden = "UPDATE_GOLDEN=1 go test ./accesshttp/ -run '^TestGoldenWire$'"
@@ -31,6 +30,26 @@ const regenerateGolden = "UPDATE_GOLDEN=1 go test ./accesshttp/ -run '^TestGolde
 // wireDir is where the TypeScript half reads the fixtures; the module
 // cache holds no web/, so a run there has nothing to compare against.
 const wireDir = "../web/testdata/wire"
+
+// opaque reports a route body that is not a struct: another package's
+// encoding sent as it is (Signals, the passkey engine's), whose fixture that
+// package's golden writes into wireDir and whose members types.json does not
+// list.
+func opaque(typ reflect.Type) bool { return typ.Kind() != reflect.Struct }
+
+// engineFiles is the fixture file of each opaque route body, which
+// TestGoldenWire neither writes nor removes.
+func engineFiles(routes []Route) map[string]bool {
+	files := map[string]bool{}
+	for _, rt := range routes {
+		for _, typ := range []reflect.Type{rt.Request, rt.Response} {
+			if typ != nil && opaque(typ) {
+				files[typ.Name()+".json"] = true
+			}
+		}
+	}
+	return files
+}
 
 // fixture is one wire file: a request or response value, written as the
 // browser sends or receives it.
@@ -84,12 +103,6 @@ const goldenAssertion = `{"id":"Y3JlZA","rawId":"Y3JlZA","type":"public-key","au
 
 // fixtures is every wire file the tests write, request fixtures first.
 func fixtures() []fixture {
-	signals := webauthn.Signals{
-		CurrentUserDetails: webauthn.SignalCurrentUserDetails{RPID: testRPID, Name: "alice", DisplayName: "Alice", UserID: webauthn.Base64URL("handle")},
-		AllAcceptedCredentials: webauthn.SignalAllAcceptedCredentials{
-			RPID: testRPID, UserID: webauthn.Base64URL("handle"), AllAcceptedCredentialIDs: []webauthn.Base64URL{webauthn.Base64URL("credential")},
-		},
-	}
 	return []fixture{
 		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password"}},
 		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner", Password: "fixture-password"}},
@@ -174,7 +187,6 @@ func fixtures() []fixture {
 		{name: "PasskeyRegisteredResponse.none", absent: "recovery_code", value: PasskeyRegisteredResponse{Passkey: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime,
 		}}},
-		{name: "Signals", value: signals},
 		{name: "SessionView", value: SessionView{
 			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true, Secure: true,
 			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater,
@@ -483,8 +495,11 @@ func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 	queries := map[string][]string{}
 	for _, rt := range routes {
 		for _, typ := range []reflect.Type{rt.Request, rt.Response} {
-			if typ != nil && !slices.Contains(types, typ.Name()) {
-				types = append(types, typ.Name())
+			if typ == nil || slices.Contains(types, typ.Name()) {
+				continue
+			}
+			types = append(types, typ.Name())
+			if !opaque(typ) {
 				fields[typ.Name()] = wireFields(t, typ)
 			}
 		}
@@ -514,8 +529,9 @@ func TestGoldenWire(t *testing.T) {
 	}
 	routes := newEnv(t, envOptions{handler: func(c *Config) { c.Prefix, c.OIDCPrefix = goldenPrefix, goldenOIDCPrefix }}).h.Routes()
 	want := wireFiles(t, routes)
+	engine := engineFiles(routes)
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		writeWireDir(t, want)
+		writeWireDir(t, want, engine)
 	}
 	t.Run("files", func(t *testing.T) {
 		entries, err := os.ReadDir(wireDir)
@@ -523,7 +539,7 @@ func TestGoldenWire(t *testing.T) {
 			t.Fatalf("read %s: %v; run %s", wireDir, err, regenerateGolden)
 		}
 		for _, e := range entries {
-			if _, ok := want[e.Name()]; !ok {
+			if _, ok := want[e.Name()]; !ok && !engine[e.Name()] {
 				t.Errorf("%s/%s is no fixture this test writes; run %s", wireDir, e.Name(), regenerateGolden)
 			}
 		}
@@ -541,7 +557,13 @@ func TestGoldenWire(t *testing.T) {
 	t.Run("every_descriptor_type_has_a_fixture", func(t *testing.T) {
 		for _, rt := range routes {
 			for _, typ := range []reflect.Type{rt.Request, rt.Response} {
-				if typ != nil && !slices.ContainsFunc(fixtures(), func(f fixture) bool { return f.name == typ.Name() && reflect.TypeOf(f.value) == typ }) {
+				switch {
+				case typ == nil:
+				case opaque(typ):
+					if _, err := os.Stat(filepath.Join(wireDir, typ.Name()+".json")); err != nil {
+						t.Errorf("%s: no fixture of %v from its package's golden: %v", rt.Name, typ, err)
+					}
+				case !slices.ContainsFunc(fixtures(), func(f fixture) bool { return f.name == typ.Name() && reflect.TypeOf(f.value) == typ }):
 					t.Errorf("%s: no fixture of %v", rt.Name, typ)
 				}
 			}
@@ -667,7 +689,8 @@ func fieldIndex(t *testing.T, typ reflect.Type, key string) int {
 	return -1
 }
 
-func writeWireDir(t *testing.T, files map[string][]byte) {
+// writeWireDir makes wireDir hold exactly files and the engine's own.
+func writeWireDir(t *testing.T, files map[string][]byte, engine map[string]bool) {
 	t.Helper()
 	if err := os.MkdirAll(wireDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -677,7 +700,7 @@ func writeWireDir(t *testing.T, files map[string][]byte) {
 		t.Fatalf("read %s: %v", wireDir, err)
 	}
 	for _, e := range entries {
-		if _, ok := files[e.Name()]; !ok {
+		if _, ok := files[e.Name()]; !ok && !engine[e.Name()] {
 			if err := os.Remove(filepath.Join(wireDir, e.Name())); err != nil {
 				t.Fatalf("remove stale %s: %v", e.Name(), err)
 			}

@@ -19,6 +19,7 @@ var (
 	errClientDataType = errors.New("access/webauthn: the client data type is not the ceremony's")
 	errChallenge      = errors.New("access/webauthn: the client data challenge is not the ceremony's")
 	errOrigin         = errors.New("access/webauthn: the client data origin is not the one the ceremony began at")
+	errOriginRemoved  = errors.New("access/webauthn: the relying party no longer expects the origin the ceremony began at")
 	errFramed         = errors.New("access/webauthn: the client data reports a cross-origin frame")
 )
 
@@ -69,4 +70,16 @@ func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin a
 		return [sha256.Size]byte{}, errFramed
 	}
 	return sha256.Sum256(raw), nil
+}
+
+// expects refuses origin, the one a ceremony began at, unless rp accepts it
+// at the finish, so an origin removed from RPConfig.Origins since the begin
+// fails (WebAuthn §7.1 and §7.2: C.origin is an origin the relying party
+// expects). It is a verification failure, never the origin's own refusal,
+// which belongs to a begin.
+func (rp *RelyingParty) expects(origin access.Origin) error {
+	if rp.CheckOrigin(origin) != nil {
+		return errOriginRemoved
+	}
+	return nil
 }

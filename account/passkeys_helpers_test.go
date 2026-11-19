@@ -28,7 +28,7 @@ func newPK(t testing.TB, o pwOptions) *pkFixture {
 	}
 	edit := o.edit
 	o.edit = func(c *account.Config) {
-		c.RP = func() *webauthn.RelyingParty { return rp }
+		c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		if edit != nil {
 			edit(c)
 		}

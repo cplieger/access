@@ -121,7 +121,7 @@ func TestNewRefuses(t *testing.T) {
 			"totp": func(c *account.Config) {
 				c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Example"}
 			},
-			"passkeys": func(c *account.Config) { c.RP = func() *webauthn.RelyingParty { return nil } },
+			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
 		} {
 			cfg := ownAuthenticator(t, base)
 			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
@@ -222,7 +222,7 @@ func TestServicePrinting(t *testing.T) {
 			// ceremonies' public challenge state and user records.
 			Types: []string{
 				"access.Authenticator", "ratelimit.Limiter", "http.Client",
-				"slog.Logger", "webauthn.Ceremony", "access.User", "time.Time",
+				"slog.Logger", "wiring.Ceremony", "access.User", "time.Time",
 				"access.Sealer",
 			},
 			Fields: []string{

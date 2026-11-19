@@ -14,7 +14,7 @@ import (
 // acceptOIDC creates the account under the name provisionName gives. A
 // name taken or absent commits nothing and answers OutcomeNotLinked, its
 // PendingLink holding the invite.
-func (s *Service) oidcInvite(ctx context.Context, r Rules, c Client, hash access.Hash, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
+func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return OIDCOutcome{}, err
 	}
@@ -40,7 +40,7 @@ func (s *Service) oidcInvite(ctx context.Context, r Rules, c Client, hash access
 // createPendingInvite is CreatePendingOIDC's invite arm: the invite read
 // (access.ErrTokenInvalid) and the Policy, then acceptOIDC under name, a
 // taken one ErrUsernameTaken.
-func (s *Service) createPendingInvite(ctx context.Context, r Rules, c Client, pending PendingLink, name string) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and pending link
+func (s *Service) createPendingInvite(ctx context.Context, r opRules, c Client, pending PendingLink, name string) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and pending link
 	if err := s.inviteAuthorized(ctx, pending.Invite); err != nil {
 		return SignedIn{}, err
 	}
@@ -76,7 +76,7 @@ func (s *Service) refuseInvite(ctx context.Context, c Client) error { //nolint:g
 // returns the zero SignedIn; else acceptIn creates the account under name
 // with the invite's role, signed in by OIDC. A spent invite or a refused
 // issuer is access.ErrTokenInvalid.
-func (s *Service) acceptOIDC(ctx context.Context, r Rules, c Client, hash access.Hash, id access.OIDCIdentity, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash access.Hash, id access.OIDCIdentity, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var acc accepted
 	in, err := s.createSession(ctx, r, c, &sessionOp{
 		method: access.MethodOIDC,

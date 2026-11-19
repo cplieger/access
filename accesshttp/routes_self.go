@@ -196,7 +196,7 @@ func serveWebAuthnSignals(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.answer(sig)
+	c.answer(Signals(sig))
 	return nil
 }
 

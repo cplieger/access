@@ -106,7 +106,10 @@ func EventActorOf(a Actor) EventActor { return eventActor(a) }
 func Deliver(s *Service, ev Event) { s.deliver(ev) }
 
 // Begin is the first call of every operation.
-func Begin(s *Service) (Rules, error) { return s.begin() }
+func Begin(s *Service) (Rules, error) {
+	r, err := s.begin()
+	return r.Rules, err
+}
 
 // PendingCache is the pending-ceremony cache, for its own tests.
 type PendingCache struct{ c *pendingCache }

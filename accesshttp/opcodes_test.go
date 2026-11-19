@@ -748,15 +748,18 @@ type producers struct {
 	fieldDefs    map[*types.Var]map[string][]varDef // each assignment to a variable's field, by its path
 	fieldAssigns map[types.Object][]varDef          // each assignment to a struct field, by the field
 	fieldLists   map[string]*fieldList
-	strBusy      map[strKey]bool
-	bearing      map[string]bool
-	policy       *types.TypeName
-	policyError  *types.TypeName
-	module       string
-	root         string
-	concrete     []types.Type
-	iter         int
-	changed      bool
+	// setFields is each func field of an operation set (a struct of
+	// internal/wiring) with every value a module composite literal gives it.
+	setFields   map[*types.Var][]ast.Expr
+	strBusy     map[strKey]bool
+	bearing     map[string]bool
+	policy      *types.TypeName
+	policyError *types.TypeName
+	module      string
+	root        string
+	concrete    []types.Type
+	iter        int
+	changed     bool
 }
 
 var errorType = types.Universe.Lookup("error").Type()
@@ -785,7 +788,14 @@ func loadProducers(t *testing.T) *producers {
 		t.Fatal(err)
 	}
 	module, _, _ := strings.Cut(strings.TrimPrefix(string(mod), "module "), "\n")
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}", "./account", "./accesstest", "./accesshttp")
+	// The engines are loaded beside the packages that call them: account
+	// reaches them only through the operation sets their Method builds.
+	roots := []string{"account", "accesstest", "accesshttp", "webauthn", "oidc"}
+	args := []string{"list", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}"}
+	for _, r := range roots {
+		args = append(args, "./"+r)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -825,6 +835,7 @@ func loadProducers(t *testing.T) *producers {
 		fieldDefs:    map[*types.Var]map[string][]varDef{},
 		fieldAssigns: map[types.Object][]varDef{},
 		fieldLists:   map[string]*fieldList{},
+		setFields:    map[*types.Var][]ast.Expr{},
 		strBusy:      map[strKey]bool{},
 		bearing:      map[string]bool{},
 		module:       module,
@@ -838,7 +849,7 @@ func loadProducers(t *testing.T) *producers {
 		return os.Open(file)
 	})
 	imp := &moduleImporter{p: p, t: t, gc: gc}
-	for _, path := range []string{"account", "accesstest", "accesshttp"} {
+	for _, path := range roots {
 		if _, err := imp.Import(module + "/" + path); err != nil {
 			t.Fatal(err)
 		}
@@ -947,6 +958,8 @@ func (p *producers) index(f *ast.File) {
 			if fn, ok := p.info.Defs[n.Name].(*types.Func); ok && n.Body != nil {
 				p.decls[fn] = n
 			}
+		case *ast.CompositeLit:
+			p.indexSet(n)
 		case *ast.AssignStmt:
 			switch {
 			case len(n.Lhs) == len(n.Rhs):
@@ -995,6 +1008,57 @@ func (p *producers) index(f *ast.File) {
 		}
 		return true
 	})
+}
+
+// indexSet records the func fields lit sets when it builds an operation
+// set: a struct declared in internal/wiring, which only the engines build.
+func (p *producers) indexSet(lit *ast.CompositeLit) {
+	named, ok := types.Unalias(p.info.TypeOf(lit)).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != p.module+"/internal/wiring" {
+		return
+	}
+	st, ok := named.Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		for f := range st.Fields() {
+			if _, isFunc := f.Type().Underlying().(*types.Signature); isFunc && isIdentNamed(kv.Key, f.Name()) {
+				p.setFields[f] = append(p.setFields[f], kv.Value)
+			}
+		}
+	}
+}
+
+// setCall is what call, a call of an operation set's func field, returns in
+// result res over every value the engines give that field, as an interface
+// method's call is over every implementation; false for any other call.
+func (p *producers) setCall(call *ast.CallExpr, res int) (errValue, bool) {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil, false
+	}
+	s, ok := p.info.Selections[sel]
+	if !ok || s.Kind() != types.FieldVal {
+		return nil, false
+	}
+	vals, ok := p.setFields[s.Obj().(*types.Var)]
+	if !ok {
+		return nil, false
+	}
+	var out errValue
+	for _, v := range vals {
+		if lit, isLit := ast.Unparen(v).(*ast.FuncLit); isLit {
+			out = out.add(p.bind(p.summary(lit, chReturned, res), lit, call))
+			continue
+		}
+		out = out.add(p.callValue(v, "", res))
+	}
+	return out, true
 }
 
 func (p *producers) inModule(pkg *types.Package) bool {
@@ -1696,6 +1760,9 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	}
 	fn, ok := p.callee(call.Fun).(*types.Func)
 	if !ok {
+		if out, isSet := p.setCall(call, index); isSet {
+			return out
+		}
 		if lits := p.closures(call.Fun); lits != nil {
 			var out errValue
 			for _, lit := range lits {

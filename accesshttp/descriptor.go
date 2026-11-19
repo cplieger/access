@@ -7,7 +7,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 // Class is who a route admits; its guard enforces it.
@@ -232,7 +231,7 @@ var specs = []routeSpec{
 	{name: "authPasskeyRegisterFinish", method: http.MethodPost, path: "/passkeys/finish", doc: "Finishes registering a passkey and answers it with any new recovery code.", success: http.StatusCreated, class: ClassRecentAuth, cer: ceremonyRegistration, response: typeOf[PasskeyRegisteredResponse](), op: "PasskeyRegisterFinish", serve: servePasskeyRegisterFinish},
 	{name: "authPasskeyRename", method: http.MethodPut, path: "/passkeys/{id}", doc: "Renames one of the account's passkeys.", success: http.StatusNoContent, class: ClassSession, pathID: pathInt, request: typeOf[NameRequest](), op: "RenamePasskey", serve: servePasskeyRename},
 	{name: "authPasskeyRemove", method: http.MethodDelete, path: "/passkeys/{id}", doc: "Removes one of the account's passkeys.", success: http.StatusNoContent, class: ClassRecentAuth, pathID: pathInt, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, op: "RemovePasskey", serve: servePasskeyRemove},
-	{name: "authWebAuthnSignals", method: http.MethodGet, path: "/webauthn/signals", doc: "Answers the passkeys and user details the browser's WebAuthn signal calls report.", success: http.StatusOK, class: ClassSession, response: typeOf[webauthn.Signals](), op: "WebAuthnSignals", serve: serveWebAuthnSignals},
+	{name: "authWebAuthnSignals", method: http.MethodGet, path: "/webauthn/signals", doc: "Answers the passkeys and user details the browser's WebAuthn signal calls report.", success: http.StatusOK, class: ClassSession, response: typeOf[Signals](), op: "WebAuthnSignals", serve: serveWebAuthnSignals},
 	{name: "authSessions", method: http.MethodGet, path: "/sessions", doc: "Lists the account's sessions.", success: http.StatusOK, class: ClassSession, response: typeOf[SessionView](), array: true, op: "Sessions", serve: serveSessions},
 	{name: "authSessionRename", method: http.MethodPut, path: "/sessions/{id}", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename},
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke},

@@ -37,7 +37,7 @@ func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	rp := newRP(t)
 	o.edit = func(c *account.Config) {
 		if sc.passkeys {
-			c.RP = func() *webauthn.RelyingParty { return rp }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		}
 		if sc.oidc {
 			c.OIDC = func() *oidc.Provider { return &oidc.Provider{} }

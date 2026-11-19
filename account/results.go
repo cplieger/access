@@ -206,7 +206,7 @@ type MethodLock struct {
 type Methods struct {
 	TOTP              TOTPState
 	Locks             []MethodLock // locked methods only
-	PasskeyCount      int
+	PasskeyCount      int          // the passkeys held; 0 while Config.Passkeys is unwired
 	HasPassword       bool
 	OIDCLinked        bool
 	OIDCAvailable     bool
@@ -266,9 +266,9 @@ type ListedUser struct {
 	// at read; nil when no key has acted on the user.
 	KeyLineage []int64
 	User       access.User
-	// PasskeyCount is how many passkeys the user holds, read with the list;
-	// with User.PasswordHash and User.OIDC it is the user's sign-in methods
-	// on the admin list.
+	// PasskeyCount is how many passkeys the user holds, read with the list,
+	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
+	// User.OIDC it is the user's sign-in methods on the admin list.
 	PasskeyCount int
 	// LocalMethodsDormant is the stored SSO mode, read once for the list,
 	// keeping the user's password and passkeys dormant.

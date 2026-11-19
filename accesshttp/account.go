@@ -2,13 +2,13 @@ package accesshttp
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
-	"github.com/cplieger/access/webauthn"
 )
 
 // accountAPI is what the handlers call; *account.Service satisfies it, and
@@ -71,7 +71,7 @@ type accountAPI interface {
 	PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (account.Registered, error)
 	RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error
 	RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, proof account.SecondFactorProof) error
-	WebAuthnSignals(ctx context.Context, p access.Principal) (webauthn.Signals, error)
+	WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error)
 	Sessions(ctx context.Context, p access.Principal) ([]access.Session, error)
 	RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error
 	RevokeSession(ctx context.Context, p access.Principal, id string) error

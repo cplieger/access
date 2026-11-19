@@ -71,12 +71,12 @@ type ticket struct {
 // r, holds a second factor: a usable TOTP record, or under
 // Rules.RequireSecondFactor a password and a usable passkey. Held means
 // usable, so a record totpOn turns off reads as absent.
-func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) secondFactorHeld(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	return s.heldWithout(ctx, tx, r, u, credential{})
 }
 
 // usableTOTP reports whether u holds a TOTP record that reads as present.
-func (s *Service) usableTOTP(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) usableTOTP(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if !s.totpOn(r) {
 		return false, nil
 	}
@@ -105,14 +105,6 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 	return r.MethodUsable == nil || r.MethodUsable(ctx, tx, u, m)
 }
 
-// rpID is the published relying party's ID; empty while passkeys are off.
-func (s *Service) rpID() string {
-	if rp := s.relyingParty(); rp != nil {
-		return rp.ID()
-	}
-	return ""
-}
-
 // ticketMint is what a mint knows besides the user: the request's
 // transport, and whether a NextEnrol of an existing account comes from a
 // device that is not known.
@@ -124,7 +116,7 @@ type ticketMint struct {
 // tx: the app's set for next, then ErrNoUsableMethod for an empty set, then
 // ErrEnrolNeedsKnownDevice, then the transport filter, whose empty result is
 // access.ErrHTTPSRequired. refused is the mint's answer; err a store error.
-func (s *Service) ticketMethods(ctx context.Context, tx Tx, r Rules, u *access.User, next Next, m ticketMint) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next, m ticketMint) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	set, err := s.appMethods(ctx, tx, r, u, next)
 	switch {
 	case err != nil:
@@ -158,9 +150,9 @@ func plainStep(next Next, m access.Method) bool {
 // passkeysAllowed (and, as a second factor, a usable passkey held), and
 // recovery_code when held and the enrolment it leads to is not empty. Under
 // the rule a set password must still enrol, so it needs that enrolment too.
-func (s *Service) appMethods(ctx context.Context, tx Tx, r Rules, u *access.User, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	rpID := s.rpID()
-	passkeys := passkeysAllowed(ctx, tx, r, rpID, u)
+func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	rpID := r.rpID()
+	passkeys := passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
 	if s.totpOn(r) {
 		enrol = append(enrol, access.MethodTOTP)
@@ -187,7 +179,7 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r Rules, u *access.User
 // secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable
 // passkey while passkeys are allowed, and a recovery code held while the
 // enrolment it leads to is not empty.
-func (s *Service) secondFactors(ctx context.Context, tx Tx, r Rules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access.User, rpID string, passkeys, canEnrol bool) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	var set []access.Method
 	held, err := s.usableTOTP(ctx, tx, r, u)
 	if err != nil {
@@ -221,7 +213,7 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r Rules, u *access.U
 // verified: nil and nil sign in; else the pending sign-in to
 // mint, or the refusal that answers instead. known is whether step 1
 // presented a known device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r Rules, c Client, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
 		return nil, nil, err

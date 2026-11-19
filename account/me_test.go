@@ -15,14 +15,14 @@ import (
 
 func TestMeLocks(t *testing.T) {
 	t.Parallel()
-	p := newPW(t, pwOptions{})
+	p := newPK(t, pwOptions{})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPasskey)
 	me, err := p.svc.Me(t.Context(), pr)
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}
-	want := account.Methods{HasPassword: true, PasswordLogin: true, PasswordStepUp: true}
+	want := account.Methods{HasPassword: true, PasswordLogin: true, PasswordStepUp: true, PasskeysAvailable: true}
 	if !methodsEqual(me.Methods, want) || me.CanLinkOIDC || me.User == nil || me.User.ID != u.ID {
 		t.Errorf("Me with no lock = %+v, want alice with a password, no passkey, no lock", me)
 	}
@@ -67,7 +67,7 @@ func TestMeMethods(t *testing.T) {
 	configured := func(provider *oidc.Provider) func(*account.Config) {
 		return func(c *account.Config) {
 			c.OIDC = func() *oidc.Provider { return provider }
-			c.RP = func() *webauthn.RelyingParty { return &webauthn.RelyingParty{} }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return &webauthn.RelyingParty{} })
 		}
 	}
 	me := func(t *testing.T, f *fixture, u *access.User) account.Me {

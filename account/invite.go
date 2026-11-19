@@ -136,7 +136,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 // hash: the invite peeked, the username and password rules, then the
 // Policy (OpCreateUser, ViaInvite). It returns the canonical username and
 // the invite's role.
-func (s *Service) inviteChecks(ctx context.Context, r Rules, in AcceptInvite) (string, access.Role, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
+func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (string, access.Role, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
 	invite, err := s.peekToken(ctx, in.Token, access.PurposeInvite)
 	if err != nil {
 		return "", "", err

@@ -11,7 +11,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // Config configures a Service. It has no LogValue or Format: it is a
@@ -25,9 +24,9 @@ type Config struct {
 	Authenticator *access.Authenticator
 	Hasher        *access.Hasher
 	Limiter       *ratelimit.Limiter
-	RP            func() *webauthn.RelyingParty // nil func or nil result: passkeys off
-	OIDC          func() *oidc.Provider         // likewise for OIDC
-	Rules         func() Rules                  // read once per operation (hot reload)
+	Passkeys      PasskeyMethod         // webauthn.Method; the zero value wires none
+	OIDC          func() *oidc.Provider // nil func or nil result: OIDC off
+	Rules         func() Rules          // read once per operation (hot reload)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig

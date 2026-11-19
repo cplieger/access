@@ -2,26 +2,24 @@ package account
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"slices"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // setCredentialTicket is the head of every NextSetCredential step:
 // stepTicket under rule, then a live NextSetCredential ticket (else
 // access.ErrTokenInvalid). Each step checks its own method is listed.
-func (s *Service) setCredentialTicket(ticket access.Secret, c Client, rule plainRule) (Rules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) setCredentialTicket(ticket access.Secret, c Client, rule plainRule) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
 	r, entry, found, err := s.stepTicket(ticket, c, rule)
 	switch {
 	case err != nil:
-		return Rules{}, pending{}, err
+		return opRules{}, pending{}, err
 	case !found || entry.ticket.next != NextSetCredential:
-		return Rules{}, pending{}, access.ErrTokenInvalid
+		return opRules{}, pending{}, access.ErrTokenInvalid
 	}
 	return r, entry, nil
 }
@@ -71,7 +69,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 // temporary password hash can match is verified against it, under a hash
 // permit and before checkPassword, so no other password costs a second
 // derivation or a breach lookup.
-func (s *Service) chosenPassword(ctx context.Context, r Rules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
 		same, err := s.verifyOnce(ctx, canonical, entry.ticket.temporary)
 		switch {
@@ -101,7 +99,7 @@ func (s *Service) verifyOnce(ctx context.Context, text string, hash access.Hash)
 // stagePassword is SetCredentialPassword's replacement under the rule,
 // inside its Update: a NextEnrol ticket of entry's origin holding hash,
 // with the methods ticketMethods gives u, or its refusal.
-func (s *Service) stagePassword(ctx context.Context, tx Tx, r Rules, c Client, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, c Client, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	methods, refused, err := s.ticketMethods(ctx, tx, r, u, NextEnrol, ticketMint{secure: c.Secure})
 	if err != nil || refused != nil {
 		return nil, refused, err
@@ -158,19 +156,19 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 // SetCredentialPasskeyBegin starts registering a passkey for the
 // NextSetCredential ticket names, at origin. Its refusals: stepTicket's
 // under a secure-only rule; no live ticket listing passkey,
-// access.ErrTokenInvalid; a nil RP() ErrPasskeysUnavailable; c's IP request
+// access.ErrTokenInvalid; passkeys off ErrPasskeysUnavailable; c's IP request
 // limit; a user the ticket no longer signs in, access.ErrTokenInvalid; the
 // relying party's *access.OriginError.
 func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	_, entry, err := s.setCredentialTicket(ticket, c, plainRefused)
+	r, entry, err := s.setCredentialTicket(ticket, c, plainRefused)
 	switch {
 	case err != nil:
 		return PendingCeremony{}, err
 	case !slices.Contains(entry.ticket.methods, access.MethodPasskey):
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	rp := s.relyingParty()
-	if rp == nil {
+	set, on := r.passkeyOps()
+	if !on {
 		return PendingCeremony{}, ErrPasskeysUnavailable
 	}
 	if _, limitErr := s.requestLimit(c)(); limitErr != nil {
@@ -180,19 +178,16 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	wu, err := s.webauthnUser(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	cc, ceremony, err := webauthn.BeginRegistration(rp, wu, origin)
+	now := s.now()
+	options, ceremony, err := set.BeginRegistration(u, creds, origin, now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	options, err := json.Marshal(cc.Response)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket}, s.now())
+	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket}, now)
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
@@ -223,22 +218,22 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	case !slices.Contains(entry.ticket.methods, access.MethodPasskey), entry.user.ID != cer.user.ID:
 		return SignedIn{}, access.ErrTokenInvalid
 	}
-	rp := s.relyingParty()
-	if rp == nil {
+	set, on := r.passkeyOps()
+	if !on {
 		return SignedIn{}, ErrPasskeysUnavailable
 	}
-	var cred *access.PasskeyCredential
+	var cred access.PasskeyCredential
 	out, signErr := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(*ratelimit.Reservation) error {
 			var regErr error
-			cred, regErr = webauthn.FinishRegistration(rp, &webauthn.User{AuthUser: &cer.user}, cer.ceremony, body)
+			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())
 			return regErr
 		},
 		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
-			pk, addErr := s.addPasskey(ctx, tx, u.ID, cred, ErrDuplicateCredential)
+			pk, addErr := s.addPasskey(ctx, tx, set, u.ID, &cred, ErrDuplicateCredential)
 			if addErr != nil {
 				return addErr
 			}

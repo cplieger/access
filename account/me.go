@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/webauthn"
 )
 
 // Me returns p's own view: the user as stored, its sign-in methods with
@@ -36,7 +35,7 @@ func (s *Service) Me(ctx context.Context, p access.Principal) (Me, error) { //no
 
 // meIn is p's own view of u under r, its methods read from tx (the store
 // itself for single calls). A read error is returned as it is.
-func (s *Service) meIn(ctx context.Context, tx Tx, r Rules, u *access.User, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the Principal Authenticate returned
+func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the Principal Authenticate returned
 	m, err := s.methods(ctx, tx, r, u)
 	if err != nil {
 		return Me{}, err
@@ -64,8 +63,8 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r Rules, u *access.User, p ac
 // holds a second factor and may step up by password, and the locks of its
 // failure records.
 // A read error is returned as it is.
-func (s *Service) methods(ctx context.Context, tx Tx, r Rules, u *access.User) (Methods, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	passkeys, err := tx.PasskeysByUserID(ctx, u.ID)
+func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User) (Methods, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
 	if err != nil {
 		return Methods{}, err
 	}
@@ -91,7 +90,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r Rules, u *access.User) (
 		HasPassword:       !u.PasswordHash.IsZero(),
 		OIDCLinked:        !u.OIDC.IsZero(),
 		OIDCAvailable:     s.provider() != nil,
-		PasskeysAvailable: s.passkeysAvailable(),
+		PasskeysAvailable: r.passkeysOn,
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,
@@ -111,7 +110,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r Rules, u *access.User) (
 }
 
 // totpState is u's TOTP record as its own view reads it through tx.
-func (s *Service) totpState(ctx context.Context, tx Tx, r Rules, u *access.User) (TOTPState, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) totpState(ctx context.Context, tx Tx, r opRules, u *access.User) (TOTPState, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
 	if err != nil || !found {
 		return TOTPState{}, err
@@ -140,16 +139,4 @@ func lockOf(ctx context.Context, tx Tx, name string, method access.Method) (Meth
 		return MethodLock{}, err
 	}
 	return MethodLock{Method: method, Untrusted: untrusted, Trusted: trusted}, nil
-}
-
-// passkeysAvailable reports whether Config.RP currently resolves to a
-// relying party.
-func (s *Service) passkeysAvailable() bool { return s.relyingParty() != nil }
-
-// relyingParty resolves Config.RP once; nil means passkeys are off.
-func (s *Service) relyingParty() *webauthn.RelyingParty {
-	if s.rp == nil {
-		return nil
-	}
-	return s.rp()
 }

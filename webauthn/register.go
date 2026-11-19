@@ -27,6 +27,9 @@ func (rp *RelyingParty) register(st *ceremonyState, u *access.User, body []byte,
 	if err != nil {
 		return nil, err
 	}
+	if originErr := rp.expects(st.origin); originErr != nil {
+		return nil, originErr
+	}
 	o, err := parseAttestationObject(r.attestationObject)
 	if err != nil {
 		return nil, err

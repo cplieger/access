@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/webauthn"
 )
 
 // TestUpdateProfileViewReadRollsBack holds UpdateProfile's view to its
@@ -16,7 +17,11 @@ import (
 func TestUpdateProfileViewReadRollsBack(t *testing.T) {
 	t.Parallel()
 	var armed atomic.Bool
-	f := newFixture(t, options{edit: func(c *account.Config) { c.Store = passkeyReadsFail{c.Store, &armed} }})
+	rp := newRP(t)
+	f := newFixture(t, options{edit: func(c *account.Config) {
+		c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+		c.Store = passkeyReadsFail{c.Store, &armed}
+	}})
 	u := mustUser(t, f.mem, "alice", access.RoleUser)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	if _, err := f.svc.UpdateProfile(t.Context(), pr, "Before"); err != nil {

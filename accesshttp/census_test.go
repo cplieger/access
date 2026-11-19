@@ -309,9 +309,9 @@ func (c *census) serve(t *testing.T, rt Route, p *censusPrincipal, body string) 
 func TestCensusMatrix(t *testing.T) {
 	descriptors := func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		named := map[string]bool{}
+		named := engineFiles(e.h.Routes())
 		for _, f := range fixtures() {
-			named[f.name] = true
+			named[f.name+".json"] = true
 		}
 		routes := e.h.Routes()
 		if len(routes) != len(specs) {
@@ -322,7 +322,7 @@ func TestCensusMatrix(t *testing.T) {
 				t.Errorf("%s: handler %v, class %q", rt.Name, rt.Handler != nil, rt.Class)
 			}
 			for _, typ := range []string{typeName(rt.Request), typeName(rt.Response)} {
-				if typ != "" && !named[typ] {
+				if typ != "" && !named[typ+".json"] {
 					t.Errorf("%s: no fixture for %s", rt.Name, typ)
 				}
 			}

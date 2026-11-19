@@ -137,13 +137,18 @@ function err(status: number, code?: string, body?: unknown): ApiErr {
   };
 }
 
+// The wire types whose members types.json lists. Signals is the passkey engine's encoding, sent
+// as it is; its fixture is the engine's and its members are WebAuthn's (below).
+const described = index.filter((t) => types.has(t));
+
 // The union types: types.json marks their fields as arms.
-const unions = index.filter((t) => fieldsOf(t).some((x) => x.arm !== undefined));
+const unions = described.filter((t) => fieldsOf(t).some((x) => x.arm !== undefined));
 
 describe("wire fixtures", () => {
   it("has one validator per Go wire type, and a type for every fixture", () => {
     expect(Object.keys(validators).sort()).toEqual([...index].sort());
-    expect([...types.keys()].sort()).toEqual([...index].sort());
+    expect([...types.keys()].sort()).toEqual([...described].sort());
+    expect(index.filter((t) => !types.has(t))).toEqual(["Signals"]);
     for (const name of fixtures.keys()) {
       if (!META.has(name)) {
         expect(index, `${name}.json`).toContain(typeOf(name));
@@ -159,7 +164,7 @@ describe("wire fixtures", () => {
     expect(out).not.toBe(f);
   });
 
-  it.each([...index])("%s: the fixture sets exactly the fields Go declares", (type) => {
+  it.each([...described])("%s: the fixture sets exactly the fields Go declares", (type) => {
     const f = fixture(type);
     expect(isObject(f)).toBe(true);
     const rows = fieldsOf(type);
@@ -178,7 +183,7 @@ describe("wire fixtures", () => {
     }
   });
 
-  it.each([...index])(
+  it.each([...described])(
     "%s: a missing required field at any depth is refused, a missing optional one is not",
     (type) => {
       const f = fixture(type);
@@ -347,7 +352,7 @@ describe("value sets", () => {
   const fixturesOf = (t: string): string[] =>
     unions.includes(t) ? [...fixtures.keys()].filter((n) => typeOf(n) === t) : [t];
   const sites = new Map(
-    index.map((t) => [
+    described.map((t) => [
       t,
       fixturesOf(t).flatMap((n) =>
         enumSites(fieldsOf(t), fixture(n)).map((site) => ({ ...site, from: n })),
@@ -367,7 +372,7 @@ describe("value sets", () => {
     CODES,
   ];
 
-  it.each(index)("%s: a fixture reaches every value set types.json lists", (type) => {
+  it.each(described)("%s: a fixture reaches every value set types.json lists", (type) => {
     const reached = new Set((sites.get(type) ?? []).map((x) => x.row));
     expect(enumRows(fieldsOf(type)).filter((row) => !reached.has(row))).toEqual([]);
   });
@@ -383,7 +388,7 @@ describe("value sets", () => {
     }
   });
 
-  const typed = index.filter((t) => (sites.get(t) ?? []).length > 0);
+  const typed = described.filter((t) => (sites.get(t) ?? []).length > 0);
 
   it.each(typed)(
     "%s: each enum field takes Go's values, and an unknown one exactly when open",
@@ -705,6 +710,40 @@ describe("the engine's options dictionaries", () => {
     });
     expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
   });
+});
+
+// The Signal API payloads as webauthn's TestWireGolden writes them, every member required: the
+// arguments of PublicKeyCredential.signalAllAcceptedCredentials() (WebAuthn L3 §5.1.10.3,
+// AllAcceptedCredentialsOptions) and signalCurrentUserDetails() (WebAuthn L3 §5.1.10.4,
+// CurrentUserDetailsOptions).
+const SIGNAL_MEMBERS: Readonly<Record<string, readonly string[]>> = {
+  allAcceptedCredentials: ["rpId", "userId", "allAcceptedCredentialIds"],
+  currentUserDetails: ["rpId", "userId", "name", "displayName"],
+};
+
+describe("the engine's Signal API payloads", () => {
+  const signals = fixture("Signals") as Record<string, Record<string, unknown>>;
+
+  it("hold the two dictionaries with WebAuthn's members", () => {
+    expect(Object.keys(signals).sort()).toEqual(Object.keys(SIGNAL_MEMBERS).sort());
+    for (const [dict, members] of Object.entries(SIGNAL_MEMBERS)) {
+      expect(Object.keys(signals[dict] ?? {}).sort(), dict).toEqual([...members].sort());
+    }
+  });
+
+  it("decode to an equal value", () => {
+    expect(validatorFor("Signals")(signals)).toEqual(signals);
+  });
+
+  it.each(Object.entries(SIGNAL_MEMBERS))(
+    "refuses %s without a required member",
+    (dict, members) => {
+      expect(validatorFor("Signals")(without(signals, dict))).toBeUndefined();
+      for (const member of members) {
+        expect(validatorFor("Signals")(withoutAt(signals, [dict, member])), member).toBeUndefined();
+      }
+    },
+  );
 });
 
 describe("AuthCode", () => {

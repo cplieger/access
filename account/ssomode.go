@@ -186,27 +186,27 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 // admitReadiness is SSOReadiness's checks before any store read: the
 // Service and its Rules, a secure request, single sign-on wired, a known
 // mode, and the reader as RequireKeyScope admits it under AdminScope.
-func (s *Service) admitReadiness(a Actor, mode SSOMode) (Rules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(plainRefused, a.secure())
 	switch {
 	case err != nil:
-		return Rules{}, err
+		return opRules{}, err
 	case s.oidc == nil:
-		return Rules{}, ErrOIDCUnavailable
+		return opRules{}, ErrOIDCUnavailable
 	case !mode.valid():
-		return Rules{}, ErrUnknownSSOMode
+		return opRules{}, ErrUnknownSSOMode
 	case a.isOutOfBand():
 		return r, nil
 	}
 	p, ok := a.Principal()
 	if !ok {
-		return Rules{}, ErrSessionRequired
+		return opRules{}, ErrSessionRequired
 	}
 	if err := s.admitKey(p, s.adminScope, func() error { return requireSession(p) }); err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	if p.User == nil {
-		return Rules{}, ErrSessionRequired
+		return opRules{}, ErrSessionRequired
 	}
 	return r, nil
 }
@@ -293,27 +293,27 @@ func (s *Service) MigrateSSO(ctx context.Context, mode SSOMode) error {
 // beginSSO is the checks of every mode operation before any store read:
 // the Service and its Rules, single sign-on wired, a known mode, and the
 // actor.
-func (s *Service) beginSSO(a Actor, mode SSOMode) (Rules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.begin()
 	switch {
 	case err != nil:
-		return Rules{}, err
+		return opRules{}, err
 	case s.oidc == nil:
-		return Rules{}, ErrOIDCUnavailable
+		return opRules{}, ErrOIDCUnavailable
 	case !mode.valid():
-		return Rules{}, ErrUnknownSSOMode
+		return opRules{}, ErrUnknownSSOMode
 	case a.isOutOfBand():
 		return r, nil
 	}
 	p, _ := a.Principal()
 	if !p.Secure {
-		return Rules{}, access.ErrHTTPSRequired
+		return opRules{}, access.ErrHTTPSRequired
 	}
 	if err := requireSession(p); err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	if err := s.recentAuth(r, p); err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	return r, nil
 }
@@ -437,7 +437,7 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 // the provider read before tx opened: a principal actor must be an owner
 // as stored (else a *PolicyError with ReasonNotOwner, which is no state
 // refusal), and the state refusal is that owner's.
-func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r Rules, a Actor, provider *oidc.Provider, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, provider *oidc.Provider, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return Readiness{}, err
@@ -451,14 +451,14 @@ func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r Rules, a Actor
 
 // readinessIn is ch's state refusal and counts over users, the rows tx
 // reads; owner is the acting owner, nil for the out-of-band rule.
-func (s *Service) readinessIn(ctx context.Context, tx Tx, r Rules, users []access.User, owner *access.User, provider *oidc.Provider, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []access.User, owner *access.User, provider *oidc.Provider, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	var rd Readiness
 	var err error
 	if rd.Refusal, err = s.stateRefusal(ctx, tx, r, owner, users, provider, ch.to); err != nil {
 		return Readiness{}, err
 	}
 	for i := range users {
-		if err := countChange(ctx, tx, &rd, &users[i], ch); err != nil {
+		if err := s.countChange(ctx, tx, &rd, &users[i], ch); err != nil {
 			return Readiness{}, err
 		}
 	}
@@ -468,7 +468,7 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r Rules, users []acces
 // stateRefusal is the change's refusal for a state its owner fixes
 // elsewhere, or nil. actor is the acting owner, nil for out of band, when
 // the one owner whose local method SSOOnly needs may be any owner.
-func (s *Service) stateRefusal(ctx context.Context, tx Tx, r Rules, actor *access.User, users []access.User, provider *oidc.Provider, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, provider *oidc.Provider, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	switch {
 	case provider == nil:
 		return ErrOIDCUnavailable, nil
@@ -493,7 +493,7 @@ func (s *Service) stateRefusal(ctx context.Context, tx Tx, r Rules, actor *acces
 }
 
 // countChange adds u to rd's counts for ch.
-func countChange(ctx context.Context, tx Tx, rd *Readiness, u *access.User, ch ssoChange) error {
+func (s *Service) countChange(ctx context.Context, tx Tx, rd *Readiness, u *access.User, ch ssoChange) error {
 	was, is := ch.from.dormantFor(u), ch.to.dormantFor(u)
 	if was && !is {
 		rec, found, err := tx.TemporaryPasswordByUserID(ctx, u.ID)
@@ -510,7 +510,7 @@ func countChange(ctx context.Context, tx Tx, rd *Readiness, u *access.User, ch s
 	if is && u.OIDC.IsZero() {
 		rd.LockedOut++
 	}
-	local, err := holdsLocal(ctx, tx, u)
+	local, err := s.holdsLocal(ctx, tx, u)
 	switch {
 	case err != nil || !local:
 		return err
@@ -522,12 +522,13 @@ func countChange(ctx context.Context, tx Tx, rd *Readiness, u *access.User, ch s
 	return nil
 }
 
-// holdsLocal reports whether u holds a password or any passkey.
-func holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, error) {
+// holdsLocal reports whether u holds a password or any passkey row the
+// counts read (passkeyRows).
+func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, error) {
 	if !u.PasswordHash.IsZero() {
 		return true, nil
 	}
-	passkeys, err := tx.PasskeysByUserID(ctx, u.ID)
+	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
 	return len(passkeys) > 0, err
 }
 

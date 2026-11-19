@@ -131,7 +131,7 @@ type signInResult struct {
 // in one Update. With neither, the outcome is OutcomeNotLinked holding the
 // identity's PendingLink, with a Provision only when provisioning admits the
 // identity but its name is taken.
-func (s *Service) oidcSignIn(ctx context.Context, r Rules, c Client, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
+func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
 	if !admitted {
 		return OIDCOutcome{}, s.refuseSignIn(ctx, c, claims.Identity)
 	}
@@ -189,7 +189,7 @@ func (s *Service) refuseSignIn(ctx context.Context, c Client, id access.OIDCIden
 // user linked to the identity (disabled: ErrInvalidCredentials) with its
 // role synced, else in a single-user app ErrInvalidCredentials, else a
 // provisioned user, else nil with res.pending set.
-func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r Rules, claims oidc.Claims, res *signInResult) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Claims
+func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r opRules, claims oidc.Claims, res *signInResult) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Claims
 	u, found, err := tx.UserByOIDC(ctx, claims.Identity)
 	switch {
 	case err != nil:
@@ -234,7 +234,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r Rules, claims oidc.Cl
 // is deleted before the sign-in's own is stored, and EventRoleSynced naming
 // them is kept in res; an unreadable RoleClaim changes nothing and keeps
 // EventRoleSyncSkipped.
-func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r Rules, u *access.User, claims oidc.Claims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and Claims
+func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims oidc.Claims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and Claims
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
@@ -387,7 +387,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, name string, role 
 // flow.BeganAt within r.RecentAuth (else access.ErrRecentAuthRequired), then
 // admission, then linkIn, rotating the session by (UserID, ID), from c's
 // address.
-func (s *Service) oidcLink(ctx context.Context, r Rules, c Client, flow oidc.Flow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Flow
+func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow oidc.Flow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Flow
 	var l linked
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		u, sess, err := s.flowSession(ctx, tx, flow)

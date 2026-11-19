@@ -2,13 +2,13 @@ package accesshttp
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
-	"github.com/cplieger/access/webauthn"
 )
 
 // stubAccount answers every account operation, by its method name, with
@@ -288,8 +288,8 @@ func (s stubAccount) RemovePasskey(ctx context.Context, c account.Client, p acce
 	return stubbedErr(s, "RemovePasskey", func() error { return s.accountAPI.RemovePasskey(ctx, c, p, id, proof) })
 }
 
-func (s stubAccount) WebAuthnSignals(ctx context.Context, p access.Principal) (webauthn.Signals, error) {
-	return stubbed(s, "WebAuthnSignals", func() (webauthn.Signals, error) { return s.accountAPI.WebAuthnSignals(ctx, p) })
+func (s stubAccount) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {
+	return stubbed(s, "WebAuthnSignals", func() (json.RawMessage, error) { return s.accountAPI.WebAuthnSignals(ctx, p) })
 }
 
 func (s stubAccount) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) {

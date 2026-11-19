@@ -104,7 +104,7 @@ func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in Ne
 // admitMinter is CreateAPIKey's actor check, before any store call:
 // RequireKeyPermission's answer for a principal, which refuses a bypass
 // principal, and the own-user rule.
-func (s *Service) admitMinter(r Rules, a Actor, userID int64) (minter, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	if a.isOutOfBand() {
 		return minter{actor: a, op: OpCreateKeyFor}, nil
 	}
@@ -121,7 +121,7 @@ func (s *Service) admitMinter(r Rules, a Actor, userID int64) (minter, error) { 
 // checkKeyInput is the shared rule on a minted key's request: known scopes,
 // a label checkKeyLabel accepts, a non-negative expiry. It answers the label
 // to store.
-func checkKeyInput(r Rules, in NewKey) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func checkKeyInput(r opRules, in NewKey) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	for _, scope := range in.Scopes {
 		if !slices.Contains(r.Scopes, scope) {
 			return "", ErrUnknownScope

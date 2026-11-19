@@ -215,5 +215,5 @@ func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
-	return s.issuedTo(&r, userID, iss), nil
+	return s.issuedTo(&r.Rules, userID, iss), nil
 }

@@ -94,7 +94,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		// public challenge state, and a public origin.
 		Types: []string{
 			"time.Time", "netip.Addr", "http.Client", "slog.Logger",
-			"access.Authenticator", "ratelimit.Limiter", "webauthn.Ceremony", "access.Origin",
+			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony", "access.Origin",
 		},
 		Fields: []string{
 			"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",

@@ -108,6 +108,9 @@ func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCr
 	if err != nil {
 		return nil, err
 	}
+	if originErr := rp.expects(st.origin); originErr != nil {
+		return nil, originErr
+	}
 	a, err := assertionAuthData(r.authenticatorData, rp.id)
 	if err != nil {
 		return nil, err

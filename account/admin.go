@@ -35,7 +35,7 @@ type userAdmin struct {
 // store call: RequireKeyPermission under ManageUsersScope for a principal,
 // which refuses a bypass principal. An out-of-band actor passes; the zero
 // Actor is ErrSessionRequired.
-func (s *Service) admitUserAdmin(r Rules, a Actor) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) admitUserAdmin(r opRules, a Actor) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	if a.isOutOfBand() {
 		return nil
 	}
@@ -133,7 +133,7 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 // temporary password into row.
 func (s *Service) secondFactorRow(ctx context.Context, row *ListedUser) error {
 	id := row.User.ID
-	passkeys, err := s.store.PasskeysByUserID(ctx, id)
+	passkeys, err := s.passkeyRows(ctx, s.store, id)
 	if err != nil {
 		return err
 	}
