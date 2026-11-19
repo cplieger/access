@@ -428,7 +428,7 @@ func TestSSOStateRefusals(t *testing.T) {
 	t.Parallel()
 	t.Run("provider_off_now", func(t *testing.T) {
 		t.Parallel()
-		f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) { c.OIDC = func() *oidc.Provider { return nil } }})
+		f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }})
 		checkStateRefusal(t, f, socket, account.SSOForLinked, account.ErrOIDCUnavailable, "")
 	})
 	t.Run("single_user", func(t *testing.T) {
@@ -555,12 +555,12 @@ func TestMigrateSSO(t *testing.T) {
 		var on atomic.Bool
 		rig := rigFor(t, "subject-y")
 		f := newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) {
-			c.OIDC = func() *oidc.Provider {
+			c.OIDC = oidc.Method(func() *oidc.Provider {
 				if on.Load() {
 					return rig.provider
 				}
 				return nil
-			}
+			})
 		}})
 		passwordOwner(t, f.pwFixture, "root")
 		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
@@ -609,12 +609,12 @@ func TestApplySSOReadsProviderOutsideUpdate(t *testing.T) {
 	fs := newFaultStore()
 	rig := rigFor(t, "subject-y")
 	f := newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) {
-		c.OIDC = func() *oidc.Provider {
+		c.OIDC = oidc.Method(func() *oidc.Provider {
 			if inUpdate.Load() {
 				inside.Store(true)
 			}
 			return rig.provider
-		}
+		})
 	}})
 	passwordOwner(t, f.pwFixture, "root")
 	fs.onUpdate(func(context.Context, int) { inUpdate.Store(true) })
@@ -685,8 +685,8 @@ func TestRefusedApplySSOSurvivesRestart(t *testing.T) {
 }
 
 // New refuses a stored mode no ApplySSO
-// could have written, or one single sign-on is not wired for; a set
-// Config.OIDC returning nil starts.
+// could have written, or one single sign-on is not wired for; a
+// Config.OIDC wired to a provider that is off now starts.
 func TestNewStoredMode(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -698,15 +698,15 @@ func TestNewStoredMode(t *testing.T) {
 	}{
 		{name: "single_user", mode: account.SSOForLinked, edit: func(c *account.Config) {
 			c.Policy = account.SingleOwnerPolicy{}
-			c.OIDC = func() *oidc.Provider { return nil }
+			c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 		}, says: []string{"for_linked", "single-user", "alongside with the app stopped"}},
-		{name: "unwired", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = nil }, says: []string{"only", "Config.OIDC is unset", "alongside with the app stopped"}},
+		{name: "unwired", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }, says: []string{"only", "Config.OIDC is unset", "alongside with the app stopped"}},
 		{name: "both", mode: account.SSOOnly, edit: func(c *account.Config) {
 			c.Policy = account.SingleOwnerPolicy{}
-			c.OIDC = nil
+			c.OIDC = account.OIDCMethod{}
 		}, says: []string{"single-user", "Config.OIDC is unset"}},
-		{name: "off_now", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = func() *oidc.Provider { return nil } }, starts: true},
-		{name: "unwired_alongside_set", mode: account.SSOAlongside, edit: func(c *account.Config) { c.OIDC = nil }, starts: true},
+		{name: "off_now", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }, starts: true},
+		{name: "unwired_alongside_set", mode: account.SSOAlongside, edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }, starts: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

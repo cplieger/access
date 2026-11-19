@@ -18,7 +18,7 @@ func ssoScenarios() map[scenarioKey]scenario {
 	byRoot := func(name, body string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request { return e.at(t, name, "", body, e.rootSession(t)) }
 	}
-	unwired := envOptions{edit: func(c *account.Config) { c.OIDC = nil }}
+	unwired := envOptions{edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }}
 	for name, b := range map[string]string{readiness: "", apply: body} {
 		out[scenarioKey{name, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)

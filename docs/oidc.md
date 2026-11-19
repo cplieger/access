@@ -162,7 +162,7 @@ A key the provider retires keeps verifying from the cache until the first succes
 
 Under `account.SSOOnly` an unlinked account other than an owner's has no local sign-in to link from. An admin issues it a temporary password with `SetTemporaryPassword`, or with `AdminRelinkOIDC` (`authAdminOIDCRelink`), which unlinks a linked account and issues one in the same step. The person signs in at the provider, then enters the account's name and that password on the pending link: `LinkPendingOIDCByAdmin` (`authOIDCLinkByAdmin`) links the identity, spends the password and signs in by OIDC. It never accepts the account's own password. A wrong name or password, an owner's name and any other mode answer one `account.ErrInvalidCredentials`, counted on the pending identity rather than the account; a pending cookie that does not open answers `account.ErrNotFound`.
 
-`UsernameCandidate` proposes a username. It takes `preferred_username` when present, or else the email when `email_verified` is true, and normalises it with `access.NormalizeUsername`. It returns `ErrNoUsername` when neither applies. When the chosen value does not normalise, it returns a `*UsernameError` naming the claim.
+A provisioned account takes its name from `preferred_username` when present, or else from the email when `email_verified` is true, under the username rule: `access.NormalizeUsername`, then at most `account.MaxUsernameLength` code points. A claim the rule refuses gives no name and never falls back to the email, and a token with neither claim gives none either: the identity then gets the pending link with a create offer and no suggested name.
 
 ## Changes from earlier versions
 

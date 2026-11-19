@@ -40,7 +40,7 @@ func stateFixture(t *testing.T, sc stateConfig) *fixture {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		}
 		if sc.oidc {
-			c.OIDC = func() *oidc.Provider { return &oidc.Provider{} }
+			c.OIDC = oidc.Method(func() *oidc.Provider { return &oidc.Provider{} })
 		}
 	}
 	f := newFixture(t, o)

@@ -16,11 +16,8 @@ import (
 	"github.com/cplieger/access"
 )
 
-// Sentinel errors for OIDC operations.
-var (
-	ErrConfigInvalid = errors.New("oidc: invalid configuration")
-	ErrNoUsername    = errors.New("oidc: token has no preferred_username or verified email claim")
-)
+// ErrConfigInvalid is every Config refusal of Validate and NewProvider.
+var ErrConfigInvalid = errors.New("oidc: invalid configuration")
 
 // providerErrorCodes are RFC 6749 section 4.1.2.1's error codes.
 var providerErrorCodes = []string{
@@ -34,19 +31,3 @@ func providerError(code string) *access.OIDCProviderError {
 	}
 	return &access.OIDCProviderError{Code: code}
 }
-
-// UsernameError reports that the claim UsernameCandidate chose is not a
-// username access.NormalizeUsername accepts.
-type UsernameError struct {
-	// Err is NormalizeUsername's error, matching access.ErrUsernameEmpty or
-	// access.ErrUsernameInvalid.
-	Err error
-	// Claim is "preferred_username" or "email".
-	Claim string
-}
-
-func (e *UsernameError) Error() string {
-	return "oidc: the " + e.Claim + " claim is not a valid username: " + e.Err.Error()
-}
-
-func (e *UsernameError) Unwrap() error { return e.Err }

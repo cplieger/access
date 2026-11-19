@@ -23,7 +23,7 @@ const testCallback = testOrigin + "/api/auth/oidc/callback"
 
 // useIdP starts an IdP for o, presenting testIssuer unless o.URL names
 // another, and makes its Provider, sealing flows with sealer (nil: the
-// Provider's own), the one Config.OIDC returns.
+// Provider's own), the one Config.OIDC resolves to.
 func (e *env) useIdP(t testing.TB, o accesstest.IdPOptions, sealer *access.Sealer) *accesstest.IdP {
 	t.Helper()
 	if o.URL == "" {

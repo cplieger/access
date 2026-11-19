@@ -27,7 +27,7 @@ func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Pro
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
 	f := newFixture(t, options{posture: posture, edit: func(c *account.Config) {
 		c.Limiter = limiter
-		c.OIDC = func() *oidc.Provider { return provider }
+		c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
 	}})
 	return f, limiter
 }

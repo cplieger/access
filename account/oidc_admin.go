@@ -22,7 +22,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, pl Pendi
 	if err != nil {
 		return SignedIn{}, err
 	}
-	if s.provider() == nil {
+	if !r.oidcOn {
 		return SignedIn{}, ErrOIDCUnavailable
 	}
 	if pl.Identity.Issuer == "" || pl.Identity.Subject == "" {

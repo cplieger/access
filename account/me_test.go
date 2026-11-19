@@ -66,7 +66,7 @@ func TestMeMethods(t *testing.T) {
 	t.Parallel()
 	configured := func(provider *oidc.Provider) func(*account.Config) {
 		return func(c *account.Config) {
-			c.OIDC = func() *oidc.Provider { return provider }
+			c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return &webauthn.RelyingParty{} })
 		}
 	}

@@ -99,7 +99,7 @@ func (e lastMethodEnv) fixture(t *testing.T) *pwFixture {
 		rules: func() account.Rules { return e.rules },
 		edit: func(c *account.Config) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return e.rp })
-			c.OIDC = func() *oidc.Provider { return e.provider }
+			c.OIDC = oidc.Method(func() *oidc.Provider { return e.provider })
 		},
 	})
 }

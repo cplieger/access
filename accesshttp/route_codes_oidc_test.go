@@ -418,3 +418,31 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 		return unlink(t, e, false)
 	}}
 }
+
+// TestOIDCRoutesUnwired: with Config.OIDC zero, every route that answers
+// auth_oidc_unavailable for a provider that is off now still mounts and
+// answers it, through account.
+func TestOIDCRoutesUnwired(t *testing.T) {
+	t.Parallel()
+	routes := 0
+	for k, sc := range operationScenarios() {
+		if k.code != access.CodeOIDCUnavailable {
+			continue
+		}
+		routes++
+		edit := sc.opts.edit
+		sc.opts.edit = func(c *account.Config) {
+			if edit != nil {
+				edit(c)
+			}
+			c.OIDC = account.OIDCMethod{}
+		}
+		t.Run(k.route, func(t *testing.T) {
+			t.Parallel()
+			runScenario(t, k.route, k.code, sc)
+		})
+	}
+	if routes == 0 {
+		t.Error("no route scenario answers auth_oidc_unavailable")
+	}
+}

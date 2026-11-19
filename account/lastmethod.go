@@ -81,8 +81,8 @@ func (s *Service) UsableMethods(ctx context.Context, tx Tx, userID int64, st Met
 // error is returned as it is.
 func (s *Service) guardLastMethod(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	st := MethodState{Rules: r.Rules, RPID: r.rpID()}
-	if p := s.provider(); p != nil {
-		st.OIDCIssuer = p.Issuer()
+	if set, on := r.oidcOps(); on {
+		st.OIDCIssuer = set.Issuer
 	}
 	avail, err := s.signInAvailability(ctx, tx, st, u, gone)
 	if err != nil {

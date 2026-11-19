@@ -89,7 +89,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 		PasskeyCount:      len(passkeys),
 		HasPassword:       !u.PasswordHash.IsZero(),
 		OIDCLinked:        !u.OIDC.IsZero(),
-		OIDCAvailable:     s.provider() != nil,
+		OIDCAvailable:     r.oidcOn,
 		PasskeysAvailable: r.passkeysOn,
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,

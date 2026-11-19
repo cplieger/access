@@ -57,7 +57,7 @@ func (g *oidcRig) identity() access.OIDCIdentity {
 // withOIDC is a Config edit resolving g's Provider; a test that copies
 // another rig over g switches the Service to that rig's Provider.
 func (g *oidcRig) withOIDC(c *account.Config) {
-	c.OIDC = func() *oidc.Provider { return g.provider }
+	c.OIDC = oidc.Method(func() *oidc.Provider { return g.provider })
 }
 
 // startClient is the Client every rig flow begins from, an address no

@@ -14,7 +14,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/scopetoken"
 	"github.com/cplieger/access/internal/wiring"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/keylock"
 )
@@ -27,9 +26,10 @@ type Service struct {
 	authn   *access.Authenticator
 	hasher  hashing
 	limiter *ratelimit.Limiter
-	// passkeys is Config.Passkeys, resolved once per operation.
+	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
+	// once per operation.
 	passkeys wiring.Passkeys
-	oidc     func() *oidc.Provider
+	oidc     wiring.OIDC
 	rulesFn  func() Rules
 	onEvent  func(Event)
 	breach   *http.Client
@@ -264,16 +264,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 }
 
-// provider resolves Config.OIDC; nil means OIDC is off. Each admission and
-// operation reads it once, so a provider the app swaps is used from the next
-// request on.
-func (s *Service) provider() *oidc.Provider {
-	if s.oidc == nil {
-		return nil
-	}
-	return s.oidc()
-}
-
 // Authenticator returns Config.Authenticator.
 func (s *Service) Authenticator() *access.Authenticator { return s.authn }
 
@@ -380,23 +370,32 @@ func (s *Service) begin() (opRules, error) {
 }
 
 // opRules is what one operation runs under, read once at its begin: the
-// Rules with their defaults, and the passkey set Config.Passkeys resolved
-// to, so one operation never mixes two relying parties.
+// Rules with their defaults, and the sets Config.Passkeys and Config.OIDC
+// resolved to, so one operation never mixes two relying parties or two
+// providers.
 type opRules struct {
 	passkeys wiring.PasskeyOps
+	oidc     wiring.OIDCOps
 	Rules
 	passkeysOn bool
+	oidcOn     bool
 }
 
-// operationRules resolves Config.Passkeys once for an operation under r.
+// operationRules resolves Config.Passkeys and Config.OIDC once for an
+// operation under r.
 func (s *Service) operationRules(r Rules) opRules { //nolint:gocritic // hugeParam: as withDefaults
-	set, on := wiring.ResolvePasskeys(s.passkeys)
-	return opRules{Rules: r, passkeys: set, passkeysOn: on}
+	keys, keysOn := wiring.ResolvePasskeys(s.passkeys)
+	sso, ssoOn := wiring.ResolveOIDC(s.oidc)
+	return opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidc: sso, oidcOn: ssoOn}
 }
 
 // passkeyOps answers the operation's passkey set, false while passkeys are
 // unwired or off.
 func (r *opRules) passkeyOps() (wiring.PasskeyOps, bool) { return r.passkeys, r.passkeysOn }
+
+// oidcOps answers the operation's single sign-on set, false while single
+// sign-on is unwired or off.
+func (r *opRules) oidcOps() (wiring.OIDCOps, bool) { return r.oidc, r.oidcOn }
 
 // rpID is the operation's relying party ID, empty while passkeys are off.
 func (r *opRules) rpID() string { return r.passkeys.ID }

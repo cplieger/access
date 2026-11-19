@@ -42,7 +42,7 @@ type env struct {
 	audits  *recorded[access.AuditEvent]
 	// rp is what Config.RP returns; nil turns passkeys off mid-test.
 	rp atomic.Pointer[webauthn.RelyingParty]
-	// provider is what Config.OIDC returns; nil is OIDC off.
+	// provider is what Config.OIDC resolves to; nil is OIDC off.
 	provider atomic.Pointer[oidc.Provider]
 	// around, when set, wraps the handler of every route route returns.
 	around func(Route) http.Handler
@@ -151,7 +151,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 		Hasher:        hasher,
 		Limiter:       limiter,
 		Passkeys:      webauthn.Method(e.rp.Load),
-		OIDC:          e.provider.Load,
+		OIDC:          oidc.Method(e.provider.Load),
 		Rules: func() account.Rules {
 			r := account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
 			if o.rules != nil {

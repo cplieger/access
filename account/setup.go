@@ -76,7 +76,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword, plainPerRequest)
 	admit(st.SetupRequired, HTTPSSetup, setupRule(r))
 	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys, plainRefused)
-	st.OIDC = admit(s.provider() != nil, HTTPSOIDC, plainRefused)
+	st.OIDC = admit(r.oidcOn, HTTPSOIDC, plainRefused)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
 		st.TemporaryPasswordHTTPSOnly = r.RequireSecondFactor || r.DisablePasswordLogin || mode == SSOOnly

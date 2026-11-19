@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // oidcInvite accepts the invite stored under hash for claims' identity:
@@ -14,7 +14,7 @@ import (
 // acceptOIDC creates the account under the name provisionName gives. A
 // name taken or absent commits nothing and answers OutcomeNotLinked, its
 // PendingLink holding the invite.
-func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
+func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return OIDCOutcome{}, err
 	}

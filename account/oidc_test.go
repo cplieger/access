@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -714,8 +714,8 @@ func TestOIDCStepUp(t *testing.T) {
 		t.Parallel()
 		f, u, _, p := setup(t)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{})
-		flow := oidc.Flow{Intent: oidc.IntentStepUp, SessionID: p.SessionID, UserID: u.ID, BeganAt: time.Now(), Redirect: "/settings"}
-		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, flow, oidc.Claims{}); !errors.Is(err, account.ErrInvalidCredentials) {
+		flow := wiring.OIDCFlow{Intent: wiring.OIDCStepUp, SessionID: p.SessionID, UserID: u.ID, BeganAt: time.Now(), Redirect: "/settings"}
+		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, flow, wiring.OIDCClaims{}); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("a step-up proving the zero identity for an unlinked user = %v, want ErrInvalidCredentials", err)
 		}
 		if evs := f.events.all(); len(evs) != 0 {
@@ -861,7 +861,7 @@ func TestUnlinkLastUsable(t *testing.T) {
 				o.rules = rulesWith(tc.rules)
 			}
 			if tc.noOIDC {
-				o.edit = func(c *account.Config) { c.OIDC = nil }
+				o.edit = func(c *account.Config) { c.OIDC = account.OIDCMethod{} }
 			}
 			f, u := setup(t, o, tc.password)
 			if tc.arrange != nil {
@@ -891,26 +891,15 @@ func TestUnlinkLastUsable(t *testing.T) {
 	})
 }
 
-func TestOIDCUnavailable(t *testing.T) {
+// TestOIDCCompleteUnknownIntent: the flow cookie carries only the intents
+// the provider began, so an unknown one reaches the completion only when
+// handed to it, which refuses it.
+func TestOIDCCompleteUnknownIntent(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	withProvider := newOIDCFixture(t, rig, pwOptions{})
-	f := newPW(t, pwOptions{})
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	if _, err := complete(t, f.svc, localClient, withProvider.signInFlow(t)); !errors.Is(err, account.ErrOIDCUnavailable) {
-		t.Errorf("OIDCFinish with no provider = %v, want ErrOIDCUnavailable", err)
-	}
-	pr, _ := f.signedInVia(t, u, access.MethodPassword)
-	if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, account.PendingLink{Identity: rig.identity()}); !errors.Is(err, account.ErrOIDCUnavailable) {
-		t.Errorf("LinkPendingOIDC with no provider = %v, want ErrOIDCUnavailable", err)
-	}
-	if got := storedUser(t, f.mem, u.ID).OIDC; !got.IsZero() {
-		t.Errorf("link = %+v, want none", got)
-	}
-	// The flow cookie carries only the intents the provider began, so an
-	// unknown one reaches the completion only when handed to it.
-	unknown := oidc.Flow{Intent: "elsewhere", Redirect: "/home", BeganAt: time.Now()}
-	if _, err := account.CompleteOIDC(t.Context(), withProvider.svc, localClient, unknown, oidc.Claims{Identity: rig.identity()}); !errors.Is(err, access.ErrOIDCFlowInvalid) {
+	f := newOIDCFixture(t, rig, pwOptions{})
+	unknown := wiring.OIDCFlow{Intent: "elsewhere", Redirect: "/home", BeganAt: time.Now()}
+	if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, unknown, wiring.OIDCClaims{Identity: rig.identity()}); !errors.Is(err, access.ErrOIDCFlowInvalid) {
 		t.Errorf("the completion of an unknown intent = %v, want access.ErrOIDCFlowInvalid", err)
 	}
 }

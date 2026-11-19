@@ -191,40 +191,6 @@ func version1Frame(s *flowState) []byte {
 	return b
 }
 
-func TestUsernameCandidate(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		c    Claims
-		want string
-	}{
-		"preferred_username":     {Claims{PreferredUsername: "Alice", Email: "b@example.com", EmailVerified: true}, "alice"},
-		"verified email":         {Claims{Email: "Bob@Example.com", EmailVerified: true}, "bob@example.com"},
-		"username without email": {Claims{PreferredUsername: "carol"}, "carol"},
-	} {
-		if got, err := UsernameCandidate(tc.c); err != nil || got != tc.want {
-			t.Errorf("%s: UsernameCandidate = %q, %v; want %q", name, got, err, tc.want)
-		}
-	}
-	for name, c := range map[string]Claims{"nothing": {}, "unverified email": {Email: "b@example.com"}} {
-		if _, err := UsernameCandidate(c); !errors.Is(err, ErrNoUsername) {
-			t.Errorf("%s: UsernameCandidate = %v, want ErrNoUsername", name, err)
-		}
-	}
-	for name, tc := range map[string]struct {
-		c     Claims
-		claim string
-	}{
-		"username with a space": {Claims{PreferredUsername: "a b", Email: "b@example.com", EmailVerified: true}, "preferred_username"},
-		"email with a space":    {Claims{Email: "a b@example.com", EmailVerified: true}, "email"},
-	} {
-		_, err := UsernameCandidate(tc.c)
-		var ue *UsernameError
-		if !errors.As(err, &ue) || ue.Claim != tc.claim || !errors.Is(err, access.ErrUsernameInvalid) {
-			t.Errorf("%s: UsernameCandidate = %v, want *UsernameError{Claim: %q} matching access.ErrUsernameInvalid", name, err, tc.claim)
-		}
-	}
-}
-
 func TestProviderError(t *testing.T) {
 	t.Parallel()
 	for _, code := range providerErrorCodes {

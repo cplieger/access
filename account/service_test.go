@@ -190,7 +190,7 @@ func TestNewRefuses(t *testing.T) {
 func TestServicePrinting(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{edit: func(c *account.Config) {
-		c.OIDC = func() *oidc.Provider { return nil }
+		c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 	}})
 	if got := account.FailureName(f.svc, "alice"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
@@ -430,7 +430,7 @@ func TestAccessors(t *testing.T) {
 	current.Store(first.provider)
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.AdminScope, c.ManageUsersScope, c.CreateKeysScope = "admin", "manage_users", "create_keys"
-		c.OIDC = current.Load
+		c.OIDC = oidc.Method(current.Load)
 	}})
 	if f.svc.Authenticator() != f.authn {
 		t.Error("Authenticator() is not Config.Authenticator")

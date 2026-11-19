@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // SSOMode is how single sign-on sits beside local sign-in for a non-owner.
@@ -159,7 +159,6 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 	if err != nil {
 		return Readiness{}, err
 	}
-	provider := s.provider()
 	var rd Readiness
 	err = s.update(ctx, func(tx Tx) error {
 		reader, readErr := s.readerIn(ctx, tx, a)
@@ -174,7 +173,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 		if readErr != nil {
 			return readErr
 		}
-		rd, readErr = s.readinessIn(ctx, tx, r, users, previewOwner(reader, users), provider, ssoChange{from: cur, to: mode})
+		rd, readErr = s.readinessIn(ctx, tx, r, users, previewOwner(reader, users), ssoChange{from: cur, to: mode})
 		return readErr
 	})
 	if err != nil {
@@ -191,7 +190,7 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nol
 	switch {
 	case err != nil:
 		return opRules{}, err
-	case s.oidc == nil:
+	case !wiring.OIDCWired(s.oidc):
 		return opRules{}, ErrOIDCUnavailable
 	case !mode.valid():
 		return opRules{}, ErrUnknownSSOMode
@@ -253,13 +252,12 @@ func (s *Service) CheckSSOReady(ctx context.Context, a Actor, mode SSOMode) erro
 	if err != nil {
 		return err
 	}
-	provider := s.provider()
 	return s.update(ctx, func(tx Tx) error {
 		cur, err := storedMode(ctx, tx)
 		if err != nil {
 			return err
 		}
-		rd, err := s.changeReadinessIn(ctx, tx, r, a, provider, ssoChange{from: cur, to: mode})
+		rd, err := s.changeReadinessIn(ctx, tx, r, a, ssoChange{from: cur, to: mode})
 		switch {
 		case err != nil:
 			return err
@@ -298,7 +296,7 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:go
 	switch {
 	case err != nil:
 		return opRules{}, err
-	case s.oidc == nil:
+	case !wiring.OIDCWired(s.oidc):
 		return opRules{}, ErrOIDCUnavailable
 	case !mode.valid():
 		return opRules{}, ErrUnknownSSOMode
@@ -323,7 +321,6 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 	if err != nil {
 		return err
 	}
-	provider := s.provider()
 	var dormant []int64
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error {
 		dormant = nil
@@ -332,7 +329,7 @@ func (s *Service) writeSSO(ctx context.Context, a Actor, mode SSOMode, migrate b
 			return txErr
 		}
 		ch := ssoChange{from: cur, to: mode}
-		rd, txErr := s.changeReadinessIn(ctx, tx, r, a, provider, ch)
+		rd, txErr := s.changeReadinessIn(ctx, tx, r, a, ch)
 		switch {
 		case txErr != nil:
 			return txErr
@@ -434,10 +431,10 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 }
 
 // changeReadinessIn is ApplySSO's read of ch by a on the rows tx reads and
-// the provider read before tx opened: a principal actor must be an owner
+// r's provider, read before tx opened: a principal actor must be an owner
 // as stored (else a *PolicyError with ReasonNotOwner, which is no state
 // refusal), and the state refusal is that owner's.
-func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, provider *oidc.Provider, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Actor, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	users, err := tx.ListUsers(ctx)
 	if err != nil {
 		return Readiness{}, err
@@ -446,15 +443,15 @@ func (s *Service) changeReadinessIn(ctx context.Context, tx Tx, r opRules, a Act
 	if isPrincipal && !isOwner(actor) {
 		return Readiness{}, refuse(&PolicyError{Op: OpApplySSO, Reason: ReasonNotOwner})
 	}
-	return s.readinessIn(ctx, tx, r, users, actor, provider, ch)
+	return s.readinessIn(ctx, tx, r, users, actor, ch)
 }
 
 // readinessIn is ch's state refusal and counts over users, the rows tx
 // reads; owner is the acting owner, nil for the out-of-band rule.
-func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []access.User, owner *access.User, provider *oidc.Provider, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []access.User, owner *access.User, ch ssoChange) (Readiness, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	var rd Readiness
 	var err error
-	if rd.Refusal, err = s.stateRefusal(ctx, tx, r, owner, users, provider, ch.to); err != nil {
+	if rd.Refusal, err = s.stateRefusal(ctx, tx, r, owner, users, ch.to); err != nil {
 		return Readiness{}, err
 	}
 	for i := range users {
@@ -468,9 +465,9 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []acc
 // stateRefusal is the change's refusal for a state its owner fixes
 // elsewhere, or nil. actor is the acting owner, nil for out of band, when
 // the one owner whose local method SSOOnly needs may be any owner.
-func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, provider *oidc.Provider, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	switch {
-	case provider == nil:
+	case !r.oidcOn:
 		return ErrOIDCUnavailable, nil
 	case s.singleUser && to != SSOAlongside:
 		return &PolicyError{Op: OpApplySSO, Reason: ReasonSingleOwner}, nil
@@ -570,7 +567,7 @@ func (s *Service) checkStoredMode(ctx context.Context) error {
 	if s.singleUser {
 		why = append(why, "a single-user Policy admits only alongside")
 	}
-	if s.oidc == nil {
+	if !wiring.OIDCWired(s.oidc) {
 		why = append(why, "single sign-on is not wired (Config.OIDC is unset); wire the provider and apply alongside")
 	}
 	if len(why) == 0 {
