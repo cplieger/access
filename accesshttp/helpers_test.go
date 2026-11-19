@@ -44,6 +44,8 @@ type env struct {
 	rp atomic.Pointer[webauthn.RelyingParty]
 	// provider is what Config.OIDC resolves to; nil is OIDC off.
 	provider atomic.Pointer[oidc.Provider]
+	// idp is the IdP useIdP last started, which notLinkedCookie signs in at.
+	idp *accesstest.IdP
 	// around, when set, wraps the handler of every route route returns.
 	around func(Route) http.Handler
 	// sealer is Config.TOTP.Sealer under envOptions.totp.

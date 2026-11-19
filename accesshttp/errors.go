@@ -74,7 +74,7 @@ var sentinelCodes = []struct {
 	{access.ErrUnknownCredential, access.CodeUnknownCredential, ""},
 	{account.ErrOIDCUnavailable, access.CodeOIDCUnavailable, ""},
 	{account.ErrSessionGone, access.CodeSessionExpired, ReasonSessionGone},
-	{errPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
+	{account.ErrPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
 	{access.ErrOIDCStaleAuthentication, access.CodeOIDCFailed, ReasonStaleAuthentication},
 	{access.ErrOIDCFlowInvalid, access.CodeOIDCFailed, ReasonFlowInvalid},
 	{access.ErrOIDCExchange, access.CodeOIDCFailed, ReasonExchangeFailed},

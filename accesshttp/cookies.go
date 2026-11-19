@@ -8,18 +8,11 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// Companion cookie lifetimes, in seconds.
-const (
-	deviceCookieMaxAge  = int(180 * 24 * time.Hour / time.Second)
-	pendingCookieMaxAge = int(pendingLifetime / time.Second)
-)
+// deviceCookieMaxAge is the device cookie's lifetime, in seconds.
+const deviceCookieMaxAge = int(180 * 24 * time.Hour / time.Second)
 
 func deviceCookie(session access.CookieConfig) access.CookieConfig {
 	return session.Derive("device", http.SameSiteLaxMode)
-}
-
-func pendingCookie(session access.CookieConfig) access.CookieConfig {
-	return session.Derive("oidc_pending", http.SameSiteLaxMode)
 }
 
 // setSession sets the session cookie for Timeouts.Absolute.
@@ -41,17 +34,6 @@ func (h *Handler) setDevice(w http.ResponseWriter, secure bool, device access.Se
 	}
 	cfg := deviceCookie(h.acct.Authenticator().Cookie())
 	cfg.SetCookie(w, secure, device.Reveal(), deviceCookieMaxAge)
-}
-
-// setPending sets the sealed pending-link cookie.
-func (h *Handler) setPending(w http.ResponseWriter, secure bool, sealed string) {
-	cfg := pendingCookie(h.acct.Authenticator().Cookie())
-	cfg.SetCookie(w, secure, sealed, pendingCookieMaxAge)
-}
-
-func (h *Handler) clearPending(w http.ResponseWriter, secure bool) {
-	cfg := pendingCookie(h.acct.Authenticator().Cookie())
-	cfg.ClearCookie(w, secure)
 }
 
 // setIssued sets a rotated session's cookie and the device cookie it carries.

@@ -679,16 +679,26 @@ func publicOperations() []operation {
 				want: none,
 			}
 		}},
-		{name: "CreatePendingOIDC", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
-			pending := account.PendingLink{
-				Identity:  access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")},
-				Provision: &account.Provision{Role: access.RoleUser},
+		{name: "PendingOIDC", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
+			return opCall{
+				run: func(ctx context.Context) error {
+					_, err := w.svc.PendingOIDC(w.client, pendingRequest(ctx, pending))
+					return err
+				},
+				want: none,
 			}
+		}},
+		{name: "CreatePendingOIDC", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			role := access.RoleUser
+			pending := account.PendingCookie(t, w.svc, account.PendingState{
+				Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, Provision: &role,
+			})
 			name := w.name("provisioned")
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.CreatePendingOIDC(ctx, w.client, pending, name)
+					in, err = w.svc.CreatePendingOIDC(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), name)
 					return err
 				},
 				want: func() []account.Event {
@@ -705,11 +715,11 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("SetTemporaryPassword = %v", err)
 			}
-			pending := account.PendingLink{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("admin-link-")}}
+			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("admin-link-")})
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.LinkPendingOIDCByAdmin(ctx, w.client, pending, target.Username, issued.Password)
+					in, err = w.svc.LinkPendingOIDCByAdmin(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), target.Username, issued.Password)
 					return err
 				},
 				want: func() []account.Event {
@@ -973,9 +983,12 @@ func recentOperations() []operation {
 		}},
 		{name: "LinkPendingOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
-			pending := account.PendingLink{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}}
+			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
 			return opCall{
-				run:  func(ctx context.Context) error { _, _, err := w.svc.LinkPendingOIDC(ctx, p, pending); return err },
+				run: func(ctx context.Context) error {
+					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					return err
+				},
 				want: events(account.Event{Kind: account.EventOIDCLinked, UserID: u.ID, Actor: actorOf(p)}),
 			}
 		}},

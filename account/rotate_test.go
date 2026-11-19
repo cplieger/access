@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"sync"
@@ -45,7 +46,7 @@ func TestRotationKeepsSession(t *testing.T) {
 			return out.Issued, err
 		}},
 		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
-			is, _, err := p.svc.LinkPendingOIDC(t.Context(), pr, account.PendingLink{Identity: rig.identity()})
+			is, _, err := p.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pendingOf(t, p.svc, rig.identity())))
 			return is, err
 		}},
 		{name: "password_removal", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {

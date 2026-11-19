@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -1003,13 +1004,9 @@ func TestLinkUnderMode(t *testing.T) {
 			return err
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
-			cb := f.signInFlow(t)
-			out, err := f.complete(t, localClient, cb)
-			if err != nil || out.Kind != account.OutcomeNotLinked {
-				t.Fatalf("OIDCFinish = %+v, %v; want NotLinked", out, err)
-			}
+			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 			pr, _ := f.principalOf(t, &sess)
-			_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, out.Pending)
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie))
 			return err
 		},
 	}

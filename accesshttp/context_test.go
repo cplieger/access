@@ -125,11 +125,10 @@ func passthroughCases() []passthroughCase {
 		}},
 		{name: "oidc_create_pending", route: "authOIDCCreatePending", opts: provisioning, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			e.createUser(t, "alice", access.RoleUser)
-			role := access.RoleUser
+			e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 			rt := e.route(t, "authOIDCCreatePending")
 			r := request(rt, jsonBody(t, PendingCreateRequest{Username: "alice_2"}))
-			r.AddCookie(e.pendingCookie(t, pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, Provision: &role}))
+			r.AddCookie(e.notLinkedCookie(t))
 			return serve(t, e, "authOIDCCreatePending", r)
 		}},
 		{name: "oidc_link_by_admin", route: "authOIDCLinkByAdmin", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

@@ -3,6 +3,7 @@ package account
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -30,12 +31,15 @@ type Service struct {
 	// once per operation.
 	passkeys wiring.Passkeys
 	oidc     wiring.OIDC
-	rulesFn  func() Rules
-	onEvent  func(Event)
-	breach   *http.Client
-	log      *slog.Logger
-	clock    func() time.Time
-	pending  *pendingCache
+	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
+	// made for a nil one.
+	pendingSealer *access.Sealer
+	rulesFn       func() Rules
+	onEvent       func(Event)
+	breach        *http.Client
+	log           *slog.Logger
+	clock         func() time.Time
+	pending       *pendingCache
 	// names orders the verifiers of one account's temporary password: at
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
@@ -103,38 +107,42 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	s := &Service{
-		store:       cfg.Store,
-		policy:      cfg.Policy,
-		authn:       cfg.Authenticator,
-		hasher:      hasherOf{cfg.Hasher},
-		limiter:     cfg.Limiter,
-		passkeys:    cfg.Passkeys,
-		oidc:        cfg.OIDC,
-		rulesFn:     cfg.Rules,
-		onEvent:     cfg.OnEvent,
-		breach:      cfg.Breach,
-		log:         cfg.Logger,
-		clock:       cfg.Now,
-		hooks:       hooks,
-		adminScope:  cfg.AdminScope,
-		usersScope:  cfg.ManageUsersScope,
-		keysScope:   cfg.CreateKeysScope,
-		failureKey:  access.NewSecret(string(cfg.FailureKey)),
-		interval:    cfg.CleanupInterval,
-		logMaxAge:   cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
-		logChanges:  cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
-		logSessions: cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
-		done:        make(chan struct{}),
-		allowance:   newAllowance(),
-		names:       keylock.New(strings.Compare),
-		singleUser:  cfg.Policy.SingleUser(),
-		totp:        cfg.TOTP,
+		store:         cfg.Store,
+		policy:        cfg.Policy,
+		authn:         cfg.Authenticator,
+		hasher:        hasherOf{cfg.Hasher},
+		limiter:       cfg.Limiter,
+		passkeys:      cfg.Passkeys,
+		oidc:          cfg.OIDC,
+		pendingSealer: cfg.PendingSealer,
+		rulesFn:       cfg.Rules,
+		onEvent:       cfg.OnEvent,
+		breach:        cfg.Breach,
+		log:           cfg.Logger,
+		clock:         cfg.Now,
+		hooks:         hooks,
+		adminScope:    cfg.AdminScope,
+		usersScope:    cfg.ManageUsersScope,
+		keysScope:     cfg.CreateKeysScope,
+		failureKey:    access.NewSecret(string(cfg.FailureKey)),
+		interval:      cfg.CleanupInterval,
+		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
+		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
+		logSessions:   cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
+		done:          make(chan struct{}),
+		allowance:     newAllowance(),
+		names:         keylock.New(strings.Compare),
+		singleUser:    cfg.Policy.SingleUser(),
+		totp:          cfg.TOTP,
 	}
 	if hooks.wrapHasher != nil {
 		s.hasher = hooks.wrapHasher(s.hasher)
 	}
 	if s.interval == 0 {
 		s.interval = defaultCleanupInterval
+	}
+	if s.pendingSealer == nil {
+		s.pendingSealer = access.NewEphemeralSealer()
 	}
 	maxPending := cfg.MaxPending
 	if maxPending == 0 {
@@ -212,6 +220,9 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	}
 	if err := cfg.TOTP.validate(); err != nil {
 		return err
+	}
+	if cfg.PendingSealer != nil && cfg.PendingSealer.IsZero() {
+		return errors.New("account: Config.PendingSealer holds no key; leave it nil for an ephemeral sealer")
 	}
 	if cfg.CleanupInterval < 0 {
 		return fmt.Errorf("account: Config.CleanupInterval must not be negative, got %s", cfg.CleanupInterval)

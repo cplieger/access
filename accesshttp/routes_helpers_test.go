@@ -194,9 +194,9 @@ func (v vanishing) drop(ctx context.Context, p access.Principal) {
 	_ = v.mem.DeleteUser(ctx, p.User.ID)
 }
 
-func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, pending account.PendingLink) (account.Issued, account.Me, error) {
+func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.LinkPendingOIDC(ctx, p, pending)
+	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r)
 }
 
 func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {

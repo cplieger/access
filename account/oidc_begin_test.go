@@ -41,13 +41,37 @@ func anonymousCalls() map[string]anonymousCall {
 			_, _, err := f.svc.OIDCFinish(t.Context(), c, rec, bareCallback(t), access.OIDCCallback{State: "s", Code: "c"})
 			return rec, err
 		},
+		"PendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
+			_, err := f.svc.PendingOIDC(c, pendingRequest(t.Context(), anonymousPending(t, f)))
+			return httptest.NewRecorder(), err
+		},
+		"CreatePendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
+			rec := httptest.NewRecorder()
+			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), anonymousPending(t, f)), "newcomer")
+			return rec, err
+		},
+		"LinkPendingOIDCByAdmin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
+			rec := httptest.NewRecorder()
+			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), anonymousPending(t, f)), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
+			return rec, err
+		},
 	}
 }
 
-// TestOIDCAnonymousAdmission: the sign-in and invite begins and the
-// callback answer ErrServiceClosed, then access.ErrHTTPSRequired for a plain
-// Client, then ErrOIDCUnavailable, each charging nothing and setting no
-// cookie, and only then charge the IP's request window.
+// anonymousPending is a pending cookie of f's Service offering a creation,
+// so a pending operation that is admitted has a link to open.
+func anonymousPending(t *testing.T, f *fixture) *http.Cookie {
+	t.Helper()
+	role := access.RoleUser
+	return account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"}, Provision: &role})
+}
+
+// TestOIDCAnonymousAdmission: the sign-in and invite begins, the callback
+// and the pending-link read, create and admin link answer
+// ErrServiceClosed, then access.ErrHTTPSRequired for a plain Client, then
+// ErrOIDCUnavailable, each charging nothing, setting no cookie and leaving
+// the pending cookie as it is, and only then charge the IP's request
+// window.
 func TestOIDCAnonymousAdmission(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})

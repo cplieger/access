@@ -16,7 +16,6 @@ var notOperations = map[string]string{
 	"ManageUsersScope":           "accessor of Config.ManageUsersScope",
 	"CreateKeysScope":            "accessor of Config.CreateKeysScope",
 	"Authenticator":              "accessor of Config.Authenticator",
-	"AdmitOIDC":                  "the pending-link routes' per-request admission; reads no store (TestAdmitOIDC)",
 	"RequireKeyScope":            "principal guard for accesshttp's key_scope class; reads no store",
 	"RequireKeyPermission":       "principal guard for accesshttp's key_permission class; reads no store",
 	"RequireRecentAuth":          "principal guard for accesshttp's recent_auth class; reads no store",

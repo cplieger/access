@@ -66,6 +66,9 @@ var (
 	ErrPasskeysUnavailable = errors.New("account: passkeys are not available")
 	ErrOIDCUnavailable     = errors.New("account: OIDC is not available")
 	ErrSessionGone         = errors.New("account: the session no longer exists")
+	// ErrPendingTooLarge is a not-linked callback whose pending link does
+	// not fit its cookie; no cookie is set.
+	ErrPendingTooLarge = errors.New("account: the pending link does not fit its cookie")
 	// ErrUnknownScope is a key scope outside Rules.Scopes.
 	ErrUnknownScope = errors.New("account: unknown key scope")
 	// ErrBreachCheckUnavailable is access's sentinel, so either name matches

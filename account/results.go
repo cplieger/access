@@ -105,29 +105,19 @@ type PendingCeremony struct {
 	Options json.RawMessage
 }
 
-// PendingLink is an OIDC identity no account is linked to yet.
-type PendingLink struct {
-	// Provision is set when provisioning admitted the identity but its name
-	// was taken, so CreatePendingOIDC may create an account with this role.
-	Provision *Provision
-	// Invite is set instead, to the invite's stored hash, when an invite's
-	// callback found its name taken, so CreatePendingOIDC may accept it.
-	Invite       access.Hash
+// PendingLinkView is what PendingOIDC shows of the single sign-on identity
+// a not-linked callback left in the pending cookie; it never holds the
+// identity's subject.
+type PendingLinkView struct {
+	Issuer       string
 	UsernameHint string // preferred_username as sent, display only
 	Email        string // only when email_verified
 	// SuggestedUsername is the default name for CreatePendingOIDC, set only
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
-	Identity          access.OIDCIdentity
-}
-
-// CanCreate reports whether CreatePendingOIDC may create an account for p.
-func (p *PendingLink) CanCreate() bool { return p.Provision != nil || !p.Invite.IsZero() }
-
-// Provision is what the callback that admitted a pending identity decided
-// for its account.
-type Provision struct {
-	Role access.Role
+	// CanCreate reports whether CreatePendingOIDC may create an account for
+	// the identity: provisioning or an invite offered one.
+	CanCreate bool
 }
 
 // OIDCOutcomeKind is which arm of an OIDCOutcome is set.
@@ -141,12 +131,12 @@ const (
 	OutcomeSteppedUp
 )
 
-// OIDCOutcome is what an OIDC callback did.
+// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked carries no
+// more than its kind: the pending cookie holds the identity.
 type OIDCOutcome struct {
-	Redirect string      // the sealed redirect, already validated
-	Pending  PendingLink // OutcomeNotLinked
-	Issued   Issued      // OutcomeLinked, OutcomeSteppedUp: the rotated session
-	SignedIn SignedIn    // OutcomeSignedIn
+	Redirect string   // the sealed redirect, already validated
+	Issued   Issued   // OutcomeLinked, OutcomeSteppedUp: the rotated session
+	SignedIn SignedIn // OutcomeSignedIn
 	Kind     OIDCOutcomeKind
 }
 

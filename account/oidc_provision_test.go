@@ -3,6 +3,8 @@ package account_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -170,14 +172,14 @@ func TestUsersRoleFromProvider(t *testing.T) {
 }
 
 // takenPending is a fixture under provisioning whose IdP's name is held,
-// and the PendingLink its callback offered.
-func takenPending(t *testing.T, rules func() account.Rules) (*oidcFixture, account.PendingLink) {
+// and the pending cookie of the creation its callback offered.
+func takenPending(t *testing.T, rules func() account.Rules) (*oidcFixture, *http.Cookie) {
 	t.Helper()
 	return takenPendingUnder(t, rules, nil)
 }
 
 // takenPendingUnder is takenPending under policy, RolePolicy when nil.
-func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.Policy) (*oidcFixture, account.PendingLink) {
+func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.Policy) (*oidcFixture, *http.Cookie) {
 	t.Helper()
 	o := pwOptions{rules: rules}
 	if policy != nil {
@@ -186,12 +188,11 @@ func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: []string{"ops"}}), o)
 	mustOwner(t, f.mem, "root")
 	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-	cb := f.signInFlow(t)
-	out, err := f.complete(t, localClient, cb)
-	if err != nil || out.Kind != account.OutcomeNotLinked || out.Pending.Provision == nil {
-		t.Fatalf("OIDCFinish = %+v, %v; want NotLinked offering a creation", out, err)
+	cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
+	if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
+		t.Fatalf("pending link %+v, want a creation offered", v)
 	}
-	return f, out.Pending
+	return f, cookie
 }
 
 // TestCreatePendingOIDC: an admitted identity whose name is
@@ -204,18 +205,21 @@ func TestCreatePendingOIDC(t *testing.T) {
 	t.Run("taken_then_free", func(t *testing.T) {
 		t.Parallel()
 		f, pending := takenPending(t, on)
-		if pending.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" || pending.Provision.Role != access.RoleUser {
-			t.Errorf("pending = %+v, want the hint with _2 and RoleUser", pending)
+		if v := pendingView(t, f.svc, localClient, pending); v.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" {
+			t.Errorf("pending link %+v, want the hint with _2", v)
 		}
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, accesstest.DefaultIdPUsername); !errors.Is(err, account.ErrUsernameTaken) {
-			t.Fatalf("CreatePendingOIDC(a taken name) = %v, want ErrUsernameTaken", err)
+		if _, left, err := createPending(t, f.svc, localClient, pending, accesstest.DefaultIdPUsername); !errors.Is(err, account.ErrUsernameTaken) || left != nil {
+			t.Fatalf("CreatePendingOIDC(a taken name) = %v, pending cookie %v; want ErrUsernameTaken with the cookie kept", err, left)
 		}
 		if _, found, err := f.mem.UserByOIDC(t.Context(), f.rig.identity()); err != nil || found {
 			t.Fatalf("UserByOIDC after the refusal = %t, %v; want nothing linked", found, err)
 		}
-		in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "Picked")
+		in, cleared, err := createPending(t, f.svc, localClient, pending, "Picked")
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC(a free name) = %v", err)
+		}
+		if cleared == nil || cleared.MaxAge >= 0 {
+			t.Errorf("pending cookie %v, want cleared by the creation", cleared)
 		}
 		u := storedUser(t, f.mem, in.User.ID)
 		if u.Username != "picked" || u.OIDC != f.rig.identity() || u.Role != access.RoleUser || !u.Enabled || u.Owner {
@@ -235,7 +239,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		f, pending := takenPending(t, rulesWith(func(r *account.Rules) {
 			r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}}
 		}))
-		in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "picked")
+		in, _, err := createPending(t, f.svc, localClient, pending, "picked")
 		if err != nil || in.User.Role != access.RoleAdmin {
 			t.Errorf("CreatePendingOIDC = %+v, %v; want an admin, the role the callback mapped", in.User, err)
 		}
@@ -247,15 +251,14 @@ func TestCreatePendingOIDC(t *testing.T) {
 			return account.Rules{Provisioning: account.Provisioning{Enabled: !off.Load()}}
 		})
 		off.Store(true)
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "picked"); !errors.Is(err, account.ErrProvisioningDisabled) {
+		if _, _, err := createPending(t, f.svc, localClient, pending, "picked"); !errors.Is(err, account.ErrProvisioningDisabled) {
 			t.Errorf("CreatePendingOIDC with provisioning off = %v, want ErrProvisioningDisabled", err)
 		}
 	})
 	t.Run("no_offer", func(t *testing.T) {
 		t.Parallel()
-		f, pending := takenPending(t, on)
-		pending.Provision = nil
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "picked"); !errors.Is(err, account.ErrProvisioningDisabled) {
+		f, _ := takenPending(t, on)
+		if _, _, err := createPending(t, f.svc, localClient, pendingOf(t, f.svc, f.rig.identity()), "picked"); !errors.Is(err, account.ErrProvisioningDisabled) {
 			t.Errorf("CreatePendingOIDC of a pending link with no offer = %v, want ErrProvisioningDisabled", err)
 		}
 	})
@@ -264,7 +267,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 	t.Run("no_pending", func(t *testing.T) {
 		t.Parallel()
 		f, _ := takenPending(t, on)
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, account.PendingLink{}, "picked"); !errors.Is(err, account.ErrNotFound) {
+		if _, _, err := createPending(t, f.svc, localClient, nil, "picked"); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("CreatePendingOIDC with no pending link = %v, want ErrNotFound", err)
 		}
 	})
@@ -272,7 +275,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		t.Parallel()
 		f, pending := takenPending(t, on)
 		linkIdentity(t, f.mem, passwordUser(t, f.mem, f.hasher, "bob", goodPassword), f.rig.identity())
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "picked"); !errors.Is(err, account.ErrOIDCIdentityTaken) {
+		if _, _, err := createPending(t, f.svc, localClient, pending, "picked"); !errors.Is(err, account.ErrOIDCIdentityTaken) {
 			t.Errorf("CreatePendingOIDC of an identity linked since = %v, want ErrOIDCIdentityTaken", err)
 		}
 	})
@@ -281,7 +284,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		var refusing atomic.Bool
 		f, pending := takenPendingUnder(t, on, togglePolicy{refusing: &refusing})
 		refusing.Store(true)
-		_, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "picked")
+		_, _, err := createPending(t, f.svc, localClient, pending, "picked")
 		var pe *account.PolicyError
 		if !errors.As(err, &pe) || pe.Reason != "custom_refused" {
 			t.Errorf("CreatePendingOIDC under a Policy refusing provisioning = %v, want its PolicyError", err)
@@ -292,7 +295,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		f, pending := takenPending(t, on)
 		plain := localClient
 		plain.Secure = false
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), plain, pending, "picked"); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, _, err := createPending(t, f.svc, plain, pending, "picked"); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("CreatePendingOIDC over plain HTTP = %v, want ErrHTTPSRequired", err)
 		}
 	})
@@ -300,7 +303,7 @@ func TestCreatePendingOIDC(t *testing.T) {
 		t.Parallel()
 		f, pending := takenPending(t, on)
 		var ue *account.UsernameError
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, ""); !errors.As(err, &ue) {
+		if _, _, err := createPending(t, f.svc, localClient, pending, ""); !errors.As(err, &ue) {
 			t.Errorf("CreatePendingOIDC with no name = %v, want a UsernameError", err)
 		}
 	})
@@ -429,8 +432,8 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 		if err := f.svc.UnlinkOIDC(t.Context(), key); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("UnlinkOIDC by a key = %v, want ErrSessionRequired", err)
 		}
-		pending := account.PendingLink{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "other"}}
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), key, pending); !errors.Is(err, account.ErrSessionRequired) {
+		pending := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "other"})
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), key, httptest.NewRecorder(), pendingRequest(t.Context(), pending)); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("LinkPendingOIDC by a key = %v, want ErrSessionRequired", err)
 		}
 	})

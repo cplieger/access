@@ -1,44 +1,12 @@
 package accesshttp
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
-
-// The pending-link cookie: its seal purpose and lifetime.
-const (
-	pendingPurpose  = "oidc-pending"
-	pendingLifetime = 10 * time.Minute
-)
-
-// maxCookieBytes bounds a cookie's name plus value: a user agent drops a
-// longer one (RFC 6265bis section 5.6).
-const maxCookieBytes = 4096
-
-// errPendingTooLarge is a not-linked outcome whose pending link does not
-// fit its cookie.
-var errPendingTooLarge = errors.New("accesshttp: the pending link does not fit its cookie")
-
-// pendingPayload is the pending link as sealed into its cookie.
-type pendingPayload struct {
-	// Provision is the role CreatePendingOIDC may create the account with;
-	// absent unless provisioning offered the creation.
-	Provision *access.Role `json:"provision,omitempty"`
-	// Invite is the stored hash of the invite CreatePendingOIDC may accept;
-	// absent unless an invite's callback found its name taken.
-	Invite       string `json:"invite,omitempty"`
-	Issuer       string `json:"iss"`
-	Subject      string `json:"sub"`
-	UsernameHint string `json:"hint,omitempty"`
-	Email        string `json:"email,omitempty"`
-	Suggested    string `json:"suggested,omitempty"`
-}
 
 func serveOIDCStartSignIn(h *Handler, c *call) error {
 	authURL, err := h.acct.OIDCStart(c.client, c.w, c.r, queryOf[OIDCSignInQuery](c).Redirect)
@@ -144,9 +112,6 @@ func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 		h.auditSuccess(c, nil, out.Issued.Session)
 		c.redirect(withMarker(out.Redirect, markerOIDC, oidcSteppedUp))
 	case account.OutcomeNotLinked:
-		if err := h.setPendingLink(c, &out.Pending); err != nil {
-			return err
-		}
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcNotLinked))
 	default:
 		return fmt.Errorf("accesshttp: unknown OIDC outcome %d", out.Kind)
@@ -164,104 +129,31 @@ func (h *Handler) redirectFailure(c *call, err error, target string) {
 	c.redirect(withMarker(target, markerError, string(e.Code)))
 }
 
-// setPendingLink seals p into the pending cookie. A link whose payload Seal
-// refuses as too large, or whose cookie name and value pass maxCookieBytes,
-// sets no cookie and is errPendingTooLarge.
-func (h *Handler) setPendingLink(c *call, p *account.PendingLink) error {
-	pp := pendingPayload{
-		Issuer: p.Identity.Issuer, Subject: p.Identity.Subject, UsernameHint: p.UsernameHint, Email: p.Email,
-		Suggested: p.SuggestedUsername, Invite: p.Invite.Reveal(),
-	}
-	if p.Provision != nil {
-		pp.Provision = &p.Provision.Role
-	}
-	payload, err := json.Marshal(pp)
-	if err != nil {
-		return err
-	}
-	sealed, err := h.pending.Seal(pendingPurpose, payload, time.Now().Add(pendingLifetime))
-	cfg := pendingCookie(h.acct.Authenticator().Cookie())
-	switch {
-	case errors.Is(err, access.ErrSealTooLarge), err == nil && len(cfg.CookieName(c.client.Secure))+len(sealed) > maxCookieBytes:
-		h.log().WarnContext(c.r.Context(), "accesshttp: the OIDC pending link does not fit its cookie; none set", "payload_bytes", len(payload))
-		return errPendingTooLarge
-	case err != nil:
-		return err
-	}
-	h.setPending(c.w, c.client.Secure, sealed)
-	return nil
-}
-
-// readPending opens the pending cookie; false when there is none or it
-// does not open.
-func (h *Handler) readPending(c *call) (account.PendingLink, bool) {
-	cfg := pendingCookie(h.acct.Authenticator().Cookie())
-	sealed := cfg.ReadCookie(c.r, c.client.Secure)
-	if sealed == "" {
-		return account.PendingLink{}, false
-	}
-	payload, err := h.pending.Open(pendingPurpose, sealed, time.Now())
-	if err != nil {
-		return account.PendingLink{}, false
-	}
-	var p pendingPayload
-	if err := json.Unmarshal(payload, &p); err != nil {
-		return account.PendingLink{}, false
-	}
-	out := account.PendingLink{
-		Identity: access.OIDCIdentity{Issuer: p.Issuer, Subject: p.Subject}, UsernameHint: p.UsernameHint, Email: p.Email, SuggestedUsername: p.Suggested,
-		Invite: access.NewHash(p.Invite),
-	}
-	if p.Provision != nil {
-		out.Provision = &account.Provision{Role: *p.Provision}
-	}
-	return out, true
-}
-
-// serveOIDCPending reads the pending cookie only once AdmitOIDC admits the
-// request.
 func serveOIDCPending(h *Handler, c *call) error {
-	if err := h.acct.AdmitOIDC(c.client); err != nil {
+	v, err := h.acct.PendingOIDC(c.client, c.r)
+	if err != nil {
 		return err
-	}
-	p, ok := h.readPending(c)
-	if !ok {
-		return account.ErrNotFound
 	}
 	c.answer(PendingLinkResponse{
-		Issuer: p.Identity.Issuer, UsernameHint: p.UsernameHint, Email: p.Email,
-		CanCreate: p.CanCreate(), SuggestedUsername: p.SuggestedUsername,
+		Issuer: v.Issuer, UsernameHint: v.UsernameHint, Email: v.Email,
+		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername,
 	})
 	return nil
 }
 
-// serveOIDCCreatePending clears the pending cookie only once the account
-// is created: a taken name keeps it for another pick. A cookie that does
-// not open reaches CreatePendingOIDC as the zero PendingLink, which it
-// refuses as not found.
 func serveOIDCCreatePending(h *Handler, c *call) error {
 	req, err := decodeJSON[PendingCreateRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
-	if admitErr := h.acct.AdmitOIDC(c.client); admitErr != nil {
-		return admitErr
-	}
-	pending, _ := h.readPending(c)
-	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, pending, req.Username)
+	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, req.Username)
 	if err != nil {
 		return err
 	}
-	h.clearPending(c.w, c.client.Secure)
 	h.signedIn(c, out)
 	return nil
 }
 
-// serveOIDCLinkByAdmin charges the IP's request window before it reads the
-// pending cookie, and clears the cookie only once the link commits: a
-// refused name or secret keeps it for another try. A cookie that does not
-// open reaches LinkPendingOIDCByAdmin as the zero PendingLink, which it
-// refuses as not found before any hash.
 func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 	req, err := decodeJSON[PendingLinkByAdminRequest](c.w, c.r)
 	if err != nil {
@@ -272,32 +164,21 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 		return err
 	}
 	c.username = canonical(req.Username)
-	if admitErr := h.acct.AdmitOIDC(c.client); admitErr != nil {
-		return admitErr
-	}
-	pending, _ := h.readPending(c)
-	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, pending, req.Username, secret)
+	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, req.Username, secret)
 	if err != nil {
 		return err
 	}
-	h.clearPending(c.w, c.client.Secure)
 	h.signedIn(c, out)
 	return nil
 }
 
-// serveOIDCLinkPending clears the pending cookie only once the link
-// commits: a refusal (auth_already_linked, a lapsed recent auth) keeps it,
-// so the user can act and retry. A cookie that does not open reaches
-// LinkPendingOIDC as the zero PendingLink, which it refuses as not found.
-// The body is the view the link committed with; no later read can fail
-// after the cookies are set.
+// serveOIDCLinkPending answers the view the link committed with, so no
+// later read can fail after the cookies are set.
 func serveOIDCLinkPending(h *Handler, c *call) error {
-	pending, _ := h.readPending(c)
-	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.p, pending)
+	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.p, c.w, c.r)
 	if err != nil {
 		return err
 	}
-	h.clearPending(c.w, c.client.Secure)
 	h.setIssued(c.w, c.client.Secure, is)
 	c.answer(meResponse(&me))
 	return nil

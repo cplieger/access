@@ -275,8 +275,9 @@ func txScenarios() []txScenario {
 		{name: "link_pending_oidc_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
 			p := w.recent(t, w.alice)
+			pending := pendingOf(t, w.svc, w.rig.identity())
 			return func(ctx context.Context) error {
-				_, _, err := w.svc.LinkPendingOIDC(ctx, p, account.PendingLink{Identity: w.rig.identity()})
+				_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
 				return err
 			}, dormantLinkCheck(w, p.SessionID)
 		}},

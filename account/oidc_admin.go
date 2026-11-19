@@ -3,31 +3,31 @@ package account
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crockford"
 	"github.com/cplieger/access/ratelimit"
 )
 
-// LinkPendingOIDCByAdmin links pl's identity, under SSOOnly, to the account
-// username names by the temporary password an admin issued it, and signs it
-// in by OIDC. A plain c is access.ErrHTTPSRequired and the zero PendingLink
-// ErrNotFound, before any hash. A name, secret, account, issuer or mode
-// that cannot link is one ErrInvalidCredentials after one hash, counted on
-// c's IP and pl's identity, never on the account; a verified secret meets
-// ErrAlreadyLinked and ErrOIDCIdentityTaken. The name's lock is held from
-// before the hash through the success Update.
-func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, pl PendingLink, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client and the pending link it read
-	r, err := s.beginOver(plainRefused, c.Secure)
+// LinkPendingOIDCByAdmin links the identity in r's pending cookie, under
+// SSOOnly, to the account username names by an admin-issued temporary
+// password, and signs it in by OIDC. Admitted as OIDCStart is, it reads the
+// cookie (none that opens: ErrNotFound) before any hash. A name, secret,
+// account, issuer or mode that cannot link is one ErrInvalidCredentials after
+// one hash, counted on c's IP and the pending identity; a verified secret
+// meets ErrAlreadyLinked and ErrOIDCIdentityTaken. The name's lock spans the
+// hash and the success Update, and only a commit clears the cookie.
+func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	rules, _, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	if !r.oidcOn {
-		return SignedIn{}, ErrOIDCUnavailable
-	}
-	if pl.Identity.Issuer == "" || pl.Identity.Subject == "" {
+	link, ok := s.openPending(r, c.Secure)
+	if !ok {
 		return SignedIn{}, ErrNotFound
 	}
+	id := link.identity()
 	var (
 		v      adminLinkVerify
 		unlock func()
@@ -37,10 +37,10 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, pl Pendi
 			unlock()
 		}
 	}()
-	return s.createSession(ctx, r, c, &sessionOp{
+	in, err := s.createSession(ctx, rules, c, &sessionOp{
 		method: access.MethodOIDC,
 		gate: admission{limit: func() (*ratelimit.Reservation, error) {
-			return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.IdentityKey(pl.Identity)})
+			return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.IdentityKey(id)})
 		}},
 		prepare: func(res *ratelimit.Reservation) error {
 			canonical, nameErr := canonicalUsername(username)
@@ -54,12 +54,17 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, pl Pendi
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			return s.adminLinkPend(ctx, tx, u, &v.rec, pl.Identity)
+			return s.adminLinkPend(ctx, tx, u, &v.rec, id)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			return s.adminLinkIn(ctx, tx, j, u, &v.rec, pl.Identity)
+			return s.adminLinkIn(ctx, tx, j, u, &v.rec, id)
 		},
 	})
+	if err != nil {
+		return SignedIn{}, err
+	}
+	s.clearPending(w, c.Secure)
+	return in, nil
 }
 
 // adminLinkVerify is what an admin link's verify found: the named user, the

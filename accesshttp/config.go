@@ -17,11 +17,10 @@ type Config struct {
 	// Errors renders every refusal. Required.
 	Errors access.ErrorWriter
 	// Audit receives the request-level outcomes that change no state. Optional.
-	Audit         func(r *http.Request, e access.AuditEvent)
-	PendingSealer *access.Sealer // seals the pending-link cookie; nil: an ephemeral sealer
-	Logger        *slog.Logger   // nil: slog.Default() at each log call
-	Prefix        string         // e.g. "/api/auth"; every path not under OIDCPrefix starts with it
-	OIDCPrefix    string         // the OIDC start and callback routes' prefix
+	Audit      func(r *http.Request, e access.AuditEvent)
+	Logger     *slog.Logger // nil: slog.Default() at each log call
+	Prefix     string       // e.g. "/api/auth"; every path not under OIDCPrefix starts with it
+	OIDCPrefix string       // the OIDC start and callback routes' prefix
 	// SignInPath is where the OIDC callback sends a browser on a non-success
 	// outcome. A value access.ValidateRedirectURI refuses, empty included, is "/".
 	SignInPath string
@@ -29,13 +28,12 @@ type Config struct {
 
 // Handler serves the access routes. Build it with New.
 type Handler struct {
-	acct    accountAPI
-	errors  access.ErrorWriter
-	audit   func(r *http.Request, e access.AuditEvent)
-	pending *access.Sealer
-	logger  *slog.Logger
-	signIn  string
-	routes  []Route
+	acct   accountAPI
+	errors access.ErrorWriter
+	audit  func(r *http.Request, e access.AuditEvent)
+	logger *slog.Logger
+	signIn string
+	routes []Route
 }
 
 // Route is one descriptor and its handler, which the app mounts on its own
@@ -59,15 +57,11 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 		return nil, errors.New("accesshttp: Config.Errors is required")
 	}
 	h := &Handler{
-		acct:    acct,
-		errors:  cfg.Errors,
-		audit:   cfg.Audit,
-		pending: cfg.PendingSealer,
-		logger:  cfg.Logger,
-		signIn:  access.ValidateRedirectURI(cfg.SignInPath),
-	}
-	if h.pending == nil {
-		h.pending = access.NewEphemeralSealer()
+		acct:   acct,
+		errors: cfg.Errors,
+		audit:  cfg.Audit,
+		logger: cfg.Logger,
+		signIn: access.ValidateRedirectURI(cfg.SignInPath),
 	}
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,

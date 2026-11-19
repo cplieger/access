@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -638,7 +639,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, rig, u, p := dormant(t, account.SSOForLinked, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, account.PendingLink{Identity: rig.identity()}); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pendingOf(t, f.svc, rig.identity()))); err != nil {
 			t.Fatalf("LinkPendingOIDC: %v", err)
 		}
 		gone(t, f, p)
@@ -647,7 +648,7 @@ func TestTicketsEnd(t *testing.T) {
 		t.Parallel()
 		f, rig, u, p := dormant(t, account.SSOAlongside, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, account.PendingLink{Identity: rig.identity()}); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pendingOf(t, f.svc, rig.identity()))); err != nil {
 			t.Fatalf("LinkPendingOIDC: %v", err)
 		}
 		if _, ok := account.TicketOf(f.svc, p.Ticket); !ok {

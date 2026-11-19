@@ -73,56 +73,60 @@ var provisioning = envOptions{rules: func(r *account.Rules) { r.Provisioning = a
 
 func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	const route = "authOIDCCreatePending"
-	role := access.RoleUser
-	offer := pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, UsernameHint: "alice", Provision: &role}
-	// create posts name for the pending identity p, with bob stored and the
-	// IdP on unless off.
-	create := func(t *testing.T, e *env, p *pendingPayload, name string, off bool) *http.Request {
-		if !off {
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
-		}
+	// offer is the pending cookie of a sign-in whose name an account holds,
+	// which offers the creation under provisioning.
+	offer := func(t *testing.T, e *env) *http.Cookie {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+		return e.notLinkedCookie(t)
+	}
+	// create posts name with cookie, none when nil, with bob stored.
+	create := func(t *testing.T, e *env, cookie *http.Cookie, name string) *http.Request {
 		e.createUser(t, "bob", access.RoleUser)
 		r := request(e.route(t, route), jsonBody(t, PendingCreateRequest{Username: name}))
-		if p != nil {
-			r.AddCookie(e.pendingCookie(t, *p))
+		if cookie != nil {
+			r.AddCookie(cookie)
 		}
 		return r
 	}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, &offer, "alice_2", false)
+		return create(t, e, offer(t, e), "alice_2")
 	}}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: with(limited, provisioning), arrange: func(t *testing.T, e *env) *http.Request {
-		r := create(t, e, &offer, "alice_2", false)
+		r := create(t, e, offer(t, e), "alice_2")
 		e.spendRequest(t)
 		return r
 	}}
 	out[scenarioKey{route, access.CodeUnavailable}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		r := create(t, e, &offer, "alice_2", false)
+		r := create(t, e, offer(t, e), "alice_2")
 		e.shutdown(t)
 		return r
 	}}
 	out[scenarioKey{route, access.CodeUsernameInvalid}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, &offer, "", false)
+		return create(t, e, offer(t, e), "")
 	}}
 	out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, &offer, "bob", false)
+		return create(t, e, offer(t, e), "bob")
 	}}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, nil, "alice_2", false)
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		return create(t, e, nil, "alice_2")
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		invite := pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, Invite: storedHash(e.invite(t))}
-		r := create(t, e, &invite, "alice_2", false)
-		e.revoke(t, invite.Invite)
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		token := e.invite(t)
+		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+		r := create(t, e, e.notLinkedInviteCookie(t, token), "alice_2")
+		e.revoke(t, storedHash(token))
 		return r
 	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		r := create(t, e, &offer, "alice_2", false)
+		r := create(t, e, offer(t, e), "alice_2")
 		e.linkUser(t, "bob", idpIdentity(testIssuer))
 		return r
 	}}
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
-		return create(t, e, &offer, "alice_2", true)
+		return create(t, e, nil, "alice_2")
 	}}
 }
 
@@ -132,7 +136,7 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	// with the IdP on unless off.
 	link := func(t *testing.T, e *env, off bool) *http.Request {
 		secret := e.issueForAdminLink(t, !off)
-		return e.adminLink(t, "alice", secret.Reveal(), true)
+		return e.adminLink(t, "alice", secret.Reveal(), !off)
 	}
 	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 		r := link(t, e, false)
@@ -355,13 +359,13 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 
 func addLinkScenarios(out map[scenarioKey]scenario) {
 	const linkRoute, unlinkRoute = "authOIDCLinkPending", "authOIDCUnlink"
-	pending := pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, UsernameHint: "alice"}
-	// link is alice's link of the pending identity, with the IdP on.
+	// link is alice's link of the pending identity of a sign-in at the IdP,
+	// sent without the pending cookie unless withPending.
 	link := func(t *testing.T, e *env, withPending bool) *http.Request {
 		b := e.signedInBrowser(t, "alice")
 		r := b.with(request(e.route(t, linkRoute), ""))
 		if withPending {
-			r.AddCookie(e.pendingCookie(t, pending))
+			r.AddCookie(e.notLinkedCookie(t))
 		}
 		return r
 	}
@@ -379,8 +383,9 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{linkRoute, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		withIdP(t, e)
 		e.createUser(t, "bob", access.RoleUser)
+		r := link(t, e, true)
 		e.linkUser(t, "bob", idpIdentity(testIssuer))
-		return link(t, e, true)
+		return r
 	}}
 	out[scenarioKey{linkRoute, access.CodeAlreadyLinked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		withIdP(t, e)
@@ -389,7 +394,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{linkRoute, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return link(t, e, true)
+		return link(t, e, false)
 	}}
 	out[scenarioKey{linkRoute, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		withIdP(t, e)

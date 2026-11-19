@@ -2,7 +2,10 @@ package account
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"testing"
 	"time"
 
 	"github.com/cplieger/access"
@@ -55,7 +58,38 @@ func CompleteOIDC(ctx context.Context, s *Service, c Client, flow wiring.OIDCFlo
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	return s.oidcComplete(ctx, r, c, flow, claims)
+	done, err := s.oidcComplete(ctx, r, c, flow, claims)
+	return done.out, err
+}
+
+// PendingState is what a not-linked callback seals into the pending
+// cookie.
+type PendingState struct {
+	Provision         *access.Role
+	Invite            access.Hash
+	UsernameHint      string
+	Email             string
+	SuggestedUsername string
+	Identity          access.OIDCIdentity
+}
+
+// PendingCookie is the pending cookie s sets for st on a secure request, as
+// a not-linked callback sets it, for a test with no flow to run.
+func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
+	t.Helper()
+	p := pendingLink{
+		Provision: st.Provision, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
+		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername,
+	}
+	rec := httptest.NewRecorder()
+	if err := s.setPending(t.Context(), rec, true, &p); err != nil {
+		t.Fatalf("setPending: %v", err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("setPending set %d cookies, want 1", len(cookies))
+	}
+	return cookies[0]
 }
 
 // AllowanceUsed is how many untrusted slots the current interval has taken.

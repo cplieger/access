@@ -247,13 +247,6 @@ func TestCallbackRedirects(t *testing.T) {
 		if pc.MaxAge != 600 || !pc.HttpOnly || pc.SameSite != http.SameSiteLaxMode {
 			t.Errorf("pending cookie %+v, want HttpOnly, Lax, Max-Age 600", pc)
 		}
-		sealedAt := time.Now()
-		if _, err := e.h.pending.Open(pendingPurpose, pc.Value, sealedAt.Add(9*time.Minute)); err != nil {
-			t.Errorf("the pending link does not open within its 10 minutes: %v", err)
-		}
-		if _, err := e.h.pending.Open(pendingPurpose, pc.Value, sealedAt.Add(11*time.Minute)); err == nil {
-			t.Errorf("the pending link still opens after its 10 minutes")
-		}
 	})
 }
 
@@ -544,64 +537,33 @@ func TestCallbackPassesDecodedQuery(t *testing.T) {
 }
 
 // TestPendingTooLarge oversizes the IdP's preferred_username, which the
-// pending link carries as its username hint with no bound of its own; sub
-// is bounded at 255 characters (OpenID Connect Core 1.0 §2).
+// pending link carries as its username hint with no bound of its own: the
+// callback answers auth_oidc_failed with pending_too_large and sets no
+// pending cookie, whether or not the hint names a user.
 func TestPendingTooLarge(t *testing.T) {
-	// fits is the longest hint whose pending payload Seal accepts.
-	fits := func() int {
-		n := access.MaxSealPayload
-		for ; n > 0; n-- {
-			p, _ := json.Marshal(pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, UsernameHint: strings.Repeat("u", n), Email: accesstest.DefaultIdPEmail})
-			if len(p) <= access.MaxSealPayload {
-				return n
+	hint := strings.Repeat("u", 4<<10)
+	for _, exists := range []bool{true, false} {
+		t.Run("local_user_"+map[bool]string{true: "yes", false: "no"}[exists], func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			idp := e.useIdP(t, accesstest.IdPOptions{PreferredUsername: &hint}, nil)
+			if exists {
+				e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 			}
-		}
-		return 0
-	}()
-	for _, tc := range []struct {
-		name string
-		hint string
-	}{
-		{"seal_refuses", strings.Repeat("u", 4<<10)},
-		{"cookie_over_4096", strings.Repeat("u", fits)},
-	} {
-		for _, exists := range []bool{true, false} {
-			t.Run(tc.name+"/local_user_"+map[bool]string{true: "yes", false: "no"}[exists], func(t *testing.T) {
-				e := newEnv(t, envOptions{})
-				idp := e.useIdP(t, accesstest.IdPOptions{PreferredUsername: &tc.hint}, nil)
-				if exists {
-					e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
-				}
-				if tc.name == "cookie_over_4096" {
-					requireOverCookieBound(t, e, tc.hint)
-				}
-				w := e.signInFlow(t, newBrowser(t), idp, "")
-				if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
-					t.Errorf("Location %q, want /signin?auth_error=auth_oidc_failed", loc)
-				}
-				if pc := cookieNamed(w, e.pendingCookieName()); pc != nil {
-					t.Errorf("pending cookie %v set", pc)
-				}
-				audits := e.audits.all()
-				if len(audits) != 1 || audits[0].Reason != "pending_too_large" {
-					t.Errorf("audits %+v, want one with Reason pending_too_large", audits)
-				}
-				if recs := e.logs.Records("does not fit its cookie"); len(recs) != 1 || recs[0].Level != slog.LevelWarn {
-					t.Errorf("logs %v, want one WARN", recs)
-				}
-			})
-		}
-	}
-}
-
-// requireOverCookieBound fails the fixture unless hint's pending payload
-// seals within MaxSealPayload to a value the derived cookie name pushes past
-// 4096 bytes.
-func requireOverCookieBound(t *testing.T, e *env, hint string) {
-	t.Helper()
-	c := e.pendingCookie(t, pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, UsernameHint: hint, Email: accesstest.DefaultIdPEmail})
-	if n := len(c.Name) + len(c.Value); n <= maxCookieBytes || len(c.Value) > maxCookieBytes {
-		t.Fatalf("fixture: name %d + value %d bytes, want the sum past %d with the value within it", len(c.Name), len(c.Value), maxCookieBytes)
+			w := e.signInFlow(t, newBrowser(t), idp, "")
+			if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
+				t.Errorf("Location %q, want /signin?auth_error=auth_oidc_failed", loc)
+			}
+			if pc := cookieNamed(w, e.pendingCookieName()); pc != nil {
+				t.Errorf("pending cookie %v set", pc)
+			}
+			audits := e.audits.all()
+			if len(audits) != 1 || audits[0].Reason != "pending_too_large" {
+				t.Errorf("audits %+v, want one with Reason pending_too_large", audits)
+			}
+			if recs := e.logs.Records("does not fit its cookie"); len(recs) != 1 || recs[0].Level != slog.LevelWarn {
+				t.Errorf("logs %v, want one WARN", recs)
+			}
+		})
 	}
 }
 
@@ -654,10 +616,9 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	t.Run("pending_does_not_open", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		foreign, err := access.NewEphemeralSealer().Seal(pendingPurpose, jsonBytes(t, pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject}), time.Now().Add(pendingLifetime))
-		if err != nil {
-			t.Fatalf("Seal: %v", err)
-		}
+		other := newEnv(t, envOptions{})
+		other.useIdP(t, accesstest.IdPOptions{}, nil)
+		foreign := other.notLinkedCookie(t).Value
 		for name, value := range map[string]string{"forged": "forged", "foreign_sealer": foreign} {
 			rt := e.route(t, "authOIDCPending")
 			r := get(rt, "")
@@ -727,14 +688,12 @@ func TestOIDCPendingRoutes(t *testing.T) {
 			t.Errorf("alice still linked to %+v", got)
 		}
 	})
-	pending := pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, UsernameHint: "alice"}
 	t.Run("plain_refused", func(t *testing.T) {
 		e := newEnv(t, perRequest)
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		sealed := e.pendingCookie(t, pending)
+		sealed := e.notLinkedCookie(t)
 		rt := e.route(t, "authOIDCPending")
-		cfg := pendingCookie(e.authn.Cookie())
-		r := requestAt(plainOrigin, rt.Path, rt, "", &http.Cookie{Name: cfg.CookieName(false), Value: sealed.Value})
+		r := requestAt(plainOrigin, rt.Path, rt, "", &http.Cookie{Name: e.pendingCookieNameOn(false), Value: sealed.Value})
 		w := do(rt, r)
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired {
 			t.Errorf("plain pending read: status %d errors %+v body %q, want 403 auth_https_required", w.Code, errs, w.Body.String())
@@ -745,9 +704,11 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	})
 	t.Run("oidc_off", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		rt := e.route(t, "authOIDCPending")
 		r := get(rt, "")
-		r.AddCookie(e.pendingCookie(t, pending))
+		r.AddCookie(e.notLinkedCookie(t))
+		e.provider.Store(nil)
 		w := do(rt, r)
 		want := access.NewError(access.CodeOIDCUnavailable, "", nil).Status
 		if errs := e.errs.all(); w.Code != want || len(errs) != 1 || errs[0].Code != access.CodeOIDCUnavailable {

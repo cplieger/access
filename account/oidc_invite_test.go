@@ -287,36 +287,32 @@ func TestOIDCInvite(t *testing.T) {
 		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
 		passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
 		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
-		cb := f.rig.inviteFlow(t, f.svc, token)
-		out, err := f.complete(t, localClient, cb)
-		if err != nil || out.Kind != account.OutcomeNotLinked {
-			t.Fatalf("OIDCFinish = %+v, %v; want NotLinked", out, err)
-		}
-		p := out.Pending
-		if !p.Invite.Equal(access.NewHash(string(inviteHash(token)))) || p.Provision != nil || !p.CanCreate() || p.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" || p.Identity != f.rig.identity() {
-			t.Errorf("pending = %+v, want the invite, no provisioning offer, CanCreate and the _2 suggestion", p)
+		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, token))
+		v := pendingView(t, f.svc, localClient, cookie)
+		if want := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail, SuggestedUsername: accesstest.DefaultIdPUsername + "_2", CanCreate: true}); v != want {
+			t.Errorf("pending link %+v, want %+v", v, want)
 		}
 		if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 3 {
 			t.Fatal("the pending pick consumed the invite or created a user")
 		}
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, p, "carol"); !errors.Is(err, account.ErrUsernameTaken) {
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrUsernameTaken) {
 			t.Fatalf("a taken name at create = %v, want ErrUsernameTaken", err)
 		}
 		if !inviteUsable(t, f.mem, token) {
 			t.Fatal("the taken name consumed the invite")
 		}
-		in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, p, p.SuggestedUsername)
+		in, _, err := createPending(t, f.svc, localClient, cookie, v.SuggestedUsername)
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC = %v", err)
 		}
-		if u := storedUser(t, f.mem, in.User.ID); u.Username != p.SuggestedUsername || u.Role != access.RoleAdmin || u.OIDC != f.rig.identity() || in.Session.AuthMethod != access.MethodOIDC {
+		if u := storedUser(t, f.mem, in.User.ID); u.Username != v.SuggestedUsername || u.Role != access.RoleAdmin || u.OIDC != f.rig.identity() || in.Session.AuthMethod != access.MethodOIDC {
 			t.Errorf("created %+v, session %+v; want the picked name with the invite's admin role, linked, signed in by OIDC", u, in.Session)
 		}
 		if inviteUsable(t, f.mem, token) {
 			t.Error("the invite is still usable after the create")
 		}
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, p, "dave"); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Errorf("the pending invite once spent = %v, want access.ErrTokenInvalid", err)
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "dave"); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("the pending cookie replayed once its invite is spent = %v, want access.ErrTokenInvalid", err)
 		}
 	})
 	t.Run("pending_invite_needs_no_provisioning", func(t *testing.T) {
@@ -324,8 +320,8 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleUser, nil)
-		pending := account.PendingLink{Identity: f.rig.identity(), Invite: access.NewHash(string(inviteHash(token)))}
-		if in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "erin"); err != nil || in.User.Role != access.RoleUser {
+		pending := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Invite: access.NewHash(string(inviteHash(token)))})
+		if in, _, err := createPending(t, f.svc, localClient, pending, "erin"); err != nil || in.User.Role != access.RoleUser {
 			t.Errorf("CreatePendingOIDC of an invite with provisioning off = %+v, %v; want erin created", in, err)
 		}
 	})

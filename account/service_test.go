@@ -75,6 +75,8 @@ func TestNewRefuses(t *testing.T) {
 		{name: "totp_zero_sealer", field: "TOTP.Sealer", edit: func(c *account.Config) {
 			c.TOTP = account.TOTPConfig{Sealer: &access.Sealer{}, Issuer: "Example"}
 		}},
+		// Config.PendingSealer is optional, and a Sealer holding no key is refused.
+		{name: "pending_zero_sealer", field: "PendingSealer", edit: func(c *account.Config) { c.PendingSealer = &access.Sealer{} }},
 		// Key Uri Format: the issuer prefixes the label, where a colon is the separator.
 		{name: "totp_issuer_colon", field: "TOTP.Issuer", edit: func(c *account.Config) {
 			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: "Ex:ample"}

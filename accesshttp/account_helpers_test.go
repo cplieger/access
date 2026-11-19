@@ -88,28 +88,28 @@ func (s stubAccount) OIDCFinish(ctx context.Context, c account.Client, w http.Re
 	return s.accountAPI.OIDCFinish(ctx, c, w, r, cb)
 }
 
-func (s stubAccount) AdmitOIDC(c account.Client) error {
-	return stubbedErr(s, "AdmitOIDC", func() error { return s.accountAPI.AdmitOIDC(c) })
+func (s stubAccount) PendingOIDC(c account.Client, r *http.Request) (account.PendingLinkView, error) {
+	return stubbed(s, "PendingOIDC", func() (account.PendingLinkView, error) { return s.accountAPI.PendingOIDC(c, r) })
 }
 
-func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, pending account.PendingLink) (account.Issued, account.Me, error) {
+func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error) {
 	if ok, err := s.answer("LinkPendingOIDC"); ok {
 		return account.Issued{}, account.Me{}, err
 	}
-	return s.accountAPI.LinkPendingOIDC(ctx, p, pending)
+	return s.accountAPI.LinkPendingOIDC(ctx, p, w, r)
 }
 
 func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
 	return stubbed(s, "AcceptInviteOIDCBegin", func() (string, error) { return s.accountAPI.AcceptInviteOIDCBegin(ctx, c, w, r, token) })
 }
 
-func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, pending account.PendingLink, username string) (account.SignedIn, error) {
-	return stubbed(s, "CreatePendingOIDC", func() (account.SignedIn, error) { return s.accountAPI.CreatePendingOIDC(ctx, c, pending, username) })
+func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string) (account.SignedIn, error) {
+	return stubbed(s, "CreatePendingOIDC", func() (account.SignedIn, error) { return s.accountAPI.CreatePendingOIDC(ctx, c, w, r, username) })
 }
 
-func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, pending account.PendingLink, username string, secret access.Secret) (account.SignedIn, error) {
+func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (account.SignedIn, error) {
 	return stubbed(s, "LinkPendingOIDCByAdmin", func() (account.SignedIn, error) {
-		return s.accountAPI.LinkPendingOIDCByAdmin(ctx, c, pending, username, secret)
+		return s.accountAPI.LinkPendingOIDCByAdmin(ctx, c, w, r, username, secret)
 	})
 }
 

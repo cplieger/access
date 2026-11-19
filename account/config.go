@@ -25,7 +25,11 @@ type Config struct {
 	Limiter       *ratelimit.Limiter
 	Passkeys      PasskeyMethod // webauthn.Method; the zero value wires none
 	OIDC          OIDCMethod    // oidc.Method; the zero value wires none
-	Rules         func() Rules  // read once per operation (hot reload)
+	// PendingSealer seals the pending cookie a not-linked single sign-on
+	// callback sets; nil is an ephemeral sealer, whose links a restart
+	// drops, and a non-nil Sealer must hold a key.
+	PendingSealer *access.Sealer
+	Rules         func() Rules // read once per operation (hot reload)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig

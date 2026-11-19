@@ -18,10 +18,6 @@ import (
 // ErrOIDCUnavailable without a panic, and no view offers single sign-on.
 func TestOIDCUnavailable(t *testing.T) {
 	t.Parallel()
-	pending := account.PendingLink{
-		Identity:  access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"},
-		Provision: &account.Provision{Role: access.RoleUser},
-	}
 	for _, tc := range []struct {
 		edit func(*account.Config)
 		name string
@@ -48,18 +44,13 @@ func TestOIDCUnavailable(t *testing.T) {
 				unavailable(t, name, func() error { _, err := call(t, p.fixture, localClient, pr); return err })
 			}
 			ctx := t.Context()
+			pending := anonymousPending(t, p.fixture)
 			for _, op := range []struct {
 				call func() error
 				name string
 			}{
-				{name: "AdmitOIDC", call: func() error { return p.svc.AdmitOIDC(localClient) }},
-				{name: "CreatePendingOIDC", call: func() error {
-					_, err := p.svc.CreatePendingOIDC(ctx, localClient, pending, "newcomer")
-					return err
-				}},
-				{name: "LinkPendingOIDC", call: func() error { _, _, err := p.svc.LinkPendingOIDC(ctx, pr, pending); return err }},
-				{name: "LinkPendingOIDCByAdmin", call: func() error {
-					_, err := p.svc.LinkPendingOIDCByAdmin(ctx, localClient, pending, "alice", access.NewSecret("not-issued"))
+				{name: "LinkPendingOIDC", call: func() error {
+					_, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
 					return err
 				}},
 				{name: "SSOReadiness", call: func() error {
@@ -176,18 +167,22 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "unlink", run: func() error { return p.svc.UnlinkOIDC(ctx, pr) }},
+		{name: "pending_read", run: func() error {
+			_, err := p.svc.PendingOIDC(localClient, pendingRequest(ctx, pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})))
+			return err
+		}},
 		{name: "link_pending", run: func() error {
-			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, account.PendingLink{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}})
+			pending := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"})
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
 			if err != nil {
 				return err
 			}
 			return signedIn(issued.Token)
 		}},
 		{name: "create_pending", run: func() error {
-			_, err := p.svc.CreatePendingOIDC(ctx, localClient, account.PendingLink{
-				Identity:  access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"},
-				Provision: &account.Provision{Role: access.RoleUser},
-			}, "newcomer")
+			role := access.RoleUser
+			pending := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Provision: &role})
+			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, pending), "newcomer")
 			return err
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
@@ -302,7 +297,7 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 			t.Parallel()
 			f := newOIDCFixture(t, newOIDCRig(t, tc.opts), pwOptions{rules: provisioningOn()})
 			mustOwner(t, f.mem, "root")
-			out, err := f.complete(t, localClient, f.signInFlow(t))
+			out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
 			if err != nil {
 				t.Fatalf("OIDCFinish = %v", err)
 			}
@@ -312,8 +307,11 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 				}
 				return
 			}
-			if out.Kind != account.OutcomeNotLinked || out.Pending.Provision == nil || out.Pending.SuggestedUsername != "" {
-				t.Errorf("OIDCFinish = %+v, want not linked, provisioning offered, no suggested name", out)
+			if out.Kind != account.OutcomeNotLinked || cookie == nil {
+				t.Fatalf("OIDCFinish = %+v, pending cookie %v; want not linked", out, cookie)
+			}
+			if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate || v.SuggestedUsername != "" {
+				t.Errorf("pending link %+v, want provisioning offered, no suggested name", v)
 			}
 			if n, err := f.mem.UserCount(t.Context()); err != nil || n != 1 {
 				t.Errorf("users after a sign-in with no name = %d, %v; want the owner alone", n, err)

@@ -1,14 +1,17 @@
 package account_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // oidcIssuer is the issuer every test IdP presents, so the identities of
@@ -145,6 +148,78 @@ func complete(t testing.TB, s *account.Service, c account.Client, cb callback) (
 	return out, err
 }
 
+// pendingCookieName is the pending cookie's name on a secure request to s.
+func pendingCookieName(s *account.Service) string {
+	cfg := s.Authenticator().Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
+	return cfg.CookieName(true)
+}
+
+// pendingCookieOf is the pending cookie rec holds from s, nil for none.
+func pendingCookieOf(s *account.Service, rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == pendingCookieName(s) {
+			return c
+		}
+	}
+	return nil
+}
+
+// finishPending is OIDCFinish of cb on s from c and the pending cookie it
+// set, nil for none.
+func finishPending(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, *http.Cookie, error) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	out, _, err := s.OIDCFinish(t.Context(), c, rec, cb.r, cb.query)
+	return out, pendingCookieOf(s, rec), err
+}
+
+// notLinked is the pending cookie cb's callback on s from c set, failing
+// unless it answered OutcomeNotLinked with one.
+func notLinked(t testing.TB, s *account.Service, c account.Client, cb callback) *http.Cookie {
+	t.Helper()
+	out, cookie, err := finishPending(t, s, c, cb)
+	if err != nil || out.Kind != account.OutcomeNotLinked || cookie == nil {
+		t.Fatalf("OIDCFinish = %+v, %v, pending cookie %v; want NotLinked with the cookie", out, err, cookie)
+	}
+	return cookie
+}
+
+// pendingRequest is a secure request to the app on ctx carrying cookie,
+// none when it is nil.
+func pendingRequest(ctx context.Context, cookie *http.Cookie) *http.Request {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "https://"+rpID+"/auth/oidc/pending", http.NoBody)
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	return r
+}
+
+// pendingView is PendingOIDC of cookie on s from c.
+func pendingView(t testing.TB, s *account.Service, c account.Client, cookie *http.Cookie) account.PendingLinkView {
+	t.Helper()
+	v, err := s.PendingOIDC(c, pendingRequest(t.Context(), cookie))
+	if err != nil {
+		t.Fatalf("PendingOIDC = %v", err)
+	}
+	return v
+}
+
+// createPending is CreatePendingOIDC of name from c on a request carrying
+// cookie, and the pending cookie it left on its recorder: cleared, or nil
+// when it set none.
+func createPending(t testing.TB, s *account.Service, c account.Client, cookie *http.Cookie, name string) (account.SignedIn, *http.Cookie, error) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	in, err := s.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), cookie), name)
+	return in, pendingCookieOf(s, rec), err
+}
+
+// pendingOf is the pending cookie s sets for a not-linked callback of id.
+func pendingOf(t testing.TB, s *account.Service, id access.OIDCIdentity) *http.Cookie {
+	t.Helper()
+	return account.PendingCookie(t, s, account.PendingState{Identity: id})
+}
+
 // linkIdentity stores id as u's OIDC link.
 func linkIdentity(t testing.TB, s account.Store, u *access.User, id access.OIDCIdentity) {
 	t.Helper()
@@ -164,4 +239,32 @@ func putSession(t testing.TB, s account.Store, sess access.Session) access.Sessi
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess
+}
+
+// admitFixture is a Service under posture whose limiter admits one request
+// per IP an hour, with OIDC resolving to provider (nil: OIDC off).
+func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
+	t.Helper()
+	lcfg := ratelimit.DefaultConfig()
+	lcfg.Devices = access.NewEphemeralSealer()
+	lcfg.Request = ratelimit.Rate{Limit: 1, Window: time.Hour}
+	limiter, err := ratelimit.New(t.Context(), lcfg)
+	if err != nil {
+		t.Fatalf("ratelimit.New: %v", err)
+	}
+	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
+	f := newFixture(t, options{posture: posture, edit: func(c *account.Config) {
+		c.Limiter = limiter
+		c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
+	}})
+	return f, limiter
+}
+
+// requireUncharged fails unless c's IP still has its one request: a call
+// that charged it leaves this one refused.
+func requireUncharged(t *testing.T, l *ratelimit.Limiter, c account.Client) {
+	t.Helper()
+	if err := l.Request(ratelimit.IPKey(c.IP())); err != nil {
+		t.Errorf("Limiter.Request after the refusal = %v, want admitted: the refusal charged the IP", err)
+	}
 }

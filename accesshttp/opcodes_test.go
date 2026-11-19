@@ -447,7 +447,6 @@ const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only o
 var producerErrors = map[string]error{
 	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
 	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
-	modulePath + "/accesshttp.errPendingTooLarge":        errPendingTooLarge,
 	modulePath + "/accesshttp.requestError":              &requestError{reason: "x"},
 	modulePath + ".ErrRecentAuthRequired":                access.ErrRecentAuthRequired,
 	modulePath + ".ErrUnauthenticated":                   access.ErrUnauthenticated,
@@ -498,6 +497,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
+	modulePath + "/account.ErrPendingTooLarge":           account.ErrPendingTooLarge,
 	modulePath + "/account.ErrNotFound":                  account.ErrNotFound,
 	modulePath + "/account.ErrInvalidCredentials":        account.ErrInvalidCredentials,
 	modulePath + "/account.ErrPolicyRefused":             account.ErrPolicyRefused,
