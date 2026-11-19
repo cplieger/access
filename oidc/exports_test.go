@@ -1,17 +1,11 @@
 package oidc_test
 
 import (
-	"errors"
-	"fmt"
-	"go/importer"
-	"go/token"
-	"go/types"
-	"io"
-	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/access/internal/golist"
 )
 
 // The Go Programming Language Specification, "Exported identifiers": the
@@ -25,7 +19,7 @@ func TestExportsAreClosed(t *testing.T) {
 		"Config", "Config.Validate", "ErrConfigInvalid", "Method",
 		"NewProvider", "Provider", "Provider.Issuer", "Provider.LogValue",
 	}
-	got := slices.DeleteFunc(exported(t, "github.com/cplieger/access/oidc"), func(name string) bool {
+	got := slices.DeleteFunc(golist.Exported(t, "github.com/cplieger/access/oidc"), func(name string) bool {
 		typ, method, isMethod := strings.Cut(name, ".")
 		return isMethod && (method == "Error" || method == "Unwrap") && slices.Contains(want, typ)
 	})
@@ -39,56 +33,4 @@ func TestExportsAreClosed(t *testing.T) {
 			t.Errorf("does not export %s", name)
 		}
 	}
-}
-
-// exported lists path's exported package-level names and, as Type.Method,
-// the exported methods of each exported type's method set, read from the
-// export data of its non-test files, sorted.
-func exported(t *testing.T, path string) []string {
-	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}", ".").Output()
-	if err != nil {
-		if exit, isExit := errors.AsType[*exec.ExitError](err); isExit {
-			t.Fatalf("go list: %v\n%s", err, exit.Stderr)
-		}
-		t.Fatalf("go list: %v", err)
-	}
-	files := map[string]string{}
-	for line := range strings.Lines(string(out)) {
-		p, file, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
-		files[p] = file
-	}
-	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(p string) (io.ReadCloser, error) {
-		if files[p] == "" {
-			return nil, fmt.Errorf("no export data for %s", p)
-		}
-		return os.Open(files[p])
-	})
-	pkg, err := imp.Import(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, name := range pkg.Scope().Names() {
-		obj := pkg.Scope().Lookup(name)
-		if !obj.Exported() {
-			continue
-		}
-		names = append(names, name)
-		tn, isType := obj.(*types.TypeName)
-		if !isType {
-			continue
-		}
-		ms := types.NewMethodSet(types.NewPointer(tn.Type()))
-		if types.IsInterface(tn.Type()) {
-			ms = types.NewMethodSet(tn.Type())
-		}
-		for sel := range ms.Methods() {
-			if sel.Obj().Exported() {
-				names = append(names, name+"."+sel.Obj().Name())
-			}
-		}
-	}
-	slices.Sort(names)
-	return names
 }

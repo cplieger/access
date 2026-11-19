@@ -1,12 +1,11 @@
 package wiring_test
 
 import (
-	"errors"
 	"maps"
-	"os/exec"
 	"slices"
-	"strings"
 	"testing"
+
+	"github.com/cplieger/access/internal/golist"
 )
 
 // go help list, -deps: the closure is every package wiring reaches. wiring
@@ -18,30 +17,16 @@ func TestImportsAreAccessAndTheStandardLibrary(t *testing.T) {
 		root = "github.com/cplieger/access"
 		self = root + "/internal/wiring"
 	)
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{.ImportPath}}\t{{.Standard}}\t{{join .Imports \" \"}}", ".")
-	out, err := cmd.Output()
-	if err != nil {
-		if exit, isExit := errors.AsType[*exec.ExitError](err); isExit {
-			t.Fatalf("go list: %v\n%s", err, exit.Stderr)
-		}
-		t.Fatalf("go list: %v", err)
-	}
-	type pkg struct {
-		imports  []string
-		standard bool
-	}
-	pkgs := map[string]pkg{}
-	for line := range strings.Lines(string(out)) {
-		path, rest, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
-		std, imports, _ := strings.Cut(rest, "\t")
-		pkgs[path] = pkg{standard: std == "true", imports: strings.Fields(imports)}
+	pkgs := map[string]golist.Package{}
+	for _, p := range golist.Deps(t, ".") {
+		pkgs[p.ImportPath] = p
 	}
 	w, ok := pkgs[self]
 	if !ok {
 		t.Fatalf("go list -deps . holds no %s", self)
 	}
-	for _, imp := range w.imports {
-		if imp != root && !pkgs[imp].standard {
+	for _, imp := range w.Imports {
+		if imp != root && !pkgs[imp].Standard {
 			t.Errorf("wiring imports %s", imp)
 		}
 	}
@@ -52,13 +37,13 @@ func TestImportsAreAccessAndTheStandardLibrary(t *testing.T) {
 			return
 		}
 		linked[path] = true
-		for _, imp := range pkgs[path].imports {
+		for _, imp := range pkgs[path].Imports {
 			walk(imp)
 		}
 	}
 	walk(root)
 	for _, path := range slices.Sorted(maps.Keys(pkgs)) {
-		if path != self && !pkgs[path].standard && !linked[path] {
+		if path != self && !pkgs[path].Standard && !linked[path] {
 			t.Errorf("wiring's closure holds %s, which access does not link", path)
 		}
 	}
