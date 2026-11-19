@@ -54,9 +54,9 @@ func TestParseOrigin_accepts(t *testing.T) {
 	}
 }
 
-// TestParseOrigin_refuses pins every parse-stage reason (RFC 6454 §4, RFC 3986
-// §3.2). The trailing-dot row is the anchor against repairing the value:
-// clientDataJSON's origin is compared byte for byte with the bound one
+// TestParseOrigin_refuses pins every parse-stage reason (RFC 6454 §4,
+// RFC 3986 §3.2). The trailing-dot row is the anchor against repairing the
+// value: clientDataJSON's origin is compared byte for byte with the bound one
 // (WebAuthn L3 §7.1, origin step), so a stripped dot would bind an origin the
 // browser's re-presented value never matches.
 func TestParseOrigin_refuses(t *testing.T) {
