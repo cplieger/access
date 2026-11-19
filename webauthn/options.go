@@ -81,18 +81,6 @@ const (
 	ResidentKeyRequired    ResidentKeyRequirement = "required"
 )
 
-// Mediation is the credential-mediation requirement, which decides how much the
-// client may complete a ceremony without an explicit user gesture.
-type Mediation string
-
-// The mediation requirements defined by the Credential Management specification.
-const (
-	MediationSilent      Mediation = "silent"
-	MediationOptional    Mediation = "optional"
-	MediationConditional Mediation = "conditional"
-	MediationRequired    Mediation = "required"
-)
-
 // COSEAlgorithm is a COSE algorithm identifier, the value a relying party names
 // to ask for a particular signature algorithm.
 type COSEAlgorithm int
@@ -187,6 +175,5 @@ type CredentialCreation struct {
 
 // CredentialAssertion is what a login ceremony hands the browser.
 type CredentialAssertion struct {
-	Mediation Mediation                `json:"mediation,omitempty"`
-	Response  CredentialRequestOptions `json:"publicKey"`
+	Response CredentialRequestOptions `json:"publicKey"`
 }

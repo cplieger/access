@@ -110,7 +110,6 @@ func TestDescriptorClassesFromScopes(t *testing.T) {
 
 func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
-		"authLoginPasskeyBegin": reflect.TypeFor[PasskeyBeginQuery](),
 		"authOIDCStartSignIn":   reflect.TypeFor[OIDCSignInQuery](),
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
 		"authAdminUsers":        reflect.TypeFor[AdminUsersQuery](),

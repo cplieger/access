@@ -222,12 +222,10 @@ func TestRouteAuthStepUpPasskeyBegin(t *testing.T) {
 		e.enrol(t, "alice")
 		id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", cookie)
 		var opts struct {
-			PublicKey struct {
-				RPID  string            `json:"rpId"`
-				Allow []json.RawMessage `json:"allowCredentials"`
-			} `json:"publicKey"`
+			RPID  string            `json:"rpId"`
+			Allow []json.RawMessage `json:"allowCredentials"`
 		}
-		if id == "" || json.Unmarshal(options, &opts) != nil || opts.PublicKey.RPID != testRPID || len(opts.PublicKey.Allow) != 1 {
+		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RPID != testRPID || len(opts.Allow) != 1 {
 			t.Errorf("ceremony %q options %s, want request options for %s allowing alice's one passkey", id, options, testRPID)
 		}
 	})
@@ -416,11 +414,9 @@ func TestRouteAuthPasskeyRegisterBegin(t *testing.T) {
 		e := newEnv(t, passkeys)
 		id, options := e.begin(t, "authPasskeyRegisterBegin", "", "", e.aliceSession(t))
 		var opts struct {
-			PublicKey struct {
-				RP struct{ ID string } `json:"rp"`
-			} `json:"publicKey"`
+			RP struct{ ID string } `json:"rp"`
 		}
-		if id == "" || json.Unmarshal(options, &opts) != nil || opts.PublicKey.RP.ID != testRPID {
+		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RP.ID != testRPID {
 			t.Errorf("ceremony %q options %s, want creation options for %s", id, options, testRPID)
 		}
 	})

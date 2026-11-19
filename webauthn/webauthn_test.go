@@ -246,8 +246,7 @@ func begins(rp *RelyingParty, user *User) map[string]beginFunc {
 			}
 			return creation.Response.Challenge, c, nil
 		},
-		"login":             assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, o) }),
-		"conditional_login": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) { return BeginConditionalLogin(rp, o) }),
+		"login": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, o) }),
 		"reauthentication": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) {
 			return BeginReauthentication(rp, user, o)
 		}),

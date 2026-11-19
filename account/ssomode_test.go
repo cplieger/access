@@ -181,11 +181,11 @@ func TestSSOModePasskeySignIn(t *testing.T) {
 	f.enrol(t, u, dev)
 	linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
 	storeMode(t, f.mem, account.SSOForLinked)
-	if _, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := f.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("a linked non-owner's passkey sign-in under for_linked = %v, want ErrInvalidCredentials", err)
 	}
 	storeMode(t, f.mem, account.SSOAlongside)
-	if _, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev); err != nil {
+	if _, err := f.signIn(t.Context(), t, localClient, dev); err != nil {
 		t.Errorf("the same passkey under alongside = %v, want signed in", err)
 	}
 }
@@ -248,10 +248,10 @@ func TestSSOModeCeremonyBegunBeforeChange(t *testing.T) {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
 	storeMode(t, f.mem, account.SSOForLinked)
-	if _, err := f.svc.StepUpPasskeyFinish(t.Context(), localClient, pr, stepUp.ID, strings.NewReader(string(dev.Assert(browserJSON(t, stepUp.Assertion))))); !errors.Is(err, account.ErrSSOOnly) {
+	if _, err := f.svc.StepUpPasskeyFinish(t.Context(), localClient, pr, stepUp.ID, strings.NewReader(string(dev.Assert(stepUp.Options)))); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("StepUpPasskeyFinish = %v, want ErrSSOOnly", err)
 	}
-	if _, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, reg.ID, strings.NewReader(string(accesstest.NewPasskeyDevice(t).Register(browserJSON(t, reg.Creation))))); !errors.Is(err, account.ErrSSOOnly) {
+	if _, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, reg.ID, strings.NewReader(string(accesstest.NewPasskeyDevice(t).Register(reg.Options)))); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("PasskeyRegisterFinish = %v, want ErrSSOOnly", err)
 	}
 	if n := len(passkeysOf(t, f.mem, u.ID)); n != 1 {
@@ -877,14 +877,14 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		f.enrol(t, bob, dev)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, bob.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob"})
 		storeMode(t, f.mem, account.SSOOnly)
-		if _, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("bob's passkey before the flag = %v, want ErrInvalidCredentials", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if _, err := f.svc.SetOwner(t.Context(), account.As(pr), bob.ID, true); err != nil {
 			t.Fatalf("SetOwner(bob, true) under SSOOnly = %v, want nil", err)
 		}
-		in, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev)
+		in, err := f.signIn(t.Context(), t, localClient, dev)
 		if err != nil || in.User == nil || in.User.ID != bob.ID {
 			t.Errorf("bob's passkey after the flag = %+v, %v; want bob signed in", in.User, err)
 		}

@@ -357,8 +357,8 @@ type RegistrationOutcome struct {
 // CeremonyResponse is a begun WebAuthn ceremony.
 type CeremonyResponse struct {
 	Ceremony string `json:"ceremony"` // echoed in X-Auth-Ceremony on finish
-	// PublicKey is webauthn.CredentialCreation or webauthn.CredentialAssertion
-	// in the browser's JSON shape ({"publicKey": …, "mediation"?}).
+	// PublicKey is account.PendingCeremony.Options, the bare WebAuthn L3
+	// options dictionary; the page sets the mediation.
 	PublicKey json.RawMessage `json:"public_key"`
 }
 
@@ -603,11 +603,6 @@ type LogActorView struct {
 
 // A query struct's JSON names are its query keys (query.go).
 
-// PasskeyBeginQuery is authLoginPasskeyBegin's query.
-type PasskeyBeginQuery struct {
-	Mediation string `json:"mediation,omitempty"` // "conditional" or absent
-}
-
 // OIDCSignInQuery is authOIDCStartSignIn's query.
 type OIDCSignInQuery struct {
 	Redirect string `json:"redirect,omitempty"`
@@ -810,17 +805,4 @@ func pendingView(p *account.Pending) *Pending {
 
 func signedInResponse(s account.SignedIn) SignedInResponse { //nolint:gocritic // hugeParam: account's own result, read once
 	return SignedInResponse{User: userView(s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
-}
-
-// ceremonyResponse encodes a begun ceremony's options in the browser's shape.
-func ceremonyResponse(pc account.PendingCeremony) (CeremonyResponse, error) {
-	var v any = pc.Assertion
-	if pc.Creation != nil {
-		v = pc.Creation
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return CeremonyResponse{}, err
-	}
-	return CeremonyResponse{Ceremony: pc.ID, PublicKey: raw}, nil
 }

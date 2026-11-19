@@ -47,7 +47,7 @@ Set `RPConfig.Origins` when your service answers on an origin other than `https:
 
 ## Running a ceremony
 
-`NewUser` wraps an `access.User` and its stored passkeys. `BeginRegistration`, `BeginLogin`, `BeginConditionalLogin` and `BeginReauthentication` each take the browser origin as their last argument. `BeginConditionalLogin` is the autofill form of sign-in, called conditional mediation. `BeginReauthentication` is the step-up form: it asks the signed-in user for one of their own passkeys, and refuses a user who holds none.
+`NewUser` wraps an `access.User` and its stored passkeys. `BeginRegistration`, `BeginLogin` and `BeginReauthentication` each take the browser origin as their last argument. `BeginLogin` serves the passkey dialog and the autofill form of sign-in (conditional mediation) alike, since the page chooses the mediation when it calls the browser. `BeginReauthentication` is the step-up form: it asks the signed-in user for one of their own passkeys, and refuses a user who holds none.
 
 Each `Begin` call returns two values. `CredentialCreation` or `CredentialAssertion` holds the options for the browser, restating the WebAuthn dictionaries of sections 5.4 and 5.5, and serializes exactly as the browser expects. `Ceremony` is an opaque handle you keep between the two halves. It holds a 32-byte random challenge, the origin, the user handle and, for a step-up, the user's credential IDs, and only the finish of its own kind accepts it. Evict it from your ceremony store at `Ceremony.Expires()`, five minutes after `Begin`, so the deadline the authenticator received and the one your store enforces stay the same. `BeginRegistration` and `BeginReauthentication` refuse a user handle outside 1 to 64 bytes.
 

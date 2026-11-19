@@ -70,14 +70,23 @@ interface Binding {
   readonly credential?: true;
   // The query a route requires, which the call sends.
   readonly search?: string;
+  // The fixture the route answers when it is not its response type's own: a registration
+  // begin answers creation options (WebAuthn L3 §5.1.8).
+  readonly answer?: string;
 }
+
+const CREATION = "CeremonyResponse.creation";
 
 // The one hand-written part: which client method serves which accesshttp route. Path
 // parameters are 7 and "password"; a body argument is the route's request fixture.
 const bindings: Readonly<Record<string, Binding>> = {
   authState: { method: "state", call: (c) => c.state() },
   authSetupPassword: { method: "setupPassword", call: (c, b) => c.setupPassword(b) },
-  authSetupPasskeyBegin: { method: "setupPasskeyBegin", call: (c, b) => c.setupPasskeyBegin(b) },
+  authSetupPasskeyBegin: {
+    method: "setupPasskeyBegin",
+    call: (c, b) => c.setupPasskeyBegin(b),
+    answer: CREATION,
+  },
   authSetupPasskeyFinish: {
     method: "setupPasskeyFinish",
     call: (c) => c.setupPasskeyFinish(CEREMONY, credential),
@@ -108,6 +117,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authLoginSetPasskeyBegin: {
     method: "loginSetPasskeyBegin",
     call: (c, b) => c.loginSetPasskeyBegin(b),
+    answer: CREATION,
   },
   authLoginSetPasskeyFinish: {
     method: "loginSetPasskeyFinish",
@@ -122,6 +132,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authPendingPasskeyBegin: {
     method: "pendingPasskeyBegin",
     call: (c, b) => c.pendingPasskeyBegin(b),
+    answer: CREATION,
   },
   authPendingPasskeyFinish: {
     method: "pendingPasskeyFinish",
@@ -154,6 +165,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authRegisterPasskeyBegin: {
     method: "registerPasskeyBegin",
     call: (c, b) => c.registerPasskeyBegin(b),
+    answer: CREATION,
   },
   authRegisterPasskeyFinish: {
     method: "registerPasskeyFinish",
@@ -187,6 +199,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authPasskeyRegisterBegin: {
     method: "passkeyRegisterBegin",
     call: (c, b) => c.passkeyRegisterBegin(b),
+    answer: CREATION,
   },
   authPasskeyRegisterFinish: {
     method: "passkeyRegisterFinish",
@@ -257,11 +270,11 @@ function expectedPath(r: WireRoute): string {
     .replace("{method}", "password");
 }
 
-function responseBody(r: WireRoute): unknown {
+function responseBody(r: WireRoute, b: Binding): unknown {
   if (r.response === null) {
     return undefined;
   }
-  const one = fixture(r.response);
+  const one = fixture(b.answer ?? r.response);
   return r.array ? [one, one] : one;
 }
 
@@ -361,7 +374,7 @@ describe.each(jsonRoutes)("$name", (route) => {
   const request = route.request === null ? undefined : fixture(route.request);
 
   it(`${b.method} sends the route's method, path and body once, and decodes its answer`, async () => {
-    const answer = responseBody(route);
+    const answer = responseBody(route, b);
     const { client, sent } = stub(route.response === null ? 204 : 200, answer);
     const result = await b.call(client, request as never);
 
@@ -383,6 +396,16 @@ describe.each(jsonRoutes)("$name", (route) => {
     );
     expect(result).toMatchObject({ ok: true, data: answer });
   });
+
+  if (route.response === "CeremonyResponse") {
+    // WebAuthn L3 §5.1.8 and §5.1.9: each begin reads the one dictionary its route answers.
+    it(`${b.method} refuses the other ceremony's options`, async () => {
+      const other = b.answer === undefined ? fixture(CREATION) : fixture("CeremonyResponse");
+      const { client } = stub(200, other);
+      const result = await b.call(client, request as never);
+      expect(result).toMatchObject({ ok: false, status: 200, code: "decode" });
+    });
+  }
 
   if (route.response !== null) {
     it(`${b.method} refuses a 2xx body that is not ${route.response}`, async () => {
@@ -433,7 +456,6 @@ describe("queries", () => {
       "authAdminSSOReadiness",
       "authAdminSecurityLog",
       "authAdminUsers",
-      "authLoginPasskeyBegin",
     ]);
   });
 
@@ -442,16 +464,6 @@ describe("queries", () => {
     await s.client.adminSSOReadiness("only");
     expect(keys(s)).toEqual(queries.get("authAdminSSOReadiness"));
     expect(s.sent[0]?.url.searchParams.get("mode")).toBe("only");
-  });
-
-  it("loginPasskeyBegin sends mediation=conditional only when asked", async () => {
-    const s = stub(200, fixture("CeremonyResponse"));
-    await s.client.loginPasskeyBegin({ mediation: "conditional" });
-    expect(keys(s)).toEqual(queries.get("authLoginPasskeyBegin"));
-    expect(s.sent[0]?.url.searchParams.get("mediation")).toBe("conditional");
-    const none = stub(200, fixture("CeremonyResponse"));
-    await none.client.loginPasskeyBegin({});
-    expect(none.sent[0]?.url.search).toBe("");
   });
 
   it("adminUsers sends /users with no query, and /users?key=12 with a key", async () => {

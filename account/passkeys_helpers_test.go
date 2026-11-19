@@ -3,7 +3,6 @@ package account_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -48,16 +47,6 @@ func rejectedOrigin(t testing.TB) access.Origin {
 	return origin
 }
 
-// browserJSON is v as the browser hands it to the authenticator.
-func browserJSON(t testing.TB, v any) []byte {
-	t.Helper()
-	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-	return b
-}
-
 // register enrols dev for pr's user and returns the result.
 func (p *pkFixture) register(t testing.TB, pr access.Principal, dev *accesstest.PasskeyDevice) (account.Registered, error) {
 	t.Helper()
@@ -65,7 +54,7 @@ func (p *pkFixture) register(t testing.TB, pr access.Principal, dev *accesstest.
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
-	return p.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(dev.Register(browserJSON(t, pc.Creation))))
+	return p.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
 }
 
 // enrol registers dev for u from a fresh session of its own and returns
@@ -80,14 +69,14 @@ func (p *pkFixture) enrol(t testing.TB, u *access.User, dev *accesstest.PasskeyD
 	return reg.Passkey.Credential
 }
 
-// signIn runs a passkey sign-in in mode from c on dev.
-func (p *pkFixture) signIn(ctx context.Context, t testing.TB, c account.Client, mode account.LoginMode, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
+// signIn runs a passkey sign-in from c on dev.
+func (p *pkFixture) signIn(ctx context.Context, t testing.TB, c account.Client, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
 	t.Helper()
-	pc, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin, mode)
+	pc, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin)
 	if err != nil {
 		t.Fatalf("PasskeyLoginBegin: %v", err)
 	}
-	return p.svc.PasskeyLoginFinish(ctx, c, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion))))
+	return p.svc.PasskeyLoginFinish(ctx, c, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 }
 
 // stepUpPasskey re-proves pr's user on dev from c.
@@ -97,7 +86,7 @@ func (p *pkFixture) stepUpPasskey(t testing.TB, c account.Client, pr access.Prin
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
-	return p.svc.StepUpPasskeyFinish(t.Context(), c, pr, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion))))
+	return p.svc.StepUpPasskeyFinish(t.Context(), c, pr, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 }
 
 // principal is the principal the Authenticator grants for a session token.

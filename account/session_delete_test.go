@@ -24,7 +24,7 @@ func TestDirectSessionDelete(t *testing.T) {
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin = %v", err)
 			}
-			body := w.devs[w.alice.ID].Assert(browserJSON(t, pc.Assertion))
+			body := w.devs[w.alice.ID].Assert(pc.Options)
 			return func(ctx context.Context) error {
 				_, err := w.svc.StepUpPasskeyFinish(ctx, localClient, p, pc.ID, bytes.NewReader(body))
 				return err

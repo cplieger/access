@@ -41,7 +41,7 @@ type accountAPI interface {
 	SetCredentialPassword(ctx context.Context, c account.Client, ticket, password access.Secret) (account.LoginResult, error)
 	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error)
 	SetCredentialPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
-	PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin, mode account.LoginMode) (account.PendingCeremony, error)
+	PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin) (account.PendingCeremony, error)
 	PasskeyLoginFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
 	AdmitOIDC(c account.Client) (*oidc.Provider, error)
 	AdmitOIDCSession(c account.Client, p access.Principal) (*oidc.Provider, error)

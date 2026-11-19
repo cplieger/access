@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -212,11 +213,15 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(assertion.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSecondFactor, pending{user: *u, ceremony: ceremony, ticketID: ticket}, s.now())
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	return PendingCeremony{ID: id, Assertion: assertion}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's

@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 
 	"github.com/cplieger/access"
@@ -54,11 +55,15 @@ func (s *Service) SetupPasskeyBegin(ctx context.Context, c Client, in SetupPassk
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(creation.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	id, err := s.pending.put(purposeSetup, pending{user: user, setupToken: spend, ceremony: ceremony}, s.now())
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	return PendingCeremony{ID: id, Creation: creation}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // SetupPasskeyFinish verifies the attestation of the setup ceremonyID began,

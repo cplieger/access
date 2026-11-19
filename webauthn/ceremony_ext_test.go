@@ -78,7 +78,7 @@ func (h *harness) register(u *access.User, dev *accesstest.PasskeyDevice) *acces
 	if err != nil {
 		h.t.Fatalf("BeginRegistration: %v", err)
 	}
-	cred, err := webauthn.FinishRegistration(h.rp, wu, ceremony, bytes.NewReader(dev.Register(h.json(creation))))
+	cred, err := webauthn.FinishRegistration(h.rp, wu, ceremony, bytes.NewReader(dev.Register(h.json(creation.Response))))
 	if err != nil {
 		h.t.Fatalf("FinishRegistration: %v", err)
 	}
@@ -101,7 +101,7 @@ func (h *harness) login(store webauthn.Store, dev *accesstest.PasskeyDevice) (we
 	if err != nil {
 		h.t.Fatalf("BeginLogin: %v", err)
 	}
-	return webauthn.CompleteLogin(h.t.Context(), h.rp, store, ceremony, bytes.NewReader(dev.Assert(h.json(assertion))))
+	return webauthn.CompleteLogin(h.t.Context(), h.rp, store, ceremony, bytes.NewReader(dev.Assert(h.json(assertion.Response))))
 }
 
 func (h *harness) passkey(u *access.User, credID []byte) access.PasskeyCredential {
@@ -352,7 +352,7 @@ func TestReauthenticationBoundToUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginReauthentication: %v", err)
 		}
-		return webauthn.CompleteReauthentication(t.Context(), h.rp, memCustody{h.store}, h.webauthnUser(finish), ceremony, bytes.NewReader(dev.Assert(h.json(options))))
+		return webauthn.CompleteReauthentication(t.Context(), h.rp, memCustody{h.store}, h.webauthnUser(finish), ceremony, bytes.NewReader(dev.Assert(h.json(options.Response))))
 	}
 
 	t.Run("own_user", func(t *testing.T) {
@@ -400,7 +400,7 @@ func TestReauthenticationBoundToUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginLogin: %v", err)
 		}
-		res, err := webauthn.CompleteReauthentication(t.Context(), h.rp, memCustody{h.store}, h.webauthnUser(alice), ceremony, bytes.NewReader(aliceDev.Assert(h.json(options))))
+		res, err := webauthn.CompleteReauthentication(t.Context(), h.rp, memCustody{h.store}, h.webauthnUser(alice), ceremony, bytes.NewReader(aliceDev.Assert(h.json(options.Response))))
 		if err == nil || res.User != nil {
 			t.Errorf("CompleteReauthentication(discoverable ceremony) = %+v, %v; want a refusal", res, err)
 		}
@@ -410,7 +410,7 @@ func TestReauthenticationBoundToUser(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginReauthentication: %v", err)
 		}
-		res, err := webauthn.CompleteLogin(t.Context(), h.rp, memCustody{h.store}, ceremony, bytes.NewReader(aliceDev.Assert(h.json(options))))
+		res, err := webauthn.CompleteLogin(t.Context(), h.rp, memCustody{h.store}, ceremony, bytes.NewReader(aliceDev.Assert(h.json(options.Response))))
 		if err == nil || res.User != nil {
 			t.Errorf("CompleteLogin(step-up ceremony) = %+v, %v; want a refusal", res, err)
 		}

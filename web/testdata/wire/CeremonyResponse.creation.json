@@ -1,0 +1,1 @@
+{"ceremony":"c1","public_key":{"rp":{"name":"Example","id":"example.com"},"user":{"name":"alice","displayName":"Alice","id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}]}}

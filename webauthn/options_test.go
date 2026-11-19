@@ -66,16 +66,12 @@ func TestOptions_WebAuthn5_4_7_noAttestationOrHints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginLogin: %v", err)
 	}
-	conditional, _, err := BeginConditionalLogin(rp, exampleOrigin(t))
-	if err != nil {
-		t.Fatalf("BeginConditionalLogin: %v", err)
-	}
 	user.Credentials = []access.PasskeyCredential{{CredentialID: []byte{1, 2, 3}}}
 	reauth, _, err := BeginReauthentication(rp, user, exampleOrigin(t))
 	if err != nil {
 		t.Fatalf("BeginReauthentication: %v", err)
 	}
-	for name, options := range map[string]any{"creation": creation, "login": login, "conditional": conditional, "reauthentication": reauth} {
+	for name, options := range map[string]any{"creation": creation, "login": login, "reauthentication": reauth} {
 		publicKey := publicKeyJSON(t, options)
 		for _, member := range []string{"attestation", "attestationFormats", "hints"} {
 			if v, present := publicKey[member]; present {
@@ -252,9 +248,8 @@ func TestCreationOptions_WebAuthn5_4_members(t *testing.T) {
 // document against WebAuthn §5.5's member names and access's values:
 // rpId, required user verification and a 300000 ms timeout; no
 // allowCredentials for a discoverable login and the user's passkeys for a
-// reauthentication (WebAuthn §5.5, §5.8.3); and mediation "conditional" for the
-// conditional login only (Credential Management Level 1,
-// CredentialMediationRequirement).
+// reauthentication (WebAuthn §5.5, §5.8.3); and no mediation, which the page
+// sets (Credential Management Level 1 §2.3.1).
 func TestRequestOptions_WebAuthn5_5_members(t *testing.T) {
 	t.Parallel()
 	rp := testRelyingParty(t)
@@ -268,11 +263,6 @@ func TestRequestOptions_WebAuthn5_5_members(t *testing.T) {
 			name:  "login",
 			begin: func() (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, exampleOrigin(t)) },
 			want:  `{"publicKey": {` + common + `}}`,
-		},
-		{
-			name:  "conditional_login",
-			begin: func() (*CredentialAssertion, Ceremony, error) { return BeginConditionalLogin(rp, exampleOrigin(t)) },
-			want:  `{"mediation": "conditional", "publicKey": {` + common + `}}`,
 		},
 		{
 			name: "reauthentication",

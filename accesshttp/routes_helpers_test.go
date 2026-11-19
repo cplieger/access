@@ -157,7 +157,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
-	if _, err := e.svc.PasskeyRegisterFinish(t.Context(), p, pc.ID, bytes.NewReader(dev.Register(jsonBytes(t, pc.Creation)))); err != nil {
+	if _, err := e.svc.PasskeyRegisterFinish(t.Context(), p, pc.ID, bytes.NewReader(dev.Register(pc.Options))); err != nil {
 		t.Fatalf("PasskeyRegisterFinish: %v", err)
 	}
 	return dev

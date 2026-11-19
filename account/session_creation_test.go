@@ -44,7 +44,7 @@ func creationPaths() []creationPath {
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, u, dev)
 			old := sessionIDsOf(t, f.fixture, u.ID)
-			in, err := f.signIn(t.Context(), t, c, account.LoginModal, dev)
+			in, err := f.signIn(t.Context(), t, c, dev)
 			return in, old, err
 		}},
 		{name: "oidc_sign_in", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
@@ -290,19 +290,6 @@ func limitedPaths() []limitedPath {
 				}},
 				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
 					return setupPasskey(e, t, setupToken(t, e.svc), "")
-				}},
-			},
-		},
-		{
-			name: "passkey_login_begin",
-			valid: func(t *testing.T, e *limitEnv) error {
-				_, err := e.svc.PasskeyLoginBegin(t.Context(), localClient, e.origin, account.LoginConditional)
-				return err
-			},
-			refusals: []refusal{
-				{name: "unknown_mode", want: func(err error) bool { return err != nil && !errors.Is(err, ratelimit.ErrRefused) }, call: func(t *testing.T, e *limitEnv) error {
-					_, err := e.svc.PasskeyLoginBegin(t.Context(), localClient, e.origin, account.LoginMode(9))
-					return err
 				}},
 			},
 		},

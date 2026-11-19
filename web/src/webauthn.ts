@@ -2,6 +2,7 @@ import type { ApiErr, ApiResult } from "@cplieger/reactive/fetch";
 import type { AuthClient, PublicKeyCredentialJSON } from "./client.js";
 import { authCode } from "./wire.js";
 import type {
+  AssertionJSON,
   CeremonyResponse,
   EnrolmentOutcome,
   PasskeyView,
@@ -207,22 +208,6 @@ function classifyDOMException(e: unknown): Verdict {
   }
 }
 
-// A 2xx begin answer of the other ceremony kind is the route's decode failure, as the client
-// reports a body that is not its type.
-function wrongKind(): ApiErr {
-  return { ok: false, status: 0, code: "decode", error: "ceremony options of the wrong kind" };
-}
-
-function creationJSON(r: CeremonyResponse): PublicKeyCredentialCreationOptionsJSON | undefined {
-  const pk = r.public_key.publicKey;
-  return "rp" in pk ? pk : undefined;
-}
-
-function requestJSON(r: CeremonyResponse): PublicKeyCredentialRequestOptionsJSON | undefined {
-  const pk = r.public_key.publicKey;
-  return "rp" in pk ? undefined : pk;
-}
-
 function base64url(buffer: ArrayBuffer): string {
   let binary = "";
   for (const b of new Uint8Array(buffer)) {
@@ -231,34 +216,48 @@ function base64url(buffer: ArrayBuffer): string {
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-// Built from the raw buffers, not toJSON(), which the browsers taking the options fallback above
-// lack. Only credProps.rk is forwarded, on the create leg: it is the one extension output the
-// server reads.
-function finishBody(cred: PublicKeyCredential, credProps: boolean): PublicKeyCredentialJSON {
+type AttestationJSON = Extract<
+  PublicKeyCredentialJSON,
+  { readonly response: { readonly attestationObject: string } }
+>;
+
+// The finish bodies are built from the raw buffers, not toJSON(), which the browsers taking the
+// options fallback above lack.
+function credentialHead(cred: PublicKeyCredential): {
+  readonly id: string;
+  readonly rawId: string;
+  readonly type: string;
+  readonly authenticatorAttachment?: string;
+} {
   const attachment = (cred as { readonly authenticatorAttachment?: unknown })
     .authenticatorAttachment;
-  const head = {
+  return {
     id: cred.id,
     rawId: base64url(cred.rawId),
     type: cred.type,
     ...(typeof attachment === "string" ? { authenticatorAttachment: attachment } : {}),
   };
-  if ("attestationObject" in cred.response) {
-    const r = cred.response as AuthenticatorAttestationResponse;
-    const rk = credProps ? rkOf(cred.getClientExtensionResults()) : undefined;
-    return {
-      ...head,
-      response: {
-        attestationObject: base64url(r.attestationObject),
-        clientDataJSON: base64url(r.clientDataJSON),
-        ...transportsOf(r),
-      },
-      clientExtensionResults: rk === undefined ? {} : { credProps: { rk } },
-    };
-  }
+}
+
+// Only credProps.rk is forwarded: it is the one extension output the server reads.
+function attestationBody(cred: PublicKeyCredential, credProps: boolean): AttestationJSON {
+  const r = cred.response as AuthenticatorAttestationResponse;
+  const rk = credProps ? rkOf(cred.getClientExtensionResults()) : undefined;
+  return {
+    ...credentialHead(cred),
+    response: {
+      attestationObject: base64url(r.attestationObject),
+      clientDataJSON: base64url(r.clientDataJSON),
+      ...transportsOf(r),
+    },
+    clientExtensionResults: rk === undefined ? {} : { credProps: { rk } },
+  };
+}
+
+function assertionBody(cred: PublicKeyCredential): AssertionJSON {
   const r = cred.response as AuthenticatorAssertionResponse;
   return {
-    ...head,
+    ...credentialHead(cred),
     response: {
       authenticatorData: base64url(r.authenticatorData),
       clientDataJSON: base64url(r.clientDataJSON),
@@ -287,18 +286,17 @@ type Created =
   | {
       readonly kind: "credential";
       readonly ceremony: string;
-      readonly json: PublicKeyCredentialJSON;
+      readonly json: AttestationJSON;
     }
   | Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
 
-async function create(begin: ApiResult<CeremonyResponse>): Promise<Created> {
+async function create(
+  begin: ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>,
+): Promise<Created> {
   if (!begin.ok) {
     return { kind: "failed", error: begin };
   }
-  const json = creationJSON(begin.data);
-  if (json === undefined) {
-    return { kind: "failed", error: wrongKind() };
-  }
+  const json = begin.data.public_key;
   try {
     const cred = await credentials()?.create({ publicKey: toCreationOptions(json) });
     if (cred === null || cred === undefined) {
@@ -307,7 +305,7 @@ async function create(begin: ApiResult<CeremonyResponse>): Promise<Created> {
     return {
       kind: "credential",
       ceremony: begin.data.ceremony,
-      json: finishBody(cred as PublicKeyCredential, json.extensions?.credProps === true),
+      json: attestationBody(cred as PublicKeyCredential, json.extensions?.credProps === true),
     };
   } catch (e: unknown) {
     const v = classifyDOMException(e);
@@ -319,23 +317,22 @@ type Got =
   | {
       readonly kind: "credential";
       readonly ceremony: string;
-      readonly json: PublicKeyCredentialJSON;
+      readonly json: AssertionJSON;
       readonly id: string;
       readonly rpId: string;
     }
   | Extract<PasskeySignInOutcome, { kind: "cancelled" | "timeout" | "failed" }>;
 
+// The page's choice of mediation and signal goes to get() alone, never in the server's options
+// (Credential Management Level 1 §2.3.1).
 async function get(
-  begin: ApiResult<CeremonyResponse>,
+  begin: ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>,
   o?: { readonly mediation?: "conditional"; readonly signal?: AbortSignal },
 ): Promise<Got> {
   if (!begin.ok) {
     return { kind: "failed", error: begin };
   }
-  const json = requestJSON(begin.data);
-  if (json === undefined) {
-    return { kind: "failed", error: wrongKind() };
-  }
+  const json = begin.data.public_key;
   const request: CredentialRequestOptions = {
     publicKey: toRequestOptions(json),
     ...(o?.mediation === undefined ? {} : { mediation: o.mediation }),
@@ -349,7 +346,7 @@ async function get(
     return {
       kind: "credential",
       ceremony: begin.data.ceremony,
-      json: finishBody(cred as PublicKeyCredential, false),
+      json: assertionBody(cred as PublicKeyCredential),
       id: cred.id,
       rpId: json.rpId ?? location.hostname,
     };
@@ -405,10 +402,7 @@ export async function signInWithPasskey(
   c: AuthClient,
   o?: { readonly mediation?: "conditional"; readonly signal?: AbortSignal },
 ): Promise<PasskeySignInOutcome> {
-  const got = await get(
-    await c.loginPasskeyBegin(o?.mediation === undefined ? undefined : { mediation: o.mediation }),
-    o,
-  );
+  const got = await get(await c.loginPasskeyBegin(), o);
   if (got.kind !== "credential") {
     return got;
   }
@@ -461,14 +455,7 @@ export async function passkeyProof(c: AuthClient): Promise<PasskeyProofOutcome> 
   if (got.kind !== "credential") {
     return got;
   }
-  const { json } = got;
-  if (!("signature" in json.response)) {
-    return { kind: "failed", error: wrongKind() };
-  }
-  return {
-    kind: "proof",
-    proof: { ceremony: got.ceremony, assertion: { ...json, response: json.response } },
-  };
+  return { kind: "proof", proof: { ceremony: got.ceremony, assertion: got.json } };
 }
 
 /**

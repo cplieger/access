@@ -28,9 +28,11 @@ import {
   authReason,
   errorReason,
   parseCeremonyResponse,
+  parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
   parseKeyView,
   parseRegistrationOutcome,
+  parseRequestCeremonyResponse,
   parseSecurityLogView,
   parseStateResponse,
   parseUserView,
@@ -207,6 +209,7 @@ describe("wire fixtures", () => {
 
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
+      "CeremonyResponse.creation",
       "EnrolmentOutcome.waiting",
       "NewUserRequest.noPassword",
       "PasskeyRegisteredResponse.none",
@@ -561,37 +564,63 @@ describe("SecurityLogView", () => {
   });
 });
 
+// WebAuthn L3 §5.1.8 and §5.1.9: public_key is the bare options dictionary its route answers.
 describe("CeremonyResponse.public_key", () => {
   const creation = {
-    publicKey: {
-      challenge: "Y2hhbGxlbmdl",
-      rp: { name: "App", id: "app.example.com" },
-      user: { id: "aGFuZGxl", name: "alice", displayName: "Alice" },
-      pubKeyCredParams: [{ alg: -7, type: "public-key" }],
-      authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
-      excludeCredentials: [{ id: "Y3JlZA", type: "public-key", transports: ["internal"] }],
-      extensions: { credProps: true },
-      timeout: 60000,
-    },
+    challenge: "Y2hhbGxlbmdl",
+    rp: { name: "App", id: "app.example.com" },
+    user: { id: "aGFuZGxl", name: "alice", displayName: "Alice" },
+    pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+    authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+    excludeCredentials: [{ id: "Y3JlZA", type: "public-key", transports: ["internal"] }],
+    extensions: { credProps: true },
+    timeout: 60000,
+  };
+  const request = {
+    challenge: "Y2g",
+    rpId: "app.example.com",
+    userVerification: "required",
+    allowCredentials: [{ id: "Y3JlZA", type: "public-key" }],
+    timeout: 60000,
   };
 
-  it("narrows creation options", () => {
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: creation })).toEqual({
+  it("narrows creation options and request options", () => {
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key: creation })).toEqual({
       ceremony: "c",
       public_key: creation,
     });
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key: request })).toEqual({
+      ceremony: "c",
+      public_key: request,
+    });
+  });
+
+  it("reads either dictionary as the wire type", () => {
+    for (const public_key of [creation, request]) {
+      expect(parseCeremonyResponse({ ceremony: "c", public_key })).toEqual({
+        ceremony: "c",
+        public_key,
+      });
+    }
   });
 
   it("fills an omitted pubKeyCredParams with an empty list", () => {
-    const { pubKeyCredParams: _p, ...rest } = creation.publicKey;
-    const out = parseCeremonyResponse({ ceremony: "c", public_key: { publicKey: rest } });
-    expect(out?.public_key.publicKey).toEqual({ ...rest, pubKeyCredParams: [] });
+    const { pubKeyCredParams: _p, ...rest } = creation;
+    const out = parseCreationCeremonyResponse({ ceremony: "c", public_key: rest });
+    expect(out?.public_key).toEqual({ ...rest, pubKeyCredParams: [] });
   });
 
   it("drops an option member it does not know", () => {
-    const publicKey = { ...creation.publicKey, futureOption: 1 };
-    const out = parseCeremonyResponse({ ceremony: "c", public_key: { publicKey } });
-    expect(out?.public_key).toEqual(creation);
+    const c = parseCreationCeremonyResponse({
+      ceremony: "c",
+      public_key: { ...creation, futureOption: 1 },
+    });
+    expect(c?.public_key).toEqual(creation);
+    const r = parseRequestCeremonyResponse({
+      ceremony: "c",
+      public_key: { ...request, futureOption: 1 },
+    });
+    expect(r?.public_key).toEqual(request);
   });
 
   it.each([
@@ -611,26 +640,33 @@ describe("CeremonyResponse.public_key", () => {
     ["a prf extension", { extensions: { prf: {} } }],
     ["a negative timeout", { timeout: -1 }],
   ])("refuses creation options with %s", (_name, change) => {
-    const publicKey = { ...creation.publicKey, ...change };
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: { publicKey } })).toBeUndefined();
+    const public_key = { ...creation, ...change };
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
   });
 
-  it.each(["optional", "conditional"])("keeps request options with mediation %s", (mediation) => {
-    const public_key = { publicKey: { challenge: "Y2g", allowCredentials: [] }, mediation };
-    expect(parseCeremonyResponse({ ceremony: "c", public_key })).toEqual({
-      ceremony: "c",
-      public_key,
-    });
+  // Credential Management Level 1 §2.3.1: {publicKey, mediation} is the page's get() argument,
+  // never a begin's answer.
+  it("refuses options wrapped in a publicKey member", () => {
+    expect(
+      parseCreationCeremonyResponse({ ceremony: "c", public_key: { publicKey: creation } }),
+    ).toBeUndefined();
+    expect(
+      parseRequestCeremonyResponse({
+        ceremony: "c",
+        public_key: { publicKey: request, mediation: "conditional" },
+      }),
+    ).toBeUndefined();
   });
 
-  it.each(["immediate", 1, null])("refuses the mediation %s", (mediation) => {
-    const public_key = { publicKey: { challenge: "Y2g" }, mediation };
-    expect(parseCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+  it("refuses the other dictionary", () => {
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key: request })).toBeUndefined();
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key: creation })).toBeUndefined();
   });
 
-  it("refuses a missing publicKey", () => {
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: {} })).toBeUndefined();
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: [] })).toBeUndefined();
+  it("refuses a public_key that is not a dictionary", () => {
+    for (const public_key of [{}, [], "x", null]) {
+      expect(parseCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+    }
   });
 });
 

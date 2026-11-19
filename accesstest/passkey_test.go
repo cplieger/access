@@ -80,7 +80,7 @@ func (r *relyingParty) register(dev *accesstest.PasskeyDevice) (*access.PasskeyC
 	if err != nil {
 		r.t.Fatalf("BeginRegistration: %v", err)
 	}
-	raw := dev.Register(mustJSON(r.t, creation))
+	raw := dev.Register(mustJSON(r.t, creation.Response))
 	var body registrationBody
 	if err := json.Unmarshal(raw, &body); err != nil {
 		r.t.Fatalf("registration body: %v", err)
@@ -111,7 +111,7 @@ func (r *relyingParty) login(dev *accesstest.PasskeyDevice) (webauthn.LoginResul
 	if err != nil {
 		r.t.Fatalf("BeginLogin: %v", err)
 	}
-	raw := dev.Assert(mustJSON(r.t, assertion))
+	raw := dev.Assert(mustJSON(r.t, assertion.Response))
 	res, err := webauthn.CompleteLogin(r.t.Context(), r.rp, passkeyCustody{r.store}, ceremony, bytes.NewReader(raw))
 	return res, r.assertionBody(raw), err
 }
@@ -124,7 +124,7 @@ func (r *relyingParty) reauthenticate(dev *accesstest.PasskeyDevice) (webauthn.L
 	if err != nil {
 		r.t.Fatalf("BeginReauthentication: %v", err)
 	}
-	raw := dev.Assert(mustJSON(r.t, assertion))
+	raw := dev.Assert(mustJSON(r.t, assertion.Response))
 	return webauthn.CompleteReauthentication(r.t.Context(), r.rp, passkeyCustody{r.store}, r.webauthnUser(), ceremony, bytes.NewReader(raw))
 }
 
@@ -404,7 +404,7 @@ func TestPasskeyDeviceKnobs(t *testing.T) {
 		r := newRelyingParty(t)
 		dev := accesstest.NewPasskeyDevice(t)
 		r.mustRegister(dev)
-		noRPID := []byte(`{"publicKey":{"challenge":"Y2hhbGxlbmdl"}}`)
+		noRPID := []byte(`{"challenge":"Y2hhbGxlbmdl"}`)
 		want := sha256.Sum256([]byte(passkeyRPID))
 		if got := rpIDHash(r.assertionBody(dev.Assert(noRPID)).authData); !bytes.Equal(got, want[:]) {
 			t.Errorf("after registration, rpIdHash = %x, want SHA-256(%q)", got, passkeyRPID)
@@ -419,7 +419,7 @@ func TestPasskeyDeviceKnobs(t *testing.T) {
 
 	t.Run("cred_props_only_when_asked", func(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
-		body := dev.Register([]byte(`{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`))
+		body := dev.Register([]byte(`{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`))
 		var got struct {
 			ClientExtensionResults map[string]any `json:"clientExtensionResults"`
 		}
@@ -444,7 +444,7 @@ func TestPasskeyDeviceCBORLengths(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dev := accesstest.NewPasskeyDevice(t)
 			dev.CredentialID = bytes.Repeat([]byte{1}, tc.idLen)
-			body := dev.Register([]byte(`{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`))
+			body := dev.Register([]byte(`{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`))
 			var reg struct {
 				Response struct {
 					AttestationObject string `json:"attestationObject"`
@@ -478,8 +478,50 @@ func TestPasskeyDeviceCBORLengths(t *testing.T) {
 	}
 }
 
+// TestPasskeyDeviceRefusesWrapped: the device reads the bare
+// PublicKeyCredentialCreationOptionsJSON and PublicKeyCredentialRequestOptionsJSON
+// (WebAuthn L3 §5.1.8, §5.1.9), and fails the test on options wrapped in the
+// {"publicKey": …} object of Credential Management Level 1 §2.3.1.
+func TestPasskeyDeviceRefusesWrapped(t *testing.T) {
+	const creation = `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`
+	const request = `{"rpId":"example.com","challenge":"Y2hhbGxlbmdl"}`
+	for _, tc := range []struct {
+		name    string
+		assert  bool
+		options string
+		refused bool
+	}{
+		{"bare_creation", false, creation, false},
+		{"bare_request", true, request, false},
+		{"wrapped_creation", false, `{"publicKey":` + creation + `}`, true},
+		{"wrapped_request", true, `{"publicKey":` + request + `,"mediation":"conditional"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &fatalRecorder{TB: t}
+			dev := accesstest.NewPasskeyDevice(rec)
+			done := make(chan []byte)
+			go func() {
+				var body []byte
+				defer func() { done <- body }()
+				if tc.assert {
+					body = dev.Assert([]byte(tc.options))
+				} else {
+					body = dev.Register([]byte(tc.options))
+				}
+			}()
+			body := <-done
+			if tc.refused && (body != nil || !strings.Contains(rec.msg, "wrapped")) {
+				t.Errorf("returned %q, recorded %q; want a fatal refusal of the wrapped options", body, rec.msg)
+			}
+			if !tc.refused && (body == nil || rec.msg != "") {
+				t.Errorf("returned %q, recorded %q; want a credential body", body, rec.msg)
+			}
+		})
+	}
+}
+
 func TestPasskeyDeviceRefusals(t *testing.T) {
-	const registered = `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`
+	const registered = `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`
 	for _, tc := range []struct {
 		name    string
 		assert  bool
@@ -488,17 +530,15 @@ func TestPasskeyDeviceRefusals(t *testing.T) {
 		want    string
 	}{
 		{"not_json", false, `{`, 0, "creation options"},
-		{"no_public_key", false, `{}`, 0, "no publicKey member"},
-		{"empty_challenge", false, `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"}}}`, 0, "challenge"},
-		{"bad_challenge", false, `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"!!"}}`, 0, "challenge"},
-		{"no_user_id", false, `{"publicKey":{"rp":{"id":"example.com"},"challenge":"Y2hhbGxlbmdl"}}`, 0, "user.id"},
-		{"no_es256", false, `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-257}]}}`, 0, "no ES256"},
-		{"no_rp_id", false, `{"publicKey":{"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`, 0, "no RP ID"},
+		{"empty_challenge", false, `{"rp":{"id":"example.com"},"user":{"id":"dTE"}}`, 0, "challenge"},
+		{"bad_challenge", false, `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"!!"}`, 0, "challenge"},
+		{"no_user_id", false, `{"rp":{"id":"example.com"},"challenge":"Y2hhbGxlbmdl"}`, 0, "user.id"},
+		{"no_es256", false, `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-257}]}`, 0, "no ES256"},
+		{"no_rp_id", false, `{"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`, 0, "no RP ID"},
 		{"credential_id_too_long", false, registered, 65536, "over the 65535"},
 		{"assert_not_json", true, `[]`, 0, "request options"},
-		{"assert_no_public_key", true, `{"mediation":"conditional"}`, 0, "no publicKey member"},
-		{"assert_no_challenge", true, `{"publicKey":{"rpId":"example.com"}}`, 0, "challenge"},
-		{"assert_no_rp_id", true, `{"publicKey":{"challenge":"Y2hhbGxlbmdl"}}`, 0, "no RP ID"},
+		{"assert_no_challenge", true, `{"rpId":"example.com"}`, 0, "challenge"},
+		{"assert_no_rp_id", true, `{"challenge":"Y2hhbGxlbmdl"}`, 0, "no RP ID"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &fatalRecorder{TB: t}

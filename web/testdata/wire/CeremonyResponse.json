@@ -1,1 +1,1 @@
-{"ceremony":"c1","public_key":{"publicKey":{"challenge":"Y2hhbGxlbmdl"},"mediation":"conditional"}}
+{"ceremony":"c1","public_key":{"rpId":"example.com","challenge":"Y2hhbGxlbmdl"}}

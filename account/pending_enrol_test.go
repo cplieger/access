@@ -79,7 +79,7 @@ func pendingEnrolPasskey(t *testing.T, f *sfFixture, c account.Client, ticket ac
 	if err != nil {
 		t.Fatalf("PendingPasskeyBegin = %v", err)
 	}
-	out, err := f.svc.PendingPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(browserJSON(t, pc.Creation))))
+	out, err := f.svc.PendingPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
 	return signedInOf(t, out), err
 }
 
@@ -714,7 +714,7 @@ func TestPendingEnrolment(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PendingPasskeyBegin = %v", err)
 		}
-		body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 		if _, err := f.svc.PendingPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); err != nil {
 			t.Fatalf("first finish = %v", err)
 		}

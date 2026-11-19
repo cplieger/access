@@ -627,18 +627,18 @@ export const parseRegistrationOutcome: Validator<RegistrationOutcome> = anyOf<Re
   object<{ readonly waiting_approval: true }>({ waiting_approval: req(waitingApproval) }),
 );
 
-/** The WebAuthn options of a begin route, in the browser's JSON shape. */
+/**
+ * A begin route's options: the dictionary PublicKeyCredential.parseCreationOptionsFromJSON() or
+ * parseRequestOptionsFromJSON() reads (WebAuthn L3 §5.1.8, §5.1.9). The page sets the mediation.
+ */
 export type CeremonyOptions =
-  | { readonly publicKey: PublicKeyCredentialCreationOptionsJSON }
-  | {
-      readonly publicKey: PublicKeyCredentialRequestOptionsJSON;
-      readonly mediation?: CredentialMediationRequirement;
-    };
+  PublicKeyCredentialCreationOptionsJSON | PublicKeyCredentialRequestOptionsJSON;
 
-export interface CeremonyResponse {
+/** A begun ceremony; O is the dictionary its route answers. */
+export interface CeremonyResponse<O extends CeremonyOptions = CeremonyOptions> {
   /** Sent back in the finish request's X-Auth-Ceremony header. */
   readonly ceremony: string;
-  readonly public_key: CeremonyOptions;
+  readonly public_key: O;
 }
 
 const descriptor: Validator<PublicKeyCredentialDescriptorJSON> = object(
@@ -691,7 +691,7 @@ const creationOptions: Validator<PublicKeyCredentialCreationOptionsJSON> = (v) =
     ? creationFields({ ...v, pubKeyCredParams: [] })
     : creationFields(v);
 
-const requestOptions = object<PublicKeyCredentialRequestOptionsJSON>(
+const requestFields = object<PublicKeyCredentialRequestOptionsJSON>(
   {
     challenge: req(base64url),
     rpId: opt(str),
@@ -704,32 +704,28 @@ const requestOptions = object<PublicKeyCredentialRequestOptionsJSON>(
   false,
 );
 
-const mediation = oneOf("conditional", "optional", "required", "silent");
+// rp and user are the creation dictionary's required members (WebAuthn L3 §5.4), which the loose
+// request decoder would otherwise drop, reading creation options as request options.
+const requestOptions: Validator<PublicKeyCredentialRequestOptionsJSON> = (v) =>
+  isRecord(v) && (Object.hasOwn(v, "rp") || Object.hasOwn(v, "user"))
+    ? undefined
+    : requestFields(v);
 
-const ceremonyOptions: Validator<CeremonyOptions> = (v) => {
-  if (!isRecord(v)) {
-    return undefined;
-  }
-  const pk = v["publicKey"];
-  if (isRecord(pk) && (Object.hasOwn(pk, "rp") || Object.hasOwn(pk, "user"))) {
-    const publicKey = creationOptions(pk);
-    return publicKey === undefined ? undefined : { publicKey };
-  }
-  const publicKey = requestOptions(pk);
-  if (publicKey === undefined) {
-    return undefined;
-  }
-  if (!Object.hasOwn(v, "mediation")) {
-    return { publicKey };
-  }
-  const m = mediation(v["mediation"]);
-  return m === undefined ? undefined : { publicKey, mediation: m };
-};
+/** A registration begin's answer. */
+export const parseCreationCeremonyResponse: Validator<
+  CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>
+> = object({ ceremony: req(str), public_key: req(creationOptions) });
 
-export const parseCeremonyResponse: Validator<CeremonyResponse> = object({
-  ceremony: req(str),
-  public_key: req(ceremonyOptions),
-});
+/** A sign-in, step-up or second-factor begin's answer. */
+export const parseRequestCeremonyResponse: Validator<
+  CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>
+> = object({ ceremony: req(str), public_key: req(requestOptions) });
+
+/** Either answer; each client begin reads its own route's with the two above. */
+export const parseCeremonyResponse: Validator<CeremonyResponse> = anyOf<CeremonyResponse>(
+  parseCreationCeremonyResponse,
+  parseRequestCeremonyResponse,
+);
 
 export interface OIDCStartResponse {
   readonly url: string;

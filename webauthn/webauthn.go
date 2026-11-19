@@ -474,18 +474,6 @@ func BeginLogin(rp *RelyingParty, origin access.Origin) (*CredentialAssertion, C
 	return &CredentialAssertion{Response: *options}, ceremony, nil
 }
 
-// BeginConditionalLogin starts a WebAuthn assertion ceremony with conditional
-// mediation, enabling browser autofill UI for passkeys, at origin, which must
-// pass [RelyingParty.CheckOrigin] and is bound into the ceremony exactly as in
-// [BeginRegistration]. [CompleteLogin] finishes it.
-func BeginConditionalLogin(rp *RelyingParty, origin access.Origin) (*CredentialAssertion, Ceremony, error) {
-	options, ceremony, err := beginAssertion(rp, origin, ceremonyLogin, nil, nil)
-	if err != nil {
-		return nil, Ceremony{}, err
-	}
-	return &CredentialAssertion{Mediation: MediationConditional, Response: *options}, ceremony, nil
-}
-
 // BeginReauthentication starts an assertion bound to one user's credentials,
 // for step-up, at origin, which must pass [RelyingParty.CheckOrigin] and is
 // bound into the ceremony exactly as in [BeginRegistration]. A user with no
@@ -510,8 +498,8 @@ type LoginResult struct {
 
 // CompleteLogin verifies a discoverable assertion read from response (at most
 // [access.MaxPasskeyResponseBytes], else [access.ErrPasskeyResponseTooLarge])
-// for a ceremony from [BeginLogin] or [BeginConditionalLogin]
-// ([access.ErrCeremonyInvalid] for one no Begin function returned) and stores
+// for a ceremony from [BeginLogin] ([access.ErrCeremonyInvalid] for one no
+// Begin function returned) and stores
 // the custody update. The caller MUST check User.Enabled before creating a
 // session. A handle with no account, or an account without the credential, is
 // [access.ErrUnknownCredential]; a store failure, in the lookup or the custody

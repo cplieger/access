@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 
 	"github.com/cplieger/access"
@@ -99,11 +100,15 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(creation.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	id, err := s.pending.put(purposeRegistration, pending{user: user, ceremony: ceremony}, s.now())
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	return PendingCeremony{ID: id, Creation: creation}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // RegisterPasskeyFinish verifies the attestation of the registration ceremonyID

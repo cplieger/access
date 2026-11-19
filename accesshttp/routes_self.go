@@ -104,7 +104,8 @@ func serveStepUpPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func serveStepUpPasskeyFinish(h *Handler, c *call) error {
@@ -148,7 +149,8 @@ func servePasskeyRegisterBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func servePasskeyRegisterFinish(h *Handler, c *call) error {

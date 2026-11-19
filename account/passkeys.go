@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"fmt"
+	"encoding/json"
 	"io"
 	"slices"
 
@@ -13,39 +13,22 @@ import (
 	"github.com/cplieger/access/webauthn"
 )
 
-// LoginMode is how a passkey sign-in asks the browser for a credential.
-type LoginMode int
-
-const (
-	// LoginModal is the default: the browser shows its passkey dialog.
-	LoginModal LoginMode = iota
-	// LoginConditional offers the passkeys through the browser's autofill
-	// (conditional mediation).
-	LoginConditional
-)
-
-// PasskeyLoginBegin starts a discoverable passkey sign-in at origin, in mode. A
-// plain c is access.ErrHTTPSRequired, a nil RP() ErrPasskeysUnavailable and an
-// unknown mode an error; a call past those counts against c's IP request limit
-// (*ratelimit.RefusedError) before the pending cache grows. An origin the
-// relying party refuses is its *access.OriginError.
-func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.Origin, mode LoginMode) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// PasskeyLoginBegin starts a discoverable passkey sign-in at origin. A modal
+// and a conditional (autofill) sign-in begin the same ceremony: the page
+// chooses the mediation when it calls the browser. A plain c is
+// access.ErrHTTPSRequired and a nil RP() ErrPasskeysUnavailable; a call past
+// those counts against c's IP request limit (*ratelimit.RefusedError) before
+// the pending cache grows. An origin the relying party refuses is its
+// *access.OriginError.
+func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
 		return PendingCeremony{}, err
 	}
 	var rp *webauthn.RelyingParty
-	beginLogin := webauthn.BeginLogin
 	gate := admission{
 		refusals: func() error {
 			if rp = s.relyingParty(); rp == nil {
 				return ErrPasskeysUnavailable
-			}
-			switch mode {
-			case LoginModal:
-			case LoginConditional:
-				beginLogin = webauthn.BeginConditionalLogin
-			default:
-				return fmt.Errorf("account: unknown LoginMode %d", mode)
 			}
 			return nil
 		},
@@ -54,7 +37,11 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.O
 	if _, err := gate.admit(); err != nil {
 		return PendingCeremony{}, err
 	}
-	assertion, ceremony, err := beginLogin(rp, origin)
+	assertion, ceremony, err := webauthn.BeginLogin(rp, origin)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
+	options, err := json.Marshal(assertion.Response)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -62,7 +49,7 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.O
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	return PendingCeremony{ID: id, Assertion: assertion}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // PasskeyLoginFinish completes the sign-in ceremonyID began and creates a full
@@ -149,10 +136,14 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(cc.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	if proofErr := s.proveIfHeld(ctx, r, c, p, u, proof); proofErr != nil {
 		return PendingCeremony{}, proofErr
 	}
-	return PendingCeremony{ID: slot.fill(pending{user: *u, ceremony: ceremony}, s.now()), Creation: cc}, nil
+	return PendingCeremony{ID: slot.fill(pending{user: *u, ceremony: ceremony}, s.now()), Options: options}, nil
 }
 
 // proveIfHeld verifies and commits proof, in its own change, while u holds
@@ -269,11 +260,15 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(assertion.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	id, err := s.pending.put(purposeStepUp, pending{user: *u, ceremony: ceremony}, s.now())
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	return PendingCeremony{ID: id, Assertion: assertion}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // StepUpPasskeyFinish completes the step-up ceremonyID began, against the

@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"slices"
@@ -187,11 +188,15 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(cc.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSetPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket}, s.now())
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	return PendingCeremony{ID: id, Creation: cc}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // SetCredentialPasskeyFinish completes the NextSetCredential pending

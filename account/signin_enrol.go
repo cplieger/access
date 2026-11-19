@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math"
@@ -429,11 +430,15 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 	if err != nil {
 		return PendingCeremony{}, err
 	}
+	options, err := json.Marshal(cc.Response)
+	if err != nil {
+		return PendingCeremony{}, err
+	}
 	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeEnrolPasskey, pending{user: *u, ceremony: ceremony, ticketID: ticket}, s.now())
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	return PendingCeremony{ID: id, Creation: cc}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // PendingPasskeyFinish completes the pending sign-in ceremonyID's ticket

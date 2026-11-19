@@ -32,7 +32,7 @@ func registerPasskey(t *testing.T, f *sfFixture, c account.Client, name string, 
 	if err != nil {
 		t.Fatalf("RegisterPasskeyBegin = %v", err)
 	}
-	return f.svc.RegisterPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(browserJSON(t, pc.Creation))))
+	return f.svc.RegisterPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
 }
 
 // requireWaiting fails unless w is name's account, stored disabled and
@@ -255,7 +255,7 @@ func TestRegistrationRefusals(t *testing.T) {
 			t.Fatalf("RegisterPasskeyBegin = %v", err)
 		}
 		setMode(t, f.mem, account.SSOOnly)
-		body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 		if _, err := f.svc.RegisterPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrSSOOnly) {
 			t.Errorf("RegisterPasskeyFinish after ApplySSO(only) = %v, want ErrSSOOnly", err)
 		}
@@ -377,7 +377,7 @@ func pendingEnrolPasskeyRaw(t *testing.T, f *sfFixture, c account.Client, ticket
 	if err != nil {
 		t.Fatalf("PendingPasskeyBegin = %v", err)
 	}
-	return f.svc.PendingPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(browserJSON(t, pc.Creation))))
+	return f.svc.PendingPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
 }
 
 // TestRegistrationUnderSingleUser checks the static refusal: under a

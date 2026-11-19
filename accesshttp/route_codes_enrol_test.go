@@ -69,7 +69,7 @@ func (e *env) pendingPasskeyFinish(t testing.TB, ticket string, dev *accesstest.
 	if dev == nil {
 		dev = accesstest.NewPasskeyDevice(t)
 	}
-	body := dev.Register(jsonBytes(t, pc.Creation))
+	body := dev.Register(pc.Options)
 	if edit != nil {
 		body = edit(body)
 	}

@@ -1,10 +1,10 @@
 package account
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/webauthn"
 )
 
 // SignedIn is a new session for a sign-in, a setup or an invite acceptance.
@@ -96,9 +96,13 @@ const (
 // PendingCeremony is a begun WebAuthn ceremony, held by the service until
 // its finish call takes it.
 type PendingCeremony struct {
-	Creation  *webauthn.CredentialCreation  // registration ceremonies
-	Assertion *webauthn.CredentialAssertion // login, step-up
-	ID        string                        // 256-bit random hex; the X-Auth-Ceremony value
+	ID string // 256-bit random hex; the X-Auth-Ceremony value
+	// Options is the dictionary the browser's parse*OptionsFromJSON reads
+	// (WebAuthn L3 §5.1.8, §5.1.9): PublicKeyCredentialCreationOptionsJSON
+	// for a registration, PublicKeyCredentialRequestOptionsJSON for a sign-in
+	// or step-up, every binary member unpadded base64url. Hand it to the page
+	// as it is; the page sets the mediation.
+	Options json.RawMessage
 }
 
 // PendingLink is an OIDC identity no account is linked to yet.

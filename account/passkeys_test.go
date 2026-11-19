@@ -3,6 +3,7 @@ package account_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -14,7 +15,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // custodyFailing is a store whose post-login custody write fails inside
@@ -61,20 +61,23 @@ func TestPasskeyCeremonies(t *testing.T) {
 			t.Errorf("second name = %q, want Passkey 2", second.Passkey.Credential.Name)
 		}
 	})
-	t.Run("modal_sign_in", func(t *testing.T) {
+	t.Run("sign_in", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin, account.LoginModal)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
-		if pc.Assertion == nil || pc.Assertion.Mediation != "" || pc.Creation != nil || len(pc.ID) != 64 {
-			t.Fatalf("modal ceremony = %+v, want an assertion with no mediation and a 64-hex ID", pc)
+		// WebAuthn L3 §5.1.9: the bare request dictionary; the page sets the
+		// mediation (Credential Management Level 1 §2.3.1).
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(pc.Options, &members); err != nil || members["challenge"] == nil || members["publicKey"] != nil || members["mediation"] != nil || len(pc.ID) != 64 {
+			t.Fatalf("ceremony %q options %s, want request options with no wrapper member and a 64-hex ID", pc.ID, pc.Options)
 		}
-		in, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion))))
+		in, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 		if err != nil {
 			t.Fatalf("PasskeyLoginFinish = %v", err)
 		}
@@ -87,34 +90,6 @@ func TestPasskeyCeremonies(t *testing.T) {
 		signed := eventsOf(p.events, account.EventSignedIn)
 		if len(signed) != 1 || signed[0].Method != access.MethodPasskey || !slices.Equal(signed[0].SessionIDs, []string{in.Session.ID}) {
 			t.Errorf("EventSignedIn = %+v, want one passkey sign-in naming the session", signed)
-		}
-	})
-	t.Run("conditional_sign_in", func(t *testing.T) {
-		t.Parallel()
-		p := newPK(t, pwOptions{})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		dev := accesstest.NewPasskeyDevice(t)
-		p.enrol(t, u, dev)
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin, account.LoginConditional)
-		if err != nil {
-			t.Fatalf("PasskeyLoginBegin = %v", err)
-		}
-		if pc.Assertion.Mediation != webauthn.MediationConditional {
-			t.Errorf("mediation = %q, want conditional", pc.Assertion.Mediation)
-		}
-		in, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion))))
-		if err != nil || in.User.ID != u.ID {
-			t.Errorf("conditional sign-in = %v for user %v, want alice signed in", err, in.User)
-		}
-	})
-	t.Run("unknown_mode", func(t *testing.T) {
-		t.Parallel()
-		p := newPK(t, pwOptions{})
-		if _, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin, account.LoginMode(7)); err == nil {
-			t.Error("PasskeyLoginBegin(mode 7) = nil, want an error")
-		}
-		if n := account.PendingOf(p.svc).Len(); n != 0 {
-			t.Errorf("pending ceremonies = %d, want none", n)
 		}
 	})
 	t.Run("step_up", func(t *testing.T) {
@@ -147,7 +122,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 			t.Fatalf("RemovePasskey = %v", err)
 		}
 		before := len(sessionsOf(t, p.mem, u.ID))
-		if _, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, access.ErrUnknownCredential) {
+		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, access.ErrUnknownCredential) {
 			t.Errorf("sign-in with the deleted passkey = %v, want access.ErrUnknownCredential", err)
 		}
 		if after := len(sessionsOf(t, p.mem, u.ID)); after != before {
@@ -178,12 +153,12 @@ func TestPasskeyCeremonies(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
-		first, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev)
+		first, err := p.signIn(t.Context(), t, localClient, dev)
 		if err != nil || first.CloneWarning {
 			t.Fatalf("first sign-in = %v, clone warning %t; want a clean sign-in", err, first.CloneWarning)
 		}
 		dev.SignCount = 0
-		second, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev)
+		second, err := p.signIn(t.Context(), t, localClient, dev)
 		if err != nil || !second.CloneWarning {
 			t.Errorf("sign-in with a regressed counter = %v, clone warning %t; want a sign-in with the warning", err, second.CloneWarning)
 		}
@@ -195,7 +170,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		before := len(sessionsOf(t, p.mem, u.ID))
-		if _, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, access.ErrAuthBackend) {
+		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("sign-in whose custody write fails = %v, want access.ErrAuthBackend", err)
 		}
 		if after := len(sessionsOf(t, p.mem, u.ID)); after != before {
@@ -214,7 +189,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 			t.Fatalf("UpdateUser: %v", err)
 		}
 		before := len(sessionsOf(t, p.mem, u.ID))
-		if _, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("a disabled user's passkey sign-in = %v, want ErrInvalidCredentials", err)
 		}
 		if after := len(sessionsOf(t, p.mem, u.ID)); after != before || len(eventsOf(p.events, account.EventSignedIn)) != 0 {
@@ -231,7 +206,7 @@ func TestBeginRequestLimit(t *testing.T) {
 		return err
 	}
 	login := func(ctx context.Context, p *pkFixture, c account.Client) error {
-		_, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin, account.LoginModal)
+		_, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin)
 		return err
 	}
 	for name, begin := range map[string]func(context.Context, *pkFixture, account.Client) error{"login": login, "setup": setup} {
@@ -270,11 +245,11 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 	aliceP, _ := p.signedInVia(t, alice, access.MethodPassword)
 	bobP, _ := p.signedInVia(t, bob, access.MethodPassword)
 	loginID := func(t *testing.T) (string, []byte) {
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin, account.LoginModal)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin: %v", err)
 		}
-		return pc.ID, dev.Assert(browserJSON(t, pc.Assertion))
+		return pc.ID, dev.Assert(pc.Options)
 	}
 	t.Run("unknown_id", func(t *testing.T) {
 		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, strings.Repeat("ab", 32), strings.NewReader("{}")); !errors.Is(err, access.ErrCeremonyInvalid) {
@@ -302,7 +277,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 			t.Fatalf("PasskeyRegisterBegin: %v", err)
 		}
 		other := accesstest.NewPasskeyDevice(t)
-		body := other.Register(browserJSON(t, pc.Creation))
+		body := other.Register(pc.Options)
 		if _, err := p.svc.PasskeyRegisterFinish(t.Context(), bobP, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("bob finishing alice's registration = %v, want ErrCeremonyInvalid", err)
 		}
@@ -372,7 +347,7 @@ func TestPasskeysUnavailable(t *testing.T) {
 	body := func() *strings.Reader { return strings.NewReader("{}") }
 	for name, op := range map[string]func() error{
 		"login_begin": func() error {
-			_, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, origin, account.LoginModal)
+			_, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, origin)
 			return err
 		},
 		"login_finish": func() error {
@@ -763,7 +738,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 		e := setup(t)
 		c := localClient
 		c.Device = e.spent
-		in, err := e.p.signIn(t.Context(), t, c, account.LoginModal, e.dev)
+		in, err := e.p.signIn(t.Context(), t, c, e.dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
 		}
@@ -791,7 +766,7 @@ func TestPasskeyDeviceCookie(t *testing.T) {
 		passwordUser(t, e.p.mem, e.p.hasher, "bob", goodPassword)
 		c := localClient
 		c.Device = e.p.deviceCookie(t, localClient, "bob", goodPassword)
-		in, err := e.p.signIn(t.Context(), t, c, account.LoginModal, e.dev)
+		in, err := e.p.signIn(t.Context(), t, c, e.dev)
 		if err != nil {
 			t.Fatalf("passkey sign-in = %v", err)
 		}
@@ -814,7 +789,7 @@ func TestPasskeySignInLeavesFailureRecords(t *testing.T) {
 	}
 	beforeU, _ := record(t, p.mem, p.svc, "alice", false)
 	beforeT, _ := record(t, p.mem, p.svc, "alice", true)
-	in, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev)
+	in, err := p.signIn(t.Context(), t, localClient, dev)
 	if err != nil {
 		t.Fatalf("passkey sign-in = %v", err)
 	}

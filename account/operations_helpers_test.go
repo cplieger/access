@@ -227,7 +227,7 @@ func (w *opWorld) secondPasskey(t *testing.T) (account.PendingCeremony, []byte) 
 	if err != nil {
 		t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 	}
-	return pc, w.devs[w.alice.ID].Assert(browserJSON(t, pc.Assertion))
+	return pc, w.devs[w.alice.ID].Assert(pc.Options)
 }
 
 // recoveryTicket gives alice a TOTP record and a recovery code, and
@@ -422,7 +422,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("RegisterPasskeyBegin = %v", err)
 			}
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) error {
@@ -526,7 +526,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("PendingPasskeyBegin = %v", err)
 			}
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -577,7 +577,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -600,16 +600,16 @@ func publicOperations() []operation {
 		}},
 		{name: "PasskeyLoginBegin", class: classPublic, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.PasskeyLoginBegin(ctx, w.client, w.origin, account.LoginModal)
+				_, err := w.svc.PasskeyLoginBegin(ctx, w.client, w.origin)
 				return err
 			}, want: none}
 		}},
 		{name: "PasskeyLoginFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.PasskeyLoginBegin(t.Context(), localClient, w.origin, account.LoginModal)
+			pc, err := w.svc.PasskeyLoginBegin(t.Context(), localClient, w.origin)
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin = %v", err)
 			}
-			body := w.devs[w.alice.ID].Assert(browserJSON(t, pc.Assertion))
+			body := w.devs[w.alice.ID].Assert(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -787,7 +787,7 @@ func sessionOperations() []operation {
 			b, pc := finishWith(t, w, classSession, p, func(q access.Principal) (account.PendingCeremony, error) {
 				return w.svc.StepUpPasskeyBegin(t.Context(), q, w.origin)
 			})
-			body := w.devs[w.owner(t, b).ID].Assert(browserJSON(t, pc.Assertion))
+			body := w.devs[w.owner(t, b).ID].Assert(pc.Options)
 			return opCall{
 				run: func(ctx context.Context) error {
 					_, err := w.svc.StepUpPasskeyFinish(ctx, w.client, p, pc.ID, bytes.NewReader(body))
@@ -921,7 +921,7 @@ func recentOperations() []operation {
 			_, pc := finishWith(t, w, classRecentAuth, p, func(q access.Principal) (account.PendingCeremony, error) {
 				return w.svc.PasskeyRegisterBegin(t.Context(), w.client, q, w.origin, account.SecondFactorProof{})
 			})
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var reg account.Registered
 			return opCall{
 				run: func(ctx context.Context) (err error) {

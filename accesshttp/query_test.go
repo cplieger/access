@@ -37,9 +37,6 @@ func TestQueryDecode(t *testing.T) {
 		name, route, query string
 		want               any
 	}{
-		{"mediation_conditional", "authLoginPasskeyBegin", "mediation=conditional", PasskeyBeginQuery{Mediation: "conditional"}},
-		{"mediation_absent", "authLoginPasskeyBegin", "", PasskeyBeginQuery{}},
-		{"unknown_key_ignored", "authLoginPasskeyBegin", "iss=x&mediation=conditional", PasskeyBeginQuery{Mediation: "conditional"}},
 		{"key", "authAdminUsers", "key=42", AdminUsersQuery{Key: 42}},
 		{"key_absent", "authAdminUsers", "other=1", AdminUsersQuery{}},
 		{"signin_redirect", "authOIDCStartSignIn", "redirect=%2Fsettings%3Ftab%3D1", OIDCSignInQuery{Redirect: "/settings?tab=1"}},
@@ -66,8 +63,6 @@ func TestQueryDecode(t *testing.T) {
 	refused := []struct {
 		name, route, query, key string
 	}{
-		{"mediation_other", "authLoginPasskeyBegin", "mediation=x", "mediation"},
-		{"mediation_repeated", "authLoginPasskeyBegin", "mediation=conditional&mediation=conditional", "mediation"},
 		{"key_zero", "authAdminUsers", "key=0", "key"},
 		{"key_negative", "authAdminUsers", "key=-1", "key"},
 		{"key_text", "authAdminUsers", "key=x", "key"},
@@ -80,7 +75,6 @@ func TestQueryDecode(t *testing.T) {
 		{"key_after_semicolon", "authAdminUsers", "x=1;key=2", "key"},
 		{"key_escaped_and_plain", "authAdminUsers", "%6Bey=1&key=2", "key"},
 		{"key_escaped_malformed", "authAdminUsers", "%6Bey=%ZZ", "key"},
-		{"mediation_malformed_escape", "authLoginPasskeyBegin", "mediation=%ZZ", "mediation"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {

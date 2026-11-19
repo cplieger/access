@@ -57,9 +57,9 @@ func (s stubAccount) PasswordLogin(ctx context.Context, c account.Client, in acc
 	return stubbed(s, "PasswordLogin", func() (account.LoginResult, error) { return s.accountAPI.PasswordLogin(ctx, c, in) })
 }
 
-func (s stubAccount) PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
+func (s stubAccount) PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "PasskeyLoginBegin", func() (account.PendingCeremony, error) {
-		return s.accountAPI.PasskeyLoginBegin(ctx, c, origin, mode)
+		return s.accountAPI.PasskeyLoginBegin(ctx, c, origin)
 	})
 }
 

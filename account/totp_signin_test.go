@@ -619,7 +619,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
-		return f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion))))
+		return f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 	}
 	t.Run("signs_in", func(t *testing.T) {
 		t.Parallel()
@@ -655,7 +655,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
-		body := dev.Assert(browserJSON(t, pc.Assertion))
+		body := dev.Assert(pc.Options)
 		if _, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); err != nil {
 			t.Fatalf("first finish = %v", err)
 		}

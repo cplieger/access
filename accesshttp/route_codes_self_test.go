@@ -79,7 +79,7 @@ func (e *env) stepUpFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.Pa
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
-	body := dev.Assert(jsonBytes(t, pc.Assertion))
+	body := dev.Assert(pc.Options)
 	if edit != nil {
 		body = edit(body)
 	}
@@ -101,7 +101,7 @@ func (e *env) registerFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.
 	if dev == nil {
 		dev = accesstest.NewPasskeyDevice(t)
 	}
-	body := dev.Register(jsonBytes(t, pc.Creation))
+	body := dev.Register(pc.Options)
 	if edit != nil {
 		body = edit(body)
 	}
@@ -115,11 +115,11 @@ func (e *env) registerFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.
 // the session cookie, whose AuthMethod is passkey.
 func (e *env) passkeySession(t testing.TB, dev *accesstest.PasskeyDevice) *http.Cookie {
 	t.Helper()
-	pc, err := e.svc.PasskeyLoginBegin(t.Context(), account.Client{Secure: true}, testOriginOf(t), account.LoginModal)
+	pc, err := e.svc.PasskeyLoginBegin(t.Context(), account.Client{Secure: true}, testOriginOf(t))
 	if err != nil {
 		t.Fatalf("PasskeyLoginBegin: %v", err)
 	}
-	in, err := e.svc.PasskeyLoginFinish(t.Context(), account.Client{Secure: true}, pc.ID, bytes.NewReader(dev.Assert(jsonBytes(t, pc.Assertion))))
+	in, err := e.svc.PasskeyLoginFinish(t.Context(), account.Client{Secure: true}, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 	if err != nil {
 		t.Fatalf("PasskeyLoginFinish: %v", err)
 	}

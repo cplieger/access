@@ -351,7 +351,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, proof); err != nil {
 			t.Fatalf("RemoveTOTP with a passkey = %v", err)
 		}
@@ -371,8 +371,8 @@ func TestRemoveTOTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
-		if _, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion)))); err != nil {
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
+		if _, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil {
 			t.Fatalf("StepUpPasskeyFinish = %v", err)
 		}
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), proof); !errors.Is(err, access.ErrCeremonyInvalid) {
@@ -644,7 +644,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
 		other := mustPut(t, cache, account.PurposeAddPasskey, access.User{ID: 999}, time.Now())
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); !isRefused(err) {
 			t.Fatalf("PasskeyRegisterBegin with the list full = %v, want refused", err)
 		}
@@ -681,7 +681,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		var oe *access.OriginError
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), proof); !errors.As(err, &oe) {
 			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
@@ -710,7 +710,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))); err != nil {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.ProofPasskey(pc.ID, dev.Assert(pc.Options))); err != nil {
 			t.Errorf("RemovePasskey with its own assertion = %v", err)
 		}
 	})

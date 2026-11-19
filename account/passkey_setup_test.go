@@ -35,7 +35,7 @@ func (p *pkFixture) beginSetup(t testing.TB, token access.Secret, dev *accesstes
 	if err != nil {
 		t.Fatalf("SetupPasskeyBegin: %v", err)
 	}
-	return pc.ID, dev.Register(browserJSON(t, pc.Creation))
+	return pc.ID, dev.Register(pc.Options)
 }
 
 func TestPasskeySetup(t *testing.T) {
@@ -84,7 +84,7 @@ func TestPasskeySetup(t *testing.T) {
 			if signed := eventsOf(p.events, account.EventSignedIn); len(signed) != 1 || signed[0].Method != access.MethodPasskey || signed[0].UserID != u.ID {
 				t.Errorf("EventSignedIn = %+v, want the owner's passkey sign-in", signed)
 			}
-			if again, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev); err != nil || again.User.ID != u.ID {
+			if again, err := p.signIn(t.Context(), t, localClient, dev); err != nil || again.User.ID != u.ID {
 				t.Errorf("the owner's later passkey sign-in = %v, want it signed in", err)
 			}
 		})
