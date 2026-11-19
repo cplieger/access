@@ -185,8 +185,8 @@ type pendingCache struct {
 // newPendingCache bounds each ceremony list at maxCeremonies.
 func newPendingCache(maxCeremonies int) *pendingCache {
 	c := &pendingCache{byID: make(map[string]*pendingEntry), byOwner: make(map[owner]*pendingEntry)}
-	c.lists[listCeremony] = entryList{lifetime: webauthn.CeremonyTimeout, max: maxCeremonies}
-	c.lists[listOwnedCeremony] = entryList{lifetime: webauthn.CeremonyTimeout, max: maxCeremonies}
+	c.lists[listCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
+	c.lists[listOwnedCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
 	c.lists[listSignIn] = entryList{lifetime: ticketLifetime, max: maxPendingSignIns}
 	c.lists[listEnrolment] = entryList{lifetime: ticketLifetime, max: maxEnrolments}
 	c.lists[listDraft] = entryList{lifetime: ticketLifetime, max: maxDrafts}
@@ -337,7 +337,7 @@ func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, 
 // from now, replacing an earlier one; false when the ticket is gone. The
 // ceremony ends with its ticket, so the ticket lists bound it.
 func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pending, now time.Time) (string, bool) { //nolint:gocritic // hugeParam: the entry keeps its own copy
-	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(webauthn.CeremonyTimeout)}
+	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(access.PasskeyCeremonyTimeout)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t, ok := c.byID[ticketID]

@@ -270,8 +270,8 @@ func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 		_, err := NewProvider(t.Context(), Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb"})
 		return err
 	}
-	if err := newWith("client"); !errors.Is(err, ErrDiscovery) || errors.Is(err, ErrProviderInvalid) {
-		t.Errorf("NewProvider with a short client ID = %v, want ErrDiscovery from the unreachable issuer", err)
+	if err := newWith("client"); !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
+		t.Errorf("NewProvider with a short client ID = %v, want access.ErrOIDCDiscovery from the unreachable issuer", err)
 	}
 	if err := newWith(strings.Repeat("c", access.MaxSealPayload)); !errors.Is(err, ErrConfigInvalid) || !errors.Is(err, access.ErrSealTooLarge) {
 		t.Errorf("NewProvider with a %d-byte client ID = %v, want ErrConfigInvalid matching access.ErrSealTooLarge", access.MaxSealPayload, err)
@@ -317,8 +317,8 @@ func TestValidateSizesTheFlow(t *testing.T) {
 		if err := fits.Validate(); err != nil {
 			t.Errorf("own sealer %t: Validate of the longest that fits = %v, want nil", withOwn, err)
 		}
-		if _, err := NewProvider(t.Context(), fits); !errors.Is(err, ErrDiscovery) {
-			t.Errorf("own sealer %t: NewProvider of the longest that fits = %v, want ErrDiscovery from the unreachable issuer", withOwn, err)
+		if _, err := NewProvider(t.Context(), fits); !errors.Is(err, access.ErrOIDCDiscovery) {
+			t.Errorf("own sealer %t: NewProvider of the longest that fits = %v, want access.ErrOIDCDiscovery from the unreachable issuer", withOwn, err)
 		}
 		over := configWith(strings.Repeat("c", filled+1), withOwn)
 		if err := over.Validate(); !errors.Is(err, ErrConfigInvalid) {
@@ -345,7 +345,7 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	}) - 1
 	p := &Provider{cfg: configWith(strings.Repeat("c", longest))}
 	session := access.CookieConfig{Name: strings.Repeat("n", access.MaxCookieNameBytes)}
-	redirect := "/" + strings.Repeat("a", MaxRedirectBytes-1)
+	redirect := "/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1)
 	for name, req := range map[string]BeginRequest{
 		"step_up": {Intent: IntentStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), UserID: math.MaxInt64, Redirect: redirect},
 		"invite":  {Intent: IntentInvite, InviteHash: []byte(strings.Repeat("f", MaxInviteHashBytes)), Redirect: redirect},
@@ -373,8 +373,8 @@ func TestBeginRequestInviteHash(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{0: false, 1: true, MaxInviteHashBytes: true, MaxInviteHashBytes + 1: false} {
 		req := BeginRequest{Intent: IntentInvite, InviteHash: make([]byte, n)}
-		if err := req.check(); (err == nil) != ok || err != nil && !errors.Is(err, ErrFlowInvalid) {
-			t.Errorf("check() of a %d-byte invite hash = %v, want ok %t, else ErrFlowInvalid", n, err, ok)
+		if err := req.check(); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
+			t.Errorf("check() of a %d-byte invite hash = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
 		}
 	}
 }
@@ -383,8 +383,8 @@ func TestBeginRequestSessionIDBound(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{64: true, 65: false} {
 		req := BeginRequest{Intent: IntentLink, SessionID: strings.Repeat("f", n), UserID: 1}
-		if err := req.check(); (err == nil) != ok || err != nil && !errors.Is(err, ErrFlowInvalid) {
-			t.Errorf("check() of a %d-byte session ID = %v, want ok %t, else ErrFlowInvalid", n, err, ok)
+		if err := req.check(); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
+			t.Errorf("check() of a %d-byte session ID = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
 		}
 	}
 }

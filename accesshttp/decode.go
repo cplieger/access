@@ -12,11 +12,10 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 // maxBodyBytes caps every JSON body (WebAuthn finish bodies have their own
-// cap, webauthn.MaxResponseBytes).
+// cap, access.MaxPasskeyResponseBytes).
 const maxBodyBytes = 4 << 10
 
 // secretFields are the request keys that hold a password or a token. The
@@ -71,7 +70,7 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, erro
 // readCredential reads a WebAuthn finish body before account sees it, so an
 // overlong one is refused before its ceremony is spent or anything parses.
 func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
-	data, err := readBody(w, r, webauthn.MaxResponseBytes)
+	data, err := readBody(w, r, access.MaxPasskeyResponseBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +119,7 @@ func decodeProof(w http.ResponseWriter, r *http.Request) (account.SecondFactorPr
 	if r.ContentLength == 0 {
 		return account.SecondFactorProof{}, nil
 	}
-	req, err := decodeJSONUpTo[SecondFactorProof](w, r, webauthn.MaxResponseBytes)
+	req, err := decodeJSONUpTo[SecondFactorProof](w, r, access.MaxPasskeyResponseBytes)
 	if err != nil {
 		return account.SecondFactorProof{}, err
 	}

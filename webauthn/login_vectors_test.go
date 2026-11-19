@@ -105,7 +105,7 @@ func mldsaCredential(t *testing.T, alg int, params mldsa.Parameters, seed byte) 
 		rp: mustNew(t, RPConfig{ID: vectorRPID}),
 		st: &ceremonyState{
 			kind: ceremonyRegistration, challenge: challenge, origin: mustParseOrigin(t, vectorOrigin),
-			userHandle: user.WebAuthnID(), expires: time.Now().Add(CeremonyTimeout),
+			userHandle: user.WebAuthnID(), expires: time.Now().Add(access.PasskeyCeremonyTimeout),
 		},
 		user: user,
 		m: map[string]any{

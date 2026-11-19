@@ -132,14 +132,14 @@ type Provider struct {
 	cfg      Config
 }
 
-// NewProvider refuses a cfg that fails Validate, then fetches discovery
-// and the JWK Set through cfg's client, following no redirect; no error
-// names a URL. It fails with ErrDiscovery when either could not be fetched
-// or answered other than 200, and with ErrProviderInvalid when the provider
-// answered with a body past 1 MiB, a document that is not one JSON object,
-// names another issuer, has no accepted algorithm or, naming the field, an
-// endpoint outside the https rule (http only under a loopback http
-// issuer), or a JWK Set that is malformed or holds no usable key.
+// NewProvider refuses a cfg that fails Validate, then fetches discovery and the
+// JWK Set through cfg's client, following no redirect; no error names a URL. It
+// fails with access.ErrOIDCDiscovery when either could not be fetched or
+// answered other than 200, and with access.ErrOIDCProviderInvalid when the
+// provider answered with a body past 1 MiB, a document that is not one JSON
+// object, names another issuer, has no accepted algorithm or, naming the field,
+// an endpoint outside the https rule (http only under a loopback http issuer),
+// or a JWK Set that is malformed or holds no usable key.
 func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:gocritic // hugeParam: by value, so the caller's config stays its own while NewProvider fills defaults
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -162,13 +162,14 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 	}, nil
 }
 
-// providerFailure is err from discovery under ErrProviderInvalid when the
-// provider answered with what discovery refuses, else under ErrDiscovery.
+// providerFailure is err from discovery under access.ErrOIDCProviderInvalid
+// when the provider answered with what discovery refuses, else under
+// access.ErrOIDCDiscovery.
 func providerFailure(err error) error {
 	if errors.Is(err, discovery.ErrDocument) || errors.Is(err, discovery.ErrKeys) {
-		return fmt.Errorf("%w: %w", ErrProviderInvalid, err)
+		return fmt.Errorf("%w: %w", access.ErrOIDCProviderInvalid, err)
 	}
-	return fmt.Errorf("%w: %w", ErrDiscovery, err)
+	return fmt.Errorf("%w: %w", access.ErrOIDCDiscovery, err)
 }
 
 // Issuer returns cfg.IssuerURL, the issuer every ID token this provider

@@ -57,7 +57,7 @@ func (s stubAccount) PasswordLogin(ctx context.Context, c account.Client, in acc
 	return stubbed(s, "PasswordLogin", func() (account.LoginResult, error) { return s.accountAPI.PasswordLogin(ctx, c, in) })
 }
 
-func (s stubAccount) PasskeyLoginBegin(ctx context.Context, c account.Client, origin webauthn.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
+func (s stubAccount) PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
 	return stubbed(s, "PasskeyLoginBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.PasskeyLoginBegin(ctx, c, origin, mode)
 	})
@@ -162,7 +162,7 @@ func (s stubAccount) ReenableMethod(ctx context.Context, p access.Principal, met
 	return stubbedErr(s, "ReenableMethod", func() error { return s.accountAPI.ReenableMethod(ctx, p, method) })
 }
 
-func (s stubAccount) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "StepUpPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.StepUpPasskeyBegin(ctx, p, origin)
 	})
@@ -178,7 +178,7 @@ func (s stubAccount) Passkeys(ctx context.Context, p access.Principal) ([]accoun
 	return stubbed(s, "Passkeys", func() ([]account.Passkey, error) { return s.accountAPI.Passkeys(ctx, p) })
 }
 
-func (s stubAccount) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin webauthn.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
+func (s stubAccount) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
 	return stubbed(s, "PasskeyRegisterBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.PasskeyRegisterBegin(ctx, c, p, origin, proof)
 	})
@@ -188,7 +188,7 @@ func (s stubAccount) SignInWithCode(ctx context.Context, c account.Client, ticke
 	return stubbed(s, "SignInWithCode", func() (account.LoginResult, error) { return s.accountAPI.SignInWithCode(ctx, c, ticket, code) })
 }
 
-func (s stubAccount) SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "SecondFactorPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.SecondFactorPasskeyBegin(ctx, c, ticket, origin)
 	})
@@ -206,7 +206,7 @@ func (s stubAccount) SetCredentialPassword(ctx context.Context, c account.Client
 	})
 }
 
-func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "SetCredentialPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.SetCredentialPasskeyBegin(ctx, c, ticket, origin)
 	})
@@ -226,7 +226,7 @@ func (s stubAccount) PendingTOTPFinish(ctx context.Context, c account.Client, ti
 	return stubbed(s, "PendingTOTPFinish", func() (account.EnrolmentResult, error) { return s.accountAPI.PendingTOTPFinish(ctx, c, ticket, code) })
 }
 
-func (s stubAccount) PendingPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) PendingPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "PendingPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.PendingPasskeyBegin(ctx, c, ticket, origin)
 	})

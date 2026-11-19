@@ -5,11 +5,13 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/access"
 )
 
 // clientDataCase is WebAuthn §16.2's registration challenge, the origin it
 // was made at, and a clientDataJSON written by the test.
-func clientDataCase(t *testing.T) (challenge []byte, origin Origin) {
+func clientDataCase(t *testing.T) (challenge []byte, origin access.Origin) {
 	t.Helper()
 	return s16Section(t, "16.2").Registration.bytes(t, "challenge"), mustParseOrigin(t, vectorOrigin)
 }
@@ -61,8 +63,8 @@ func clientDataJSON(typ, challenge, origin, extra string) []byte {
 }
 
 // TestVerifyClientData_WebAuthn5_8_1_refusals checks each member against the
-// ceremony: type, the challenge as the strict unpadded base64url of its
-// bytes, the origin byte for byte as the ceremony's Origin serializes it, and
+// ceremony: type, the challenge as the strict unpadded base64url of its bytes,
+// the origin byte for byte as the ceremony's access.Origin serializes it, and
 // no frame.
 func TestVerifyClientData_WebAuthn5_8_1_refusals(t *testing.T) {
 	t.Parallel()

@@ -28,8 +28,8 @@ const (
 // plain c is access.ErrHTTPSRequired, a nil RP() ErrPasskeysUnavailable and an
 // unknown mode an error; a call past those counts against c's IP request limit
 // (*ratelimit.RefusedError) before the pending cache grows. An origin the
-// relying party refuses is its *webauthn.OriginError.
-func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin webauthn.Origin, mode LoginMode) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// relying party refuses is its *access.OriginError.
+func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.Origin, mode LoginMode) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
 		return PendingCeremony{}, err
 	}
@@ -69,9 +69,10 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin webauthn
 // session for the asserting user, with a device cookie that keeps the ID of
 // c.Device when that is valid for the user. A plain c is
 // access.ErrHTTPSRequired, an unknown, spent, expired or other ceremony
-// ErrCeremonyInvalid, a credential no user holds webauthn.ErrUnknownCredential,
-// and a disabled or dormant user ErrInvalidCredentials, after the credential's
-// custody update is stored. CloneWarning reports a regressed sign counter.
+// access.ErrCeremonyInvalid, a credential no user holds
+// access.ErrUnknownCredential, and a disabled or dormant user
+// ErrInvalidCredentials, after the credential's custody update is stored.
+// CloneWarning reports a regressed sign counter.
 func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(plainRefused, c.Secure)
 	if err != nil {
@@ -87,7 +88,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			}
 			entry, ok := s.pending.take(ceremonyID, purposeLogin, s.now())
 			if !ok {
-				return ErrCeremonyInvalid
+				return access.ErrCeremonyInvalid
 			}
 			var verifyErr error
 			res, verifyErr = webauthn.CompleteLogin(ctx, rp, ceremonyStore{s.store}, entry.ceremony, body)
@@ -116,10 +117,10 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 // nil RP() ErrPasskeysUnavailable, and a dormant user ErrSSOOnly. While the
 // user holds a second factor it takes proof, which verifyProof answers and
 // spends last: a full list's *ratelimit.RefusedError and the origin's
-// *webauthn.OriginError answer before it, spending no code or step-up
+// *access.OriginError answer before it, spending no code or step-up
 // ceremony, and a passkey proof's ceremony is used once, verified or not.
 // The ceremony replaces the user's earlier one.
-func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, origin webauthn.Origin, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, origin access.Origin, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(plainRefused, p.Secure, p)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -176,9 +177,10 @@ func (s *Service) proveIfHeld(ctx context.Context, r Rules, c Client, p access.P
 // PasskeyRegisterFinish stores the passkey ceremonyID enrols for p's own user,
 // named by webauthn.PasskeyFriendlyName against the user's passkeys, and
 // rotates p's session into Issued, in one Update. A plain p is
-// access.ErrHTTPSRequired, a ceremony another user began ErrCeremonyInvalid,
-// and a credential already registered to any user ErrDuplicateCredential.
-// The same Update runs the recovery code's issue rule (issueRecoveryIn).
+// access.ErrHTTPSRequired, a ceremony another user began
+// access.ErrCeremonyInvalid, and a credential already registered to any user
+// ErrDuplicateCredential. The same Update runs the recovery code's issue rule
+// (issueRecoveryIn).
 func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (Registered, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginRecentSession(plainRefused, p.Secure, p)
 	if err != nil {
@@ -237,7 +239,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 // ErrSSOOnly, and a user holding no such passkey ErrNotFound. The ceremony
 // replaces the user's earlier step-up ceremony; while its list is full a
 // newcomer is a *ratelimit.RefusedError.
-func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin webauthn.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if _, err := s.beginOver(plainRefused, p.Secure); err != nil {
 		return PendingCeremony{}, err
 	}
@@ -278,9 +280,9 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 // passkeys p's user holds now, and rotates p's session to AuthTime now and
 // AuthMethod MethodPasskey, returning in Issued a device cookie that keeps the
 // ID of c.Device when that is valid for the user. A plain c or p is
-// access.ErrHTTPSRequired, a ceremony another user began ErrCeremonyInvalid,
-// a dormant user ErrSSOOnly,
-// and a session rotated or ended meanwhile ErrSessionGone.
+// access.ErrHTTPSRequired, a ceremony another user began
+// access.ErrCeremonyInvalid, a dormant user ErrSSOOnly, and a session rotated
+// or ended meanwhile ErrSessionGone.
 func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Principal, ceremonyID string, body io.Reader) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	if _, err := s.beginOver(plainRefused, c.Secure && p.Secure); err != nil {
 		return Issued{}, err
@@ -560,11 +562,11 @@ func (s *Service) webauthnUser(ctx context.Context, u *access.User) (*webauthn.U
 
 // takeOwn takes p's own pending ceremony id of purpose: one that is
 // unknown, spent, expired, of another purpose or another user's is
-// ErrCeremonyInvalid, and is spent all the same.
+// access.ErrCeremonyInvalid, and is spent all the same.
 func (s *Service) takeOwn(id string, purpose pendingPurpose, p access.Principal) (pending, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	entry, ok := s.pending.take(id, purpose, s.now())
 	if !ok || entry.user.ID != p.User.ID {
-		return pending{}, ErrCeremonyInvalid
+		return pending{}, access.ErrCeremonyInvalid
 	}
 	return entry, nil
 }

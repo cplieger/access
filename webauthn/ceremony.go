@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"time"
+
+	"github.com/cplieger/access"
 )
 
 // ceremonyKind is the Begin function a ceremony came from, which decides the
@@ -29,7 +31,7 @@ type ceremonyState struct {
 	expires time.Time
 	// origin is the one the ceremony began at, which passed CheckOrigin; the
 	// response's client data must name it.
-	origin    Origin
+	origin    access.Origin
 	challenge []byte
 	// userHandle is the user's WebAuthn ID, for registration and
 	// reauthentication.
@@ -45,7 +47,7 @@ type ceremonyState struct {
 func (st *ceremonyState) check(kind ceremonyKind) error {
 	switch {
 	case st == nil:
-		return ErrCeremonyUnbound
+		return access.ErrCeremonyInvalid
 	case st.kind != kind:
 		return errCeremonyKind
 	case !time.Now().Before(st.expires):

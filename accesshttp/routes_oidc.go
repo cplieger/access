@@ -138,7 +138,7 @@ func (h *Handler) completeCallback(c *call) (oidc.Flow, error) {
 	if err != nil {
 		return oidc.Flow{}, err
 	}
-	flow, claims, err := p.Finish(c.w, c.r, h.acct.Authenticator().Cookie(), oidc.Callback(queryOf[OIDCCallbackQuery](c)))
+	flow, claims, err := p.Finish(c.w, c.r, h.acct.Authenticator().Cookie(), access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
 	if err != nil {
 		return flow, err
 	}

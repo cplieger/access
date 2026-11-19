@@ -718,7 +718,7 @@ func TestPendingEnrolment(t *testing.T) {
 		if _, err := f.svc.PendingPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); err != nil {
 			t.Fatalf("first finish = %v", err)
 		}
-		if _, err := f.svc.PendingPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := f.svc.PendingPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("the finish replayed = %v, want ErrCeremonyInvalid", err)
 		}
 	})

@@ -14,7 +14,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 const sweepEvery = time.Minute
@@ -696,7 +695,7 @@ func TestSweepPrunesPending(t *testing.T) {
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		cache := account.PendingOf(f.svc)
 		mustPut(t, cache, account.PurposeLogin, *u, time.Now())
-		time.Sleep(webauthn.CeremonyTimeout)
+		time.Sleep(access.PasskeyCeremonyTimeout)
 		tick()
 		if n := cache.Len(); n != 0 {
 			t.Errorf("pending entries a ceremony timeout and a tick after the put = %d, want 0", n)

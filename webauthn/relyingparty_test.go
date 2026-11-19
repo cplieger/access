@@ -3,6 +3,8 @@ package webauthn
 import (
 	"testing"
 	"time"
+
+	"github.com/cplieger/access"
 )
 
 // TestRelyingParty_ID pins the accessor a consumer reads to compare a stored
@@ -50,9 +52,9 @@ func TestCeremony_Expires_matchesTheConfiguredTimeout(t *testing.T) {
 		t.Fatalf("BeginLogin: %v", err)
 	}
 	got := ceremony.Expires()
-	lo, hi := before.Add(CeremonyTimeout), time.Now().Add(CeremonyTimeout)
+	lo, hi := before.Add(access.PasskeyCeremonyTimeout), time.Now().Add(access.PasskeyCeremonyTimeout)
 	if got.Before(lo) || got.After(hi) {
-		t.Errorf("Ceremony.Expires() = %v, want within [%v, %v] (CeremonyTimeout %v)", got, lo, hi, CeremonyTimeout)
+		t.Errorf("Ceremony.Expires() = %v, want within [%v, %v] (access.PasskeyCeremonyTimeout %v)", got, lo, hi, access.PasskeyCeremonyTimeout)
 	}
 }
 
@@ -69,16 +71,16 @@ func TestCeremony_zeroValueHasNoDeadline(t *testing.T) {
 
 // exampleOrigin is the origin every ceremony test begins at: the relying
 // party's own https origin, which both arms of CheckOrigin admit.
-func exampleOrigin(t *testing.T) Origin {
+func exampleOrigin(t *testing.T) access.Origin {
 	t.Helper()
 	return mustParseOrigin(t, "https://example.com")
 }
 
-func mustParseOrigin(t testing.TB, raw string) Origin {
+func mustParseOrigin(t testing.TB, raw string) access.Origin {
 	t.Helper()
-	o, err := ParseOrigin(raw)
+	o, err := access.ParseOrigin(raw)
 	if err != nil {
-		t.Fatalf("ParseOrigin(%q): %v", raw, err)
+		t.Fatalf("access.ParseOrigin(%q): %v", raw, err)
 	}
 	return o
 }

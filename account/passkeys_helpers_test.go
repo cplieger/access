@@ -17,13 +17,13 @@ import (
 type pkFixture struct {
 	*pwFixture
 	rp     *webauthn.RelyingParty
-	origin webauthn.Origin
+	origin access.Origin
 }
 
 func newPK(t testing.TB, o pwOptions) *pkFixture {
 	t.Helper()
 	rp := newRP(t)
-	origin, err := webauthn.ParseOrigin("https://" + rpID)
+	origin, err := access.ParseOrigin("https://" + rpID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -39,9 +39,9 @@ func newPK(t testing.TB, o pwOptions) *pkFixture {
 
 // rejectedOrigin is an origin on another site, which rpID's relying party
 // refuses (WebAuthn L3 §7.1: the origin must be one the relying party expects).
-func rejectedOrigin(t testing.TB) webauthn.Origin {
+func rejectedOrigin(t testing.TB) access.Origin {
 	t.Helper()
-	origin, err := webauthn.ParseOrigin("https://other.test")
+	origin, err := access.ParseOrigin("https://other.test")
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

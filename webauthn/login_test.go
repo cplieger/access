@@ -113,7 +113,7 @@ func assertCase(t testing.TB, kind ceremonyKind, half vectorHalf, cred access.Pa
 		kind:      kind,
 		challenge: half.bytes(t, "challenge"),
 		origin:    mustParseOrigin(t, vectorOrigin),
-		expires:   time.Now().Add(CeremonyTimeout),
+		expires:   time.Now().Add(access.PasskeyCeremonyTimeout),
 	}
 	if kind == ceremonyReauthentication {
 		st.userHandle = user.WebAuthnID()
@@ -302,8 +302,8 @@ var bothKinds = []struct {
 }{{"login", ceremonyLogin}, {"reauthentication", ceremonyReauthentication}}
 
 // TestVerifyLogin_WebAuthn7_2_ceremony checks that the response answers this
-// login: a ceremony from a Begin function (ErrCeremonyUnbound otherwise), of
-// the login kind, holding a challenge that has not outlived it
+// login: a ceremony from a Begin function (access.ErrCeremonyInvalid
+// otherwise), of the login kind, holding a challenge that has not outlived it
 // (WebAuthn §13.4.3).
 func TestVerifyLogin_WebAuthn7_2_ceremony(t *testing.T) {
 	t.Parallel()
@@ -312,7 +312,7 @@ func TestVerifyLogin_WebAuthn7_2_ceremony(t *testing.T) {
 		want error
 		name string
 	}{
-		{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: ErrCeremonyUnbound},
+		{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
 		{name: "a registration ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyRegistration }, want: errCeremonyKind},
 		{name: "a reauthentication ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyReauthentication }, want: errCeremonyKind},
 		{name: "a ceremony of no kind", edit: func(c *loginCase) { c.st.kind = 0 }, want: errCeremonyKind},
@@ -340,7 +340,7 @@ func TestVerifyReauthentication_WebAuthn7_2_ceremony(t *testing.T) {
 		want error
 		name string
 	}{
-		{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: ErrCeremonyUnbound},
+		{name: "no ceremony", edit: func(c *loginCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
 		{name: "a login ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyLogin }, want: errCeremonyKind},
 		{name: "a registration ceremony", edit: func(c *loginCase) { c.st.kind = ceremonyRegistration }, want: errCeremonyKind},
 		{name: "expired", edit: func(c *loginCase) { c.st.expires = time.Now().Add(-time.Second) }, want: errCeremonyExpired},
@@ -409,7 +409,7 @@ func TestVerifyLogin_WebAuthn7_2_response(t *testing.T) {
 // TestVerifyLogin_WebAuthn7_2_identification checks §7.2's identification
 // step for a user not identified before the ceremony: userHandle is
 // required, and the account it names must hold a credential record whose id
-// is rawId; anything else is ErrUnknownCredential, and a store failure is
+// is rawId; anything else is access.ErrUnknownCredential, and a store failure is
 // access.ErrAuthBackend.
 func TestVerifyLogin_WebAuthn7_2_identification(t *testing.T) {
 	t.Parallel()
@@ -420,15 +420,15 @@ func TestVerifyLogin_WebAuthn7_2_identification(t *testing.T) {
 		name string
 	}{
 		{name: "no userHandle", edit: func(c *loginCase) { c.userHandle = nil }, want: errNoUserHandle},
-		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: ErrUnknownCredential},
-		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: ErrUnknownCredential},
-		{name: "the account holds no such credential", edit: func(c *loginCase) { c.store.passkeys[42] = nil }, want: ErrUnknownCredential},
+		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: access.ErrUnknownCredential},
+		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: access.ErrUnknownCredential},
+		{name: "the account holds no such credential", edit: func(c *loginCase) { c.store.passkeys[42] = nil }, want: access.ErrUnknownCredential},
 		{name: "another credential of the account", edit: func(c *loginCase) {
 			c.store.passkeys[42] = []access.PasskeyCredential{registered(t, "16.3")}
-		}, want: ErrUnknownCredential},
+		}, want: access.ErrUnknownCredential},
 		{name: "the account lookup fails", edit: func(c *loginCase) { c.store.lookupErr = errStore }, want: access.ErrAuthBackend},
-		{name: "not found beside an account", edit: func(c *loginCase) { c.store.lookup = lookupNotFound }, want: ErrUnknownCredential},
-		{name: "found with no account", edit: func(c *loginCase) { c.store.lookup = lookupNoAccount }, want: ErrUnknownCredential},
+		{name: "not found beside an account", edit: func(c *loginCase) { c.store.lookup = lookupNotFound }, want: access.ErrUnknownCredential},
+		{name: "found with no account", edit: func(c *loginCase) { c.store.lookup = lookupNoAccount }, want: access.ErrUnknownCredential},
 		{name: "the passkey lookup fails", edit: func(c *loginCase) { c.store.passkeysErr = errStore }, want: access.ErrAuthBackend},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -440,7 +440,7 @@ func TestVerifyLogin_WebAuthn7_2_identification(t *testing.T) {
 			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(err, errStore) {
 				t.Errorf("finish = %v, want it to wrap the store's error", err)
 			}
-			if errors.Is(c.want, ErrUnknownCredential) && errors.Is(err, access.ErrAuthBackend) {
+			if errors.Is(c.want, access.ErrUnknownCredential) && errors.Is(err, access.ErrAuthBackend) {
 				t.Errorf("finish = %v, an unknown credential is not a backend failure", err)
 			}
 		})
@@ -459,9 +459,9 @@ func TestVerifyReauthentication_WebAuthn7_2_identification(t *testing.T) {
 		want error
 		name string
 	}{
-		{name: "held but not allowed", edit: func(c *loginCase) { c.st.allowed = [][]byte{[]byte("another credential")} }, want: ErrUnknownCredential},
-		{name: "no allowed credential", edit: func(c *loginCase) { c.st.allowed = nil }, want: ErrUnknownCredential},
-		{name: "deleted since Begin", edit: func(c *loginCase) { c.user.Credentials = nil }, want: ErrUnknownCredential},
+		{name: "held but not allowed", edit: func(c *loginCase) { c.st.allowed = [][]byte{[]byte("another credential")} }, want: access.ErrUnknownCredential},
+		{name: "no allowed credential", edit: func(c *loginCase) { c.st.allowed = nil }, want: access.ErrUnknownCredential},
+		{name: "deleted since Begin", edit: func(c *loginCase) { c.user.Credentials = nil }, want: access.ErrUnknownCredential},
 		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: errAssertionUser},
 	} {
 		t.Run(c.name, func(t *testing.T) {

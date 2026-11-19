@@ -10,9 +10,9 @@ Discovery reads the issuer with one trailing `/` removed, followed by `/.well-kn
 
 A failed `NewProvider` matches exactly one of two errors, and neither names a URL.
 
-`ErrDiscovery` means the provider could not be reached: the connection or TLS handshake failed, the client timed out, or the document or the key set redirected or answered with a status other than 200. A retry can succeed, so an app may retry on a short interval.
+`access.ErrOIDCDiscovery` means the provider could not be reached: the connection or TLS handshake failed, the client timed out, or the document or the key set redirected or answered with a status other than 200. A retry can succeed, so an app may retry on a short interval.
 
-`ErrProviderInvalid` means the provider answered with something access will not use. Retrying soon cannot help: show the error on the issuer field, and retry when the settings are saved or on a long interval, since the provider's administrator can fix their side. It covers:
+`access.ErrOIDCProviderInvalid` means the provider answered with something access will not use. Retrying soon cannot help: show the error on the issuer field, and retry when the settings are saved or on a long interval, since the provider's administrator can fix their side. It covers:
 
 - a document or key set over 1 MiB
 - a document that is not one JSON object, or holds a duplicate member
@@ -35,27 +35,27 @@ A `Provider` does not change after `NewProvider` returns. When the settings chan
 
 `Begin` refuses each of these before it sets any cookie:
 
-- a `Redirect` longer than `MaxRedirectBytes`, which is 512, with `ErrRedirectTooLong`
+- a `Redirect` longer than `access.MaxOIDCRedirectBytes`, which is 512, with `access.ErrOIDCRedirectTooLong`
 - a session cookie config that fails `Validate`, with `ErrConfigInvalid`
-- a `BeginRequest` whose intent is unknown, or whose session ID, user ID and invite hash do not fit its intent, with `ErrFlowInvalid`. A link or step-up needs a session ID and a positive user ID, an invite needs an `InviteHash` of at most `MaxInviteHashBytes` (64) bytes, and no intent carries a field another intent needs.
-- a request of any intent but sign-in whose `Sec-Fetch-Site` header is present and is not `same-origin`, with `ErrFlowInvalid`
+- a `BeginRequest` whose intent is unknown, or whose session ID, user ID and invite hash do not fit its intent, with `access.ErrOIDCFlowInvalid`. A link or step-up needs a session ID and a positive user ID, an invite needs an `InviteHash` of at most `MaxInviteHashBytes` (64) bytes, and no intent carries a field another intent needs.
+- a request of any intent but sign-in whose `Sec-Fetch-Site` header is present and is not `same-origin`, with `access.ErrOIDCFlowInvalid`
 
 The redirect goes through `access.ValidateRedirectURI`, so an unsafe path becomes `/`.
 
 ## The callback
 
-Decode the callback's query once and pass its `state`, `code` and `error` values to `Provider.Finish` as an `oidc.Callback`. `Finish` never reads the request URL. A session cookie config that fails `Validate` is `ErrConfigInvalid`, with no cookie set. Past that check, `Finish` reads and clears the flow cookie on every outcome, then takes these steps:
+Decode the callback's query once and pass its `state`, `code` and `error` values to `Provider.Finish` as an `access.OIDCCallback`. `Finish` never reads the request URL. A session cookie config that fails `Validate` is `ErrConfigInvalid`, with no cookie set. Past that check, `Finish` reads and clears the flow cookie on every outcome, then takes these steps:
 
-1. It opens the cookie. A cookie that is missing, forged, expired or duplicated fails with `ErrFlowInvalid`, and so does one sealed by a provider with another issuer, client ID or redirect URL.
-2. It compares the state, and only then reads the provider's error. That error becomes a `*ProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.
-3. It exchanges the code with the PKCE verifier. A failure is `ErrExchange`.
-4. It verifies the ID token's signature, as "Parsing a token" describes, then checks its claims, as "The ID-token claims" describes. A refused token is `ErrTokenInvalid`, a nonce that differs from the sealed one is `ErrNonceMismatch`, and a link, step-up or invite without fresh authentication is `ErrStaleAuthentication`.
+1. It opens the cookie. A cookie that is missing, forged, expired or duplicated fails with `access.ErrOIDCFlowInvalid`, and so does one sealed by a provider with another issuer, client ID or redirect URL.
+2. It compares the state, and only then reads the provider's error. That error becomes a `*access.OIDCProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.
+3. It exchanges the code with the PKCE verifier. A failure is `access.ErrOIDCExchange`.
+4. It verifies the ID token's signature, as "Parsing a token" describes, then checks its claims, as "The ID-token claims" describes. A refused token is `access.ErrOIDCTokenInvalid`, a nonce that differs from the sealed one is `access.ErrOIDCNonceMismatch`, and a link, step-up or invite without fresh authentication is `access.ErrOIDCStaleAuthentication`.
 
 An error from step 2 on comes with the opened `Flow`, so you can send the browser back to the page the flow began on. Before that, the `Flow` is zero.
 
 ## Linking, step-up and invites
 
-A link adds a sign-in method to an account, a step-up proves the user again, and an invite creates the invited account for the identity that signs in. Each needs proof that the person signed in at the provider just now, rather than a silent single sign-on answer, so a shared browser's existing provider session cannot bind the wrong person. For `IntentLink`, `IntentStepUp` and `IntentInvite`, `Begin` sends both `max_age=0` and `prompt=login`. `Finish` then requires an `auth_time` claim no earlier than 60 seconds before the flow began, and a missing or older one is `ErrStaleAuthentication`. OpenID Connect Core 1.0 section 2 makes `auth_time` required once `max_age` is sent, so a provider that omits it fails closed.
+A link adds a sign-in method to an account, a step-up proves the user again, and an invite creates the invited account for the identity that signs in. Each needs proof that the person signed in at the provider just now, rather than a silent single sign-on answer, so a shared browser's existing provider session cannot bind the wrong person. For `IntentLink`, `IntentStepUp` and `IntentInvite`, `Begin` sends both `max_age=0` and `prompt=login`. `Finish` then requires an `auth_time` claim no earlier than 60 seconds before the flow began, and a missing or older one is `access.ErrOIDCStaleAuthentication`. OpenID Connect Core 1.0 section 2 makes `auth_time` required once `max_age` is sent, so a provider that omits it fails closed.
 
 An invite's flow carries the invite's stored hash in `BeginRequest.InviteHash`. The hash is sealed in the flow cookie and never sent in the authorization request; `Finish` returns it in `Flow.InviteHash`, and `account` reads the invite by it at the callback.
 
@@ -107,7 +107,7 @@ A key with no `use` and no `key_ops` is usable. A refused set, or one left with 
 
 ## Parsing a token
 
-`Finish` checks the ID token in this order, and each refusal is `ErrTokenInvalid`:
+`Finish` checks the ID token in this order, and each refusal is `access.ErrOIDCTokenInvalid`:
 
 1. The token is at most 64 KiB, holds only base64url characters and exactly two `.` separators. A five-part JWE is refused here.
 2. Each part decodes as unpadded base64url with no stray bits, so only one encoding of a signature passes.
@@ -137,7 +137,7 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 | `email`, `preferred_username`, `name` | no | a string |
 | `email_verified` | no | a boolean, or the string `"true"` or `"false"` |
 
-A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified`, `preferred_username` and `name`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `ErrTokenInvalid`, and a different string is `ErrNonceMismatch`. Any other claim is never type-checked and stays in `Claims.Raw`. `at_hash` is not checked, because the access token is never used.
+A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified`, `preferred_username` and `name`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. Any other claim is never type-checked and stays in `Claims.Raw`. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. `Claims.Identity.Issuer` is always `Config.IssuerURL`, so both forms give one identity.
 
@@ -148,7 +148,7 @@ The key set read at `NewProvider` is cached and used until a fetch replaces it. 
 - A token no cached key verifies fetches the set again and tries it once more. A provider's new key therefore verifies as soon as the provider publishes it.
 - A token that verifies from a set older than 24 hours starts a fetch in the background, and that sign-in does not wait for it.
 
-Fetches share one gate, which allows at most one attempt every 60 seconds of `Config.Now()`, whatever starts it and whatever its result. The fetch at `NewProvider` does not count, so a key that rotates seconds after start verifies at once. A key that rotates within a minute of an earlier attempt verifies once the minute has passed, and `Finish` answers `ErrTokenInvalid` meanwhile. A clock that steps back opens the gate and the 24-hour age at once.
+Fetches share one gate, which allows at most one attempt every 60 seconds of `Config.Now()`, whatever starts it and whatever its result. The fetch at `NewProvider` does not count, so a key that rotates seconds after start verifies at once. A key that rotates within a minute of an earlier attempt verifies once the minute has passed, and `Finish` answers `access.ErrOIDCTokenInvalid` meanwhile. A clock that steps back opens the gate and the 24-hour age at once.
 
 Every sign-in waiting for a fetch shares one request, and none can cancel it. Each waiter still returns when its own request's context ends. Nothing runs in the background once a fetch ends, so a `Provider` has no `Close`.
 
@@ -169,20 +169,20 @@ Under `account.SSOOnly` an unlinked account other than an owner's has no local s
 Earlier versions verified tokens with `coreos/go-oidc`, and these behaviours changed:
 
 - `NewProvider` also fails when the key set cannot be fetched or holds no usable key, and when the provider's algorithms share nothing with the table above.
-- A provider that answers with a document or key set access refuses fails `NewProvider` with `ErrProviderInvalid`, where it failed with `ErrDiscovery`, which now means only that the provider could not be reached.
+- A provider that answers with a document or key set access refuses fails `NewProvider` with `access.ErrOIDCProviderInvalid`, where it failed with `access.ErrOIDCDiscovery`, which now means only that the provider could not be reached.
 - `Config.Validate` refuses a configuration whose largest flow cookie does not fit, which only `NewProvider` refused before.
-- A provider that signs outside the table, with `HS256` or EdDSA on Ed448, while it lists an accepted algorithm, now fails at `Finish` with `ErrTokenInvalid`.
+- A provider that signs outside the table, with `HS256` or EdDSA on Ed448, while it lists an accepted algorithm, now fails at `Finish` with `access.ErrOIDCTokenInvalid`.
 - `exp` gains 5 minutes of grace, and an `iat` that is missing or more than 5 minutes ahead is now refused. `nbf` keeps its 5 minutes.
 - A `sub` that is not 1 to 255 ASCII characters is refused. A provider set to send a username as `sub`, such as Authentik's mode based on the user's username, can produce one.
-- A token with no `nonce`, or a `null` one, now fails with `ErrTokenInvalid` where it failed with `ErrNonceMismatch`. Both are refused on every intent.
+- A token with no `nonce`, or a `null` one, now fails with `access.ErrOIDCTokenInvalid` where it failed with `access.ErrOIDCNonceMismatch`. Both are refused on every intent.
 - Discovery and key-set redirects are refused, and a status other than 200 is a failed fetch.
 - PS256, PS384 and PS512 accept only a salt the size of the hash, where any salt length passed before.
 - A key set that holds a key access cannot use, such as an `oct` key or a malformed RSA, EC or Ed25519 key, now verifies with that key skipped, where it failed the whole set before.
-- An RSA key with a modulus under 2048 bits is now skipped (RFC 7518 §3.3). A provider that signs only with one fails `NewProvider` with `ErrProviderInvalid`, so rotate it to a key of 2048 bits or more.
+- An RSA key with a modulus under 2048 bits is now skipped (RFC 7518 §3.3). A provider that signs only with one fails `NewProvider` with `access.ErrOIDCProviderInvalid`, so rotate it to a key of 2048 bits or more.
 - An RSA key with the CVE-2017-15361 fingerprint, and an Ed25519 key of small order, are now skipped.
 - A key whose `alg` names another algorithm than the token's header no longer verifies it, where any key of the right type did before (RFC 8725 §3.1). Publish the key with the algorithm the provider signs with, or without an `alg`.
-- An ID token over 64 KiB is refused with `ErrTokenInvalid`.
-- A token under an unknown key fetches the key set at most once a minute, where every such token fetched it before. A key a provider serves late verifies once the minute has passed, and `Finish` answers `ErrTokenInvalid` meanwhile.
+- An ID token over 64 KiB is refused with `access.ErrOIDCTokenInvalid`.
+- A token under an unknown key fetches the key set at most once a minute, where every such token fetched it before. A key a provider serves late verifies once the minute has passed, and `Finish` answers `access.ErrOIDCTokenInvalid` meanwhile.
 - A header `kid` of `""` is a key ID and matches only a key whose `kid` is `""`, where every key was tried before.
 - A Google user's two `iss` forms are one identity. An identity stored with `Issuer` set to `accounts.google.com` no longer matches. That user signs in as new, unless you rewrite the stored issuer to `https://accounts.google.com`.
 - A header `kid` or `typ` of `null`, a `typ` other than `JWT` or `application/jwt`, and a `crit` header in any form are refused.

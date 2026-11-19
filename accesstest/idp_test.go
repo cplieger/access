@@ -224,7 +224,7 @@ func signInAtProvider(t *testing.T, idp *accesstest.IdP) (claims oidc.Claims, ca
 		r.AddCookie(c)
 	}
 	q := callback.Query()
-	_, claims, err = p.Finish(httptest.NewRecorder(), r, session, oidc.Callback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")})
+	_, claims, err = p.Finish(httptest.NewRecorder(), r, session, access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")})
 	return claims, callback, err
 }
 
@@ -301,7 +301,7 @@ func TestIdPRefusedAlgorithmsFailAtProvider(t *testing.T) {
 		t.Run(alg, func(t *testing.T) {
 			idp := accesstest.NewIdP(t, accesstest.IdPOptions{Algorithm: alg})
 			claims, _, err := signInAtProvider(t, idp)
-			if !errors.Is(err, oidc.ErrTokenInvalid) {
+			if !errors.Is(err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("Finish under an %s IdP = %v, want ErrTokenInvalid", alg, err)
 			}
 			if !claims.Identity.IsZero() {

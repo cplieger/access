@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
-	"github.com/cplieger/access/webauthn"
 )
 
 // secureState is want as a secure request reads it: Secure, nothing HTTPS
@@ -262,7 +261,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 	counting := &finishCounting{}
 	e := newEnv(t, with(passkeys, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
 	e.createUser(t, "alice", access.RoleUser)
-	tooLarge := []byte(longBody(webauthn.MaxResponseBytes + 1))
+	tooLarge := []byte(longBody(access.MaxPasskeyResponseBytes + 1))
 	for _, name := range []string{"authSetupPasskeyFinish", "authLoginPasskeyFinish"} {
 		t.Run(name, func(t *testing.T) {
 			before, calls := len(e.errs.all()), counting.calls.Load()
@@ -288,7 +287,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 	t.Run("at_cap_reaches_account", func(t *testing.T) {
 		calls := counting.calls.Load()
 		rt := e.route(t, "authLoginPasskeyFinish")
-		do(rt, finish(rt, "any", []byte(longBody(webauthn.MaxResponseBytes))))
+		do(rt, finish(rt, "any", []byte(longBody(access.MaxPasskeyResponseBytes))))
 		if n := counting.calls.Load() - calls; n != 1 {
 			t.Errorf("%d account calls for a body at the cap, want one", n)
 		}
@@ -416,7 +415,7 @@ type loginBeginRecording struct {
 	modes []account.LoginMode
 }
 
-func (l *loginBeginRecording) PasskeyLoginBegin(ctx context.Context, c account.Client, origin webauthn.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
+func (l *loginBeginRecording) PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
 	l.modes = append(l.modes, mode)
 	return l.accountAPI.PasskeyLoginBegin(ctx, c, origin, mode)
 }

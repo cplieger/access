@@ -149,7 +149,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	p := e.principal(t, cookie)
-	origin, err := webauthn.ParseOrigin(testOrigin)
+	origin, err := access.ParseOrigin(testOrigin)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -255,7 +255,7 @@ func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p acces
 	return v.accountAPI.RemovePassword(ctx, c, p, current)
 }
 
-func (v vanishing) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (v vanishing) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.StepUpPasskeyBegin(ctx, p, origin)
 }
@@ -265,7 +265,7 @@ func (v vanishing) StepUpPasskeyFinish(ctx context.Context, c account.Client, p 
 	return v.accountAPI.StepUpPasskeyFinish(ctx, c, p, id, body)
 }
 
-func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin webauthn.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
+func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.PasskeyRegisterBegin(ctx, c, p, origin, proof)
 }

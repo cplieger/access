@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // newPassword is a password the rules accept that no fixture user holds.
@@ -35,9 +34,9 @@ func (e *env) at(t testing.TB, name, id, body string, cookies ...*http.Cookie) *
 }
 
 // testOriginOf is testOrigin as webauthn parses it.
-func testOriginOf(t testing.TB) webauthn.Origin {
+func testOriginOf(t testing.TB) access.Origin {
 	t.Helper()
-	origin, err := webauthn.ParseOrigin(testOrigin)
+	origin, err := access.ParseOrigin(testOrigin)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

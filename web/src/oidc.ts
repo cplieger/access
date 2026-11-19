@@ -17,7 +17,7 @@ export function oidcSignInURL(c: AuthClient, redirect?: string): string {
 
 /**
  * Link and step-up POST same-origin first, then navigate to the returned URL. redirect is the
- * app's relative return path, at most 512 bytes (oidc.MaxRedirectBytes); the server refuses a
+ * app's relative return path, at most 512 bytes (access.MaxOIDCRedirectBytes); the server refuses a
  * longer one.
  */
 export function startOIDC(

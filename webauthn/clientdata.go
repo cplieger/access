@@ -9,6 +9,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+
+	"github.com/cplieger/access"
 )
 
 // The client data's refusals (WebAuthn §5.8.1).
@@ -41,7 +43,7 @@ var utf8BOM = []byte{0xef, 0xbb, 0xbf}
 // step). origin is the one the ceremony began at; its serialization is the
 // only origin accepted, and access is never framed, so crossOrigin true and
 // any topOrigin are refused.
-func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin Origin) ([sha256.Size]byte, error) {
+func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin access.Origin) ([sha256.Size]byte, error) {
 	if len(raw) > maxClientDataBytes {
 		return [sha256.Size]byte{}, fmt.Errorf("%w: %d bytes", errClientData, len(raw))
 	}

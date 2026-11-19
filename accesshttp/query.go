@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
 )
 
 // This file holds accesshttp's only reads of a request's query: a handler
@@ -156,9 +155,9 @@ func setLenient(s *routeSpec, key string, vals []string, malformed bool, field r
 }
 
 // signInTarget is the sign-in start's redirect: one well-formed value that
-// ValidateRedirectURI keeps and that fits oidc.MaxRedirectBytes, else "/".
+// ValidateRedirectURI keeps and that fits access.MaxOIDCRedirectBytes, else "/".
 func signInTarget(vals []string, malformed bool) string {
-	if malformed || len(vals) != 1 || len(vals[0]) > oidc.MaxRedirectBytes {
+	if malformed || len(vals) != 1 || len(vals[0]) > access.MaxOIDCRedirectBytes {
 		return "/"
 	}
 	return access.ValidateRedirectURI(vals[0])

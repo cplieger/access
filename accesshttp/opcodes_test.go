@@ -29,7 +29,6 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // TestOpCodesFromProducers holds opAnswers against each route's serve
@@ -406,7 +405,7 @@ var refuted = []struct {
 	code                   access.Code
 }{
 	{route: "authKeyCreate", code: access.CodeNotFound, invariant: "serveKeyCreate passes account.As(c.p), which is never out of band, so admitMinter picks OpCreateOwnKey and the ErrNotFound arm for OpCreateKeyFor in authorizeMint cannot run"},
-	{route: "authOIDCStartSignIn", code: access.CodeBadRequest, invariant: "the sign-in query decode's signInTarget replaces a redirect over oidc.MaxRedirectBytes with /, so Begin's ErrRedirectTooLong arm cannot fire"},
+	{route: "authOIDCStartSignIn", code: access.CodeBadRequest, invariant: "the sign-in query decode's signInTarget replaces a redirect over access.MaxOIDCRedirectBytes with /, so Begin's ErrRedirectTooLong arm cannot fire"},
 	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "serveOIDCStartSignIn begins IntentSignIn with no session or user, which BeginRequest.check's sign-in arm accepts, and Begin skips its Sec-Fetch-Site check for a sign-in"},
 	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "startSessionFlow refuses a Sec-Fetch-Site other than same-origin before Begin and passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which BeginRequest.check's session-bound arms accept"},
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "startSessionFlow refuses a Sec-Fetch-Site other than same-origin before Begin and passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which BeginRequest.check's session-bound arms accept"},
@@ -496,7 +495,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrDuplicateCredential":       account.ErrDuplicateCredential,
 	modulePath + "/account.ErrUnknownScope":              account.ErrUnknownScope,
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,
-	modulePath + "/account.ErrCeremonyInvalid":           account.ErrCeremonyInvalid,
+	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
 	modulePath + "/account.ErrNotFound":                  account.ErrNotFound,
@@ -515,21 +514,20 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,
 	modulePath + "/account.ErrTOTPDisabled":              account.ErrTOTPDisabled,
 	modulePath + "/account.ErrSecondFactorUnavailable":   account.ErrSecondFactorUnavailable,
-	modulePath + "/webauthn.ErrResponseTooLarge":         webauthn.ErrResponseTooLarge,
-	modulePath + "/webauthn.ErrNotDiscoverable":          webauthn.ErrNotDiscoverable,
-	modulePath + "/webauthn.ErrUnknownCredential":        webauthn.ErrUnknownCredential,
-	modulePath + "/webauthn.OriginError":                 &webauthn.OriginError{Reason: webauthn.RejectNotAllowlisted},
+	modulePath + ".ErrPasskeyResponseTooLarge":           access.ErrPasskeyResponseTooLarge,
+	modulePath + ".ErrNotDiscoverable":                   access.ErrNotDiscoverable,
+	modulePath + ".ErrUnknownCredential":                 access.ErrUnknownCredential,
+	modulePath + ".OriginError":                          &access.OriginError{Reason: access.OriginRejectNotAllowlisted},
 	modulePath + "/ratelimit.RefusedError":               &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second},
-	modulePath + "/oidc.ErrRedirectTooLong":              oidc.ErrRedirectTooLong,
-	modulePath + "/oidc.ErrStaleAuthentication":          oidc.ErrStaleAuthentication,
-	modulePath + "/oidc.ErrFlowInvalid":                  oidc.ErrFlowInvalid,
-	modulePath + "/oidc.ErrExchange":                     oidc.ErrExchange,
-	modulePath + "/oidc.ErrTokenInvalid":                 oidc.ErrTokenInvalid,
-	modulePath + "/oidc.ErrNonceMismatch":                oidc.ErrNonceMismatch,
-	modulePath + "/oidc.ProviderError":                   &oidc.ProviderError{Code: "access_denied"},
+	modulePath + ".ErrOIDCRedirectTooLong":               access.ErrOIDCRedirectTooLong,
+	modulePath + ".ErrOIDCStaleAuthentication":           access.ErrOIDCStaleAuthentication,
+	modulePath + ".ErrOIDCFlowInvalid":                   access.ErrOIDCFlowInvalid,
+	modulePath + ".ErrOIDCExchange":                      access.ErrOIDCExchange,
+	modulePath + ".ErrOIDCTokenInvalid":                  access.ErrOIDCTokenInvalid,
+	modulePath + ".ErrOIDCNonceMismatch":                 access.ErrOIDCNonceMismatch,
+	modulePath + ".OIDCProviderError":                    &access.OIDCProviderError{Code: "access_denied"},
 	modulePath + "/oidc.ErrConfigInvalid":                oidc.ErrConfigInvalid,
 	modulePath + ".ErrSealTooLarge":                      access.ErrSealTooLarge,
-	modulePath + "/webauthn.ErrCeremonyUnbound":          webauthn.ErrCeremonyUnbound,
 	modulePath + ".ErrHashInvalid":                       access.ErrHashInvalid,
 	modulePath + ".ErrInvalidKeyPrefix":                  access.ErrInvalidKeyPrefix,
 	modulePath + ".ErrSealExpired":                       access.ErrSealExpired,

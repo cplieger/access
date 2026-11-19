@@ -172,7 +172,7 @@ func refusedProof(err error, m access.Method) bool {
 	if _, limited := errors.AsType[*ratelimit.RefusedError](err); limited {
 		return false
 	}
-	return !errors.Is(err, access.ErrAuthBackend) && !errors.Is(err, ErrPasskeysUnavailable) && !errors.Is(err, webauthn.ErrResponseTooLarge)
+	return !errors.Is(err, access.ErrAuthBackend) && !errors.Is(err, ErrPasskeysUnavailable) && !errors.Is(err, access.ErrPasskeyResponseTooLarge)
 }
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
@@ -181,8 +181,8 @@ func refusedProof(err error, m access.Method) bool {
 // no live ticket listing passkey, access.ErrTokenInvalid; a nil RP()
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
-// the relying party's ID, access.ErrTokenInvalid; its *webauthn.OriginError.
-func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin webauthn.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
+func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, entry, found, err := s.stepTicket(ticket, c, plainRefused)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -222,7 +222,7 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
 // ticket names with the passkey assertion in body, as a session of
 // MethodPassword. An unknown, spent or expired ceremony is
-// ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
+// access.ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
 // access.ErrTokenInvalid, the limiter's, and the assertion's, which keep
 // the ticket, the first journalling EventSecondFactorFailed.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
@@ -231,7 +231,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
 			return LoginResult{}, err
 		}
-		return LoginResult{}, ErrCeremonyInvalid
+		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
 	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)

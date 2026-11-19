@@ -17,11 +17,11 @@ An `xn--` label is accepted as written and not decoded, the one place access adm
 
 ## The origin a ceremony expects
 
-A ceremony expects the origin it was begun at. Parse the request's `Origin` header with `ParseOrigin` and pass the result to the `Begin` call. The `origin` member of the response's client data must then equal that origin's serialization, `Origin.String()`, byte for byte, so you never list the expected origins in advance. A response made at another origin is refused, even one your origin policy also admits.
+A ceremony expects the origin it was begun at. Parse the request's `Origin` header with `access.ParseOrigin` and pass the result to the `Begin` call. The `origin` member of the response's client data must then equal that origin's serialization, `access.Origin.String()`, byte for byte, so you never list the expected origins in advance. A response made at another origin is refused, even one your origin policy also admits.
 
-`ParseOrigin` refuses rather than repairs. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is the form the client data carries. It refuses a trailing dot, an empty label and a non-ASCII host, each with its own `OriginRejection`.
+`access.ParseOrigin` refuses rather than repairs. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is the form the client data carries. It refuses a trailing dot, an empty label and a non-ASCII host, each with its own `access.OriginRejection`.
 
-It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is spelled as a browser serializes it, so `[::ffff:102:304]` is accepted and `[::ffff:1.2.3.4]` is refused. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is an `*OriginError`.
+It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is spelled as a browser serializes it, so `[::ffff:102:304]` is accepted and `[::ffff:1.2.3.4]` is refused. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is an `*access.OriginError`.
 
 ## The origin policy
 
@@ -35,13 +35,13 @@ The host rule:
 
 The origin set, which an origin that passes the host rule must also be in:
 
-- By default, with `Origins` empty and `AllowSubdomains` false, only the relying party's exact origin: `https://<ID>` on the default port, plus `http://localhost` when the ID is `localhost`. A sibling host under the ID, or the ID on another port, is refused with `RejectNotAllowlisted`. The [WebAuthn specification](https://www.w3.org/TR/webauthn-3/#sctn-validating-origin) recommends restricting origins this way.
+- By default, with `Origins` empty and `AllowSubdomains` false, only the relying party's exact origin: `https://<ID>` on the default port, plus `http://localhost` when the ID is `localhost`. A sibling host under the ID, or the ID on another port, is refused with `access.OriginRejectNotAllowlisted`. The [WebAuthn specification](https://www.w3.org/TR/webauthn-3/#sctn-validating-origin) recommends restricting origins this way.
 - `Origins` replaces that set with your exact list, described below.
 - `AllowSubdomains` widens it to every subdomain and port of the ID. Use it only when every host under the ID is yours, because any of them that can run script can then start a ceremony for your accounts.
 
 ## Listing origins with Origins
 
-Set `RPConfig.Origins` when your service answers on an origin other than `https://<ID>`, such as a subdomain, a non-default port behind a proxy, or several hosts. An origin must then pass the host rule and also equal one listed origin on scheme, host and port, compared in `ParseOrigin`'s form. A miss is `RejectNotAllowlisted`.
+Set `RPConfig.Origins` when your service answers on an origin other than `https://<ID>`, such as a subdomain, a non-default port behind a proxy, or several hosts. An origin must then pass the host rule and also equal one listed origin on scheme, host and port, compared in `access.ParseOrigin`'s form. A miss is `access.OriginRejectNotAllowlisted`.
 
 `New` parses every entry. When an entry is not a usable origin, or the host rule would refuse it, `New` refuses the relying party with an `*OriginsError` that names the entry, its index and the reason, so a list never widens the host rule. `New` also refuses `Origins` and `AllowSubdomains` set together.
 
@@ -81,7 +81,7 @@ A credential key on any other algorithm or curve is refused. The fully specified
 - the client data has the type `webauthn.create`, the ceremony's challenge and its origin, and reports no cross-origin frame;
 - the authenticator data names the relying-party ID's hash, reports the user present and verified, and attests a credential whose ID is `rawId` and whose key is one of the algorithms above. A backup state without backup eligibility is refused, here and at sign-in;
 - the attestation is `none` or self attestation, `packed` with no certificate chain and a signature by the new credential's own key. Every other format, and `packed` with a certificate chain, is refused. No attestation is trusted and no metadata service is consulted: under the default conveyance the browser sends `none` or self attestation;
-- a credential the client's `credProps` output reports as not discoverable is `ErrNotDiscoverable`.
+- a credential the client's `credProps` output reports as not discoverable is `access.ErrNotDiscoverable`.
 
 Registration asks for a discoverable credential, sending `residentKey: "required"` and, for older clients that read only the earlier member, `requireResidentKey: true`, and it requires user verification. An authenticator that reports no `credProps` output is accepted, and the check reads the client extension results, so forward them from the browser for it to work.
 
@@ -92,7 +92,7 @@ The record keeps the credential ID, the key's bytes as received, the 16-byte AAG
 `CompleteLogin` and `CompleteReauthentication` follow the assertion steps of WebAuthn section 7.2:
 
 - the ceremony is of the finishing call's kind and has not expired, and a step-up's ceremony was begun for the user passed in;
-- a sign-in's `userHandle` is required, names the account, and that account holds the credential `rawId` names; a step-up's credential is one the ceremony allowed and the user still holds. Anything else is `ErrUnknownCredential`. A step-up's `userHandle`, when sent, must be the user's;
+- a sign-in's `userHandle` is required, names the account, and that account holds the credential `rawId` names; a step-up's credential is one the ceremony allowed and the user still holds. Anything else is `access.ErrUnknownCredential`. A step-up's `userHandle`, when sent, must be the user's;
 - the client data has the type `webauthn.get`, the ceremony's challenge and its origin;
 - the authenticator data names the relying-party ID's hash, reports the user present and verified, attests no new credential, and reports the same backup eligibility as the stored flags octet, so a store that dropped the octet fails here;
 - the signature verifies under the stored key, parsed again by the rules above at every sign-in;
@@ -114,11 +114,11 @@ Each response is read so that it has one meaning:
 
 ## Errors you can branch on
 
-- `ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold. Use it to tell the client to forget that passkey. It wraps nothing.
-- `ErrNotDiscoverable` reports a registration that cannot be used to sign in.
-- `ErrCeremonyUnbound` reports a `Ceremony` that no `Begin` function returned, such as the zero value.
-- `ErrResponseTooLarge` reports a response over `MaxResponseBytes`, 64 KiB.
-- `*OriginError` reports a refused origin, and its `Reason` field names why.
+- `access.ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold. Use it to tell the client to forget that passkey. It wraps nothing.
+- `access.ErrNotDiscoverable` reports a registration that cannot be used to sign in.
+- `access.ErrCeremonyInvalid` reports a `Ceremony` that no `Begin` function returned, such as the zero value.
+- `access.ErrPasskeyResponseTooLarge` reports a response over `access.MaxPasskeyResponseBytes`, 64 KiB.
+- `*access.OriginError` reports a refused origin, and its `Reason` field names why.
 - A store failure in the lookup or the custody write matches `access.ErrAuthBackend`.
 
 ## Keeping the credential manager in step

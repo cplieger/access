@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
-	"github.com/cplieger/access/webauthn"
 )
 
 // enrolTOTP runs BeginTOTP and FinishTOTP for pr's user with the new
@@ -376,7 +375,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if _, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion)))); err != nil {
 			t.Fatalf("StepUpPasskeyFinish = %v", err)
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), proof); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), proof); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("a proof whose ceremony a step-up spent = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -663,9 +662,9 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		f, u, _, _, secret := setup(t, account.Rules{})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		code := codeNow(secret)
-		var oe *webauthn.OriginError
+		var oe *access.OriginError
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), account.ProofCode(code)); !errors.As(err, &oe) {
-			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *webauthn.OriginError", err)
+			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != 0 {
 			t.Errorf("LastStep after the rejected origin = %d, want 0: the proof's code was spent", rec.LastStep)
@@ -683,9 +682,9 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
 		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
-		var oe *webauthn.OriginError
+		var oe *access.OriginError
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), proof); !errors.As(err, &oe) {
-			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *webauthn.OriginError", err)
+			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); err != nil {
 			t.Errorf("the same assertion at the relying party's origin = %v, want the ceremony: the rejected begin spent its step-up", err)

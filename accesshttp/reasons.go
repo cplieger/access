@@ -4,7 +4,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/access/webauthn"
 )
 
 // The access.Error Reason values accesshttp assigns itself, in Reasons order.
@@ -85,7 +84,7 @@ func Reasons() []string {
 		all = append(all, textReason(te.Field, te.Reason))
 	}
 	all = append(all, account.LogFilterReasons()...)
-	for _, r := range webauthn.OriginRejections() {
+	for _, r := range access.OriginRejections() {
 		all = append(all, string(r))
 	}
 	seen := make(map[string]bool, len(all))

@@ -3,12 +3,10 @@ package account
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/scopetoken"
-	"github.com/cplieger/access/webauthn"
 )
 
 // BreachMode is what a password set does with the breached-password check.
@@ -298,8 +296,8 @@ func (r *Rules) validateRegistration() error {
 // serialisation (RFC 6454 section 6.2): lowercase, with no default port, path,
 // query or fragment.
 func isHTTPSOrigin(s string) bool {
-	o, err := webauthn.ParseOrigin(s)
-	return err == nil && strings.HasPrefix(s, "https://") && o.String() == s
+	o, err := access.ParseOrigin(s)
+	return err == nil && o.Scheme() == "https" && o.String() == s
 }
 
 // withDefaults returns r with each zero field that has a default set to it.

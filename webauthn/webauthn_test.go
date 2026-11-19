@@ -224,13 +224,13 @@ func TestPasskeyFriendlyName_single_numbered_entry(t *testing.T) {
 
 // beginFunc begins one kind of ceremony at an origin and returns the
 // challenge its options carry.
-type beginFunc func(o Origin) (challenge []byte, c Ceremony, err error)
+type beginFunc func(o access.Origin) (challenge []byte, c Ceremony, err error)
 
 // begins is every Begin function, for rp and user (which must hold a
 // passkey for the reauthentication).
 func begins(rp *RelyingParty, user *User) map[string]beginFunc {
-	assertion := func(begin func(Origin) (*CredentialAssertion, Ceremony, error)) beginFunc {
-		return func(o Origin) ([]byte, Ceremony, error) {
+	assertion := func(begin func(access.Origin) (*CredentialAssertion, Ceremony, error)) beginFunc {
+		return func(o access.Origin) ([]byte, Ceremony, error) {
 			options, c, err := begin(o)
 			if err != nil {
 				return nil, c, err
@@ -239,24 +239,26 @@ func begins(rp *RelyingParty, user *User) map[string]beginFunc {
 		}
 	}
 	return map[string]beginFunc{
-		"registration": func(o Origin) ([]byte, Ceremony, error) {
+		"registration": func(o access.Origin) ([]byte, Ceremony, error) {
 			creation, c, err := BeginRegistration(rp, user, o)
 			if err != nil {
 				return nil, c, err
 			}
 			return creation.Response.Challenge, c, nil
 		},
-		"login":             assertion(func(o Origin) (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, o) }),
-		"conditional_login": assertion(func(o Origin) (*CredentialAssertion, Ceremony, error) { return BeginConditionalLogin(rp, o) }),
-		"reauthentication":  assertion(func(o Origin) (*CredentialAssertion, Ceremony, error) { return BeginReauthentication(rp, user, o) }),
+		"login":             assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, o) }),
+		"conditional_login": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) { return BeginConditionalLogin(rp, o) }),
+		"reauthentication": assertion(func(o access.Origin) (*CredentialAssertion, Ceremony, error) {
+			return BeginReauthentication(rp, user, o)
+		}),
 	}
 }
 
 // TestBegin_WebAuthn13_4_3_challenge checks that every Begin sends a fresh
-// 32-byte challenge (WebAuthn §13.4.3 asks for at least 16 random bytes),
-// the one its ceremony verifies, expiring CeremonyTimeout after Begin, and
-// that the ceremony shares no byte with the options or the user, so neither
-// can change it after Begin.
+// 32-byte challenge (WebAuthn §13.4.3 asks for at least 16 random bytes), the
+// one its ceremony verifies, expiring access.PasskeyCeremonyTimeout after
+// Begin, and that the ceremony shares no byte with the options or the user, so
+// neither can change it after Begin.
 func TestBegin_WebAuthn13_4_3_challenge(t *testing.T) {
 	t.Parallel()
 	for name, begin := range begins(testRelyingParty(t), optionsUser()) {
@@ -277,7 +279,7 @@ func TestBegin_WebAuthn13_4_3_challenge(t *testing.T) {
 			if c.st == nil || !bytes.Equal(c.st.challenge, first) {
 				t.Fatalf("ceremony %+v, want one verifying the options' challenge %x", c.st, first)
 			}
-			if lo, hi := before.Add(CeremonyTimeout), time.Now().Add(CeremonyTimeout); c.Expires().Before(lo) || c.Expires().After(hi) {
+			if lo, hi := before.Add(access.PasskeyCeremonyTimeout), time.Now().Add(access.PasskeyCeremonyTimeout); c.Expires().Before(lo) || c.Expires().After(hi) {
 				t.Errorf("Expires() = %v, want within [%v, %v]", c.Expires(), lo, hi)
 			}
 			first[0] ^= 0xff
@@ -356,8 +358,8 @@ func TestBegin_WebAuthn5_4_3_userHandle(t *testing.T) {
 // ceremony kind it answers (WebAuthn §7.1, §7.2 pkOptions): registration for
 // FinishRegistration, a login or conditional login for CompleteLogin, a
 // reauthentication for CompleteReauthentication; and a Ceremony no Begin
-// returned is ErrCeremonyUnbound. A matching kind passes on to the response,
-// which "{}" fails at its type (WebAuthn §5.1).
+// returned is access.ErrCeremonyInvalid. A matching kind passes on to the
+// response, which "{}" fails at its type (WebAuthn §5.1).
 func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 	t.Parallel()
 	rp := testRelyingParty(t)
@@ -404,8 +406,8 @@ func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 	for name, finish := range finishes {
 		t.Run("unbound_to_"+name, func(t *testing.T) {
 			t.Parallel()
-			if err := finish(Ceremony{}); !errors.Is(err, ErrCeremonyUnbound) {
-				t.Errorf("%s(Ceremony{}) = %v, want ErrCeremonyUnbound", name, err)
+			if err := finish(Ceremony{}); !errors.Is(err, access.ErrCeremonyInvalid) {
+				t.Errorf("%s(Ceremony{}) = %v, want access.ErrCeremonyInvalid", name, err)
 			}
 		})
 	}
@@ -423,8 +425,8 @@ func TestBegin_GHSA_22w3_693w_x895(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			_, _, err := begin(mustParseOrigin(t, "https://evilexample.com"))
-			if oe, ok := errors.AsType[*OriginError](err); !ok || oe.Reason != RejectHostNotCovered {
-				t.Errorf("Begin at https://evilexample.com = %v, want an *OriginError %q", err, RejectHostNotCovered)
+			if oe, ok := errors.AsType[*access.OriginError](err); !ok || oe.Reason != access.OriginRejectHostNotCovered {
+				t.Errorf("Begin at https://evilexample.com = %v, want an *access.OriginError %q", err, access.OriginRejectHostNotCovered)
 			}
 			sub := mustParseOrigin(t, "https://sub.example.com:8443")
 			_, c, err := begin(sub)

@@ -17,7 +17,7 @@ func fuzzCeremony(t testing.TB, kind ceremonyKind, challenge []byte, user *User)
 		kind:      kind,
 		challenge: challenge,
 		origin:    mustParseOrigin(t, vectorOrigin),
-		expires:   time.Now().Add(CeremonyTimeout),
+		expires:   time.Now().Add(access.PasskeyCeremonyTimeout),
 	}
 	switch kind {
 	case ceremonyRegistration:

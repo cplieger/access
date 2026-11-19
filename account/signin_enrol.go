@@ -404,8 +404,8 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 // names, at origin. Its refusals: enrolTicket's; a nil RP()
 // ErrPasskeysUnavailable; c's IP request limit; a user the ticket no longer
 // signs in, access.ErrTokenInvalid; the relying party's
-// *webauthn.OriginError.
-func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin webauthn.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// *access.OriginError.
+func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, entry, err := s.enrolTicket(ticket, c)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -440,7 +440,7 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 // names by registering the passkey in body, as a session of
 // MethodPassword with the recovery code it issued (issueRecoveryIn), or as
 // PendingTOTPFinish's Waiting account. An unknown, spent or expired
-// ceremony is ErrCeremonyInvalid; then enrolTicket's refusals, the
+// ceremony is access.ErrCeremonyInvalid; then enrolTicket's refusals, the
 // limiter's, the registration's, the hasher's, ErrDuplicateCredential and
 // enrolAccountIn's, of which those enrolAnswered lists end the ticket. A
 // Recovered ticket's finish spends the recovery as PendingTOTPFinish does.
@@ -450,7 +450,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
 			return EnrolmentResult{}, err
 		}
-		return EnrolmentResult{}, ErrCeremonyInvalid
+		return EnrolmentResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
 	r, entry, err := s.enrolTicket(ticket, c)

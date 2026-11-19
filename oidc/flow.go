@@ -37,8 +37,9 @@ func (i Intent) sessionBound() bool { return i == IntentLink || i == IntentStepU
 type BeginRequest struct {
 	Intent    Intent
 	SessionID string
-	// Redirect is the app's relative return path, at most MaxRedirectBytes,
-	// passed through access.ValidateRedirectURI, so an unsafe one becomes "/".
+	// Redirect is the app's relative return path, at most
+	// access.MaxOIDCRedirectBytes, passed through access.ValidateRedirectURI,
+	// so an unsafe one becomes "/".
 	Redirect string
 	// InviteHash, opaque to oidc and at most MaxInviteHashBytes, is required
 	// for IntentInvite and must be empty for the others. It is sealed in the
@@ -55,26 +56,23 @@ func (req *BeginRequest) check() error {
 	switch req.Intent {
 	case IntentSignIn, IntentLink, IntentStepUp, IntentInvite:
 	default:
-		return fmt.Errorf("%w: unknown intent %q", ErrFlowInvalid, req.Intent)
+		return fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, req.Intent)
 	}
 	bound := req.Intent.sessionBound()
 	switch {
 	case !bound && (req.SessionID != "" || req.UserID != 0):
-		return fmt.Errorf("%w: intent %q carries no session or user", ErrFlowInvalid, req.Intent)
+		return fmt.Errorf("%w: intent %q carries no session or user", access.ErrOIDCFlowInvalid, req.Intent)
 	case bound && (req.SessionID == "" || req.UserID <= 0):
-		return fmt.Errorf("%w: intent %q needs a session ID and a positive user ID", ErrFlowInvalid, req.Intent)
+		return fmt.Errorf("%w: intent %q needs a session ID and a positive user ID", access.ErrOIDCFlowInvalid, req.Intent)
 	case len(req.SessionID) > maxSessionIDBytes:
-		return fmt.Errorf("%w: a session ID over %d bytes", ErrFlowInvalid, maxSessionIDBytes)
+		return fmt.Errorf("%w: a session ID over %d bytes", access.ErrOIDCFlowInvalid, maxSessionIDBytes)
 	case (req.Intent == IntentInvite) != (len(req.InviteHash) > 0):
-		return fmt.Errorf("%w: an invite hash belongs to IntentInvite alone, which needs one", ErrFlowInvalid)
+		return fmt.Errorf("%w: an invite hash belongs to IntentInvite alone, which needs one", access.ErrOIDCFlowInvalid)
 	case len(req.InviteHash) > MaxInviteHashBytes:
-		return fmt.Errorf("%w: an invite hash over %d bytes", ErrFlowInvalid, MaxInviteHashBytes)
+		return fmt.Errorf("%w: an invite hash over %d bytes", access.ErrOIDCFlowInvalid, MaxInviteHashBytes)
 	}
 	return nil
 }
-
-// MaxRedirectBytes is the longest BeginRequest.Redirect Begin accepts.
-const MaxRedirectBytes = 512
 
 // maxSessionIDBytes bounds BeginRequest.SessionID, so NewProvider can size
 // the largest flow: twice the 32 hex characters account mints.
@@ -104,25 +102,17 @@ type Flow struct {
 	UserID     int64
 }
 
-// Callback is what the provider sent on its redirect to the callback (RFC
-// 6749 sections 4.1.2 and 4.1.2.1), decoded once by the caller.
-type Callback struct {
-	State string
-	Code  string
-	Error string
-}
-
-// Begin seals the flow into the flow cookie, session.Derive("oidc", Lax)
-// under its secure name, and returns the authorization URL, with max_age=0
-// and prompt=login for every intent but IntentSignIn. Before any Set-Cookie
-// it refuses a Redirect over MaxRedirectBytes with ErrRedirectTooLong, first;
-// with ErrConfigInvalid, a session config that fails Validate; with
-// ErrFlowInvalid, an unknown intent or IDs or a hash that do not fit it, and
-// any intent but sign-in whose Sec-Fetch-Site is present and not
-// same-origin. NewProvider owns the flow cookie's size.
+// Begin seals the flow into the flow cookie, session.Derive("oidc", Lax) under
+// its secure name, and returns the authorization URL, with max_age=0 and
+// prompt=login for every intent but IntentSignIn. Before any Set-Cookie it
+// refuses a Redirect over access.MaxOIDCRedirectBytes with
+// access.ErrOIDCRedirectTooLong, first; with ErrConfigInvalid, a session config
+// that fails Validate; with access.ErrOIDCFlowInvalid, an unknown intent or IDs
+// or a hash that do not fit it, and any intent but sign-in whose Sec-Fetch-Site
+// is present and not same-origin. NewProvider owns the flow cookie's size.
 func (p *Provider) Begin(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req BeginRequest) (authURL string, err error) { //nolint:gocritic // hugeParam: the caller's request, read once
-	if len(req.Redirect) > MaxRedirectBytes {
-		return "", ErrRedirectTooLong
+	if len(req.Redirect) > access.MaxOIDCRedirectBytes {
+		return "", access.ErrOIDCRedirectTooLong
 	}
 	if verr := session.Validate(); verr != nil {
 		return "", fmt.Errorf("%w: session cookie: %w", ErrConfigInvalid, verr)
@@ -132,7 +122,7 @@ func (p *Provider) Begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	if req.Intent != IntentSignIn {
 		if site, sent := r.Header["Sec-Fetch-Site"]; sent && !slices.Equal(site, []string{"same-origin"}) {
-			return "", fmt.Errorf("%w: intent %q from a request that is not same-origin", ErrFlowInvalid, req.Intent)
+			return "", fmt.Errorf("%w: intent %q from a request that is not same-origin", access.ErrOIDCFlowInvalid, req.Intent)
 		}
 	}
 	now := p.cfg.Now()
@@ -174,7 +164,7 @@ func (p *Provider) Begin(w http.ResponseWriter, r *http.Request, session access.
 // ErrConfigInvalid with no Set-Cookie. An error after the cookie opened, for
 // this provider, comes with the opened Flow, so the caller can return the
 // browser to the page the flow began on; before that, Flow is zero.
-func (p *Provider) Finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb Callback) (Flow, Claims, error) {
+func (p *Provider) Finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (Flow, Claims, error) {
 	if err := session.Validate(); err != nil {
 		return Flow{}, Claims{}, fmt.Errorf("%w: session cookie: %w", ErrConfigInvalid, err)
 	}
@@ -197,18 +187,18 @@ func (p *Provider) Finish(w http.ResponseWriter, r *http.Request, session access
 // closed.
 func (p *Provider) openFlow(sealed string) (flowState, error) {
 	if sealed == "" {
-		return flowState{}, fmt.Errorf("%w: no single flow cookie", ErrFlowInvalid)
+		return flowState{}, fmt.Errorf("%w: no single flow cookie", access.ErrOIDCFlowInvalid)
 	}
 	payload, err := p.cfg.FlowSealer.Open(flowPurpose, sealed, p.cfg.Now())
 	if err != nil {
-		return flowState{}, fmt.Errorf("%w: %w", ErrFlowInvalid, err)
+		return flowState{}, fmt.Errorf("%w: %w", access.ErrOIDCFlowInvalid, err)
 	}
 	st, ok := decodeFlowState(payload)
 	if !ok {
-		return flowState{}, fmt.Errorf("%w: malformed flow cookie", ErrFlowInvalid)
+		return flowState{}, fmt.Errorf("%w: malformed flow cookie", access.ErrOIDCFlowInvalid)
 	}
 	if st.issuer != p.cfg.IssuerURL || st.clientID != p.cfg.ClientID || st.redirectURL != p.cfg.RedirectURL {
-		return flowState{}, fmt.Errorf("%w: the provider changed since Begin", ErrFlowInvalid)
+		return flowState{}, fmt.Errorf("%w: the provider changed since Begin", access.ErrOIDCFlowInvalid)
 	}
 	return st, nil
 }
@@ -217,33 +207,33 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 // error, the code exchange, the token checks and, for every intent but
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
 // makes auth_time required).
-func (p *Provider) complete(ctx context.Context, st *flowState, cb Callback) (Claims, error) {
+func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback) (Claims, error) {
 	if subtle.ConstantTimeCompare([]byte(st.state), []byte(cb.State)) != 1 {
-		return Claims{}, fmt.Errorf("%w: state mismatch", ErrFlowInvalid)
+		return Claims{}, fmt.Errorf("%w: state mismatch", access.ErrOIDCFlowInvalid)
 	}
 	if cb.Error != "" {
 		return Claims{}, providerError(cb.Error)
 	}
 	if cb.Code == "" {
-		return Claims{}, fmt.Errorf("%w: no code", ErrExchange)
+		return Claims{}, fmt.Errorf("%w: no code", access.ErrOIDCExchange)
 	}
 	oc := p.oauth2Config()
 	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
 	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, p.cfg.HTTPClient), cb.Code, oauth2.VerifierOption(st.verifier))
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: %w", ErrExchange, err)
+		return Claims{}, fmt.Errorf("%w: %w", access.ErrOIDCExchange, err)
 	}
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
-		return Claims{}, fmt.Errorf("%w: no id_token in the token response", ErrTokenInvalid)
+		return Claims{}, fmt.Errorf("%w: no id_token in the token response", access.ErrOIDCTokenInvalid)
 	}
 	idt, err := jws.Parse(rawIDToken, p.algs)
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: %w", ErrTokenInvalid, err)
+		return Claims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	payload, err := p.keys.Verify(ctx, idt)
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: %w", ErrTokenInvalid, err)
+		return Claims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	return checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
 }
@@ -267,7 +257,7 @@ const flowFrameVersion = 2
 // be filled at its largest here too, or Begin sets a cookie browsers drop.
 func checkFlowFits(cfg *Config) error {
 	now := cfg.Now()
-	redirect := string(make([]byte, MaxRedirectBytes))
+	redirect := string(make([]byte, access.MaxOIDCRedirectBytes))
 	for _, flow := range []Flow{
 		{Intent: IntentStepUp, SessionID: string(make([]byte, maxSessionIDBytes)), UserID: math.MaxInt64, BeganAt: now, Redirect: redirect},
 		{Intent: IntentInvite, InviteHash: make([]byte, MaxInviteHashBytes), BeganAt: now, Redirect: redirect},

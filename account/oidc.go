@@ -104,7 +104,7 @@ func (s *Service) OIDCComplete(ctx context.Context, c Client, flow oidc.Flow, cl
 	case oidc.IntentInvite:
 		out, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
 	default:
-		return OIDCOutcome{}, fmt.Errorf("%w: unknown intent %q", oidc.ErrFlowInvalid, flow.Intent)
+		return OIDCOutcome{}, fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, flow.Intent)
 	}
 	if err != nil {
 		return OIDCOutcome{}, err

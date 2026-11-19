@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/oidc"
 )
@@ -19,7 +20,7 @@ import (
 // a provider that could not be reached, which a retry can fix.
 func unreached(t *testing.T, what string, err error) {
 	t.Helper()
-	if !errors.Is(err, oidc.ErrDiscovery) || errors.Is(err, oidc.ErrProviderInvalid) || errors.Is(err, oidc.ErrConfigInvalid) {
+	if !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) || errors.Is(err, oidc.ErrConfigInvalid) {
 		t.Errorf("%s: NewProvider = %v, want ErrDiscovery alone", what, err)
 	}
 }
@@ -29,7 +30,7 @@ func unreached(t *testing.T, what string, err error) {
 // not use.
 func refusedProvider(t *testing.T, what string, err error) {
 	t.Helper()
-	if !errors.Is(err, oidc.ErrProviderInvalid) || errors.Is(err, oidc.ErrDiscovery) || errors.Is(err, oidc.ErrConfigInvalid) {
+	if !errors.Is(err, access.ErrOIDCProviderInvalid) || errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, oidc.ErrConfigInvalid) {
 		t.Errorf("%s: NewProvider = %v, want ErrProviderInvalid alone", what, err)
 	}
 }
@@ -140,7 +141,7 @@ func TestNewProviderReachedOrRefused(t *testing.T) {
 		cfg := configFor(idp)
 		cfg.ClientID = ""
 		_, err := oidc.NewProvider(t.Context(), cfg)
-		if !errors.Is(err, oidc.ErrConfigInvalid) || errors.Is(err, oidc.ErrDiscovery) || errors.Is(err, oidc.ErrProviderInvalid) {
+		if !errors.Is(err, oidc.ErrConfigInvalid) || errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
 			t.Errorf("no client ID: NewProvider = %v, want ErrConfigInvalid alone", err)
 		}
 	})

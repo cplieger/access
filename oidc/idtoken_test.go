@@ -134,12 +134,12 @@ func TestIDToken_Issuer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"iss": iss}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"iss": iss}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "iss"), rulesFor(IntentSignIn), ErrTokenInvalid)
+		wantRefused(t, idToken(t, nil, "iss"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -168,12 +168,12 @@ func TestIDToken_Subject(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"sub": sub}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"sub": sub}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "sub"), rulesFor(IntentSignIn), ErrTokenInvalid)
+		wantRefused(t, idToken(t, nil, "sub"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -208,12 +208,12 @@ func TestIDToken_Audience(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"aud": aud}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"aud": aud}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "aud"), rulesFor(IntentSignIn), ErrTokenInvalid)
+		wantRefused(t, idToken(t, nil, "aud"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -232,7 +232,7 @@ func TestIDToken_AuthorizedParty(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"azp": azp}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"azp": azp}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -263,18 +263,18 @@ func TestIDToken_Expiry(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"exp": exp, "iat": exp - 60}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"exp": exp, "iat": exp - 60}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	for name, exp := range numericDateRefusals {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"exp": exp}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"exp": exp}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "exp"), rulesFor(IntentSignIn), ErrTokenInvalid)
+		wantRefused(t, idToken(t, nil, "exp"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -285,16 +285,16 @@ func TestIDToken_IssuedAt(t *testing.T) {
 	for _, ahead := range []time.Duration{4*time.Minute + 59*time.Second, 5 * time.Minute} {
 		mustAccept(t, idToken(t, map[string]any{"iat": tokenNow.Add(ahead).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(IntentSignIn))
 	}
-	wantRefused(t, idToken(t, map[string]any{"iat": tokenNow.Add(5*time.Minute + time.Second).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(IntentSignIn), ErrTokenInvalid)
+	wantRefused(t, idToken(t, map[string]any{"iat": tokenNow.Add(5*time.Minute + time.Second).Unix(), "exp": tokenNow.Add(time.Hour).Unix()}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	for name, iat := range numericDateRefusals {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"iat": iat}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"iat": iat}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 	t.Run("missing", func(t *testing.T) {
 		t.Parallel()
-		wantRefused(t, idToken(t, nil, "iat"), rulesFor(IntentSignIn), ErrTokenInvalid)
+		wantRefused(t, idToken(t, nil, "iat"), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	})
 }
 
@@ -305,13 +305,13 @@ func TestIDToken_NotBefore(t *testing.T) {
 	for _, nbf := range []any{tokenNow.Add(4*time.Minute + 59*time.Second).Unix(), tokenNow.Add(5 * time.Minute).Unix(), raw(`null`), 0} {
 		mustAccept(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(IntentSignIn))
 	}
-	wantRefused(t, idToken(t, map[string]any{"nbf": tokenNow.Add(5*time.Minute + time.Second).Unix()}), rulesFor(IntentSignIn), ErrTokenInvalid)
+	wantRefused(t, idToken(t, map[string]any{"nbf": tokenNow.Add(5*time.Minute + time.Second).Unix()}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 	refusals := maps.Clone(numericDateRefusals)
 	delete(refusals, "null")
 	for name, nbf := range refusals {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"nbf": nbf}), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -329,16 +329,16 @@ func TestIDToken_Nonce(t *testing.T) {
 			want    error
 			payload []byte
 		}{
-			"missing":                       {ErrTokenInvalid, idToken(t, map[string]any{"auth_time": fresh}, "nonce")},
-			"null":                          {ErrTokenInvalid, idToken(t, map[string]any{"nonce": raw(`null`), "auth_time": fresh})},
-			"a number":                      {ErrTokenInvalid, idToken(t, map[string]any{"nonce": 5, "auth_time": fresh})},
-			"an array":                      {ErrTokenInvalid, idToken(t, map[string]any{"nonce": []string{testNonce}, "auth_time": fresh})},
-			"nonce_supported false, absent": {ErrTokenInvalid, idToken(t, map[string]any{"nonce_supported": false, "auth_time": fresh}, "nonce")},
-			"empty":                         {ErrNonceMismatch, idToken(t, map[string]any{"nonce": "", "auth_time": fresh})},
-			"another":                       {ErrNonceMismatch, idToken(t, map[string]any{"nonce": "other-nonce", "auth_time": fresh})},
-			"a prefix":                      {ErrNonceMismatch, idToken(t, map[string]any{"nonce": testNonce[:5], "auth_time": fresh})},
-			"case variant":                  {ErrNonceMismatch, idToken(t, map[string]any{"nonce": strings.ToUpper(testNonce), "auth_time": fresh})},
-			"nonce_supported false, wrong":  {ErrNonceMismatch, idToken(t, map[string]any{"nonce_supported": false, "nonce": "x", "auth_time": fresh})},
+			"missing":                       {access.ErrOIDCTokenInvalid, idToken(t, map[string]any{"auth_time": fresh}, "nonce")},
+			"null":                          {access.ErrOIDCTokenInvalid, idToken(t, map[string]any{"nonce": raw(`null`), "auth_time": fresh})},
+			"a number":                      {access.ErrOIDCTokenInvalid, idToken(t, map[string]any{"nonce": 5, "auth_time": fresh})},
+			"an array":                      {access.ErrOIDCTokenInvalid, idToken(t, map[string]any{"nonce": []string{testNonce}, "auth_time": fresh})},
+			"nonce_supported false, absent": {access.ErrOIDCTokenInvalid, idToken(t, map[string]any{"nonce_supported": false, "auth_time": fresh}, "nonce")},
+			"empty":                         {access.ErrOIDCNonceMismatch, idToken(t, map[string]any{"nonce": "", "auth_time": fresh})},
+			"another":                       {access.ErrOIDCNonceMismatch, idToken(t, map[string]any{"nonce": "other-nonce", "auth_time": fresh})},
+			"a prefix":                      {access.ErrOIDCNonceMismatch, idToken(t, map[string]any{"nonce": testNonce[:5], "auth_time": fresh})},
+			"case variant":                  {access.ErrOIDCNonceMismatch, idToken(t, map[string]any{"nonce": strings.ToUpper(testNonce), "auth_time": fresh})},
+			"nonce_supported false, wrong":  {access.ErrOIDCNonceMismatch, idToken(t, map[string]any{"nonce_supported": false, "nonce": "x", "auth_time": fresh})},
 		} {
 			t.Run(string(intent)+" "+name, func(t *testing.T) {
 				t.Parallel()
@@ -363,7 +363,7 @@ func TestIDToken_TypesBeforeComparisons(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			set["nonce"] = "other-nonce"
-			wantRefused(t, idToken(t, set), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, set), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -407,7 +407,7 @@ func TestIDToken_ProfileClaims(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, set), rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, idToken(t, set), rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -461,7 +461,7 @@ func TestIDToken_Payload(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, payload, rulesFor(IntentSignIn), ErrTokenInvalid)
+			wantRefused(t, payload, rulesFor(IntentSignIn), access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -482,14 +482,14 @@ func TestIDToken_GoogleIssuer(t *testing.T) {
 		}
 	}
 	for _, iss := range []string{"http://accounts.google.com", "accounts.google.com/", "ACCOUNTS.GOOGLE.COM", "https://accounts.google.com/", "www.accounts.google.com"} {
-		wantRefused(t, idToken(t, map[string]any{"iss": iss}), google, ErrTokenInvalid)
+		wantRefused(t, idToken(t, map[string]any{"iss": iss}), google, access.ErrOIDCTokenInvalid)
 	}
 	slash := rulesFor(IntentSignIn)
 	slash.issuer = googleIss + "/"
 	for name, r := range map[string]*claimRules{"another issuer": rulesFor(IntentSignIn), "Google with a slash": slash} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			wantRefused(t, idToken(t, map[string]any{"iss": "accounts.google.com"}), r, ErrTokenInvalid)
+			wantRefused(t, idToken(t, map[string]any{"iss": "accounts.google.com"}), r, access.ErrOIDCTokenInvalid)
 		})
 	}
 }
@@ -515,7 +515,7 @@ func TestIDToken_AuthTime(t *testing.T) {
 			} {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
-					wantRefused(t, payload, rulesFor(intent), ErrStaleAuthentication)
+					wantRefused(t, payload, rulesFor(intent), access.ErrOIDCStaleAuthentication)
 				})
 			}
 		})

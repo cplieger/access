@@ -23,7 +23,6 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 const (
@@ -95,7 +94,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		// public challenge state, and a public origin.
 		Types: []string{
 			"time.Time", "netip.Addr", "http.Client", "slog.Logger",
-			"access.Authenticator", "ratelimit.Limiter", "webauthn.Ceremony", "webauthn.Origin",
+			"access.Authenticator", "ratelimit.Limiter", "webauthn.Ceremony", "access.Origin",
 		},
 		Fields: []string{
 			"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",
@@ -225,7 +224,7 @@ func inventory(t *testing.T) []inventoryRow {
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash, Secure: true}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
-	origin, err := webauthn.ParseOrigin(testOrigin)
+	origin, err := access.ParseOrigin(testOrigin)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

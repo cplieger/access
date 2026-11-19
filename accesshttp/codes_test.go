@@ -15,17 +15,15 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // accountSentinels is the code table: each error an account call
 // returns, with the code classify must give it; code "" is an error the
 // table does not name, a WebAuthn finish's own failure.
 // accesshttp's own refusals and the Authenticator's are boundary cases, and
-// so is webauthn.ErrResponseTooLarge: readCredential refuses a body past
-// webauthn.MaxResponseBytes before account reads it.
+// so is access.ErrPasskeyResponseTooLarge: readCredential refuses a body past
+// access.MaxPasskeyResponseBytes before account reads it.
 var accountSentinels = []struct {
 	err  error
 	name string
@@ -48,7 +46,7 @@ var accountSentinels = []struct {
 	{name: "ttl_negative", err: account.ErrTTLNegative, code: access.CodeBadRequest},
 	{name: "no_change", err: account.ErrNoChange, code: access.CodeBadRequest},
 	{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: access.CodeBadRequest},
-	{name: "redirect_too_long", err: oidc.ErrRedirectTooLong, code: access.CodeBadRequest},
+	{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: access.CodeBadRequest},
 	{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: access.CodeBadRequest},
 	{name: "text", err: &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong}, code: access.CodeBadRequest},
 	{name: "log_filter", err: &account.LogFilterError{Reason: account.ReasonLogKind}, code: access.CodeBadRequest},
@@ -68,15 +66,15 @@ var accountSentinels = []struct {
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
 	{name: "unknown_scope", err: account.ErrUnknownScope, code: access.CodeUnknownScope},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
-	{name: "origin_refused", err: &webauthn.OriginError{Reason: webauthn.RejectNotAllowlisted}, code: access.CodeOriginRefused},
-	{name: "ceremony_invalid", err: account.ErrCeremonyInvalid, code: access.CodeCeremonyInvalid},
-	{name: "not_discoverable", err: webauthn.ErrNotDiscoverable, code: access.CodeNotDiscoverable},
-	{name: "unknown_credential", err: webauthn.ErrUnknownCredential, code: access.CodeUnknownCredential},
+	{name: "origin_refused", err: &access.OriginError{Reason: access.OriginRejectNotAllowlisted}, code: access.CodeOriginRefused},
+	{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: access.CodeCeremonyInvalid},
+	{name: "not_discoverable", err: access.ErrNotDiscoverable, code: access.CodeNotDiscoverable},
+	{name: "unknown_credential", err: access.ErrUnknownCredential, code: access.CodeUnknownCredential},
 	{name: "unclassified", err: errStubbed},
 	{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: access.CodeOIDCUnavailable},
-	{name: "oidc_exchange", err: oidc.ErrExchange, code: access.CodeOIDCFailed},
-	{name: "oidc_provider_error", err: &oidc.ProviderError{Code: "access_denied"}, code: access.CodeOIDCFailed},
-	{name: "oidc_stale", err: oidc.ErrStaleAuthentication, code: access.CodeOIDCFailed},
+	{name: "oidc_exchange", err: access.ErrOIDCExchange, code: access.CodeOIDCFailed},
+	{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: access.CodeOIDCFailed},
+	{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: access.CodeOIDCFailed},
 	{name: "session_gone", err: account.ErrSessionGone, code: access.CodeSessionExpired},
 	{name: "not_found", err: account.ErrNotFound, code: access.CodeNotFound},
 	{name: "code_invalid", err: account.ErrCodeInvalid, code: access.CodeCodeInvalid},
@@ -367,7 +365,7 @@ var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz", path
 func bodyLimit(s *routeSpec) int {
 	switch {
 	case s.cer != ceremonyNone:
-		return webauthn.MaxResponseBytes
+		return access.MaxPasskeyResponseBytes
 	case s.request != nil:
 		return maxBodyBytes
 	default:

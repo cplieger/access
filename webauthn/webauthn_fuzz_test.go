@@ -58,13 +58,14 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 // FuzzWebAuthnFinishBody: a body of any size up to 1 MiB is parsed or, past
-// MaxResponseBytes, refused with ErrResponseTooLarge, and neither Finish leg
-// ever reads more than MaxResponseBytes+1 bytes of it. The body is seed
-// repeated to size bytes, so a short seed reaches every length.
+// access.MaxPasskeyResponseBytes, refused with
+// access.ErrPasskeyResponseTooLarge, and neither Finish leg ever reads more
+// than access.MaxPasskeyResponseBytes+1 bytes of it. The body is seed repeated
+// to size bytes, so a short seed reaches every length.
 func FuzzWebAuthnFinishBody(f *testing.F) {
 	f.Add([]byte(`{"id":"AQID","rawId":"AQID","type":"public-key","response":{}}`), uint32(60))
-	f.Add([]byte("x"), uint32(MaxResponseBytes))
-	f.Add([]byte("x"), uint32(MaxResponseBytes+1))
+	f.Add([]byte("x"), uint32(access.MaxPasskeyResponseBytes))
+	f.Add([]byte("x"), uint32(access.MaxPasskeyResponseBytes+1))
 	f.Add([]byte(" "), uint32(1<<20))
 	f.Add([]byte{}, uint32(0))
 
@@ -72,7 +73,7 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	origin, err := ParseOrigin("https://example.com")
+	origin, err := access.ParseOrigin("https://example.com")
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -105,11 +106,11 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 		for name, leg := range legs {
 			r := &countingReader{body: body}
 			err := leg(r)
-			if r.read > MaxResponseBytes+1 {
-				t.Errorf("%s read %d bytes of a %d-byte body, want at most %d", name, r.read, size, MaxResponseBytes+1)
+			if r.read > access.MaxPasskeyResponseBytes+1 {
+				t.Errorf("%s read %d bytes of a %d-byte body, want at most %d", name, r.read, size, access.MaxPasskeyResponseBytes+1)
 			}
-			if tooLarge := errors.Is(err, ErrResponseTooLarge); tooLarge != (size > MaxResponseBytes) {
-				t.Errorf("%s(%d-byte body) error = %v, want ErrResponseTooLarge exactly when over %d", name, size, err, MaxResponseBytes)
+			if tooLarge := errors.Is(err, access.ErrPasskeyResponseTooLarge); tooLarge != (size > access.MaxPasskeyResponseBytes) {
+				t.Errorf("%s(%d-byte body) error = %v, want access.ErrPasskeyResponseTooLarge exactly when over %d", name, size, err, access.MaxPasskeyResponseBytes)
 			}
 		}
 	})

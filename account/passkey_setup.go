@@ -13,7 +13,7 @@ import (
 type SetupPasskey struct {
 	Token    access.Secret // zero when the setup rule asks for none
 	Username string
-	Origin   webauthn.Origin
+	Origin   access.Origin
 }
 
 // SetupPasskeyBegin starts creating the first account, an admin and an owner
@@ -67,7 +67,7 @@ func (s *Service) SetupPasskeyBegin(ctx context.Context, c Client, in SetupPassk
 // session. A concurrent setup that won is ErrSetupComplete or
 // access.ErrTokenInvalid, with nothing written. A plain c is
 // access.ErrHTTPSRequired, and an unknown, spent, expired or other ceremony
-// ErrCeremonyInvalid.
+// access.ErrCeremonyInvalid.
 func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(plainRefused, c.Secure)
 	if err != nil {
@@ -86,7 +86,7 @@ func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID s
 			}
 			var ok bool
 			if entry, ok = s.pending.take(ceremonyID, purposeSetup, s.now()); !ok {
-				return ErrCeremonyInvalid
+				return access.ErrCeremonyInvalid
 			}
 			var verifyErr error
 			cred, verifyErr = webauthn.FinishRegistration(rp, &webauthn.User{AuthUser: &entry.user}, entry.ceremony, body)

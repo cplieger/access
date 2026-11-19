@@ -159,8 +159,8 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 // under a secure-only rule; no live ticket listing passkey,
 // access.ErrTokenInvalid; a nil RP() ErrPasskeysUnavailable; c's IP request
 // limit; a user the ticket no longer signs in, access.ErrTokenInvalid; the
-// relying party's *webauthn.OriginError.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin webauthn.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// relying party's *access.OriginError.
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, entry, err := s.setCredentialTicket(ticket, c, plainRefused)
 	switch {
 	case err != nil:
@@ -198,7 +198,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // sign-in ceremonyID's ticket names by registering the passkey in body, as
 // a session of MethodPassword under either setting of
 // Rules.RequireSecondFactor, since a passkey meets it. An unknown, spent or
-// expired ceremony is ErrCeremonyInvalid; then SetCredentialPasskeyBegin's
+// expired ceremony is access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's
 // ticket refusals, the limiter's, the registration's,
 // ErrDuplicateCredential, and a user the ticket no longer signs in, ending
 // it.
@@ -208,7 +208,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
 			return SignedIn{}, err
 		}
-		return SignedIn{}, ErrCeremonyInvalid
+		return SignedIn{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
 	r, entry, err := s.setCredentialTicket(ticket, c, plainRefused)

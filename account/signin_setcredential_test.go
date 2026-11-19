@@ -516,7 +516,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 		}
 		body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
-		if _, err := f.svc.PendingPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := f.svc.PendingPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("PendingPasskeyFinish on a set-credential ceremony = %v, want ErrCeremonyInvalid", err)
 		}
 	})

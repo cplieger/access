@@ -80,7 +80,7 @@ func (g *oidcRig) run(t testing.TB, req oidc.BeginRequest) (oidc.Flow, oidc.Clai
 		t.Fatalf("authorize answered %s with no redirect", resp.Status)
 	}
 	q := loc.Query()
-	cb := oidc.Callback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}
+	cb := access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}
 	back := httptest.NewRequestWithContext(t.Context(), http.MethodGet, oidcCallback+"?"+loc.RawQuery, http.NoBody)
 	for _, c := range rec.Result().Cookies() {
 		back.AddCookie(c)

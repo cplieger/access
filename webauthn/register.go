@@ -41,7 +41,7 @@ func finishRegistration(rp *RelyingParty, st *ceremonyState, user *User, body []
 	// use (WebAuthn §10.1.3); an absent report is accepted (§7.1's extension
 	// step).
 	if r.residentKey != nil && !*r.residentKey {
-		return nil, ErrNotDiscoverable
+		return nil, access.ErrNotDiscoverable
 	}
 	return credentialRecord(rp, user, r, a), nil
 }

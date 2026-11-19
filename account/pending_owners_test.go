@@ -8,7 +8,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // mustPutToken is c.PutToken, failing t on a refusal.
@@ -60,9 +59,9 @@ func ownedTables() []ownedTable {
 	return []ownedTable{
 		{name: "pending_sign_in", purpose: account.PurposeSignIn, lifetime: 10 * time.Minute, max: 10000, put: byUser(account.PurposeSignIn)},
 		{name: "totp_enrolment", purpose: account.PurposeEnrolTOTP, lifetime: 10 * time.Minute, max: 10000, put: byUser(account.PurposeEnrolTOTP)},
-		{name: "passkey_add", purpose: account.PurposeAddPasskey, lifetime: webauthn.CeremonyTimeout, max: 10000, put: byUser(account.PurposeAddPasskey)},
-		{name: "passkey_step_up", purpose: account.PurposeStepUp, lifetime: webauthn.CeremonyTimeout, max: 10000, put: byUser(account.PurposeStepUp)},
-		{name: "setup_ceremony", purpose: account.PurposeSetup, lifetime: webauthn.CeremonyTimeout, max: 10000, put: byToken(account.PurposeSetup)},
+		{name: "passkey_add", purpose: account.PurposeAddPasskey, lifetime: access.PasskeyCeremonyTimeout, max: 10000, put: byUser(account.PurposeAddPasskey)},
+		{name: "passkey_step_up", purpose: account.PurposeStepUp, lifetime: access.PasskeyCeremonyTimeout, max: 10000, put: byUser(account.PurposeStepUp)},
+		{name: "setup_ceremony", purpose: account.PurposeSetup, lifetime: access.PasskeyCeremonyTimeout, max: 10000, put: byToken(account.PurposeSetup)},
 		{name: "setup_or_invite_draft", purpose: account.PurposeDraft, lifetime: 10 * time.Minute, max: 1000, put: byToken(account.PurposeDraft)},
 	}
 }
@@ -267,7 +266,7 @@ func TestPendingTicketCeremonies(t *testing.T) {
 				c := account.NewPendingCache(10)
 				ticket := mustPut(t, c, account.PurposeSignIn, alice, t0)
 				ceremony, _ := c.PutOnTicket(ticket, purpose, alice, t0)
-				if _, ok := c.Take(ceremony, purpose, t0.Add(webauthn.CeremonyTimeout)); ok {
+				if _, ok := c.Take(ceremony, purpose, t0.Add(access.PasskeyCeremonyTimeout)); ok {
 					t.Error("a ticket's ceremony outlived CeremonyTimeout")
 				}
 			})
@@ -411,7 +410,7 @@ func TestPendingReservations(t *testing.T) {
 		lifetime time.Duration
 	}{
 		{name: "pending_sign_in", purpose: account.PurposeSignIn, lifetime: 10 * time.Minute, drop: func(c account.PendingCache, _ string, userID int64) { c.DropUser(userID) }},
-		{name: "passkey_add", purpose: account.PurposeAddPasskey, lifetime: webauthn.CeremonyTimeout, drop: func(c account.PendingCache, id string, _ int64) { c.Drop(id) }},
+		{name: "passkey_add", purpose: account.PurposeAddPasskey, lifetime: access.PasskeyCeremonyTimeout, drop: func(c account.PendingCache, id string, _ int64) { c.Drop(id) }},
 	}
 	user := func(n int) access.User { return access.User{ID: int64(n)} }
 	for _, tc := range tables {

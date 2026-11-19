@@ -99,7 +99,7 @@ func (b *browser) begin(p *oidc.Provider, req oidc.BeginRequest, header http.Hea
 
 // authorize follows authURL to the IdP and returns the callback values of
 // its redirect and the redirect itself.
-func (b *browser) authorize(idp *accesstest.IdP, authURL string) (oidc.Callback, *url.URL) {
+func (b *browser) authorize(idp *accesstest.IdP, authURL string) (access.OIDCCallback, *url.URL) {
 	b.t.Helper()
 	c := &http.Client{Transport: idp.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Get(authURL)
@@ -112,7 +112,7 @@ func (b *browser) authorize(idp *accesstest.IdP, authURL string) (oidc.Callback,
 		b.t.Fatalf("authorize answered %s with no redirect", resp.Status)
 	}
 	q := loc.Query()
-	return oidc.Callback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}, loc
+	return access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}, loc
 }
 
 type finished struct {
@@ -124,7 +124,7 @@ type finished struct {
 
 // finish calls Finish on a request to target carrying this browser's
 // cookies.
-func (b *browser) finish(p *oidc.Provider, cb oidc.Callback, target string) finished {
+func (b *browser) finish(p *oidc.Provider, cb access.OIDCCallback, target string) finished {
 	b.t.Helper()
 	r := httptest.NewRequest(http.MethodGet, target, nil)
 	for _, c := range b.jar.Cookies(b.app) {
@@ -133,7 +133,7 @@ func (b *browser) finish(p *oidc.Provider, cb oidc.Callback, target string) fini
 	return b.finishRequest(p, cb, r)
 }
 
-func (b *browser) finishRequest(p *oidc.Provider, cb oidc.Callback, r *http.Request) finished {
+func (b *browser) finishRequest(p *oidc.Provider, cb access.OIDCCallback, r *http.Request) finished {
 	rec := httptest.NewRecorder()
 	flow, claims, err := p.Finish(rec, r, b.session, cb)
 	resp := rec.Result()
@@ -276,20 +276,20 @@ func flowRefused(t *testing.T) {
 		want error
 		opts accesstest.IdPOptions
 	}{
-		"nonce":       {oidc.ErrNonceMismatch, accesstest.IdPOptions{Nonce: new("another-nonce")}},
-		"empty_nonce": {oidc.ErrNonceMismatch, accesstest.IdPOptions{Nonce: new("")}},
-		"aud":         {oidc.ErrTokenInvalid, accesstest.IdPOptions{Audience: []string{"another-client"}}},
-		"multi_aud":   {oidc.ErrTokenInvalid, accesstest.IdPOptions{Audience: []string{accesstest.DefaultIdPClientID, "another-client"}, AuthorizedParty: accesstest.DefaultIdPClientID}},
-		"azp":         {oidc.ErrTokenInvalid, accesstest.IdPOptions{AuthorizedParty: "another-client"}},
+		"nonce":       {access.ErrOIDCNonceMismatch, accesstest.IdPOptions{Nonce: new("another-nonce")}},
+		"empty_nonce": {access.ErrOIDCNonceMismatch, accesstest.IdPOptions{Nonce: new("")}},
+		"aud":         {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{Audience: []string{"another-client"}}},
+		"multi_aud":   {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{Audience: []string{accesstest.DefaultIdPClientID, "another-client"}, AuthorizedParty: accesstest.DefaultIdPClientID}},
+		"azp":         {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{AuthorizedParty: "another-client"}},
 		// exp six minutes past is beyond the 5-minute skew
 		// (OpenID Connect Core 1.0 §3.1.3.7 step 9; RFC 7519 §4.1.4).
-		"expired":   {oidc.ErrTokenInvalid, accesstest.IdPOptions{Lifetime: -6 * time.Minute}},
-		"alg_none":  {oidc.ErrTokenInvalid, accesstest.IdPOptions{Algorithm: accesstest.AlgNone}},
-		"hs256":     {oidc.ErrTokenInvalid, accesstest.IdPOptions{Algorithm: accesstest.AlgHS256}},
-		"empty_sub": {oidc.ErrTokenInvalid, accesstest.IdPOptions{Subject: new("")}},
+		"expired":   {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{Lifetime: -6 * time.Minute}},
+		"alg_none":  {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{Algorithm: accesstest.AlgNone}},
+		"hs256":     {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{Algorithm: accesstest.AlgHS256}},
+		"empty_sub": {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{Subject: new("")}},
 		// Google's scheme-less iss stands for https://accounts.google.com
 		// alone (OpenID Connect Core 1.0 §3.1.3.7 step 2).
-		"google_iss_elsewhere": {oidc.ErrTokenInvalid, accesstest.IdPOptions{IssuerClaim: "accounts.google.com"}},
+		"google_iss_elsewhere": {access.ErrOIDCTokenInvalid, accesstest.IdPOptions{IssuerClaim: "accounts.google.com"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -313,7 +313,7 @@ func flowRefused(t *testing.T) {
 		other := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{AuthorizationEndpoint: other.Issuer() + "/authorize", TokenEndpoint: other.Issuer() + "/token"})
 		f := newBrowser(t).run(other, mustProvider(t, configFor(idp)), signIn)
-		if !errors.Is(f.err, oidc.ErrTokenInvalid) {
+		if !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 			t.Fatalf("Finish over another issuer's token = %v, want ErrTokenInvalid", f.err)
 		}
 		if !reflect.DeepEqual(f.claims, oidc.Claims{}) {
@@ -395,7 +395,7 @@ func flowCookie(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	// beginOnly starts a flow and authorizes it, so a case can tamper with
 	// the cookie before Finish.
-	beginOnly := func(t *testing.T, p *oidc.Provider, req oidc.BeginRequest) (*browser, oidc.Callback, *url.URL) {
+	beginOnly := func(t *testing.T, p *oidc.Provider, req oidc.BeginRequest) (*browser, access.OIDCCallback, *url.URL) {
 		t.Helper()
 		b := newBrowser(t)
 		authURL, _, err := b.begin(p, req, nil)
@@ -411,7 +411,7 @@ func flowCookie(t *testing.T) {
 		b, cb, loc := beginOnly(t, p, link)
 		cb.State = "another-state"
 		f := b.finish(p, cb, loc.String())
-		if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 			t.Fatalf("Finish with another state = %v, want ErrFlowInvalid", f.err)
 		}
 		wantFlow(t, f.flow, link)
@@ -422,7 +422,7 @@ func flowCookie(t *testing.T) {
 		b, cb, loc := beginOnly(t, p, signIn)
 		b.jar, _ = cookiejar.New(nil)
 		f := b.finish(p, cb, loc.String())
-		if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 			t.Fatalf("Finish without the cookie = %v, want ErrFlowInvalid", f.err)
 		}
 		wantZeroFlow(t, f)
@@ -436,7 +436,7 @@ func flowCookie(t *testing.T) {
 		b, cb, loc := beginOnly(t, p, link)
 		clk.add(10*time.Minute + time.Second)
 		f := b.finish(p, cb, loc.String())
-		if !errors.Is(f.err, oidc.ErrFlowInvalid) || !errors.Is(f.err, access.ErrSealExpired) {
+		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) || !errors.Is(f.err, access.ErrSealExpired) {
 			t.Fatalf("Finish after 10 minutes = %v, want ErrFlowInvalid wrapping access.ErrSealExpired", f.err)
 		}
 		wantZeroFlow(t, f)
@@ -472,7 +472,7 @@ func flowCookie(t *testing.T) {
 				r.AddCookie(c)
 			}
 			f := b.finishRequest(p, cb, r)
-			if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+			if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 				t.Fatalf("Finish = %v, want ErrFlowInvalid", f.err)
 			}
 			wantZeroFlow(t, f)
@@ -492,7 +492,7 @@ func flowCookie(t *testing.T) {
 			b, cb, loc := beginOnly(t, mustProvider(t, cfg), link)
 			edit(&cfg)
 			f := b.finish(mustProvider(t, cfg), cb, loc.String())
-			if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+			if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 				t.Fatalf("Finish under the edited provider = %v, want ErrFlowInvalid", f.err)
 			}
 			wantZeroFlow(t, f)
@@ -501,12 +501,12 @@ func flowCookie(t *testing.T) {
 	t.Run("cleared_on_every_outcome", func(t *testing.T) {
 		t.Parallel()
 		p := mustProvider(t, configFor(idp))
-		outcomes := map[string]func(*oidc.Callback, *browser){
-			"success":        func(*oidc.Callback, *browser) {},
-			"state_mismatch": func(cb *oidc.Callback, _ *browser) { cb.State = "x" },
-			"provider_error": func(cb *oidc.Callback, _ *browser) { cb.Code, cb.Error = "", "access_denied" },
-			"bad_code":       func(cb *oidc.Callback, _ *browser) { cb.Code = "not-a-code" },
-			"missing_cookie": func(_ *oidc.Callback, b *browser) { b.jar, _ = cookiejar.New(nil) },
+		outcomes := map[string]func(*access.OIDCCallback, *browser){
+			"success":        func(*access.OIDCCallback, *browser) {},
+			"state_mismatch": func(cb *access.OIDCCallback, _ *browser) { cb.State = "x" },
+			"provider_error": func(cb *access.OIDCCallback, _ *browser) { cb.Code, cb.Error = "", "access_denied" },
+			"bad_code":       func(cb *access.OIDCCallback, _ *browser) { cb.Code = "not-a-code" },
+			"missing_cookie": func(_ *access.OIDCCallback, b *browser) { b.jar, _ = cookiejar.New(nil) },
 		}
 		for name, mod := range outcomes {
 			b, cb, loc := beginOnly(t, p, signIn)
@@ -522,7 +522,7 @@ func flowCookie(t *testing.T) {
 func flowProviderErrors(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	const description = "private-description-text-from-the-provider"
-	run := func(t *testing.T, client *http.Client, cb func(sealed oidc.Callback) oidc.Callback) finished {
+	run := func(t *testing.T, client *http.Client, cb func(sealed access.OIDCCallback) access.OIDCCallback) finished {
 		t.Helper()
 		cfg := configFor(idp)
 		cfg.HTTPClient = client
@@ -538,16 +538,20 @@ func flowProviderErrors(t *testing.T) {
 	}
 	t.Run("bad_state", func(t *testing.T) {
 		t.Parallel()
-		f := run(t, nil, func(oidc.Callback) oidc.Callback { return oidc.Callback{State: "wrong", Error: "access_denied"} })
-		var pe *oidc.ProviderError
-		if !errors.Is(f.err, oidc.ErrFlowInvalid) || errors.As(f.err, &pe) {
+		f := run(t, nil, func(access.OIDCCallback) access.OIDCCallback {
+			return access.OIDCCallback{State: "wrong", Error: "access_denied"}
+		})
+		var pe *access.OIDCProviderError
+		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) || errors.As(f.err, &pe) {
 			t.Errorf("a provider error with a bad state: Finish = %v, want ErrFlowInvalid and no ProviderError", f.err)
 		}
 	})
 	t.Run("good_state", func(t *testing.T) {
 		t.Parallel()
-		f := run(t, nil, func(s oidc.Callback) oidc.Callback { return oidc.Callback{State: s.State, Error: "access_denied"} })
-		var pe *oidc.ProviderError
+		f := run(t, nil, func(s access.OIDCCallback) access.OIDCCallback {
+			return access.OIDCCallback{State: s.State, Error: "access_denied"}
+		})
+		var pe *access.OIDCProviderError
 		if !errors.As(f.err, &pe) || pe.Code != "access_denied" {
 			t.Fatalf("Finish = %v, want *ProviderError{Code: access_denied}", f.err)
 		}
@@ -558,8 +562,10 @@ func flowProviderErrors(t *testing.T) {
 	})
 	t.Run("unknown_code", func(t *testing.T) {
 		t.Parallel()
-		f := run(t, nil, func(s oidc.Callback) oidc.Callback { return oidc.Callback{State: s.State, Error: "made_up_code"} })
-		var pe *oidc.ProviderError
+		f := run(t, nil, func(s access.OIDCCallback) access.OIDCCallback {
+			return access.OIDCCallback{State: s.State, Error: "made_up_code"}
+		})
+		var pe *access.OIDCProviderError
 		if !errors.As(f.err, &pe) || pe.Code != "other" {
 			t.Errorf("Finish = %v, want *ProviderError{Code: other}", f.err)
 		}
@@ -567,8 +573,10 @@ func flowProviderErrors(t *testing.T) {
 	t.Run("code_only_after_state", func(t *testing.T) {
 		t.Parallel()
 		guard := &recordingTransport{next: http.DefaultTransport}
-		f := run(t, &http.Client{Transport: guard}, func(s oidc.Callback) oidc.Callback { return oidc.Callback{State: "wrong", Code: s.Code} })
-		if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+		f := run(t, &http.Client{Transport: guard}, func(s access.OIDCCallback) access.OIDCCallback {
+			return access.OIDCCallback{State: "wrong", Code: s.Code}
+		})
+		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 			t.Fatalf("Finish = %v, want ErrFlowInvalid", f.err)
 		}
 		if guard.saw("/token") {
@@ -606,7 +614,7 @@ func flowReauthentication(t *testing.T) {
 					t.Parallel()
 					idp := accesstest.NewIdP(t, opts)
 					f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req)
-					if !errors.Is(f.err, oidc.ErrStaleAuthentication) {
+					if !errors.Is(f.err, access.ErrOIDCStaleAuthentication) {
 						t.Fatalf("Finish = %v, want ErrStaleAuthentication", f.err)
 					}
 					wantFlow(t, f.flow, req)
@@ -634,7 +642,7 @@ func flowReauthentication(t *testing.T) {
 				r := httptest.NewRequest(http.MethodGet, loc.String(), nil)
 				r.AddCookie(c)
 				f := b.finishRequest(p, cb, r)
-				if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+				if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 					t.Fatalf("Finish = %v, want ErrFlowInvalid", f.err)
 				}
 				wantZeroFlow(t, f)
@@ -652,7 +660,7 @@ func flowReauthentication(t *testing.T) {
 				other := newBrowser(t)
 				cb, loc := other.authorize(idp, authURL)
 				f := other.finish(p, cb, loc.String())
-				if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+				if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 					t.Fatalf("Finish in another browser = %v, want ErrFlowInvalid", f.err)
 				}
 				wantZeroFlow(t, f)
@@ -680,7 +688,7 @@ func flowBeginGuard(t *testing.T) {
 			t.Run(string(req.Intent)+"_"+site, func(t *testing.T) {
 				t.Parallel()
 				_, set, err := newBrowser(t).begin(p, req, http.Header{"Sec-Fetch-Site": {site}})
-				if !errors.Is(err, oidc.ErrFlowInvalid) || len(set) != 0 {
+				if !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 					t.Errorf("Sec-Fetch-Site %s: Begin = %v with %d cookies, want ErrFlowInvalid and none", site, err, len(set))
 				}
 			})
@@ -714,7 +722,7 @@ func flowBeginGuard(t *testing.T) {
 			"invite with a user":   {Intent: oidc.IntentInvite, InviteHash: invite.InviteHash, SessionID: "s", UserID: 1},
 			"invite hash too long": {Intent: oidc.IntentInvite, InviteHash: make([]byte, oidc.MaxInviteHashBytes+1)},
 		} {
-			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, oidc.ErrFlowInvalid) || len(set) != 0 {
+			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrFlowInvalid and none", name, err, len(set))
 			}
 		}
@@ -863,8 +871,8 @@ func outboundBodyCap(t *testing.T, mk func() (*http.Client, *recordingTransport)
 		name string
 		opts accesstest.IdPOptions
 	}{
-		{name: "token", want: oidc.ErrExchange, opts: accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: over}}},
-		{name: "token_streamed", want: oidc.ErrExchange, opts: accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: over, Streamed: true}}},
+		{name: "token", want: access.ErrOIDCExchange, opts: accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: over}}},
+		{name: "token_streamed", want: access.ErrOIDCExchange, opts: accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: over, Streamed: true}}},
 		{name: "token_at_cap", opts: accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: 1 << 20}}},
 		{name: "token_at_cap_streamed", opts: accesstest.IdPOptions{Token: accesstest.IdPEndpoint{BodyBytes: 1 << 20, Streamed: true}}},
 	} {
@@ -1039,7 +1047,7 @@ func outboundTokenRedirect(t *testing.T) {
 	for name, tc := range map[string]struct {
 		want  error
 		asked int32
-	}{"allowing": {asked: 1}, "refusing": {want: oidc.ErrExchange, asked: 2}} {
+	}{"allowing": {asked: 1}, "refusing": {want: access.ErrOIDCExchange, asked: 2}} {
 		var asked atomic.Int32
 		var other atomic.Int32
 		cfg := configFor(idp)
@@ -1080,16 +1088,16 @@ func flowConfig(t *testing.T) {
 			t.Errorf("Begin = %v with %d cookies, want ErrConfigInvalid and none", err, len(set))
 		}
 		r := httptest.NewRequest(http.MethodGet, appCallback, nil)
-		if f := b.finishRequest(p, oidc.Callback{}, r); !errors.Is(f.err, oidc.ErrConfigInvalid) || len(f.resp.Cookies()) != 0 {
+		if f := b.finishRequest(p, access.OIDCCallback{}, r); !errors.Is(f.err, oidc.ErrConfigInvalid) || len(f.resp.Cookies()) != 0 {
 			t.Errorf("Finish = %v with %d cookies, want ErrConfigInvalid and none", f.err, len(f.resp.Cookies()))
 		}
 	})
 	t.Run("redirect_too_long", func(t *testing.T) {
 		t.Parallel()
-		for _, n := range []int{oidc.MaxRedirectBytes + 1, 2049} {
+		for _, n := range []int{access.MaxOIDCRedirectBytes + 1, 2049} {
 			req := signIn
 			req.Redirect = "/" + strings.Repeat("a", n-1)
-			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, oidc.ErrRedirectTooLong) || len(set) != 0 {
+			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCRedirectTooLong) || len(set) != 0 {
 				t.Errorf("a %d-byte redirect: Begin = %v with %d cookies, want ErrRedirectTooLong and none", n, err, len(set))
 			}
 		}
@@ -1131,7 +1139,7 @@ func configBounds(t *testing.T) {
 		}
 	}
 	req := stepUp
-	req.Redirect = "/" + strings.Repeat("&", oidc.MaxRedirectBytes-1)
+	req.Redirect = "/" + strings.Repeat("&", access.MaxOIDCRedirectBytes-1)
 	b := newBrowser(t)
 	f := b.run(idp, mustProvider(t, cfg), req)
 	if f.err != nil {
@@ -1177,7 +1185,7 @@ func flowCookieName(t *testing.T) {
 func flowCallback(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	start := func(t *testing.T) (*browser, oidc.Callback) {
+	start := func(t *testing.T) (*browser, access.OIDCCallback) {
 		t.Helper()
 		b := newBrowser(t)
 		authURL, _, err := b.begin(p, signIn, nil)
@@ -1197,15 +1205,15 @@ func flowCallback(t *testing.T) {
 	t.Run("url_state_ignored", func(t *testing.T) {
 		t.Parallel()
 		b, sealed := start(t)
-		f := b.finish(p, oidc.Callback{State: "another-state", Code: sealed.Code}, query("state", sealed.State, "code", sealed.Code))
-		if !errors.Is(f.err, oidc.ErrFlowInvalid) {
+		f := b.finish(p, access.OIDCCallback{State: "another-state", Code: sealed.Code}, query("state", sealed.State, "code", sealed.Code))
+		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 			t.Errorf("the sealed state only in the URL: Finish = %v, want ErrFlowInvalid", f.err)
 		}
 	})
 	t.Run("url_error_ignored", func(t *testing.T) {
 		t.Parallel()
 		b, sealed := start(t)
-		f := b.finish(p, oidc.Callback{State: sealed.State, Code: sealed.Code}, query("state", "wrong", "error", "access_denied"))
+		f := b.finish(p, access.OIDCCallback{State: sealed.State, Code: sealed.Code}, query("state", "wrong", "error", "access_denied"))
 		if f.err != nil {
 			t.Errorf("a wrong state and an error only in the URL: Finish = %v, want nil", f.err)
 		}
@@ -1213,7 +1221,7 @@ func flowCallback(t *testing.T) {
 	t.Run("url_error_with_sealed_state", func(t *testing.T) {
 		t.Parallel()
 		b, sealed := start(t)
-		f := b.finish(p, oidc.Callback{State: sealed.State, Code: sealed.Code}, query("state", sealed.State, "error", "access_denied"))
+		f := b.finish(p, access.OIDCCallback{State: sealed.State, Code: sealed.Code}, query("state", sealed.State, "error", "access_denied"))
 		if f.err != nil {
 			t.Errorf("an error only in the URL: Finish = %v, want nil", f.err)
 		}
@@ -1298,8 +1306,8 @@ func discoveryAlgorithms(t *testing.T) {
 		"empty":           {list: []string{}, refused: true},
 		"not_strings":     {list: []any{"ES256", 5}, refused: true},
 		"es256_among_hs":  {list: []string{"HS256", "ES256"}},
-		"rs256_only":      {list: []string{"RS256"}, want: oidc.ErrTokenInvalid},
-		"absent_is_rs256": {absent: true, want: oidc.ErrTokenInvalid},
+		"rs256_only":      {list: []string{"RS256"}, want: access.ErrOIDCTokenInvalid},
+		"absent_is_rs256": {absent: true, want: access.ErrOIDCTokenInvalid},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1422,7 +1430,7 @@ func TestProviderConfigDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	cb, loc := b.authorize(ok, authURL)
-	if f := b.finish(mustProvider(t, cfg), cb, loc.String()); !errors.Is(f.err, oidc.ErrFlowInvalid) {
+	if f := b.finish(mustProvider(t, cfg), cb, loc.String()); !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
 		t.Errorf("a second provider from the same Config: Finish = %v, want ErrFlowInvalid", f.err)
 	}
 	before := time.Now().Truncate(time.Millisecond)
@@ -1609,7 +1617,7 @@ func flowKeyRotation(t *testing.T) {
 			}
 
 			idp.RotateKey()
-			if f := newBrowser(t).run(idp, rp, signIn); !errors.Is(f.err, oidc.ErrTokenInvalid) {
+			if f := newBrowser(t).run(idp, rp, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a second rotation within 60 s of the re-read: Finish = %v, want ErrTokenInvalid", f.err)
 			}
 			if n := rpKeys.reads(); n != 2 {
@@ -1640,7 +1648,7 @@ func flowKeyRotation(t *testing.T) {
 				r.AddCookie(c)
 			}
 			f := newBrowser(t).finishRequest(fresh, cb, r)
-			if !errors.Is(f.err, oidc.ErrTokenInvalid) {
+			if !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("the held token at a provider built after RetireOldKeys: Finish = %v, want ErrTokenInvalid", f.err)
 			}
 			if !reflect.DeepEqual(f.claims, oidc.Claims{}) {
@@ -1749,7 +1757,7 @@ func flowEmbeddedKey(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(f.err, oidc.ErrTokenInvalid) {
+			if !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a token whose key is only in its jwk header: Finish = %v, want ErrTokenInvalid", f.err)
 			}
 			if n := reads.Load(); n != 2 {
@@ -1802,10 +1810,10 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 			deflt := captureLogs(t)
 			failing.Store(true)
 			idp.Load().RotateKey()
-			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, oidc.ErrTokenInvalid) {
+			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a new kid while the JWKS fails: Finish = %v, want ErrTokenInvalid", f.err)
 			}
-			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, oidc.ErrTokenInvalid) {
+			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a second sign-in within the gate: Finish = %v, want ErrTokenInvalid", f.err)
 			}
 			want, unwanted := deflt, &given

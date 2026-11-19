@@ -7,6 +7,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/cplieger/access"
 )
 
 // FuzzClaimsStrings: any claim value either reads as the string or the
@@ -51,7 +53,7 @@ func FuzzClaimsStrings(f *testing.F) {
 
 // FuzzEmailVerified: any email_verified value reads as a boolean only from
 // true, false, "true" or "false", and null as false; anything else refuses
-// the token with ErrTokenInvalid; it never panics.
+// the token with access.ErrOIDCTokenInvalid; it never panics.
 func FuzzEmailVerified(f *testing.F) {
 	for _, seed := range []string{`true`, `false`, `"true"`, `"false"`, `null`, `"TRUE"`, `1`, `"\u0074rue"`, `[true]`, `tru`, ``, ` true `} {
 		f.Add([]byte(seed))
@@ -76,8 +78,8 @@ func FuzzEmailVerified(f *testing.F) {
 			want, wantOK = x == "true", x == "true" || x == "false"
 		}
 		if !wantOK {
-			if !errors.Is(err, ErrTokenInvalid) {
-				t.Fatalf("email_verified %q: checkIDToken = %+v, %v; want ErrTokenInvalid", raw, got, err)
+			if !errors.Is(err, access.ErrOIDCTokenInvalid) {
+				t.Fatalf("email_verified %q: checkIDToken = %+v, %v; want access.ErrOIDCTokenInvalid", raw, got, err)
 			}
 			return
 		}

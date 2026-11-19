@@ -30,7 +30,7 @@ func regState(t testing.TB, half vectorHalf, user *User) *ceremonyState {
 		challenge:  half.bytes(t, "challenge"),
 		origin:     mustParseOrigin(t, vectorOrigin),
 		userHandle: user.WebAuthnID(),
-		expires:    time.Now().Add(CeremonyTimeout),
+		expires:    time.Now().Add(access.PasskeyCeremonyTimeout),
 	}
 }
 
@@ -127,7 +127,7 @@ func wantRefused(t *testing.T, c regCase, want error) {
 
 // TestFinishRegistration_WebAuthn7_1_ceremony checks that the response
 // answers this registration: a ceremony from a Begin function
-// (ErrCeremonyUnbound otherwise), of the registration kind, holding a
+// (access.ErrCeremonyInvalid otherwise), of the registration kind, holding a
 // challenge that has not outlived it (WebAuthn §13.4.3), begun for the user the
 // credential is stored for (WebAuthn §7.1's last step, pkOptions.user).
 func TestFinishRegistration_WebAuthn7_1_ceremony(t *testing.T) {
@@ -137,7 +137,7 @@ func TestFinishRegistration_WebAuthn7_1_ceremony(t *testing.T) {
 		want error
 		name string
 	}{
-		{name: "no ceremony", edit: func(c *regCase) { c.st = nil }, want: ErrCeremonyUnbound},
+		{name: "no ceremony", edit: func(c *regCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
 		{name: "a login ceremony", edit: func(c *regCase) { c.st.kind = ceremonyLogin }, want: errCeremonyKind},
 		{name: "a reauthentication ceremony", edit: func(c *regCase) { c.st.kind = ceremonyReauthentication }, want: errCeremonyKind},
 		{name: "a ceremony of no kind", edit: func(c *regCase) { c.st.kind = 0 }, want: errCeremonyKind},
@@ -361,7 +361,7 @@ func TestFinishRegistration_WebAuthn7_1_statement(t *testing.T) {
 }
 
 // TestFinishRegistration_WebAuthn7_1_extensions checks §7.1's extension step:
-// credProps.rk false is ErrNotDiscoverable (WebAuthn §10.1.3), since a
+// credProps.rk false is access.ErrNotDiscoverable (WebAuthn §10.1.3), since a
 // passkey login needs a discoverable credential; an absent output is
 // accepted, as the step requires of an extension not acted upon; an
 // unsolicited output (WebAuthn §16.17.1.1's prf) is ignored.
@@ -373,7 +373,7 @@ func TestFinishRegistration_WebAuthn7_1_extensions(t *testing.T) {
 		err  error
 		name string
 	}{
-		{name: "rk false", ext: map[string]any{"credProps": map[string]any{"rk": false}}, err: ErrNotDiscoverable},
+		{name: "rk false", ext: map[string]any{"credProps": map[string]any{"rk": false}}, err: access.ErrNotDiscoverable},
 		{name: "rk true", ext: map[string]any{"credProps": map[string]any{"rk": true}}, want: new(true)},
 		{name: "no credProps", ext: map[string]any{}},
 		{name: "an unsolicited prf output", ext: map[string]any{"prf": map[string]any{"enabled": true}}},

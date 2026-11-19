@@ -65,7 +65,6 @@ var (
 	ErrLastMethod          = errors.New("account: the last sign-in method cannot be removed")
 	ErrPasskeysUnavailable = errors.New("account: passkeys are not available")
 	ErrOIDCUnavailable     = errors.New("account: OIDC is not available")
-	ErrCeremonyInvalid     = errors.New("account: ceremony unknown, expired or of another kind")
 	ErrSessionGone         = errors.New("account: the session no longer exists")
 	// ErrUnknownScope is a key scope outside Rules.Scopes.
 	ErrUnknownScope = errors.New("account: unknown key scope")

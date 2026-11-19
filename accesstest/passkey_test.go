@@ -28,7 +28,7 @@ type relyingParty struct {
 	rp     *webauthn.RelyingParty
 	store  *accesstest.MemStore
 	user   *access.User
-	origin webauthn.Origin
+	origin access.Origin
 }
 
 func newRelyingParty(t *testing.T) *relyingParty {
@@ -37,7 +37,7 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if err != nil {
 		t.Fatalf("webauthn.New: %v", err)
 	}
-	origin, err := webauthn.ParseOrigin("https://" + passkeyRPID)
+	origin, err := access.ParseOrigin("https://" + passkeyRPID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

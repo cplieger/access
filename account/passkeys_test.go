@@ -147,8 +147,8 @@ func TestPasskeyCeremonies(t *testing.T) {
 			t.Fatalf("RemovePasskey = %v", err)
 		}
 		before := len(sessionsOf(t, p.mem, u.ID))
-		if _, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, webauthn.ErrUnknownCredential) {
-			t.Errorf("sign-in with the deleted passkey = %v, want webauthn.ErrUnknownCredential", err)
+		if _, err := p.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, access.ErrUnknownCredential) {
+			t.Errorf("sign-in with the deleted passkey = %v, want access.ErrUnknownCredential", err)
 		}
 		if after := len(sessionsOf(t, p.mem, u.ID)); after != before {
 			t.Errorf("sessions %d after the refused sign-in, want %d", after, before)
@@ -277,7 +277,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 		return pc.ID, dev.Assert(browserJSON(t, pc.Assertion))
 	}
 	t.Run("unknown_id", func(t *testing.T) {
-		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, strings.Repeat("ab", 32), strings.NewReader("{}")); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, strings.Repeat("ab", 32), strings.NewReader("{}")); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("finish of an unknown ceremony = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -286,13 +286,13 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(body)); err != nil {
 			t.Fatalf("first finish = %v", err)
 		}
-		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("second finish = %v, want ErrCeremonyInvalid", err)
 		}
 	})
 	t.Run("other_purpose", func(t *testing.T) {
 		id, _ := loginID(t)
-		if _, err := p.svc.PasskeyRegisterFinish(t.Context(), aliceP, id, strings.NewReader("{}")); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := p.svc.PasskeyRegisterFinish(t.Context(), aliceP, id, strings.NewReader("{}")); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("registration finish of a login ceremony = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -303,7 +303,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 		}
 		other := accesstest.NewPasskeyDevice(t)
 		body := other.Register(browserJSON(t, pc.Creation))
-		if _, err := p.svc.PasskeyRegisterFinish(t.Context(), bobP, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := p.svc.PasskeyRegisterFinish(t.Context(), bobP, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("bob finishing alice's registration = %v, want ErrCeremonyInvalid", err)
 		}
 		if n := len(passkeysOf(t, p.mem, bob.ID)) + len(passkeysOf(t, p.mem, alice.ID)); n != 1 {
@@ -312,9 +312,9 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 	})
 	t.Run("expired", func(t *testing.T) {
 		id, body := loginID(t)
-		offset.Store(int64(webauthn.CeremonyTimeout))
+		offset.Store(int64(access.PasskeyCeremonyTimeout))
 		defer offset.Store(0)
-		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("finish at CeremonyTimeout = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -365,7 +365,7 @@ func TestPasskeysUnavailable(t *testing.T) {
 	empty := newPW(t, pwOptions{limiter: oneRequest, rules: noSetupToken})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
-	origin, err := webauthn.ParseOrigin("https://" + rpID)
+	origin, err := access.ParseOrigin("https://" + rpID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}

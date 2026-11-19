@@ -263,7 +263,7 @@ var specs = []routeSpec{
 // The reasons each of these codes carries wherever it is answered, read
 // from the lists their owners publish.
 var (
-	originReasons   = reasonStrings(webauthn.OriginRejections())
+	originReasons   = reasonStrings(access.OriginRejections())
 	usernameReasons = account.UsernameReasons()
 	// passwordReasons is a chosen password's refusals; only the password
 	// replacing a temporary one is also refused as that temporary password.

@@ -18,7 +18,7 @@ type Registration struct {
 // RegistrationPasskey is the input of RegisterPasskeyBegin.
 type RegistrationPasskey struct {
 	Username string
-	Origin   webauthn.Origin
+	Origin   access.Origin
 }
 
 // RegisterPassword creates a regular account with a password under
@@ -106,13 +106,12 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	return PendingCeremony{ID: id, Creation: creation}, nil
 }
 
-// RegisterPasskeyFinish verifies the attestation of the registration
-// ceremonyID began, then in one Update re-checks the mode, the Policy, the
-// stored SSO mode and the cap (admitRegistrantIn) and creates the account with its
-// passkey: under RegistrationOpen signed in by passkey, under
-// RegistrationApproval Waiting. A plain c is access.ErrHTTPSRequired, an
-// unknown, spent, expired or other ceremony ErrCeremonyInvalid, and a taken
-// name ErrUsernameTaken.
+// RegisterPasskeyFinish verifies the attestation of the registration ceremonyID
+// began, then in one Update re-checks the mode, the Policy, the stored SSO mode
+// and the cap (admitRegistrantIn) and creates the account with its passkey:
+// under RegistrationOpen signed in by passkey, under RegistrationApproval
+// Waiting. A plain c is access.ErrHTTPSRequired, an unknown, spent, expired or
+// other ceremony access.ErrCeremonyInvalid, and a taken name ErrUsernameTaken.
 func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(plainRefused, c.Secure)
 	if err != nil {
@@ -131,7 +130,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 			}
 			var ok bool
 			if entry, ok = s.pending.take(ceremonyID, purposeRegistration, s.now()); !ok {
-				return ErrCeremonyInvalid
+				return access.ErrCeremonyInvalid
 			}
 			var verifyErr error
 			cred, verifyErr = webauthn.FinishRegistration(rp, &webauthn.User{AuthUser: &entry.user}, entry.ceremony, body)

@@ -79,7 +79,7 @@ func discoverableCredential(ctx context.Context, store Store, r *assertionRespon
 		return nil, nil, fmt.Errorf("%w: access/webauthn: passkey lookup: %w", access.ErrAuthBackend, err)
 	}
 	if !found || account == nil {
-		return nil, nil, ErrUnknownCredential
+		return nil, nil, access.ErrUnknownCredential
 	}
 	creds, err := store.PasskeysByUserID(ctx, account.ID)
 	if err != nil {
@@ -88,7 +88,7 @@ func discoverableCredential(ctx context.Context, store Store, r *assertionRespon
 	user := &User{AuthUser: account, Credentials: creds}
 	cred, held := user.credential(r.rawID)
 	if !held {
-		return nil, nil, ErrUnknownCredential
+		return nil, nil, access.ErrUnknownCredential
 	}
 	return user, cred, nil
 }
@@ -99,7 +99,7 @@ func discoverableCredential(ctx context.Context, store Store, r *assertionRespon
 func (st *ceremonyState) allowedCredential(user *User, r *assertionResponse) (*access.PasskeyCredential, error) {
 	cred, held := user.credential(r.rawID)
 	if !held || !slices.ContainsFunc(st.allowed, func(id []byte) bool { return bytes.Equal(id, r.rawID) }) {
-		return nil, ErrUnknownCredential
+		return nil, access.ErrUnknownCredential
 	}
 	if r.userHandle != nil && !bytes.Equal(r.userHandle, user.WebAuthnID()) {
 		return nil, errAssertionUser

@@ -104,7 +104,7 @@ type RegisterPasskeyBeginRequest struct {
 
 // RedirectRequest is the OIDC link and step-up starts' body.
 type RedirectRequest struct {
-	Redirect string `json:"redirect,omitempty"` // the app's return path, at most oidc.MaxRedirectBytes
+	Redirect string `json:"redirect,omitempty"` // the app's return path, at most access.MaxOIDCRedirectBytes
 }
 
 // InviteAcceptRequest is authInviteAcceptPassword's body.
@@ -614,7 +614,7 @@ type OIDCSignInQuery struct {
 }
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
-// sections 4.1.2 and 4.1.2.1). It converts to oidc.Callback, which compiles
+// sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
 // only while the two types have the same fields.
 type OIDCCallbackQuery struct {
 	State string `json:"state"`

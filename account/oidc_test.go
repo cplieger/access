@@ -859,7 +859,7 @@ func TestOIDCUnavailable(t *testing.T) {
 	}
 	withProvider := newOIDCFixture(t, rig, pwOptions{})
 	flow.Intent = "elsewhere"
-	if _, err := withProvider.complete(t, localClient, flow, claims); !errors.Is(err, oidc.ErrFlowInvalid) {
-		t.Errorf("OIDCComplete of an unknown intent = %v, want oidc.ErrFlowInvalid", err)
+	if _, err := withProvider.complete(t, localClient, flow, claims); !errors.Is(err, access.ErrOIDCFlowInvalid) {
+		t.Errorf("OIDCComplete of an unknown intent = %v, want access.ErrOIDCFlowInvalid", err)
 	}
 }

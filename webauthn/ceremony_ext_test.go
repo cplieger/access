@@ -22,7 +22,7 @@ type harness struct {
 	t      *testing.T
 	rp     *webauthn.RelyingParty
 	store  *accesstest.MemStore
-	origin webauthn.Origin
+	origin access.Origin
 }
 
 func newHarness(t *testing.T) *harness {
@@ -31,7 +31,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatalf("webauthn.New: %v", err)
 	}
-	origin, err := webauthn.ParseOrigin("https://" + rpID)
+	origin, err := access.ParseOrigin("https://" + rpID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -188,7 +188,7 @@ func TestUnknownCredentialAfterDeletion(t *testing.T) {
 func assertUnknown(t *testing.T, h *harness, dev *accesstest.PasskeyDevice) {
 	t.Helper()
 	res, err := h.login(memCustody{h.store}, dev)
-	if !errors.Is(err, webauthn.ErrUnknownCredential) {
+	if !errors.Is(err, access.ErrUnknownCredential) {
 		t.Fatalf("CompleteLogin error = %v, want ErrUnknownCredential", err)
 	}
 	if res.User != nil {
@@ -312,7 +312,7 @@ func TestLookupFailureIsBackend(t *testing.T) {
 			if !errors.Is(err, access.ErrAuthBackend) || !errors.Is(err, errDisk) {
 				t.Errorf("CompleteLogin error = %v, want access.ErrAuthBackend wrapping the store error", err)
 			}
-			if errors.Is(err, webauthn.ErrUnknownCredential) {
+			if errors.Is(err, access.ErrUnknownCredential) {
 				t.Errorf("CompleteLogin error = %v, a store failure reported as an unknown credential", err)
 			}
 			if res.User != nil {
@@ -373,7 +373,7 @@ func TestReauthenticationBoundToUser(t *testing.T) {
 		if err == nil || res.User != nil {
 			t.Fatalf("CompleteReauthentication(alice's ceremony as bob) = %+v, %v; want a refusal", res, err)
 		}
-		if errors.Is(err, webauthn.ErrUnknownCredential) {
+		if errors.Is(err, access.ErrUnknownCredential) {
 			t.Errorf("error = %v, want a ceremony mismatch, not an unknown credential", err)
 		}
 		if after := h.passkey(bob, bobDev.CredentialID); !after.LastUsedAt.Equal(before.LastUsedAt) {
@@ -385,13 +385,13 @@ func TestReauthenticationBoundToUser(t *testing.T) {
 		if err == nil || res.User != nil {
 			t.Fatalf("CompleteReauthentication(alice's ceremony and passkey as bob) = %+v, %v; want a refusal", res, err)
 		}
-		if errors.Is(err, webauthn.ErrUnknownCredential) {
+		if errors.Is(err, access.ErrUnknownCredential) {
 			t.Errorf("error = %v, want a ceremony mismatch: the passkey is registered, to another user", err)
 		}
 	})
 	t.Run("another_users_credential", func(t *testing.T) {
 		res, err := reauth(alice, bobDev, alice)
-		if !errors.Is(err, webauthn.ErrUnknownCredential) || res.User != nil {
+		if !errors.Is(err, access.ErrUnknownCredential) || res.User != nil {
 			t.Errorf("CompleteReauthentication(bob's passkey for alice) = %+v, %v; want ErrUnknownCredential", res, err)
 		}
 	})

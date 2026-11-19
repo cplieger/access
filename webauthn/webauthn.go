@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,18 +21,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
-
-const (
-	// CeremonyTimeout is the maximum duration a user has to complete an auth ceremony.
-	CeremonyTimeout = 5 * time.Minute
-	// MaxResponseBytes is the largest authenticator response a Finish or
-	// Complete call reads; a larger one is refused with [ErrResponseTooLarge].
-	MaxResponseBytes = 64 << 10
-)
-
-// ErrResponseTooLarge reports an authenticator response longer than
-// [MaxResponseBytes]. At most MaxResponseBytes+1 bytes are read to decide it.
-var ErrResponseTooLarge = errors.New("access/webauthn: the authenticator response is larger than MaxResponseBytes")
 
 // Store is the store interface [CompleteLogin] and [CompleteReauthentication]
 // consume: the account and its passkeys by user handle, and the post-login
@@ -186,7 +175,7 @@ type RelyingParty struct {
 	displayName string
 	// origins is the exact set CheckOrigin accepts; empty only under
 	// RPConfig.AllowSubdomains, where the host rule decides alone.
-	origins []Origin
+	origins []access.Origin
 }
 
 // ID returns the relying party identifier ceremonies are bound to. A stored
@@ -197,39 +186,41 @@ func (rp *RelyingParty) ID() string {
 	return rp.id
 }
 
-// CheckOrigin returns nil when a ceremony may run at o, else a *[OriginError].
-// The host rule comes first: https, or http on localhost, at the relying-party
-// ID or a subdomain of it, on any port. Unless RPConfig.AllowSubdomains is set,
-// o must then equal on scheme, host and port an RPConfig.Origins entry, or by
-// default https://<ID> on the default port (plus http://localhost for the ID
-// localhost); a miss is [RejectNotAllowlisted].
-func (rp *RelyingParty) CheckOrigin(o Origin) error {
+// CheckOrigin returns nil when a ceremony may run at o, else a
+// *[access.OriginError]. The host rule comes first: https, or http on
+// localhost, at the relying-party ID or a subdomain of it, on any port. Unless
+// RPConfig.AllowSubdomains is set, o must then equal on scheme, host and port
+// an RPConfig.Origins entry, or by default https://<ID> on the default port
+// (plus http://localhost for the ID localhost); a miss is
+// [access.OriginRejectNotAllowlisted].
+func (rp *RelyingParty) CheckOrigin(o access.Origin) error {
 	if err := rp.policy(o); err != nil {
 		return err
 	}
 	if len(rp.origins) == 0 || slices.Contains(rp.origins, o) {
 		return nil
 	}
-	return &OriginError{Origin: o.String(), RPID: rp.id, Reason: RejectNotAllowlisted}
+	return &access.OriginError{Origin: o.String(), RPID: rp.id, Reason: access.OriginRejectNotAllowlisted}
 }
 
 // policy is CheckOrigin's host rule. The IP rule runs before the
 // scheme rule and is otherwise redundant with the host rule (New refuses an IP
 // relying-party ID): it exists so an address that can never carry a passkey is
 // reported as that, rather than as a missing scheme or an uncovered host.
-func (rp *RelyingParty) policy(o Origin) *OriginError {
-	refuse := func(reason OriginRejection) *OriginError {
-		return &OriginError{Origin: o.String(), RPID: rp.id, Reason: reason}
+func (rp *RelyingParty) policy(o access.Origin) *access.OriginError {
+	refuse := func(reason access.OriginRejection) *access.OriginError {
+		return &access.OriginError{Origin: o.String(), RPID: rp.id, Reason: reason}
 	}
+	host := o.Host()
 	switch {
 	case o.IsZero():
-		return refuse(RejectNoOrigin)
-	case o.isIPHost():
-		return refuse(RejectIPHost)
-	case o.scheme == schemeHTTP && o.host != localhost:
-		return refuse(RejectInsecureScheme)
-	case o.host != rp.id && !strings.HasSuffix(o.host, "."+rp.id):
-		return refuse(RejectHostNotCovered)
+		return refuse(access.OriginRejectNoOrigin)
+	case net.ParseIP(host) != nil:
+		return refuse(access.OriginRejectIPHost)
+	case o.Scheme() == "http" && host != localhost:
+		return refuse(access.OriginRejectInsecureScheme)
+	case host != rp.id && !strings.HasSuffix(host, "."+rp.id):
+		return refuse(access.OriginRejectHostNotCovered)
 	}
 	return nil
 }
@@ -280,11 +271,6 @@ type RPConfig struct {
 	AllowSubdomains bool
 }
 
-// ErrCeremonyUnbound reports a Ceremony that no Begin function returned, such
-// as the zero value. It is a fail-closed guard, never a condition a caller
-// that keeps the Begin function's Ceremony can reach.
-var ErrCeremonyUnbound = errors.New("access/webauthn: the ceremony did not come from a Begin function")
-
 // New creates a configured [RelyingParty]. An RPConfig with an empty ID is
 // rejected here with an error naming the field, an illegal ID with one
 // matching [ErrIllegalRPID], and Origins set beside AllowSubdomains with an
@@ -304,33 +290,31 @@ func New(rp RPConfig) (*RelyingParty, error) {
 	}
 	r := &RelyingParty{id: rp.ID, displayName: rp.DisplayName}
 	for i, entry := range rp.Origins {
-		o, err := parseOrigin(entry)
-		if err == nil {
-			err = r.policy(o)
-		}
-		if err != nil {
-			return nil, &OriginsError{Err: err, Entry: entry, RPID: rp.ID, Index: i}
+		o, oe := r.listedOrigin(entry)
+		if oe != nil {
+			return nil, &OriginsError{Err: oe, Entry: entry, RPID: rp.ID, Index: i}
 		}
 		r.origins = append(r.origins, o)
 	}
 	if len(r.origins) == 0 && !rp.AllowSubdomains {
-		r.origins = defaultOrigins(rp.ID)
+		exact, err := defaultOrigins(rp.ID)
+		if err != nil {
+			return nil, err
+		}
+		r.origins = exact
 	}
 	return r, nil
 }
 
-// ErrNotDiscoverable reports a registration whose client stated the new
-// credential is not client-side discoverable. Matchable with errors.Is so a
-// caller can tell it apart from a verification failure and tell the user their
-// authenticator cannot store a passkey.
-var ErrNotDiscoverable = errors.New("access/webauthn: authenticator did not create a discoverable credential")
-
-// ErrUnknownCredential reports a login whose asserted credential this relying
-// party has no record of, which is what a passkey deleted server-side looks
-// like from the client's side. Matchable with errors.Is, so a caller can tell it
-// apart from a verification failure and signal the client to forget the stale
-// passkey rather than telling the user their sign-in failed. It wraps nothing.
-var ErrUnknownCredential = errors.New("access/webauthn: the asserted credential is not registered")
+// listedOrigin parses an RPConfig.Origins entry and applies the host rule to
+// it, answering the refusal of either.
+func (rp *RelyingParty) listedOrigin(entry string) (access.Origin, *access.OriginError) {
+	o, err := access.ParseOrigin(entry)
+	if oe, ok := errors.AsType[*access.OriginError](err); ok {
+		return access.Origin{}, oe
+	}
+	return o, rp.policy(o)
+}
 
 // The Begin functions' refusals.
 var (
@@ -344,7 +328,7 @@ const challengeBytes = 32
 
 // newCeremony starts a ceremony of kind at origin. It copies userHandle and
 // each allowed ID, so the state never changes after Begin.
-func newCeremony(kind ceremonyKind, origin Origin, userHandle []byte, allowed [][]byte) *ceremonyState {
+func newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte) *ceremonyState {
 	challenge := make([]byte, challengeBytes)
 	rand.Read(challenge) // never returns an error (Go 1.24+); it crashes instead
 	st := &ceremonyState{
@@ -352,7 +336,7 @@ func newCeremony(kind ceremonyKind, origin Origin, userHandle []byte, allowed []
 		origin:     origin,
 		challenge:  challenge,
 		userHandle: slices.Clone(userHandle),
-		expires:    time.Now().Add(CeremonyTimeout),
+		expires:    time.Now().Add(access.PasskeyCeremonyTimeout),
 	}
 	for _, id := range allowed {
 		st.allowed = append(st.allowed, slices.Clone(id))
@@ -370,7 +354,7 @@ func checkUserHandle(handle []byte) error {
 
 // timeoutMillis is the options' timeout member, the ceremony's own deadline.
 func timeoutMillis() int {
-	return int(CeremonyTimeout.Milliseconds())
+	return int(access.PasskeyCeremonyTimeout.Milliseconds())
 }
 
 // credentialDescriptors lists creds for excludeCredentials or
@@ -394,14 +378,14 @@ func credentialDescriptors(creds []access.PasskeyCredential) []CredentialDescrip
 }
 
 // BeginRegistration starts a WebAuthn registration ceremony at origin, the
-// browser origin the request arrived from (see [ParseOrigin]). An origin that
-// fails [RelyingParty.CheckOrigin] returns its *[OriginError] unchanged; the
-// ceremony verifies the response against exactly that origin. A user handle
-// outside 1 to 64 bytes is refused (WebAuthn §5.4.3). The three ML-DSA
-// parameter sets are offered ahead of EdDSA, ES256 and RS256, so a
+// browser origin the request arrived from (see [access.ParseOrigin]). An origin
+// that fails [RelyingParty.CheckOrigin] returns its *[access.OriginError]
+// unchanged; the ceremony verifies the response against exactly that origin. A
+// user handle outside 1 to 64 bytes is refused (WebAuthn §5.4.3). The three
+// ML-DSA parameter sets are offered ahead of EdDSA, ES256 and RS256, so a
 // post-quantum authenticator registers a post-quantum credential and every
 // other one still registers.
-func BeginRegistration(rp *RelyingParty, user *User, origin Origin) (*CredentialCreation, Ceremony, error) {
+func BeginRegistration(rp *RelyingParty, user *User, origin access.Origin) (*CredentialCreation, Ceremony, error) {
 	if err := rp.CheckOrigin(origin); err != nil {
 		return nil, Ceremony{}, err
 	}
@@ -434,14 +418,13 @@ func BeginRegistration(rp *RelyingParty, user *User, origin Origin) (*Credential
 	}}, Ceremony{st: st}, nil
 }
 
-// FinishRegistration completes a registration from the PublicKeyCredential
-// JSON in response, reading at most [MaxResponseBytes] ([ErrResponseTooLarge]
-// past it), for the ceremony [BeginRegistration] began for user
-// ([ErrCeremonyUnbound] for a Ceremony no Begin function returned). Only
-// "none" and self attestation are accepted. A credential the client's
-// credProps output reports as not discoverable is [ErrNotDiscoverable],
-// since no discoverable login can use it; a missing report is accepted, so
-// forward clientExtensionResults for the check to fire.
+// FinishRegistration completes a registration from the PublicKeyCredential JSON
+// in response, at most [access.MaxPasskeyResponseBytes] (else
+// [access.ErrPasskeyResponseTooLarge]), for the ceremony [BeginRegistration]
+// began for user ([access.ErrCeremonyInvalid] for one no Begin returned). Only
+// "none" and self attestation are accepted. A credential the client's credProps
+// output reports as not discoverable is [access.ErrNotDiscoverable]; a missing
+// report is accepted, so forward clientExtensionResults for the check to fire.
 func FinishRegistration(rp *RelyingParty, user *User, ceremony Ceremony, response io.Reader) (*access.PasskeyCredential, error) {
 	body, err := readResponse(response)
 	if err != nil {
@@ -452,7 +435,7 @@ func FinishRegistration(rp *RelyingParty, user *User, ceremony Ceremony, respons
 
 // beginAssertion is the Begin half the three assertion ceremonies share.
 // allow is the user's passkeys for a reauthentication and nil for a login.
-func beginAssertion(rp *RelyingParty, origin Origin, kind ceremonyKind, user *User, allow []access.PasskeyCredential) (*CredentialRequestOptions, Ceremony, error) {
+func beginAssertion(rp *RelyingParty, origin access.Origin, kind ceremonyKind, user *User, allow []access.PasskeyCredential) (*CredentialRequestOptions, Ceremony, error) {
 	if err := rp.CheckOrigin(origin); err != nil {
 		return nil, Ceremony{}, err
 	}
@@ -483,7 +466,7 @@ func beginAssertion(rp *RelyingParty, origin Origin, kind ceremonyKind, user *Us
 // BeginLogin starts a WebAuthn assertion ceremony (discoverable login) at
 // origin, which must pass [RelyingParty.CheckOrigin] and is bound into the
 // ceremony exactly as in [BeginRegistration].
-func BeginLogin(rp *RelyingParty, origin Origin) (*CredentialAssertion, Ceremony, error) {
+func BeginLogin(rp *RelyingParty, origin access.Origin) (*CredentialAssertion, Ceremony, error) {
 	options, ceremony, err := beginAssertion(rp, origin, ceremonyLogin, nil, nil)
 	if err != nil {
 		return nil, Ceremony{}, err
@@ -495,7 +478,7 @@ func BeginLogin(rp *RelyingParty, origin Origin) (*CredentialAssertion, Ceremony
 // mediation, enabling browser autofill UI for passkeys, at origin, which must
 // pass [RelyingParty.CheckOrigin] and is bound into the ceremony exactly as in
 // [BeginRegistration]. [CompleteLogin] finishes it.
-func BeginConditionalLogin(rp *RelyingParty, origin Origin) (*CredentialAssertion, Ceremony, error) {
+func BeginConditionalLogin(rp *RelyingParty, origin access.Origin) (*CredentialAssertion, Ceremony, error) {
 	options, ceremony, err := beginAssertion(rp, origin, ceremonyLogin, nil, nil)
 	if err != nil {
 		return nil, Ceremony{}, err
@@ -508,7 +491,7 @@ func BeginConditionalLogin(rp *RelyingParty, origin Origin) (*CredentialAssertio
 // bound into the ceremony exactly as in [BeginRegistration]. A user with no
 // passkey cannot begin one, and a user handle outside 1 to 64 bytes is
 // refused (WebAuthn §5.4.3).
-func BeginReauthentication(rp *RelyingParty, user *User, origin Origin) (*CredentialAssertion, Ceremony, error) {
+func BeginReauthentication(rp *RelyingParty, user *User, origin access.Origin) (*CredentialAssertion, Ceremony, error) {
 	options, ceremony, err := beginAssertion(rp, origin, ceremonyReauthentication, user, user.Credentials)
 	if err != nil {
 		return nil, Ceremony{}, err
@@ -526,12 +509,13 @@ type LoginResult struct {
 }
 
 // CompleteLogin verifies a discoverable assertion read from response (at most
-// [MaxResponseBytes], else [ErrResponseTooLarge]) for a ceremony from
-// [BeginLogin] or [BeginConditionalLogin] ([ErrCeremonyUnbound] for one no
-// Begin function returned) and stores the custody update. The caller MUST
-// check User.Enabled before creating a session. A handle with no account, or
-// an account without the credential, is [ErrUnknownCredential]; a store
-// failure, in the lookup or the custody write, matches [access.ErrAuthBackend].
+// [access.MaxPasskeyResponseBytes], else [access.ErrPasskeyResponseTooLarge])
+// for a ceremony from [BeginLogin] or [BeginConditionalLogin]
+// ([access.ErrCeremonyInvalid] for one no Begin function returned) and stores
+// the custody update. The caller MUST check User.Enabled before creating a
+// session. A handle with no account, or an account without the credential, is
+// [access.ErrUnknownCredential]; a store failure, in the lookup or the custody
+// write, matches [access.ErrAuthBackend].
 func CompleteLogin(ctx context.Context, rp *RelyingParty, store Store, ceremony Ceremony, response io.Reader) (LoginResult, error) {
 	body, err := readResponse(response)
 	if err != nil {
@@ -543,8 +527,8 @@ func CompleteLogin(ctx context.Context, rp *RelyingParty, store Store, ceremony 
 // CompleteReauthentication verifies a step-up assertion, read from response as
 // in [CompleteLogin], for user, the ceremony's user from
 // [BeginReauthentication] with the passkeys stored now, and stores the custody
-// update. A ceremony begun for another user, or a discoverable one, is
-// refused; a credential user does not hold is [ErrUnknownCredential]; a failed
+// update. A ceremony begun for another user, or a discoverable one, is refused;
+// a credential user does not hold is [access.ErrUnknownCredential]; a failed
 // custody write matches [access.ErrAuthBackend].
 func CompleteReauthentication(ctx context.Context, rp *RelyingParty, store Store, user *User, ceremony Ceremony, response io.Reader) (LoginResult, error) {
 	body, err := readResponse(response)
@@ -554,14 +538,15 @@ func CompleteReauthentication(ctx context.Context, rp *RelyingParty, store Store
 	return verifyReauthentication(ctx, rp, store, user, ceremony.st, body)
 }
 
-// readResponse reads one authenticator response under the MaxResponseBytes cap.
+// readResponse reads one authenticator response under the
+// access.MaxPasskeyResponseBytes cap.
 func readResponse(response io.Reader) ([]byte, error) {
-	body, err := io.ReadAll(io.LimitReader(response, MaxResponseBytes+1))
+	body, err := io.ReadAll(io.LimitReader(response, access.MaxPasskeyResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("access/webauthn: read the authenticator response: %w", err)
 	}
-	if len(body) > MaxResponseBytes {
-		return nil, ErrResponseTooLarge
+	if len(body) > access.MaxPasskeyResponseBytes {
+		return nil, access.ErrPasskeyResponseTooLarge
 	}
 	return body, nil
 }
