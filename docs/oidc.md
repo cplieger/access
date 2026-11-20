@@ -36,7 +36,6 @@ A flow begins in one of `account`'s operations: `OIDCStart` for a sign-in, `OIDC
 A begin refuses each of these before it sets any cookie:
 
 - a redirect longer than `access.MaxOIDCRedirectBytes`, which is 512, with `access.ErrOIDCRedirectTooLong`
-- a session cookie config that fails `Validate`, with `ErrConfigInvalid`
 - a flow whose session ID, user ID and invite hash do not fit its intent, with `access.ErrOIDCFlowInvalid`. `account` fills them from the entry point, so a link or step-up carries the principal's session and user, an invite the invite's stored hash, and no intent a field another intent needs.
 - a request of any intent but sign-in whose `Sec-Fetch-Site` header is present and is not `same-origin`, with `access.ErrOIDCFlowInvalid`
 
@@ -44,7 +43,7 @@ The redirect goes through `access.ValidateRedirectURI`, so an unsafe path become
 
 ## The callback
 
-Decode the callback's query once and pass its `state`, `code` and `error` values to `account`'s `OIDCFinish` as an `access.OIDCCallback`, as `accesshttp`'s callback route does. The finish never reads the request URL. `OIDCFinish` first admits the request as `OIDCStart` does, and a refusal there neither reads nor clears the flow cookie. A session cookie config that fails `Validate` is then `ErrConfigInvalid`, with no cookie set. Past that check, the finish reads and clears the flow cookie on every outcome, then takes these steps:
+Decode the callback's query once and pass its `state`, `code` and `error` values to `account`'s `OIDCFinish` as an `access.OIDCCallback`, as `accesshttp`'s callback route does. The finish never reads the request URL. `OIDCFinish` first admits the request as `OIDCStart` does, and a refusal there neither reads nor clears the flow cookie. Past admission, the finish reads and clears the flow cookie on every outcome, then takes these steps:
 
 1. It opens the cookie. A cookie that is missing, forged, expired or duplicated fails with `access.ErrOIDCFlowInvalid`, and so does one sealed by a provider with another issuer, client ID or redirect URL.
 2. It compares the state, and only then reads the provider's error. That error becomes a `*access.OIDCProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.

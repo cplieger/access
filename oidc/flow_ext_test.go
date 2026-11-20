@@ -1089,18 +1089,6 @@ func flowConfig(t *testing.T) {
 	})
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	t.Run("invalid_session", func(t *testing.T) {
-		t.Parallel()
-		b := newBrowser(t)
-		b.session.SameSite = http.SameSiteNoneMode
-		if _, set, err := b.begin(p, signIn, nil); !errors.Is(err, oidc.ErrConfigInvalid) || len(set) != 0 {
-			t.Errorf("Begin = %v with %d cookies, want ErrConfigInvalid and none", err, len(set))
-		}
-		r := httptest.NewRequest(http.MethodGet, appCallback, nil)
-		if f := b.finishRequest(p, access.OIDCCallback{}, r); !errors.Is(f.err, oidc.ErrConfigInvalid) || len(f.resp.Cookies()) != 0 {
-			t.Errorf("Finish = %v with %d cookies, want ErrConfigInvalid and none", f.err, len(f.resp.Cookies()))
-		}
-	})
 	t.Run("redirect_too_long", func(t *testing.T) {
 		t.Parallel()
 		for _, n := range []int{access.MaxOIDCRedirectBytes + 1, 2049} {
@@ -1109,15 +1097,6 @@ func flowConfig(t *testing.T) {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCRedirectTooLong) || len(set) != 0 {
 				t.Errorf("a %d-byte redirect: Begin = %v with %d cookies, want ErrRedirectTooLong and none", n, err, len(set))
 			}
-		}
-	})
-	t.Run("long_cookie_name", func(t *testing.T) {
-		t.Parallel()
-		b := newBrowser(t)
-		b.session.Name = strings.Repeat("n", access.MaxCookieNameBytes+1)
-		_, set, err := b.begin(p, signIn, nil)
-		if !errors.Is(err, oidc.ErrConfigInvalid) || len(set) != 0 {
-			t.Errorf("Begin with a %d-byte session cookie Name = %v with %d cookies, want ErrConfigInvalid and none", len(b.session.Name), err, len(set))
 		}
 	})
 	t.Run("seal_too_large", func(t *testing.T) {

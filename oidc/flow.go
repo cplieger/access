@@ -72,16 +72,12 @@ const (
 // secure name, and answers the authorization URL, with max_age=0 and
 // prompt=login for every intent but sign-in. Before any Set-Cookie it refuses
 // a Redirect over access.MaxOIDCRedirectBytes with access.ErrOIDCRedirectTooLong,
-// first; with ErrConfigInvalid, a session config that fails Validate; with
-// access.ErrOIDCFlowInvalid, a req checkBegin refuses, and any intent but
-// sign-in whose Sec-Fetch-Site is present and not same-origin. NewProvider
-// owns the flow cookie's size.
+// first; with access.ErrOIDCFlowInvalid, a req checkBegin refuses, and any
+// intent but sign-in whose Sec-Fetch-Site is present and not same-origin.
+// NewProvider owns the flow cookie's size.
 func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req wiring.OIDCBegin) (authURL string, err error) { //nolint:gocritic // hugeParam: the operation set's request, read once
 	if len(req.Redirect) > access.MaxOIDCRedirectBytes {
 		return "", access.ErrOIDCRedirectTooLong
-	}
-	if verr := session.Validate(); verr != nil {
-		return "", fmt.Errorf("%w: session cookie: %w", ErrConfigInvalid, verr)
 	}
 	if cerr := checkBegin(&req); cerr != nil {
 		return "", cerr
@@ -124,16 +120,12 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 }
 
 // finish reads and clears the flow cookie derived from session, under its
-// secure name, on every outcome past session.Validate, checks cb.State,
-// exchanges cb.Code and verifies the ID token, reading the request only for
-// the cookie and its context. A session config that fails Validate is
-// ErrConfigInvalid with no Set-Cookie. An error after the cookie opened comes
-// with the opened flow, so the caller can return the browser to the page the
-// flow began on; before that, the flow is zero.
+// secure name, on every outcome, checks cb.State, exchanges cb.Code and
+// verifies the ID token, reading the request only for the cookie and its
+// context. An error after the cookie opened comes with the opened flow, so the
+// caller can return the browser to the page the flow began on; before that,
+// the flow is zero.
 func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
-	if err := session.Validate(); err != nil {
-		return wiring.OIDCFlow{}, wiring.OIDCClaims{}, fmt.Errorf("%w: session cookie: %w", ErrConfigInvalid, err)
-	}
 	cookie := session.Derive(flowCookieSuffix, http.SameSiteLaxMode)
 	sealed := cookie.ReadCookie(r, true)
 	cookie.ClearCookie(w, true)

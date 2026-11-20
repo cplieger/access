@@ -124,11 +124,13 @@ type PasskeyAssertion struct {
 
 // OIDCOps is one provider's single sign-on operations.
 type OIDCOps struct {
-	// Begin seals req in the flow cookie derived from session and answers
-	// the provider's authorization URL.
+	// Begin seals req in the flow cookie derived from session, a cookie
+	// config the caller validated, and answers the provider's authorization
+	// URL.
 	Begin func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req OIDCBegin) (authURL string, err error)
-	// Finish verifies cb against the flow cookie and answers the flow and
-	// the ID token's claims.
+	// Finish verifies cb against the flow cookie derived from session, a
+	// cookie config the caller validated, and answers the flow and the ID
+	// token's claims.
 	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (OIDCFlow, OIDCClaims, error)
 	// Issuer is the provider's issuer identifier.
 	Issuer string

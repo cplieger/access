@@ -393,9 +393,9 @@ type refutedReason struct {
 	code                     access.Code
 }
 
-// oidcConfigRefuted is why no validated configuration reaches an
-// oidc.ErrConfigInvalid arm of Begin or Finish.
-const oidcConfigRefuted = "Begin's and Finish's session-cookie Validate arms are ruled out by access.New validating the Authenticator's cookie config in Config.resolve; Begin's seal arm by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces"
+// oidcConfigRefuted is why no validated configuration reaches Begin's
+// oidc.ErrConfigInvalid arm.
+const oidcConfigRefuted = "Begin's seal arm is ruled out by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces at access.New"
 
 // refuted is each path the analysis follows that the runtime rules out: a
 // code the route's producers seem to answer, or, with leaf set, an error
@@ -432,7 +432,6 @@ var refuted = []struct {
 	{route: "authOIDCStartLink", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authOIDCStartStepUp", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authInviteAcceptOIDC", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCCallback", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 }
 
 const modulePath = "github.com/cplieger/access"
