@@ -42,6 +42,21 @@ When the username does not exist, verify the password against the zero `access.H
 
 Apply it on both sides of the comparison. Apply it to the key of your unique-username index, and again to the login input before the lookup.
 
+## Display names
+
+`NormalizeDisplayName(name, maxRunes)` checks a name people read rather than sign in with: a display name, a passkey or session name, a key label, the OIDC provider's name. It applies the Nickname profile of RFC 8266, over the PRECIS FreeformClass of RFC 8264, and returns the form to store and show. `account` runs it on every such name it writes, and `oidc.Config.Validate` on `Name`.
+
+- Every space becomes U+0020, runs of spaces collapse to one, both ends are trimmed and NFKC applies, so `"  Alice  "` is stored as `Alice` and `Ｆｕｌｌ` as `Full`. Case and every script are kept.
+- A name that is empty after that mapping returns `ErrDisplayNameEmpty`. `account` clears an optional name, such as a display name, and refuses a required one, such as a key label.
+- A control, bidi-override, private-use or invisible character, or invalid UTF-8, returns `ErrDisplayNameInvalid`. That includes the variation selector and the joiner some emoji are written with, such as ❤️ and 👨‍👩‍👧, while plain emoji and skin tones pass (RFC 8264 §9.13 and §9.8).
+- A mapped form of more than `maxRunes` code points returns `ErrDisplayNameTooLong`.
+
+A value stored before this check is read back as it is; only a write must pass.
+
+## Origins
+
+`ParseOrigin` reads a browser origin, such as a request's `Origin` header, into an `access.Origin`: an `http` or `https` scheme, a host and an optional port. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is that serialization, and `Scheme()` and `Host()` answer the lowercase parts. It refuses rather than repairs: a refusal is an `*OriginError` whose `Reason` is an `OriginRejection`, and `OriginRejections` lists every reason. The passkey begins take the origin a ceremony expects ([Passkeys](webauthn.md#the-origin-a-ceremony-expects)), and `Rules.HTTPSOrigin` must be an `https` origin in this form.
+
 ## Sessions
 
 `GenerateSessionToken` returns a 256-bit random token and its SHA-256 hash, with no error. Put the token in the cookie and store only the hash. `SessionHash` turns the cookie value back into the hash you look up.

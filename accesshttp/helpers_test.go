@@ -40,7 +40,7 @@ type env struct {
 	logs    *capture.Recorder
 	errs    *recorded[access.Error]
 	audits  *recorded[access.AuditEvent]
-	// rp is what Config.RP returns; nil turns passkeys off mid-test.
+	// rp is what Config.Passkeys resolves to; nil turns passkeys off mid-test.
 	rp atomic.Pointer[webauthn.RelyingParty]
 	// provider is what Config.OIDC resolves to; nil is OIDC off.
 	provider atomic.Pointer[oidc.Provider]

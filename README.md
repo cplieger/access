@@ -161,6 +161,8 @@ The service ends TLS itself, so the default resolver reads each request as secur
 
 The gate serves `/api/me` to a signed-in session only, and answers every other request under `/api/` itself. The handler reads the request's `Principal`, which names the user, the method that authenticated it, and the session or key behind it. The `Authenticator` reads the session cookie first, then a verifier you add as `Config.Verifier`, then an `Authorization: Bearer` API key. [Guarding your own routes](docs/gate.md) explains the route classes, the codes and how to mount the gate.
 
+The service wires no passkeys and no OIDC, so its binary links neither the `webauthn` nor the `oidc` package, and a route that would run a passkey ceremony or an OIDC flow answers `auth_passkeys_unavailable` or `auth_oidc_unavailable`. Set `account.Config.Passkeys` to `webauthn.Method(current)`, or `Config.OIDC` to `oidc.Method(current)`, to add one ([Account service](docs/configuration.md#account-service)).
+
 Neither `accesshttp` nor the gate writes an error body itself: every refusal reaches your `ErrorWriter` as an `access.Error` with a stable `Code` and `Reason`, so the envelope is yours. You may mount any subset of the auth routes. [Configuration](docs/configuration.md#http-handlers) explains both.
 
 ## API

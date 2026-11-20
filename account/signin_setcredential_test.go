@@ -522,7 +522,8 @@ func TestSetCredentialPasskey(t *testing.T) {
 	})
 }
 
-// atomicRP is a Config.RP a test turns off mid-ceremony.
+// atomicRP is the relying party Config.Passkeys resolves to, which a test
+// turns off mid-ceremony.
 type atomicRP struct {
 	p atomic.Pointer[webauthn.RelyingParty]
 }

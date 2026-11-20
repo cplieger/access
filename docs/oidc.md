@@ -23,7 +23,7 @@ A failed `NewProvider` matches exactly one of two errors, and neither names a UR
 
 `Config.Logger` receives the key set's warnings, described in "The key cache". When it is nil, each warning goes to `slog.Default()` as it is at that moment.
 
-A `Provider` does not change after `NewProvider` returns. When the settings change, build a new one and swap the pointer.
+`oidc.Method(current)` wires the provider into `account.Config.OIDC`, where `current` answers the provider each operation runs on, and a nil answer is single sign-on off for that operation ([Account service](configuration.md#account-service)). An app that leaves `Config.OIDC` unset links none of this package. A `Provider` does not change after `NewProvider` returns. When the settings change, build a new one and swap the pointer `current` reads.
 
 ## The flow cookie
 
@@ -137,7 +137,7 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 | `email`, `preferred_username` | no | a string |
 | `email_verified` | no | a boolean, or the string `"true"` or `"false"` |
 
-A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. Any other claim, `name` among them, is never type-checked. `Claims.Strings` holds every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape; the admission and role rules read it. `at_hash` is not checked, because the access token is never used.
+A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. The identity's issuer is always `Config.IssuerURL`, so both forms give one identity.
 

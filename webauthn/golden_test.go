@@ -46,7 +46,6 @@ type idlDict map[string]idlMember
 
 var (
 	idlString  = idlMember{scalar: "string"}
-	idlBase64  = idlMember{b64: true}
 	idlStrings = idlMember{seq: true, scalar: "string"}
 
 	// PublicKeyCredentialDescriptorJSON (WebAuthn L3 §5.1.8).
