@@ -44,7 +44,7 @@ The redirect goes through `access.ValidateRedirectURI`, so an unsafe path become
 
 ## The callback
 
-Decode the callback's query once and pass its `state`, `code` and `error` values to `account`'s `OIDCFinish` as an `access.OIDCCallback`, as `accesshttp`'s callback route does. The finish never reads the request URL. A session cookie config that fails `Validate` is `ErrConfigInvalid`, with no cookie set. Past that check, the finish reads and clears the flow cookie on every outcome, then takes these steps:
+Decode the callback's query once and pass its `state`, `code` and `error` values to `account`'s `OIDCFinish` as an `access.OIDCCallback`, as `accesshttp`'s callback route does. The finish never reads the request URL. `OIDCFinish` first admits the request as `OIDCStart` does, and a refusal there neither reads nor clears the flow cookie. A session cookie config that fails `Validate` is then `ErrConfigInvalid`, with no cookie set. Past that check, the finish reads and clears the flow cookie on every outcome, then takes these steps:
 
 1. It opens the cookie. A cookie that is missing, forged, expired or duplicated fails with `access.ErrOIDCFlowInvalid`, and so does one sealed by a provider with another issuer, client ID or redirect URL.
 2. It compares the state, and only then reads the provider's error. That error becomes a `*access.OIDCProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.

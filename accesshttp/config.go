@@ -21,8 +21,10 @@ type Config struct {
 	Logger     *slog.Logger // nil: slog.Default() at each log call
 	Prefix     string       // e.g. "/api/auth"; every path not under OIDCPrefix starts with it
 	OIDCPrefix string       // the OIDC start and callback routes' prefix
-	// SignInPath is where the OIDC callback sends a browser on a non-success
-	// outcome. A value access.ValidateRedirectURI refuses, empty included, is "/".
+	// SignInPath is where the OIDC callback sends a browser on a not-linked
+	// outcome and on a failure other than a failed link or step-up, which
+	// returns to its flow's redirect. A value access.ValidateRedirectURI
+	// refuses, empty included, is "/".
 	SignInPath string
 }
 

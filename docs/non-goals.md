@@ -10,9 +10,9 @@ These features are left out of access on purpose, and they are not planned. This
 | A registry of several OIDC providers | `account.Config.OIDC` wires one `oidc.Provider`, so `account` and `accesshttp` sign in through one identity provider. To offer several, put one identity provider in front that brokers the others |
 | OIDC back-channel logout | An enterprise single sign-on feature, outside the scope of a library of building blocks |
 | The OIDC userinfo endpoint | The ID token's claims are enough to sign a user in |
-| WebAuthn metadata-service verification | The ceremony functions own the relying-party configuration. See the note below |
+| WebAuthn metadata-service verification | `webauthn.New` owns the relying-party configuration. See the note below |
 | WebAuthn attestation conveyance | The default `none` is correct for most relying parties, per FIDO Alliance guidance |
-| Filtering authenticators by AAGUID | The ceremony functions own the relying-party configuration. See the note below |
+| Filtering authenticators by AAGUID | `webauthn.New` owns the relying-party configuration. See the note below |
 | Passkey well-known endpoints | A concern of the browser and the credential manager, not of a server library |
 | Role hierarchies and permission sets | `HasRole` checks one flat role. Use [Apache Casbin](https://github.com/apache/casbin) for ACL, RBAC with domains or ABAC, or [Ory Keto](https://github.com/ory/keto) for relationship-based permissions |
 | Session cookie encryption and signing | The session cookie holds only a random token whose hash the store keeps, so it carries no sensitive data. The cookies that do carry state, the OIDC flow cookie, the pending-link cookie and the trusted-device cookie, are sealed with an `access.Sealer` |

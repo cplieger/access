@@ -407,7 +407,7 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 | `Audit` | Receives the request-level outcomes that change no state | nil: none |
 | `Prefix` | The path every route not under `OIDCPrefix` starts with, such as `/api/auth` | empty |
 | `OIDCPrefix` | The prefix of the OIDC start and callback routes | empty |
-| `SignInPath` | Where the OIDC callback sends a browser on any outcome other than success. A value that is not a safe relative path, as `access.ValidateRedirectURI` judges it, is replaced by `/` | `/` |
+| `SignInPath` | Where the OIDC callback sends a browser on a not-linked outcome and on a failure, except a failed link or step-up, which returns to the page its flow began on. A value that is not a safe relative path, as `access.ValidateRedirectURI` judges it, is replaced by `/` | `/` |
 | `Logger` | The `*slog.Logger` | `slog.Default()` at each call |
 
 `Handler.Routes()` returns every route as a `Descriptor` and an `http.Handler`. accesshttp registers nothing itself: mount the routes on your own mux, behind your own gate. You may mount any subset, and no route depends on another being mounted. An unmounted pending-link pair leaves only an unread 10-minute cookie. Each handler applies its own class guard, its own body cap on a route that reads a body, and, on an unsafe (non-GET) method, its own cross-origin protection. Your gate adds to them and never replaces them.

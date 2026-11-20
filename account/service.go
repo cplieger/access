@@ -91,12 +91,12 @@ type testHooks struct {
 }
 
 // New refuses a nil Store, Policy, Authenticator, Hasher, Limiter or Rules, a
-// FailureKey that is not 32 bytes (naming the field, never the bytes), a
-// half-set TOTP, a set key scope that is not one RFC 6750 scope-token or
-// equals another, a negative CleanupInterval, MaxPending or Log* field, and
-// a Rules() value checkRules refuses. It drains the security log and sweeps
-// the failure records, returning either's store error, then registers the
-// Service as the Authenticator's one session revoker (an error if one is).
+// FailureKey that is not 32 bytes (naming the field, not the bytes), a half-set
+// TOTP, a keyless PendingSealer, a set key scope that is not one RFC 6750
+// scope-token or equals another, a negative CleanupInterval, MaxPending or Log*
+// field, and a Rules() value checkRules refuses. It drains the security log and
+// sweeps the failure records, returning either's store error, then registers
+// the Service as the Authenticator's one session revoker (an error if one is).
 // It sweeps on ctx's values, not its cancellation, until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
