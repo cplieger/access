@@ -28,7 +28,9 @@ func Within(path, root string) bool {
 type Package struct {
 	ImportPath string
 	Module     string // the module's path; empty for the standard library
+	Dir        string
 	export     string
+	GoFiles    []string // the non-test files the build compiles, named within Dir
 	Imports    []string
 	Standard   bool
 }
@@ -38,7 +40,7 @@ type Package struct {
 // pattern that no longer builds fails t.
 func Deps(t testing.TB, patterns ...string) []Package {
 	t.Helper()
-	args := append([]string{"list", "-deps", "-export", "-json=ImportPath,Module,Imports,Standard,Export"}, patterns...)
+	args := append([]string{"list", "-deps", "-export", "-json=ImportPath,Module,Dir,GoFiles,Imports,Standard,Export"}, patterns...)
 	cmd := exec.CommandContext(t.Context(), "go", args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -55,14 +57,16 @@ func Deps(t testing.TB, patterns ...string) []Package {
 		var p struct {
 			Module     *struct{ Path string }
 			ImportPath string
+			Dir        string
 			Export     string
+			GoFiles    []string
 			Imports    []string
 			Standard   bool
 		}
 		if err := dec.Decode(&p); err != nil {
 			t.Fatalf("go list -json: %v", err)
 		}
-		pkg := Package{ImportPath: p.ImportPath, Imports: p.Imports, Standard: p.Standard, export: p.Export}
+		pkg := Package{ImportPath: p.ImportPath, Dir: p.Dir, GoFiles: p.GoFiles, Imports: p.Imports, Standard: p.Standard, export: p.Export}
 		if p.Module != nil {
 			pkg.Module = p.Module.Path
 		}
@@ -71,21 +75,26 @@ func Deps(t testing.TB, patterns ...string) []Package {
 	return pkgs
 }
 
-// Types answers path's package as the compiler exported it from its non-test
-// files. path must be in pattern's closure.
-func Types(t testing.TB, pattern, path string) *types.Package {
-	t.Helper()
+// Importer answers a types.Importer over the export data of pkgs, as Deps
+// listed them; it refuses any other package.
+func Importer(pkgs []Package) types.Importer {
 	files := map[string]string{}
-	for _, p := range Deps(t, pattern) {
+	for _, p := range pkgs {
 		files[p.ImportPath] = p.export
 	}
-	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(p string) (io.ReadCloser, error) {
+	return importer.ForCompiler(token.NewFileSet(), "gc", func(p string) (io.ReadCloser, error) {
 		if files[p] == "" {
 			return nil, fmt.Errorf("no export data for %s", p)
 		}
 		return os.Open(files[p])
 	})
-	pkg, err := imp.Import(path)
+}
+
+// Types answers path's package as the compiler exported it from its non-test
+// files. path must be in pattern's closure.
+func Types(t testing.TB, pattern, path string) *types.Package {
+	t.Helper()
+	pkg, err := Importer(Deps(t, pattern)).Import(path)
 	if err != nil {
 		t.Fatal(err)
 	}
