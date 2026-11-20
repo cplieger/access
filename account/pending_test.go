@@ -204,7 +204,7 @@ func TestPendingCacheLists(t *testing.T) {
 		late := mustPut(t, c, account.PurposeSignIn, user(1), t0)
 		early := mustPut(t, c, account.PurposeSignIn, user(2), t0)
 		if _, ok := c.Take(ceremony, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout)); ok {
-			t.Error("a ceremony outlived CeremonyTimeout")
+			t.Error("a ceremony outlived PasskeyCeremonyTimeout")
 		}
 		if _, ok := c.Take(early, account.PurposeSignIn, t0.Add(10*time.Minute-time.Nanosecond)); !ok {
 			t.Error("a pending sign-in died before its ten minutes")

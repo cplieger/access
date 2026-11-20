@@ -16,32 +16,34 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
-// unreached fails unless err is ErrDiscovery and not ErrProviderInvalid:
-// a provider that could not be reached, which a retry can fix.
+// unreached fails unless err is ErrOIDCDiscovery and not
+// ErrOIDCProviderInvalid: a provider that could not be reached, which a retry
+// can fix.
 func unreached(t *testing.T, what string, err error) {
 	t.Helper()
 	if !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) || errors.Is(err, oidc.ErrConfigInvalid) {
-		t.Errorf("%s: NewProvider = %v, want ErrDiscovery alone", what, err)
+		t.Errorf("%s: NewProvider = %v, want ErrOIDCDiscovery alone", what, err)
 	}
 }
 
-// refusedProvider fails unless err is ErrProviderInvalid and not
-// ErrDiscovery: the provider that answered with what access will
+// refusedProvider fails unless err is ErrOIDCProviderInvalid and not
+// ErrOIDCDiscovery: the provider that answered with what access will
 // not use.
 func refusedProvider(t *testing.T, what string, err error) {
 	t.Helper()
 	if !errors.Is(err, access.ErrOIDCProviderInvalid) || errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, oidc.ErrConfigInvalid) {
-		t.Errorf("%s: NewProvider = %v, want ErrProviderInvalid alone", what, err)
+		t.Errorf("%s: NewProvider = %v, want ErrOIDCProviderInvalid alone", what, err)
 	}
 }
 
 // TestNewProviderReachedOrRefused checks the split of a failed NewProvider,
 // for the discovery document's arms the flow tests do not reach: a connection
 // or TLS failure, a timeout or an answer other than 200
-// (OpenID Connect Discovery 1.0 §4.2) is ErrDiscovery; a body that is not a
-// JSON object (§4.2, RFC 8259), one with a duplicate member (RFC 8259 §4) and
-// one naming another issuer (Discovery 1.0 §4.3) are ErrProviderInvalid. The
-// app's own configuration stays ErrConfigInvalid, matching neither.
+// (OpenID Connect Discovery 1.0 §4.2) is ErrOIDCDiscovery; a body that is not
+// a JSON object (§4.2, RFC 8259), one with a duplicate member (RFC 8259 §4)
+// and one naming another issuer (Discovery 1.0 §4.3) are
+// ErrOIDCProviderInvalid. The app's own configuration stays ErrConfigInvalid,
+// matching neither.
 func TestNewProviderReachedOrRefused(t *testing.T) {
 	t.Parallel()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})

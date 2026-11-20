@@ -333,9 +333,10 @@ func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, 
 }
 
 // putOnTicket stores v, a passkey ceremony of purpose begun for ticketID's
-// live pending sign-in, as that ticket's one ceremony for CeremonyTimeout
-// from now, replacing an earlier one; false when the ticket is gone. The
-// ceremony ends with its ticket, so the ticket lists bound it.
+// live pending sign-in, as that ticket's one ceremony for
+// access.PasskeyCeremonyTimeout from now, replacing an earlier one; false when
+// the ticket is gone. The ceremony ends with its ticket, so the ticket lists
+// bound it.
 func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pending, now time.Time) (string, bool) { //nolint:gocritic // hugeParam: the entry keeps its own copy
 	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(access.PasskeyCeremonyTimeout)}
 	c.mu.Lock()

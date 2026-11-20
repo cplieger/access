@@ -291,7 +291,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 		offset.Store(int64(access.PasskeyCeremonyTimeout))
 		defer offset.Store(0)
 		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
-			t.Errorf("finish at CeremonyTimeout = %v, want ErrCeremonyInvalid", err)
+			t.Errorf("finish at PasskeyCeremonyTimeout = %v, want ErrCeremonyInvalid", err)
 		}
 	})
 }

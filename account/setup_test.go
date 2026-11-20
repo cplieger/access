@@ -467,7 +467,7 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 		}},
 		{name: "jit", refused: func(err error, _ string) bool { return errors.Is(err, errNotLinked) }, create: func(t *testing.T, f *fixture, rig *oidcRig, name string) (*access.User, error) {
 			mustUser(t, f.mem, "owner", access.RoleAdmin)
-			// With no preferred_username, UsernameCandidate takes the
+			// With no preferred_username, usernameCandidate takes the
 			// verified email; an unverified one leaves no name at all.
 			*rig = *newOIDCRig(t, accesstest.IdPOptions{PreferredUsername: &name, EmailVerified: name != ""})
 			out, err := complete(t, f.svc, localClient, rig.signInFlow(t, f.svc))

@@ -307,7 +307,7 @@ func TestIdPRefusedAlgorithmsFailAtProvider(t *testing.T) {
 			idp := accesstest.NewIdP(t, accesstest.IdPOptions{Algorithm: alg})
 			claims, _, err := signInAtProvider(t, idp)
 			if !errors.Is(err, access.ErrOIDCTokenInvalid) {
-				t.Errorf("Finish under an %s IdP = %v, want ErrTokenInvalid", alg, err)
+				t.Errorf("Finish under an %s IdP = %v, want ErrOIDCTokenInvalid", alg, err)
 			}
 			if !claims.Identity.IsZero() {
 				t.Errorf("Identity = %+v on a refusal, want zero", claims.Identity)

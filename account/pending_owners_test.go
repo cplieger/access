@@ -267,7 +267,7 @@ func TestPendingTicketCeremonies(t *testing.T) {
 				ticket := mustPut(t, c, account.PurposeSignIn, alice, t0)
 				ceremony, _ := c.PutOnTicket(ticket, purpose, alice, t0)
 				if _, ok := c.Take(ceremony, purpose, t0.Add(access.PasskeyCeremonyTimeout)); ok {
-					t.Error("a ticket's ceremony outlived CeremonyTimeout")
+					t.Error("a ticket's ceremony outlived PasskeyCeremonyTimeout")
 				}
 			})
 		})
