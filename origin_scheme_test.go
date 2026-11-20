@@ -138,11 +138,10 @@ func TestSchemeReadsReportEachForm(t *testing.T) {
 	}
 }
 
-// go help packages: the directories ./... matches, with testdata entered,
-// that hold a non-test .go file the go tool reads. ./... matches no
-// directory named vendor, none whose name begins with "." or "_" and none
-// holding its own go.mod, and the go tool ignores a file whose name begins
-// with "." or "_".
+// want follows moduleDirs's doc. moduleDirs shares these exclusions with
+// ./... (go help packages): a directory named vendor, a directory or file
+// whose name begins with "." or "_", and a directory holding its own go.mod.
+// Unlike ./..., it enters testdata.
 func TestModuleDirs(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
