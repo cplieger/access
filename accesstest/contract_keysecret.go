@@ -20,7 +20,8 @@ func (c *contract) keySecrets(t *testing.T) {
 		{c.lookupEitherHash, "lookup_either_hash"},
 		{c.secretWrite, "secret_write"},
 		{c.staleTouch, "stale_touch"},
-		{c.rotateDuringOverlap, "rotate_during_overlap"},
+		{c.rotateOverPrevious, "rotate_over_previous"},
+		{c.rotateKeepingPrevious, "rotate_keeping_previous"},
 		{c.rotationChain, "rotation_chain"},
 		{c.revokeDuringOverlap, "revoke_during_overlap"},
 		{c.clearRetired, "clear_retired"},
@@ -146,9 +147,9 @@ func (c *contract) staleTouch(t *testing.T) {
 	}
 }
 
-func (c *contract) rotateDuringOverlap(t *testing.T) {
+func (c *contract) rotateOverPrevious(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
-	k := newKey(mustUser(t, s, "overlap").ID)
+	k := newKey(mustUser(t, s, "over").ID)
 	mustKey(t, s, k)
 	rotate(t, s, k, rotation(k, overlapEnd))
 	second := rotation(k, overlapEnd.Add(time.Minute))
@@ -156,7 +157,26 @@ func (c *contract) rotateDuringOverlap(t *testing.T) {
 	applySecret(k, second)
 	for name, h := range bothHashes(k.KeyHash, k.PreviousHash) {
 		if d := sameKey(k, keyBy(t, s, h)); d != "" {
-			t.Errorf("rule 23: after a rotation during an overlap, the %s hash finds a key differing at %s, want the superseded secret as PreviousHash with the new bound", name, d)
+			t.Errorf("rule 23: after a rotation replacing a previous secret, the %s hash finds a key differing at %s, want the written PreviousHash and bound", name, d)
+		}
+	}
+}
+
+func (c *contract) rotateKeepingPrevious(t *testing.T) {
+	s := c.store(t)
+	k := newKey(mustUser(t, s, "keeping").ID)
+	mustKey(t, s, k)
+	rotate(t, s, k, rotation(k, overlapEnd))
+	replaced := k.KeyHash
+	kept := rotation(k, overlapEnd)
+	kept.PreviousHash, kept.PreviousUntil = k.PreviousHash, k.PreviousUntil
+	rotate(t, s, k, kept)
+	if got := keyBy(t, s, replaced); got != nil {
+		t.Errorf("rule 23: after a rotation keeping the previous secret, the replaced current hash finds key %d, want nothing", got.ID)
+	}
+	for name, h := range bothHashes(k.KeyHash, k.PreviousHash) {
+		if d := sameKey(k, keyBy(t, s, h)); d != "" {
+			t.Errorf("rule 23: after a rotation keeping the previous secret, the %s hash finds a key differing at %s, want the record as written", name, d)
 		}
 	}
 }

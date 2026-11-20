@@ -293,8 +293,8 @@ type Key struct {
 	// PreviousUntil bounds the overlap in which PreviousHash still verifies.
 	PreviousUntil time.Time `json:"previous_until,omitzero"`
 	KeyHash       Hash      `json:"-"`
-	// PreviousHash is the secret the last rotation superseded, zero when
-	// none; it verifies while [Key.PreviousSecretUsable].
+	// PreviousHash is a secret a rotation superseded and kept for its
+	// overlap, zero when none; it verifies while [Key.PreviousSecretUsable].
 	PreviousHash Hash     `json:"-"`
 	KeyPrefix    string   `json:"key_prefix"`
 	KeySuffix    string   `json:"key_suffix"`

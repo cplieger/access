@@ -66,6 +66,16 @@ func (w rotWorld) stored(t *testing.T, userID, id int64) access.Key {
 	return access.Key{}
 }
 
+// rotate rotates alice's key out of band, failing t on an error.
+func (w rotWorld) rotate(t *testing.T) account.RotatedKey {
+	t.Helper()
+	rot, err := w.f.svc.RotateAPIKey(t.Context(), account.OutOfBand("admin socket"), w.key.Key.ID)
+	if err != nil {
+		t.Fatalf("RotateAPIKey = %v", err)
+	}
+	return rot
+}
+
 // grants reports whether plaintext authenticates as key id.
 func (w rotWorld) grants(t *testing.T, plaintext access.Secret, id int64) bool {
 	t.Helper()
@@ -148,25 +158,63 @@ func TestRotateAPIKey(t *testing.T) {
 			t.Errorf("PreviousUntil = %v, want now plus Rules.KeyRotationOverlap, %v", rot.Key.PreviousUntil, want)
 		}
 	})
-	t.Run("rotation_during_overlap", func(t *testing.T) {
+	t.Run("rotation_during_overlap_keeps_the_deployed_secret", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		b, err := w.f.svc.RotateAPIKey(t.Context(), account.OutOfBand("admin socket"), w.key.Key.ID)
-		if err != nil {
-			t.Fatalf("first RotateAPIKey = %v", err)
+		first := w.rotate(t)
+		w.clock.add(10 * time.Minute)
+		second := w.rotate(t)
+		w.clock.add(10 * time.Minute)
+		newest := w.rotate(t)
+		k := w.stored(t, w.alice.ID, w.key.Key.ID)
+		if !k.KeyHash.Equal(newest.Key.KeyHash) || !k.PreviousHash.Equal(w.key.Key.KeyHash) {
+			t.Errorf("stored KeyHash, PreviousHash = %v, %v; want the newest secret and the one the clients use", k.KeyHash, k.PreviousHash)
 		}
-		c, err := w.f.svc.RotateAPIKey(t.Context(), account.OutOfBand("admin socket"), w.key.Key.ID)
-		if err != nil {
-			t.Fatalf("second RotateAPIKey = %v", err)
+		if !k.PreviousUntil.Equal(first.Key.PreviousUntil) || !newest.Key.PreviousUntil.Equal(first.Key.PreviousUntil) {
+			t.Errorf("stored and answered PreviousUntil = %v, %v; want the first rotation's deadline, %v", k.PreviousUntil, newest.Key.PreviousUntil, first.Key.PreviousUntil)
 		}
-		if k := w.stored(t, w.alice.ID, w.key.Key.ID); !k.PreviousHash.Equal(b.Key.KeyHash) || !k.KeyHash.Equal(c.Key.KeyHash) {
-			t.Errorf("stored key = %+v, want KeyHash the third secret and PreviousHash the second", k)
+		if !w.grants(t, w.key.Plaintext, w.key.Key.ID) {
+			t.Error("the secret the clients use stopped verifying, want it kept through the overlap")
 		}
-		if w.grants(t, w.key.Plaintext, w.key.Key.ID) {
-			t.Error("the first secret verifies after a second rotation, want only the one just superseded")
+		for name, r := range map[string]account.RotatedKey{"first": first, "second": second} {
+			if w.grants(t, r.Plaintext, w.key.Key.ID) {
+				t.Errorf("the %s rotation's secret verifies, want it dead once a later rotation replaced it unused", name)
+			}
 		}
-		if !w.grants(t, b.Plaintext, w.key.Key.ID) || !w.grants(t, c.Plaintext, w.key.Key.ID) {
-			t.Error("want the second and third secrets to verify")
+		if !w.grants(t, newest.Plaintext, w.key.Key.ID) {
+			t.Error("the newest secret does not verify")
+		}
+	})
+	t.Run("rotation_after_the_overlap", func(t *testing.T) {
+		t.Parallel()
+		for name, end := range map[string]func(t *testing.T, w rotWorld, b account.RotatedKey){
+			"at_its_deadline": func(_ *testing.T, w rotWorld, _ account.RotatedKey) { w.clock.add(time.Hour) },
+			"after_the_new_secrets_first_use": func(t *testing.T, w rotWorld, b account.RotatedKey) {
+				if !w.grants(t, b.Plaintext, w.key.Key.ID) {
+					t.Fatal("the new secret does not verify")
+				}
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				w := newRotWorld(t, nil)
+				b := w.rotate(t)
+				end(t, w, b)
+				c := w.rotate(t)
+				k := w.stored(t, w.alice.ID, w.key.Key.ID)
+				if !k.KeyHash.Equal(c.Key.KeyHash) || !k.PreviousHash.Equal(b.Key.KeyHash) {
+					t.Errorf("stored KeyHash, PreviousHash = %v, %v; want the newest secret and the one it superseded", k.KeyHash, k.PreviousHash)
+				}
+				if want := w.clock.now().Add(time.Hour); !k.PreviousUntil.Equal(want) {
+					t.Errorf("PreviousUntil = %v, want a new overlap from this rotation, %v", k.PreviousUntil, want)
+				}
+				if w.grants(t, w.key.Plaintext, w.key.Key.ID) {
+					t.Error("the first secret verifies after its overlap ended, want it dead")
+				}
+				if !w.grants(t, b.Plaintext, w.key.Key.ID) || !w.grants(t, c.Plaintext, w.key.Key.ID) {
+					t.Error("want the superseded and the newest secret to verify")
+				}
+			})
 		}
 	})
 	t.Run("out_of_band", func(t *testing.T) {
