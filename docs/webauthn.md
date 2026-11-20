@@ -25,7 +25,7 @@ It refuses as malformed a host that is neither a hostname nor an IP address. A h
 
 ## The origin policy
 
-`CheckOrigin` runs at every begin. It applies the host rule first, then the origin set.
+`CheckOrigin` runs at every begin, and again at every finish on the origin the ceremony began at, so an origin the policy no longer accepts fails the finish. It applies the host rule first, then the origin set.
 
 The host rule:
 

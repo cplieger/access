@@ -187,6 +187,7 @@ Earlier versions verified tokens with `coreos/go-oidc`, and these behaviours cha
 - A header `kid` or `typ` of `null`, a `typ` other than `JWT` or `application/jwt`, and a `crit` header in any form are refused.
 - A header or payload with a duplicate member name or invalid UTF-8 at any depth is refused, a custom claim included.
 - A retired key verifies from the cache until the first successful fetch after the set is 24 hours old, or an earlier fetch for an unknown key. A failed fetch keeps it.
+- A `name` claim is no longer read, so a token whose `name` is not a string, which was refused, now verifies.
 
 These stay as they were:
 

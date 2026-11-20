@@ -86,7 +86,7 @@ Disabling is the revocation. Delete an account only when the person must lose it
 
 ## An identity-provider outage
 
-Owners sign in locally while the provider is down. A provider that is wired but unavailable leaves the mode in force, so every other account waits for it. An owner may loosen the mode to `SSOAlongside`, which brings back every dormant local method, of linked and unlinked accounts alike. Review both kinds of account in `SSOReadiness`'s counts, and disable those that should not come back, before you loosen.
+Owners sign in locally while the provider is down. A provider that is wired but unavailable leaves the mode in force, so every other account waits for it. While `Config.OIDC`'s `current` still returns a provider, an owner may loosen the mode to `SSOAlongside`, which brings back every dormant local method, of linked and unlinked accounts alike. While it returns nil, as for a provider whose issuer was down when the app started, `ApplySSO` refuses every mode with `account.ErrOIDCUnavailable` (`auth_oidc_unavailable`), and `SSOReadiness` reports it as its `Refusal`, so set the stored mode to `SSOAlongside` with the app stopped instead. Review both kinds of account in `SSOReadiness`'s counts, and disable those that should not come back, before you loosen.
 
 ## Turning single sign-on off
 
