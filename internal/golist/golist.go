@@ -1,7 +1,6 @@
 // Package golist reads go list for access's tests: a pattern's import
-// closure and a package's exported API, both from the packages the go
-// command builds for the current directory. Import it only from access's
-// _test.go files.
+// closure, and a package's types and exported API from the export data the
+// go command builds. Import it only from access's _test.go files.
 package golist
 
 import (
@@ -72,14 +71,12 @@ func Deps(t testing.TB, patterns ...string) []Package {
 	return pkgs
 }
 
-// Exported answers path's exported package-level names and, as
-// Type.Method, the exported methods of each exported type's method set,
-// read from the export data of its non-test files, sorted. path must be in
-// the current directory's closure.
-func Exported(t testing.TB, path string) []string {
+// Types answers path's package as the compiler exported it from its non-test
+// files. path must be in pattern's closure.
+func Types(t testing.TB, pattern, path string) *types.Package {
 	t.Helper()
 	files := map[string]string{}
-	for _, p := range Deps(t, ".") {
+	for _, p := range Deps(t, pattern) {
 		files[p.ImportPath] = p.export
 	}
 	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(p string) (io.ReadCloser, error) {
@@ -92,6 +89,16 @@ func Exported(t testing.TB, path string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return pkg
+}
+
+// Exported answers path's exported package-level names and, as
+// Type.Method, the exported methods of each exported type's method set,
+// read from the export data of its non-test files, sorted. path must be in
+// the current directory's closure.
+func Exported(t testing.TB, path string) []string {
+	t.Helper()
+	pkg := Types(t, ".", path)
 	var names []string
 	for _, name := range pkg.Scope().Names() {
 		obj := pkg.Scope().Lookup(name)

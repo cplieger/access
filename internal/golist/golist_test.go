@@ -38,8 +38,20 @@ func TestDeps(t *testing.T) {
 func TestExported(t *testing.T) {
 	t.Parallel()
 	got := golist.Exported(t, "github.com/cplieger/access/internal/golist")
-	if want := []string{"Deps", "Exported", "Package", "Within"}; !slices.Equal(got, want) {
+	if want := []string{"Deps", "Exported", "Package", "Types", "Within"}; !slices.Equal(got, want) {
 		t.Errorf("Exported = %v, want %v", got, want)
+	}
+}
+
+// go help list, -export: Types reads the compiler's export data for any
+// package of the pattern's closure, the pattern's own and its imports.
+func TestTypes(t *testing.T) {
+	t.Parallel()
+	for path, name := range map[string]string{"github.com/cplieger/access/internal/golist": "Types", "go/types": "Package"} {
+		pkg := golist.Types(t, ".", path)
+		if pkg.Path() != path || pkg.Scope().Lookup(name) == nil {
+			t.Errorf("Types(., %s) answers %s, which must be %s and hold %s", path, pkg.Path(), path, name)
+		}
 	}
 }
 
