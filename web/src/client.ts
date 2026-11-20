@@ -263,9 +263,11 @@ export interface AuthClient {
   /** The label follows createKey's rule; the key's own label is free, so a key can be recased. */
   renameKey(id: number, r: NameRequest): Promise<ApiResult<void>>;
   /**
-   * A new secret for the same key, which needs recent auth. The old secret
-   * keeps working until the new one is first used or details.previous_until
-   * passes, so a leaked key is revoked, not rotated.
+   * A new secret for the same key, which needs recent auth. The secret the
+   * key's clients use keeps working until the new one is first used or
+   * details.previous_until passes. Rotating again while it still works keeps
+   * it and its previous_until, and the secret the earlier rotation answered
+   * stops working at once. A leaked key is revoked, not rotated.
    */
   rotateKey(id: number): Promise<ApiResult<KeyCreatedResponse>>;
   revokeKey(id: number): Promise<ApiResult<void>>;
