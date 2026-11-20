@@ -1,5 +1,5 @@
 import type { ApiErr } from "@cplieger/reactive/fetch";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   codes,
   fixture,
@@ -422,18 +422,6 @@ describe("field narrowing", () => {
     expect(parseUserView({ ...user, id })).toBeUndefined();
   });
 
-  it.each(["2026-01-02", "2026-01-02 03:04:05Z", "2026-13-02T03:04:05Z", 0])(
-    "refuses the time %s",
-    (created_at) => {
-      expect(parseUserView({ ...user, created_at })).toBeUndefined();
-    },
-  );
-
-  it("accepts fractional seconds and an offset", () => {
-    const created_at = "2026-01-02T03:04:05.123456789+02:00";
-    expect(parseUserView({ ...user, created_at })).toEqual({ ...user, created_at });
-  });
-
   it("narrows every array element", () => {
     expect(parseUserView({ ...user, key_lineage: [3, "5"] })).toBeUndefined();
     expect(parseUserView({ ...user, key_lineage: {} })).toBeUndefined();
@@ -464,6 +452,66 @@ describe("field narrowing", () => {
   it.each([null, [], "x", 1, true, undefined])("refuses %s as an object", (v) => {
     for (const type of index) {
       expect(validatorFor(type)(v), type).toBeUndefined();
+    }
+  });
+});
+
+// RFC 3339 §5.6 date-time as Go's time.Time JSON writes it (time.RFC3339Nano): an
+// upper-case T, 0 to 9 fraction digits, Z or a ±hh:mm offset.
+describe("RFC 3339 §5.6 instants", () => {
+  const user = fixture("UserView") as Record<string, unknown>;
+  const read = (created_at: unknown) => parseUserView({ ...user, created_at });
+
+  it.each([
+    "2026-01-02T03:04:05Z",
+    "2026-01-02T03:04:05.12Z",
+    "2026-01-02T03:04:05.123456789Z",
+    "2026-01-02T03:04:05+02:00",
+    "2026-01-02T03:04:05.123456-05:30",
+    "2024-02-29T23:59:59Z",
+  ])("decodes %s", (created_at) => {
+    expect(read(created_at)).toEqual({ ...user, created_at });
+  });
+
+  // RFC 3339 §5.6 date-mday and §5.7: the day's range depends on the month and year.
+  it.each(["2026-02-30T00:00:00Z", "2025-02-29T00:00:00Z", "2026-04-31T00:00:00Z"])(
+    "refuses %s, a day its month does not have",
+    (created_at) => {
+      expect(read(created_at)).toBeUndefined();
+    },
+  );
+
+  // RFC 3339 §5.6 time-hour is 00-23; ECMA-262 21.4.1.32 reads T24:00 as the next midnight.
+  it("refuses hour 24", () => {
+    expect(read("2026-01-02T24:00:00Z")).toBeUndefined();
+  });
+
+  // RFC 3339 §5.6 permits a lower-case t, any number of fraction digits and a leap second;
+  // Go's time.Time holds no leap second and writes neither of the others.
+  it.each(["2026-01-02t03:04:05Z", "2026-01-02T03:04:05.1234567890Z", "2016-12-31T23:59:60Z"])(
+    "refuses %s, which Go never writes",
+    (created_at) => {
+      expect(read(created_at)).toBeUndefined();
+    },
+  );
+
+  it.each(["2026-01-02", "2026-01-02 03:04:05Z", "2026-13-02T03:04:05Z", "", 0, null])(
+    "refuses %s",
+    (created_at) => {
+      expect(read(created_at)).toBeUndefined();
+    },
+  );
+
+  // ECMA-262 21.4.1.32 specifies Date.parse only for exactly three fraction digits, and
+  // lets an engine answer NaN for any other count.
+  it("decodes any fraction where Date.parse reads only three digits", () => {
+    const parse = Date.parse.bind(Date);
+    vi.spyOn(Date, "parse").mockImplementation((s) => {
+      const fraction = /\.(\d+)/.exec(s)?.[1];
+      return fraction !== undefined && fraction.length !== 3 ? Number.NaN : parse(s);
+    });
+    for (const created_at of ["2026-01-02T03:04:05.12Z", "2026-01-02T03:04:05.123456789+02:00"]) {
+      expect(read(created_at), created_at).toEqual({ ...user, created_at });
     }
   });
 });

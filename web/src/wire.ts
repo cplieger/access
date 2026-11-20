@@ -1,3 +1,4 @@
+import { parseInstant } from "@cplieger/httpwire";
 import type { ApiErr } from "@cplieger/reactive/fetch";
 
 /**
@@ -132,9 +133,18 @@ const id: Validator<number> = (v) => {
   const n = int(v);
   return n !== undefined && n > 0 ? n : undefined;
 };
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-const time: Validator<string> = (v) =>
-  typeof v === "string" && RFC3339.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined;
+// The view keeps the server's text; parseInstant owns which text is an instant.
+const time: Validator<string> = (v) => {
+  if (typeof v !== "string") {
+    return undefined;
+  }
+  try {
+    parseInstant(v);
+    return v;
+  } catch {
+    return undefined;
+  }
+};
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 const base64url: Validator<string> = (v) =>
   typeof v === "string" && BASE64URL.test(v) && v.length % 4 !== 1 ? v : undefined;

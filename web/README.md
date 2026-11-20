@@ -5,10 +5,10 @@
 ## Install
 
 ```sh
-npm install @cplieger/access @cplieger/reactive@dev
+npm install @cplieger/access @cplieger/reactive@dev @cplieger/httpwire@dev
 ```
 
-The package ships TypeScript source as ES modules. `@cplieger/reactive` 2.x, from 2.4, is a peer dependency: the client makes its requests through your `@cplieger/reactive/fetch` instance, so your base URL, credentials mode and error hook apply to every call, and the models that `createSessionsModel` and `shownOnce` return are `@cplieger/reactive/signal` signals, so read them from effects made with that same package.
+The package ships TypeScript source as ES modules. `@cplieger/reactive` 2.x, from 2.4, is a peer dependency: the client makes its requests through your `@cplieger/reactive/fetch` instance, so your base URL, credentials mode and error hook apply to every call, and the models that `createSessionsModel` and `shownOnce` return are `@cplieger/reactive/signal` signals, so read them from effects made with that same package. `@cplieger/httpwire` 1.x, from 1.0.0-dev.6, is a peer dependency too: the client accepts an instant in a body only when httpwire's `parseInstant` reads it, and each view keeps an instant as the server's RFC 3339 text, so compare or format one through `parseInstant`, never as text.
 
 ## Usage
 

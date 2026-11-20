@@ -47,7 +47,7 @@ go get github.com/cplieger/access@latest
 For the browser client:
 
 ```sh
-npm install @cplieger/access @cplieger/reactive@dev
+npm install @cplieger/access @cplieger/reactive@dev @cplieger/httpwire@dev
 ```
 
 ## Usage
