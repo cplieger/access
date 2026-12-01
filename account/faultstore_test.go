@@ -46,8 +46,11 @@ type faultStore struct {
 	failNamed    atomic.Pointer[string] // the next write of this name inside an Update fails
 	namedSkip    atomic.Int64           // writes of failNamed's name that pass before it fails
 	refuseNamed  atomic.Pointer[namedRefusal]
-	failApplied  atomic.Bool // the next Update publishes, then returns errFault
-	honourCtx    atomic.Bool // an Update whose ctx has ended returns its error
+	failRun      atomic.Pointer[namedRun] // the next writes of this name inside an Update fail
+	applyFailOn  atomic.Pointer[string]   // the next Update writing this name publishes, then returns errFault
+	applyFailAt  atomic.Int64             // the Update applyFailOn armed
+	failApplied  atomic.Bool              // the next Update publishes, then returns errFault
+	honourCtx    atomic.Bool              // an Update whose ctx has ended returns its error
 	grouping     atomic.Bool
 	msTimes      atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
 	reRuns       atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
@@ -97,6 +100,24 @@ func (s *faultStore) failCallNth(name string, n int) {
 	s.namedSkip.Store(int64(n - 1))
 	s.failNamed.Store(&name)
 }
+
+// failCalls makes the next n writes named name inside an Update, counted
+// from now, return errFault.
+func (s *faultStore) failCalls(name string, n int) {
+	r := &namedRun{name: name}
+	r.left.Store(int64(n))
+	s.failRun.Store(r)
+}
+
+// namedRun is failCalls' arm: the writes of name still to fail.
+type namedRun struct {
+	name string
+	left atomic.Int64
+}
+
+// failAfterApplyOn makes the next Update that writes a call named name
+// publish its writes and then return errFault (rule 10).
+func (s *faultStore) failAfterApplyOn(name string) { s.applyFailOn.Store(&name) }
 
 // namedRefusal is the error the next write of name returns.
 type namedRefusal struct {
@@ -231,6 +252,12 @@ func (s *faultStore) writeCall(c storeCall) error {
 	if c.update == 0 {
 		return nil
 	}
+	if r := s.failRun.Load(); r != nil && r.name == c.name && r.left.Add(-1) >= 0 {
+		return errFault
+	}
+	if on := s.applyFailOn.Load(); on != nil && *on == c.name && s.applyFailOn.CompareAndSwap(on, nil) {
+		s.applyFailAt.Store(int64(c.update))
+	}
 	if named := s.failNamed.Load(); named != nil && *named == c.name && s.namedSkip.Add(-1) < 0 && s.failNamed.CompareAndSwap(named, nil) {
 		return errFault
 	}
@@ -291,7 +318,7 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	if d := time.Duration(s.publishDelay.Load()); d > 0 {
 		time.Sleep(d) // a durable medium's publish
 	}
-	if s.failApplied.Swap(false) {
+	if s.failApplied.Swap(false) || s.applyFailAt.CompareAndSwap(int64(n), 0) {
 		return errFault
 	}
 	return nil

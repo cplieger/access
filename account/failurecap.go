@@ -45,19 +45,26 @@ const untrustedRetry = time.Second
 // carries the durable count's result into the comparison and the success
 // Update.
 type passwordAttempt struct {
+	// cancelAnswer is the refusal of a plain step whose success Update
+	// deletes the temporary password of hash cancelling; oweCancel answers
+	// it once a settlement commits in place of that Update, which clears a's
+	// failure record too when cancelResets.
+	cancelAnswer error
+	// user is the name's user as the count Update read it; nil when no user
+	// has the name.
+	user       *access.User
+	res        *ratelimit.Reservation
+	verified   access.Hash // the stored hash the comparison verified
+	rehash     access.Hash // the new hash at the hasher's parameters; zero for none
+	cancelling access.Hash
 	// lockedAt is the LockedAt this attempt's own count set; zero when its
 	// count set no lock.
 	lockedAt time.Time
-	// user is the name's user as the count Update read it; nil when no user
-	// has the name.
-	user     *access.User
-	verified access.Hash // the stored hash the comparison verified
-	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
-	res      *ratelimit.Reservation
 	ref      FailureRef
 	// temporary is user's live temporary password as the count read it, and
 	// viaTemporary whether the compare verified it rather than PasswordHash.
-	temporary access.TemporaryPassword
+	temporary    access.TemporaryPassword
+	cancelResets bool
 	// replaces is set when the success Update replaces or removes the hash,
 	// so a rehash of the verified password would be derived for nothing.
 	replaces bool

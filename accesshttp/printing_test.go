@@ -144,6 +144,8 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The name lock's keys: canonical usernames, each kept only
 			// while its verifier runs.
 			"keylock.Set[string].m",
+			// An owed cancellation's canonical username; its hash is masked.
+			"account.owedCancel.name",
 			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.IssuerLineage",
 		},
 	}

@@ -47,6 +47,7 @@ type journal struct {
 	made     *shown // the session the run created; nil for none
 	ua       string // the origin's userAgent
 	entries  []LogEntry
+	commits  []func() // run once the change committed, in add order
 }
 
 // change runs fn in one Store.Update as a logged change made by o. Each run
@@ -55,8 +56,8 @@ type journal struct {
 // then, and trims their classes to their caps, so a delete in fn never
 // blanks an actor and the order of add and created inside fn does not
 // matter. After the commit it dispatches each entry's Event, Seq set, in Seq
-// order. An append or trim error rolls the change back and is answered like
-// any store error.
+// order, then runs the run's afterCommit functions. An append or trim error
+// rolls the change back and is answered like any store error.
 func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	j := &journal{s: s}
 	err := s.update(ctx, func(tx Tx) error {
@@ -74,13 +75,20 @@ func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journa
 		return err
 	}
 	s.dispatch(j.entries)
+	for _, f := range j.commits {
+		f()
+	}
 	return nil
 }
 
 func (j *journal) reset(ip netip.Addr) {
 	j.sessions, j.keys = map[string]shown{}, map[int64]shown{}
-	j.made, j.entries, j.ip = nil, nil, ip
+	j.made, j.entries, j.commits, j.ip = nil, nil, nil, ip
 }
+
+// afterCommit runs f once this run's change committed, never for a run the
+// store rolled back or an Update that failed.
+func (j *journal) afterCommit(f func()) { j.commits = append(j.commits, f) }
 
 // cacheActor caches a session actor's record before fn runs, as empty when
 // the session is already gone; a key actor's is cached by currentKeyActor.

@@ -104,13 +104,14 @@
 //  10. Durability. A write or an Update returns nil only when its new state
 //     is durable in the store's medium. On an error account treats the
 //     operation as not done: it answers [access.ErrAuthBackend] and fires no
-//     event, and it holds no state that could diverge, because every record
-//     it decides on lives in the store. A medium that can publish before it
-//     confirms durability (a file store whose directory sync fails after its
-//     rename) therefore returns an error there; how that store then stays
-//     consistent, for example by fencing writes until a durable rewrite, is
-//     its own business. bbolt's db.Update reports durability with its
-//     commit.
+//     event. Every record it decides on lives in the store, except one it
+//     holds in memory: a temporary password sent over plain HTTP whose
+//     cancellation failed, refused until a later Update cancels it. A medium
+//     that can publish before it confirms durability (a file store whose
+//     directory sync fails after its rename) therefore returns an error
+//     there; how that store then stays consistent, for example by fencing
+//     writes until a durable rewrite, is its own business. bbolt's
+//     db.Update reports durability with its commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
 //     precision.
 //  12. Errors. Caller faults use only the sentinels of this package.

@@ -381,8 +381,9 @@ var opAnswers = map[string]answers{
 	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeOIDCUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, ReasonProvisioningDisabled, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound),
-	"PendingOIDC":            none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable, access.CodeNotFound),
+	"LinkPendingOIDCByAdmin": none(access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound).
+		with(access.CodeHTTPSRequired, "", ReasonTemporaryPasswordExposed),
+	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable, access.CodeNotFound),
 	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"UnlinkOIDC": none(access.CodeUnavailable, access.CodeLastMethod, access.CodeNotFound).

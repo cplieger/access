@@ -21,6 +21,8 @@ This release closes security and correctness gaps in the sign-in paths. Work thr
 
 - A correct temporary password sent over plain HTTP while the pending sign-ins are full is cancelled and answers 403 `auth_https_required` with reason `temporary_password_exposed`, as one whose next step needs HTTPS already was. Before, it answered 429 `auth_rate_limited` and stayed live. Over HTTPS a full list still answers 429 and spends nothing.
 - Under `PosturePerRequest`, `account.New` logs a WARN when `Rules.HTTPSOrigin` is empty while password sign-in is off, or while single sign-on is wired under a Policy that can apply `SSOOnly`.
+- When the write that cancels a temporary password sent over plain HTTP fails, the secret stays refused: `account` writes the cancellation again in the same request, at the account's next sign-in or admin link, at each sweep and in `Shutdown`, and logs an ERROR naming the account. A correct entry meanwhile answers 403 `auth_https_required` with reason `temporary_password_exposed`, on either transport and on `authOIDCLinkByAdmin` too, where it answered a backend error or redeemed. If the process stops before any write commits, issue that account a new temporary password. `Shutdown` now writes these cancellations before it returns, so give its context the time a store write needs.
+- Over plain HTTP, a temporary password refused because its issuer lost its authority now logs `temporary_password_used` with `plain`, as every other plain cancellation does.
 
 ## Upgrading to v1.0.0-dev.20
 

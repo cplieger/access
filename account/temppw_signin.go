@@ -42,8 +42,9 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // temporary password rec verified. full, the refusal of the ticket's place,
 // is answered on a secure c before the spend; over plain HTTP plainBurns
 // decides whether the secret is cancelled. A wrong-secret answer commits only
-// the deletion it makes, none on a secure request the mode refuses;
-// reenabled is resetFailures' answer.
+// the deletion it makes, none on a secure request the mode refuses. Every
+// deletion on a plain c journals EventTemporaryPasswordUsed and is marked on
+// a (passwordAttempt.cancels). reenabled is resetFailures' answer.
 func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	mode, err := storedMode(ctx, tx)
 	if err != nil {
@@ -56,10 +57,10 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 		return nil, nil, false, err
 	case modeRefused && c.Secure:
 		return nil, nil, false, refuse(ErrInvalidCredentials)
-	case !current:
+	case !current && c.Secure:
 		return nil, ErrInvalidCredentials, false, tx.DeleteTemporaryPassword(ctx, u.ID)
-	case modeRefused:
-		return nil, ErrInvalidCredentials, false, s.useTemporaryIn(ctx, tx, j, u, c)
+	case !current, modeRefused:
+		return nil, a.cancels(c, rec, ErrInvalidCredentials, false), false, s.useTemporaryIn(ctx, tx, j, u, c)
 	}
 	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
 		return nil, nil, false, err
@@ -69,7 +70,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case err != nil:
 		return nil, nil, false, err
 	case !c.Secure && plainBurns(&r.Rules, refused, full):
-		return nil, ErrTemporaryPasswordExposed, reenabled, s.useTemporaryIn(ctx, tx, j, u, c)
+		return nil, a.cancels(c, rec, ErrTemporaryPasswordExposed, true), reenabled, s.useTemporaryIn(ctx, tx, j, u, c)
 	case refused != nil:
 		return nil, refused, reenabled, nil
 	case full != nil:

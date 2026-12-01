@@ -514,6 +514,28 @@ func TestTemporaryPasswordIssuerRecheck(t *testing.T) {
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 	})
+	// Over plain HTTP the refused secret has crossed in clear, so its
+	// deletion journals temporary_password_used marked plain, as every
+	// plain cancellation does (NIST SP 800-63B-4 §4.6: the holder is told).
+	t.Run("plain_cancellation_journalled", func(t *testing.T) {
+		t.Parallel()
+		f := issueFixture(t, account.Rules{}, access.PosturePerRequest, nil)
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, nil, "alice", "")
+		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
+		secret := issueTemp(t, f, account.As(f.sessionPrincipal(t, admin, time.Now())), alice)
+		admin.Role = access.RoleUser
+		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("a plain step 1 after the issuer lost its authority = %v, want ErrInvalidCredentials", err)
+		}
+		if _, found := tempRecord(t, f.mem, alice.ID); found {
+			t.Error("a failed issuer re-check left the record")
+		}
+		requireUsed(t, f, alice.ID, true)
+	})
 	// A secure sign-in the SSO mode refuses writes nothing, the
 	// issuer re-check's deletion included.
 	t.Run("secure_mode_refused_writes_nothing", func(t *testing.T) {

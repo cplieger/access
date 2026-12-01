@@ -38,6 +38,10 @@ func (s *Service) run(ctx context.Context) {
 func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
 	s.logger().Info("account: sweep started")
+	s.sweepOwedCancels(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	sessions := s.sweepSessions(ctx, now)
 	if ctx.Err() != nil {
 		return

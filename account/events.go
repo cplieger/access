@@ -47,7 +47,8 @@ const (
 	EventTemporaryPasswordSet EventKind = "temporary_password_set"
 	// EventTemporaryPasswordUsed is a temporary password a password sign-in
 	// matched and deleted, spent or, over plain HTTP where it cannot finish,
-	// cancelled; Event.Plain names the transport it crossed.
+	// cancelled; or such a cancellation whose first write failed, written
+	// later. Event.Plain names the transport it crossed.
 	EventTemporaryPasswordUsed EventKind = "temporary_password_used"
 	// EventOIDCNotAdmitted is a token Rules.OIDCAdmission refused; its
 	// UserID is zero at an invite acceptance and for an identity no account

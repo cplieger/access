@@ -2,9 +2,11 @@ package account
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,6 +49,9 @@ func SweepFailures(ctx context.Context, s *Service) error { return s.sweepFailur
 func SweepRegistrations(ctx context.Context, s *Service) int {
 	return s.sweepRegistrations(ctx, s.now())
 }
+
+// SweepOnce runs one sweep pass, as each tick does.
+func SweepOnce(ctx context.Context, s *Service) { s.sweep(ctx) }
 
 // SweepLog runs the log leg once at Config.Now, as the sweep does.
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
@@ -305,6 +310,10 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 	}
 	return out, true
 }
+
+// OwedCancels is the IDs of the users whose cancellation of a temporary
+// password sent over plain HTTP is owed, in order.
+func OwedCancels(s *Service) []int64 { return slices.Sorted(maps.Keys(s.owed.entries())) }
 
 // CountedMethods is the methods with failure records.
 func CountedMethods() []access.Method { return countedMethods }

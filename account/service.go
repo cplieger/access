@@ -44,6 +44,8 @@ type Service struct {
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
 	names *keylock.Set[string]
+	// owed holds the plain-HTTP cancellations whose Update failed.
+	owed owedCancels
 	// allowance bounds the untrusted counted password attempts between two
 	// failure-record prunes.
 	allowance *allowance
@@ -261,18 +263,21 @@ func (s *Service) warnNoHTTPSOrigin(r Rules) { //nolint:gocritic // hugeParam: a
 	}
 }
 
-// Shutdown stops the sweep and waits for a sweep in progress, or returns
-// ctx's error when ctx ends first; the sweep then still dispatches the
-// events of a cleanup call that returned and stops before the next. Every
-// operation called after Shutdown begins returns ErrServiceClosed. A second
-// Shutdown waits the same way.
+// Shutdown stops the sweep and waits for a sweep in progress, then writes
+// every failed cancellation of a temporary password sent over plain HTTP,
+// retrying until each commits. It returns ctx's error when ctx ends first,
+// logging one ERROR per account still owed; the sweep then still
+// dispatches the events of a cleanup call that returned and stops before
+// the next. Every operation called after Shutdown begins returns
+// ErrServiceClosed. A second Shutdown waits the same way.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.closed.Store(true)
 	s.cancel()
 	select {
 	case <-s.done:
-		return nil
+		return s.settleOwedAtShutdown(ctx)
 	case <-ctx.Done():
+		s.logOwedLeft()
 		return ctx.Err()
 	}
 }

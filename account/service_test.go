@@ -256,6 +256,9 @@ func TestServicePrinting(t *testing.T) {
 				// The name lock's keys: canonical usernames, as access.User
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",
+				// An owed cancellation's canonical username, as access.User
+				// holds it; its hash is masked.
+				"account.owedCancel.name",
 			},
 		}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*account.Service]()) {

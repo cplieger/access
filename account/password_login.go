@@ -19,8 +19,8 @@ type Credentials struct {
 // It compares one hash, counted, locking at FailureCap: the user's live
 // temporary password, else PasswordHash unless Rules.DisablePasswordLogin;
 // every other arm is one ErrInvalidCredentials after the same work. A
-// temporary password answers pendTemporary's ticket or refusal, a password
-// a session or pendAt's ticket; each ticket replaces the user's earlier one.
+// temporary password answers a ticket or refusal (pendTemporary, owedCancels),
+// a password a session or pendAt's ticket; each ticket replaces the last one.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(plainPerRequest, c.Secure)
 	if err != nil {
@@ -38,7 +38,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			unlock()
 		}
 	}()
-	return s.signIn(ctx, r, c, &sessionOp{
+	out, loginErr := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
@@ -67,6 +67,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		},
 		in: func(tx Tx) (*access.User, error) {
 			reenabled = false
+			a.cancelling, a.cancelAnswer, a.cancelResets = access.Hash{}, nil, false
 			if a.viaTemporary {
 				u, rec, err := s.liveTemporaryIn(ctx, tx, a.user.ID, a.verified)
 				temporary = rec
@@ -83,7 +84,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			if !a.viaTemporary {
 				return s.pendAt(ctx, tx, r, c, u, a.res.KnownDevice())
 			}
-			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, c, a, u, &temporary, full)
+			entry, refused, cleared, err := s.pendStep1Temporary(ctx, tx, j, r, c, a, u, &temporary, full)
 			reenabled = cleared
 			return entry, refused, err
 		},
@@ -92,4 +93,5 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			j.addReenabled(reenabled, a.ref, at, actor)
 		},
 	})
+	return out, s.owedAfterStep1(ctx, c, canonical, a, loginErr)
 }
