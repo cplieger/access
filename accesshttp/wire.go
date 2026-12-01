@@ -450,7 +450,9 @@ type TOTPView struct {
 
 // CurrentSessionView is the caller's own session.
 type CurrentSessionView struct {
-	AuthTime         time.Time     `json:"auth_time"`
+	// AuthTime is absent for a single sign-on session whose provider stated
+	// no sign-in time, which counts as not recent.
+	AuthTime         time.Time     `json:"auth_time,omitzero"`
 	IdleDeadline     time.Time     `json:"idle_deadline"`
 	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
 	ID               string        `json:"id"`
@@ -499,7 +501,9 @@ func (s Signals) MarshalJSON() ([]byte, error) { return json.RawMessage(s).Marsh
 type SessionView struct {
 	CreatedAt    time.Time `json:"created_at"`
 	LastActivity time.Time `json:"last_activity"`
-	AuthTime     time.Time `json:"auth_time"`
+	// AuthTime is absent for a single sign-on session whose provider stated
+	// no sign-in time, which counts as not recent.
+	AuthTime time.Time `json:"auth_time,omitzero"`
 	// IdleDeadline and AbsoluteDeadline are access.SessionDeadlines of the
 	// session under the Authenticator's timeouts.
 	IdleDeadline     time.Time     `json:"idle_deadline"`

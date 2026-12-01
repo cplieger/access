@@ -46,7 +46,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 			return rotErr
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
-		at := rot.session.AuthTime
+		at := s.now()
 		j.addReenabled(cleared, a.ref, at, actor)
 		j.add(Event{Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil

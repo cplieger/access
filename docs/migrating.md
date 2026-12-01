@@ -24,8 +24,17 @@ The token exchange follows no redirect and no longer calls `oidc.Config.HTTPClie
 - If your provider's token endpoint redirects, configure the provider so its discovery document names the final address.
 - Delete any `CheckRedirect` you set only to refuse redirects on the token call; it is no longer asked.
 
+### 4. Read a session's sign-in time as optional
+
+A single sign-on session's sign-in time is now the provider's `auth_time`, and a provider that states none leaves it unknown.
+
+- Store: `Session.AuthTime` may be the zero time, for a single sign-on session whose provider stated no sign-in time; store it and read it back zero, never another time. `accesstest.StoreContract` checks it under rule 11 (`rule_11_time/zero_auth_time`).
+- `access.Principal.AuthTime` and `account.CurrentSession.AuthTime` may be zero for such a session, and `access.RequireRecentAuth` refuses it.
+- On the wire, `auth_time` in a session view and in `me`'s `session` is absent for such a session (`omitzero` on `accesshttp.SessionView.AuthTime` and `accesshttp.CurrentSessionView.AuthTime`). In `@cplieger/access`, `SessionView.auth_time` and `CurrentSessionView.auth_time` are optional: a screen that shows the time shows it as unknown when it is absent.
+
 ### What else changes
 
+- A single sign-on session's sign-in time is the provider's `auth_time`, not the time of the callback. After a silent sign-in from an old provider session, or from a provider that states no `auth_time`, the first action that needs a recent sign-in answers 403 `auth_recent_auth_required`, and the single sign-on step-up refreshes it. This covers sign-in, invites, the pending screen's create and admin link, and a link that moves the session onto single sign-on; a step-up moves the time to the provider's too.
 - The single sign-on callback refuses a query that repeats `code`, `state`, `error`, `error_description`, `error_uri` or `iss`, or holds a malformed one, and one holding both a `code` and an `error`: the flow cookie is cleared, no token call is made, and the browser lands on `auth_error=auth_oidc_failed` (a link or step-up on its own page). Before, the first value of each was used. Other parameters, repeated or not, are still ignored.
 - A key set whose last good fetch was 7 days ago or more verifies no new provider proof: sign-in, linking, step-up and invites through the provider answer `auth_oidc_unavailable` (`access.ErrOIDCKeysStale`) until a fetch succeeds. Signed-in sessions are not affected. A failed refresh of a set older than 24 hours logs a WARN, once per set.
 - An ID token whose `auth_time` is later than now plus 5 minutes is refused with `access.ErrOIDCTokenInvalid` on every flow, sign-in included.

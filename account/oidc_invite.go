@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
@@ -22,7 +23,7 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 		return oidcResult{}, s.refuseInvite(ctx, c)
 	}
 	name, named := provisionName(claims)
-	in, err := s.acceptOIDC(ctx, r, c, hash, claims.Identity, name, nil)
+	in, err := s.acceptOIDC(ctx, r, c, hash, claims.Identity, claims.AuthTime, name, nil)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
@@ -45,7 +46,7 @@ func (s *Service) createPendingInvite(ctx context.Context, r opRules, c Client, 
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return SignedIn{}, err
 	}
-	return s.acceptOIDC(ctx, r, c, hash, link.identity(), name, ErrUsernameTaken)
+	return s.acceptOIDC(ctx, r, c, hash, link.identity(), link.authTime(), name, ErrUsernameTaken)
 }
 
 // inviteAuthorized reads the invite stored under hash and asks the Policy
@@ -75,12 +76,13 @@ func (s *Service) refuseInvite(ctx context.Context, c Client) error { //nolint:g
 // id: an identity already linked is ErrOIDCIdentityTaken; an empty or
 // taken name answers taken, or, when taken is nil, commits nothing and
 // returns the zero SignedIn; else acceptIn creates the account under name
-// with the invite's role, signed in by OIDC. A spent invite or a refused
-// issuer is access.ErrTokenInvalid.
-func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash access.Hash, id access.OIDCIdentity, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+// with the invite's role, signed in by OIDC with authTime, the verified
+// auth_time. A spent invite or a refused issuer is access.ErrTokenInvalid.
+func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash access.Hash, id access.OIDCIdentity, authTime time.Time, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var acc accepted
 	in, err := s.createSession(ctx, r, c, &sessionOp{
-		method: access.MethodOIDC,
+		method:   access.MethodOIDC,
+		authTime: authTime,
 		in: func(tx Tx) (*access.User, error) {
 			acc = accepted{user: *s.newOIDCUser(name, "", id)}
 			free, checkErr := inviteeIn(ctx, tx, &acc.user)

@@ -249,7 +249,8 @@
       "name": "session",
       "fields": [
         {
-          "name": "auth_time"
+          "name": "auth_time",
+          "optional": true
         },
         {
           "name": "idle_deadline"
@@ -1042,7 +1043,8 @@
       "name": "last_activity"
     },
     {
-      "name": "auth_time"
+      "name": "auth_time",
+      "optional": true
     },
     {
       "name": "idle_deadline"

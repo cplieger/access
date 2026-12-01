@@ -423,7 +423,7 @@ func (c *contract) handleProbing(t *testing.T) {
 }
 
 // timeRoundTrip: rule 11. Every written time carries sub-millisecond
-// nanoseconds and a non-UTC location.
+// nanoseconds and a non-UTC location; a zero Session.AuthTime stays zero.
 func (c *contract) timeRoundTrip(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	at := time.Date(2030, time.May, 6, 7, 8, 9, 123_456_789, time.FixedZone("contract", 2*3600))
@@ -458,6 +458,28 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 	same("Key.ExpiresAt", gotKey.ExpiresAt)
 	same("Key.LastUsedAt", gotKey.LastUsedAt)
 	timeRoundTripRest(t, s, u.ID, at, same)
+	t.Run("zero_auth_time", func(t *testing.T) { zeroAuthTime(t, s, u.ID, at) })
+}
+
+// zeroAuthTime is rule 11's zero Session.AuthTime, a single sign-on session
+// whose provider stated no sign-in time: CreateSession and RotateSession
+// write it, and SessionByHash reads it back zero.
+func zeroAuthTime(t *testing.T, s account.Store, userID int64, at time.Time) {
+	zero := func(op string, h access.Hash) {
+		t.Helper()
+		got, found := sessionFound(t, s, h)
+		if got = mustFind(t, opSessionByHash, got, found, nil); !got.AuthTime.IsZero() {
+			t.Errorf("Session.AuthTime after %s = %v, want the zero time", op, got.AuthTime)
+		}
+	}
+	sess := newSession(userID, at)
+	sess.AuthMethod, sess.AuthTime = access.MethodOIDC, time.Time{}
+	mustSession(t, s, sess)
+	zero("CreateSession", sess.TokenHash)
+	next := *sess
+	next.TokenHash = access.NewHash(fresh("rotated"))
+	check(t, "RotateSession", s.RotateSession(t.Context(), account.Rotation{ID: sess.ID, UserID: userID, ExpectHash: sess.TokenHash, Next: next}))
+	zero("RotateSession", next.TokenHash)
 }
 
 func timeRoundTripRest(t *testing.T, s account.Store, userID int64, at time.Time, same func(string, time.Time)) {

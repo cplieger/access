@@ -321,8 +321,9 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 			return rotErr
 		}
 		actor := eventActor(As(p))
-		j.addReenabled(reenabled, pr.check.ref, rot.session.AuthTime, actor)
-		j.add(Event{Kind: EventSteppedUp, At: rot.session.AuthTime, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		at := s.now()
+		j.addReenabled(reenabled, pr.check.ref, at, actor)
+		j.add(Event{Kind: EventSteppedUp, At: at, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil
 	})
 	pr.settle(err)

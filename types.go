@@ -100,7 +100,8 @@ func (u User) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value re
 type Session struct {
 	CreatedAt    time.Time
 	LastActivity time.Time
-	// AuthTime is the last primary sign-in or step-up.
+	// AuthTime is the last primary sign-in or step-up: for single sign-on
+	// the provider's auth_time, zero when it stated none.
 	AuthTime   time.Time
 	ID         string // 128-bit random hex; stable across a token rotation
 	TokenHash  Hash   `json:"-"`

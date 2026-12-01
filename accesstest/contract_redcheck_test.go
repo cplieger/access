@@ -266,6 +266,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &rotationOverwritesStore{m} }),
 		fails: []string{"rule_21_activity/rotation"},
 	},
+	"fills-zero-auth-time": {
+		make:  memVariant(func(m *MemStore) account.Store { return &fillAuthTimeStore{m} }),
+		fails: []string{"rule_11_time/zero_auth_time"}, mention: []string{"Session.AuthTime after CreateSession", "Session.AuthTime after RotateSession"},
+	},
 }
 
 // TestRedCheckVariant runs the contract on the variant variantEnv names;
@@ -595,6 +599,25 @@ func (s *dropLabelStore) CreateSession(ctx context.Context, sess *access.Session
 	cp := *sess
 	cp.Label = ""
 	return s.MemStore.CreateSession(ctx, &cp)
+}
+
+// fillAuthTimeStore writes a session whose AuthTime is zero with its
+// CreatedAt instead, as a store that maps the zero time to a default does.
+type fillAuthTimeStore struct{ *MemStore }
+
+func (s *fillAuthTimeStore) CreateSession(ctx context.Context, sess *access.Session) error {
+	cp := *sess
+	if cp.AuthTime.IsZero() {
+		cp.AuthTime = cp.CreatedAt
+	}
+	return s.MemStore.CreateSession(ctx, &cp)
+}
+
+func (s *fillAuthTimeStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	if rot.Next.AuthTime.IsZero() {
+		rot.Next.AuthTime = rot.Next.CreatedAt
+	}
+	return s.MemStore.RotateSession(ctx, rot)
 }
 
 // dropRPIDStore writes every passkey without its RPID.

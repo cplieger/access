@@ -34,6 +34,10 @@ type pendingLink struct {
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
+	// AuthTime is the callback's verified auth_time in Unix seconds, zero
+	// when the provider stated none: the sign-in time of a session made
+	// from the link.
+	AuthTime int64 `json:"auth_time,omitempty"`
 }
 
 func (p *pendingLink) identity() access.OIDCIdentity {
@@ -41,6 +45,14 @@ func (p *pendingLink) identity() access.OIDCIdentity {
 }
 
 func (p *pendingLink) invite() access.Hash { return access.NewHash(p.Invite) }
+
+// authTime is p.AuthTime as a time, zero when the provider stated none.
+func (p *pendingLink) authTime() time.Time {
+	if p.AuthTime == 0 {
+		return time.Time{}
+	}
+	return time.Unix(p.AuthTime, 0)
+}
 
 // canCreate reports whether CreatePendingOIDC may create an account for p.
 func (p *pendingLink) canCreate() bool { return p.Provision != nil || p.Invite != "" }

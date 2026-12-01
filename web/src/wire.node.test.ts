@@ -31,9 +31,11 @@ import {
   parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
   parseKeyView,
+  parseMeResponse,
   parseRegistrationOutcome,
   parseRequestCeremonyResponse,
   parseSecurityLogView,
+  parseSessionView,
   parseStateResponse,
   parseUserView,
 } from "./wire.js";
@@ -502,6 +504,29 @@ describe("RFC 3339 §5.6 instants", () => {
     for (const created_at of ["2026-01-02T03:04:05.12Z", "2026-01-02T03:04:05.123456789+02:00"]) {
       expect(read(created_at), created_at).toEqual({ ...user, created_at });
     }
+  });
+});
+
+// OpenID Connect Core 1.0 §2: a provider may state no auth_time, and such a session has no
+// sign-in time to show.
+describe("a session's auth_time", () => {
+  const session = fixture("SessionView");
+  const me = fixture("MeResponse");
+  const current = isObject(me) ? me["session"] : undefined;
+
+  it("reads a session view and a me view without one", () => {
+    expect(parseSessionView(without(session, "auth_time"))).toEqual(without(session, "auth_time"));
+    const bare = { ...without(me, "session"), session: without(current, "auth_time") };
+    expect(parseMeResponse(bare)).toEqual(bare);
+  });
+
+  it.each(["", "2026-02-30T00:00:00Z", "yesterday", 0, null])("refuses the auth_time %j", (at) => {
+    expect(parseSessionView({ ...without(session, "auth_time"), auth_time: at })).toBeUndefined();
+    const bad = {
+      ...without(me, "session"),
+      session: { ...without(current, "auth_time"), auth_time: at },
+    };
+    expect(parseMeResponse(bad)).toBeUndefined();
   });
 });
 

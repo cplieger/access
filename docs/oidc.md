@@ -62,6 +62,15 @@ An invite's flow seals the invite's stored hash in the flow cookie and never sen
 
 Providers honour different parameters, which is why both are sent. Authentik 2026.8.3 ignores `max_age=0` and honours `prompt=login`. On Authentik the forced sign-in comes from `prompt=login`, and the `auth_time` check proves that it happened.
 
+## The session's sign-in time
+
+A session that single sign-on creates or steps up takes its sign-in time from the ID token's verified `auth_time`, when the person signed in at the provider, never from the time of the callback (OpenID Connect Core 1.0 section 2). A provider can answer a sign-in silently from a session it opened days ago, so that sign-in is not a recent one: the first action that needs a sign-in within `Rules.RecentAuth` answers `auth_recent_auth_required`, and the single sign-on step-up, which makes the provider ask again, refreshes the time.
+
+- A token with no `auth_time` gives the session no sign-in time. It is stored as the zero time, never counts as recent, and the session views omit `auth_time`.
+- A time ahead of now, within the 5-minute skew the claims allow, counts as now.
+- The rule holds for a sign-in, an invite, the pending screen's create and its admin link, which take the time of the callback that set the pending cookie, and for a link that moves the session onto single sign-on.
+- Security log entries carry the time of the operation, not the provider's.
+
 ## Outbound calls
 
 Discovery, the key-set fetch and the token exchange all use `Config.HTTPClient`, or a default client when it is nil. The provider works on a copy, so your client is never changed. The copy differs from yours in two ways:
@@ -138,7 +147,7 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 | `email`, `preferred_username` | no | a string |
 | `email_verified` | no | a boolean, or the string `"true"` or `"false"` |
 
-A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. The verified `auth_time`, when the person signed in at the provider, reaches `account` with the identity, and an absent one reaches it as unknown. Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
+A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. The verified `auth_time`, when the person signed in at the provider, reaches `account` with the identity, and an absent one reaches it as unknown ([The session's sign-in time](#the-sessions-sign-in-time)). Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. The identity's issuer is always `Config.IssuerURL`, so both forms give one identity.
 

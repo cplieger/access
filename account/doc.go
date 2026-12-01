@@ -113,7 +113,7 @@
 //     writes until a durable rewrite, is its own business. bbolt's
 //     db.Update reports durability with its commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
-//     precision.
+//     precision, and a zero Session.AuthTime reads back zero.
 //  12. Errors. Caller faults use only the sentinels of this package.
 //     Everything else is a backend error. context.Canceled and
 //     context.DeadlineExceeded pass through wrapped.

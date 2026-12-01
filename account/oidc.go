@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
@@ -163,9 +164,9 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, flow wi
 	case wiring.OIDCSignIn:
 		done, err = s.oidcSignIn(ctx, r, c, claims, admitted)
 	case wiring.OIDCLink:
-		done.out, err = s.oidcLink(ctx, r, c, flow, claims.Identity, admitted)
+		done.out, err = s.oidcLink(ctx, r, c, flow, claims, admitted)
 	case wiring.OIDCStepUp:
-		done.out, err = s.oidcStepUp(ctx, c, flow, claims.Identity, admitted)
+		done.out, err = s.oidcStepUp(ctx, c, flow, claims, admitted)
 	case wiring.OIDCInvite:
 		done, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
 	default:
@@ -202,7 +203,8 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 	}
 	var res signInResult
 	in, err := s.createSession(ctx, r, c, &sessionOp{
-		method: access.MethodOIDC,
+		method:   access.MethodOIDC,
+		authTime: claims.AuthTime,
 		in: func(tx Tx) (*access.User, error) {
 			res = signInResult{}
 			return s.oidcUserIn(ctx, tx, r, claims, &res)
@@ -387,10 +389,14 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Role: role, Users: users}), nil
 }
 
-// pendingFor is claims' identity with its display hints: the
-// preferred_username as sent, and the email only when verified.
+// pendingFor is claims' identity with its verified auth_time and its
+// display hints: the preferred_username as sent, and the email only when
+// verified.
 func pendingFor(claims wiring.OIDCClaims) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
 	p := pendingLink{Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername}
+	if !claims.AuthTime.IsZero() {
+		p.AuthTime = claims.AuthTime.Unix()
+	}
 	if claims.EmailVerified {
 		p.Email = claims.Email
 	}
@@ -427,7 +433,8 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	} else {
 		role := *link.Provision
 		in, err = s.createSession(ctx, rules, c, &sessionOp{
-			method: access.MethodOIDC,
+			method:   access.MethodOIDC,
+			authTime: link.authTime(),
 			in: func(tx Tx) (*access.User, error) {
 				return s.createPendingIn(ctx, tx, name, role, link.identity())
 			},
@@ -467,11 +474,11 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, name string, role 
 	return fresh, nil
 }
 
-// oidcLink links id to flow's user in one Update: the session check, then
-// flow.BeganAt within r.RecentAuth (else access.ErrRecentAuthRequired), then
-// admission, then linkIn, rotating the session by (UserID, ID), from c's
-// address.
-func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow wiring.OIDCFlow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and flow
+// oidcLink links claims' identity to flow's user in one Update: the session
+// check, then flow.BeganAt within r.RecentAuth (else
+// access.ErrRecentAuthRequired), then admission, then linkIn, rotating the
+// session by (UserID, ID) to the verified auth_time, from c's address.
+func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client, flow and claims
 	var l linked
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		u, sess, err := s.flowSession(ctx, tx, flow)
@@ -487,7 +494,8 @@ func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow wiring
 			s.notAdmitted(j, u.ID, eventActor(sessionActor(u, sess)))
 			return nil
 		}
-		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, linkSession{sess: sess, fresh: true}, id, &l); err != nil {
+		ls := linkSession{sess: sess, at: providerSignInTime(claims.AuthTime, now)}
+		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, claims.Identity, &l); err != nil {
 			return err
 		}
 		s.addLinked(j, &l)
@@ -504,11 +512,11 @@ func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow wiring
 }
 
 // oidcStepUp re-proves flow's user by its linked identity in one Update:
-// the session check, id equal to the user's non-zero link (else
-// ErrInvalidCredentials), admission, then a rotation by (UserID, ID) to AuthTime now
-// and MethodOIDC, with a device cookie that keeps the ID of c.Device when
-// that is valid for the user.
-func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and flow
+// the session check, claims' identity equal to the user's non-zero link
+// (else ErrInvalidCredentials), admission, then a rotation by (UserID, ID)
+// to MethodOIDC and the verified auth_time, with a device cookie that keeps
+// the ID of c.Device when that is valid for the user.
+func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client, flow and claims
 	var (
 		user *access.User
 		rot  rotated
@@ -519,7 +527,7 @@ func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow
 			return err
 		}
 		j.actorSession(sess)
-		if u.OIDC.IsZero() || u.OIDC != id {
+		if u.OIDC.IsZero() || u.OIDC != claims.Identity {
 			return refuse(ErrInvalidCredentials)
 		}
 		if !admitted {
@@ -527,11 +535,12 @@ func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow
 			return nil
 		}
 		user = u
-		if rot, err = s.rotateSession(ctx, tx, sess, access.Hash{}, access.MethodOIDC, true); err != nil {
+		now := s.now()
+		if rot, err = s.rotateSession(ctx, tx, sess, access.Hash{}, access.MethodOIDC, providerSignInTime(claims.AuthTime, now)); err != nil {
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
-		j.add(Event{Kind: EventSteppedUp, At: rot.session.AuthTime, UserID: u.ID, Method: access.MethodOIDC, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		j.add(Event{Kind: EventSteppedUp, At: now, UserID: u.ID, Method: access.MethodOIDC, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil
 	})
 	switch {
@@ -643,13 +652,14 @@ type linked struct {
 }
 
 // linkSession is the session a link rotates, as tx read it. expect is the
-// RotateSession compare-and-swap (zero: by UserID and ID). fresh is a link
-// whose provider round trip authenticated now, so a rotation onto
-// MethodOIDC also moves AuthTime to now.
+// RotateSession compare-and-swap (zero: by UserID and ID). at is the
+// verified sign-in time of a link whose provider round trip forced a
+// sign-in, so a rotation onto MethodOIDC moves AuthTime to it; zero keeps
+// AuthTime.
 type linkSession struct {
+	at     time.Time
 	sess   *access.Session
 	expect access.Hash
-	fresh  bool
 }
 
 // linkIn links id to u inside tx and rotates ls's session. A user already
@@ -678,10 +688,10 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		return writeErr
 	}
 	if !mode.dormantFor(u) {
-		l.rot, err = s.rotateSession(ctx, tx, ls.sess, ls.expect, "", false)
+		l.rot, err = s.rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
 		return err
 	}
-	if l.rot, err = s.rotateSession(ctx, tx, ls.sess, ls.expect, access.MethodOIDC, ls.fresh); err != nil {
+	if l.rot, err = s.rotateSession(ctx, tx, ls.sess, ls.expect, access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true

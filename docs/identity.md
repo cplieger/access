@@ -42,7 +42,7 @@ An identity is linked to at most one account, and an account to at most one iden
 
 There are two ways to link an existing account.
 
-- **From a session of that account.** The Account screen's link, or the pending screen's "Link to an existing account" after a local sign-in. Under `SSOForLinked` and `SSOOnly`, the link of an account other than an owner's ends its other local sessions and moves the current one onto SSO, since its local methods are now dormant.
+- **From a session of that account.** The Account screen's link, or the pending screen's "Link to an existing account" after a local sign-in. Under `SSOForLinked` and `SSOOnly`, the link of an account other than an owner's ends its other local sessions and moves the current one onto SSO, since its local methods are now dormant. A link through the Account screen also moves its sign-in time to the provider's ([The session's sign-in time](oidc.md#the-sessions-sign-in-time)).
 - **With an admin's consent, under `SSOOnly` only.** See below.
 
 A conflict is refused, never merged. An identity linked to another account answers `auth_identity_taken`, and an account already linked answers `auth_already_linked`. access cannot move an app's data between two local accounts, so delete or disable the duplicate yourself.

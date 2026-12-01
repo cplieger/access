@@ -39,7 +39,8 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		}
 	}()
 	in, err := s.createSession(ctx, rules, c, &sessionOp{
-		method: access.MethodOIDC,
+		method:   access.MethodOIDC,
+		authTime: link.authTime(),
 		gate: admission{limit: func() (*ratelimit.Reservation, error) {
 			return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.IdentityKey(id)})
 		}},

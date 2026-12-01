@@ -1056,7 +1056,8 @@ func TestLinkUnderMode(t *testing.T) {
 				if got.AuthMethod != wantMethod {
 					t.Errorf("current session's method = %q, want %q", got.AuthMethod, wantMethod)
 				}
-				stamped := !got.AuthTime.Before(before)
+				// The provider's auth_time is whole seconds (a NumericDate).
+				stamped := !got.AuthTime.Before(before.Truncate(time.Second))
 				if want := dormant && path == "intent_link"; stamped != want {
 					t.Errorf("current session's AuthTime %v moved %t, want %t", got.AuthTime, stamped, want)
 				}

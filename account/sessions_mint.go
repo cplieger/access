@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -28,13 +29,18 @@ type draft struct {
 
 // newDraft builds the session of op's method that createSession
 // writes for c: a 128-bit hex ID, a fresh token, c's transport, the sanitised
-// user agent, c's IP, and the per-session caps from one Rules.SessionCaps
-// call, keeping only positive values.
+// user agent, c's IP, the per-session caps from one Rules.SessionCaps call,
+// keeping only positive values, and AuthTime now, or for MethodOIDC
+// providerSignInTime of op.authTime.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
 	now := s.now()
+	authTime := now
+	if op.method == access.MethodOIDC {
+		authTime = providerSignInTime(op.authTime, now)
+	}
 	d := draft{token: token, presented: c.Presented, session: access.Session{
 		ID:           hex.EncodeToString(id),
 		TokenHash:    hash,
@@ -42,7 +48,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		UserAgent:    sanitizeUserAgent(c.UserAgent),
 		CreatedAt:    now,
 		LastActivity: now,
-		AuthTime:     now,
+		AuthTime:     authTime,
 		Secure:       c.Secure,
 	}}
 	if ip := c.IP(); ip.IsValid() {
@@ -54,6 +60,18 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		d.session.AbsoluteCap = max(absolute, 0)
 	}
 	return d
+}
+
+// providerSignInTime is the AuthTime of a session a provider proof signs
+// in or steps up: the verified auth_time, never later than now, or the zero
+// time when the provider stated none, which access.RequireRecentAuth reads
+// as not recent (OpenID Connect Core 1.0 §2: auth_time is when the End-User
+// authenticated, not when the token was issued).
+func providerSignInTime(authTime, now time.Time) time.Time {
+	if authTime.After(now) {
+		return now
+	}
+	return authTime
 }
 
 // store writes d's session for userID inside tx. It first deletes the
@@ -176,6 +194,9 @@ type sessionOp struct {
 	// between EventSessionRevoked and EventSignedIn, in the same run; sess
 	// is nil when pend held the sign-in back.
 	announce func(j *journal, u *access.User, sess *access.Session)
+	// authTime is a MethodOIDC operation's verified auth_time, zero when
+	// the provider stated none; newDraft reads it for that method only.
+	authTime time.Time
 	method   access.Method
 }
 

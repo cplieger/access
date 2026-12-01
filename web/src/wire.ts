@@ -869,7 +869,8 @@ export const parseMethodsView: Validator<MethodsView> = object({
 export interface CurrentSessionView {
   readonly id: string;
   readonly method: Method;
-  readonly auth_time: string;
+  /** Absent when the identity provider stated no sign-in time: not recent. */
+  readonly auth_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
   readonly secure: boolean;
@@ -877,7 +878,7 @@ export interface CurrentSessionView {
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   id: req(str),
   method: req(method),
-  auth_time: req(time),
+  auth_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
   secure: req(bool),
@@ -948,7 +949,8 @@ export interface SessionView {
   readonly method: Method;
   readonly created_at: string;
   readonly last_activity: string;
-  readonly auth_time: string;
+  /** Absent when the identity provider stated no sign-in time: not recent. */
+  readonly auth_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
   readonly current: boolean;
@@ -962,7 +964,7 @@ export const parseSessionView: Validator<SessionView> = object({
   method: req(method),
   created_at: req(time),
   last_activity: req(time),
-  auth_time: req(time),
+  auth_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
   current: req(bool),

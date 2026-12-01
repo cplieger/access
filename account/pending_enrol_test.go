@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/access/totp"
 )
 
 // knownRecoveryCode is a recovery code's 16 Crockford symbols
@@ -554,7 +555,7 @@ func TestPendingEnrolment(t *testing.T) {
 		}
 		// RFC 6238 §5.2: the confirming code is spent.
 		ticket = again(t, f, clientAt(1))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, rec.LastStep)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the confirming code replayed at sign-in = %v, want code_reused (LastStep %d)", err, rec.LastStep)
 		}
 		if n := len(eventsOf(f.events, account.EventRecoveryCodeUsed)); n != 0 {

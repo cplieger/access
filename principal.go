@@ -12,8 +12,8 @@ import (
 
 // Principal is the outcome of authenticating one request.
 type Principal struct {
-	// AuthTime is the session's last primary sign-in or step-up; session
-	// principals only.
+	// AuthTime is the session's last primary sign-in or step-up, zero when
+	// unknown (Session.AuthTime); session principals only.
 	AuthTime time.Time
 	// IdleDeadline and AbsoluteDeadline are when this principal lapses if
 	// nothing else happens. A session's are its [SessionDeadlines]; a key's

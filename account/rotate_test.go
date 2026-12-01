@@ -83,7 +83,9 @@ func TestRotationKeepsSession(t *testing.T) {
 			}
 			kept := after
 			if tc.stepUp != "" {
-				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start) {
+				// A single sign-on step-up's AuthTime is the provider's auth_time, in
+				// whole seconds (OpenID Connect Core 1.0 §2, a NumericDate).
+				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start.Truncate(time.Second)) {
 					t.Errorf("AuthMethod %q, AuthTime %v; want %q and a time from the step-up on", after.AuthMethod, after.AuthTime, tc.stepUp)
 				}
 				kept.AuthTime, kept.AuthMethod = before.AuthTime, before.AuthMethod

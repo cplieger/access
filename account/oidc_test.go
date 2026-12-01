@@ -73,11 +73,11 @@ func TestOIDCSignIn(t *testing.T) {
 	t.Parallel()
 	t.Run("linked", func(t *testing.T) {
 		t.Parallel()
+		start := time.Now()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		cb := f.signInFlow(t)
-		start := time.Now()
 		out, err := f.complete(t, localClient, cb)
 		if err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
@@ -89,9 +89,10 @@ func TestOIDCSignIn(t *testing.T) {
 			t.Errorf("Redirect = %q, want the sealed /home", out.Redirect)
 		}
 		sess := storedSession(t, f.mem, u.ID, out.SignedIn.Session.ID)
-		if sess.AuthMethod != access.MethodOIDC || sess.AuthTime.Before(start) {
-			t.Errorf("stored session = %+v, want a full OIDC session signed in now", sess)
+		if sess.AuthMethod != access.MethodOIDC {
+			t.Errorf("stored session = %+v, want a full OIDC session", sess)
 		}
+		authTimeIn(t, "stored", sess.AuthTime, start, time.Now(), 0)
 		if pr, err := f.authenticate(t.Context(), out.SignedIn.Token); err != nil || pr.User.ID != u.ID {
 			t.Errorf("Authenticate(the issued token) = %v, %v; want alice", pr.User, err)
 		}
@@ -653,8 +654,8 @@ func TestOIDCStepUp(t *testing.T) {
 	t.Run("rotates", func(t *testing.T) {
 		t.Parallel()
 		f, u, sess, p := setup(t)
-		cb := f.sessionFlow(t, startStepUp, p)
 		start := time.Now()
+		cb := f.sessionFlow(t, startStepUp, p)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
@@ -663,9 +664,10 @@ func TestOIDCStepUp(t *testing.T) {
 			t.Fatalf("outcome = %+v, want SteppedUp on sess with Redirect /settings", out)
 		}
 		got := storedSession(t, f.mem, u.ID, sess.ID)
-		if !got.TokenHash.Equal(access.SessionHash(out.Issued.Token.Reveal())) || got.AuthMethod != access.MethodOIDC || got.AuthTime.Before(start) {
-			t.Errorf("stored session = %+v, want the issued token, AuthMethod oidc and AuthTime now", got)
+		if !got.TokenHash.Equal(access.SessionHash(out.Issued.Token.Reveal())) || got.AuthMethod != access.MethodOIDC {
+			t.Errorf("stored session = %+v, want the issued token and AuthMethod oidc", got)
 		}
+		authTimeIn(t, "stepped-up", got.AuthTime, start, time.Now(), 0)
 		evs := f.events.all()
 		if len(evs) != 1 || evs[0].Kind != account.EventSteppedUp || evs[0].Method != access.MethodOIDC || !slices.Equal(evs[0].SessionIDs, []string{sess.ID}) {
 			t.Errorf("events = %+v, want one OIDC EventSteppedUp for sess", evs)
