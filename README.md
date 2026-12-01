@@ -224,6 +224,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - [OIDC sign-in](docs/oidc.md) explains the sealed flow cookie, the link, step-up and invite checks and the limits on outbound calls.
 - [Second factors and temporary passwords](docs/totp.md) covers authenticator apps, the recovery code and an admin's ways to let a person back in.
 - [Identity and single sign-on](docs/identity.md) explains owners, the SSO mode, linking and offboarding.
+- [Upgrading between dev releases](docs/migrating.md) gives the steps for each dev release that changes the API, newest first.
 - [Migrating from auth v6](docs/migration-v7.md) lists every change and its replacement.
 - [Non-goals](docs/non-goals.md) gives the reason for each feature left out.
 
