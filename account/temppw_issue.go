@@ -247,6 +247,15 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), countedMethods)
 }
 
+// temporaryHTTPSOnly reports whether r and mode make a temporary password
+// work only over HTTPS for every account: the next step under
+// RequireSecondFactor or DisablePasswordLogin needs HTTPS, and SSOOnly keeps
+// every account but an owner's dormant. It reads no account, so the plain
+// screen's hint built on it never tells one account from another.
+func temporaryHTTPSOnly(r *Rules, mode SSOMode) bool {
+	return r.RequireSecondFactor || r.DisablePasswordLogin || mode == SSOOnly
+}
+
 // TemporaryPasswordHTTPSOnly reports whether issued works only over HTTPS
 // now: under access.PosturePerRequest, while the current Rules hold
 // RequireSecondFactor or DisablePasswordLogin, or when the issue decided
@@ -257,5 +266,5 @@ func (s *Service) TemporaryPasswordHTTPSOnly(issued IssuedTemporaryPassword) boo
 		return false
 	}
 	r := s.rulesFn()
-	return r.RequireSecondFactor || r.DisablePasswordLogin || issued.mode == SSOOnly
+	return temporaryHTTPSOnly(&r, issued.mode)
 }

@@ -61,14 +61,14 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 ## Requiring a second factor
 
-`Rules.RequireSecondFactor` makes every password sign-in prove a second factor, or bind one first. It needs `Config.TOTP` or `Config.Passkeys` set, and `account.New`, every operation and `Service.CheckRules` refuse it otherwise.
+`Rules.RequireSecondFactor` makes every password sign-in prove a second factor, or bind one first. It needs `Config.TOTP` or `Config.Passkeys` set, and `Rules.HTTPSOrigin`, your app's HTTPS address. `Rules.Validate`, `account.New`, every operation and `Service.CheckRules` refuse it otherwise, with a `*RulesError` for `RequireSecondFactor` whose reason names what is missing. A settings screen that offers the rule says it needs the HTTPS address first.
 
 - A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a secure sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
 - Setup, invite acceptance and registration by password create the account only when the second factor is bound, so an abandoned enrolment leaves nothing behind.
 - Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
 - Sessions that exist when the rule turns on keep their life.
 
-A deployment reached only over plain HTTP cannot use the rule, because enrolment needs HTTPS. Every way back, a reset or a temporary password included, ends at an enrolment that plain HTTP refuses, so turn the rule off there. Each `auth_https_required` the rule causes logs a WARN that names it.
+A deployment reached only over plain HTTP cannot use the rule, because enrolment needs HTTPS. Every way back, a reset or a temporary password included, ends at an enrolment that plain HTTP refuses. That is why the rule needs an HTTPS address: the check is only that one is declared, never that it answers. Each `auth_https_required` the rule causes logs a WARN that names it.
 
 ## Over plain HTTP
 
@@ -111,9 +111,9 @@ The answer's `https_only` is true when the app also serves plain HTTP and the se
 
 ### Over plain HTTP
 
-A plain sign-in that verifies a temporary password and cannot finish deletes it, because the secret has just crossed the network in clear. That happens under `RequireSecondFactor`, under `DisablePasswordLogin`, under an SSO mode that keeps the user's local methods dormant, and when your rules leave the next step no method. The answer is 403 `auth_https_required` with reason `temporary_password_exposed`, or a wrong-password answer for an account the SSO mode refuses. The log entry `temporary_password_used` carries `plain`, so an app with a notification channel can tell the account's holder.
+A plain sign-in that verifies a temporary password and cannot finish deletes it, because the secret has just crossed the network in clear. That happens under `RequireSecondFactor`, under `DisablePasswordLogin`, under `SSOOnly` for every account, an owner's included, under `SSOForLinked` for a linked account other than an owner's, and when your rules leave the next step no method. The answer is 403 `auth_https_required` with reason `temporary_password_exposed`, or a wrong-password answer for an account the SSO mode keeps dormant. An owner under `SSOOnly` redeems a temporary password over HTTPS. The log entry `temporary_password_used` carries `plain`, so an app with a notification channel can tell the account's holder.
 
-`StateResponse.temporary_password_https_only` tells a plain sign-in screen to keep the secret off the network. The screen then offers no temporary-password entry, says the temporary password works only on the HTTPS address, and refuses to send a value `looksLikeTemporaryPassword` recognises. Its copy says "If this is your password, sign in on `https://<host>`." and offers no way to send it anyway, because the HTTPS address always exists there.
+`StateResponse.temporary_password_https_only` tells a plain sign-in screen to keep the secret off the network. It is true on a plain request under `RequireSecondFactor`, under `DisablePasswordLogin` and under `SSOOnly`, the same three settings as the issue's `https_only`. It is one answer for the whole app, never for one account, so it does not tell a visitor which name is the owner's. The screen then offers no temporary-password entry, says the temporary password works only on the HTTPS address, and refuses to send a value `looksLikeTemporaryPassword` recognises. Its copy says "If this is your password, sign in on `https://<host>`." with `<host>` from `https_origin`, and offers no way to send it anyway. Under `RequireSecondFactor` the address is always set; under the other two settings `New` logs a WARN while `Rules.HTTPSOrigin` is empty, because the screen then has no address to link to.
 
 The recogniser catches the displayed form anywhere in the value, a 16-character run whose check passes, and any value one edit from a temporary password. Measured on random passwords, it also takes about one 15- or 16-character password in 200 for a temporary one, and about one in 1,000 at 128 characters. It takes one diceware passphrase in 500 at four words and one in 150 at seven. Those hold two four-letter words in a row between two words of four letters or more, such as "tree bird fish wolf".
 

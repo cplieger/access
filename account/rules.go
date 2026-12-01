@@ -112,9 +112,11 @@ type Rules struct {
 	SessionCaps func(ctx context.Context, c Client, m access.Method) (idle, absolute time.Duration)
 	// KeyPrefix starts every minted key's plaintext; see access.GenerateAPIKey.
 	KeyPrefix string
-	// HTTPSOrigin is the app's HTTPS origin ("https://host[:port]"), which
-	// State answers a plain request so its screen can link there. It is a
-	// link only, and nothing trusts it. Empty means none.
+	// HTTPSOrigin is the app's HTTPS address, "https://host[:port]", which
+	// RequireSecondFactor and the plain screen's link need; State answers it
+	// on a plain request. It grants nothing; Validate checks only its form.
+	// Empty means none, which New WARNs about when the rules or the wiring
+	// can keep a temporary password off plain HTTP.
 	HTTPSOrigin string
 	// ForbiddenWords join the username in the password context check.
 	ForbiddenWords []string
@@ -160,7 +162,8 @@ type Rules struct {
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
 	// factor, or bind one first; passkey and OIDC sign-ins meet it already.
-	// It needs Config.TOTP or Config.Passkeys set. The zero value is off.
+	// It needs Config.TOTP or Config.Passkeys set, and HTTPSOrigin, since
+	// binding a factor needs HTTPS. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and
@@ -226,8 +229,9 @@ const (
 )
 
 // Validate checks every bounded field, KeyPrefix, Scopes, OIDCAdmission,
-// Provisioning, Registration and HTTPSOrigin. The error is a *RulesError
-// naming the field, which matches ErrRulesInvalid.
+// Provisioning, Registration, HTTPSOrigin, and that RequireSecondFactor has
+// an HTTPSOrigin. The error is a *RulesError naming the field, which matches
+// ErrRulesInvalid. The zero Rules are valid.
 func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
 	switch {
 	case r.RecentAuth != 0 && r.RecentAuth < minRecentAuth:
@@ -258,10 +262,14 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 	return r.validateOrigin()
 }
 
-// validateOrigin is Validate's HTTPSOrigin check.
+// validateOrigin is Validate's HTTPSOrigin checks: its form, and its
+// presence under RequireSecondFactor.
 func (r *Rules) validateOrigin() error {
-	if r.HTTPSOrigin != "" && !isHTTPSOrigin(r.HTTPSOrigin) {
+	switch {
+	case r.HTTPSOrigin != "" && !isHTTPSOrigin(r.HTTPSOrigin):
 		return &RulesError{Field: "HTTPSOrigin", Reason: fmt.Sprintf("%q is not an https origin in its canonical form, https://host or https://host:port", r.HTTPSOrigin)}
+	case r.RequireSecondFactor && r.HTTPSOrigin == "":
+		return &RulesError{Field: "RequireSecondFactor", Reason: "needs Rules.HTTPSOrigin, the app's https address (https://host or https://host:port)"}
 	}
 	return nil
 }

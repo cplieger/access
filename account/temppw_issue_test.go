@@ -472,9 +472,9 @@ func TestTemporaryPasswordHTTPSOnly(t *testing.T) {
 		after   *account.Rules // published after the issue
 		want    bool
 	}{
-		{name: "secure_rule_on_sso_only", posture: access.PostureSecure, mode: account.SSOOnly, rules: account.Rules{RequireSecondFactor: true}, want: false},
+		{name: "secure_rule_on_sso_only", posture: access.PostureSecure, mode: account.SSOOnly, rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, want: false},
 		{name: "per_request_alongside_off", posture: access.PosturePerRequest, want: false},
-		{name: "per_request_rule_on", posture: access.PosturePerRequest, rules: account.Rules{RequireSecondFactor: true}, want: true},
+		{name: "per_request_rule_on", posture: access.PosturePerRequest, rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, want: true},
 		{name: "per_request_password_login_off", posture: access.PosturePerRequest, rules: account.Rules{DisablePasswordLogin: true}, want: true},
 		{name: "per_request_sso_only", posture: access.PosturePerRequest, mode: account.SSOOnly, want: true},
 		{name: "per_request_password_login_restored", posture: access.PosturePerRequest, rules: account.Rules{DisablePasswordLogin: true}, after: &account.Rules{}, want: false},
@@ -530,11 +530,11 @@ func TestStateTemporaryPasswordHTTPSOnly(t *testing.T) {
 		client account.Client
 		want   bool
 	}{
-		{name: "plain_rule_on", rules: account.Rules{RequireSecondFactor: true}, client: plain, want: true},
+		{name: "plain_rule_on", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, client: plain, want: true},
 		{name: "plain_password_login_off", rules: account.Rules{DisablePasswordLogin: true}, client: plain, want: true},
 		{name: "plain_sso_only", mode: account.SSOOnly, client: plain, want: true},
 		{name: "plain_none", client: plain, want: false},
-		{name: "secure_rule_on", rules: account.Rules{RequireSecondFactor: true, DisablePasswordLogin: true}, mode: account.SSOOnly, client: clientAt(1), want: false},
+		{name: "secure_rule_on", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisablePasswordLogin: true}, mode: account.SSOOnly, client: clientAt(1), want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

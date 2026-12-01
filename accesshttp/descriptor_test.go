@@ -197,9 +197,9 @@ func TestDescriptorsEqualsNewRoutes(t *testing.T) {
 		dc   DescriptorConfig
 		want map[string]place // the specified path and scope for a few routes
 	}{
-		"default": {want: map[string]place{
-			"authMe": {path: "/me"}, "authOIDCCallback": {path: "/callback"},
-			"authAdminUsers": {path: "/users"}, "authAdminInvite": {path: "/invites"}, "authKeyCreate": {path: "/apikeys"},
+		"scopes unset": {dc: DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"}, want: map[string]place{
+			"authMe": {path: "/p/me"}, "authOIDCCallback": {path: "/o/callback"},
+			"authAdminUsers": {path: "/p/users"}, "authAdminInvite": {path: "/p/invites"}, "authKeyCreate": {path: "/p/apikeys"},
 		}},
 		"every field set": {
 			dc: DescriptorConfig{Prefix: "/api/auth", OIDCPrefix: "/sso", AdminScope: "admin_scope", ManageUsersScope: "manage_users", CreateKeysScope: "create_keys"},

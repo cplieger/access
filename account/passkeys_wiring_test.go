@@ -125,7 +125,9 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	)
 	rp := newRP(t)
 	p := newPK(t, pwOptions{
-		rules: func() account.Rules { return account.Rules{RequireSecondFactor: strict.Load()} },
+		rules: func() account.Rules {
+			return account.Rules{RequireSecondFactor: strict.Load(), HTTPSOrigin: testHTTPSOrigin}
+		},
 		edit: func(c *account.Config) {
 			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { calls.Add(1); return rp })
 		},

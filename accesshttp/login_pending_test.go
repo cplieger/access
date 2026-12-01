@@ -14,7 +14,7 @@ import (
 )
 
 // requireRule is an env under RequireSecondFactor with passkeys wired.
-var requireRule = with(passkeys, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor = true }})
+var requireRule = with(passkeys, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }})
 
 // addPasskeyFor stores a passkey of name under the env's relying party.
 func (e *env) addPasskeyFor(t testing.TB, name string) {

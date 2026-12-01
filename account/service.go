@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/scopetoken"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
@@ -152,6 +152,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkRules(cfg.Rules()); err != nil {
 		return nil, err
 	}
+	s.warnNoHTTPSOrigin(cfg.Rules())
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
@@ -208,7 +209,7 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 		{cfg.Limiter, "Limiter"},
 		{cfg.Rules, "Rules"},
 	} {
-		if isNil(f.v) {
+		if nilcheck.Is(f.v) {
 			return fmt.Errorf("account: Config.%s is nil", f.name)
 		}
 	}
@@ -244,18 +245,19 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	return nil
 }
 
-// isNil reports a nil v, or one holding a nil pointer, map, slice, func or
-// chan, so a typed nil fails at New and not at the first operation.
-func isNil(v any) bool {
-	if v == nil {
-		return true
+// warnNoHTTPSOrigin logs one WARN when an app serving plain HTTP has no
+// HTTPSOrigin while r or the wiring can make temporaryHTTPSOnly hold:
+// password sign-in off, or single sign-on wired under a Policy that admits
+// SSOOnly. RequireSecondFactor needs no WARN, since Validate refuses it
+// with no HTTPSOrigin.
+func (s *Service) warnNoHTTPSOrigin(r Rules) { //nolint:gocritic // hugeParam: as Rules.Validate
+	if s.authn.Cookie().Posture != access.PosturePerRequest || r.HTTPSOrigin != "" {
+		return
 	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		return rv.IsNil()
-	default:
-		return false
+	sso := wiring.OIDCWired(s.oidc) && !s.singleUser
+	if r.DisablePasswordLogin || sso {
+		s.logger().Warn("account: Rules.HTTPSOrigin is empty, so a plain sign-in screen that keeps a temporary password off plain HTTP has no HTTPS address to link to; set it to the app's https address",
+			"password_login_disabled", r.DisablePasswordLogin, "sso_only_possible", sso)
 	}
 }
 

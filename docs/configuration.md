@@ -27,6 +27,8 @@ The activity throttle exists to cut store writes. An API key's last use is writt
 
 With `TimeoutSource`, a value at or below zero from the callback falls back to the matching static field. The same cap on the throttle window applies to the idle timeout the callback returns.
 
+The idle and absolute timeouts may come in either order. A session ends at whichever deadline it reaches first, so an idle timeout above the absolute one never extends a session past its absolute deadline. The same holds for the static fields, a `TimeoutSource` value and the per-session limits of `Rules.SessionCaps`.
+
 The `Authenticator` writes no response itself. `access/gate` answers a request it refuses through your `ErrorWriter`, as [Guarding your own routes](gate.md) describes, and `access.ErrorFor` maps an `Authenticate` error to the same answer for a route you guard yourself.
 
 `Authenticator.Challenge` writes the [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) `WWW-Authenticate` header for a refusal, from its code alone, where `R` is `Realm` and `S` the scope the route requires. A refused API key (`auth_key_invalid`) gets `Bearer realm="R", error="invalid_token"`, a key that lacks the route's scope (`auth_scope_required`) gets `Bearer realm="R", error="insufficient_scope", scope="S"`, every other 401, and `auth_key_required` (a route that needs an API key the request does not carry), gets `Bearer realm="R"`, and every other code gets none. A failed password sign-in or an expired session cookie is not a refused Bearer token, so it never tells a client to discard its token. accesshttp and `access/gate` call it before your `ErrorWriter`, so every 401 they answer carries a challenge, as [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2) requires.
@@ -347,9 +349,9 @@ A dormant method is kept, never deleted, and a looser mode brings it back. A loc
 | `MaxSessionsPerUser` | The most sessions per user; a new one past it ends the user's least recently active | 0: unlimited |
 | `DisablePasswordLogin` | Refuses password step-up; password sign-in then accepts only a live temporary password, and any other value fails as a wrong password | false: allowed |
 | `DisableTOTP` | Turns TOTP enrolment and the code step off. A stored TOTP record is kept, counts as absent, and works again once this is off | false: TOTP offered where `Config.TOTP` wires it |
-| `RequireSecondFactor` | Every password sign-in proves a second factor, or binds one first ([Pending sign-ins](#pending-sign-ins)); passkey and OIDC sign-ins meet it already. It needs `Config.TOTP` or `Config.Passkeys` set: `New`, every operation and `CheckRules` refuse it otherwise, as a `*RulesError` for `RequireSecondFactor` | false |
+| `RequireSecondFactor` | Every password sign-in proves a second factor, or binds one first ([Pending sign-ins](#pending-sign-ins)); passkey and OIDC sign-ins meet it already. It needs `Config.TOTP` or `Config.Passkeys` set, and `HTTPSOrigin`, because binding a second factor needs HTTPS: `Validate`, `New`, every operation and `CheckRules` refuse it otherwise, as a `*RulesError` for `RequireSecondFactor` whose reason names what is missing | false |
 | `RevokeKeysOnCredentialChange` | Deletes the user's API keys, and the tokens they issued, when `SetPassword` sets or changes the password. Disabling and deleting a user always delete the keys | false |
-| `HTTPSOrigin` | The app's HTTPS origin, `https://host` or `https://host:port`, which `Service.State` answers a plain request as `https_origin` so the sign-in screen can link there ([Plain HTTP](plain-http.md#what-the-screens-learn)). A link only; nothing trusts it. `Validate` refuses any other scheme, user info, a host that is not a hostname or an IP address in its browser form, an invalid port, the default port `:443`, an uppercase host, a path (`/` included), a query and a fragment | empty: none |
+| `HTTPSOrigin` | The app's HTTPS address, `https://host` or `https://host:port`, which `RequireSecondFactor` and the plain sign-in screen's link need. `Service.State` answers a plain request with it as `https_origin` ([Plain HTTP](plain-http.md#what-the-screens-learn)). It grants nothing, and `Validate` checks its form only, never that the address answers. Under `PosturePerRequest`, `New` logs a WARN when it is empty while password sign-in is off, or while single sign-on is wired under a Policy that can apply `SSOOnly`, because a plain screen may then keep a temporary password off plain HTTP with no address to send its holder to. `Validate` refuses any other scheme, user info, a host that is not a hostname or an IP address in its browser form, an invalid port, the default port `:443`, an uppercase host, a path (`/` included), a query and a fragment | empty: none |
 
 An app may refuse a sign-in method in its own gate before `account` sees the attempt. `Rules` has no sign-in hook for that, and `MethodUsable` keeps the last-method guard from counting a method the app refuses.
 
@@ -398,15 +400,15 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 
 ## HTTP handlers
 
-`accesshttp.New(cfg)` takes an `accesshttp.Config` and refuses a nil `Account` or `Errors`.
+`accesshttp.New(cfg)` takes an `accesshttp.Config` and refuses a nil `Account` or `Errors`, and a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under. Each prefix is `/` followed by one or more segments, such as `/api/auth`. A segment is not empty, not `.` or `..`, and holds only RFC 3986 path characters other than `%`, so an empty prefix, `/`, a trailing slash, `//`, a space, a brace and a percent-encoded byte are refused.
 
 | Field | What it sets | Default |
 | --- | --- | --- |
 | `Account` | The `*account.Service`, which also supplies the cookie and timeouts | required |
 | `Errors` | Your `ErrorWriter`, which renders every refusal | required |
 | `Audit` | Receives the request-level outcomes that change no state | nil: none |
-| `Prefix` | The path every route not under `OIDCPrefix` starts with, such as `/api/auth` | empty |
-| `OIDCPrefix` | The prefix of the OIDC start and callback routes | empty |
+| `Prefix` | The path every route not under `OIDCPrefix` starts with, such as `/api/auth` | required |
+| `OIDCPrefix` | The prefix of the OIDC start and callback routes, such as `/api/auth/oidc` | required |
 | `SignInPath` | Where the OIDC callback sends a browser on a not-linked outcome and on a failure, except a failed link or step-up, which returns to the page its flow began on. A value that is not a safe relative path, as `access.ValidateRedirectURI` judges it, is replaced by `/` | `/` |
 | `Logger` | The `*slog.Logger` | `slog.Default()` at each call |
 

@@ -114,7 +114,7 @@ func TestResetSecondFactor(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
 		storeRecoveryCode(t, f.mem, u)
-		f.set(account.Rules{RequireSecondFactor: true, Scopes: keyRules().Scopes})
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, Scopes: keyRules().Scopes})
 		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
 			t.Fatalf("ResetSecondFactor = %v", err)
 		}

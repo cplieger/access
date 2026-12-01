@@ -216,7 +216,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// live, and the refusal still resets the password failure count.
 	t.Run("rule_no_way_to_enrol", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, DisableTOTP: true, MethodUsable: refusePasskeys}, nil)
+		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys}, nil)
 		f.failN(t, localClient, "alice", 2)
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("step 1 = %v, want ErrNoUsableMethod", err)
@@ -232,7 +232,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// enrol, so password stays while an enrolment method exists.
 	t.Run("rule_on", func(t *testing.T) {
 		t.Parallel()
-		f, _, secret := setup(t, account.Rules{RequireSecondFactor: true}, nil)
+		f, _, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 	})
@@ -269,7 +269,7 @@ func TestTemporaryPasswordPlain(t *testing.T) {
 	// 403, and the same secret over HTTPS then fails as a wrong password.
 	t.Run("rule_on", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true}, nil, nil)
+		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil, nil)
 		burned(t, f, alice, secret)
 	})
 	t.Run("password_login_off", func(t *testing.T) {
@@ -305,7 +305,7 @@ func TestTemporaryPasswordPlain(t *testing.T) {
 	// counts nor forgives.
 	t.Run("burn_cancels", func(t *testing.T) {
 		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true}, nil, ipLimit(1))
+		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil, ipLimit(1))
 		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrTemporaryPasswordExposed) {
 			t.Fatalf("plain step 1 = %v, want ErrTemporaryPasswordExposed", err)
 		}
@@ -712,7 +712,7 @@ func TestTemporaryPasswordFullList(t *testing.T) {
 	t.Run("plain_burn_needs_no_place", func(t *testing.T) {
 		t.Parallel()
 		f, alice, secret := setup(t, pwOptions{})
-		f.rules.Store(&account.Rules{RequireSecondFactor: true})
+		f.rules.Store(&account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrTemporaryPasswordExposed) {
 			t.Fatalf("a plain step 1 under the rule with the list full = %v, want ErrTemporaryPasswordExposed", err)
 		}

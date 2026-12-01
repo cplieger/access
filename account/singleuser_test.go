@@ -564,7 +564,7 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	for name, r := range map[string]account.Rules{
-		"require_second_factor": {RequireSecondFactor: true},
+		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 	} {
 		if err := w.svc.CheckRules(t.Context(), r); err != nil {

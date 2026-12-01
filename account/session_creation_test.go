@@ -569,3 +569,28 @@ func TestSessionSecureAtCreation(t *testing.T) {
 		}
 	}
 }
+
+// OWASP Session Management Cheat Sheet, "Session Expiration": Rules.SessionCaps
+// may cap a session's idle limit above its absolute one. The sign-in keeps
+// both caps as given, and the absolute deadline is the one that ends it.
+func TestGuardSessionCapsEitherOrder(t *testing.T) {
+	t.Parallel()
+	p := newPW(t, pwOptions{rules: rulesWith(func(r *account.Rules) {
+		r.SessionCaps = func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
+			return 2 * time.Hour, time.Hour
+		}
+	})})
+	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+	if err != nil {
+		t.Fatalf("sign-in under caps idle 2h, absolute 1h = %v, want a session", err)
+	}
+	s := storedSession(t, p.mem, u.ID, in.Session.ID)
+	if s.IdleCap != 2*time.Hour || s.AbsoluteCap != time.Hour {
+		t.Errorf("the session's caps = %v, %v; want 2h and 1h as SessionCaps gave them", s.IdleCap, s.AbsoluteCap)
+	}
+	s.LastActivity = s.CreatedAt.Add(59 * time.Minute)
+	if err := access.ValidateSession(&s, p.authn.Timeouts(), s.CreatedAt.Add(time.Hour+time.Second)); !errors.Is(err, access.ErrSessionExpired) {
+		t.Errorf("ValidateSession 1h1s after creation, active 1m before = %v, want ErrSessionExpired at the 1h absolute cap", err)
+	}
+}

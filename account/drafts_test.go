@@ -12,7 +12,7 @@ import (
 )
 
 // ruleOn is Rules.RequireSecondFactor with setup asking for no token.
-var ruleOn = account.Rules{RequireSecondFactor: true, SetupTokenRequired: tokenless}
+var ruleOn = account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
 
 // refusePasskeys is a Rules.MethodUsable that refuses passkeys alone.
 func refusePasskeys(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {

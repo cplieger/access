@@ -2,8 +2,10 @@ package accesshttp
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -19,8 +21,8 @@ type Config struct {
 	// Audit receives the request-level outcomes that change no state. Optional.
 	Audit      func(r *http.Request, e access.AuditEvent)
 	Logger     *slog.Logger // nil: slog.Default() at each log call
-	Prefix     string       // e.g. "/api/auth"; every path not under OIDCPrefix starts with it
-	OIDCPrefix string       // the OIDC start and callback routes' prefix
+	Prefix     string       // required, e.g. "/api/auth"; every path not under OIDCPrefix starts with it
+	OIDCPrefix string       // required, the OIDC start and callback routes' prefix
 	// SignInPath is where the OIDC callback sends a browser on a not-linked
 	// outcome and on a failure other than a failed link or step-up, which
 	// returns to its flow's redirect. A value access.ValidateRedirectURI
@@ -45,7 +47,8 @@ type Route struct {
 	Descriptor
 }
 
-// New refuses a nil Account or Errors.
+// New refuses a nil Account or Errors, and a Prefix or OIDCPrefix that is
+// not a path of one or more non-empty segments, such as "/api/auth".
 func New(cfg Config) (*Handler, error) { //nolint:gocritic // hugeParam: a construction-time config, read once
 	if cfg.Account == nil {
 		return nil, errors.New("accesshttp: Config.Account is required")
@@ -57,6 +60,11 @@ func New(cfg Config) (*Handler, error) { //nolint:gocritic // hugeParam: a const
 func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocritic // hugeParam: as New
 	if cfg.Errors == nil {
 		return nil, errors.New("accesshttp: Config.Errors is required")
+	}
+	for _, f := range []struct{ name, prefix string }{{"Prefix", cfg.Prefix}, {"OIDCPrefix", cfg.OIDCPrefix}} {
+		if !mountPrefix(f.prefix) {
+			return nil, fmt.Errorf("accesshttp: Config.%s %q is not a path to mount the routes under, such as /api/auth", f.name, f.prefix)
+		}
 	}
 	h := &Handler{
 		acct:   acct,
@@ -75,6 +83,38 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 		h.routes = append(h.routes, Route{Descriptor: d, Handler: h.mount(s, &d)})
 	}
 	return h, nil
+}
+
+// mountPrefix reports whether p is a path to mount routes under: an
+// RFC 3986 §3.3 path-absolute of one or more segments, each non-empty,
+// neither "." nor "..", and of pchar but '%'. An empty or dot segment names
+// a path a mux cleans to another, a percent-encoded octet gives the path a
+// second spelling, and "" or "/" would mount every route at the app's root.
+func mountPrefix(p string) bool {
+	if !strings.HasPrefix(p, "/") {
+		return false
+	}
+	for seg := range strings.SplitSeq(p[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		for i := range len(seg) {
+			if !prefixByte(seg[i]) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// prefixByte reports whether c is an RFC 3986 §3.3 pchar byte other than
+// '%': unreserved, a sub-delim, ':' or '@'.
+func prefixByte(c byte) bool {
+	switch {
+	case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		return true
+	}
+	return strings.IndexByte("-._~!$&'()*+,;=:@", c) >= 0
 }
 
 // Routes returns a copy of the routes; the app mounts any subset on its own

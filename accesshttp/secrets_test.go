@@ -159,7 +159,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 			errs(e)
 			w.WriteHeader(e.Status)
 		},
-		Prefix: "/api/auth",
+		Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc",
 	}, fake)
 	if err != nil {
 		t.Fatal(err)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ import (
 
 // testFailureKey is a fixed 32-byte failure key.
 var testFailureKey = []byte("account-test-failure-key-32bytes")
+
+// testHTTPSOrigin is the Rules.HTTPSOrigin of every test that declares one.
+const testHTTPSOrigin = "https://grelot.example"
 
 // fixture is one Service over a MemStore, with the collaborators a test
 // reads back.
@@ -162,6 +166,18 @@ func errorLogs(rec *capture.Recorder) int {
 		}
 	}
 	return n
+}
+
+// recordText is r's message and each attribute as key=value, one string a
+// test searches.
+func recordText(r slog.Record) string {
+	var b strings.Builder
+	b.WriteString(r.Message)
+	r.Attrs(func(a slog.Attr) bool {
+		b.WriteString(" " + a.String())
+		return true
+	})
+	return b.String()
 }
 
 // mustUser stores a user.

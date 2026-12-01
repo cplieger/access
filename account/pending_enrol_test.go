@@ -356,7 +356,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 	// the recovery code, and the recovery step answers NextEnrol [passkey].
 	t.Run("disable_totp_enrols_a_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, DisableTOTP: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 		storeKnownRecoveryCode(t, f, u)
@@ -439,7 +439,7 @@ func TestRecoveryCompletes(t *testing.T) {
 	})
 	t.Run("by_passkey_under_the_rule", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
@@ -535,7 +535,7 @@ func TestPendingEnrolment(t *testing.T) {
 		}
 		return u, p.Ticket
 	}
-	rule := account.Rules{RequireSecondFactor: true}
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	t.Run("totp", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
@@ -640,7 +640,7 @@ func TestPendingEnrolment(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, ticket := enrolTicket(t, f)
-		f.set(account.Rules{RequireSecondFactor: true, DisableTOTP: true})
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})
 		if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("PendingTOTPBegin = %v, want ErrTOTPDisabled", err)
 		}

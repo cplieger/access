@@ -83,7 +83,7 @@ func TestNewRefuses(t *testing.T) {
 		}},
 		// RequireSecondFactor with no wired second factor.
 		{name: "require_second_factor_unwired", field: "RequireSecondFactor", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
+			c.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 		}},
 	}
 	for _, tc := range cases {
@@ -128,7 +128,7 @@ func TestNewRefuses(t *testing.T) {
 			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
 		} {
 			cfg := ownAuthenticator(t, base)
-			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
+			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 			edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err != nil {
@@ -141,11 +141,11 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("require_second_factor_error_matches", func(t *testing.T) {
 		t.Parallel()
 		cfg := base
-		cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
+		cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 		_, err := account.New(t.Context(), cfg)
 		var re *account.RulesError
-		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" {
-			t.Errorf("New(RequireSecondFactor, nothing wired) = %v, want a *RulesError for RequireSecondFactor", err)
+		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" || !strings.Contains(re.Reason, "no second factor is wired") {
+			t.Errorf("New(RequireSecondFactor, nothing wired) = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", err)
 		}
 	})
 	t.Run("rules_error_matches", func(t *testing.T) {

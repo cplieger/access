@@ -14,8 +14,6 @@ import (
 	"github.com/cplieger/access/webauthn"
 )
 
-const stateOrigin = "https://grelot.example"
-
 // stateConfig is what a State fixture offers.
 type stateConfig struct {
 	timeouts   *access.SessionTimeouts // nil: the Authenticator's default
@@ -30,7 +28,7 @@ type stateConfig struct {
 func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	t.Helper()
 	o := options{posture: sc.posture, rules: func() account.Rules {
-		return account.Rules{DisablePasswordLogin: sc.noPassword, HTTPSOrigin: stateOrigin, RequireSecondFactor: sc.rule}
+		return account.Rules{DisablePasswordLogin: sc.noPassword, HTTPSOrigin: testHTTPSOrigin, RequireSecondFactor: sc.rule}
 	}}
 	if sc.timeouts != nil {
 		o.timeouts = func() access.SessionTimeouts { return *sc.timeouts }
@@ -93,7 +91,7 @@ func TestStateTransport(t *testing.T) {
 			config: underPosture(everything, access.PosturePerRequest), client: plain,
 			want: account.State{
 				SetupRequired: true, PasswordLogin: true, PlainSession: defaultPlain, OIDCProvider: "Authelia",
-				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: stateOrigin,
+				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: testHTTPSOrigin,
 			},
 		},
 		// Under the rule setup enrols a second factor, which
@@ -102,7 +100,7 @@ func TestStateTransport(t *testing.T) {
 			config: stateConfig{posture: access.PosturePerRequest, passkeys: true, rule: true}, client: plain,
 			want: account.State{
 				SetupRequired: true, PasswordLogin: true, PlainSession: defaultPlain,
-				HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSPasskeys}, HTTPSOrigin: stateOrigin,
+				HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSPasskeys}, HTTPSOrigin: testHTTPSOrigin,
 				TemporaryPasswordHTTPSOnly: true,
 			},
 		},
@@ -110,17 +108,17 @@ func TestStateTransport(t *testing.T) {
 			config: stateConfig{posture: access.PosturePerRequest, passkeys: true}, client: plain,
 			want: account.State{
 				SetupRequired: true, PasswordLogin: true, PlainSession: defaultPlain,
-				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: stateOrigin,
+				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: testHTTPSOrigin,
 			},
 		},
 		"per_request_plain_password_only": {
 			config: stateConfig{posture: access.PosturePerRequest, setupDone: true}, client: plain,
-			want: account.State{PasswordLogin: true, PlainSession: defaultPlain, HTTPSOrigin: stateOrigin},
+			want: account.State{PasswordLogin: true, PlainSession: defaultPlain, HTTPSOrigin: testHTTPSOrigin},
 		},
 		"per_request_plain_password_off": {
 			config: stateConfig{posture: access.PosturePerRequest, noPassword: true, passkeys: true, setupDone: true}, client: plain,
 			want: account.State{
-				PlainSession: defaultPlain, HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: stateOrigin,
+				PlainSession: defaultPlain, HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: testHTTPSOrigin,
 				TemporaryPasswordHTTPSOnly: true,
 			},
 		},
@@ -128,7 +126,7 @@ func TestStateTransport(t *testing.T) {
 			config: stateConfig{posture: access.PosturePerRequest, timeouts: &access.SessionTimeouts{Idle: 15 * time.Minute, Absolute: 7 * 24 * time.Hour}},
 			client: plain,
 			want: account.State{
-				SetupRequired: true, PasswordLogin: true, HTTPSOrigin: stateOrigin,
+				SetupRequired: true, PasswordLogin: true, HTTPSOrigin: testHTTPSOrigin,
 				PlainSession: &access.SessionTimeouts{Idle: 15 * time.Minute, Absolute: access.PlainSessionAbsolute},
 			},
 		},
@@ -136,28 +134,28 @@ func TestStateTransport(t *testing.T) {
 			config: stateConfig{posture: access.PosturePerRequest, timeouts: &access.SessionTimeouts{Idle: time.Hour, Absolute: 2 * time.Hour}},
 			client: plain,
 			want: account.State{
-				SetupRequired: true, PasswordLogin: true, HTTPSOrigin: stateOrigin,
+				SetupRequired: true, PasswordLogin: true, HTTPSOrigin: testHTTPSOrigin,
 				PlainSession: &access.SessionTimeouts{Idle: access.PlainSessionIdle, Absolute: 2 * time.Hour},
 			},
 		},
 		"posture_secure_plain_setup_required": {
 			config: underPosture(everything, access.PostureSecure), client: plain,
-			want: account.State{SetupRequired: true, HTTPSRequired: all, HTTPSOrigin: stateOrigin, OIDCProvider: "Authelia"},
+			want: account.State{SetupRequired: true, HTTPSRequired: all, HTTPSOrigin: testHTTPSOrigin, OIDCProvider: "Authelia"},
 		},
 		"posture_secure_plain_setup_done": {
 			config: stateConfig{posture: access.PostureSecure, setupDone: true, oidc: true}, client: plain,
 			want: account.State{
-				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSOIDC}, HTTPSOrigin: stateOrigin,
+				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSOIDC}, HTTPSOrigin: testHTTPSOrigin,
 				OIDCProvider: "Authelia",
 			},
 		},
 		"posture_secure_plain_password_off": {
 			config: stateConfig{posture: access.PostureSecure, setupDone: true, noPassword: true, passkeys: true}, client: plain,
-			want: account.State{HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: stateOrigin, TemporaryPasswordHTTPSOnly: true},
+			want: account.State{HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys}, HTTPSOrigin: testHTTPSOrigin, TemporaryPasswordHTTPSOnly: true},
 		},
 		"posture_secure_plain_setup_password_off": {
 			config: stateConfig{posture: access.PostureSecure, noPassword: true}, client: plain,
-			want: account.State{SetupRequired: true, HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup}, HTTPSOrigin: stateOrigin, TemporaryPasswordHTTPSOnly: true},
+			want: account.State{SetupRequired: true, HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup}, HTTPSOrigin: testHTTPSOrigin, TemporaryPasswordHTTPSOnly: true},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

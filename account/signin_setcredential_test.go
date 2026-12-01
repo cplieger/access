@@ -272,7 +272,7 @@ func TestSetCredentialPassword(t *testing.T) {
 // which the enrolment finish writes beside the factor and a recovery code.
 func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 	t.Parallel()
-	rule := account.Rules{RequireSecondFactor: true}
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	stage := func(t *testing.T, f *sfFixture) (*access.User, access.Secret) {
 		t.Helper()
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
@@ -364,7 +364,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 	// refusing passkeys leaves totp.
 	t.Run("hook_refusing_passkeys", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, MethodUsable: refusePasskeys}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusePasskeys}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		pending(t, out, err, account.NextEnrol, access.MethodTOTP)
@@ -393,7 +393,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		f.set(account.Rules{RequireSecondFactor: true, DisableTOTP: true, MethodUsable: refusePasskeys})
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("SetCredentialPassword = %v, want ErrNoUsableMethod", err)
 		}
@@ -422,7 +422,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		r    account.Rules
-	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true}}, {"password_login_off", account.Rules{DisablePasswordLogin: true}}} {
+	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}}, {"password_login_off", account.Rules{DisablePasswordLogin: true}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, pwOptions{})
@@ -537,7 +537,7 @@ func (a *atomicRP) set(rp *webauthn.RelyingParty) { a.p.Store(rp) }
 func TestSetCredentialPasswordTicketEnded(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{store: fs})
+	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{store: fs})
 	alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 	var ended atomic.Bool
 	fs.onUpdate(func(context.Context, int) {

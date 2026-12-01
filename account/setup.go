@@ -83,7 +83,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	admit(r.oidcOn, HTTPSOIDC, plainRefused)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
-		st.TemporaryPasswordHTTPSOnly = r.RequireSecondFactor || r.DisablePasswordLogin || mode == SSOOnly
+		st.TemporaryPasswordHTTPSOnly = temporaryHTTPSOnly(&r.Rules, mode)
 		if s.transport(plainPerRequest, false) == nil { // a plain password sign-in is admitted
 			t := s.authn.Timeouts()
 			st.PlainSession = &access.SessionTimeouts{Idle: min(access.PlainSessionIdle, t.Idle), Absolute: min(access.PlainSessionAbsolute, t.Absolute)}

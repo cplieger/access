@@ -2,6 +2,26 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Upgrading to v1.0.0-dev.21
+
+This release closes security and correctness gaps in the sign-in paths. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Give the second-factor rule your HTTPS address
+
+`Rules.Validate` refuses `RequireSecondFactor` while `Rules.HTTPSOrigin` is empty, with a `*RulesError` for `RequireSecondFactor` that matches `ErrRulesInvalid`. `New`, `CheckRules` and every operation read the rules through it, so a value turned on by a reload refuses each operation, logged at ERROR, and the routes answer `auth_unavailable` until the address is set.
+
+- Set `HTTPSOrigin` to your app's https address, `https://host` or `https://host:port`, wherever you turn the rule on. Binding a second factor needs HTTPS, so an install with no such address cannot use the rule.
+- A settings screen that saves the rule calls `CheckRules` with the new value, as before, and shows the refusal's reason, which names `Rules.HTTPSOrigin`.
+
+### 2. Set both route prefixes
+
+`accesshttp.New` refuses a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under: `/` followed by one or more segments, such as `/api/auth` and `/api/auth/oidc`. An empty prefix, `/`, a trailing slash, an empty or dot segment, and any character outside RFC 3986's path characters or a `%` are refused, naming the field. An app that left `OIDCPrefix` empty, because it wires no single sign-on, sets it too: the single sign-on routes are among `Routes()` either way. Pass the same values to `accesshttp.Descriptors`, which lists the routes `New` mounts for them.
+
+### What else changes
+
+- Under `SSOOnly`, an owner's temporary password sent over plain HTTP is cancelled and answers `auth_https_required` with reason `temporary_password_exposed`, as `temporary_password_https_only` already told the plain screen. The owner redeems it over HTTPS. A dormant account's answer is still a wrong password.
+- Under `PosturePerRequest`, `account.New` logs a WARN when `Rules.HTTPSOrigin` is empty while password sign-in is off, or while single sign-on is wired under a Policy that can apply `SSOOnly`.
+
 ## Upgrading to v1.0.0-dev.20
 
 An app now links only the sign-in methods it wires. `account` and `accesshttp` import neither the `webauthn` nor the `oidc` package, and `webauthn.Method` and `oidc.Method` are the only way to wire one. Passkey ceremonies and single sign-on flows run only through `account`'s operations. Every name a person reads follows RFC 8266's Nickname profile, and the sign-in state names the single sign-on provider. Work through the steps below in order; a step that names an API you do not use needs nothing.

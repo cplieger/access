@@ -17,7 +17,7 @@ import (
 
 // regRules is Rules with registration in mode and the rule as given.
 func regRules(mode account.RegistrationMode, rule bool) account.Rules {
-	return account.Rules{Registration: mode, RequireSecondFactor: rule, SetupTokenRequired: tokenless}
+	return account.Rules{Registration: mode, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
 }
 
 // newcomer is a registration of name with goodPassword.

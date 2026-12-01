@@ -115,7 +115,7 @@ func pending(t testing.TB, out account.LoginResult, err error, next account.Next
 // function, for a password first factor.
 func TestStepOnePends(t *testing.T) {
 	t.Parallel()
-	rule := account.Rules{RequireSecondFactor: true}
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	type user struct{ totp, passkey, staleKey, recovery bool }
 	cases := []struct {
 		name    string
@@ -145,9 +145,9 @@ func TestStepOnePends(t *testing.T) {
 		{name: "hook_without_totp_keeps_totp", has: user{totp: true, recovery: true}, refuse: allowOnly(access.MethodPassword, access.MethodPasskey, access.MethodOIDC), next: account.NextSecondFactor, methods: []access.Method{access.MethodTOTP, access.MethodRecoveryCode}},
 		{name: "hook_refusing_passkeys", has: user{totp: true, passkey: true}, refuse: allowOnly(access.MethodPassword), next: account.NextSecondFactor, methods: []access.Method{access.MethodTOTP}},
 		{name: "hook_refusing_passkeys_enrol", rules: rule, known: true, refuse: allowOnly(access.MethodPassword), next: account.NextEnrol, methods: []access.Method{access.MethodTOTP}},
-		{name: "disable_totp_rule_on_recovery_kept", rules: account.Rules{RequireSecondFactor: true, DisableTOTP: true}, has: user{passkey: true, recovery: true}, next: account.NextSecondFactor, methods: []access.Method{access.MethodPasskey, access.MethodRecoveryCode}},
-		{name: "disable_totp_rule_on_no_passkeys", rules: account.Rules{RequireSecondFactor: true, DisableTOTP: true}, known: true, refuse: allowOnly(access.MethodPassword), err: account.ErrNoUsableMethod},
-		{name: "recovery_code_without_enrolment", rules: account.Rules{RequireSecondFactor: true, DisableTOTP: true}, has: user{passkey: true, recovery: true}, refuse: allowOnly(access.MethodPassword), err: account.ErrNoUsableMethod},
+		{name: "disable_totp_rule_on_recovery_kept", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}, has: user{passkey: true, recovery: true}, next: account.NextSecondFactor, methods: []access.Method{access.MethodPasskey, access.MethodRecoveryCode}},
+		{name: "disable_totp_rule_on_no_passkeys", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}, known: true, refuse: allowOnly(access.MethodPassword), err: account.ErrNoUsableMethod},
+		{name: "recovery_code_without_enrolment", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}, has: user{passkey: true, recovery: true}, refuse: allowOnly(access.MethodPassword), err: account.ErrNoUsableMethod},
 		{name: "stale_passkey_with_totp", has: user{totp: true, staleKey: true}, next: account.NextSecondFactor, methods: []access.Method{access.MethodTOTP}},
 		{name: "stale_passkey_rule_on_is_neither", rules: rule, has: user{staleKey: true}, known: true, next: account.NextEnrol, methods: []access.Method{access.MethodTOTP, access.MethodPasskey}},
 	}
@@ -237,7 +237,7 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	if me.Methods.SecondFactorHeld || !me.Methods.PasswordStepUp {
 		t.Errorf("Me methods: second_factor_held %t, password_step_up %t, want false and true", me.Methods.SecondFactorHeld, me.Methods.PasswordStepUp)
 	}
-	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true})
+	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	c := clientAt(2)
 	c.Device = f.knownDevice("alice")
 	out, err := f.step1(t.Context(), c, "alice", goodPassword)
@@ -258,7 +258,7 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 		{name: "totp", totp: true, held: true},
 		{name: "totp_disabled", rules: account.Rules{DisableTOTP: true}, totp: true, passwordStep: true},
 		{name: "passkey_rule_off", passkey: true, passwordStep: true},
-		{name: "passkey_rule_on", rules: account.Rules{RequireSecondFactor: true}, passkey: true, held: true},
+		{name: "passkey_rule_on", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, passkey: true, held: true},
 		{name: "password_login_off", rules: account.Rules{DisablePasswordLogin: true}},
 	}
 	for _, tc := range cases {
@@ -315,7 +315,7 @@ func TestStepOneSettles(t *testing.T) {
 	})
 	t.Run("refusal_resets_the_failure_count", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		f.failN(t, clientAt(1), "alice", 3)
 		if _, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
@@ -340,7 +340,7 @@ func TestStepOneSettles(t *testing.T) {
 	})
 	t.Run("two_fresh_posts_both_refused", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		for i := range 2 {
 			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
@@ -401,7 +401,7 @@ func TestStepOneSettles(t *testing.T) {
 	})
 	t.Run("plain_https_refusal_warns", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{posture: access.PosturePerRequest})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{posture: access.PosturePerRequest})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		addPasskey(t, f.mem, u, f.rp.ID())
 		c := clientAt(1)
@@ -435,7 +435,7 @@ func TestEveryFirstFactorUnderTheRule(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+			f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			give(t, f, u)
 			for _, known := range []bool{false, true} {
@@ -466,7 +466,7 @@ func TestKnownDeviceAtStepOne(t *testing.T) {
 	plainOnly.Secure = false
 	fromPlain := f.deviceCookie(t, plainOnly, "alice", goodPassword)
 
-	f.set(account.Rules{RequireSecondFactor: true})
+	f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	for name, tc := range map[string]struct {
 		cookie access.Secret
 		known  bool

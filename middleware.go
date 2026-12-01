@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/nilcheck"
 )
 
 // AuthenticatorStore is the store [New] takes: the session, user and API-key
@@ -49,7 +50,7 @@ type Authenticator struct {
 // Realm holding '"', '\' or a control character, and a Cookie
 // [CookieConfig.Validate] refuses, so a miswired app fails at startup.
 func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller builds it inline
-	if isNilInterface(store) {
+	if nilcheck.Is(store) {
 		return nil, errors.New("access: New: nil AuthenticatorStore")
 	}
 	cfg, err := cfg.resolve()

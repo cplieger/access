@@ -466,7 +466,7 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, route, "", e.staleSession(t, "alice", true))
 	}}
 	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
-	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor = true }}), arrange: byCode}
+	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: "123456"}), e.aliceSession(t))
 	}}
@@ -584,7 +584,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			},
 		},
 		{
-			code: access.CodeTOTPDisabled, opts: envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.DisableTOTP = true, true }},
+			code: access.CodeTOTPDisabled, opts: envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.DisableTOTP, r.HTTPSOrigin = true, true, testOrigin }},
 			build: func(t *testing.T, _ *env, h held) string {
 				return proofBody(t, SecondFactorProof{Code: codeNow(h.secret)})
 			},

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/nilcheck"
 )
 
 // The session verifier's "presented but unusable" answers.
@@ -47,7 +48,7 @@ type SessionRevoker interface {
 // for its transport. It refuses a nil r and a second registration; with
 // none registered, such a session is refused but left in the store.
 func (a *Authenticator) UseSessionRevoker(r SessionRevoker) error {
-	if isNilInterface(r) {
+	if nilcheck.Is(r) {
 		return errors.New("access: UseSessionRevoker: nil SessionRevoker")
 	}
 	if !a.sessions.revoker.CompareAndSwap(nil, &r) {

@@ -607,7 +607,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T) (*sfFixture, *access.User, *accesstest.PasskeyDevice, access.Secret) {
 		t.Helper()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
@@ -744,7 +744,7 @@ func TestOIDCSignInNeverAskedForTheCode(t *testing.T) {
 	sealer := access.NewEphemeralSealer()
 	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{
 		edit:  func(c *account.Config) { c.TOTP = account.TOTPConfig{Sealer: sealer, Issuer: testIssuer} },
-		rules: rulesWith(func(r *account.Rules) { r.RequireSecondFactor = true }),
+		rules: rulesWith(func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testHTTPSOrigin }),
 	})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	sealTOTP(t, f.mem, sealer, u)

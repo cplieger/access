@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"time"
+
+	"github.com/cplieger/access/internal/nilcheck"
 )
 
 // DefaultIdleTimeout and DefaultAbsTimeout are what a zero Config.IdleTimeout
@@ -81,7 +82,7 @@ type Config struct {
 // resolve returns cfg with its defaults filled in, or the reason [New]
 // refuses it.
 func (cfg Config) resolve() (Config, error) { //nolint:gocritic // hugeParam: the value receiver is the copy resolve fills and returns
-	if cfg.Verifier != nil && isNilInterface(cfg.Verifier) {
+	if cfg.Verifier != nil && nilcheck.Is(cfg.Verifier) {
 		return Config{}, errors.New("access: New: nil Verifier")
 	}
 	if err := cfg.Cookie.Validate(); err != nil {
@@ -151,20 +152,4 @@ func quotable(s string) bool {
 		}
 	}
 	return true
-}
-
-// isNilInterface reports a nil v, or one holding a nil pointer, map, slice,
-// func or chan: the one nil rule [New] applies to its store and to
-// Config.Verifier.
-func isNilInterface(v any) bool {
-	if v == nil {
-		return true
-	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		return rv.IsNil()
-	default:
-		return false
-	}
 }
