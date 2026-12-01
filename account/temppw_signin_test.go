@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -10,7 +11,9 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 )
@@ -667,10 +670,11 @@ func TestSetPasswordDeletesTemporaryPassword(t *testing.T) {
 	}
 }
 
-// TestTemporaryPasswordFullList checks that step 1 holds its ticket's place
-// before it spends a temporary password: while the pending sign-ins are
-// full it answers the table's refusal and spends nothing, a failed spend
-// gives the place back, and an arm that needs no ticket answers as before.
+// TestTemporaryPasswordFullList checks that a secure step 1 holds its
+// ticket's place before it spends a temporary password: while the pending
+// sign-ins are full it answers the table's refusal and spends nothing, so
+// filling the list cannot destroy issued secrets; a failed spend gives the
+// place back, and an arm that needs no ticket answers as before.
 func TestTemporaryPasswordFullList(t *testing.T) {
 	t.Parallel()
 	t0 := time.Now().Truncate(time.Second)
@@ -762,5 +766,162 @@ func TestTemporaryPasswordFullList(t *testing.T) {
 		if _, err := cache.Put(account.PurposeSignIn, access.User{ID: other}, t0); err != nil {
 			t.Errorf("a newcomer once the ticket ended = %v, want admitted: the re-run held one place", err)
 		}
+	})
+}
+
+// downTransport fails every request while down is set, counting each.
+type downTransport struct {
+	inner http.RoundTripper
+	down  atomic.Bool
+	calls atomic.Int64
+}
+
+func (d *downTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if d.down.Load() {
+		d.calls.Add(1)
+		return nil, errors.New("test: the identity provider is down")
+	}
+	return d.inner.RoundTrip(r)
+}
+
+// NIST SP 800-63B-4 §3.1.1.2: a verifier forces a change on evidence that a
+// secret is compromised, and a temporary password sent over plain HTTP has
+// crossed in clear. When step 1 cannot hold a place for the step that would
+// follow, that secret is cancelled in the same write, never left live.
+func TestTemporaryPasswordPlainFullList(t *testing.T) {
+	t.Parallel()
+	t0 := time.Now().Truncate(time.Second)
+	const other = 999 // a user whose live ticket fills the list
+	setup := func(t *testing.T, o pwOptions) (*sfFixture, *access.User, string) {
+		t.Helper()
+		o.posture = access.PosturePerRequest
+		f := newSF(t, account.Rules{}, o)
+		f.at.Store(&t0)
+		root := mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
+		cache := account.PendingOf(f.svc)
+		cache.SetMax(account.PurposeSignIn, 1)
+		mustPut(t, cache, account.PurposeSignIn, access.User{ID: other, Username: root.Username}, t0)
+		return f, alice, secret
+	}
+	exposed := func(t *testing.T, err error) {
+		t.Helper()
+		if !errors.Is(err, account.ErrTemporaryPasswordExposed) || !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Fatalf("a correct plain entry with the list full = %v, want ErrTemporaryPasswordExposed matching access.ErrHTTPSRequired", err)
+		}
+	}
+	refusedAfter := func(t *testing.T, svc *account.Service, secret string) {
+		t.Helper()
+		for _, c := range []account.Client{localClient, plain(localClient)} {
+			if _, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(secret)}); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("the cancelled secret again (secure %t) = %v, want ErrInvalidCredentials", c.Secure, err)
+			}
+		}
+	}
+	// The deletion and its event commit in the step's own Update.
+	t.Run("burns_in_one_write", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		f, alice, secret := setup(t, pwOptions{store: fs})
+		fs.resetRecord()
+		_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
+		exposed(t, err)
+		if _, found := tempRecord(t, f.mem, alice.ID); found {
+			t.Error("the record survived its correct plain entry")
+		}
+		requireUsed(t, f, alice.ID, true)
+		var deleted, journalled []int
+		for _, c := range fs.recorded() {
+			switch {
+			case c.name == "DeleteTemporaryPassword":
+				deleted = append(deleted, c.update)
+			case c.name == "AppendLog" && c.arg == string(account.EventTemporaryPasswordUsed):
+				journalled = append(journalled, c.update)
+			}
+		}
+		if len(deleted) != 1 || len(journalled) != 1 || deleted[0] == 0 || deleted[0] != journalled[0] {
+			t.Errorf("DeleteTemporaryPassword in Updates %v, temporary_password_used in %v; want both once in one Update", deleted, journalled)
+		}
+		refusedAfter(t, f.svc, secret)
+	})
+	// The name lock lets one entry verify at a time: the first cancels the
+	// secret, and the one queued behind it then meets no temporary password.
+	t.Run("two_at_once", func(t *testing.T) {
+		t.Parallel()
+		type mark struct{}
+		fs, waits := newFaultStore(), newNameWaits()
+		f, alice, secret := setup(t, pwOptions{store: fs, hooks: waits.hooks()})
+		entered, release := make(chan struct{}), make(chan struct{})
+		var n atomic.Int64
+		fs.onUpdate(func(ctx context.Context, _ int) {
+			if ctx.Value(mark{}) != nil && n.Add(1) == 2 {
+				close(entered)
+				<-release
+			}
+		})
+		first := make(chan error, 1)
+		go func() {
+			_, err := f.step1(context.WithValue(t.Context(), mark{}, true), plain(localClient), "alice", secret)
+			first <- err
+		}()
+		select {
+		case <-entered:
+		case <-time.After(30 * time.Second):
+			t.Fatal("the first entry never reached its success Update")
+		}
+		second := make(chan error, 1)
+		go func() {
+			_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
+			second <- err
+		}()
+		waits.wait(t, "alice", 2)
+		requireQueued(t, second, "the second entry")
+		close(release)
+		exposed(t, <-first)
+		if err := <-second; !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("the entry queued behind the cancellation = %v, want ErrInvalidCredentials", err)
+		}
+		requireUsed(t, f, alice.ID, true)
+	})
+	// The cancellation is the store's alone: a provider that cannot be
+	// reached is never asked.
+	t.Run("provider_down", func(t *testing.T) {
+		t.Parallel()
+		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
+		tr := &downTransport{inner: idp.Client().Transport}
+		p, err := oidc.NewProvider(t.Context(), oidc.Config{
+			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+			RedirectURL: oidcCallback, HTTPClient: &http.Client{Transport: tr}, Name: "Authelia",
+		})
+		if err != nil {
+			t.Fatalf("oidc.NewProvider: %v", err)
+		}
+		f, alice, secret := setup(t, pwOptions{edit: func(c *account.Config) {
+			c.OIDC = oidc.Method(func() *oidc.Provider { return p })
+		}})
+		tr.down.Store(true)
+		_, err = f.step1(t.Context(), plain(localClient), "alice", secret)
+		exposed(t, err)
+		requireUsed(t, f, alice.ID, true)
+		if n := tr.calls.Load(); n != 0 {
+			t.Errorf("the provider was asked %d times while down, want none", n)
+		}
+	})
+	// The cancellation is stored, so a new Service over the same store, as
+	// after a restart, refuses the secret too.
+	t.Run("restart", func(t *testing.T) {
+		t.Parallel()
+		f, alice, secret := setup(t, pwOptions{})
+		_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
+		exposed(t, err)
+		svc, err := restart(t, f.fixture)
+		if err != nil {
+			t.Fatalf("restart = %v", err)
+		}
+		if _, found := tempRecord(t, f.mem, alice.ID); found {
+			t.Error("the record survived the restart")
+		}
+		refusedAfter(t, svc, secret)
 	})
 }

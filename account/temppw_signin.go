@@ -39,13 +39,11 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 }
 
 // pendTemporary is step 1's decision, in its success Update, for u whose
-// temporary password rec verified: the issuer re-check, the SSO mode, the
-// plain burn (temporaryStepNeedsHTTPS, or no plain next step), then the spend
-// into a NextSetCredential ticket, which only a held place allows: full is
-// the refusal of that place's reservation, answered before the spend. A
-// refusal that answers as a wrong secret commits only the deletion it
-// makes, and none on a secure request the mode refuses; reenabled is
-// resetFailures' answer on the paths that settle the attempt as correct.
+// temporary password rec verified. full, the refusal of the ticket's place,
+// is answered on a secure c before the spend; over plain HTTP plainBurns
+// decides whether the secret is cancelled. A wrong-secret answer commits only
+// the deletion it makes, none on a secure request the mode refuses;
+// reenabled is resetFailures' answer.
 func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	mode, err := storedMode(ctx, tx)
 	if err != nil {
@@ -70,7 +68,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	switch {
 	case err != nil:
 		return nil, nil, false, err
-	case !c.Secure && (refused != nil || temporaryStepNeedsHTTPS(&r.Rules)):
+	case !c.Secure && plainBurns(&r.Rules, refused, full):
 		return nil, ErrTemporaryPasswordExposed, reenabled, s.useTemporaryIn(ctx, tx, j, u, c)
 	case refused != nil:
 		return nil, refused, reenabled, nil
@@ -82,6 +80,14 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	}
 	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, secure: c.Secure}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
+}
+
+// plainBurns reports whether a plain step 1 whose temporary password
+// verified cancels it, since the secret crossed in clear and its next step
+// cannot follow there: temporaryStepNeedsHTTPS, a ticket refused over plain
+// HTTP (refused), or no pending place free for that ticket (full).
+func plainBurns(r *Rules, refused, full error) bool {
+	return refused != nil || full != nil || temporaryStepNeedsHTTPS(r)
 }
 
 // useTemporaryIn deletes u's temporary password, which a step 1 spent or
