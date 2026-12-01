@@ -14,7 +14,7 @@ import (
 // begun before a restart or a Policy change meets both again. Then
 // acceptOIDC creates the account under the name provisionName gives. A
 // name taken or absent commits nothing and answers OutcomeNotLinked, its
-// pending link holding the invite.
+// pending link holding the invite and the forced sign-in the flow made.
 func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return oidcResult{}, err
@@ -31,7 +31,7 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 	}
 	link := pendingFor(claims, &r.Rules)
-	link.Invite = hash.Reveal()
+	link.Invite, link.Forced = hash.Reveal(), true
 	if named {
 		link.Suggested = suggestedName(name)
 	}

@@ -46,6 +46,7 @@ type accountAPI interface {
 	OIDCStart(c account.Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
 	OIDCStartLink(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
 	OIDCStartStepUp(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
+	OIDCStartConfirm(c account.Client, w http.ResponseWriter, r *http.Request) (string, error)
 	OIDCFinish(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error)
 	PendingOIDC(c account.Client, r *http.Request) (account.PendingLinkView, error)
 	LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error)

@@ -800,6 +800,8 @@ export interface PendingLinkResponse {
   readonly can_create: boolean;
   /** The create form's default name, only when can_create. */
   readonly suggested_username?: string;
+  /** A link may use the identity's proof now; when false, confirmPendingLink renews it first. */
+  readonly fresh: boolean;
 }
 export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   issuer: req(str),
@@ -807,6 +809,7 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   email: opt(str),
   can_create: req(bool),
   suggested_username: opt(str),
+  fresh: req(bool),
 });
 
 export interface MethodLockView {

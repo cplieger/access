@@ -47,6 +47,12 @@ func (f *oidcFixture) signInFlow(t testing.TB) callback {
 	return f.rig.signInFlow(t, f.svc)
 }
 
+// confirmed is cookie's proof renewed by a confirm through f's rig.
+func (f *oidcFixture) confirmed(t testing.TB, cookie *http.Cookie) *http.Cookie {
+	t.Helper()
+	return f.rig.confirmed(t, f.svc, cookie)
+}
+
 // sessionFlow is a link or step-up f's Service began from p's session that
 // f's rig answered.
 func (f *oidcFixture) sessionFlow(t testing.TB, start sessionStart, p access.Principal) callback {
@@ -343,7 +349,8 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 }
 
 // pendingFixture is an oidcFixture over an IdP for subject-y, with alice
-// holding a password and the pending cookie a callback for subject-y set.
+// holding a password and the pending cookie a callback for subject-y set,
+// confirmed so a link may use it.
 type pendingFixture struct {
 	*oidcFixture
 	u       *access.User
@@ -354,7 +361,7 @@ func newPendingFixture(t *testing.T, o pwOptions) *pendingFixture {
 	t.Helper()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), o)
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	return &pendingFixture{oidcFixture: f, u: u, pending: notLinked(t, f.svc, localClient, f.signInFlow(t))}
+	return &pendingFixture{oidcFixture: f, u: u, pending: f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))}
 }
 
 // linkPending is LinkPendingOIDC of cookie for p on f, and the cookie it

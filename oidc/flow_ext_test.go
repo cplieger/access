@@ -42,6 +42,8 @@ var (
 	link   = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: "session-1", UserID: 7, Redirect: "/settings"}
 	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"}
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
+	// confirm re-proves the default IdP's subject.
+	confirm = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Redirect: "/"}
 )
 
 func configFor(idp *accesstest.IdP) oidc.Config {
@@ -168,7 +170,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 // returned.
 func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
-	if got.Intent != req.Intent || got.SessionID != req.SessionID || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.BeganAt.IsZero() {
+	if got.Intent != req.Intent || got.SessionID != req.SessionID || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.BeganAt.IsZero() {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
 	}
 }
@@ -599,7 +601,7 @@ func flowProviderErrors(t *testing.T) {
 // authorize request, and Core 1.0 §2's auth_time, required once max_age is
 // sent, no earlier than the flow's start less the skew.
 func flowReauthentication(t *testing.T) {
-	for _, req := range []wiring.OIDCBegin{link, stepUp, invite} {
+	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm} {
 		t.Run(string(req.Intent), func(t *testing.T) {
 			t.Parallel()
 			t.Run("fresh", func(t *testing.T) {
@@ -692,7 +694,7 @@ func flowReauthentication(t *testing.T) {
 func flowBeginGuard(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	for _, req := range []wiring.OIDCBegin{link, stepUp, invite} {
+	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm} {
 		for _, site := range []string{"cross-site", "same-site", "none"} {
 			t.Run(string(req.Intent)+"_"+site, func(t *testing.T) {
 				t.Parallel()
@@ -1804,4 +1806,62 @@ func TestFinishRefusesCodeWithError(t *testing.T) {
 		t.Error("Finish(code and error) left the flow cookie")
 	}
 	wantFlow(t, f.flow, signIn)
+}
+
+// TestBeginConfirm: OpenID Connect Core 1.0 §3.1.2.1 (prompt, max_age)
+// and OpenID Connect Core 1.0 §3.1.3.7 (auth_time under max_age). A confirm
+// asks the provider to sign the person in again and seals the pending
+// identity's subject, at most 255 ASCII characters
+// (OpenID Connect Core 1.0 §2); it carries no session, user or invite.
+func TestBeginConfirm(t *testing.T) {
+	t.Parallel()
+	t.Run("forces_a_sign_in", func(t *testing.T) {
+		t.Parallel()
+		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+		f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), confirm)
+		if f.err != nil {
+			t.Fatalf("Finish: %v", f.err)
+		}
+		wantFlow(t, f.flow, confirm)
+		if f.claims.Identity.Subject != confirm.Subject || f.claims.AuthTime.IsZero() {
+			t.Errorf("claims %+v, want the subject %q with its auth_time", f.claims, confirm.Subject)
+		}
+		q := idp.Authorizations()[0]
+		if q.Get("max_age") != "0" || q.Get("prompt") != "login" {
+			t.Errorf("authorize request %v, want max_age=0 and prompt=login", q)
+		}
+	})
+	t.Run("longest_subject", func(t *testing.T) {
+		t.Parallel()
+		subject := strings.Repeat("~", 255)
+		idp := accesstest.NewIdP(t, accesstest.IdPOptions{Subject: &subject})
+		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Redirect: "/"}
+		f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req)
+		if f.err != nil {
+			t.Fatalf("Finish: %v", f.err)
+		}
+		wantFlow(t, f.flow, req)
+	})
+	t.Run("request_shape", func(t *testing.T) {
+		t.Parallel()
+		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+		p := mustProvider(t, configFor(idp))
+		for name, req := range map[string]wiring.OIDCBegin{
+			"no subject":           {Intent: wiring.OIDCConfirm},
+			"subject over 255":     {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256)},
+			"control byte":         {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce"},
+			"delete byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce"},
+			"not ASCII":            {Intent: wiring.OIDCConfirm, Subject: "alicé"},
+			"with a session":       {Intent: wiring.OIDCConfirm, Subject: "alice", SessionID: "s", UserID: 1},
+			"with a user":          {Intent: wiring.OIDCConfirm, Subject: "alice", UserID: 1},
+			"with an invite":       {Intent: wiring.OIDCConfirm, Subject: "alice", InviteHash: invite.InviteHash},
+			"sign-in with subject": {Intent: wiring.OIDCSignIn, Subject: "alice"},
+			"step-up with subject": {Intent: wiring.OIDCStepUp, SessionID: "s", UserID: 1, Subject: "alice"},
+			"invite with subject":  {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
+		} {
+			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
+				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))
+			}
+		}
+	})
 }

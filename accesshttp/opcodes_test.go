@@ -409,6 +409,8 @@ var refuted = []struct {
 	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts, and the engine's begin skips its Sec-Fetch-Site check for a sign-in"},
 	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
+	{route: "authOIDCStartConfirm", code: access.CodeBadRequest, invariant: "OIDCStartConfirm begins the confirm intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
+	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "serveOIDCStartConfirm refuses a Sec-Fetch-Site other than same-origin before OIDCStartConfirm, whose subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "serveInviteAcceptOIDC refuses a Sec-Fetch-Site other than same-origin before AcceptInviteOIDCBegin, whose request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authOIDCCallback", code: access.CodeUsernameTaken, invariant: "oidcInvite reads the name inside the Update that creates the account and commits nothing when it is taken, so acceptIn's ErrUsernameTaken refusal of a store's CreateUser cannot fire on the callback under a serialisable Update"},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
@@ -432,6 +434,7 @@ var refuted = []struct {
 	{route: "authOIDCStartLink", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authOIDCStartStepUp", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authInviteAcceptOIDC", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
+	{route: "authOIDCStartConfirm", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 }
 
 const modulePath = "github.com/cplieger/access"

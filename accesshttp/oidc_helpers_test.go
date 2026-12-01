@@ -192,6 +192,8 @@ func (e *env) sessionFlow(t testing.TB, b *browser, idp *accesstest.IdP, route, 
 const (
 	pendingStartRemote    = "198.51.100.71:4000"
 	pendingCallbackRemote = "198.51.100.72:4000"
+	confirmStartRemote    = "198.51.100.73:4000"
+	confirmCallbackRemote = "198.51.100.74:4000"
 )
 
 // notLinkedCookie runs a sign-in flow at the IdP useIdP last started for an
@@ -204,6 +206,46 @@ func (e *env) notLinkedCookie(t testing.TB) *http.Cookie {
 	r := get(rt, "")
 	r.RemoteAddr = pendingStartRemote
 	return e.followToPending(t, b, location(t, b.send(rt, r)))
+}
+
+// confirmedCookie is notLinkedCookie confirmed at the same IdP, so a link
+// may use its proof.
+func (e *env) confirmedCookie(t testing.TB) *http.Cookie {
+	t.Helper()
+	return e.confirm(t, e.notLinkedCookie(t))
+}
+
+// confirm runs the confirm route for pending through e's IdP back to the
+// callback, which must land on oidc=confirmed, and answers the pending
+// cookie it sealed again.
+func (e *env) confirm(t testing.TB, pending *http.Cookie) *http.Cookie {
+	t.Helper()
+	return e.confirmIn(t, newBrowser(t, pending))
+}
+
+// confirmIn is confirm of the pending cookie b holds, which b keeps
+// renewed.
+func (e *env) confirmIn(t testing.TB, b *browser) *http.Cookie {
+	t.Helper()
+	rt := e.route(t, "authOIDCStartConfirm")
+	r := request(rt, "")
+	r.RemoteAddr = confirmStartRemote
+	w := b.send(rt, r)
+	var out OIDCStartResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("confirm start = %d %s, want 200 OIDCStartResponse", w.Code, w.Body.String())
+	}
+	cb := authorize(t, e.idp, out.URL)
+	cb.RemoteAddr = confirmCallbackRemote
+	w = e.callback(t, b, cb)
+	if loc := location(t, w); loc != "/signin?oidc=confirmed" {
+		t.Fatalf("confirm callback Location %q, want /signin?oidc=confirmed", loc)
+	}
+	c := cookieNamed(w, e.pendingCookieName())
+	if c == nil || c.Value == "" {
+		t.Fatalf("confirm callback cookies %v, want the pending cookie sealed again", w.Result().Cookies())
+	}
+	return c
 }
 
 // notLinkedInviteCookie is notLinkedCookie for an invite flow of token whose

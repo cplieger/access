@@ -90,7 +90,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	// pendingUnder is an env under base, then before's Rules until shift
 	// and after's from it, holding alice, a browser with the pending
 	// cookie of a sign-in at an IdP whose groups claim holds "staff",
-	// whose name root holds.
+	// whose name root holds, confirmed so a link may use it.
 	pendingUnder := func(t *testing.T, base, before, after func(*account.Rules)) (e *env, b *browser, shift func()) {
 		t.Helper()
 		var shifted atomic.Bool
@@ -109,6 +109,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
 		}
+		e.confirmIn(t, b)
 		return e, b, func() { shifted.Store(true) }
 	}
 	create := func(t *testing.T, e *env, b *browser) (int, access.Error, *http.Cookie) {

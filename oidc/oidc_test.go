@@ -1,6 +1,7 @@
 package oidc
 
 import (
+	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"math"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"golang.org/x/oauth2"
 	"pgregory.net/rapid"
 )
 
@@ -92,7 +94,7 @@ func TestFlowFrame(t *testing.T) {
 	t.Run("round_trip", func(t *testing.T) {
 		t.Parallel()
 		rapid.Check(t, func(t *rapid.T) {
-			intent := rapid.SampledFrom([]wiring.OIDCIntent{wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite}).Draw(t, "intent")
+			intent := rapid.SampledFrom([]wiring.OIDCIntent{wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite, wiring.OIDCConfirm}).Draw(t, "intent")
 			s := flowState{
 				state:       rapid.String().Draw(t, "state"),
 				nonce:       rapid.String().Draw(t, "nonce"),
@@ -112,6 +114,8 @@ func TestFlowFrame(t *testing.T) {
 				s.flow.UserID = rapid.Int64Range(1, math.MaxInt64).Draw(t, "userID")
 			case wiring.OIDCInvite:
 				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, maxInviteHashBytes).Draw(t, "inviteHash")
+			case wiring.OIDCConfirm:
+				s.flow.Subject = string(rapid.SliceOfN(rapid.ByteRange(0x20, 0x7e), 1, maxSubjectBytes).Draw(t, "subject"))
 			}
 			got, ok := decodeFlowState(s.encode())
 			if !ok {
@@ -142,20 +146,28 @@ func TestFlowFrame(t *testing.T) {
 		}
 		cases := map[string][]byte{
 			"trailing byte": append(slices.Clone(frame), 0),
-			"version 3":     append([]byte{3}, frame[1:]...),
+			"version 4":     append([]byte{4}, frame[1:]...),
+			"version 2":     version2Frame(&good),
 			"version 1":     version1Frame(&good),
 		}
 		hash := []byte(strings.Repeat("ab", maxInviteHashBytes/2))
 		for name, mod := range map[string]func(*flowState){
-			"unknown intent":          func(s *flowState) { s.flow.Intent = "admin" },
-			"step-up no session":      func(s *flowState) { s.flow.SessionID = "" },
-			"step-up no user":         func(s *flowState) { s.flow.UserID = 0 },
-			"sign-in with a user":     func(s *flowState) { s.flow.Intent = wiring.OIDCSignIn },
-			"step-up with a hash":     func(s *flowState) { s.flow.InviteHash = hash },
-			"sign-in with a hash":     func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCSignIn, InviteHash: hash} },
-			"invite without a hash":   func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite} },
-			"invite with a session":   func(s *flowState) { s.flow.Intent, s.flow.InviteHash = wiring.OIDCInvite, hash },
-			"invite with a long hash": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite, InviteHash: append(hash, 'f')} },
+			"unknown intent":            func(s *flowState) { s.flow.Intent = "admin" },
+			"step-up no session":        func(s *flowState) { s.flow.SessionID = "" },
+			"step-up no user":           func(s *flowState) { s.flow.UserID = 0 },
+			"sign-in with a user":       func(s *flowState) { s.flow.Intent = wiring.OIDCSignIn },
+			"step-up with a hash":       func(s *flowState) { s.flow.InviteHash = hash },
+			"sign-in with a hash":       func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCSignIn, InviteHash: hash} },
+			"invite without a hash":     func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite} },
+			"invite with a session":     func(s *flowState) { s.flow.Intent, s.flow.InviteHash = wiring.OIDCInvite, hash },
+			"invite with a long hash":   func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite, InviteHash: append(hash, 'f')} },
+			"confirm without a subject": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm} },
+			"step-up with a subject":    func(s *flowState) { s.flow.Subject = "alice" },
+			"confirm with a session":    func(s *flowState) { s.flow.Intent, s.flow.Subject = wiring.OIDCConfirm, "alice" },
+			"confirm with a long subject": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", maxSubjectBytes+1)}
+			},
+			"confirm with a control byte": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "ali\nce"} },
 		} {
 			s := sampleFlowState()
 			mod(&s)
@@ -173,6 +185,15 @@ func TestFlowFrame(t *testing.T) {
 			}
 		}
 	})
+}
+
+// version2Frame is s in the frame before the subject: version byte 2 and
+// no trailing subject field, refused so a flow begun under that layout
+// fails closed.
+func version2Frame(s *flowState) []byte {
+	b := version1Frame(s)
+	b[0] = 2
+	return appendString(b, string(s.flow.InviteHash))
 }
 
 // version1Frame is s in the frame before the invite hash: version byte 1
@@ -228,6 +249,42 @@ func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 	}) - 1
 	if err := newWith(strings.Repeat("c", longest)); !errors.Is(err, ErrConfigInvalid) || errors.Is(err, access.ErrSealTooLarge) {
 		t.Errorf("NewProvider with the longest client ID that seals (%d bytes) = %v, want ErrConfigInvalid for the cookie", longest, err)
+	}
+}
+
+// TestBeginConfirmFits: under the longest client ID Validate accepts, the
+// largest confirm flow, a 255-byte subject (OpenID Connect Core 1.0 §2) and
+// the longest redirect, still seals into a flow cookie whose name and value
+// fit 4096 bytes under the longest name (RFC 6265bis §5.6).
+func TestBeginConfirmFits(t *testing.T) {
+	t.Parallel()
+	sealer, err := access.NewSealer(access.GenerateSealerKey(), access.GenerateSealerKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
+	configWith := func(n int) Config {
+		return Config{
+			IssuerURL: "http://127.0.0.1:1", ClientID: strings.Repeat("c", n), RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia",
+			FlowSealer: sealer, Now: func() time.Time { return now },
+		}
+	}
+	longest := sort.Search(access.MaxSealPayload, func(n int) bool { return configWith(n).Validate() != nil }) - 1
+	cfg := configWith(longest)
+	st := flowState{
+		state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(),
+		issuer: cfg.IssuerURL, clientID: cfg.ClientID, redirectURL: cfg.RedirectURL,
+		flow: wiring.OIDCFlow{
+			Intent: wiring.OIDCConfirm, Subject: strings.Repeat("~", maxSubjectBytes),
+			Redirect: "/" + strings.Repeat("r", access.MaxOIDCRedirectBytes-1), BeganAt: now,
+		},
+	}
+	sealed, err := sealer.Seal(flowPurpose, st.encode(), now.Add(flowLifetime))
+	if err != nil {
+		t.Fatalf("seal the largest confirm flow under a %d-byte client ID: %v", longest, err)
+	}
+	if size := maxFlowCookieName + len(sealed); size > 4096 {
+		t.Errorf("the largest confirm flow cookie under a %d-byte client ID is %d bytes, want at most 4096", longest, size)
 	}
 }
 

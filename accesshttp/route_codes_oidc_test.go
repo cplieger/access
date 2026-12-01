@@ -284,6 +284,22 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return e.bareCallback(t)
 	}}
+	out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := newBrowser(t, e.notLinkedCookie(t))
+		rt := e.route(t, "authOIDCStartConfirm")
+		var started OIDCStartResponse
+		if w := b.send(rt, request(rt, "")); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &started) != nil {
+			t.Fatalf("confirm start = %d %s, want 200", w.Code, w.Body.String())
+		}
+		cb := authorize(t, e.idp, started.URL)
+		for _, c := range b.jar.Cookies(b.app) {
+			if c.Name == e.flowCookieName() {
+				cb.AddCookie(c)
+			}
+		}
+		return cb
+	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		token := e.invite(t)
@@ -390,6 +406,41 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 			return r
 		}}
 	}
+	const confirm = "authOIDCStartConfirm"
+	// confirmPost is the confirm start's post, holding the pending cookie
+	// of a sign-in at e's IdP when withPending.
+	confirmPost := func(t *testing.T, e *env, withPending bool) *http.Request {
+		r := request(e.route(t, confirm), "")
+		if withPending {
+			r.AddCookie(e.notLinkedCookie(t))
+		}
+		return r
+	}
+	out[scenarioKey{confirm, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		r := confirmPost(t, e, true)
+		e.spendRequest(t)
+		return r
+	}}
+	out[scenarioKey{confirm, access.CodeUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		r := confirmPost(t, e, true)
+		e.shutdown(t)
+		return r
+	}}
+	out[scenarioKey{confirm, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		r := confirmPost(t, e, true)
+		r.Header.Set("Sec-Fetch-Site", "none")
+		return r
+	}}
+	out[scenarioKey{confirm, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return confirmPost(t, e, false)
+	}}
+	out[scenarioKey{confirm, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		return confirmPost(t, e, false)
+	}}
 	const pending = "authOIDCPending"
 	pendingGet := func(t *testing.T, e *env) *http.Request { return get(e.route(t, pending), "") }
 	out[scenarioKey{pending, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
@@ -411,13 +462,13 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 
 func addLinkScenarios(out map[scenarioKey]scenario) {
 	const linkRoute, unlinkRoute = "authOIDCLinkPending", "authOIDCUnlink"
-	// link is alice's link of the pending identity of a sign-in at the IdP,
-	// sent without the pending cookie unless withPending.
+	// link is alice's link of the confirmed pending identity of a sign-in
+	// at the IdP, sent without the pending cookie unless withPending.
 	link := func(t *testing.T, e *env, withPending bool) *http.Request {
 		b := e.signedInBrowser(t, "alice")
 		r := b.with(request(e.route(t, linkRoute), ""))
 		if withPending {
-			r.AddCookie(e.notLinkedCookie(t))
+			r.AddCookie(e.confirmedCookie(t))
 		}
 		return r
 	}

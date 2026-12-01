@@ -42,7 +42,7 @@ An identity is linked to at most one account, and an account to at most one iden
 
 There are two ways to link an existing account.
 
-- **From a session of that account.** The Account screen's link, or the pending screen's "Link to an existing account" after a local sign-in. Under `SSOForLinked` and `SSOOnly`, the link of an account other than an owner's ends its other local sessions and moves the current one onto SSO, since its local methods are now dormant. A link through the Account screen also moves its sign-in time to the provider's ([The session's sign-in time](oidc.md#the-sessions-sign-in-time)).
+- **From a session of that account.** The Account screen's link, or the pending screen's "Link to an existing account" after a local sign-in, which first confirms the identity with the provider ([Confirming a pending identity](oidc.md#confirming-a-pending-identity)). Under `SSOForLinked` and `SSOOnly`, the link of an account other than an owner's ends its other local sessions and moves the current one onto SSO, since its local methods are now dormant. A link through the Account screen also moves its sign-in time to the provider's ([The session's sign-in time](oidc.md#the-sessions-sign-in-time)).
 - **With an admin's consent, under `SSOOnly` only.** See below.
 
 A conflict is refused, never merged. An identity linked to another account answers `auth_identity_taken`, and an account already linked answers `auth_already_linked`. access cannot move an app's data between two local accounts, so delete or disable the duplicate yourself.
@@ -53,7 +53,8 @@ Under `SSOOnly` an unlinked account other than an owner's has no local session t
 
 1. An admin issues the account a temporary password with `SetTemporaryPassword` (`authAdminTemporaryPassword`).
 2. The person signs in at the identity provider and reaches the pending screen.
-3. The person chooses "Link to an existing account" and enters the account's name and the temporary password. `LinkPendingOIDCByAdmin` (`authOIDCLinkByAdmin`) links the identity, spends the password and signs in by SSO.
+3. The pending screen has the provider sign the person in again (`authOIDCStartConfirm`), because a link takes a fresh proof that the person at the provider is there now.
+4. The person chooses "Link to an existing account" and enters the account's name and the temporary password. `LinkPendingOIDCByAdmin` (`authOIDCLinkByAdmin`) links the identity, spends the password and signs in by SSO.
 
 The account's own password never works here, only a live temporary password. Every failure gives one answer, and failures count against the pending identity, so a stranger's guesses never lock the account. The account keeps its dormant password, which a later loosening brings back.
 
@@ -65,7 +66,7 @@ The account's own password never works here, only a live temporary password. Eve
 
 ## Who may sign in
 
-`Rules.OIDCAdmission` names a claim, such as `groups`, and the values that admit an identity. The callback checks it at every SSO sign-in, link, invite acceptance and step-up, owners' included, before anything is written. The pending screen's create, its link from a local session and its admin link check it again on the claims the callback verified, under the rule as it stands, so a rule tightened while a sign-in is pending refuses them; a rule that names a claim the callback did not carry sends the person back to the provider ([The pending link](oidc.md#the-pending-link)). The claim may be a string or an array of strings. Any other shape is refused, including Microsoft Entra's group overage, where `_claim_names` replaces the groups. A refused identity is `account.ErrNotAdmitted`. The callback's redirect carries it as `auth_error=auth_forbidden`, with no reason, so the person gets no pending screen, and the log appends `oidc_not_admitted`. A person removed from the group at the provider is refused at their next SSO sign-in.
+`Rules.OIDCAdmission` names a claim, such as `groups`, and the values that admit an identity. The callback checks it at every SSO sign-in, link, invite acceptance, step-up and confirm, owners' included, before anything is written. The pending screen's create, its link from a local session and its admin link check it again on the claims the callback verified, under the rule as it stands, so a rule tightened while a sign-in is pending refuses them; a rule that names a claim the callback did not carry sends the person back to the provider ([The pending link](oidc.md#the-pending-link)). The claim may be a string or an array of strings. Any other shape is refused, including Microsoft Entra's group overage, where `_claim_names` replaces the groups. A refused identity is `account.ErrNotAdmitted`. The callback's redirect carries it as `auth_error=auth_forbidden`, with no reason, so the person gets no pending screen, and the log appends `oidc_not_admitted`. A person removed from the group at the provider is refused at their next SSO sign-in.
 
 ### Provisioning and role sync
 

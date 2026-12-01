@@ -58,19 +58,24 @@ func SweepOnce(ctx context.Context, s *Service) { s.sweep(ctx) }
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
 
 // CompleteOIDC runs the callback's completion of flow for claims under the
-// current Rules, as OIDCFinish does once the provider verified them.
+// current Rules, as OIDCFinish does once the provider verified them, on a
+// callback request that carries no cookie.
 func CompleteOIDC(ctx context.Context, s *Service, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
 	r, err := s.begin()
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	done, err := s.oidcComplete(ctx, r, c, flow, claims)
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://app.example/auth/oidc/callback", http.NoBody)
+	done, err := s.oidcComplete(ctx, r, c, httptest.NewRecorder(), req, flow, claims)
 	return done.out, err
 }
 
 // PendingState is what a not-linked callback seals into the pending
 // cookie.
 type PendingState struct {
+	// AuthTime is the sealed auth_time; Fresh, when set, makes it s's now
+	// and sets Forced, as a confirm's callback seals them.
+	AuthTime          time.Time
 	Claims            map[string][]string
 	Invite            access.Hash
 	UsernameHint      string
@@ -78,6 +83,8 @@ type PendingState struct {
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
 	Offer             bool
+	Forced            bool
+	Fresh             bool
 }
 
 // PendingCookie is the pending cookie s sets for st on a secure request, as
@@ -86,7 +93,13 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	t.Helper()
 	p := pendingLink{
 		Claims: st.Claims, Offer: st.Offer, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
-		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername,
+		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername, Forced: st.Forced,
+	}
+	if st.Fresh {
+		st.AuthTime, p.Forced = s.now(), true
+	}
+	if !st.AuthTime.IsZero() {
+		p.AuthTime = st.AuthTime.Unix()
 	}
 	rec := httptest.NewRecorder()
 	if err := s.setPending(t.Context(), rec, true, &p, &Rules{}); err != nil {

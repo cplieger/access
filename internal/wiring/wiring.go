@@ -142,20 +142,23 @@ type OIDCOps struct {
 // value, so a flow begun before an upgrade finishes after it.
 type OIDCIntent string
 
-// The four intents.
+// The five intents.
 const (
-	OIDCSignIn OIDCIntent = "signin"
-	OIDCLink   OIDCIntent = "link"   // from a session; links on return
-	OIDCStepUp OIDCIntent = "stepup" // from a session; re-proves on return
-	OIDCInvite OIDCIntent = "invite" // from an invite; creates the account on return
+	OIDCSignIn  OIDCIntent = "signin"
+	OIDCLink    OIDCIntent = "link"    // from a session; links on return
+	OIDCStepUp  OIDCIntent = "stepup"  // from a session; re-proves on return
+	OIDCInvite  OIDCIntent = "invite"  // from an invite; creates the account on return
+	OIDCConfirm OIDCIntent = "confirm" // from a pending identity; re-proves it on return
 )
 
 // OIDCBegin is what a flow is begun for. SessionID and UserID belong to
-// OIDCLink and OIDCStepUp, InviteHash to OIDCInvite.
+// OIDCLink and OIDCStepUp, InviteHash to OIDCInvite, Subject to
+// OIDCConfirm: the pending identity's subject.
 type OIDCBegin struct {
 	Intent     OIDCIntent
 	SessionID  string
 	Redirect   string
+	Subject    string
 	InviteHash []byte
 	UserID     int64
 }
@@ -166,6 +169,7 @@ type OIDCFlow struct {
 	Intent     OIDCIntent
 	SessionID  string
 	Redirect   string
+	Subject    string
 	InviteHash []byte
 	UserID     int64
 }

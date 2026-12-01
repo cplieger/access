@@ -603,6 +603,9 @@
     },
     {
       "name": "can_create"
+    },
+    {
+      "name": "fresh"
     }
   ],
   "PendingTOTPBeginResponse": [

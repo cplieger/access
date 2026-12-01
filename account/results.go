@@ -121,8 +121,13 @@ type PendingLinkView struct {
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
 	// CanCreate reports whether CreatePendingOIDC may create an account for
-	// the identity: provisioning or an invite offered one.
+	// the identity: an invite offered one, or provisioning did at the
+	// callback and is on now.
 	CanCreate bool
+	// Fresh reports whether the identity's proof lets LinkPendingOIDC and
+	// LinkPendingOIDCByAdmin link it now; when false, OIDCStartConfirm
+	// renews it.
+	Fresh bool
 }
 
 // OIDCOutcomeKind is which arm of an OIDCOutcome is set.
@@ -134,10 +139,12 @@ const (
 	OutcomeNotLinked
 	OutcomeLinked
 	OutcomeSteppedUp
+	OutcomeConfirmed
 )
 
-// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked carries no
-// more than its kind: the pending cookie holds the identity.
+// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked and
+// OutcomeConfirmed carry no more than their kind: the pending cookie holds
+// the identity.
 type OIDCOutcome struct {
 	Redirect string   // the sealed redirect, already validated
 	Issued   Issued   // OutcomeLinked, OutcomeSteppedUp: the rotated session

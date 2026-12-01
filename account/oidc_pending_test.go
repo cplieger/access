@@ -177,15 +177,18 @@ func TestPendingTooLarge(t *testing.T) {
 
 // TestLinkPendingChargesNothing: the link from a session charges no
 // request window, so a signed-in user on an address whose anonymous budget
-// the callback spent still links the identity it left.
+// the pending reads spent still links the identity they showed.
 func TestLinkPendingChargesNothing(t *testing.T) {
 	t.Parallel()
-	f := newPendingFixture(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }})
-	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), f.pending)); !errors.Is(err, ratelimit.ErrRefused) {
-		t.Fatalf("PendingOIDC from the callback's address = %v, want refused: the fixture needs the window spent", err)
+	f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{limiter: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }})
+	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	pending := pendingOf(t, f.svc, f.rig.identity())
+	pendingView(t, f.svc, localClient, pending)
+	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), pending)); !errors.Is(err, ratelimit.ErrRefused) {
+		t.Fatalf("a second PendingOIDC from the address = %v, want refused: the fixture needs the window spent", err)
 	}
-	pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-	r := pendingRequest(t.Context(), f.pending)
+	pr, _ := f.signedInVia(t, u, access.MethodPassword)
+	r := pendingRequest(t.Context(), pending)
 	r.RemoteAddr = netip.AddrPortFrom(localClient.IP(), 4000).String()
 	if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), r); err != nil {
 		t.Errorf("LinkPendingOIDC from an address whose window is spent = %v, want linked", err)

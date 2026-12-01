@@ -52,6 +52,9 @@ type pendingLink struct {
 	// Offer is set when provisioning admitted the identity at the callback
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
+	// Forced is set when the callback's flow made the provider sign the
+	// person in again (prompt=login, max_age=0): a confirm, or an invite.
+	Forced bool `json:"forced,omitempty"`
 }
 
 func (p *pendingLink) identity() access.OIDCIdentity {
@@ -68,8 +71,24 @@ func (p *pendingLink) authTime() time.Time {
 	return time.Unix(p.AuthTime, 0)
 }
 
-// canCreate reports whether CreatePendingOIDC may create an account for p.
-func (p *pendingLink) canCreate() bool { return p.Offer || p.Invite != "" }
+// canCreate reports whether CreatePendingOIDC may create an account for p
+// under r, as its first check decides.
+func (p *pendingLink) canCreate(r *Rules) bool {
+	return p.Invite != "" || p.Offer && r.Provisioning.Enabled
+}
+
+// pendingAuthSkew is how far ahead of now a fresh proof's auth_time may be:
+// the ID token's clock skew, which the callback already bounds it by.
+const pendingAuthSkew = 5 * time.Minute
+
+// fresh reports whether p's proof links now under recentAuth: a forced
+// provider sign-in whose auth_time is within recentAuth before now and not
+// past pendingAuthSkew ahead (OpenID Connect Core 1.0 §2). The zero time of
+// a provider that stated none is before every window.
+func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
+	at := p.authTime()
+	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now.Add(pendingAuthSkew))
+}
 
 // pendingClaimNames are the claims r's OIDCAdmission and Provisioning
 // read, each once.
@@ -306,7 +325,7 @@ func (s *Service) clearPending(w http.ResponseWriter, secure bool) {
 // does not open or names another provider's identity is ErrNotFound. It
 // writes nothing.
 func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	_, set, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return PendingLinkView{}, err
 	}
@@ -316,6 +335,56 @@ func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error
 	}
 	return PendingLinkView{
 		Issuer: p.Issuer, UsernameHint: p.UsernameHint, Email: p.Email,
-		SuggestedUsername: p.Suggested, CanCreate: p.canCreate(),
+		SuggestedUsername: p.Suggested, CanCreate: p.canCreate(&rules.Rules),
+		Fresh: p.fresh(s.now(), rules.RecentAuth),
 	}, nil
+}
+
+// requireFresh refuses, with ErrConfirmRequired, a link of p whose proof
+// is not fresh under r.
+func (s *Service) requireFresh(p *pendingLink, r *Rules) error {
+	if !p.fresh(s.now(), r.RecentAuth) {
+		return ErrConfirmRequired
+	}
+	return nil
+}
+
+// OIDCStartConfirm begins renewing the proof of the identity in r's pending
+// cookie, admitted as OIDCStart is; no cookie that opens, or another
+// provider's (cleared on w), is ErrNotFound. The provider is asked to sign
+// the person in again, and the callback rewrites the pending cookie with the
+// fresh proof when the provider proves the same identity, answering
+// OutcomeConfirmed; another identity is ErrInvalidCredentials with the
+// cookie kept, and one OIDCAdmission no longer admits ErrNotAdmitted with
+// the cookie cleared. It signs no one in.
+func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, set, err := s.admitOIDC(c)
+	if err != nil {
+		return "", err
+	}
+	p, err := s.currentPending(w, r, c.Secure, set.Issuer)
+	if err != nil {
+		return "", err
+	}
+	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: p.Subject})
+}
+
+// oidcConfirm is a confirm callback for claims under r: the pending link
+// req's cookie holds, of flow.Subject and claims' identity, is sealed again
+// with claims' proof, its hints and the claims r names, keeping its invite,
+// offer and suggested name.
+func (s *Service) oidcConfirm(ctx context.Context, r *Rules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
+	held, err := s.currentPending(w, req, c.Secure, claims.Identity.Issuer)
+	switch {
+	case err != nil:
+		return oidcResult{}, err
+	case held.Subject != flow.Subject || held.identity() != claims.Identity:
+		return oidcResult{}, ErrInvalidCredentials
+	case !admitted:
+		s.clearPending(w, c.Secure)
+		return oidcResult{}, s.refuseIdentity(ctx, c)
+	}
+	p := pendingFor(*claims, r)
+	p.Invite, p.Offer, p.Suggested, p.Forced = held.Invite, held.Offer, held.Suggested, true
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeConfirmed}, pending: p}, nil
 }

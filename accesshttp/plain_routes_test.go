@@ -24,7 +24,7 @@ const plainOrigin = "http://192.168.1.77:9847"
 // PosturePerRequest each answers a plain request 403 auth_https_required.
 var plainRefusedRoutes = map[string]bool{
 	"authSetupPasskeyBegin": true, "authSetupPasskeyFinish": true, "authLoginPasskeyBegin": true, "authLoginPasskeyFinish": true,
-	"authOIDCStartSignIn": true, "authOIDCStartLink": true, "authOIDCStartStepUp": true, "authOIDCCallback": true,
+	"authOIDCStartSignIn": true, "authOIDCStartLink": true, "authOIDCStartStepUp": true, "authOIDCStartConfirm": true, "authOIDCCallback": true,
 	"authOIDCPending": true, "authOIDCCreatePending": true, "authOIDCLinkByAdmin": true, "authAdminOIDCRelink": true, "authOIDCLinkPending": true, "authAdminSSOReadiness": true, "authAdminSSOApply": true, "authAdminTemporaryPassword": true,
 	"authStepUpPassword": true, "authStepUpPasskeyBegin": true, "authStepUpPasskeyFinish": true, "authStepUpCode": true,
 	"authLoginSecondPasskeyBegin": true, "authLoginSecondPasskeyFinish": true, "authTOTPBegin": true, "authTOTPFinish": true, "authRecoveryCodeRegenerate": true,

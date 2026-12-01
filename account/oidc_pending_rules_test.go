@@ -397,7 +397,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		subject := "subject-y"
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}), pwOptions{rules: live.get})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		return &pendingFixture{oidcFixture: f, u: u, pending: notLinked(t, f.svc, localClient, f.signInFlow(t))}, live
+		return &pendingFixture{oidcFixture: f, u: u, pending: f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))}, live
 	}
 	linkRefused := func(t *testing.T, f *pendingFixture, want error) {
 		t.Helper()
@@ -454,7 +454,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 		cookie := account.PendingCookie(t, f.svc, account.PendingState{
 			Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"},
-			Claims:   map[string][]string{"groups": {"staff"}},
+			Claims:   map[string][]string{"groups": {"staff"}}, Fresh: true,
 		})
 		return f, live, alice, issued.Password, cookie
 	}
@@ -605,4 +605,37 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	if strings.Contains(cookie.Value, secretGroup) {
 		t.Error("the pending cookie holds a carried claim value in the clear")
 	}
+}
+
+// TestPendingViewOffersWhatCreateDoes: the pending view's CanCreate holds
+// what CreatePendingOIDC would do under the Rules as they stand, so a
+// screen never offers a creation the submit refuses with
+// ErrProvisioningDisabled; an invite's offer needs no provisioning.
+func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
+	t.Parallel()
+	t.Run("provisioning_turned_off", func(t *testing.T) {
+		t.Parallel()
+		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live.set(account.Rules{})
+		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate {
+			t.Errorf("pending link %+v with provisioning off, want no creation offered", v)
+		}
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrProvisioningDisabled) {
+			t.Errorf("CreatePendingOIDC = %v, want ErrProvisioningDisabled, as the view said", err)
+		}
+		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
+			t.Errorf("pending link %+v with provisioning back on, want the offer", v)
+		}
+	})
+	t.Run("invite_without_provisioning", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
+		mustOwner(t, f.mem, "root")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
+			t.Errorf("pending link %+v of an invite, want the creation offered", v)
+		}
+	})
 }

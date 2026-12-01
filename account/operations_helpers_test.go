@@ -679,6 +679,16 @@ func publicOperations() []operation {
 				want: none,
 			}
 		}},
+		{name: "OIDCStartConfirm", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			pending := account.PendingCookie(t, w.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("confirm-")}})
+			return opCall{
+				run: func(ctx context.Context) error {
+					_, err := w.svc.OIDCStartConfirm(w.client, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					return err
+				},
+				want: none,
+			}
+		}},
 		{name: "PendingOIDC", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
 			return opCall{

@@ -214,44 +214,29 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		}
 		authTimeIn(t, "created", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, lo, time.Now(), -30*time.Second)
 	})
-	for name, tc := range map[string]struct {
-		o      accesstest.IdPOptions
-		offset time.Duration
-		zero   bool
-	}{
-		"admin_link_missing": {o: accesstest.IdPOptions{OmitAuthTime: true}, zero: true},
-		"admin_link_old":     {o: accesstest.IdPOptions{AuthTimeOffset: -time.Hour}, offset: -time.Hour},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			lo := time.Now()
-			subject := "alice-sub"
-			tc.o.Subject = &subject
-			o := pwOptions{}
-			o.options = keyOptions(o.options, nil)
-			f := newOIDCFixture(t, newOIDCRig(t, tc.o), o)
-			passwordOwner(t, f.pwFixture, "root")
-			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-			storeMode(t, f.mem, account.SSOOnly)
-			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-			issued := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{})
-			in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "alice", issued.Password)
-			if err != nil {
-				t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
-			}
-			got := storedSession(t, f.mem, alice.ID, in.Session.ID).AuthTime
-			if tc.zero {
-				if !got.IsZero() {
-					t.Errorf("stored AuthTime %v, want the zero time the callback carried", got)
-				}
-			} else {
-				authTimeIn(t, "linked", got, lo, time.Now(), tc.offset)
-			}
-			if err := recentAuth(t, f, in.Token); !errors.Is(err, access.ErrRecentAuthRequired) {
-				t.Errorf("RequireRecentAuth = %v, want ErrRecentAuthRequired", err)
-			}
-		})
-	}
+	// The admin link needs a confirmed proof, whose flow forces a provider
+	// sign-in, so its session takes the confirm's recent time.
+	t.Run("admin_link_confirmed", func(t *testing.T) {
+		t.Parallel()
+		lo := time.Now()
+		subject := "alice-sub"
+		o := pwOptions{}
+		o.options = keyOptions(o.options, nil)
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, AuthTimeOffset: -30 * time.Second}), o)
+		passwordOwner(t, f.pwFixture, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		storeMode(t, f.mem, account.SSOOnly)
+		cookie := f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))
+		issued := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{})
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "alice", issued.Password)
+		if err != nil {
+			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
+		}
+		authTimeIn(t, "linked", storedSession(t, f.mem, alice.ID, in.Session.ID).AuthTime, lo, time.Now(), -30*time.Second)
+		if err := recentAuth(t, f, in.Token); err != nil {
+			t.Errorf("RequireRecentAuth = %v, want nil: the confirm made the provider sign alice in 30 seconds ago", err)
+		}
+	})
 }
 
 // guard: an activity write never moves AuthTime, a zero one included, so a

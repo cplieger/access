@@ -34,6 +34,7 @@ export type OIDCReturn =
   | { readonly kind: "not_linked" }
   | { readonly kind: "linked" }
   | { readonly kind: "stepped_up" }
+  | { readonly kind: "confirmed" }
   | { readonly kind: "error"; readonly code: AuthCode | undefined };
 
 /**
@@ -61,6 +62,8 @@ export function readOIDCReturn(search: string): OIDCReturn {
       return { kind: "linked" };
     case "stepped_up":
       return { kind: "stepped_up" };
+    case "confirmed":
+      return { kind: "confirmed" };
     default:
       return { kind: "none" };
   }
@@ -73,6 +76,15 @@ export function readOIDCReturn(search: string): OIDCReturn {
  */
 export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkResponse>> {
   return c.oidcPending();
+}
+
+/**
+ * Asks the IdP to sign the pending identity in again, so a link may use it: navigate to the
+ * answer's URL, which returns to the sign-in page with oidc=confirmed and the renewed pending
+ * state. Run it when pendingLink answers fresh false, or a submit answers confirm_required.
+ */
+export function confirmPendingLink(c: AuthClient): Promise<ApiResult<OIDCStartResponse>> {
+  return c.oidcStartConfirm();
 }
 
 /** Links the pending IdP identity to the signed-in user and returns the updated user. */

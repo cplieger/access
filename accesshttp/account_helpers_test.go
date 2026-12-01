@@ -81,6 +81,10 @@ func (s stubAccount) OIDCStartStepUp(c account.Client, p access.Principal, w htt
 	return stubbed(s, "OIDCStartStepUp", func() (string, error) { return s.accountAPI.OIDCStartStepUp(c, p, w, r, redirect) })
 }
 
+func (s stubAccount) OIDCStartConfirm(c account.Client, w http.ResponseWriter, r *http.Request) (string, error) {
+	return stubbed(s, "OIDCStartConfirm", func() (string, error) { return s.accountAPI.OIDCStartConfirm(c, w, r) })
+}
+
 func (s stubAccount) OIDCFinish(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error) {
 	if ok, err := s.answer("OIDCFinish"); ok {
 		return account.OIDCOutcome{}, "", err

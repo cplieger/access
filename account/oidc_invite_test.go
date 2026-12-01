@@ -289,7 +289,7 @@ func TestOIDCInvite(t *testing.T) {
 		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
 		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, token))
 		v := pendingView(t, f.svc, localClient, cookie)
-		if want := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail, SuggestedUsername: accesstest.DefaultIdPUsername + "_2", CanCreate: true}); v != want {
+		if want := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail, SuggestedUsername: accesstest.DefaultIdPUsername + "_2", CanCreate: true, Fresh: true}); v != want {
 			t.Errorf("pending link %+v, want %+v", v, want)
 		}
 		if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 3 {

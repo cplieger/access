@@ -43,6 +43,18 @@ func serveOIDCStartStepUp(h *Handler, c *call) error {
 	return nil
 }
 
+func serveOIDCStartConfirm(h *Handler, c *call) error {
+	if err := sameOriginFetch(c); err != nil {
+		return err
+	}
+	authURL, err := h.acct.OIDCStartConfirm(c.client, c.w, c.r)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
+	return nil
+}
+
 // serveInviteAcceptOIDC begins an invite's acceptance by OIDC; the
 // invite's hash travels sealed in the flow cookie.
 func serveInviteAcceptOIDC(h *Handler, c *call) error {
@@ -113,6 +125,8 @@ func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 		c.redirect(withMarker(out.Redirect, markerOIDC, oidcSteppedUp))
 	case account.OutcomeNotLinked:
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcNotLinked))
+	case account.OutcomeConfirmed:
+		c.redirect(withMarker(h.signIn, markerOIDC, oidcConfirmed))
 	default:
 		return fmt.Errorf("accesshttp: unknown OIDC outcome %d", out.Kind)
 	}
@@ -136,7 +150,7 @@ func serveOIDCPending(h *Handler, c *call) error {
 	}
 	c.answer(PendingLinkResponse{
 		Issuer: v.Issuer, UsernameHint: v.UsernameHint, Email: v.Email,
-		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername,
+		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername, Fresh: v.Fresh,
 	})
 	return nil
 }

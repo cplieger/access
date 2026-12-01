@@ -110,11 +110,11 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 // OIDCFinish completes the callback cb on r, admitted as OIDCStart is: a
 // sign-in signs in the linked or a provisioned user (disabled, or unlinked in
 // a single-user app: ErrInvalidCredentials), else answers OutcomeNotLinked
-// with the pending cookie set on w (ErrPendingTooLarge when the link does not
-// fit it); a link within RecentAuth or a step-up needs the flow's live
-// session (ErrSessionGone); an invite answers as AcceptInviteOIDCBegin says;
-// a refused token is ErrNotAdmitted. A failed link or step-up whose flow
-// opened answers its redirect, any other failure "".
+// with the pending cookie set on w (ErrPendingTooLarge when it does not fit);
+// a link within RecentAuth or a step-up needs the flow's live session
+// (ErrSessionGone); an invite and a confirm answer as their begins say; a
+// refused token is ErrNotAdmitted. A failed link or step-up whose flow opened
+// answers its redirect, any other failure "".
 func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
@@ -123,9 +123,9 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWrite
 	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
 	var done oidcResult
 	if err == nil {
-		done, err = s.oidcComplete(ctx, rules, c, flow, claims)
+		done, err = s.oidcComplete(ctx, rules, c, w, r, flow, claims)
 	}
-	if err == nil && done.out.Kind == OutcomeNotLinked {
+	if err == nil && (done.out.Kind == OutcomeNotLinked || done.out.Kind == OutcomeConfirmed) {
 		err = s.setPending(ctx, w, c.Secure, &done.pending, &rules.Rules)
 	}
 	if err != nil {
@@ -136,8 +136,8 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWrite
 
 // failureTarget is where a failed callback of flow returns: a link's or a
 // step-up's own redirect, a page of the session it began from; "" for a
-// sign-in or an invite, and for the zero flow Finish answers before the
-// flow cookie opened.
+// sign-in, an invite or a confirm, and for the zero flow Finish answers
+// before the flow cookie opened.
 func failureTarget(flow wiring.OIDCFlow) string { //nolint:gocritic // hugeParam: the flow Finish returned, read once
 	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
 		return flow.Redirect
@@ -146,15 +146,17 @@ func failureTarget(flow wiring.OIDCFlow) string { //nolint:gocritic // hugeParam
 }
 
 // oidcResult is what a callback's completion did: the outcome, and for
-// OutcomeNotLinked the pending link OIDCFinish seals into its cookie.
+// OutcomeNotLinked and OutcomeConfirmed the pending link OIDCFinish seals
+// into its cookie.
 type oidcResult struct {
 	pending pendingLink
 	out     OIDCOutcome
 }
 
 // oidcComplete runs flow's intent for claims under r, the outcome carrying
-// flow.Redirect.
-func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, flow and claims
+// flow.Redirect; w and req are the callback's, for the pending cookie a
+// confirm reads.
+func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, w http.ResponseWriter, req *http.Request, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, flow and claims
 	admitted := r.OIDCAdmission.admit(claims) == nil
 	var (
 		done oidcResult
@@ -169,6 +171,8 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, flow wi
 		done.out, err = s.oidcStepUp(ctx, c, flow, claims, admitted)
 	case wiring.OIDCInvite:
 		done, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
+	case wiring.OIDCConfirm:
+		done, err = s.oidcConfirm(ctx, &r.Rules, c, w, req, &flow, &claims, admitted)
 	default:
 		return oidcResult{}, fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, flow.Intent)
 	}
@@ -599,11 +603,11 @@ func sessionActor(u *access.User, sess *access.Session) Actor {
 // LinkPendingOIDC links the identity in r's pending cookie to p's own user
 // (a secure full session within RecentAuth, no limiter) in one Update that
 // re-reads the user, rotates p's session into Issued and reads Me; only a
-// commit clears the cookie on w. It answers ErrNotFound and
-// ErrConfirmRequired as CreatePendingOIDC does, then ErrSessionGone,
-// ErrNotAdmitted, ErrAlreadyLinked, ErrOIDCIdentityTaken. A dormant link
-// moves p's session onto MethodOIDC, AuthTime kept, and ends the user's
-// other local sessions and pending sign-ins.
+// commit clears the cookie on w. It answers ErrNotFound as CreatePendingOIDC
+// does, ErrConfirmRequired for a stale proof or claims that cannot decide
+// OIDCAdmission, then ErrSessionGone, ErrNotAdmitted, ErrAlreadyLinked,
+// ErrOIDCIdentityTaken. A dormant link moves p's session onto MethodOIDC,
+// AuthTime kept, and ends the user's other local sessions and pending sign-ins.
 func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	rules, err := s.beginRecentSession(plainRefused, p.Secure, p)
 	if err != nil {
@@ -615,6 +619,9 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	link, err := s.currentPending(w, r, p.Secure, rules.oidc.Issuer)
 	if err != nil {
 		return Issued{}, Me{}, err
+	}
+	if freshErr := s.requireFresh(&link, &rules.Rules); freshErr != nil {
+		return Issued{}, Me{}, freshErr
 	}
 	admitted, err := link.admittedUnder(&rules.Rules)
 	if err != nil {

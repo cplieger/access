@@ -31,14 +31,14 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 }
 
 // adminLink is authOIDCLinkByAdmin's post naming name with secret, holding
-// the pending cookie of the default IdP identity, linked to no account,
-// when pending.
+// the pending cookie of the default IdP identity, linked to no account and
+// confirmed, when pending.
 func (e *env) adminLink(t testing.TB, name, secret string, pending bool) *http.Request {
 	t.Helper()
 	rt := e.route(t, "authOIDCLinkByAdmin")
 	r := request(rt, jsonBody(t, PendingLinkByAdminRequest{Username: name, TemporaryPassword: secret}))
 	if pending {
-		r.AddCookie(e.notLinkedCookie(t))
+		r.AddCookie(e.confirmedCookie(t))
 	}
 	return r
 }

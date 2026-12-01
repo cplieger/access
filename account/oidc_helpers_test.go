@@ -221,10 +221,45 @@ func createPending(t testing.TB, s *account.Service, c account.Client, cookie *h
 	return in, pendingCookieOf(s, rec), err
 }
 
-// pendingOf is the pending cookie s sets for a not-linked callback of id.
+// pendingOf is the pending cookie s sets for id at a confirm's callback,
+// whose proof a link may use.
 func pendingOf(t testing.TB, s *account.Service, id access.OIDCIdentity) *http.Cookie {
 	t.Helper()
-	return account.PendingCookie(t, s, account.PendingState{Identity: id})
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true})
+}
+
+// confirmCallback is a confirm s began for the pending cookie pending,
+// that g's IdP answered; the callback carries the flow cookie alone.
+func (g *oidcRig) confirmCallback(t testing.TB, s *account.Service, pending *http.Cookie) callback {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	r := startRequest(t)
+	r.AddCookie(pending)
+	authURL, err := s.OIDCStartConfirm(startClient, rec, r)
+	if err != nil {
+		t.Fatalf("OIDCStartConfirm: %v", err)
+	}
+	return g.follow(t, rec, authURL)
+}
+
+// confirmFlow is confirmCallback with pending on the callback too, as the
+// browser that began the confirm returns.
+func (g *oidcRig) confirmFlow(t testing.TB, s *account.Service, pending *http.Cookie) callback {
+	t.Helper()
+	cb := g.confirmCallback(t, s, pending)
+	cb.r.AddCookie(pending)
+	return cb
+}
+
+// confirmed is the pending cookie a confirm of pending on s through g's IdP
+// sealed again, failing unless its callback answered OutcomeConfirmed.
+func (g *oidcRig) confirmed(t testing.TB, s *account.Service, pending *http.Cookie) *http.Cookie {
+	t.Helper()
+	out, cookie, err := finishPending(t, s, localClient, g.confirmFlow(t, s, pending))
+	if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {
+		t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed with the cookie", out, err, cookie)
+	}
+	return cookie
 }
 
 // linkIdentity stores id as u's OIDC link.

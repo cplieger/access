@@ -414,6 +414,9 @@ type PendingLinkResponse struct {
 	// SuggestedUsername is set only with CanCreate, and may be absent then.
 	SuggestedUsername string `json:"suggested_username,omitempty"`
 	CanCreate         bool   `json:"can_create"`
+	// Fresh is set while a link may use the identity's proof; when it is
+	// not, authOIDCStartConfirm renews it first.
+	Fresh bool `json:"fresh"`
 }
 
 // MethodLockView is one locked method, per trust context.
