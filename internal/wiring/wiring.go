@@ -174,6 +174,9 @@ type OIDCFlow struct {
 // every claim whose value is a string, as one element, or an array of
 // strings (OpenID Connect Core 1.0 §5.1).
 type OIDCClaims struct {
+	// AuthTime is the verified auth_time, when the End-User authenticated
+	// (OpenID Connect Core 1.0 §2); zero when the provider stated none.
+	AuthTime          time.Time
 	Strings           map[string][]string
 	Identity          access.OIDCIdentity
 	PreferredUsername string

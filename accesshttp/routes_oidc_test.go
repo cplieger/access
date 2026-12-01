@@ -512,11 +512,8 @@ func TestCallbackPassesDecodedQuery(t *testing.T) {
 		want  string
 	}{
 		{"iss_ignored", func(v url.Values) string { return v.Encode() }, "/home"},
-		{"first_state_used", func(v url.Values) string {
-			return "state=" + v.Get("state") + "&state=other&code=" + v.Get("code")
-		}, "/home"},
-		{"first_state_wrong", func(v url.Values) string {
-			return "state=other&state=" + v.Get("state") + "&code=" + v.Get("code")
+		{"state_wrong", func(v url.Values) string {
+			return "state=other&code=" + v.Get("code")
 		}, "/signin?auth_error=auth_oidc_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

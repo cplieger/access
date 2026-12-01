@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jws"
 	"golang.org/x/oauth2"
 )
@@ -161,13 +163,17 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 	return st, nil
 }
 
-// complete runs finish past the cookie: the state, then the provider's
+// complete runs finish past the cookie: the state, then a code beside an
+// error (RFC 6749 §4.1.2 and §4.1.2.1 send one or the other), the provider's
 // error, the code exchange, the token checks and, for every intent but
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
 // makes auth_time required).
 func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback) (wiring.OIDCClaims, error) {
 	if subtle.ConstantTimeCompare([]byte(st.state), []byte(cb.State)) != 1 {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: state mismatch", access.ErrOIDCFlowInvalid)
+	}
+	if cb.Error != "" && cb.Code != "" {
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: a code beside an error", access.ErrOIDCFlowInvalid)
 	}
 	if cb.Error != "" {
 		return wiring.OIDCClaims{}, providerError(cb.Error)
@@ -177,7 +183,9 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	}
 	oc := p.oauth2Config()
 	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
-	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, p.cfg.HTTPClient), cb.Code, oauth2.VerifierOption(st.verifier))
+	// A 307 or 308 would resend the code, verifier and secret
+	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
+	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, discovery.NoRedirect(p.cfg.HTTPClient)), cb.Code, oauth2.VerifierOption(st.verifier))
 	if err != nil {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCExchange, err)
 	}
@@ -190,7 +198,10 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	payload, err := p.keys.Verify(ctx, idt)
-	if err != nil {
+	switch {
+	case errors.Is(err, discovery.ErrKeysStale):
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCKeysStale, err)
+	case err != nil:
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	return checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})

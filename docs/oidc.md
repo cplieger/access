@@ -41,14 +41,16 @@ A begin refuses each of these before it sets any cookie:
 
 The redirect goes through `access.ValidateRedirectURI`, so an unsafe path becomes `/`.
 
+A browser holds one flow cookie. A second begin in the same browser, in another tab for example, replaces the first flow's cookie, so only the flow begun last can finish; the other one's callback fails with `access.ErrOIDCFlowInvalid`.
+
 ## The callback
 
-Decode the callback's query once and pass its `state`, `code` and `error` values to `account`'s `OIDCFinish` as an `access.OIDCCallback`, as `accesshttp`'s callback route does. The finish never reads the request URL. `OIDCFinish` first admits the request as `OIDCStart` does, and a refusal there neither reads nor clears the flow cookie. Past admission, the finish reads and clears the flow cookie on every outcome, then takes these steps:
+Decode the callback's query once and pass its `state`, `code` and `error` values to `account`'s `OIDCFinish` as an `access.OIDCCallback`, as `accesshttp`'s callback route does. The finish never reads the request URL. A parameter that RFC 6749 or OpenID Connect defines for the response (`code`, `state`, `error`, `error_description`, `error_uri` and `iss`) may appear at most once (RFC 6749 section 3.1 and its erratum 5708). `accesshttp`'s route passes the zero `access.OIDCCallback` for a query that repeats one of them or holds a malformed one, so the finish clears the flow cookie and fails with `access.ErrOIDCFlowInvalid` before any token call. Any other parameter, such as `session_state`, is ignored, repeated or not. An app with its own callback route decodes the same way. `OIDCFinish` first admits the request as `OIDCStart` does, and a refusal there neither reads nor clears the flow cookie. Past admission, the finish reads and clears the flow cookie on every outcome, then takes these steps:
 
 1. It opens the cookie. A cookie that is missing, forged, expired or duplicated fails with `access.ErrOIDCFlowInvalid`, and so does one sealed by a provider with another issuer, client ID or redirect URL.
-2. It compares the state, and only then reads the provider's error. That error becomes a `*access.OIDCProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.
+2. It compares the state. A callback that then holds both a `code` and an `error` fails with `access.ErrOIDCFlowInvalid`, since a response carries one or the other (RFC 6749 sections 4.1.2 and 4.1.2.1). Only then does it read the provider's error, which becomes a `*access.OIDCProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.
 3. It exchanges the code with the PKCE verifier. A failure is `access.ErrOIDCExchange`.
-4. It verifies the ID token's signature, as "Parsing a token" describes, then checks its claims, as "The ID-token claims" describes. A refused token is `access.ErrOIDCTokenInvalid`, a nonce that differs from the sealed one is `access.ErrOIDCNonceMismatch`, and a link, step-up or invite without fresh authentication is `access.ErrOIDCStaleAuthentication`.
+4. It verifies the ID token's signature, as "Parsing a token" describes, then checks its claims, as "The ID-token claims" describes. A key set past its 7-day limit is `access.ErrOIDCKeysStale` ("The key cache"). A refused token is `access.ErrOIDCTokenInvalid`, a nonce that differs from the sealed one is `access.ErrOIDCNonceMismatch`, and a link, step-up or invite without fresh authentication is `access.ErrOIDCStaleAuthentication`.
 
 When a link or step-up flow fails from step 2 on, `OIDCFinish` also answers the redirect it sealed, so the browser goes back to the page the flow began on. Before that, and for a sign-in or invite flow, the redirect is empty.
 
@@ -69,7 +71,7 @@ Discovery, the key-set fetch and the token exchange all use `Config.HTTPClient`,
 
 `Jar` and the transport's own dialer and TLS settings stay as you set them. A transport you pass that guards against server-side request forgery still sees every request.
 
-Discovery and the key-set fetch follow no redirect, and they never call your `CheckRedirect`. A redirect, or any answer other than 200, is a failed fetch whose body is never read. Every key-set request sends `Cache-Control: no-cache`, so a caching proxy cannot serve a stale set. The token exchange keeps your `CheckRedirect`.
+No call follows a redirect, and none calls your `CheckRedirect`. For discovery and the key-set fetch, a redirect, or any answer other than 200, is a failed fetch whose body is never read. Every key-set request sends `Cache-Control: no-cache`, so a caching proxy cannot serve a stale set. For the token exchange, a redirect fails the exchange with `access.ErrOIDCExchange`: a 307 or 308 would send the code, the PKCE verifier and the client secret again to wherever it points (RFC 9700 section 4.12). A provider whose token endpoint moved is configured with the final address, which its discovery document names.
 
 ## Accepted algorithms
 
@@ -132,11 +134,11 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 | `iat` | yes | a time no later than now plus 5 minutes |
 | `nbf` | no | a time no later than now plus 5 minutes |
 | `nonce` | yes | a string equal to the sealed nonce |
-| `auth_time` | for a link, a step-up and an invite | a time no earlier than 60 seconds before the flow began |
+| `auth_time` | for a link, a step-up and an invite | a time no later than now plus 5 minutes, and for a link, a step-up and an invite no earlier than 60 seconds before the flow began |
 | `email`, `preferred_username` | no | a string |
 | `email_verified` | no | a boolean, or the string `"true"` or `"false"` |
 
-A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
+A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. The verified `auth_time`, when the person signed in at the provider, reaches `account` with the identity, and an absent one reaches it as unknown. Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. The identity's issuer is always `Config.IssuerURL`, so both forms give one identity.
 
@@ -147,11 +149,13 @@ The key set read at `NewProvider` is cached and used until a fetch replaces it. 
 - A token no cached key verifies fetches the set again and tries it once more. A provider's new key therefore verifies as soon as the provider publishes it.
 - A token that verifies from a set older than 24 hours starts a fetch in the background, and that sign-in does not wait for it.
 
-Fetches share one gate, which allows at most one attempt every 60 seconds of `Config.Now()`, whatever starts it and whatever its result. The fetch at `NewProvider` does not count, so a key that rotates seconds after start verifies at once. A key that rotates within a minute of an earlier attempt verifies once the minute has passed, and the finish answers `access.ErrOIDCTokenInvalid` meanwhile. A clock that steps back opens the gate and the 24-hour age at once.
+Fetches share one gate, which allows at most one attempt every 60 seconds of `Config.Now()`, whatever starts it and whatever its result. The fetch at `NewProvider` does not count, so a key that rotates seconds after start verifies at once. A key that rotates within a minute of an earlier attempt verifies once the minute has passed, and the finish answers `access.ErrOIDCTokenInvalid` meanwhile. A clock that steps back opens the gate and the 24-hour age at once, and never makes a set stale.
 
 Every sign-in waiting for a fetch shares one request, and none can cancel it. Each waiter still returns when its own request's context ends. Nothing runs in the background once a fetch ends, so a `Provider` has no `Close`.
 
-A failed fetch keeps the last good set and logs a warning on `Config.Logger`. A set that holds no usable key counts as a failed fetch. The fetch also logs a warning when two keys share a `kid` and fit one algorithm, and both are tried.
+A failed fetch keeps the last good set and logs a warning on `Config.Logger`. A set that holds no usable key counts as a failed fetch. When a failed fetch leaves a set older than 24 hours in use, a second warning says so, once per set, because a key the provider withdrew still verifies from it.
+
+A set whose last good fetch was 7 days ago or more verifies nothing. Each token then starts a fetch through the gate, or waits on the one in flight, and while none succeeds the finish answers `access.ErrOIDCKeysStale`: a sign-in, link, step-up or invite through the provider lands on `auth_error=auth_oidc_unavailable` until a fetch succeeds. This bounds how long a key the provider withdrew during an outage can verify (OpenID Connect Core 1.0 section 10.1.1: a provider can withdraw a key at any time), with one provider too. Sessions already signed in are not affected, because `access` verifies them from its own store, never with the provider's keys. The 7 days are fixed, not a setting. The fetch also logs a warning when two keys share a `kid` and fit one algorithm, and both are tried.
 
 A key the provider retires keeps verifying from the cache until the first successful fetch after the set is 24 hours old, or an earlier fetch for an unknown key.
 

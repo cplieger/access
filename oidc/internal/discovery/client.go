@@ -11,11 +11,11 @@ import (
 	"github.com/cplieger/access/oidc/internal/bodycap"
 )
 
-// noRedirect copies c with a CheckRedirect that hands back every redirect
+// NoRedirect copies c with a CheckRedirect that hands back every redirect
 // unfollowed, so the caller's policy is never asked and the answer is
 // refused as a non-200. The transport, and with it the caller's body cap,
 // guard and dialer, is kept.
-func noRedirect(c *http.Client) *http.Client {
+func NoRedirect(c *http.Client) *http.Client {
 	cp := *c
 	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &cp
@@ -33,7 +33,7 @@ func get(ctx context.Context, c *http.Client, target string) ([]byte, error) {
 	// A caching intermediary must not answer a refetch with the stale set
 	// it was sent to replace (RFC 9111 §5.2.1.4).
 	req.Header.Set("Cache-Control", "no-cache")
-	resp, err := noRedirect(c).Do(req)
+	resp, err := NoRedirect(c).Do(req)
 	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		err = urlErr.Err
 	}

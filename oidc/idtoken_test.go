@@ -509,3 +509,46 @@ func TestIDToken_AuthTime(t *testing.T) {
 	mustAccept(t, idToken(t, nil), rulesFor(wiring.OIDCSignIn))
 	mustAccept(t, idToken(t, map[string]any{"auth_time": began.Add(-time.Hour).Unix()}), rulesFor(wiring.OIDCSignIn))
 }
+
+// OpenID Connect Core 1.0 §2 (auth_time) and §3.1.3.7: auth_time is carried
+// as verified, absent is the zero time, and a time later than now by more
+// than the clock skew is refused on every intent.
+func TestIDTokenAuthTime(t *testing.T) {
+	t.Parallel()
+	for _, intent := range []wiring.OIDCIntent{wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite} {
+		t.Run(string(intent), func(t *testing.T) {
+			t.Parallel()
+			for name, at := range map[string]time.Time{
+				"at the flow's start":   tokenNow.Add(-30 * time.Second),
+				"now":                   tokenNow,
+				"ahead within the skew": tokenNow.Add(5 * time.Minute),
+			} {
+				c := mustAccept(t, idToken(t, map[string]any{"auth_time": at.Unix()}), rulesFor(intent))
+				if !c.AuthTime.Equal(at) {
+					t.Errorf("%s: AuthTime = %v, want %v", name, c.AuthTime, at)
+				}
+			}
+			for name, at := range map[string]time.Time{
+				"a second past the skew": tokenNow.Add(5*time.Minute + time.Second),
+				"a day ahead":            tokenNow.Add(24 * time.Hour),
+			} {
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					wantRefused(t, idToken(t, map[string]any{"auth_time": at.Unix()}), rulesFor(intent), access.ErrOIDCTokenInvalid)
+				})
+			}
+		})
+	}
+	for name, payload := range map[string][]byte{
+		"absent": idToken(t, nil),
+		"null":   idToken(t, map[string]any{"auth_time": raw(`null`)}),
+	} {
+		if c := mustAccept(t, payload, rulesFor(wiring.OIDCSignIn)); !c.AuthTime.IsZero() {
+			t.Errorf("sign-in, auth_time %s: AuthTime = %v, want the zero time", name, c.AuthTime)
+		}
+	}
+	old := tokenNow.Add(-time.Hour)
+	if c := mustAccept(t, idToken(t, map[string]any{"auth_time": old.Unix()}), rulesFor(wiring.OIDCSignIn)); !c.AuthTime.Equal(old) {
+		t.Errorf("sign-in, auth_time an hour ago: AuthTime = %v, want %v", c.AuthTime, old)
+	}
+}

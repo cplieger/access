@@ -17,8 +17,18 @@ This release closes security and correctness gaps in the sign-in paths. Work thr
 
 `accesshttp.New` refuses a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under: `/` followed by one or more segments, such as `/api/auth` and `/api/auth/oidc`. An empty prefix, `/`, a trailing slash, an empty or dot segment, and any character outside RFC 3986's path characters or a `%` are refused, naming the field. An app that left `OIDCPrefix` empty, because it wires no single sign-on, sets it too: the single sign-on routes are among `Routes()` either way. Pass the same values to `accesshttp.Descriptors`, which lists the routes `New` mounts for them.
 
+### 3. Point single sign-on at the final token endpoint
+
+The token exchange follows no redirect and no longer calls `oidc.Config.HTTPClient`'s `CheckRedirect`, as discovery and the key-set fetch already did not. A redirect answered by the token endpoint fails the callback with `access.ErrOIDCExchange` (`auth_oidc_failed`, reason `exchange_failed`), because a 307 or 308 would send the code, the PKCE verifier and the client secret again to wherever it points.
+
+- If your provider's token endpoint redirects, configure the provider so its discovery document names the final address.
+- Delete any `CheckRedirect` you set only to refuse redirects on the token call; it is no longer asked.
+
 ### What else changes
 
+- The single sign-on callback refuses a query that repeats `code`, `state`, `error`, `error_description`, `error_uri` or `iss`, or holds a malformed one, and one holding both a `code` and an `error`: the flow cookie is cleared, no token call is made, and the browser lands on `auth_error=auth_oidc_failed` (a link or step-up on its own page). Before, the first value of each was used. Other parameters, repeated or not, are still ignored.
+- A key set whose last good fetch was 7 days ago or more verifies no new provider proof: sign-in, linking, step-up and invites through the provider answer `auth_oidc_unavailable` (`access.ErrOIDCKeysStale`) until a fetch succeeds. Signed-in sessions are not affected. A failed refresh of a set older than 24 hours logs a WARN, once per set.
+- An ID token whose `auth_time` is later than now plus 5 minutes is refused with `access.ErrOIDCTokenInvalid` on every flow, sign-in included.
 - A correct temporary password sent over plain HTTP while the pending sign-ins are full is cancelled and answers 403 `auth_https_required` with reason `temporary_password_exposed`, as one whose next step needs HTTPS already was. Before, it answered 429 `auth_rate_limited` and stayed live. Over HTTPS a full list still answers 429 and spends nothing.
 - Under `PosturePerRequest`, `account.New` logs a WARN when `Rules.HTTPSOrigin` is empty while password sign-in is off, or while single sign-on is wired under a Policy that can apply `SSOOnly`.
 - When the write that cancels a temporary password sent over plain HTTP fails, the secret stays refused: `account` writes the cancellation again in the same request, at the account's next sign-in or admin link, at each sweep and in `Shutdown`, and logs an ERROR naming the account. A correct entry meanwhile answers 403 `auth_https_required` with reason `temporary_password_exposed`, on either transport and on `authOIDCLinkByAdmin` too, where it answered a backend error or redeemed. If the process stops before any write commits, issue that account a new temporary password. `Shutdown` now writes these cancellations before it returns, so give its context the time a store write needs.

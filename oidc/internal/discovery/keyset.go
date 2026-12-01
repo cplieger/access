@@ -20,6 +20,11 @@ const (
 	// maxAge is how old the cached set grows before a verify that succeeds
 	// from it refreshes it, which bounds how long a retired key verifies.
 	maxAge = 24 * time.Hour
+	// maxStale is how long after its last good fetch the set verifies at
+	// all, so a key the provider withdrew during an outage stops verifying
+	// (OpenID Connect Core 1.0 §10.1.1: a provider can withdraw a key at any
+	// time). Fixed, not a setting.
+	maxStale = 7 * 24 * time.Hour
 	// gateInterval spaces refetch attempts, whatever starts them and
 	// whatever their outcome, so unknown kids or a dead endpoint cost at
 	// most one request a minute (PyJWT CVE-2026-48524, CVE-2026-101917).
@@ -29,6 +34,10 @@ const (
 // ErrKeys is the error NewKeySet wraps when the fetched JWK Set is refused,
 // past the body cap included, or holds no usable key.
 var ErrKeys = errors.New("discovery: JWK Set refused")
+
+// ErrKeysStale is Verify's answer while the cached set is older than
+// maxStale and no refetch has replaced it.
+var ErrKeysStale = errors.New("discovery: JWK Set not refreshed within its limit")
 
 // KeySet is a provider's JWK Set, fetched from its jwks_uri and cached. A
 // miss refetches, an aged set refreshes, and every refetch passes one gate
@@ -57,6 +66,9 @@ type KeySet struct {
 type snapshot struct {
 	fetched time.Time
 	keys    jwk.Set
+	// agedWarned is set by the one WARN that a refresh of this set failed
+	// past maxAge.
+	agedWarned atomic.Bool
 }
 
 // NewKeySet fetches doc.JWKSURI through a copy of client that follows no
@@ -77,10 +89,15 @@ func NewKeySet(ctx context.Context, client *http.Client, doc Document, now func(
 
 // Verify returns t's payload under the first key of the set that fits it
 // and verifies its signature (jws.Token.Verify), refetching the set once,
-// through the gate, on a miss. It returns jws.ErrNoKey when no key
-// verifies after that, or ctx's error when ctx ends while it waits.
+// through the gate, on a miss. It returns ErrKeysStale while the set's last
+// good fetch is maxStale or more ago and no refetch the gate lets through
+// replaces it, jws.ErrNoKey when no key verifies, or ctx's error when ctx
+// ends while it waits.
 func (k *KeySet) Verify(ctx context.Context, t *jws.Token) ([]byte, error) {
-	seen := k.cur.Load()
+	seen, err := k.renew(ctx, k.cur.Load())
+	if err != nil {
+		return nil, err
+	}
 	if p, err := t.Verify(seen.keys); err == nil {
 		k.refreshIfAged(ctx, seen.fetched)
 		return p, nil
@@ -105,6 +122,34 @@ func (k *KeySet) Verify(ctx context.Context, t *jws.Token) ([]byte, error) {
 		}
 	}
 }
+
+// renew returns seen while it is fresher than maxStale, else the set a
+// refetch brings: one stored since seen, the one in flight, or one the gate
+// lets start.
+func (k *KeySet) renew(ctx context.Context, seen *snapshot) (*snapshot, error) {
+	for k.stale(seen) {
+		newer, wait := k.afterMiss(ctx, seen)
+		switch {
+		case newer != nil:
+			seen = newer
+		case wait != nil:
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-wait:
+			}
+			seen = k.cur.Load()
+		default:
+			return nil, ErrKeysStale
+		}
+	}
+	return seen, nil
+}
+
+// stale reports a set fetched maxStale or more ago. Unlike due, a clock
+// that reads before the fetch never makes it stale, so a step back cannot
+// refuse every sign-in.
+func (k *KeySet) stale(s *snapshot) bool { return k.now().Sub(s.fetched) >= maxStale }
 
 // afterMiss decides what a miss under seen does next, in this order: a set
 // stored since seen is returned to re-verify against; the refetch in
@@ -156,6 +201,7 @@ func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	s, err := k.fetch(ctx)
 	if err != nil {
 		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", "jwks", k.logURI, "err", err)
+		k.warnAged(k.cur.Load())
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -164,6 +210,14 @@ func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	}
 	k.pending = nil
 	close(done)
+}
+
+// warnAged WARNs, once per set, that a refresh of s failed while s is older
+// than maxAge, so keys the provider may have withdrawn still verify.
+func (k *KeySet) warnAged(s *snapshot) {
+	if k.now().Sub(s.fetched) >= maxAge && s.agedWarned.CompareAndSwap(false, true) {
+		k.log().Warn("access/oidc: verifying from a JWKS key set older than 24 hours; its refresh failed, and from 7 days after its last good fetch no sign-in through the provider is accepted", "jwks", k.logURI, "fetched", s.fetched)
+	}
 }
 
 func (k *KeySet) fetch(ctx context.Context) (*snapshot, error) {

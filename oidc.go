@@ -32,6 +32,10 @@ var (
 	// whose ID token's auth_time is absent or more than 60 seconds before the
 	// flow began.
 	ErrOIDCStaleAuthentication = errors.New("access: the OIDC provider did not authenticate the user again")
+	// ErrOIDCKeysStale reports a provider whose signing keys access has not
+	// fetched for 7 days: no new provider proof is accepted until a fetch
+	// succeeds. Sessions already signed in are not affected.
+	ErrOIDCKeysStale = errors.New("access: the OIDC provider's signing keys are stale")
 	// ErrOIDCRedirectTooLong reports a return path over
 	// [MaxOIDCRedirectBytes].
 	ErrOIDCRedirectTooLong = errors.New("access: OIDC redirect longer than MaxOIDCRedirectBytes")

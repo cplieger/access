@@ -50,10 +50,11 @@ type idClaims struct {
 // checkIDToken checks payload, a verified JWS payload, as an ID token (OpenID
 // Connect Core 1.0 §2, §3.1.3.7 steps 2 to 12) and decodes its claims. Every
 // claim is read and type-checked before any is compared. A malformed or failing
-// claim is access.ErrOIDCTokenInvalid, a nonce that is a string other than the
-// sealed one access.ErrOIDCNonceMismatch, and any intent but sign-in whose
-// auth_time is absent or more than 60 seconds before the flow began
-// access.ErrOIDCStaleAuthentication.
+// claim, an auth_time past now plus tokenSkew included, is
+// access.ErrOIDCTokenInvalid, a nonce that is a string other than the sealed one
+// access.ErrOIDCNonceMismatch, and any intent but sign-in whose auth_time is
+// absent or over 60 seconds before the flow began
+// access.ErrOIDCStaleAuthentication. The claims carry auth_time, zero if absent.
 func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	m, err := jsonmember.Object(payload)
 	if err != nil {
@@ -70,10 +71,14 @@ func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	if err := r.compare(&ic); err != nil {
 		return wiring.OIDCClaims{}, err
 	}
+	if authTime.After(r.now.Add(tokenSkew)) {
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: auth_time is ahead", access.ErrOIDCTokenInvalid)
+	}
 	if r.flow.Intent != wiring.OIDCSignIn && (authTime.IsZero() || authTime.Before(r.flow.BeganAt.Add(-authTimeSkew))) {
 		return wiring.OIDCClaims{}, access.ErrOIDCStaleAuthentication
 	}
 	c.Identity = access.OIDCIdentity{Issuer: r.issuer, Subject: ic.sub}
+	c.AuthTime = authTime
 	return c, nil
 }
 

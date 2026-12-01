@@ -775,10 +775,6 @@ func flowOutbound(t *testing.T) {
 		t.Parallel()
 		outboundJWKS(t)
 	})
-	t.Run("token_redirect", func(t *testing.T) {
-		t.Parallel()
-		outboundTokenRedirect(t)
-	})
 	t.Run("body_cap", func(t *testing.T) {
 		for name, mk := range clients() {
 			t.Run(name, func(t *testing.T) {
@@ -1035,47 +1031,6 @@ func outboundJWKS(t *testing.T) {
 	unreached(t, "a redirecting JWKS under an allowing CheckRedirect", err)
 	if asked.Load() != 0 || moved.Load() != 0 {
 		t.Errorf("CheckRedirect asked %d times and the target served %d times, want 0 and 0", asked.Load(), moved.Load())
-	}
-}
-
-// outboundTokenRedirect: the token exchange, unlike discovery and the JWKS,
-// runs under the caller's CheckRedirect, which is asked only for the token
-// endpoint's redirect (RFC 9110 §15.4.8: a 307 keeps the POST and its body).
-// x/oauth2 retries a failed exchange once in the other client
-// authentication style, so a refusal is asked again:
-// https://github.com/golang/oauth2/blob/v0.38.0/internal/token.go#L230.
-func outboundTokenRedirect(t *testing.T) {
-	var issuer atomic.Pointer[string]
-	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, *issuer.Load()+"/token", http.StatusTemporaryRedirect)
-	}))
-	t.Cleanup(front.Close)
-	idp := accesstest.NewIdP(t, accesstest.IdPOptions{TokenEndpoint: front.URL + "/token"})
-	iss := idp.Issuer()
-	issuer.Store(&iss)
-	for name, tc := range map[string]struct {
-		want  error
-		asked int32
-	}{"allowing": {asked: 1}, "refusing": {want: access.ErrOIDCExchange, asked: 2}} {
-		var asked atomic.Int32
-		var other atomic.Int32
-		cfg := configFor(idp)
-		cfg.HTTPClient = &http.Client{CheckRedirect: func(_ *http.Request, via []*http.Request) error {
-			if via[0].URL.Host != strings.TrimPrefix(front.URL, "http://") || via[0].URL.Path != "/token" {
-				other.Add(1)
-			}
-			asked.Add(1)
-			if tc.want != nil {
-				return errors.New("redirects refused")
-			}
-			return nil
-		}}
-		if f := newBrowser(t).run(idp, mustProvider(t, cfg), signIn); !errors.Is(f.err, tc.want) {
-			t.Errorf("%s CheckRedirect: Finish through a redirecting token endpoint = %v, want %v", name, f.err, tc.want)
-		}
-		if n := asked.Load(); n != tc.asked || other.Load() != 0 {
-			t.Errorf("%s CheckRedirect asked %d times, %d of them for another request; want %d, all for the token endpoint", name, n, other.Load(), tc.asked)
-		}
 	}
 }
 
@@ -1816,4 +1771,37 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 			}
 		})
 	}
+}
+
+// RFC 6749 §4.1.2 and §4.1.2.1: an authorization response is either a code
+// or an error, never both; a callback holding both is refused before any
+// exchange, its flow cookie cleared.
+func TestFinishRefusesCodeWithError(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	guard := &recordingTransport{next: http.DefaultTransport}
+	cfg := configFor(idp)
+	cfg.HTTPClient = &http.Client{Transport: guard}
+	p := mustProvider(t, cfg)
+	b := newBrowser(t)
+	authURL, _, err := b.begin(p, signIn, nil)
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	cb, loc := b.authorize(idp, authURL)
+	if cb.Code == "" || cb.State == "" {
+		t.Fatalf("the IdP answered %+v, want a code and a state", cb)
+	}
+	cb.Error = "access_denied"
+	f := b.finish(p, cb, loc.String())
+	if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
+		t.Errorf("Finish(code and error) = %v, want ErrOIDCFlowInvalid", f.err)
+	}
+	if guard.saw("/token") {
+		t.Error("Finish(code and error) called the token endpoint")
+	}
+	if !cleared(f.resp, b.flowCookie()) {
+		t.Error("Finish(code and error) left the flow cookie")
+	}
+	wantFlow(t, f.flow, signIn)
 }

@@ -608,8 +608,8 @@ func TestKeySet_RetiredKey(t *testing.T) {
 			f.verifies(t, a)
 			synctest.Wait()
 			f.wantRequests(t, 2)
-			if got := f.log.warns(); len(got) != 1 {
-				t.Errorf("WARNs = %q, want one", got)
+			if got := f.log.warns(); len(got) != 2 || !strings.Contains(got[0], "refetch failed") || !strings.Contains(got[1], "24 hours") {
+				t.Errorf("WARNs = %q, want the failed refetch's and the aged set's", got)
 			}
 		})
 	})
@@ -645,4 +645,105 @@ func TestKeySet_NoGoroutineLeft(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// OpenID Connect Core 1.0 §10.1.1: a provider can withdraw a signing key at
+// any time. With every refresh failing, a set past 24 hours still verifies
+// and WARNs once; from 7 days after its last good fetch Verify answers
+// ErrKeysStale, still through the gate, until a fetch succeeds.
+func TestKeySetStaleRefusesAfterSevenDays(t *testing.T) {
+	t.Parallel()
+	const maxStale = 7 * 24 * time.Hour
+	stale := func(t *testing.T, f *fixture, s signer) {
+		t.Helper()
+		if got, err := f.keys.Verify(t.Context(), s.token(t)); !errors.Is(err, discovery.ErrKeysStale) || got != nil {
+			t.Fatalf("Verify(kid %q) = %q, %v; want ErrKeysStale", s.kid, got, err)
+		}
+	}
+	aged := func(f *fixture) (n int) {
+		for _, w := range f.log.warns() {
+			if strings.Contains(w, "24 hours") {
+				n++
+			}
+		}
+		return n
+	}
+	t.Run("seven_days", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a, b := ecSigner(t, "a"), ecSigner(t, "b")
+			f := newFixture(t, a)
+			f.idp.serve(reply{status: 500})
+			f.clock.advance(maxAge - time.Second)
+			f.verifies(t, a)
+			synctest.Wait()
+			if n := aged(f); n != 0 {
+				t.Errorf("%d age WARNs before 24 hours, want 0", n)
+			}
+			f.clock.advance(time.Second)
+			f.verifies(t, a)
+			synctest.Wait()
+			f.wantRequests(t, 2)
+			f.clock.advance(gate)
+			f.verifies(t, a)
+			synctest.Wait()
+			f.wantRequests(t, 3)
+			if n := aged(f); n != 1 {
+				t.Errorf("%d age WARNs after two failed refreshes, want 1 (%q)", n, f.log.warns())
+			}
+
+			f.clock.advance(maxStale - maxAge - gate - time.Second)
+			f.verifies(t, a)
+			synctest.Wait()
+			f.wantRequests(t, 4)
+			f.clock.advance(time.Second)
+			stale(t, f, a)
+			f.wantRequests(t, 4)
+			f.clock.advance(gate)
+			stale(t, f, a)
+			f.wantRequests(t, 5)
+			stale(t, f, a)
+			stale(t, f, b)
+			f.wantRequests(t, 5)
+
+			f.idp.publish(t, a)
+			f.clock.advance(gate)
+			f.verifies(t, a)
+			f.wantRequests(t, 6)
+			f.verifies(t, a)
+			synctest.Wait()
+			f.wantRequests(t, 6)
+		})
+	})
+	t.Run("a young set's failed refetch", func(t *testing.T) {
+		t.Parallel()
+		a, b := ecSigner(t, "a"), ecSigner(t, "b")
+		f := newFixture(t, a)
+		f.idp.serve(reply{status: 500})
+		f.misses(t, b)
+		f.wantRequests(t, 2)
+		if n := aged(f); n != 0 {
+			t.Errorf("%d age WARNs for a set fetched now, want 0 (%q)", n, f.log.warns())
+		}
+	})
+	t.Run("a refresh in flight is waited on", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a := ecSigner(t, "a")
+			f := newFixture(t, a)
+			f.clock.advance(maxStale)
+			f.verifies(t, a)
+			f.wantRequests(t, 2)
+		})
+	})
+	t.Run("a clock stepped back", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			a := ecSigner(t, "a")
+			f := newFixture(t, a)
+			f.idp.serve(reply{status: 500})
+			f.clock.advance(-maxStale)
+			f.verifies(t, a)
+		})
+	})
 }
