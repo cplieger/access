@@ -247,13 +247,21 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), countedMethods)
 }
 
-// temporaryHTTPSOnly reports whether r and mode make a temporary password
-// work only over HTTPS for every account: the next step under
-// RequireSecondFactor or DisablePasswordLogin needs HTTPS, and SSOOnly keeps
-// every account but an owner's dormant. It reads no account, so the plain
-// screen's hint built on it never tells one account from another.
+// temporaryHTTPSOnly is the install-wide answer to whether a temporary
+// password works only over HTTPS: temporaryStepNeedsHTTPS, or SSOOnly, which
+// keeps every account but an owner's dormant. It reads no account, so the
+// plain screen's hint and the issue's https_only never tell the owner apart;
+// step 1 decides an owner's entry by the owner's own state.
 func temporaryHTTPSOnly(r *Rules, mode SSOMode) bool {
-	return r.RequireSecondFactor || r.DisablePasswordLogin || mode == SSOOnly
+	return temporaryStepNeedsHTTPS(r) || mode == SSOOnly
+}
+
+// temporaryStepNeedsHTTPS reports whether r leaves the step a temporary
+// password opens nothing to finish with over plain HTTP, for every account,
+// an owner's included: under RequireSecondFactor the password it sets leads
+// to an enrolment, and under DisablePasswordLogin it offers only a passkey.
+func temporaryStepNeedsHTTPS(r *Rules) bool {
+	return r.RequireSecondFactor || r.DisablePasswordLogin
 }
 
 // TemporaryPasswordHTTPSOnly reports whether issued works only over HTTPS

@@ -40,7 +40,7 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 
 // pendTemporary is step 1's decision, in its success Update, for u whose
 // temporary password rec verified: the issuer re-check, the SSO mode, the
-// plain burn (temporaryHTTPSOnly, or no plain next step), then the spend
+// plain burn (temporaryStepNeedsHTTPS, or no plain next step), then the spend
 // into a NextSetCredential ticket, which only a held place allows: full is
 // the refusal of that place's reservation, answered before the spend. A
 // refusal that answers as a wrong secret commits only the deletion it
@@ -70,7 +70,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	switch {
 	case err != nil:
 		return nil, nil, false, err
-	case !c.Secure && (refused != nil || temporaryHTTPSOnly(&r.Rules, mode)):
+	case !c.Secure && (refused != nil || temporaryStepNeedsHTTPS(&r.Rules)):
 		return nil, ErrTemporaryPasswordExposed, reenabled, s.useTemporaryIn(ctx, tx, j, u, c)
 	case refused != nil:
 		return nil, refused, reenabled, nil

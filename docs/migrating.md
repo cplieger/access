@@ -19,7 +19,6 @@ This release closes security and correctness gaps in the sign-in paths. Work thr
 
 ### What else changes
 
-- Under `SSOOnly`, an owner's temporary password sent over plain HTTP is cancelled and answers `auth_https_required` with reason `temporary_password_exposed`, as `temporary_password_https_only` already told the plain screen. The owner redeems it over HTTPS. A dormant account's answer is still a wrong password.
 - Under `PosturePerRequest`, `account.New` logs a WARN when `Rules.HTTPSOrigin` is empty while password sign-in is off, or while single sign-on is wired under a Policy that can apply `SSOOnly`.
 
 ## Upgrading to v1.0.0-dev.20

@@ -82,8 +82,8 @@ type State struct {
 	TOTP bool
 	// TemporaryPasswordHTTPSOnly is set on a plain request under
 	// RequireSecondFactor, DisablePasswordLogin or the stored mode SSOOnly,
-	// where a plain sign-in burns a temporary password, so the plain form
-	// sends none.
+	// so the plain form sends no temporary password. It is one answer for
+	// the install: under SSOOnly alone an owner's still redeems over plain.
 	TemporaryPasswordHTTPSOnly bool
 }
 
