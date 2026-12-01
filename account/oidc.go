@@ -126,7 +126,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWrite
 		done, err = s.oidcComplete(ctx, rules, c, flow, claims)
 	}
 	if err == nil && done.out.Kind == OutcomeNotLinked {
-		err = s.setPending(ctx, w, c.Secure, &done.pending)
+		err = s.setPending(ctx, w, c.Secure, &done.pending, &rules.Rules)
 	}
 	if err != nil {
 		return OIDCOutcome{}, failureTarget(flow), err
@@ -195,7 +195,7 @@ type signInResult struct {
 
 // oidcSignIn signs in the user linked to claims.Identity, or provisions one,
 // in one Update. With neither, the outcome is OutcomeNotLinked with the
-// identity's pending link, holding a Provision only when provisioning admits
+// identity's pending link, offering a creation only when provisioning admits
 // the identity but its name is taken.
 func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if !admitted {
@@ -268,7 +268,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r opRules, claims wirin
 	case s.singleUser:
 		return nil, refuse(ErrInvalidCredentials)
 	}
-	res.pending = pendingFor(claims)
+	res.pending = pendingFor(claims, &r.Rules)
 	if !r.Provisioning.Enabled {
 		return nil, nil
 	}
@@ -292,7 +292,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r opRules, claims wirin
 		}
 		res.pending.Suggested = suggestedName(name)
 	}
-	res.pending.Provision = &role
+	res.pending.Offer = true
 	return nil, nil
 }
 
@@ -389,11 +389,14 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Role: role, Users: users}), nil
 }
 
-// pendingFor is claims' identity with its verified auth_time and its
-// display hints: the preferred_username as sent, and the email only when
-// verified.
-func pendingFor(claims wiring.OIDCClaims) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
-	p := pendingLink{Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername}
+// pendingFor is claims' identity with its verified auth_time, the claims r
+// names and its display hints: the preferred_username as sent, and the
+// email only when verified.
+func pendingFor(claims wiring.OIDCClaims, r *Rules) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+	p := pendingLink{
+		Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername,
+		Claims: pendingClaimsOf(claims, r),
+	}
 	if !claims.AuthTime.IsZero() {
 		p.AuthTime = claims.AuthTime.Unix()
 	}
@@ -404,24 +407,33 @@ func pendingFor(claims wiring.OIDCClaims) pendingLink { //nolint:gocritic // hug
 }
 
 // CreatePendingOIDC creates an account named username for the identity in
-// r's pending cookie and signs it in, admitted as OIDCStart is before the
-// cookie is read (none that opens: ErrNotFound). A pending invite needs the
-// invite (else access.ErrTokenInvalid) and the Policy (ViaInvite); otherwise
-// the callback's provisioning offer, Rules.Provisioning and a stored user
-// (else ErrProvisioningDisabled) and the Policy (ViaProvisioning). One
-// Update checks the identity unlinked (ErrOIDCIdentityTaken) and the name
-// free (ErrUsernameTaken); only a created account clears the cookie on w.
+// r's pending cookie and signs it in, admitted as OIDCStart is, under the
+// Rules as they stand; only a creation clears the cookie on w. No cookie, or
+// another provider's (cleared), is ErrNotFound. OIDCAdmission and the role
+// mapping read the carried claims (ErrNotAdmitted, or ErrConfirmRequired
+// when they cannot decide). An invite needs its record (access.ErrTokenInvalid)
+// and gives its role; an offer needs Provisioning and a stored user
+// (ErrProvisioningDisabled). Each asks the Policy; one Update checks the rest.
 func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	rules, _, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, ok := s.openPending(r, c.Secure)
+	link, err := s.currentPending(w, r, c.Secure, set.Issuer)
 	switch {
-	case !ok:
-		return SignedIn{}, ErrNotFound
-	case link.Invite == "" && (link.Provision == nil || !rules.Provisioning.Enabled):
+	case err != nil:
+		return SignedIn{}, err
+	case link.Invite == "" && (!link.Offer || !rules.Provisioning.Enabled):
 		return SignedIn{}, ErrProvisioningDisabled
+	}
+	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
+		return SignedIn{}, admitErr
+	}
+	var role access.Role
+	if link.Invite == "" {
+		if role, err = link.roleUnder(&rules.Rules); err != nil {
+			return SignedIn{}, err
+		}
 	}
 	name, err := canonicalUsername(username)
 	if err != nil {
@@ -431,7 +443,6 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if link.Invite != "" {
 		in, err = s.createPendingInvite(ctx, rules, c, &link, name)
 	} else {
-		role := *link.Provision
 		in, err = s.createSession(ctx, rules, c, &sessionOp{
 			method:   access.MethodOIDC,
 			authTime: link.authTime(),
@@ -586,13 +597,13 @@ func sessionActor(u *access.User, sess *access.Session) Actor {
 }
 
 // LinkPendingOIDC links the identity in r's pending cookie to p's own user
-// (a secure full session within RecentAuth, charging no limiter) in one
-// Update that re-reads the user, rotates p's session into Issued and reads
-// Me, so a failed read rolls back; only a commit clears the cookie on w. No
-// opening cookie is ErrNotFound, a disabled user ErrSessionGone, a linked
-// one ErrAlreadyLinked, another's identity ErrOIDCIdentityTaken. A link that
-// leaves local methods dormant moves p's session onto MethodOIDC, AuthTime
-// kept, and ends the user's other local sessions and pending sign-ins.
+// (a secure full session within RecentAuth, no limiter) in one Update that
+// re-reads the user, rotates p's session into Issued and reads Me; only a
+// commit clears the cookie on w. It answers ErrNotFound and
+// ErrConfirmRequired as CreatePendingOIDC does, then ErrSessionGone,
+// ErrNotAdmitted, ErrAlreadyLinked, ErrOIDCIdentityTaken. A dormant link
+// moves p's session onto MethodOIDC, AuthTime kept, and ends the user's
+// other local sessions and pending sign-ins.
 func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	rules, err := s.beginRecentSession(plainRefused, p.Secure, p)
 	if err != nil {
@@ -601,25 +612,26 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	if !rules.oidcOn {
 		return Issued{}, Me{}, ErrOIDCUnavailable
 	}
-	link, ok := s.openPending(r, p.Secure)
-	if !ok {
-		return Issued{}, Me{}, ErrNotFound
+	link, err := s.currentPending(w, r, p.Secure, rules.oidc.Issuer)
+	if err != nil {
+		return Issued{}, Me{}, err
+	}
+	admitted, err := link.admittedUnder(&rules.Rules)
+	if err != nil {
+		return Issued{}, Me{}, err
 	}
 	var (
 		l  linked
 		me Me
 	)
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		u, userErr := ownUserIn(ctx, tx, p)
-		if userErr != nil {
-			return userErr
+		u, sess, ownErr := ownSessionIn(ctx, tx, p)
+		if ownErr != nil {
+			return ownErr
 		}
-		if !u.Enabled {
-			return refuse(ErrSessionGone)
-		}
-		sess, sessErr := principalSession(ctx, tx, p, u.ID)
-		if sessErr != nil {
-			return sessErr
+		if !admitted {
+			s.notAdmitted(j, u.ID, eventActor(As(p)))
+			return nil
 		}
 		if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash()}, link.identity(), &l); linkErr != nil {
 			return linkErr
@@ -631,12 +643,32 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 		s.addLinked(j, &l)
 		return nil
 	})
-	if err != nil {
+	switch {
+	case err != nil:
 		return Issued{}, Me{}, err
+	case !admitted:
+		return Issued{}, Me{}, ErrNotAdmitted
 	}
 	s.clearPending(w, p.Secure)
 	s.dropDormant(&l)
 	return Issued{Token: l.rot.token, Session: l.rot.session}, me, nil
+}
+
+// ownSessionIn is p's own enabled user and its session, as tx reads them;
+// a disabled user is ErrSessionGone.
+func ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	u, err := ownUserIn(ctx, tx, p)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case !u.Enabled:
+		return nil, nil, refuse(ErrSessionGone)
+	}
+	sess, err := principalSession(ctx, tx, p, u.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return u, sess, nil
 }
 
 // linked is what a link's Update wrote besides the link: the rotated

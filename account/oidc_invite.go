@@ -20,7 +20,7 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 		return oidcResult{}, err
 	}
 	if !admitted {
-		return oidcResult{}, s.refuseInvite(ctx, c)
+		return oidcResult{}, s.refuseIdentity(ctx, c)
 	}
 	name, named := provisionName(claims)
 	in, err := s.acceptOIDC(ctx, r, c, hash, claims.Identity, claims.AuthTime, name, nil)
@@ -30,7 +30,7 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 	case in.User != nil:
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 	}
-	link := pendingFor(claims)
+	link := pendingFor(claims, &r.Rules)
 	link.Invite = hash.Reveal()
 	if named {
 		link.Suggested = suggestedName(name)
@@ -59,9 +59,9 @@ func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error 
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role})
 }
 
-// refuseInvite journals an invite's identity OIDCAdmission refused, naming
-// no account, and answers ErrNotAdmitted.
-func (s *Service) refuseInvite(ctx context.Context, c Client) error { //nolint:gocritic // hugeParam: the callback's Client
+// refuseIdentity journals an identity OIDCAdmission refused, naming no
+// account, and answers ErrNotAdmitted.
+func (s *Service) refuseIdentity(ctx context.Context, c Client) error { //nolint:gocritic // hugeParam: the callback's Client
 	err := s.change(ctx, byClient(Actor{}, c), func(_ Tx, j *journal) error {
 		s.notAdmitted(j, 0, EventActor{})
 		return nil

@@ -380,13 +380,18 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
 	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeOIDCUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, ReasonProvisioningDisabled, account.ReasonSingleOwner).
+		open(access.CodeForbidden, ReasonProvisioningDisabled, ReasonNotAdmitted, account.ReasonSingleOwner).
+		with(access.CodeOIDCFailed, ReasonConfirmRequired).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"LinkPendingOIDCByAdmin": none(access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound).
-		with(access.CodeHTTPSRequired, "", ReasonTemporaryPasswordExposed),
+		with(access.CodeHTTPSRequired, "", ReasonTemporaryPasswordExposed).
+		with(access.CodeForbidden, ReasonNotAdmitted).
+		with(access.CodeOIDCFailed, ReasonConfirmRequired),
 	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable, access.CodeNotFound),
 	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound).
-		with(access.CodeSessionExpired, ReasonSessionGone),
+		with(access.CodeSessionExpired, ReasonSessionGone).
+		with(access.CodeForbidden, ReasonNotAdmitted).
+		with(access.CodeOIDCFailed, ReasonConfirmRequired),
 	"UnlinkOIDC": none(access.CodeUnavailable, access.CodeLastMethod, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodePasswordLoginDisabled, access.CodeSSOOnly).

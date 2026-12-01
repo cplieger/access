@@ -690,9 +690,8 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "CreatePendingOIDC", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			role := access.RoleUser
 			pending := account.PendingCookie(t, w.svc, account.PendingState{
-				Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, Provision: &role,
+				Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, Offer: true,
 			})
 			name := w.name("provisioned")
 			var in account.SignedIn

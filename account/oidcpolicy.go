@@ -11,8 +11,8 @@ import (
 )
 
 var (
-	// ErrNotAdmitted is an OIDC identity whose token fails
-	// Rules.OIDCAdmission, at any intent.
+	// ErrNotAdmitted is an OIDC identity whose token, or whose pending
+	// link's carried claims, fail Rules.OIDCAdmission.
 	ErrNotAdmitted = errors.New("account: identity not admitted")
 	// ErrProvisioningDisabled is a pending account creation that
 	// Rules.Provisioning no longer allows.

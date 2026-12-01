@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -70,12 +71,13 @@ func CompleteOIDC(ctx context.Context, s *Service, c Client, flow wiring.OIDCFlo
 // PendingState is what a not-linked callback seals into the pending
 // cookie.
 type PendingState struct {
-	Provision         *access.Role
+	Claims            map[string][]string
 	Invite            access.Hash
 	UsernameHint      string
 	Email             string
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
+	Offer             bool
 }
 
 // PendingCookie is the pending cookie s sets for st on a secure request, as
@@ -83,11 +85,11 @@ type PendingState struct {
 func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	t.Helper()
 	p := pendingLink{
-		Provision: st.Provision, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
+		Claims: st.Claims, Offer: st.Offer, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
 		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername,
 	}
 	rec := httptest.NewRecorder()
-	if err := s.setPending(t.Context(), rec, true, &p); err != nil {
+	if err := s.setPending(t.Context(), rec, true, &p, &Rules{}); err != nil {
 		t.Fatalf("setPending: %v", err)
 	}
 	cookies := rec.Result().Cookies()
@@ -95,6 +97,21 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		t.Fatalf("setPending set %d cookies, want 1", len(cookies))
 	}
 	return cookies[0]
+}
+
+// PendingMembers is the JSON object cookie, a pending cookie of s, seals,
+// each member as sealed.
+func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]json.RawMessage {
+	t.Helper()
+	payload, err := s.pendingSealer.Open(pendingLinkPurpose, cookie.Value, s.now())
+	if err != nil {
+		t.Fatalf("open the pending cookie: %v", err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &members); err != nil {
+		t.Fatalf("the pending cookie's payload %s: %v", payload, err)
+	}
+	return members
 }
 
 // AllowanceUsed is how many untrusted slots the current interval has taken.

@@ -1260,6 +1260,7 @@ export const REASONS = [
   "nonce_mismatch",
   "provisioning_disabled",
   "not_admitted",
+  "confirm_required",
   "reenable_needs_other_method",
   "trailing_data",
   "malformed_json",

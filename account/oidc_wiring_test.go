@@ -180,8 +180,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return signedIn(issued.Token)
 		}},
 		{name: "create_pending", run: func() error {
-			role := access.RoleUser
-			pending := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Provision: &role})
+			pending := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, pending), "newcomer")
 			return err
 		}},

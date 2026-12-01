@@ -497,6 +497,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
 	modulePath + "/account.ErrPendingTooLarge":           account.ErrPendingTooLarge,
+	modulePath + "/account.ErrConfirmRequired":           account.ErrConfirmRequired,
 	modulePath + "/account.ErrNotFound":                  account.ErrNotFound,
 	modulePath + "/account.ErrInvalidCredentials":        account.ErrInvalidCredentials,
 	modulePath + "/account.ErrPolicyRefused":             account.ErrPolicyRefused,

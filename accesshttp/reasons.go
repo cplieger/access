@@ -23,6 +23,7 @@ const (
 	ReasonNonceMismatch            = "nonce_mismatch"
 	ReasonProvisioningDisabled     = "provisioning_disabled"
 	ReasonNotAdmitted              = "not_admitted"
+	ReasonConfirmRequired          = "confirm_required" // auth_oidc_failed: the pending link needs a new provider sign-in
 	ReasonReenableNeedsOtherMethod = failreason.ReenableNeedsOtherMethod
 	ReasonTrailingData             = "trailing_data"            // auth_bad_request: data after the JSON value
 	ReasonMalformedJSON            = "malformed_json"           // auth_bad_request: the body is not one JSON value
@@ -52,7 +53,7 @@ var ownReasons = []string{
 	ReasonTTLTooLong, ReasonTTLNegative, ReasonNoChange, ReasonExpiryInvalid, ReasonRedirectTooLong,
 	ReasonCurrentPasswordRequired, ReasonSessionGone, ReasonPendingTooLarge, ReasonStaleAuthentication,
 	ReasonFlowInvalid, ReasonExchangeFailed, ReasonTokenInvalid, ReasonNonceMismatch,
-	ReasonProvisioningDisabled, ReasonNotAdmitted,
+	ReasonProvisioningDisabled, ReasonNotAdmitted, ReasonConfirmRequired,
 	ReasonReenableNeedsOtherMethod, ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,

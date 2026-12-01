@@ -12,20 +12,23 @@ import (
 
 // LinkPendingOIDCByAdmin links the identity in r's pending cookie, under
 // SSOOnly, to the account username names by an admin-issued temporary
-// password, and signs it in by OIDC. Admitted as OIDCStart is, it reads the
-// cookie (none that opens: ErrNotFound) before any hash. A name, secret,
-// account, issuer or mode that cannot link is one ErrInvalidCredentials after
-// one hash, counted on c's IP and the pending identity; a verified secret
-// meets ErrAlreadyLinked, ErrOIDCIdentityTaken and owedCancels' refusal. The
-// name's lock spans the hash and every Update; only a commit clears the cookie.
+// password and signs it in by OIDC; only a commit clears the cookie. It reads
+// the cookie and admission as CreatePendingOIDC does, before any count or
+// hash. A name, secret, account, issuer or mode that cannot link is one
+// ErrInvalidCredentials after one hash, counted on c's IP and the identity; a
+// verified secret meets ErrAlreadyLinked, ErrOIDCIdentityTaken and
+// owedCancels' refusal. The name's lock spans the hash and every Update.
 func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	rules, _, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, ok := s.openPending(r, c.Secure)
-	if !ok {
-		return SignedIn{}, ErrNotFound
+	link, err := s.currentPending(w, r, c.Secure, set.Issuer)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
+		return SignedIn{}, admitErr
 	}
 	id := link.identity()
 	var (

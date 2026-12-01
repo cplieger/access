@@ -50,9 +50,10 @@ const (
 	// cancelled; or such a cancellation whose first write failed, written
 	// later. Event.Plain names the transport it crossed.
 	EventTemporaryPasswordUsed EventKind = "temporary_password_used"
-	// EventOIDCNotAdmitted is a token Rules.OIDCAdmission refused; its
-	// UserID is zero at an invite acceptance and for an identity no account
-	// is linked to.
+	// EventOIDCNotAdmitted is a token, or a pending link's carried claims,
+	// Rules.OIDCAdmission refused; its UserID is zero at an invite
+	// acceptance, a pending creation or admin link, and for an identity no
+	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
 	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
 	// the user's sessions the change ended, and EventRoleSyncSkipped one it

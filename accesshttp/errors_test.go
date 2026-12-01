@@ -92,6 +92,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: "auth_oidc_failed", reason: "provider_error:access_denied"},
 		{name: "session_gone", err: account.ErrSessionGone, code: "auth_session_expired", reason: "session_gone"},
 		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},
+		{name: "confirm_required", err: account.ErrConfirmRequired, code: "auth_oidc_failed", reason: "confirm_required"},
 		{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: "auth_oidc_failed", reason: "stale_authentication"},
 		{name: "not_found", err: account.ErrNotFound, code: "auth_not_found"},
 		{name: "method_not_allowed", err: errMethodNotAllowed, code: "auth_method_not_allowed"},
@@ -219,8 +220,10 @@ func TestSessionGoneCodes(t *testing.T) {
 			if !slices.Contains(opAnswers[specNamed(t, name).op].codes(), access.CodeSessionExpired) {
 				t.Errorf("operation codes %v lack auth_session_expired", opAnswers[specNamed(t, name).op].codes())
 			}
-			if slices.Contains(rt.Codes, access.CodeOIDCFailed) {
-				t.Errorf("Codes %v hold auth_oidc_failed", rt.Codes)
+			for _, a := range opAnswers[specNamed(t, name).op] {
+				if a.code == access.CodeOIDCFailed && slices.Contains(a.listed, ReasonSessionGone) {
+					t.Errorf("operation answers auth_oidc_failed with session_gone: %v", a.listed)
+				}
 			}
 			errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
 			w := httptest.NewRecorder()

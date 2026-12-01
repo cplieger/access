@@ -62,8 +62,7 @@ func anonymousCalls() map[string]anonymousCall {
 // so a pending operation that is admitted has a link to open.
 func anonymousPending(t *testing.T, f *fixture) *http.Cookie {
 	t.Helper()
-	role := access.RoleUser
-	return account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"}, Provision: &role})
+	return account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"}, Offer: true})
 }
 
 // TestOIDCAnonymousAdmission: the sign-in and invite begins, the callback

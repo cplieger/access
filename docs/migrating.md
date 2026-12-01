@@ -32,8 +32,18 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - `access.Principal.AuthTime` and `account.CurrentSession.AuthTime` may be zero for such a session, and `access.RequireRecentAuth` refuses it.
 - On the wire, `auth_time` in a session view and in `me`'s `session` is absent for such a session (`omitzero` on `accesshttp.SessionView.AuthTime` and `accesshttp.CurrentSessionView.AuthTime`). In `@cplieger/access`, `SessionView.auth_time` and `CurrentSessionView.auth_time` are optional: a screen that shows the time shows it as unknown when it is absent.
 
+### 5. Handle `confirm_required` on your own pending screen
+
+`CreatePendingOIDC`, `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` now decide on the rules as they stand when they run, from the claims the callback verified ([The pending link](oidc.md#the-pending-link)). An app that mounts `accesshttp`'s pending routes and uses `@cplieger/ui`'s pending screen needs nothing here.
+
+- When the rules name a claim the pending cookie does not carry, the three answer `account.ErrConfirmRequired`, served as 401 `auth_oidc_failed` with reason `confirm_required`, and keep the cookie. Start the single sign-on sign-in again; its callback sets a pending cookie carrying what the rules read now.
+- Carried claims the admission rule no longer admits answer `account.ErrNotAdmitted`, 403 `auth_forbidden` with reason `not_admitted`, from all three, where only the callback answered it before.
+- A pending cookie whose issuer is not the configured provider's answers `account.ErrNotFound` and is cleared.
+- `authOIDCCreatePending`, `authOIDCLinkByAdmin` and `authOIDCLinkPending` list `auth_oidc_failed` in their `Codes`, and the two links list `auth_forbidden` too; `accesshttp.Reasons()` gains `confirm_required` (`accesshttp.ReasonConfirmRequired`). A client that labels each code and reason adds them.
+
 ### What else changes
 
+- A pending account creation takes the role the rules give when it runs, or the invite's role as stored then, never the role mapped at the callback. A pending-link cookie set before the upgrade offers no creation: the person signs in at the provider again.
 - A single sign-on session's sign-in time is the provider's `auth_time`, not the time of the callback. After a silent sign-in from an old provider session, or from a provider that states no `auth_time`, the first action that needs a recent sign-in answers 403 `auth_recent_auth_required`, and the single sign-on step-up refreshes it. This covers sign-in, invites, the pending screen's create and admin link, and a link that moves the session onto single sign-on; a step-up moves the time to the provider's too.
 - The single sign-on callback refuses a query that repeats `code`, `state`, `error`, `error_description`, `error_uri` or `iss`, or holds a malformed one, and one holding both a `code` and an `error`: the flow cookie is cleared, no token call is made, and the browser lands on `auth_error=auth_oidc_failed` (a link or step-up on its own page). Before, the first value of each was used. Other parameters, repeated or not, are still ignored.
 - A key set whose last good fetch was 7 days ago or more verifies no new provider proof: sign-in, linking, step-up and invites through the provider answer `auth_oidc_unavailable` (`access.ErrOIDCKeysStale`) until a fetch succeeds. Signed-in sessions are not affected. A failed refresh of a set older than 24 hours logs a WARN, once per set.

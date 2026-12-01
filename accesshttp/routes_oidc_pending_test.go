@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -75,4 +76,92 @@ func TestPendingCreate(t *testing.T) {
 	if got := e.user(t, offer.SuggestedUsername).OIDC; got != idpIdentity(testIssuer) {
 		t.Errorf("created account linked to %+v, want the pending identity", got)
 	}
+}
+
+// TestOIDCPendingRoutesCurrentRules: OpenID Connect Core 1.0 §3.1.3.7
+// and OpenID Connect Core 1.0 §5.1, the pending routes decide on the
+// verified claims the callback carried under the Rules as they stand:
+// through the mounted handler a
+// refused identity answers auth_forbidden with not_admitted, claims that
+// cannot decide the Rules auth_oidc_failed with confirm_required, both
+// keeping the pending cookie, and a link of a provider no longer configured
+// auth_not_found, clearing it.
+func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
+	// pendingUnder is an env under base, then before's Rules until shift
+	// and after's from it, holding alice, a browser with the pending
+	// cookie of a sign-in at an IdP whose groups claim holds "staff",
+	// whose name root holds.
+	pendingUnder := func(t *testing.T, base, before, after func(*account.Rules)) (e *env, b *browser, shift func()) {
+		t.Helper()
+		var shifted atomic.Bool
+		e = newEnv(t, envOptions{rules: func(r *account.Rules) {
+			base(r)
+			if shifted.Load() {
+				after(r)
+			} else if before != nil {
+				before(r)
+			}
+		}})
+		idp := e.useIdP(t, staffIdP, nil)
+		e.createUser(t, "root", access.RoleAdmin)
+		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
+		b = newBrowser(t)
+		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
+			t.Fatalf("Location %q, want not_linked", loc)
+		}
+		return e, b, func() { shifted.Store(true) }
+	}
+	create := func(t *testing.T, e *env, b *browser) (int, access.Error, *http.Cookie) {
+		t.Helper()
+		rt := e.route(t, "authOIDCCreatePending")
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: "picked"})))
+		errs := e.errs.all()
+		var last access.Error
+		if len(errs) != 0 {
+			last = errs[len(errs)-1]
+		}
+		return w.Code, last, cookieNamed(w, e.pendingCookieName())
+	}
+	t.Run("create_not_admitted", func(t *testing.T) {
+		e, b, shift := pendingUnder(t, provisionOn, admitStaff, admitContractors)
+		shift()
+		status, got, left := create(t, e, b)
+		if status != http.StatusForbidden || got.Code != access.CodeForbidden || got.Reason != ReasonNotAdmitted || left != nil {
+			t.Errorf("create: %d %s/%s, pending cookie %v; want 403 auth_forbidden/not_admitted with the cookie kept", status, got.Code, got.Reason, left)
+		}
+	})
+	t.Run("create_confirm_required", func(t *testing.T) {
+		e, b, shift := pendingUnder(t, provisionOn, nil, admitStaff)
+		shift()
+		status, got, left := create(t, e, b)
+		if status != http.StatusUnauthorized || got.Code != access.CodeOIDCFailed || got.Reason != ReasonConfirmRequired || left != nil {
+			t.Errorf("create: %d %s/%s, pending cookie %v; want 401 auth_oidc_failed/confirm_required with the cookie kept", status, got.Code, got.Reason, left)
+		}
+		if _, found, err := e.mem.UserByUsername(t.Context(), "picked"); err != nil || found {
+			t.Errorf("UserByUsername(picked) = %t, %v; want nothing created", found, err)
+		}
+	})
+	t.Run("link_not_admitted", func(t *testing.T) {
+		e, b, shift := pendingUnder(t, func(*account.Rules) {}, admitStaff, admitContractors)
+		shift()
+		e.createUser(t, "alice", access.RoleUser)
+		rt := e.route(t, "authOIDCLinkPending")
+		w := b.send(rt, request(rt, "", e.sessionCookie(t, "alice")))
+		got := e.requireRefused(t, w, access.CodeForbidden)
+		if got.Reason != ReasonNotAdmitted || cookieNamed(w, e.pendingCookieName()) != nil || !e.user(t, "alice").OIDC.IsZero() {
+			t.Errorf("link: %s/%s, want not_admitted with the cookie kept and nothing linked", got.Code, got.Reason)
+		}
+	})
+	t.Run("other_issuer", func(t *testing.T) {
+		e, b, _ := pendingUnder(t, provisionOn, nil, nil)
+		e.useIdP(t, accesstest.IdPOptions{URL: "https://sso.example.org"}, nil)
+		rt := e.route(t, "authOIDCCreatePending")
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: "picked"})))
+		e.requireRefused(t, w, access.CodeNotFound)
+		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
+			t.Errorf("pending cookie %v, want another provider's link cleared", pc)
+		}
+		pending := e.route(t, "authOIDCPending")
+		e.requireRefused(t, b.send(pending, get(pending, "")), access.CodeNotFound)
+	})
 }

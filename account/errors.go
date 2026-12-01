@@ -69,6 +69,11 @@ var (
 	// ErrPendingTooLarge is a not-linked callback whose pending link does
 	// not fit its cookie; no cookie is set.
 	ErrPendingTooLarge = errors.New("account: the pending link does not fit its cookie")
+	// ErrConfirmRequired is a pending link whose carried claims cannot
+	// decide the Rules as they stand: one the Rules name is not carried, or
+	// the claims were narrowed for other Rules. A new provider sign-in
+	// carries what the Rules read now.
+	ErrConfirmRequired = errors.New("account: the pending link needs a new provider sign-in")
 	// ErrUnknownScope is a key scope outside Rules.Scopes.
 	ErrUnknownScope = errors.New("account: unknown key scope")
 	// ErrBreachCheckUnavailable is access's sentinel, so either name matches
