@@ -10,10 +10,6 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// adminLinkPending is the default IdP identity waiting in a pending cookie,
-// linked to no account.
-var adminLinkPending = pendingPayload{Issuer: testIssuer, Subject: accesstest.DefaultIdPSubject, UsernameHint: "alice"}
-
 // issueForAdminLink stores the owner root and RoleUser alice under SSOOnly,
 // with the IdP on when idp, and returns the temporary password an admin
 // issued alice out of band.
@@ -35,13 +31,14 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 }
 
 // adminLink is authOIDCLinkByAdmin's post naming name with secret, holding
-// adminLinkPending's cookie when pending.
+// the pending cookie of the default IdP identity, linked to no account,
+// when pending.
 func (e *env) adminLink(t testing.TB, name, secret string, pending bool) *http.Request {
 	t.Helper()
 	rt := e.route(t, "authOIDCLinkByAdmin")
 	r := request(rt, jsonBody(t, PendingLinkByAdminRequest{Username: name, TemporaryPassword: secret}))
 	if pending {
-		r.AddCookie(e.pendingCookie(t, adminLinkPending))
+		r.AddCookie(e.notLinkedCookie(t))
 	}
 	return r
 }

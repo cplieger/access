@@ -7,7 +7,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 // Class is who a route admits; its guard enforces it.
@@ -173,7 +172,6 @@ const (
 	auditLogin           = "login"
 	auditStepUp          = "stepup"
 	auditRegister        = "register"
-	opOIDCBegin          = "OIDCBegin"
 	routeOIDCStartSignIn = "authOIDCStartSignIn"
 )
 
@@ -197,15 +195,15 @@ var specs = []routeSpec{
 	{name: "authPendingTOTPFinish", method: http.MethodPost, path: "/pending/totp/finish", doc: "Enrols a pending sign-in's authenticator app with its first code and signs in.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[EnrolmentOutcome](), op: "PendingTOTPFinish", audit: auditLogin, serve: servePendingTOTPFinish},
 	{name: "authPendingPasskeyBegin", method: http.MethodPost, path: "/pending/passkey/begin", doc: "Starts the passkey registration a pending sign-in enrols.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "PendingPasskeyBegin", serve: servePendingPasskeyBegin},
 	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish},
-	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, query: typeOf[PasskeyBeginQuery](), response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin},
+	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin},
 	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish},
 	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout},
-	{name: routeOIDCStartSignIn, method: http.MethodGet, path: "/start/signin", doc: "Redirects to the identity provider to sign in.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCSignInQuery](), limited: true, op: "AdmitOIDC", audit: "oidc.start", serve: serveOIDCStartSignIn},
-	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: opOIDCBegin, serve: serveOIDCStartLink},
-	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: opOIDCBegin, serve: serveOIDCStartStepUp},
+	{name: routeOIDCStartSignIn, method: http.MethodGet, path: "/start/signin", doc: "Redirects to the identity provider to sign in.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCSignInQuery](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn},
+	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartLink", serve: serveOIDCStartLink},
+	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartStepUp", serve: serveOIDCStartStepUp},
 	{name: "authInviteAcceptOIDC", method: http.MethodPost, path: "/start/invite", doc: "Answers the identity provider URL that accepts an invite by single sign-on.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[TokenRequest](), response: typeOf[OIDCStartResponse](), tokenBody: true, limited: true, op: "AcceptInviteOIDCBegin", audit: "oidc.invite", serve: serveInviteAcceptOIDC},
-	{name: "authOIDCCallback", method: http.MethodGet, path: "/callback", doc: "Completes a flow the identity provider sent back and redirects into the app.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCCallbackQuery](), limited: true, op: "OIDCComplete", audit: "oidc.callback", serve: serveOIDCCallback},
-	{name: "authOIDCPending", method: http.MethodGet, path: "/oidc/pending", doc: "Answers the identity waiting to be linked or turned into an account.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[PendingLinkResponse](), limited: true, op: "OIDCPending", serve: serveOIDCPending},
+	{name: "authOIDCCallback", method: http.MethodGet, path: "/callback", doc: "Completes a flow the identity provider sent back and redirects into the app.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCCallbackQuery](), limited: true, op: "OIDCFinish", audit: "oidc.callback", serve: serveOIDCCallback},
+	{name: "authOIDCPending", method: http.MethodGet, path: "/oidc/pending", doc: "Answers the identity waiting to be linked or turned into an account.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[PendingLinkResponse](), limited: true, op: "PendingOIDC", serve: serveOIDCPending},
 	{name: "authOIDCCreatePending", method: http.MethodPost, path: "/oidc/pending/create", doc: "Creates an account for the waiting identity under a chosen username and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingCreateRequest](), response: typeOf[SignedInResponse](), limited: true, op: "CreatePendingOIDC", audit: "oidc.create", serve: serveOIDCCreatePending},
 	{name: "authOIDCLinkByAdmin", method: http.MethodPost, path: "/oidc/pending/link", doc: "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingLinkByAdminRequest](), response: typeOf[SignedInResponse](), limited: true, op: "LinkPendingOIDCByAdmin", audit: "oidc.admin_link", serve: serveOIDCLinkByAdmin},
 	{name: "authOIDCLinkPending", method: http.MethodPost, path: "/oidc/link", doc: "Links the waiting identity to the signed-in account.", success: http.StatusOK, class: ClassRecentAuth, response: typeOf[MeResponse](), op: "LinkPendingOIDC", serve: serveOIDCLinkPending},
@@ -232,7 +230,7 @@ var specs = []routeSpec{
 	{name: "authPasskeyRegisterFinish", method: http.MethodPost, path: "/passkeys/finish", doc: "Finishes registering a passkey and answers it with any new recovery code.", success: http.StatusCreated, class: ClassRecentAuth, cer: ceremonyRegistration, response: typeOf[PasskeyRegisteredResponse](), op: "PasskeyRegisterFinish", serve: servePasskeyRegisterFinish},
 	{name: "authPasskeyRename", method: http.MethodPut, path: "/passkeys/{id}", doc: "Renames one of the account's passkeys.", success: http.StatusNoContent, class: ClassSession, pathID: pathInt, request: typeOf[NameRequest](), op: "RenamePasskey", serve: servePasskeyRename},
 	{name: "authPasskeyRemove", method: http.MethodDelete, path: "/passkeys/{id}", doc: "Removes one of the account's passkeys.", success: http.StatusNoContent, class: ClassRecentAuth, pathID: pathInt, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, op: "RemovePasskey", serve: servePasskeyRemove},
-	{name: "authWebAuthnSignals", method: http.MethodGet, path: "/webauthn/signals", doc: "Answers the passkeys and user details the browser's WebAuthn signal calls report.", success: http.StatusOK, class: ClassSession, response: typeOf[webauthn.Signals](), op: "WebAuthnSignals", serve: serveWebAuthnSignals},
+	{name: "authWebAuthnSignals", method: http.MethodGet, path: "/webauthn/signals", doc: "Answers the passkeys and user details the browser's WebAuthn signal calls report.", success: http.StatusOK, class: ClassSession, response: typeOf[Signals](), op: "WebAuthnSignals", serve: serveWebAuthnSignals},
 	{name: "authSessions", method: http.MethodGet, path: "/sessions", doc: "Lists the account's sessions.", success: http.StatusOK, class: ClassSession, response: typeOf[SessionView](), array: true, op: "Sessions", serve: serveSessions},
 	{name: "authSessionRename", method: http.MethodPut, path: "/sessions/{id}", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename},
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke},
@@ -263,7 +261,7 @@ var specs = []routeSpec{
 // The reasons each of these codes carries wherever it is answered, read
 // from the lists their owners publish.
 var (
-	originReasons   = reasonStrings(webauthn.OriginRejections())
+	originReasons   = reasonStrings(access.OriginRejections())
 	usernameReasons = account.UsernameReasons()
 	// passwordReasons is a chosen password's refusals; only the password
 	// replacing a temporary one is also refused as that temporary password.
@@ -280,6 +278,11 @@ func reasonStrings[R ~string](rs []R) []string {
 	}
 	return out
 }
+
+// oidcSessionStartAnswers are the link and step-up starts' answers: the
+// begin's cross-origin and redirect refusals, and no limiter charge.
+var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeCrossOrigin, access.CodeOIDCUnavailable).
+	with(access.CodeBadRequest, ReasonRedirectTooLong)
 
 // opAnswers is the codes each account operation's errors map to, with
 // their reasons, the third part of a route's answers; the class guard and
@@ -366,12 +369,12 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"AdmitOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable),
+	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable),
 	"AcceptInviteOIDCBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
-	opOIDCBegin: none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeCrossOrigin, access.CodeOIDCUnavailable).
-		with(access.CodeBadRequest, ReasonRedirectTooLong),
-	"OIDCComplete": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable).
+	"OIDCStartLink":   oidcSessionStartAnswers,
+	"OIDCStartStepUp": oidcSessionStartAnswers,
+	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
@@ -379,7 +382,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, ReasonProvisioningDisabled, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound),
-	"OIDCPending":            none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable, access.CodeNotFound),
+	"PendingOIDC":            none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable, access.CodeNotFound),
 	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"UnlinkOIDC": none(access.CodeUnavailable, access.CodeLastMethod, access.CodeNotFound).

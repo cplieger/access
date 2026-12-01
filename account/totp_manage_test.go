@@ -16,7 +16,6 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
-	"github.com/cplieger/access/webauthn"
 )
 
 // enrolTOTP runs BeginTOTP and FinishTOTP for pr's user with the new
@@ -137,12 +136,13 @@ func TestFinishTOTP(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		e, secret := begin(t, f, pr)
-		code := codeNow(secret)
+		minted := totp.Step(time.Now()) // the finish may run a step later, inside the window
+		code := totp.Code(secret, minted)
 		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: code}); err != nil {
 			t.Fatalf("FinishTOTP = %v", err)
 		}
 		rec, found := totpRecord(t, f.mem, u.ID)
-		if !found || rec.LastStep != totp.Step(time.Now()) {
+		if !found || rec.LastStep != minted {
 			t.Fatalf("record = %+v, %t, want one whose LastStep is the confirming step", rec, found)
 		}
 		opened, current, err := f.sealer.OpenAtRest("totp:"+strconv.FormatInt(u.ID, 10), rec.Sealed)
@@ -352,7 +352,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, proof); err != nil {
 			t.Fatalf("RemoveTOTP with a passkey = %v", err)
 		}
@@ -372,11 +372,11 @@ func TestRemoveTOTP(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
-		if _, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion)))); err != nil {
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
+		if _, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil {
 			t.Fatalf("StepUpPasskeyFinish = %v", err)
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), proof); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), proof); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("a proof whose ceremony a step-up spent = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -645,7 +645,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
 		other := mustPut(t, cache, account.PurposeAddPasskey, access.User{ID: 999}, time.Now())
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); !isRefused(err) {
 			t.Fatalf("PasskeyRegisterBegin with the list full = %v, want refused", err)
 		}
@@ -663,9 +663,9 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		f, u, _, _, secret := setup(t, account.Rules{})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		code := codeNow(secret)
-		var oe *webauthn.OriginError
+		var oe *access.OriginError
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), account.ProofCode(code)); !errors.As(err, &oe) {
-			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *webauthn.OriginError", err)
+			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != 0 {
 			t.Errorf("LastStep after the rejected origin = %d, want 0: the proof's code was spent", rec.LastStep)
@@ -682,10 +682,10 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))
-		var oe *webauthn.OriginError
+		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
+		var oe *access.OriginError
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), proof); !errors.As(err, &oe) {
-			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *webauthn.OriginError", err)
+			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
 		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); err != nil {
 			t.Errorf("the same assertion at the relying party's origin = %v, want the ceremony: the rejected begin spent its step-up", err)
@@ -711,7 +711,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion)))); err != nil {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.ProofPasskey(pc.ID, dev.Assert(pc.Options))); err != nil {
 			t.Errorf("RemovePasskey with its own assertion = %v", err)
 		}
 	})
@@ -900,12 +900,14 @@ func TestResealTOTP(t *testing.T) {
 		ticket := again(t, f, clientAt(1))
 		type walk struct{}
 		var once sync.Once
+		var minted int64
 		fs.onUpdate(func(ctx context.Context, _ int) {
 			if ctx.Value(walk{}) == nil {
 				return
 			}
 			once.Do(func() {
-				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); err != nil {
+				minted = totp.Step(time.Now())
+				if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted)); err != nil {
 					t.Errorf("the sign-in during the walk = %v", err)
 				}
 			})
@@ -913,8 +915,8 @@ func TestResealTOTP(t *testing.T) {
 		if _, _, err := f.svc.ResealTOTP(context.WithValue(t.Context(), walk{}, true)); err != nil {
 			t.Fatalf("ResealTOTP = %v", err)
 		}
-		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != totp.Step(time.Now()) {
-			t.Errorf("LastStep after the walk = %d, want the sign-in's %d: a burned code would match again", rec.LastStep, totp.Step(time.Now()))
+		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
+			t.Errorf("LastStep after the walk = %d, want the sign-in's %d: a burned code would match again", rec.LastStep, minted)
 		}
 	})
 	t.Run("unwired", func(t *testing.T) {

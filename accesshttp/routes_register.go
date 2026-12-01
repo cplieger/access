@@ -42,7 +42,8 @@ func serveRegisterPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func serveRegisterPasskeyFinish(h *Handler, c *call) error {

@@ -1,0 +1,321 @@
+package account_test
+
+import (
+	"errors"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/oidc"
+)
+
+// TestOIDCUnavailable: with Config.OIDC zero, and with it wired to a
+// provider that is off now, every single sign-on operation answers
+// ErrOIDCUnavailable without a panic, and no view offers single sign-on.
+func TestOIDCUnavailable(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		edit func(*account.Config)
+		name string
+	}{
+		{name: "unwired", edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }},
+		{name: "off_now", edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{rules: provisioningOn(), edit: tc.edit})
+			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			pr := p.sessionPrincipal(t, alice, time.Now())
+			unavailable := func(t *testing.T, op string, call func() error) {
+				t.Helper()
+				_, err := noPanic(func() (*httptest.ResponseRecorder, error) { return nil, call() })
+				if !errors.Is(err, account.ErrOIDCUnavailable) {
+					t.Errorf("%s = %v, want ErrOIDCUnavailable", op, err)
+				}
+			}
+			for name, call := range anonymousCalls() {
+				unavailable(t, name, func() error { _, err := call(t, p.fixture, localClient); return err })
+			}
+			for name, call := range sessionCalls() {
+				unavailable(t, name, func() error { _, err := call(t, p.fixture, localClient, pr); return err })
+			}
+			ctx := t.Context()
+			pending := anonymousPending(t, p.fixture)
+			for _, op := range []struct {
+				call func() error
+				name string
+			}{
+				{name: "LinkPendingOIDC", call: func() error {
+					_, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					return err
+				}},
+				{name: "SSOReadiness", call: func() error {
+					rd, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked)
+					if err != nil {
+						return err
+					}
+					return rd.Refusal
+				}},
+				{name: "CheckSSOReady", call: func() error { return p.svc.CheckSSOReady(ctx, socket, account.SSOForLinked) }},
+				{name: "ApplySSO", call: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOForLinked) }},
+				{name: "MigrateSSO", call: func() error { return p.svc.MigrateSSO(ctx, account.SSOForLinked) }},
+			} {
+				unavailable(t, op.name, op.call)
+			}
+			me, err := p.svc.Me(ctx, pr)
+			if err != nil {
+				t.Fatalf("Me = %v", err)
+			}
+			if me.Methods.OIDCAvailable || me.CanLinkOIDC {
+				t.Errorf("Me offers single sign-on (OIDCAvailable %t, CanLinkOIDC %t), want neither", me.Methods.OIDCAvailable, me.CanLinkOIDC)
+			}
+			st, err := p.svc.State(ctx, localClient)
+			if err != nil {
+				t.Fatalf("State = %v", err)
+			}
+			if st.OIDCProvider != "" {
+				t.Errorf("State names the provider %q, want none", st.OIDCProvider)
+			}
+			if got := storedUser(t, p.mem, alice.ID).OIDC; !got.IsZero() {
+				t.Errorf("alice's link = %+v, want none", got)
+			}
+			if n, err := p.mem.UserCount(ctx); err != nil || n != 1 {
+				t.Errorf("users = %d, %v; want alice alone", n, err)
+			}
+		})
+	}
+}
+
+// TestOIDCResolvedOncePerOperation: every operation reads Config.OIDC once,
+// so none mixes two providers, whatever guards and views it runs.
+func TestOIDCResolvedOncePerOperation(t *testing.T) {
+	t.Parallel()
+	rig := newOIDCRig(t, accesstest.IdPOptions{})
+	var calls atomic.Int64
+	p := newPW(t, pwOptions{rules: provisioningOn(), edit: func(c *account.Config) {
+		c.OIDC = oidc.Method(func() *oidc.Provider { calls.Add(1); return rig.provider })
+	}})
+	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	pr := p.sessionPrincipal(t, alice, time.Now())
+	ctx := t.Context()
+	signedIn := func(token access.Secret) error {
+		next, err := p.authenticate(ctx, token)
+		if err == nil {
+			pr = next
+		}
+		return err
+	}
+	var flow callback
+	begun := func(start func(rec *httptest.ResponseRecorder) (string, error)) error {
+		rec := httptest.NewRecorder()
+		authURL, err := start(rec)
+		if err == nil {
+			flow = rig.follow(t, rec, authURL)
+		}
+		return err
+	}
+	finished := func(want account.OIDCOutcomeKind) (account.OIDCOutcome, error) {
+		out, _, err := p.svc.OIDCFinish(ctx, startClient, httptest.NewRecorder(), flow.r, flow.query)
+		if err == nil && out.Kind != want {
+			t.Errorf("OIDCFinish = %+v, want kind %d", out, want)
+		}
+		return out, err
+	}
+	for _, step := range []struct {
+		run  func() error
+		name string
+	}{
+		{name: "password_sign_in", run: func() error { _, err := p.step1(ctx, localClient, "alice", goodPassword); return err }},
+		{name: "me", run: func() error { _, err := p.svc.Me(ctx, pr); return err }},
+		{name: "state", run: func() error { _, err := p.svc.State(ctx, localClient); return err }},
+		{name: "link_begin", run: func() error {
+			return begun(func(rec *httptest.ResponseRecorder) (string, error) {
+				return p.svc.OIDCStartLink(startClient, pr, rec, startRequest(t), "/settings")
+			})
+		}},
+		{name: "link_finish", run: func() error {
+			out, err := finished(account.OutcomeLinked)
+			if err != nil {
+				return err
+			}
+			return signedIn(out.Issued.Token)
+		}},
+		{name: "sign_in_begin", run: func() error {
+			return begun(func(rec *httptest.ResponseRecorder) (string, error) {
+				return p.svc.OIDCStart(startClient, rec, startRequest(t), "/home")
+			})
+		}},
+		{name: "sign_in_finish", run: func() error { _, err := finished(account.OutcomeSignedIn); return err }},
+		{name: "step_up_begin", run: func() error {
+			return begun(func(rec *httptest.ResponseRecorder) (string, error) {
+				return p.svc.OIDCStartStepUp(startClient, pr, rec, startRequest(t), "/settings")
+			})
+		}},
+		{name: "step_up_finish", run: func() error {
+			out, err := finished(account.OutcomeSteppedUp)
+			if err != nil {
+				return err
+			}
+			return signedIn(out.Issued.Token)
+		}},
+		{name: "invite_begin", run: func() error {
+			_, _, err := inviteBegin(t, p.svc, startClient, storeInvite(t, p.mem, access.RoleUser, nil))
+			return err
+		}},
+		{name: "unlink", run: func() error { return p.svc.UnlinkOIDC(ctx, pr) }},
+		{name: "pending_read", run: func() error {
+			_, err := p.svc.PendingOIDC(localClient, pendingRequest(ctx, pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})))
+			return err
+		}},
+		{name: "link_pending", run: func() error {
+			pending := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"})
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
+			if err != nil {
+				return err
+			}
+			return signedIn(issued.Token)
+		}},
+		{name: "create_pending", run: func() error {
+			role := access.RoleUser
+			pending := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Provision: &role})
+			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, pending), "newcomer")
+			return err
+		}},
+		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
+		{name: "check_sso_ready", run: func() error { return p.svc.CheckSSOReady(ctx, socket, account.SSOForLinked) }},
+		{name: "apply_sso", run: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOAlongside) }},
+		{name: "migrate_sso", run: func() error { return p.svc.MigrateSSO(ctx, account.SSOAlongside) }},
+	} {
+		calls.Store(0)
+		if err := step.run(); err != nil {
+			t.Fatalf("%s = %v", step.name, err)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Errorf("%s resolved Config.OIDC %d times, want once", step.name, got)
+		}
+	}
+}
+
+// TestOIDCBinding_OIDCCore3_1_2_1: a flow is bound by the values its
+// authentication request named, not by the provider's pointer. A callback
+// finishes on the provider Config.OIDC resolves to then: one rebuilt with the
+// same issuer, client ID, redirect URI and flow sealer, under a rotated client
+// secret, finishes it; one with another issuer (RFC 9207 §2.4), client ID or
+// redirect URI (RFC 6749 §4.1.3) answers access.ErrOIDCFlowInvalid.
+func TestOIDCBinding_OIDCCore3_1_2_1(t *testing.T) {
+	t.Parallel()
+	const otherIssuer = "https://idp.other.example.com"
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
+	other := accesstest.NewIdP(t, accesstest.IdPOptions{URL: otherIssuer})
+	sealer := access.NewEphemeralSealer()
+	build := func(t *testing.T, at *accesstest.IdP, edit func(*oidc.Config)) *oidc.Provider {
+		t.Helper()
+		cfg := oidc.Config{
+			IssuerURL: at.Issuer(), ClientID: at.ClientID(), ClientSecret: access.NewSecret(at.ClientSecret()),
+			RedirectURL: oidcCallback, HTTPClient: at.Client(), FlowSealer: sealer, Name: "Authelia",
+		}
+		if edit != nil {
+			edit(&cfg)
+		}
+		p, err := oidc.NewProvider(t.Context(), cfg)
+		if err != nil {
+			t.Fatalf("oidc.NewProvider: %v", err)
+		}
+		return p
+	}
+	rotatedOut := func(c *oidc.Config) { c.ClientSecret = access.NewSecret("a-secret-the-idp-no-longer-accepts") }
+	for _, tc := range []struct {
+		at   *accesstest.IdP
+		edit func(*oidc.Config)
+		name string
+		ok   bool
+	}{
+		{name: "rebuilt_with_a_rotated_secret", at: idp, ok: true},
+		{name: "another_issuer", at: other},
+		{name: "another_client_id", at: idp, edit: func(c *oidc.Config) { c.ClientID = "another-client" }},
+		{name: "another_redirect_uri", at: idp, edit: func(c *oidc.Config) { c.RedirectURL = "https://" + rpID + "/elsewhere/callback" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var current atomic.Pointer[oidc.Provider]
+			current.Store(build(t, idp, rotatedOut))
+			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.OIDC = oidc.Method(current.Load) }})
+			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			linkIdentity(t, p.mem, alice, access.OIDCIdentity{Issuer: oidcIssuer, Subject: accesstest.DefaultIdPSubject})
+			rec := httptest.NewRecorder()
+			authURL, err := p.svc.OIDCStart(startClient, rec, startRequest(t), "/home")
+			if err != nil {
+				t.Fatalf("OIDCStart: %v", err)
+			}
+			cb := (&oidcRig{idp: idp}).follow(t, rec, authURL)
+			current.Store(build(t, tc.at, tc.edit))
+			out, err := complete(t, p.svc, startClient, cb)
+			switch {
+			case tc.ok && (err != nil || out.Kind != account.OutcomeSignedIn):
+				t.Errorf("OIDCFinish under %s = %+v, %v; want alice signed in", tc.name, out, err)
+			case !tc.ok && !errors.Is(err, access.ErrOIDCFlowInvalid):
+				t.Errorf("OIDCFinish under %s = %+v, %v; want access.ErrOIDCFlowInvalid", tc.name, out, err)
+			}
+		})
+	}
+}
+
+// TestProvisionName_OIDCCore5_1: a provisioned account is named by the
+// preferred_username claim when present, else by the email claim only when
+// email_verified is true (OpenID Connect Core 1.0 §5.1), through the
+// username rule (RFC 8265 §3.3). A claim the rule refuses gives no name,
+// never a fallback to the email, so the sign-in answers not linked with
+// provisioning offered and no suggestion.
+func TestProvisionName_OIDCCore5_1(t *testing.T) {
+	t.Parallel()
+	absent := func(claims ...string) map[string]any {
+		m := map[string]any{}
+		for _, c := range claims {
+			m[c] = nil
+		}
+		return m
+	}
+	for _, tc := range []struct {
+		opts accesstest.IdPOptions
+		name string
+		want string // empty: no name
+	}{
+		{name: "preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("Alice")}, want: "alice"},
+		{name: "verified_email", opts: accesstest.IdPOptions{Claims: map[string]any{"preferred_username": nil, "email": "Bob@Example.com"}}, want: "bob@example.com"},
+		{name: "preferred_username_without_email", opts: accesstest.IdPOptions{PreferredUsername: new("carol"), Claims: absent("email")}, want: "carol"},
+		{name: "empty_preferred_username_falls_to_the_email", opts: accesstest.IdPOptions{PreferredUsername: new(""), Claims: map[string]any{"email": "dana@example.com"}}, want: "dana@example.com"},
+		{name: "neither", opts: accesstest.IdPOptions{Claims: absent("preferred_username", "email")}},
+		{name: "unverified_email", opts: accesstest.IdPOptions{EmailVerified: false, Claims: map[string]any{"preferred_username": nil, "email": "erin@example.com"}}},
+		{name: "refused_preferred_username", opts: accesstest.IdPOptions{PreferredUsername: new("a b"), Claims: map[string]any{"email": "frank@example.com"}}},
+		{name: "refused_email", opts: accesstest.IdPOptions{Claims: map[string]any{"preferred_username": nil, "email": "a b@example.com"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOIDCFixture(t, newOIDCRig(t, tc.opts), pwOptions{rules: provisioningOn()})
+			mustOwner(t, f.mem, "root")
+			out, cookie, err := finishPending(t, f.svc, localClient, f.signInFlow(t))
+			if err != nil {
+				t.Fatalf("OIDCFinish = %v", err)
+			}
+			if tc.want != "" {
+				if out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != tc.want {
+					t.Errorf("OIDCFinish = %+v, want an account named %q signed in", out, tc.want)
+				}
+				return
+			}
+			if out.Kind != account.OutcomeNotLinked || cookie == nil {
+				t.Fatalf("OIDCFinish = %+v, pending cookie %v; want not linked", out, cookie)
+			}
+			if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate || v.SuggestedUsername != "" {
+				t.Errorf("pending link %+v, want provisioning offered, no suggested name", v)
+			}
+			if n, err := f.mem.UserCount(t.Context()); err != nil || n != 1 {
+				t.Errorf("users after a sign-in with no name = %d, %v; want the owner alone", n, err)
+			}
+		})
+	}
+}

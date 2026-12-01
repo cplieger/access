@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"net/http/httptest"
 	"slices"
 	"sync"
 	"testing"
@@ -83,10 +84,10 @@ func policyVariants() []operation {
 		}},
 		// A refusing Policy makes the callback
 		// answer NotLinked, not an error.
-		{name: "OIDCComplete_provisioning", class: classPublic, refused: errNotLinked, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			flow, claims := w.rig.signInFlow(t)
+		{name: "OIDCFinish_provisioning", class: classPublic, refused: errNotLinked, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			cb := w.signInFlow(t)
 			return opCall{run: func(ctx context.Context) error {
-				out, err := w.svc.OIDCComplete(ctx, localClient, flow, claims)
+				out, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
 				if err == nil && out.Kind == account.OutcomeNotLinked {
 					return errNotLinked
 				}

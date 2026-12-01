@@ -1,0 +1,182 @@
+// Package wiring joins account to the passkey and single sign-on engines.
+// Only packages under access's import path can import it (the Go
+// internal-directory rule), so only webauthn.Method and oidc.Method build a
+// non-zero carrier, which account names by its PasskeyMethod and OIDCMethod
+// aliases. The types that cross between account and an engine are written in
+// root and standard-library types only, since this package imports no engine.
+package wiring
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/cplieger/access"
+)
+
+// Passkeys carries the passkey operation set. The zero value wires nothing.
+type Passkeys struct {
+	resolve func() (PasskeyOps, bool)
+}
+
+// NewPasskeys answers the carrier over resolve, and the zero value for a nil
+// resolve.
+func NewPasskeys(resolve func() (PasskeyOps, bool)) Passkeys { return Passkeys{resolve: resolve} }
+
+// PasskeysWired reports whether p is non-zero, without resolving it, so a
+// relying party that is off now still reads as wired.
+func PasskeysWired(p Passkeys) bool { return p.resolve != nil }
+
+// ResolvePasskeys answers the operation set p's engine builds now, and false
+// when p is zero or the engine is off now.
+func ResolvePasskeys(p Passkeys) (PasskeyOps, bool) {
+	if p.resolve == nil {
+		return PasskeyOps{}, false
+	}
+	return p.resolve()
+}
+
+// OIDC carries the single sign-on operation set. The zero value wires
+// nothing.
+type OIDC struct {
+	resolve func() (OIDCOps, bool)
+}
+
+// NewOIDC answers the carrier over resolve, and the zero value for a nil
+// resolve.
+func NewOIDC(resolve func() (OIDCOps, bool)) OIDC { return OIDC{resolve: resolve} }
+
+// OIDCWired reports whether o is non-zero, without resolving it, so a
+// provider that is off now still reads as wired.
+func OIDCWired(o OIDC) bool { return o.resolve != nil }
+
+// ResolveOIDC answers the operation set o's engine builds now, and false when
+// o is zero or the engine is off now.
+func ResolveOIDC(o OIDC) (OIDCOps, bool) {
+	if o.resolve == nil {
+		return OIDCOps{}, false
+	}
+	return o.resolve()
+}
+
+// Ceremony is a begun passkey ceremony, opaque outside the engine that sealed
+// it.
+type Ceremony struct {
+	state any
+}
+
+// SealCeremony wraps an engine's ceremony state.
+func SealCeremony(state any) Ceremony { return Ceremony{state: state} }
+
+// OpenCeremony answers c's state and true when it was sealed as an S, and
+// false for any other state and for the zero Ceremony.
+func OpenCeremony[S any](c Ceremony) (S, bool) {
+	s, ok := c.state.(S)
+	return s, ok
+}
+
+// PasskeyOps is one relying party's passkey operations. Every begin and
+// finish takes account's clock, so the ceremony's expiry and account's
+// pending cache read one time.
+type PasskeyOps struct {
+	// BeginRegistration answers the PublicKeyCredentialCreationOptionsJSON
+	// dictionary (WebAuthn L3 §5.1) for u, excluding creds.
+	BeginRegistration func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
+	// BeginReauthentication answers the PublicKeyCredentialRequestOptionsJSON
+	// dictionary allowing creds.
+	BeginReauthentication func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
+	// BeginLogin answers a PublicKeyCredentialRequestOptionsJSON dictionary
+	// for a discoverable credential.
+	BeginLogin func(origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
+	// FinishRegistration answers the new credential, its Name empty.
+	FinishRegistration func(u *access.User, c Ceremony, response io.Reader, now time.Time) (access.PasskeyCredential, error)
+	// FinishAssertion verifies a login or a reauthentication, reaching the
+	// credential only through find, and stores nothing.
+	FinishAssertion func(ctx context.Context, c Ceremony, response io.Reader, find PasskeyFinder, now time.Time) (PasskeyAssertion, error)
+	// Name answers an authenticator's friendly name, unique among existing.
+	Name func(aaguid []byte, existing []string) string
+	// Signals answers the Signal API payloads for u and creds, which the
+	// caller filters to ID; it reads nothing else.
+	Signals func(u *access.User, creds []access.PasskeyCredential) json.RawMessage
+	// ID is the relying party's ID.
+	ID string
+}
+
+// PasskeyFinder answers the account an assertion is for and its credential
+// record credentialID, found false when either is unknown (WebAuthn L3 §7.2,
+// the identification step): for a login, the account whose WebAuthn user
+// handle is userHandle; for a reauthentication, the user identified before
+// the ceremony, userHandle being the one the ceremony was begun for.
+// FinishAssertion refuses an answer whose user handle is not userHandle.
+type PasskeyFinder func(ctx context.Context, userHandle, credentialID []byte) (user *access.User, cred access.PasskeyCredential, found bool, err error)
+
+// PasskeyAssertion is a verified assertion and the custody update account
+// writes for it.
+type PasskeyAssertion struct {
+	// Update.CloneWarning reports the sign count's regression
+	// (WebAuthn L3 §7.2, the signCount step).
+	Update       access.PasskeyLoginUpdate
+	User         *access.User
+	CredentialID []byte
+}
+
+// OIDCOps is one provider's single sign-on operations.
+type OIDCOps struct {
+	// Begin seals req in the flow cookie derived from session, a cookie
+	// config the caller validated, and answers the provider's authorization
+	// URL.
+	Begin func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req OIDCBegin) (authURL string, err error)
+	// Finish verifies cb against the flow cookie derived from session, a
+	// cookie config the caller validated, and answers the flow and the ID
+	// token's claims.
+	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (OIDCFlow, OIDCClaims, error)
+	// Issuer is the provider's issuer identifier.
+	Issuer string
+	// Name is the provider's display name in its RFC 8266 enforced form.
+	Name string
+}
+
+// OIDCIntent is what a single sign-on flow is for. The flow cookie seals its
+// value, so a flow begun before an upgrade finishes after it.
+type OIDCIntent string
+
+// The four intents.
+const (
+	OIDCSignIn OIDCIntent = "signin"
+	OIDCLink   OIDCIntent = "link"   // from a session; links on return
+	OIDCStepUp OIDCIntent = "stepup" // from a session; re-proves on return
+	OIDCInvite OIDCIntent = "invite" // from an invite; creates the account on return
+)
+
+// OIDCBegin is what a flow is begun for. SessionID and UserID belong to
+// OIDCLink and OIDCStepUp, InviteHash to OIDCInvite.
+type OIDCBegin struct {
+	Intent     OIDCIntent
+	SessionID  string
+	Redirect   string
+	InviteHash []byte
+	UserID     int64
+}
+
+// OIDCFlow is the flow Finish opened from the flow cookie.
+type OIDCFlow struct {
+	BeganAt    time.Time
+	Intent     OIDCIntent
+	SessionID  string
+	Redirect   string
+	InviteHash []byte
+	UserID     int64
+}
+
+// OIDCClaims are what account reads from a verified ID token. Strings holds
+// every claim whose value is a string, as one element, or an array of
+// strings (OpenID Connect Core 1.0 §5.1).
+type OIDCClaims struct {
+	Strings           map[string][]string
+	Identity          access.OIDCIdentity
+	PreferredUsername string
+	Email             string
+	EmailVerified     bool
+}

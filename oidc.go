@@ -1,0 +1,56 @@
+package access
+
+import "errors"
+
+// MaxOIDCRedirectBytes is the longest return path a single sign-on begin
+// accepts; a longer one is [ErrOIDCRedirectTooLong].
+const MaxOIDCRedirectBytes = 512
+
+// Errors of single sign-on.
+var (
+	// ErrOIDCDiscovery reports a provider that could not be reached: a
+	// connection or TLS failure, a timeout, a redirect or an answer other
+	// than 200. A retry can succeed.
+	ErrOIDCDiscovery = errors.New("access: OIDC provider discovery failed")
+	// ErrOIDCProviderInvalid reports a provider that answered with a
+	// discovery document or JWK Set access will not use. Only the provider's
+	// own configuration, or the issuer URL, can fix it, so an app shows it on
+	// the issuer field rather than retrying soon. It never matches
+	// ErrOIDCDiscovery.
+	ErrOIDCProviderInvalid = errors.New("access: OIDC provider configuration refused")
+	// ErrOIDCExchange reports a failed authorization-code exchange.
+	ErrOIDCExchange = errors.New("access: OIDC code exchange failed")
+	// ErrOIDCTokenInvalid reports an ID token that failed verification.
+	ErrOIDCTokenInvalid = errors.New("access: OIDC ID token verification failed")
+	// ErrOIDCNonceMismatch reports an ID token whose nonce is not the flow's.
+	ErrOIDCNonceMismatch = errors.New("access: OIDC nonce mismatch")
+	// ErrOIDCFlowInvalid reports a flow cookie that is missing, forged,
+	// expired, sealed by another provider or answered with another state, and
+	// a malformed or cross-site begin.
+	ErrOIDCFlowInvalid = errors.New("access: OIDC sign-in flow invalid")
+	// ErrOIDCStaleAuthentication reports a flow of any intent but sign-in
+	// whose ID token's auth_time is absent or more than 60 seconds before the
+	// flow began.
+	ErrOIDCStaleAuthentication = errors.New("access: the OIDC provider did not authenticate the user again")
+	// ErrOIDCRedirectTooLong reports a return path over
+	// [MaxOIDCRedirectBytes].
+	ErrOIDCRedirectTooLong = errors.New("access: OIDC redirect longer than MaxOIDCRedirectBytes")
+)
+
+// OIDCProviderError is the provider's error answer to the authorization
+// request, read only after the callback's state matched the flow's.
+type OIDCProviderError struct {
+	// Code is one of the codes of RFC 6749 section 4.1.2.1, or "other" for
+	// any other value. The provider's error_description is never read.
+	Code string
+}
+
+func (e *OIDCProviderError) Error() string { return "access: the OIDC provider answered " + e.Code }
+
+// OIDCCallback is what the provider sent on its redirect to the callback
+// (RFC 6749 sections 4.1.2 and 4.1.2.1), decoded once by the caller.
+type OIDCCallback struct {
+	State string
+	Code  string
+	Error string
+}

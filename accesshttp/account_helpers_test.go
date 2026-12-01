@@ -2,13 +2,13 @@ package accesshttp
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
-	"github.com/cplieger/access/webauthn"
 )
 
 // stubAccount answers every account operation, by its method name, with
@@ -57,9 +57,9 @@ func (s stubAccount) PasswordLogin(ctx context.Context, c account.Client, in acc
 	return stubbed(s, "PasswordLogin", func() (account.LoginResult, error) { return s.accountAPI.PasswordLogin(ctx, c, in) })
 }
 
-func (s stubAccount) PasskeyLoginBegin(ctx context.Context, c account.Client, origin webauthn.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
+func (s stubAccount) PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "PasskeyLoginBegin", func() (account.PendingCeremony, error) {
-		return s.accountAPI.PasskeyLoginBegin(ctx, c, origin, mode)
+		return s.accountAPI.PasskeyLoginBegin(ctx, c, origin)
 	})
 }
 
@@ -69,36 +69,47 @@ func (s stubAccount) PasskeyLoginFinish(ctx context.Context, c account.Client, c
 	})
 }
 
-func (s stubAccount) AdmitOIDC(c account.Client) (*oidc.Provider, error) {
-	return stubbed(s, "AdmitOIDC", func() (*oidc.Provider, error) { return s.accountAPI.AdmitOIDC(c) })
+func (s stubAccount) OIDCStart(c account.Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	return stubbed(s, "OIDCStart", func() (string, error) { return s.accountAPI.OIDCStart(c, w, r, redirect) })
 }
 
-func (s stubAccount) AdmitOIDCSession(c account.Client, p access.Principal) (*oidc.Provider, error) {
-	return stubbed(s, "AdmitOIDCSession", func() (*oidc.Provider, error) { return s.accountAPI.AdmitOIDCSession(c, p) })
+func (s stubAccount) OIDCStartLink(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	return stubbed(s, "OIDCStartLink", func() (string, error) { return s.accountAPI.OIDCStartLink(c, p, w, r, redirect) })
 }
 
-func (s stubAccount) OIDCComplete(ctx context.Context, c account.Client, flow oidc.Flow, claims oidc.Claims) (account.OIDCOutcome, error) {
-	return stubbed(s, "OIDCComplete", func() (account.OIDCOutcome, error) { return s.accountAPI.OIDCComplete(ctx, c, flow, claims) })
+func (s stubAccount) OIDCStartStepUp(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	return stubbed(s, "OIDCStartStepUp", func() (string, error) { return s.accountAPI.OIDCStartStepUp(c, p, w, r, redirect) })
 }
 
-func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, pending account.PendingLink) (account.Issued, account.Me, error) {
+func (s stubAccount) OIDCFinish(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error) {
+	if ok, err := s.answer("OIDCFinish"); ok {
+		return account.OIDCOutcome{}, "", err
+	}
+	return s.accountAPI.OIDCFinish(ctx, c, w, r, cb)
+}
+
+func (s stubAccount) PendingOIDC(c account.Client, r *http.Request) (account.PendingLinkView, error) {
+	return stubbed(s, "PendingOIDC", func() (account.PendingLinkView, error) { return s.accountAPI.PendingOIDC(c, r) })
+}
+
+func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error) {
 	if ok, err := s.answer("LinkPendingOIDC"); ok {
 		return account.Issued{}, account.Me{}, err
 	}
-	return s.accountAPI.LinkPendingOIDC(ctx, p, pending)
+	return s.accountAPI.LinkPendingOIDC(ctx, p, w, r)
 }
 
-func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, token access.Secret) (oidc.BeginRequest, error) {
-	return stubbed(s, "AcceptInviteOIDCBegin", func() (oidc.BeginRequest, error) { return s.accountAPI.AcceptInviteOIDCBegin(ctx, c, token) })
+func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
+	return stubbed(s, "AcceptInviteOIDCBegin", func() (string, error) { return s.accountAPI.AcceptInviteOIDCBegin(ctx, c, w, r, token) })
 }
 
-func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, pending account.PendingLink, username string) (account.SignedIn, error) {
-	return stubbed(s, "CreatePendingOIDC", func() (account.SignedIn, error) { return s.accountAPI.CreatePendingOIDC(ctx, c, pending, username) })
+func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string) (account.SignedIn, error) {
+	return stubbed(s, "CreatePendingOIDC", func() (account.SignedIn, error) { return s.accountAPI.CreatePendingOIDC(ctx, c, w, r, username) })
 }
 
-func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, pending account.PendingLink, username string, secret access.Secret) (account.SignedIn, error) {
+func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (account.SignedIn, error) {
 	return stubbed(s, "LinkPendingOIDCByAdmin", func() (account.SignedIn, error) {
-		return s.accountAPI.LinkPendingOIDCByAdmin(ctx, c, pending, username, secret)
+		return s.accountAPI.LinkPendingOIDCByAdmin(ctx, c, w, r, username, secret)
 	})
 }
 
@@ -162,7 +173,7 @@ func (s stubAccount) ReenableMethod(ctx context.Context, p access.Principal, met
 	return stubbedErr(s, "ReenableMethod", func() error { return s.accountAPI.ReenableMethod(ctx, p, method) })
 }
 
-func (s stubAccount) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "StepUpPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.StepUpPasskeyBegin(ctx, p, origin)
 	})
@@ -178,7 +189,7 @@ func (s stubAccount) Passkeys(ctx context.Context, p access.Principal) ([]accoun
 	return stubbed(s, "Passkeys", func() ([]account.Passkey, error) { return s.accountAPI.Passkeys(ctx, p) })
 }
 
-func (s stubAccount) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin webauthn.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
+func (s stubAccount) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
 	return stubbed(s, "PasskeyRegisterBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.PasskeyRegisterBegin(ctx, c, p, origin, proof)
 	})
@@ -188,7 +199,7 @@ func (s stubAccount) SignInWithCode(ctx context.Context, c account.Client, ticke
 	return stubbed(s, "SignInWithCode", func() (account.LoginResult, error) { return s.accountAPI.SignInWithCode(ctx, c, ticket, code) })
 }
 
-func (s stubAccount) SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "SecondFactorPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.SecondFactorPasskeyBegin(ctx, c, ticket, origin)
 	})
@@ -206,7 +217,7 @@ func (s stubAccount) SetCredentialPassword(ctx context.Context, c account.Client
 	})
 }
 
-func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "SetCredentialPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.SetCredentialPasskeyBegin(ctx, c, ticket, origin)
 	})
@@ -226,7 +237,7 @@ func (s stubAccount) PendingTOTPFinish(ctx context.Context, c account.Client, ti
 	return stubbed(s, "PendingTOTPFinish", func() (account.EnrolmentResult, error) { return s.accountAPI.PendingTOTPFinish(ctx, c, ticket, code) })
 }
 
-func (s stubAccount) PendingPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (s stubAccount) PendingPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "PendingPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.PendingPasskeyBegin(ctx, c, ticket, origin)
 	})
@@ -288,8 +299,8 @@ func (s stubAccount) RemovePasskey(ctx context.Context, c account.Client, p acce
 	return stubbedErr(s, "RemovePasskey", func() error { return s.accountAPI.RemovePasskey(ctx, c, p, id, proof) })
 }
 
-func (s stubAccount) WebAuthnSignals(ctx context.Context, p access.Principal) (webauthn.Signals, error) {
-	return stubbed(s, "WebAuthnSignals", func() (webauthn.Signals, error) { return s.accountAPI.WebAuthnSignals(ctx, p) })
+func (s stubAccount) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {
+	return stubbed(s, "WebAuthnSignals", func() (json.RawMessage, error) { return s.accountAPI.WebAuthnSignals(ctx, p) })
 }
 
 func (s stubAccount) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) {

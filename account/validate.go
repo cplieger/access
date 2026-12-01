@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
@@ -36,7 +35,7 @@ func canonicalUsername(name string) (string, error) {
 // then the breach check per r.Breach. A caller whose ctx ended during the
 // breach check gets that context's error under either mode, with no WARN:
 // fail-open covers only the breach service failing to answer.
-func (s *Service) checkPassword(ctx context.Context, r Rules, username string, pw access.Secret) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) checkPassword(ctx context.Context, r opRules, username string, pw access.Secret) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	text := pw.Reveal()
 	if err := access.ValidatePasswordLength(text); err != nil {
 		return err
@@ -67,26 +66,18 @@ func (s *Service) checkPassword(ctx context.Context, r Rules, username string, p
 	}
 }
 
-// checkLine is the display-text rule: valid UTF-8 of at most maxRunes runes
-// on one line, holding no character lineBreaking reports.
-func checkLine(field, text string, maxRunes int) error {
-	if !utf8.ValidString(text) {
-		return &TextError{Field: field, Reason: ReasonDisallowedCharacter}
+// checkName is the rule for a name a person types: access.NormalizeDisplayName
+// at maxRunes, answering the form to store. A name that maps to empty answers
+// "" with no error, for the caller to clear the field or refuse it.
+func checkName(field, text string, maxRunes int) (string, error) {
+	name, err := access.NormalizeDisplayName(text, maxRunes)
+	switch {
+	case errors.Is(err, access.ErrDisplayNameEmpty):
+		return "", nil
+	case errors.Is(err, access.ErrDisplayNameTooLong):
+		return "", &TextError{Field: field, Reason: ReasonTooLong}
+	case err != nil:
+		return "", &TextError{Field: field, Reason: ReasonDisallowedCharacter}
 	}
-	for _, r := range text {
-		if lineBreaking(r) {
-			return &TextError{Field: field, Reason: ReasonDisallowedCharacter}
-		}
-	}
-	if utf8.RuneCountInString(text) > maxRunes {
-		return &TextError{Field: field, Reason: ReasonTooLong}
-	}
-	return nil
-}
-
-// lineBreaking reports a character that breaks a displayed line or reorders
-// it: a control (tab and newline included), a bidi control, or a line or
-// paragraph separator.
-func lineBreaking(r rune) bool {
-	return unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp)
+	return name, nil
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/webauthn"
 )
 
 // writeCalls names every faultStore call that writes.
@@ -402,7 +403,8 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 
 func TestUsersMethods(t *testing.T) {
 	t.Parallel()
-	w := newAdminWorld(t, options{}, nil)
+	rp := newRP(t)
+	w := newAdminWorld(t, options{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) }}, nil)
 	pw := passwordUser(t, w.f.mem, fastHasher(t), "pat", goodPassword)
 	addPasskey(t, w.f.mem, pw, "example.com")
 	addPasskey(t, w.f.mem, pw, "example.com")

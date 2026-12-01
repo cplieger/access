@@ -44,7 +44,7 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	return PasswordSet{Issued: is}, err
 }
 
-func (s *Service) firstPassword(ctx context.Context, r Rules, c Client, p access.Principal, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	hash, err := s.hasher.Hash(ctx, password.Reveal())
 	if err != nil {
 		return PasswordSet{}, err
@@ -79,7 +79,7 @@ func (s *Service) firstPassword(ctx context.Context, r Rules, c Client, p access
 	return PasswordSet{Issued: Issued{Token: ch.rot.token, Session: ch.rot.session}, RecoveryCode: shown}, nil
 }
 
-func (s *Service) changePassword(ctx context.Context, r Rules, c Client, p access.Principal, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	a, err := s.ownAttempt(c, p)
 	if err != nil {
 		return Issued{}, err
@@ -167,7 +167,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 // removePasswordIn is RemovePassword's change: the verified hash still
 // stored and the last-method guard re-run in tx, then the removal, the
 // rotation and the entries.
-func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r Rules, a *passwordAttempt, p access.Principal) (rotated, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, p access.Principal) (rotated, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	stored, cleared, err := commitVerified(ctx, tx, a)
 	if err != nil {
 		return rotated{}, err
@@ -205,19 +205,19 @@ func (s *Service) dropSecondFactors(ctx context.Context, tx Tx, j *journal, u *a
 
 // beginRecentSession is the head of a change to p's own credential:
 // beginOver, then recentSession.
-func (s *Service) beginRecentSession(rule plainRule, secure bool, p access.Principal) (Rules, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+func (s *Service) beginRecentSession(rule plainRule, secure bool, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(rule, secure)
 	if err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	if err := s.recentSession(r, p); err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	return r, nil
 }
 
 // recentSession admits a full session within r.RecentAuth.
-func (s *Service) recentSession(r Rules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) recentSession(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	if err := requireSession(p); err != nil {
 		return err
 	}
@@ -265,7 +265,7 @@ type credentialChange struct {
 // Rules.RevokeKeysOnCredentialChange, deletes the user's keys and their
 // tokens, all in the caller's Update. A u, as tx read it, that is a dormant
 // user is ErrSSOOnly.
-func (s *Service) changeCredential(ctx context.Context, tx Tx, r Rules, p access.Principal, u *access.User, ch *credentialChange) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p access.Principal, u *access.User, ch *credentialChange) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	*ch = credentialChange{}
 	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
 		return err

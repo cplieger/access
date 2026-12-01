@@ -38,7 +38,8 @@ func serveLoginSecondPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func serveLoginSecondPasskeyFinish(h *Handler, c *call) error {
@@ -109,7 +110,8 @@ func serveLoginSetPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func serveLoginSetPasskeyFinish(h *Handler, c *call) error {
@@ -176,7 +178,8 @@ func servePendingPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func servePendingPasskeyFinish(h *Handler, c *call) error {

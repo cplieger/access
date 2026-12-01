@@ -1,10 +1,10 @@
 package account
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/webauthn"
 )
 
 // SignedIn is a new session for a sign-in, a setup or an invite acceptance.
@@ -60,6 +60,11 @@ type State struct {
 	PlainSession *access.SessionTimeouts
 	// HTTPSOrigin is Rules.HTTPSOrigin on a plain request, else empty.
 	HTTPSOrigin string
+	// OIDCProvider is the provider's display name, the enforced
+	// oidc.Config.Name, whenever single sign-on is wired and its provider
+	// is built, on any transport; empty otherwise. It names the provider,
+	// and HTTPSRequired says whether this transport offers it.
+	OIDCProvider string
 	// HTTPSRequired is each offered feature the request's transport
 	// withholds, in the HTTPSFeature constants' order; empty when secure.
 	HTTPSRequired []HTTPSFeature
@@ -68,9 +73,9 @@ type State struct {
 	// Registration is Rules.Registration, and RegistrationOff under the
 	// stored mode SSOOnly, which refuses every registration.
 	Registration RegistrationMode
-	// PasswordLogin, Passkeys and OIDC are each offered and admitted over
-	// the request's transport.
-	SetupRequired, PasswordLogin, Passkeys, OIDC bool
+	// PasswordLogin and Passkeys are each offered and admitted over the
+	// request's transport.
+	SetupRequired, PasswordLogin, Passkeys bool
 	// Secure is the request's Client.Secure.
 	Secure bool
 	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.
@@ -96,34 +101,28 @@ const (
 // PendingCeremony is a begun WebAuthn ceremony, held by the service until
 // its finish call takes it.
 type PendingCeremony struct {
-	Creation  *webauthn.CredentialCreation  // registration ceremonies
-	Assertion *webauthn.CredentialAssertion // login, step-up
-	ID        string                        // 256-bit random hex; the X-Auth-Ceremony value
+	ID string // 256-bit random hex; the X-Auth-Ceremony value
+	// Options is the dictionary the browser's parse*OptionsFromJSON reads
+	// (WebAuthn L3 §5.1.8, §5.1.9): PublicKeyCredentialCreationOptionsJSON
+	// for a registration, PublicKeyCredentialRequestOptionsJSON for a sign-in
+	// or step-up, every binary member unpadded base64url. Hand it to the page
+	// as it is; the page sets the mediation.
+	Options json.RawMessage
 }
 
-// PendingLink is an OIDC identity no account is linked to yet.
-type PendingLink struct {
-	// Provision is set when provisioning admitted the identity but its name
-	// was taken, so CreatePendingOIDC may create an account with this role.
-	Provision *Provision
-	// Invite is set instead, to the invite's stored hash, when an invite's
-	// callback found its name taken, so CreatePendingOIDC may accept it.
-	Invite       access.Hash
+// PendingLinkView is what PendingOIDC shows of the single sign-on identity
+// a not-linked callback left in the pending cookie; it never holds the
+// identity's subject.
+type PendingLinkView struct {
+	Issuer       string
 	UsernameHint string // preferred_username as sent, display only
 	Email        string // only when email_verified
 	// SuggestedUsername is the default name for CreatePendingOIDC, set only
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
-	Identity          access.OIDCIdentity
-}
-
-// CanCreate reports whether CreatePendingOIDC may create an account for p.
-func (p *PendingLink) CanCreate() bool { return p.Provision != nil || !p.Invite.IsZero() }
-
-// Provision is what the callback that admitted a pending identity decided
-// for its account.
-type Provision struct {
-	Role access.Role
+	// CanCreate reports whether CreatePendingOIDC may create an account for
+	// the identity: provisioning or an invite offered one.
+	CanCreate bool
 }
 
 // OIDCOutcomeKind is which arm of an OIDCOutcome is set.
@@ -137,12 +136,12 @@ const (
 	OutcomeSteppedUp
 )
 
-// OIDCOutcome is what an OIDC callback did.
+// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked carries no
+// more than its kind: the pending cookie holds the identity.
 type OIDCOutcome struct {
-	Redirect string      // the sealed redirect, already validated
-	Pending  PendingLink // OutcomeNotLinked
-	Issued   Issued      // OutcomeLinked, OutcomeSteppedUp: the rotated session
-	SignedIn SignedIn    // OutcomeSignedIn
+	Redirect string   // the sealed redirect, already validated
+	Issued   Issued   // OutcomeLinked, OutcomeSteppedUp: the rotated session
+	SignedIn SignedIn // OutcomeSignedIn
 	Kind     OIDCOutcomeKind
 }
 
@@ -202,7 +201,7 @@ type MethodLock struct {
 type Methods struct {
 	TOTP              TOTPState
 	Locks             []MethodLock // locked methods only
-	PasskeyCount      int
+	PasskeyCount      int          // the passkeys held; 0 while Config.Passkeys is unwired
 	HasPassword       bool
 	OIDCLinked        bool
 	OIDCAvailable     bool
@@ -262,9 +261,9 @@ type ListedUser struct {
 	// at read; nil when no key has acted on the user.
 	KeyLineage []int64
 	User       access.User
-	// PasskeyCount is how many passkeys the user holds, read with the list;
-	// with User.PasswordHash and User.OIDC it is the user's sign-in methods
-	// on the admin list.
+	// PasskeyCount is how many passkeys the user holds, read with the list,
+	// 0 while Config.Passkeys is unwired; with User.PasswordHash and
+	// User.OIDC it is the user's sign-in methods on the admin list.
 	PasskeyCount int
 	// LocalMethodsDormant is the stored SSO mode, read once for the list,
 	// keeping the user's password and passkeys dormant.

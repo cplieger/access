@@ -1,9 +1,10 @@
 // Package access holds the building blocks of sign-in: the Authenticator
 // that guards a route with session and idle/absolute timeouts, Argon2id
 // password hashing in PHC string format, session and API-key tokens, cookies,
-// Secret, Hash and Sealer, and the role check. Passkeys live in webauthn,
-// TOTP codes in totp, OIDC in oidc, the account operations in account and
-// their routes in accesshttp.
+// Secret, Hash and Sealer, the role check, the display-name check, the
+// browser Origin, and the errors and limits of passkey and single sign-on
+// operations. Passkeys live in webauthn, TOTP codes in totp, OIDC in oidc,
+// the account operations in account and their routes in accesshttp.
 package access
 
 import (

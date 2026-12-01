@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc/internal/jsonmember"
 )
 
@@ -16,7 +17,7 @@ type claimRules struct {
 	issuer   string
 	clientID string
 	nonce    string
-	flow     Flow
+	flow     wiring.OIDCFlow
 }
 
 const (
@@ -46,31 +47,31 @@ type idClaims struct {
 	hasAZP, hasNBF  bool
 }
 
-// checkIDToken checks payload, a verified JWS payload, as an ID token
-// (OpenID Connect Core 1.0 §2, §3.1.3.7 steps 2 to 12) and decodes its
-// Claims. Every claim is read and type-checked before any is compared. A
-// malformed or failing claim is ErrTokenInvalid, a nonce that is a string
-// other than the sealed one ErrNonceMismatch, and any intent but sign-in whose
+// checkIDToken checks payload, a verified JWS payload, as an ID token (OpenID
+// Connect Core 1.0 §2, §3.1.3.7 steps 2 to 12) and decodes its claims. Every
+// claim is read and type-checked before any is compared. A malformed or failing
+// claim is access.ErrOIDCTokenInvalid, a nonce that is a string other than the
+// sealed one access.ErrOIDCNonceMismatch, and any intent but sign-in whose
 // auth_time is absent or more than 60 seconds before the flow began
-// ErrStaleAuthentication.
-func checkIDToken(payload []byte, r *claimRules) (Claims, error) {
+// access.ErrOIDCStaleAuthentication.
+func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	m, err := jsonmember.Object(payload)
 	if err != nil {
-		return Claims{}, fmt.Errorf("%w: payload: %w", ErrTokenInvalid, err)
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: payload: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	ic, err := readIDClaims(m)
 	if err != nil {
-		return Claims{}, err
+		return wiring.OIDCClaims{}, err
 	}
-	c, err := decodeClaims(m)
+	c, authTime, err := decodeClaims(m)
 	if err != nil {
-		return Claims{}, err
+		return wiring.OIDCClaims{}, err
 	}
 	if err := r.compare(&ic); err != nil {
-		return Claims{}, err
+		return wiring.OIDCClaims{}, err
 	}
-	if r.flow.Intent != IntentSignIn && (c.AuthTime.IsZero() || c.AuthTime.Before(r.flow.BeganAt.Add(-authTimeSkew))) {
-		return Claims{}, ErrStaleAuthentication
+	if r.flow.Intent != wiring.OIDCSignIn && (authTime.IsZero() || authTime.Before(r.flow.BeganAt.Add(-authTimeSkew))) {
+		return wiring.OIDCClaims{}, access.ErrOIDCStaleAuthentication
 	}
 	c.Identity = access.OIDCIdentity{Issuer: r.issuer, Subject: ic.sub}
 	return c, nil
@@ -78,7 +79,7 @@ func checkIDToken(payload []byte, r *claimRules) (Claims, error) {
 
 // readIDClaims reads, by kind, the claims Core 1.0 §2 and §3.1.3.7 require or
 // bound: a missing required claim, or one of the wrong kind, null included
-// except on nbf, is ErrTokenInvalid.
+// except on nbf, is access.ErrOIDCTokenInvalid.
 func readIDClaims(m map[string]jsontext.Value) (idClaims, error) {
 	var ic idClaims
 	if err := ic.readParties(m); err != nil {
@@ -86,14 +87,14 @@ func readIDClaims(m map[string]jsontext.Value) (idClaims, error) {
 	}
 	var ok bool
 	if ic.exp, ok = jsonmember.NumericDate(m["exp"]); !ok {
-		return idClaims{}, fmt.Errorf("%w: exp is not a NumericDate", ErrTokenInvalid)
+		return idClaims{}, fmt.Errorf("%w: exp is not a NumericDate", access.ErrOIDCTokenInvalid)
 	}
 	if ic.iat, ok = jsonmember.NumericDate(m["iat"]); !ok {
-		return idClaims{}, fmt.Errorf("%w: iat is not a NumericDate", ErrTokenInvalid)
+		return idClaims{}, fmt.Errorf("%w: iat is not a NumericDate", access.ErrOIDCTokenInvalid)
 	}
 	if v, present := nonNull(m, "nbf"); present {
 		if ic.nbf, ok = jsonmember.NumericDate(v); !ok {
-			return idClaims{}, fmt.Errorf("%w: nbf is not a NumericDate", ErrTokenInvalid)
+			return idClaims{}, fmt.Errorf("%w: nbf is not a NumericDate", access.ErrOIDCTokenInvalid)
 		}
 		ic.hasNBF = true
 	}
@@ -104,24 +105,24 @@ func readIDClaims(m map[string]jsontext.Value) (idClaims, error) {
 func (ic *idClaims) readParties(m map[string]jsontext.Value) error {
 	var ok bool
 	if ic.iss, ok = jsonmember.String(m["iss"]); !ok {
-		return fmt.Errorf("%w: iss is not a string", ErrTokenInvalid)
+		return fmt.Errorf("%w: iss is not a string", access.ErrOIDCTokenInvalid)
 	}
 	if ic.sub, ok = jsonmember.String(m["sub"]); !ok || !validSubject(ic.sub) {
-		return fmt.Errorf("%w: sub is not 1 to %d printable ASCII characters", ErrTokenInvalid, maxSubjectBytes)
+		return fmt.Errorf("%w: sub is not 1 to %d printable ASCII characters", access.ErrOIDCTokenInvalid, maxSubjectBytes)
 	}
 	if one, isString := jsonmember.String(m["aud"]); isString {
 		ic.aud = []string{one}
 	} else if ic.aud, ok = jsonmember.Strings(m["aud"]); !ok || len(ic.aud) == 0 {
-		return fmt.Errorf("%w: aud is not a string or a non-empty array of strings", ErrTokenInvalid)
+		return fmt.Errorf("%w: aud is not a string or a non-empty array of strings", access.ErrOIDCTokenInvalid)
 	}
 	if v, present := m["azp"]; present {
 		if ic.azp, ok = jsonmember.String(v); !ok {
-			return fmt.Errorf("%w: azp is not a string", ErrTokenInvalid)
+			return fmt.Errorf("%w: azp is not a string", access.ErrOIDCTokenInvalid)
 		}
 		ic.hasAZP = true
 	}
 	if ic.nonce, ok = jsonmember.String(m["nonce"]); !ok {
-		return fmt.Errorf("%w: nonce is not a string", ErrTokenInvalid)
+		return fmt.Errorf("%w: nonce is not a string", access.ErrOIDCTokenInvalid)
 	}
 	return nil
 }
@@ -137,27 +138,27 @@ func nonNull(m map[string]jsontext.Value, name string) (jsontext.Value, bool) {
 // audience must be this client, so no other audience is trusted.
 func (r *claimRules) compare(ic *idClaims) error {
 	if ic.iss != r.issuer && (r.issuer != googleIssuer || ic.iss != googleIssuerNoScheme) {
-		return fmt.Errorf("%w: iss is not the issuer", ErrTokenInvalid)
+		return fmt.Errorf("%w: iss is not the issuer", access.ErrOIDCTokenInvalid)
 	}
 	for _, a := range ic.aud {
 		if a != r.clientID {
-			return fmt.Errorf("%w: aud holds another client", ErrTokenInvalid)
+			return fmt.Errorf("%w: aud holds another client", access.ErrOIDCTokenInvalid)
 		}
 	}
 	if ic.hasAZP && ic.azp != r.clientID {
-		return fmt.Errorf("%w: azp is not the client ID", ErrTokenInvalid)
+		return fmt.Errorf("%w: azp is not the client ID", access.ErrOIDCTokenInvalid)
 	}
 	latest := r.now.Add(tokenSkew)
 	switch {
 	case !r.now.Before(ic.exp.Add(tokenSkew)):
-		return fmt.Errorf("%w: exp is past", ErrTokenInvalid)
+		return fmt.Errorf("%w: exp is past", access.ErrOIDCTokenInvalid)
 	case ic.iat.After(latest):
-		return fmt.Errorf("%w: iat is ahead", ErrTokenInvalid)
+		return fmt.Errorf("%w: iat is ahead", access.ErrOIDCTokenInvalid)
 	case ic.hasNBF && ic.nbf.After(latest):
-		return fmt.Errorf("%w: nbf is ahead", ErrTokenInvalid)
+		return fmt.Errorf("%w: nbf is ahead", access.ErrOIDCTokenInvalid)
 	}
 	if subtle.ConstantTimeCompare([]byte(ic.nonce), []byte(r.nonce)) != 1 {
-		return ErrNonceMismatch
+		return access.ErrOIDCNonceMismatch
 	}
 	return nil
 }
@@ -176,29 +177,36 @@ func validSubject(sub string) bool {
 	return true
 }
 
-// decodeClaims reads Claims' profile fields and auth_time from m, each
-// null reading as absent, and keeps m as Raw.
-func decodeClaims(m map[string]jsontext.Value) (Claims, error) {
-	c := Claims{Raw: m}
-	for name, dst := range map[string]*string{claimEmail: &c.Email, claimPreferredUsername: &c.PreferredUsername, "name": &c.Name} {
-		v, present := nonNull(m, name)
+// decodeClaims reads the profile claims account reads, and auth_time, from
+// m, each null reading as absent, and fills Strings from every member.
+func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, authTime time.Time, _ error) {
+	for claim, dst := range map[string]*string{"email": &c.Email, "preferred_username": &c.PreferredUsername} {
+		v, present := nonNull(m, claim)
 		var ok bool
 		if *dst, ok = jsonmember.String(v); present && !ok {
-			return Claims{}, fmt.Errorf("%w: claim %s is not a string", ErrTokenInvalid, name)
+			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: claim %s is not a string", access.ErrOIDCTokenInvalid, claim)
 		}
 	}
 	var ok bool
 	if v, present := nonNull(m, "email_verified"); present {
 		if c.EmailVerified, ok = emailVerified(v); !ok {
-			return Claims{}, fmt.Errorf("%w: email_verified is neither a boolean nor \"true\" or \"false\"", ErrTokenInvalid)
+			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: email_verified is neither a boolean nor \"true\" or \"false\"", access.ErrOIDCTokenInvalid)
 		}
 	}
 	if v, present := nonNull(m, "auth_time"); present {
-		if c.AuthTime, ok = jsonmember.NumericDate(v); !ok {
-			return Claims{}, fmt.Errorf("%w: auth_time is not a NumericDate", ErrTokenInvalid)
+		if authTime, ok = jsonmember.NumericDate(v); !ok {
+			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: auth_time is not a NumericDate", access.ErrOIDCTokenInvalid)
 		}
 	}
-	return c, nil
+	c.Strings = make(map[string][]string, len(m))
+	for claim, v := range m {
+		if one, isString := jsonmember.String(v); isString {
+			c.Strings[claim] = []string{one}
+		} else if many, isStrings := jsonmember.Strings(v); isStrings {
+			c.Strings[claim] = many
+		}
+	}
+	return c, authTime, nil
 }
 
 // emailVerified reads a JSON boolean, or the string "true" or "false",

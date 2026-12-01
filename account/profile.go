@@ -9,8 +9,9 @@ import (
 // maxDisplayRunes bounds a display name, a key label and a passkey name.
 const maxDisplayRunes = 128
 
-// UpdateProfile sets p's own display name: at most 128 runes on one line
-// (*TextError), the empty name clearing it. p must be a full session
+// UpdateProfile sets p's own display name to the
+// [access.NormalizeDisplayName] form of displayName, at most 128 code points
+// (*TextError); a name that maps to empty clears it. p must be a full session
 // (ErrSessionRequired); a user deleted since p was verified is
 // ErrSessionGone. It returns p's Me view as committed, read inside the same
 // Update, so a failed read rolls the name back.
@@ -22,8 +23,9 @@ func (s *Service) UpdateProfile(ctx context.Context, p access.Principal, display
 	if err := requireSession(p); err != nil {
 		return Me{}, err
 	}
-	if err := checkLine(TextFieldDisplayName, displayName, maxDisplayRunes); err != nil {
-		return Me{}, err
+	displayName, textErr := checkName(TextFieldDisplayName, displayName, maxDisplayRunes)
+	if textErr != nil {
+		return Me{}, textErr
 	}
 	var me Me
 	err := s.update(ctx, func(tx Tx) error {

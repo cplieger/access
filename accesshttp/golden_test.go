@@ -23,7 +23,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 const regenerateGolden = "UPDATE_GOLDEN=1 go test ./accesshttp/ -run '^TestGoldenWire$'"
@@ -31,6 +30,26 @@ const regenerateGolden = "UPDATE_GOLDEN=1 go test ./accesshttp/ -run '^TestGolde
 // wireDir is where the TypeScript half reads the fixtures; the module
 // cache holds no web/, so a run there has nothing to compare against.
 const wireDir = "../web/testdata/wire"
+
+// opaque reports a route body that is not a struct: another package's
+// encoding sent as it is (Signals, the passkey engine's), whose fixture that
+// package's golden writes into wireDir and whose members types.json does not
+// list.
+func opaque(typ reflect.Type) bool { return typ.Kind() != reflect.Struct }
+
+// engineFiles is the fixture file of each opaque route body, which
+// TestGoldenWire neither writes nor removes.
+func engineFiles(routes []Route) map[string]bool {
+	files := map[string]bool{}
+	for _, rt := range routes {
+		for _, typ := range []reflect.Type{rt.Request, rt.Response} {
+			if typ != nil && opaque(typ) {
+				files[typ.Name()+".json"] = true
+			}
+		}
+	}
+	return files
+}
 
 // fixture is one wire file: a request or response value, written as the
 // browser sends or receives it.
@@ -84,12 +103,6 @@ const goldenAssertion = `{"id":"Y3JlZA","rawId":"Y3JlZA","type":"public-key","au
 
 // fixtures is every wire file the tests write, request fixtures first.
 func fixtures() []fixture {
-	signals := webauthn.Signals{
-		CurrentUserDetails: webauthn.SignalCurrentUserDetails{RPID: testRPID, Name: "alice", DisplayName: "Alice", UserID: webauthn.Base64URL("handle")},
-		AllAcceptedCredentials: webauthn.SignalAllAcceptedCredentials{
-			RPID: testRPID, UserID: webauthn.Base64URL("handle"), AllAcceptedCredentialIDs: []webauthn.Base64URL{webauthn.Base64URL("credential")},
-		},
-	}
 	return []fixture{
 		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password"}},
 		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner", Password: "fixture-password"}},
@@ -125,7 +138,7 @@ func fixtures() []fixture {
 		{name: "TemporaryPasswordOptions", request: true, value: TemporaryPasswordOptions{TTLHours: 48, RevokePasskeys: true, KeepKeys: true}},
 
 		{name: "StateResponse", value: StateResponse{
-			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDC: true, Secure: true, PlainSession: &PlainSessionView{IdleSeconds: 1800, AbsoluteSeconds: 43200},
+			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, PlainSession: &PlainSessionView{IdleSeconds: 1800, AbsoluteSeconds: 43200},
 			HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: "https://app.example.com",
 			SSO: account.SSONameForLinked, TOTP: true, TemporaryPasswordHTTPSOnly: true, Registration: account.RegistrationNameApproval,
 			PasswordLength: PasswordLengthView{Min: 15, Max: 128},
@@ -150,7 +163,8 @@ func fixtures() []fixture {
 		{name: "RegisterPasswordRequest", value: RegisterPasswordRequest{Username: "alice", Password: "correct horse battery"}},
 		{name: "RegisterPasskeyBeginRequest", value: RegisterPasskeyBeginRequest{Username: "alice"}},
 		{name: "PendingTOTPBeginResponse", value: PendingTOTPBeginResponse{URI: "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30", Text: "GEZDGNBVGY3TQOJQ"}},
-		{name: "CeremonyResponse", value: CeremonyResponse{Ceremony: "c1", PublicKey: json.RawMessage(`{"publicKey":{"challenge":"Y2hhbGxlbmdl"},"mediation":"conditional"}`)}},
+		{name: "CeremonyResponse", value: CeremonyResponse{Ceremony: "c1", PublicKey: json.RawMessage(`{"rpId":"example.com","challenge":"Y2hhbGxlbmdl"}`)}},
+		{name: "CeremonyResponse.creation", value: CeremonyResponse{Ceremony: "c1", PublicKey: json.RawMessage(`{"rp":{"name":"Example","id":"example.com"},"user":{"name":"alice","displayName":"Alice","id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-7}]}`)}},
 		{name: "TOTPBeginResponse", value: TOTPBeginResponse{URI: "otpauth://totp/Example:alice?secret=GEZDGNBVGY3TQOJQ&issuer=Example&algorithm=SHA1&digits=6&period=30", Text: "GEZDGNBVGY3TQOJQ", Ticket: "fixture-ticket"}},
 		{name: "RecoveryCodeIssuedResponse", value: RecoveryCodeIssuedResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}},
 		{name: "RecoveryCodeIssuedResponse.none", absent: "recovery_code", value: RecoveryCodeIssuedResponse{}},
@@ -173,7 +187,6 @@ func fixtures() []fixture {
 		{name: "PasskeyRegisteredResponse.none", absent: "recovery_code", value: PasskeyRegisteredResponse{Passkey: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime,
 		}}},
-		{name: "Signals", value: signals},
 		{name: "SessionView", value: SessionView{
 			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true, Secure: true,
 			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater,
@@ -421,7 +434,7 @@ func typeDoc(t *testing.T, typ reflect.Type) (*token.FileSet, []*ast.GenDecl, st
 // enumValues is the values of typ's constants, read from the non-test files
 // of the package that declares it, in declaration order, and whether typ's
 // doc comment says values outside them are app-defined; nil for a named
-// string type with no constants (any string, such as webauthn.Base64URL).
+// string type with no constants, which holds any string.
 func enumValues(t *testing.T, typ reflect.Type) (values []string, open bool) {
 	t.Helper()
 	fset, decls, docText := typeDoc(t, typ)
@@ -482,8 +495,11 @@ func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 	queries := map[string][]string{}
 	for _, rt := range routes {
 		for _, typ := range []reflect.Type{rt.Request, rt.Response} {
-			if typ != nil && !slices.Contains(types, typ.Name()) {
-				types = append(types, typ.Name())
+			if typ == nil || slices.Contains(types, typ.Name()) {
+				continue
+			}
+			types = append(types, typ.Name())
+			if !opaque(typ) {
 				fields[typ.Name()] = wireFields(t, typ)
 			}
 		}
@@ -513,8 +529,9 @@ func TestGoldenWire(t *testing.T) {
 	}
 	routes := newEnv(t, envOptions{handler: func(c *Config) { c.Prefix, c.OIDCPrefix = goldenPrefix, goldenOIDCPrefix }}).h.Routes()
 	want := wireFiles(t, routes)
+	engine := engineFiles(routes)
 	if os.Getenv("UPDATE_GOLDEN") == "1" {
-		writeWireDir(t, want)
+		writeWireDir(t, want, engine)
 	}
 	t.Run("files", func(t *testing.T) {
 		entries, err := os.ReadDir(wireDir)
@@ -522,7 +539,7 @@ func TestGoldenWire(t *testing.T) {
 			t.Fatalf("read %s: %v; run %s", wireDir, err, regenerateGolden)
 		}
 		for _, e := range entries {
-			if _, ok := want[e.Name()]; !ok {
+			if _, ok := want[e.Name()]; !ok && !engine[e.Name()] {
 				t.Errorf("%s/%s is no fixture this test writes; run %s", wireDir, e.Name(), regenerateGolden)
 			}
 		}
@@ -540,7 +557,13 @@ func TestGoldenWire(t *testing.T) {
 	t.Run("every_descriptor_type_has_a_fixture", func(t *testing.T) {
 		for _, rt := range routes {
 			for _, typ := range []reflect.Type{rt.Request, rt.Response} {
-				if typ != nil && !slices.ContainsFunc(fixtures(), func(f fixture) bool { return f.name == typ.Name() && reflect.TypeOf(f.value) == typ }) {
+				switch {
+				case typ == nil:
+				case opaque(typ):
+					if _, err := os.Stat(filepath.Join(wireDir, typ.Name()+".json")); err != nil {
+						t.Errorf("%s: no fixture of %v from its package's golden: %v", rt.Name, typ, err)
+					}
+				case !slices.ContainsFunc(fixtures(), func(f fixture) bool { return f.name == typ.Name() && reflect.TypeOf(f.value) == typ }):
 					t.Errorf("%s: no fixture of %v", rt.Name, typ)
 				}
 			}
@@ -666,7 +689,8 @@ func fieldIndex(t *testing.T, typ reflect.Type, key string) int {
 	return -1
 }
 
-func writeWireDir(t *testing.T, files map[string][]byte) {
+// writeWireDir makes wireDir hold exactly files and the engine's own.
+func writeWireDir(t *testing.T, files map[string][]byte, engine map[string]bool) {
 	t.Helper()
 	if err := os.MkdirAll(wireDir, 0o750); err != nil {
 		t.Fatalf("mkdir: %v", err)
@@ -676,7 +700,7 @@ func writeWireDir(t *testing.T, files map[string][]byte) {
 		t.Fatalf("read %s: %v", wireDir, err)
 	}
 	for _, e := range entries {
-		if _, ok := files[e.Name()]; !ok {
+		if _, ok := files[e.Name()]; !ok && !engine[e.Name()] {
 			if err := os.Remove(filepath.Join(wireDir, e.Name())); err != nil {
 				t.Fatalf("remove stale %s: %v", e.Name(), err)
 			}

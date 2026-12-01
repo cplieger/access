@@ -3,114 +3,179 @@ package account
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"slices"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 )
 
-// AdmitOIDC is an anonymous OIDC request's one provider read, for the
-// sign-in and invite starts, the callback and the pending routes: ErrServiceClosed, then
-// access.ErrHTTPSRequired for a plain c, then ErrOIDCUnavailable for a nil
-// OIDC(), each charging nothing, then Limiter.Request on c's IP
-// (*ratelimit.RefusedError), else the provider for the whole request.
-func (s *Service) AdmitOIDC(c Client) (*oidc.Provider, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	if s.closed.Load() {
-		return nil, ErrServiceClosed
+// admitOIDC is an anonymous single sign-on operation's head, as OIDCStart
+// says, answering the operation's Rules and the one provider it runs on.
+func (s *Service) admitOIDC(c Client) (opRules, wiring.OIDCOps, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	r, err := s.beginOver(plainRefused, c.Secure)
+	if err != nil {
+		return opRules{}, wiring.OIDCOps{}, err
 	}
-	if err := s.transport(plainRefused, c.Secure); err != nil {
-		return nil, err
-	}
-	p := s.provider()
-	if p == nil {
-		return nil, ErrOIDCUnavailable
+	set, on := r.oidcOps()
+	if !on {
+		return opRules{}, wiring.OIDCOps{}, ErrOIDCUnavailable
 	}
 	if err := s.limiter.Request(ratelimit.IPKey(c.IP())); err != nil {
-		return nil, err
+		return opRules{}, wiring.OIDCOps{}, err
 	}
-	return p, nil
+	return r, set, nil
 }
 
-// AdmitOIDCSession is a session-bound OIDC start's one provider read, for
-// a link or a step-up by p from c: ErrServiceClosed, then
+// OIDCStart begins a single sign-on sign-in from c, which sets the flow
+// cookie on w and answers the provider's authorization URL; the callback
+// returns to redirect. It answers ErrServiceClosed, then
+// access.ErrHTTPSRequired for a plain c, then ErrOIDCUnavailable while
+// single sign-on is unwired or off, each charging nothing, then
+// Limiter.Request on c's IP (*ratelimit.RefusedError). A redirect over
+// access.MaxOIDCRedirectBytes is access.ErrOIDCRedirectTooLong.
+func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, set, err := s.admitOIDC(c)
+	if err != nil {
+		return "", err
+	}
+	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
+}
+
+// OIDCStartLink begins linking a single sign-on identity to p's user from
+// p's session, admitted as OIDCStartStepUp is and with p's session also
+// signed in within RecentAuth (else access.ErrRecentAuthRequired) before
+// ErrOIDCUnavailable. The callback links the identity the provider proves
+// to that user while that session lives, and returns to redirect.
+func (s *Service) OIDCStartLink(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	rules, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
+	if err != nil {
+		return "", err
+	}
+	return s.startSession(rules, p, w, r, wiring.OIDCBegin{Intent: wiring.OIDCLink, Redirect: redirect})
+}
+
+// OIDCStartStepUp begins re-proving p's session by its user's linked
+// identity, which sets the flow cookie on w and answers the authorization
+// URL; the callback returns to redirect. It answers ErrServiceClosed, then
 // access.ErrHTTPSRequired unless c and p are both secure, then
-// ErrOIDCUnavailable for a nil OIDC(), else the provider for the whole
-// request. It charges no limiter.
-func (s *Service) AdmitOIDCSession(c Client, p access.Principal) (*oidc.Provider, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	if s.closed.Load() {
-		return nil, ErrServiceClosed
+// ErrSessionRequired unless p is a session, then ErrOIDCUnavailable while
+// single sign-on is unwired or off, and charges no limiter.
+func (s *Service) OIDCStartStepUp(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	rules, err := s.beginOver(plainRefused, c.Secure && p.Secure)
+	if err != nil {
+		return "", err
 	}
-	if err := s.transport(plainRefused, c.Secure && p.Secure); err != nil {
-		return nil, err
+	if err := requireSession(p); err != nil {
+		return "", err
 	}
-	provider := s.provider()
-	if provider == nil {
-		return nil, ErrOIDCUnavailable
-	}
-	return provider, nil
+	return s.startSession(rules, p, w, r, wiring.OIDCBegin{Intent: wiring.OIDCStepUp, Redirect: redirect})
 }
 
-// AcceptInviteOIDCBegin starts an invite's acceptance by OIDC after
-// AdmitOIDC, writing nothing: the IntentInvite request for Provider.Begin,
-// sealing token's stored hash. An absent, unknown, expired, used or
-// other-purpose token is access.ErrTokenInvalid before the Policy
-// (OpCreateUser, ViaInvite, its Role); plain: access.ErrHTTPSRequired; nil
-// OIDC(): ErrOIDCUnavailable. Its callback asks both again, then creates the
-// account linked, with the invite's role; a taken name commits nothing and
-// gives OutcomeNotLinked holding the invite.
-func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, token access.Secret) (oidc.BeginRequest, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
-		return oidc.BeginRequest{}, err
+// startSession begins req bound to p's session and user once the start
+// admitted p under rules.
+func (s *Service) startSession(rules opRules, p access.Principal, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the admitted Principal and the begin request, read once
+	set, on := rules.oidcOps()
+	if !on {
+		return "", ErrOIDCUnavailable
 	}
-	if s.provider() == nil {
-		return oidc.BeginRequest{}, ErrOIDCUnavailable
+	req.SessionID, req.UserID = p.SessionID, p.User.ID
+	return set.Begin(w, r, s.authn.Cookie(), req)
+}
+
+// AcceptInviteOIDCBegin begins an invite's acceptance by single sign-on
+// from c, admitted as OIDCStart is and writing nothing to the store: the
+// flow cookie it sets on w seals token's stored hash. An absent, unknown,
+// expired, used or other-purpose token is access.ErrTokenInvalid before the
+// Policy (OpCreateUser, ViaInvite, its Role). The callback asks both again,
+// then creates the account linked, with the invite's role; a taken name
+// commits nothing and gives OutcomeNotLinked holding the invite.
+func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, set, err := s.admitOIDC(c)
+	if err != nil {
+		return "", err
 	}
 	invite, err := s.peekToken(ctx, token, access.PurposeInvite)
 	if err != nil {
-		return oidc.BeginRequest{}, err
+		return "", err
 	}
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {
-		return oidc.BeginRequest{}, err
+		return "", err
 	}
-	return oidc.BeginRequest{Intent: oidc.IntentInvite, InviteHash: []byte(tokenHash(token).Reveal())}, nil
+	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
 }
 
-// OIDCComplete completes the callback Finish returned after AdmitOIDC,
-// charging no limiter (plain: access.ErrHTTPSRequired; nil OIDC():
-// ErrOIDCUnavailable), the outcome carrying flow.Redirect. A sign-in signs in
-// the linked user or a provisioned one, else gives one same OutcomeNotLinked
-// (disabled, or unlinked in a single-user app: ErrInvalidCredentials). A link
-// within RecentAuth or a step-up needs flow's live full session (else
-// ErrSessionGone); an invite answers as AcceptInviteOIDCBegin says. A token
-// Rules.OIDCAdmission refuses is then ErrNotAdmitted, journalled alone.
-func (s *Service) OIDCComplete(ctx context.Context, c Client, flow oidc.Flow, claims oidc.Claims) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client, Flow and Claims, read once
-	r, err := s.beginOver(plainRefused, c.Secure)
+// OIDCFinish completes the callback cb on r, admitted as OIDCStart is: a
+// sign-in signs in the linked or a provisioned user (disabled, or unlinked in
+// a single-user app: ErrInvalidCredentials), else answers OutcomeNotLinked
+// with the pending cookie set on w (ErrPendingTooLarge when the link does not
+// fit it); a link within RecentAuth or a step-up needs the flow's live
+// session (ErrSessionGone); an invite answers as AcceptInviteOIDCBegin says;
+// a refused token is ErrNotAdmitted. A failed link or step-up whose flow
+// opened answers its redirect, any other failure "".
+func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
-		return OIDCOutcome{}, err
+		return OIDCOutcome{}, "", err
 	}
-	if s.provider() == nil {
-		return OIDCOutcome{}, ErrOIDCUnavailable
+	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
+	var done oidcResult
+	if err == nil {
+		done, err = s.oidcComplete(ctx, rules, c, flow, claims)
 	}
+	if err == nil && done.out.Kind == OutcomeNotLinked {
+		err = s.setPending(ctx, w, c.Secure, &done.pending)
+	}
+	if err != nil {
+		return OIDCOutcome{}, failureTarget(flow), err
+	}
+	return done.out, "", nil
+}
+
+// failureTarget is where a failed callback of flow returns: a link's or a
+// step-up's own redirect, a page of the session it began from; "" for a
+// sign-in or an invite, and for the zero flow Finish answers before the
+// flow cookie opened.
+func failureTarget(flow wiring.OIDCFlow) string { //nolint:gocritic // hugeParam: the flow Finish returned, read once
+	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
+		return flow.Redirect
+	}
+	return ""
+}
+
+// oidcResult is what a callback's completion did: the outcome, and for
+// OutcomeNotLinked the pending link OIDCFinish seals into its cookie.
+type oidcResult struct {
+	pending pendingLink
+	out     OIDCOutcome
+}
+
+// oidcComplete runs flow's intent for claims under r, the outcome carrying
+// flow.Redirect.
+func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, flow and claims
 	admitted := r.OIDCAdmission.admit(claims) == nil
-	var out OIDCOutcome
+	var (
+		done oidcResult
+		err  error
+	)
 	switch flow.Intent {
-	case oidc.IntentSignIn:
-		out, err = s.oidcSignIn(ctx, r, c, claims, admitted)
-	case oidc.IntentLink:
-		out, err = s.oidcLink(ctx, r, c, flow, claims.Identity, admitted)
-	case oidc.IntentStepUp:
-		out, err = s.oidcStepUp(ctx, c, flow, claims.Identity, admitted)
-	case oidc.IntentInvite:
-		out, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
+	case wiring.OIDCSignIn:
+		done, err = s.oidcSignIn(ctx, r, c, claims, admitted)
+	case wiring.OIDCLink:
+		done.out, err = s.oidcLink(ctx, r, c, flow, claims.Identity, admitted)
+	case wiring.OIDCStepUp:
+		done.out, err = s.oidcStepUp(ctx, c, flow, claims.Identity, admitted)
+	case wiring.OIDCInvite:
+		done, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
 	default:
-		return OIDCOutcome{}, fmt.Errorf("%w: unknown intent %q", oidc.ErrFlowInvalid, flow.Intent)
+		return oidcResult{}, fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, flow.Intent)
 	}
 	if err != nil {
-		return OIDCOutcome{}, err
+		return oidcResult{}, err
 	}
-	out.Redirect = flow.Redirect
-	return out, nil
+	done.out.Redirect = flow.Redirect
+	return done, nil
 }
 
 // notAdmitted is the EventOIDCNotAdmitted entry of a refused token about
@@ -123,17 +188,17 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // user it signs in.
 type signInResult struct {
 	sync    *Event // EventRoleSynced or EventRoleSyncSkipped
-	pending PendingLink
+	pending pendingLink
 	created bool
 }
 
 // oidcSignIn signs in the user linked to claims.Identity, or provisions one,
-// in one Update. With neither, the outcome is OutcomeNotLinked holding the
-// identity's PendingLink, with a Provision only when provisioning admits the
-// identity but its name is taken.
-func (s *Service) oidcSignIn(ctx context.Context, r Rules, c Client, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
+// in one Update. With neither, the outcome is OutcomeNotLinked with the
+// identity's pending link, holding a Provision only when provisioning admits
+// the identity but its name is taken.
+func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if !admitted {
-		return OIDCOutcome{}, s.refuseSignIn(ctx, c, claims.Identity)
+		return oidcResult{}, s.refuseSignIn(ctx, c, claims.Identity)
 	}
 	var res signInResult
 	in, err := s.createSession(ctx, r, c, &sessionOp{
@@ -153,11 +218,11 @@ func (s *Service) oidcSignIn(ctx context.Context, r Rules, c Client, claims oidc
 	})
 	switch {
 	case err != nil:
-		return OIDCOutcome{}, err
+		return oidcResult{}, err
 	case in.User == nil:
-		return OIDCOutcome{Kind: OutcomeNotLinked, Pending: res.pending}, nil
+		return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: res.pending}, nil
 	}
-	return OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}, nil
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 }
 
 // refuseSignIn answers a sign-in token OIDCAdmission refused: the answers
@@ -189,7 +254,7 @@ func (s *Service) refuseSignIn(ctx context.Context, c Client, id access.OIDCIden
 // user linked to the identity (disabled: ErrInvalidCredentials) with its
 // role synced, else in a single-user app ErrInvalidCredentials, else a
 // provisioned user, else nil with res.pending set.
-func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r Rules, claims oidc.Claims, res *signInResult) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Claims
+func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r opRules, claims wiring.OIDCClaims, res *signInResult) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	u, found, err := tx.UserByOIDC(ctx, claims.Identity)
 	switch {
 	case err != nil:
@@ -201,7 +266,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r Rules, claims oidc.Cl
 	case s.singleUser:
 		return nil, refuse(ErrInvalidCredentials)
 	}
-	res.pending = pendingLink(claims)
+	res.pending = pendingFor(claims)
 	if !r.Provisioning.Enabled {
 		return nil, nil
 	}
@@ -223,9 +288,9 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r Rules, claims oidc.Cl
 			res.created = true
 			return fresh, nil
 		}
-		res.pending.SuggestedUsername = suggestedName(name)
+		res.pending.Suggested = suggestedName(name)
 	}
-	res.pending.Provision = &Provision{Role: role}
+	res.pending.Provision = &role
 	return nil, nil
 }
 
@@ -234,7 +299,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r Rules, claims oidc.Cl
 // is deleted before the sign-in's own is stored, and EventRoleSynced naming
 // them is kept in res; an unreadable RoleClaim changes nothing and keeps
 // EventRoleSyncSkipped.
-func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r Rules, u *access.User, claims oidc.Claims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and Claims
+func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
@@ -260,14 +325,28 @@ func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r Rules, u *access.User
 }
 
 // provisionName is the username provisioning gives claims, and false when
-// UsernameCandidate gives none the username rule accepts.
-func provisionName(claims oidc.Claims) (string, bool) { //nolint:gocritic // hugeParam: Claims is plain data, passed as the caller holds it
-	name, err := oidc.UsernameCandidate(claims)
-	if err != nil {
+// usernameCandidate gives none or the username rule refuses it.
+func provisionName(claims wiring.OIDCClaims) (string, bool) { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+	name, ok := usernameCandidate(claims)
+	if !ok {
 		return "", false
 	}
 	username, err := canonicalUsername(name)
 	return username, err == nil
+}
+
+// usernameCandidate is the claim provisioning names an account after:
+// preferred_username when present, else the email only when email_verified
+// (OpenID Connect Core 1.0 §5.1). A refused preferred_username therefore
+// never falls back to the email.
+func usernameCandidate(claims wiring.OIDCClaims) (string, bool) { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+	switch {
+	case claims.PreferredUsername != "":
+		return claims.PreferredUsername, true
+	case claims.EmailVerified && claims.Email != "":
+		return claims.Email, true
+	}
+	return "", false
 }
 
 // suggestedName is name with the suffix "_2", trimmed to fit
@@ -308,53 +387,58 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Role: role, Users: users}), nil
 }
 
-// pendingLink is claims' identity with its display hints: the
+// pendingFor is claims' identity with its display hints: the
 // preferred_username as sent, and the email only when verified.
-func pendingLink(claims oidc.Claims) PendingLink { //nolint:gocritic // hugeParam: Claims is plain data, passed as the caller holds it
-	p := PendingLink{Identity: claims.Identity, UsernameHint: claims.PreferredUsername}
+func pendingFor(claims wiring.OIDCClaims) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+	p := pendingLink{Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername}
 	if claims.EmailVerified {
 		p.Email = claims.Email
 	}
 	return p
 }
 
-// CreatePendingOIDC creates an account named username for pending's
-// identity and signs it in (plain: access.ErrHTTPSRequired; the zero
-// PendingLink, a pending state that did not open: ErrNotFound). A pending
-// Invite needs the invite (else access.ErrTokenInvalid) and the Policy
-// (ViaInvite); otherwise Provision, Rules.Provisioning and a stored user
-// (else ErrProvisioningDisabled) and the Policy (ViaProvisioning). One Update
-// checks the identity unlinked (ErrOIDCIdentityTaken) and the name free
-// (ErrUsernameTaken, which leaves pending usable for another name).
-func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, pending PendingLink, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client and the pending link it read
-	r, err := s.beginOver(plainRefused, c.Secure)
+// CreatePendingOIDC creates an account named username for the identity in
+// r's pending cookie and signs it in, admitted as OIDCStart is before the
+// cookie is read (none that opens: ErrNotFound). A pending invite needs the
+// invite (else access.ErrTokenInvalid) and the Policy (ViaInvite); otherwise
+// the callback's provisioning offer, Rules.Provisioning and a stored user
+// (else ErrProvisioningDisabled) and the Policy (ViaProvisioning). One
+// Update checks the identity unlinked (ErrOIDCIdentityTaken) and the name
+// free (ErrUsernameTaken); only a created account clears the cookie on w.
+func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	rules, _, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	if s.provider() == nil {
-		return SignedIn{}, ErrOIDCUnavailable
-	}
+	link, ok := s.openPending(r, c.Secure)
 	switch {
-	case pending.Identity.Issuer == "" || pending.Identity.Subject == "":
+	case !ok:
 		return SignedIn{}, ErrNotFound
-	case pending.Invite.IsZero() && (pending.Provision == nil || !r.Provisioning.Enabled):
+	case link.Invite == "" && (link.Provision == nil || !rules.Provisioning.Enabled):
 		return SignedIn{}, ErrProvisioningDisabled
 	}
 	name, err := canonicalUsername(username)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	if !pending.Invite.IsZero() {
-		return s.createPendingInvite(ctx, r, c, pending, name)
+	var in SignedIn
+	if link.Invite != "" {
+		in, err = s.createPendingInvite(ctx, rules, c, &link, name)
+	} else {
+		role := *link.Provision
+		in, err = s.createSession(ctx, rules, c, &sessionOp{
+			method: access.MethodOIDC,
+			in: func(tx Tx) (*access.User, error) {
+				return s.createPendingIn(ctx, tx, name, role, link.identity())
+			},
+			announce: announceCreated,
+		})
 	}
-	role := pending.Provision.Role
-	return s.createSession(ctx, r, c, &sessionOp{
-		method: access.MethodOIDC,
-		in: func(tx Tx) (*access.User, error) {
-			return s.createPendingIn(ctx, tx, name, role, pending.Identity)
-		},
-		announce: announceCreated,
-	})
+	if err != nil {
+		return SignedIn{}, err
+	}
+	s.clearPending(w, c.Secure)
+	return in, nil
 }
 
 // createPendingIn is CreatePendingOIDC's gates and creation inside tx.
@@ -387,7 +471,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, name string, role 
 // flow.BeganAt within r.RecentAuth (else access.ErrRecentAuthRequired), then
 // admission, then linkIn, rotating the session by (UserID, ID), from c's
 // address.
-func (s *Service) oidcLink(ctx context.Context, r Rules, c Client, flow oidc.Flow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Flow
+func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow wiring.OIDCFlow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and flow
 	var l linked
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		u, sess, err := s.flowSession(ctx, tx, flow)
@@ -424,7 +508,7 @@ func (s *Service) oidcLink(ctx context.Context, r Rules, c Client, flow oidc.Flo
 // ErrInvalidCredentials), admission, then a rotation by (UserID, ID) to AuthTime now
 // and MethodOIDC, with a device cookie that keeps the ID of c.Device when
 // that is valid for the user.
-func (s *Service) oidcStepUp(ctx context.Context, c Client, flow oidc.Flow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and Flow
+func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow, id access.OIDCIdentity, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and flow
 	var (
 		user *access.User
 		rot  rotated
@@ -466,7 +550,7 @@ func (s *Service) oidcStepUp(ctx context.Context, c Client, flow oidc.Flow, id a
 // its verifier enforces, and the user must be enabled; else ErrSessionGone.
 // SessionsByUserID returns idle-expired sessions until the sweep, so
 // without ValidateSession a step-up would revive one.
-func (s *Service) flowSession(ctx context.Context, tx Tx, flow oidc.Flow) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: the callback's Flow
+func (s *Service) flowSession(ctx context.Context, tx Tx, flow wiring.OIDCFlow) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: the callback's flow
 	u, found, err := tx.UserByID(ctx, flow.UserID)
 	switch {
 	case err != nil:
@@ -492,23 +576,24 @@ func sessionActor(u *access.User, sess *access.Session) Actor {
 	return As(access.Principal{User: u, Method: sess.AuthMethod, SessionID: sess.ID, AuthTime: sess.AuthTime})
 }
 
-// LinkPendingOIDC links pending's identity to p's own user (a full session
-// within RecentAuth; plain: access.ErrHTTPSRequired) in one Update that
-// re-reads the user, rotates p's session into Issued and reads the returned Me,
-// so a failed read rolls the link back. No identity is ErrNotFound, a disabled
-// user ErrSessionGone, a linked user ErrAlreadyLinked, an identity of another
-// user ErrOIDCIdentityTaken. A link that leaves the user's local methods
-// dormant under the stored SSO mode moves p's session onto MethodOIDC, its
-// AuthTime kept, and ends the user's other local sessions and pending sign-ins.
-func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, pending PendingLink) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(plainRefused, p.Secure, p)
+// LinkPendingOIDC links the identity in r's pending cookie to p's own user
+// (a secure full session within RecentAuth, charging no limiter) in one
+// Update that re-reads the user, rotates p's session into Issued and reads
+// Me, so a failed read rolls back; only a commit clears the cookie on w. No
+// opening cookie is ErrNotFound, a disabled user ErrSessionGone, a linked
+// one ErrAlreadyLinked, another's identity ErrOIDCIdentityTaken. A link that
+// leaves local methods dormant moves p's session onto MethodOIDC, AuthTime
+// kept, and ends the user's other local sessions and pending sign-ins.
+func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	rules, err := s.beginRecentSession(plainRefused, p.Secure, p)
 	if err != nil {
 		return Issued{}, Me{}, err
 	}
-	if s.provider() == nil {
+	if !rules.oidcOn {
 		return Issued{}, Me{}, ErrOIDCUnavailable
 	}
-	if pending.Identity.Issuer == "" || pending.Identity.Subject == "" {
+	link, ok := s.openPending(r, p.Secure)
+	if !ok {
 		return Issued{}, Me{}, ErrNotFound
 	}
 	var (
@@ -527,11 +612,11 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, pendi
 		if sessErr != nil {
 			return sessErr
 		}
-		if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash()}, pending.Identity, &l); linkErr != nil {
+		if linkErr := s.linkIn(ctx, tx, As(p), u, linkSession{sess: sess, expect: p.SessionTokenHash()}, link.identity(), &l); linkErr != nil {
 			return linkErr
 		}
 		var meErr error
-		if me, meErr = s.meIn(ctx, tx, r, u, p); meErr != nil {
+		if me, meErr = s.meIn(ctx, tx, rules, u, p); meErr != nil {
 			return meErr
 		}
 		s.addLinked(j, &l)
@@ -540,6 +625,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, pendi
 	if err != nil {
 		return Issued{}, Me{}, err
 	}
+	s.clearPending(w, p.Secure)
 	s.dropDormant(&l)
 	return Issued{Token: l.rot.token, Session: l.rot.session}, me, nil
 }

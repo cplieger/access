@@ -266,14 +266,15 @@
 //     through both.
 //     UpdateAPIKeySecret writes KeyHash, KeyPrefix, KeySuffix, PreviousHash
 //     and PreviousUntil and zeroes LastUsedAt in one atomic write (rule
-//     21); the hash it supersedes as PreviousHash leaves the index in that
-//     write, so after rotations A to B to C only B and C find the key. A
-//     delete removes both hashes. ClearRetiredAPIKeySecrets zeroes
-//     PreviousHash and PreviousUntil where its predicate holds, evaluated
-//     inside its own atomic write and never from a list read before it, so
-//     a rotation committed meanwhile keeps its new previous secret. It
-//     clears at most limit keys, never writes KeyHash, and a count below
-//     limit left no key to clear at now.
+//     21); a stored hash the write keeps as neither KeyHash nor
+//     PreviousHash leaves the index in that write, so after rotations A to
+//     B to C only B and C find the key, and after a write keeping A as
+//     PreviousHash over B only A and C do. A delete removes both hashes.
+//     ClearRetiredAPIKeySecrets zeroes PreviousHash and PreviousUntil where
+//     its predicate holds, evaluated inside its own atomic write and never
+//     from a list read before it, so a rotation committed meanwhile keeps
+//     its new previous secret. It clears at most limit keys, never writes
+//     KeyHash, and a count below limit left no key to clear at now.
 //  24. Per-user records. A user holds at most one TOTP, one RecoveryCode
 //     and one TemporaryPassword, each keyed by its UserID, and a write or
 //     delete for one user touches no other user's. A by-user lookup reports

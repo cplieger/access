@@ -15,8 +15,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
-	"github.com/cplieger/access/webauthn"
 )
 
 // secureState is want as a secure request reads it: Secure, nothing HTTPS
@@ -94,8 +92,8 @@ func TestRouteAuthState(t *testing.T) {
 	t.Run("oidc_provider", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true, OIDC: true})) {
-			t.Errorf("state %+v, want OIDC sign-in on", got)
+		if got := read(t, e); !reflect.DeepEqual(got, secureState(StateResponse{SetupRequired: true, PasswordLogin: true, OIDCProvider: "Authelia"})) {
+			t.Errorf("state %+v, want the provider named", got)
 		}
 	})
 }
@@ -119,11 +117,9 @@ func TestRouteAuthSetupPasskeyBegin(t *testing.T) {
 		e := newEnv(t, passkeys)
 		id, options := e.begin(t, "authSetupPasskeyBegin", "", setupPasskeyBody(t, ""))
 		var opts struct {
-			PublicKey struct {
-				RP struct{ ID string } `json:"rp"`
-			} `json:"publicKey"`
+			RP struct{ ID string } `json:"rp"`
 		}
-		if id == "" || json.Unmarshal(options, &opts) != nil || opts.PublicKey.RP.ID != testRPID {
+		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RP.ID != testRPID {
 			t.Errorf("ceremony %q options %s, want an ID and creation options for %s", id, options, testRPID)
 		}
 	})
@@ -150,17 +146,12 @@ func TestRouteAuthLoginPassword(t *testing.T) {
 func TestRouteAuthLoginPasskeyBegin(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
-		for query, mediation := range map[string]string{"": "", "mediation=conditional": "conditional"} {
-			id, options := e.begin(t, "authLoginPasskeyBegin", query, "")
-			var opts struct {
-				Mediation string `json:"mediation"`
-				PublicKey struct {
-					RPID string `json:"rpId"`
-				} `json:"publicKey"`
-			}
-			if id == "" || json.Unmarshal(options, &opts) != nil || opts.PublicKey.RPID != testRPID || opts.Mediation != mediation {
-				t.Errorf("query %q: ceremony %q options %s, want request options for %s with mediation %q", query, id, options, testRPID, mediation)
-			}
+		id, options := e.begin(t, "authLoginPasskeyBegin", "", "")
+		var opts struct {
+			RPID string `json:"rpId"`
+		}
+		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RPID != testRPID {
+			t.Errorf("ceremony %q options %s, want an ID and request options for %s", id, options, testRPID)
 		}
 	})
 }
@@ -262,7 +253,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 	counting := &finishCounting{}
 	e := newEnv(t, with(passkeys, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
 	e.createUser(t, "alice", access.RoleUser)
-	tooLarge := []byte(longBody(webauthn.MaxResponseBytes + 1))
+	tooLarge := []byte(longBody(access.MaxPasskeyResponseBytes + 1))
 	for _, name := range []string{"authSetupPasskeyFinish", "authLoginPasskeyFinish"} {
 		t.Run(name, func(t *testing.T) {
 			before, calls := len(e.errs.all()), counting.calls.Load()
@@ -288,7 +279,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 	t.Run("at_cap_reaches_account", func(t *testing.T) {
 		calls := counting.calls.Load()
 		rt := e.route(t, "authLoginPasskeyFinish")
-		do(rt, finish(rt, "any", []byte(longBody(webauthn.MaxResponseBytes))))
+		do(rt, finish(rt, "any", []byte(longBody(access.MaxPasskeyResponseBytes))))
 		if n := counting.calls.Load() - calls; n != 1 {
 			t.Errorf("%d account calls for a body at the cap, want one", n)
 		}
@@ -316,9 +307,9 @@ func (c *tokenCounting) AcceptInvitePassword(ctx context.Context, cl account.Cli
 	return c.accountAPI.AcceptInvitePassword(ctx, cl, in)
 }
 
-func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, token access.Secret) (oidc.BeginRequest, error) {
+func (c *tokenCounting) AcceptInviteOIDCBegin(ctx context.Context, cl account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
 	c.calls.Add(1)
-	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, token)
+	return c.accountAPI.AcceptInviteOIDCBegin(ctx, cl, w, r, token)
 }
 
 func TestTokenOnlyInBody(t *testing.T) {
@@ -408,49 +399,6 @@ func TestPasswordSignInSetsDeviceCookie(t *testing.T) {
 		t.Errorf("device cookie %+v, want HttpOnly, Lax, Max-Age %d", device, days180)
 	}
 	e.requireTrustedDevice(t, "alice", device)
-}
-
-// loginBeginRecording records the mode each passkey sign-in begin asks.
-type loginBeginRecording struct {
-	accountAPI
-	modes []account.LoginMode
-}
-
-func (l *loginBeginRecording) PasskeyLoginBegin(ctx context.Context, c account.Client, origin webauthn.Origin, mode account.LoginMode) (account.PendingCeremony, error) {
-	l.modes = append(l.modes, mode)
-	return l.accountAPI.PasskeyLoginBegin(ctx, c, origin, mode)
-}
-
-func TestLoginPasskeyBeginQuery(t *testing.T) {
-	rec := &loginBeginRecording{}
-	e := newEnv(t, with(passkeys, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { rec.accountAPI = s; return rec }}))
-	rt := e.route(t, "authLoginPasskeyBegin")
-	for _, tc := range []struct {
-		query string
-		mode  account.LoginMode
-	}{{"", account.LoginModal}, {"mediation=conditional", account.LoginConditional}, {"other=x", account.LoginModal}} {
-		t.Run("q_"+tc.query, func(t *testing.T) {
-			rec.modes = nil
-			r := request(rt, "")
-			r.URL.RawQuery = tc.query
-			if w := do(rt, r); w.Code != http.StatusOK || len(rec.modes) != 1 || rec.modes[0] != tc.mode {
-				t.Errorf("status %d modes %v, want 200 and mode %d", w.Code, rec.modes, tc.mode)
-			}
-		})
-	}
-	for _, query := range []string{"mediation=x", "mediation=conditional&mediation=conditional", "mediation=%ZZ"} {
-		t.Run("refused_"+query, func(t *testing.T) {
-			rec.modes = nil
-			r := request(rt, "")
-			r.URL.RawQuery = query
-			before := len(e.errs.all())
-			w := do(rt, r)
-			errs := e.errs.all()[before:]
-			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Reason != "mediation" || len(rec.modes) != 0 {
-				t.Errorf("status %d errors %+v modes %v, want 400 auth_bad_request mediation and no account call", w.Code, errs, rec.modes)
-			}
-		})
-	}
 }
 
 func TestGoClientBodyRoundTrips(t *testing.T) {

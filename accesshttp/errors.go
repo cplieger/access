@@ -7,9 +7,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // ceremony is what an unclassified error on a WebAuthn finish means.
@@ -54,9 +52,9 @@ var sentinelCodes = []struct {
 	{account.ErrTTLNegative, access.CodeBadRequest, ReasonTTLNegative},
 	{account.ErrNoChange, access.CodeBadRequest, ReasonNoChange},
 	{account.ErrKeyExpiryInvalid, access.CodeBadRequest, ReasonExpiryInvalid},
-	{oidc.ErrRedirectTooLong, access.CodeBadRequest, ReasonRedirectTooLong},
+	{access.ErrOIDCRedirectTooLong, access.CodeBadRequest, ReasonRedirectTooLong},
 	{account.ErrCurrentPasswordRequired, access.CodeBadRequest, ReasonCurrentPasswordRequired},
-	{webauthn.ErrResponseTooLarge, access.CodeBodyTooLarge, ""},
+	{access.ErrPasskeyResponseTooLarge, access.CodeBodyTooLarge, ""},
 	{account.ErrUsernameTaken, access.CodeUsernameTaken, ""},
 	{account.ErrKeyLabelTaken, access.CodeKeyLabelTaken, ""},
 	{account.ErrPasswordLoginDisabled, access.CodePasswordLoginDisabled, ""},
@@ -71,17 +69,17 @@ var sentinelCodes = []struct {
 	{account.ErrDuplicateCredential, access.CodeDuplicateCredential, ""},
 	{account.ErrUnknownScope, access.CodeUnknownScope, ""},
 	{account.ErrPasskeysUnavailable, access.CodePasskeysUnavailable, ""},
-	{account.ErrCeremonyInvalid, access.CodeCeremonyInvalid, ""},
-	{webauthn.ErrNotDiscoverable, access.CodeNotDiscoverable, ""},
-	{webauthn.ErrUnknownCredential, access.CodeUnknownCredential, ""},
+	{access.ErrCeremonyInvalid, access.CodeCeremonyInvalid, ""},
+	{access.ErrNotDiscoverable, access.CodeNotDiscoverable, ""},
+	{access.ErrUnknownCredential, access.CodeUnknownCredential, ""},
 	{account.ErrOIDCUnavailable, access.CodeOIDCUnavailable, ""},
 	{account.ErrSessionGone, access.CodeSessionExpired, ReasonSessionGone},
-	{errPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
-	{oidc.ErrStaleAuthentication, access.CodeOIDCFailed, ReasonStaleAuthentication},
-	{oidc.ErrFlowInvalid, access.CodeOIDCFailed, ReasonFlowInvalid},
-	{oidc.ErrExchange, access.CodeOIDCFailed, ReasonExchangeFailed},
-	{oidc.ErrTokenInvalid, access.CodeOIDCFailed, ReasonTokenInvalid},
-	{oidc.ErrNonceMismatch, access.CodeOIDCFailed, ReasonNonceMismatch},
+	{account.ErrPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
+	{access.ErrOIDCStaleAuthentication, access.CodeOIDCFailed, ReasonStaleAuthentication},
+	{access.ErrOIDCFlowInvalid, access.CodeOIDCFailed, ReasonFlowInvalid},
+	{access.ErrOIDCExchange, access.CodeOIDCFailed, ReasonExchangeFailed},
+	{access.ErrOIDCTokenInvalid, access.CodeOIDCFailed, ReasonTokenInvalid},
+	{access.ErrOIDCNonceMismatch, access.CodeOIDCFailed, ReasonNonceMismatch},
 	{account.ErrProvisioningDisabled, access.CodeForbidden, ReasonProvisioningDisabled},
 	{account.ErrNotAdmitted, access.CodeForbidden, ReasonNotAdmitted},
 	{account.ErrNotFound, access.CodeNotFound, ""},
@@ -178,7 +176,7 @@ func typedCode(err error) (code access.Code, reason string, ok bool) {
 	if pe, is := errors.AsType[*access.PasswordError](err); is {
 		return access.CodePasswordRejected, string(pe.Reason), true
 	}
-	if oe, is := errors.AsType[*webauthn.OriginError](err); is {
+	if oe, is := errors.AsType[*access.OriginError](err); is {
 		return access.CodeOriginRefused, string(oe.Reason), true
 	}
 	if ce, is := errors.AsType[*account.CodeError](err); is {
@@ -190,7 +188,7 @@ func typedCode(err error) (code access.Code, reason string, ok bool) {
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true
 	}
-	if pe, is := errors.AsType[*oidc.ProviderError](err); is {
+	if pe, is := errors.AsType[*access.OIDCProviderError](err); is {
 		return access.CodeOIDCFailed, providerErrorPrefix + pe.Code, true
 	}
 	return "", "", false

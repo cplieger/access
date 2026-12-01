@@ -7,7 +7,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 var (
@@ -44,11 +44,11 @@ func (a OIDCAdmission) Validate() error {
 }
 
 // admit is nil when a admits claims, else ErrNotAdmitted.
-func (a OIDCAdmission) admit(claims oidc.Claims) error { //nolint:gocritic // hugeParam: Claims is plain data, passed as the caller holds it
+func (a OIDCAdmission) admit(claims wiring.OIDCClaims) error { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
 	if a.Claim == "" {
 		return nil
 	}
-	if values, ok := claims.Strings(a.Claim); ok && slices.ContainsFunc(values, func(v string) bool { return slices.Contains(a.AllowedValues, v) }) {
+	if slices.ContainsFunc(claims.Strings[a.Claim], func(v string) bool { return slices.Contains(a.AllowedValues, v) }) {
 		return nil
 	}
 	return ErrNotAdmitted
@@ -92,12 +92,12 @@ func (p Provisioning) Validate() error {
 // role is the mapped role for claims. readable is false when RoleClaim is
 // set but absent or of another shape: role is then the base Role, which a
 // new account takes and a sync leaves unapplied.
-func (p Provisioning) role(claims oidc.Claims) (role access.Role, readable bool) { //nolint:gocritic // hugeParam: as Validate, and Claims is plain data
+func (p Provisioning) role(claims wiring.OIDCClaims) (role access.Role, readable bool) { //nolint:gocritic // hugeParam: as Validate, and the claims are plain data
 	base := cmp.Or(p.Role, access.RoleUser)
 	if p.RoleClaim == "" {
 		return base, true
 	}
-	values, ok := claims.Strings(p.RoleClaim)
+	values, ok := claims.Strings[p.RoleClaim]
 	if !ok {
 		return base, false
 	}

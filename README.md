@@ -33,8 +33,8 @@ Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made 
 | `accesshttp` | Every `account` operation as a JSON route with a descriptor, for your own mux |
 | `ratelimit` | Per-IP, per-account and per-device limits on failed attempts, with trusted-device cookies |
 | `totp` | Authenticator-app codes, RFC 6238 |
-| `webauthn` | Passkey ceremonies |
-| `oidc` | OpenID Connect sign-in, link, step-up and invite acceptance |
+| `webauthn` | The passkey relying party, wired into `account` with `Method` |
+| `oidc` | The OpenID Connect provider for sign-in, link, step-up and invite acceptance, wired into `account` with `Method` |
 | `accesstest` | An in-memory store, the store contract suite, a test identity provider and a software passkey |
 | [`@cplieger/access`](web/README.md) | The browser client for `accesshttp`'s routes |
 
@@ -47,7 +47,7 @@ go get github.com/cplieger/access@latest
 For the browser client:
 
 ```sh
-npm install @cplieger/access @cplieger/reactive@dev
+npm install @cplieger/access @cplieger/reactive@dev @cplieger/httpwire@dev
 ```
 
 ## Usage
@@ -161,6 +161,8 @@ The service ends TLS itself, so the default resolver reads each request as secur
 
 The gate serves `/api/me` to a signed-in session only, and answers every other request under `/api/` itself. The handler reads the request's `Principal`, which names the user, the method that authenticated it, and the session or key behind it. The `Authenticator` reads the session cookie first, then a verifier you add as `Config.Verifier`, then an `Authorization: Bearer` API key. [Guarding your own routes](docs/gate.md) explains the route classes, the codes and how to mount the gate.
 
+The service wires no passkeys and no OIDC, so its binary links neither the `webauthn` nor the `oidc` package, and a route that would run a passkey ceremony or an OIDC flow answers `auth_passkeys_unavailable` or `auth_oidc_unavailable`. Set `account.Config.Passkeys` to `webauthn.Method(current)`, or `Config.OIDC` to `oidc.Method(current)`, to add one ([Account service](docs/configuration.md#account-service)).
+
 Neither `accesshttp` nor the gate writes an error body itself: every refusal reaches your `ErrorWriter` as an `access.Error` with a stable `Code` and `Reason`, so the envelope is yours. You may mount any subset of the auth routes. [Configuration](docs/configuration.md#http-handlers) explains both.
 
 ## API
@@ -169,7 +171,8 @@ Neither `accesshttp` nor the gate writes an error body itself: every refusal rea
 - `access/gate`: `New` builds a `Gate` from a `Config` and a table of `Route` values, `Principal` reads the admitted caller, and `Codes` and `MountCodes` list the codes a route can answer.
 - `account`: `New` builds the `Service` that runs every operation over your `Store`, and `Actor` names who performs each operation.
 - `accesshttp`: `New` builds the `Handler` whose `Route` values carry each operation, and the request and view types are its wire format.
-- `ratelimit`, `oidc`, `webauthn` and `totp`: the `Limiter`, the `Provider` with its `Flow`, the `RelyingParty` with its ceremony functions, and `Match` with the secret and URI helpers.
+- `ratelimit` and `totp`: the `Limiter`, and `Match` with the secret and URI helpers.
+- `webauthn` and `oidc`: `New` and `NewProvider` build the `RelyingParty` and the `Provider`, and `Method` wires each into `account.Config`.
 - `accesstest`: `MemStore`, the `IdP` fake and `StoreContract`.
 
 The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
@@ -191,7 +194,7 @@ access hardens the building blocks, and the security of your service depends on 
 - `Config.Bypass` grants a synthetic admin user, whose ID is 0 and names no stored user, to every request while its callback returns true. `account` refuses every write made under it. Keep it off in production.
 - When hosts you do not control share your relying-party domain, keep the default exact origin. [Passkeys](docs/webauthn.md#the-origin-policy) explains `AllowSubdomains` and `Origins`.
 - Three rules stay with you. Guard every route of your own with `access/gate`, set `ClientAddr.Secure` from where TLS ends ([Authenticator configuration](docs/configuration.md#authenticator-configuration)), and keep the store contract. [Implementing the store](docs/storage.md) states the contract, and `accesstest.StoreContract` checks it.
-- Fuzz targets cover password hashes and checks, cookie settings, API keys, opaque tokens, sealed values, redirect paths, the JSON body decoder, OIDC claims, ID tokens, discovery documents and key sets, the rate limiter, TOTP codes and URIs, temporary-password and recovery-code input, and WebAuthn origins, stored credentials, and registration and sign-in responses.
+- Fuzz targets cover password hashes and checks, cookie settings, API keys, opaque tokens, sealed values, display names, redirect paths, the JSON body decoder, OIDC claims, ID tokens, discovery documents and key sets, the rate limiter, TOTP codes and URIs, temporary-password and recovery-code input, and WebAuthn origins, stored credentials, and registration and sign-in responses.
 - The cryptography has had no independent third-party audit.
 
 Report a vulnerability privately through the [security policy](https://github.com/cplieger/.github/blob/main/SECURITY.md), not in a public issue.
@@ -221,6 +224,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - [OIDC sign-in](docs/oidc.md) explains the sealed flow cookie, the link, step-up and invite checks and the limits on outbound calls.
 - [Second factors and temporary passwords](docs/totp.md) covers authenticator apps, the recovery code and an admin's ways to let a person back in.
 - [Identity and single sign-on](docs/identity.md) explains owners, the SSO mode, linking and offboarding.
+- [Upgrading between dev releases](docs/migrating.md) gives the steps for each dev release that changes the API, newest first.
 - [Migrating from auth v6](docs/migration-v7.md) lists every change and its replacement.
 - [Non-goals](docs/non-goals.md) gives the reason for each feature left out.
 

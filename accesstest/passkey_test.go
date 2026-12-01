@@ -12,23 +12,26 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
 )
 
 const passkeyRPID = "example.com"
 
-// relyingParty is access's relying party at https://example.com over a
-// MemStore holding one user, the device's counterpart in every round trip.
+// relyingParty is access's relying party at https://example.com, through its
+// operation set, over a MemStore holding one user: the device's counterpart
+// in every round trip.
 type relyingParty struct {
 	t      *testing.T
-	rp     *webauthn.RelyingParty
+	set    wiring.PasskeyOps
 	store  *accesstest.MemStore
 	user   *access.User
-	origin webauthn.Origin
+	origin access.Origin
 }
 
 func newRelyingParty(t *testing.T) *relyingParty {
@@ -37,11 +40,15 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if err != nil {
 		t.Fatalf("webauthn.New: %v", err)
 	}
-	origin, err := webauthn.ParseOrigin("https://" + passkeyRPID)
+	set, ok := wiring.ResolvePasskeys(webauthn.Method(func() *webauthn.RelyingParty { return rp }))
+	if !ok {
+		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
+	}
+	origin, err := access.ParseOrigin("https://" + passkeyRPID)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	r := &relyingParty{t: t, rp: rp, store: accesstest.NewMemStore(), origin: origin}
+	r := &relyingParty{t: t, set: set, store: accesstest.NewMemStore(), origin: origin}
 	r.user = &access.User{Username: "alice", Enabled: true, Role: access.RoleUser, WebAuthnHandle: access.GenerateWebAuthnHandle()}
 	if err := r.store.CreateUser(t.Context(), r.user); err != nil {
 		t.Fatalf("CreateUser: %v", err)
@@ -49,50 +56,37 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	return r
 }
 
-func mustJSON(t *testing.T, v any) []byte {
-	t.Helper()
-	out, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
-	return out
-}
-
-func (r *relyingParty) webauthnUser() *webauthn.User {
+func (r *relyingParty) creds() []access.PasskeyCredential {
 	r.t.Helper()
 	creds, err := r.store.PasskeysByUserID(r.t.Context(), r.user.ID)
 	if err != nil {
 		r.t.Fatalf("PasskeysByUserID: %v", err)
 	}
-	wu, err := webauthn.NewUser(r.user, creds)
-	if err != nil {
-		r.t.Fatalf("NewUser: %v", err)
-	}
-	return wu
+	return creds
 }
 
 // register runs a registration ceremony on dev and stores the record
 // FinishRegistration builds.
 func (r *relyingParty) register(dev *accesstest.PasskeyDevice) (*access.PasskeyCredential, registrationBody, error) {
 	r.t.Helper()
-	wu := r.webauthnUser()
-	creation, ceremony, err := webauthn.BeginRegistration(r.rp, wu, r.origin)
+	now := time.Now()
+	options, ceremony, err := r.set.BeginRegistration(r.user, r.creds(), r.origin, now)
 	if err != nil {
 		r.t.Fatalf("BeginRegistration: %v", err)
 	}
-	raw := dev.Register(mustJSON(r.t, creation))
+	raw := dev.Register(options)
 	var body registrationBody
 	if err := json.Unmarshal(raw, &body); err != nil {
 		r.t.Fatalf("registration body: %v", err)
 	}
-	cred, err := webauthn.FinishRegistration(r.rp, wu, ceremony, bytes.NewReader(raw))
+	cred, err := r.set.FinishRegistration(r.user, ceremony, bytes.NewReader(raw), now)
 	if err != nil {
 		return nil, body, err
 	}
-	if err := r.store.CreatePasskey(r.t.Context(), cred); err != nil {
+	if err := r.store.CreatePasskey(r.t.Context(), &cred); err != nil {
 		r.t.Fatalf("CreatePasskey: %v", err)
 	}
-	return cred, body, nil
+	return &cred, body, nil
 }
 
 func (r *relyingParty) mustRegister(dev *accesstest.PasskeyDevice) (*access.PasskeyCredential, registrationBody) {
@@ -105,61 +99,71 @@ func (r *relyingParty) mustRegister(dev *accesstest.PasskeyDevice) (*access.Pass
 }
 
 // login runs a discoverable login on dev.
-func (r *relyingParty) login(dev *accesstest.PasskeyDevice) (webauthn.LoginResult, assertionBody, error) {
+func (r *relyingParty) login(dev *accesstest.PasskeyDevice) (wiring.PasskeyAssertion, assertionBody, error) {
 	r.t.Helper()
-	assertion, ceremony, err := webauthn.BeginLogin(r.rp, r.origin)
+	options, ceremony, err := r.set.BeginLogin(r.origin, time.Now())
 	if err != nil {
 		r.t.Fatalf("BeginLogin: %v", err)
 	}
-	raw := dev.Assert(mustJSON(r.t, assertion))
-	res, err := webauthn.CompleteLogin(r.t.Context(), r.rp, passkeyCustody{r.store}, ceremony, bytes.NewReader(raw))
-	return res, r.assertionBody(raw), err
+	raw := dev.Assert(options)
+	a, err := r.finish(ceremony, raw)
+	return a, r.assertionBody(raw), err
 }
 
 // reauthenticate runs an assertion bound to the user's credentials on dev.
-func (r *relyingParty) reauthenticate(dev *accesstest.PasskeyDevice) (webauthn.LoginResult, error) {
+func (r *relyingParty) reauthenticate(dev *accesstest.PasskeyDevice) (wiring.PasskeyAssertion, error) {
 	r.t.Helper()
-	wu := r.webauthnUser()
-	assertion, ceremony, err := webauthn.BeginReauthentication(r.rp, wu, r.origin)
+	options, ceremony, err := r.set.BeginReauthentication(r.user, r.creds(), r.origin, time.Now())
 	if err != nil {
 		r.t.Fatalf("BeginReauthentication: %v", err)
 	}
-	raw := dev.Assert(mustJSON(r.t, assertion))
-	return webauthn.CompleteReauthentication(r.t.Context(), r.rp, passkeyCustody{r.store}, r.webauthnUser(), ceremony, bytes.NewReader(raw))
+	return r.finish(ceremony, dev.Assert(options))
+}
+
+// finish verifies raw against ceremony, finding the credential in the store,
+// and writes the assertion's custody update as given: account's merge with
+// a concurrent update is account's to test.
+func (r *relyingParty) finish(ceremony wiring.Ceremony, raw []byte) (wiring.PasskeyAssertion, error) {
+	r.t.Helper()
+	ctx := r.t.Context()
+	a, err := r.set.FinishAssertion(ctx, ceremony, bytes.NewReader(raw), r.find, time.Now())
+	if err != nil {
+		return a, err
+	}
+	if err := r.store.Update(ctx, func(tx account.Tx) error {
+		return tx.UpdatePasskeyAfterLogin(ctx, a.User.ID, a.CredentialID, a.Update)
+	}); err != nil {
+		r.t.Fatalf("UpdatePasskeyAfterLogin: %v", err)
+	}
+	return a, nil
+}
+
+// find is the finder account hands a login: the account the handle names
+// and its record credentialID.
+func (r *relyingParty) find(ctx context.Context, handle, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
+	u, found, err := r.store.UserByWebAuthnHandle(ctx, handle)
+	if err != nil || !found {
+		return nil, access.PasskeyCredential{}, false, err
+	}
+	creds, err := r.store.PasskeysByUserID(ctx, u.ID)
+	if err != nil {
+		return nil, access.PasskeyCredential{}, false, err
+	}
+	i := slices.IndexFunc(creds, func(c access.PasskeyCredential) bool { return bytes.Equal(c.CredentialID, credentialID) })
+	if i < 0 {
+		return nil, access.PasskeyCredential{}, false, nil
+	}
+	return u, creds[i], true, nil
 }
 
 func (r *relyingParty) passkey(credID []byte) access.PasskeyCredential {
 	r.t.Helper()
-	creds, err := r.store.PasskeysByUserID(r.t.Context(), r.user.ID)
-	if err != nil {
-		r.t.Fatalf("PasskeysByUserID: %v", err)
-	}
+	creds := r.creds()
 	i := slices.IndexFunc(creds, func(c access.PasskeyCredential) bool { return bytes.Equal(c.CredentialID, credID) })
 	if i < 0 {
 		r.t.Fatalf("the user holds no passkey %x", credID)
 	}
 	return creds[i]
-}
-
-// passkeyCustody is a webauthn.Store over a MemStore whose RecordAssertion
-// merges in one Update, under the contract webauthn.Store states.
-type passkeyCustody struct{ *accesstest.MemStore }
-
-func (m passkeyCustody) RecordAssertion(ctx context.Context, userID int64, credID []byte, upd access.PasskeyLoginUpdate) error {
-	return m.Update(ctx, func(tx account.Tx) error {
-		held, err := tx.PasskeysByUserID(ctx, userID)
-		if err != nil {
-			return err
-		}
-		i := slices.IndexFunc(held, func(pk access.PasskeyCredential) bool { return bytes.Equal(pk.CredentialID, credID) })
-		if i < 0 {
-			return account.ErrNotFound
-		}
-		merged := upd
-		merged.SignCount = max(held[i].SignCount, upd.SignCount)
-		merged.CloneWarning = held[i].CloneWarning || upd.CloneWarning
-		return tx.UpdatePasskeyAfterLogin(ctx, userID, credID, merged)
-	})
 }
 
 // registrationBody is the part of the device's registration body the tests
@@ -264,10 +268,10 @@ func TestPasskeyDeviceRoundTrip(t *testing.T) {
 		_, reg := r.mustRegister(dev)
 		res, got, err := r.login(dev)
 		if err != nil {
-			t.Fatalf("CompleteLogin: %v", err)
+			t.Fatalf("FinishAssertion: %v", err)
 		}
-		if stored := r.passkey(dev.CredentialID); stored.SignCount != 1 || res.CloneWarning || stored.CloneWarning {
-			t.Errorf("sign count %d, clone warning %v (stored %v); want 1 and false", stored.SignCount, res.CloneWarning, stored.CloneWarning)
+		if stored := r.passkey(dev.CredentialID); stored.SignCount != 1 || res.Update.CloneWarning || stored.CloneWarning {
+			t.Errorf("sign count %d, clone warning %v (stored %v); want 1 and false", stored.SignCount, res.Update.CloneWarning, stored.CloneWarning)
 		}
 		if !bytes.Equal(got.userHandle, r.user.WebAuthnHandle) || res.User == nil || res.User.ID != r.user.ID {
 			t.Errorf("userHandle = %x signing in %+v, want the registered %x", got.userHandle, res.User, r.user.WebAuthnHandle)
@@ -295,10 +299,10 @@ func TestPasskeyDeviceRoundTrip(t *testing.T) {
 		r.mustRegister(dev)
 		res, err := r.reauthenticate(dev)
 		if err != nil {
-			t.Fatalf("CompleteReauthentication: %v", err)
+			t.Fatalf("FinishAssertion: %v", err)
 		}
 		if res.User == nil || res.User.ID != r.user.ID || !bytes.Equal(res.CredentialID, dev.CredentialID) {
-			t.Errorf("LoginResult = %+v, want the user's credential %x", res, dev.CredentialID)
+			t.Errorf("assertion = %+v, want the user's credential %x", res, dev.CredentialID)
 		}
 	})
 
@@ -339,16 +343,16 @@ func TestPasskeyDeviceKnobs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("first login: %v", err)
 		}
-		if stored := r.passkey(dev.CredentialID); stored.SignCount != 5 || res.CloneWarning {
-			t.Fatalf("first login: count %d, warning %v; want 5 and false", stored.SignCount, res.CloneWarning)
+		if stored := r.passkey(dev.CredentialID); stored.SignCount != 5 || res.Update.CloneWarning {
+			t.Fatalf("first login: count %d, warning %v; want 5 and false", stored.SignCount, res.Update.CloneWarning)
 		}
 		dev.SignCount = 2
 		res, got, err := r.login(dev)
 		if err != nil {
 			t.Fatalf("regressed login: %v", err)
 		}
-		if signCount(got.authData) != 3 || !res.CloneWarning {
-			t.Errorf("regressed login: counter %d, warning %v; want 3 and true", signCount(got.authData), res.CloneWarning)
+		if signCount(got.authData) != 3 || !res.Update.CloneWarning {
+			t.Errorf("regressed login: counter %d, warning %v; want 3 and true", signCount(got.authData), res.Update.CloneWarning)
 		}
 	})
 
@@ -404,7 +408,7 @@ func TestPasskeyDeviceKnobs(t *testing.T) {
 		r := newRelyingParty(t)
 		dev := accesstest.NewPasskeyDevice(t)
 		r.mustRegister(dev)
-		noRPID := []byte(`{"publicKey":{"challenge":"Y2hhbGxlbmdl"}}`)
+		noRPID := []byte(`{"challenge":"Y2hhbGxlbmdl"}`)
 		want := sha256.Sum256([]byte(passkeyRPID))
 		if got := rpIDHash(r.assertionBody(dev.Assert(noRPID)).authData); !bytes.Equal(got, want[:]) {
 			t.Errorf("after registration, rpIdHash = %x, want SHA-256(%q)", got, passkeyRPID)
@@ -419,7 +423,7 @@ func TestPasskeyDeviceKnobs(t *testing.T) {
 
 	t.Run("cred_props_only_when_asked", func(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
-		body := dev.Register([]byte(`{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`))
+		body := dev.Register([]byte(`{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`))
 		var got struct {
 			ClientExtensionResults map[string]any `json:"clientExtensionResults"`
 		}
@@ -444,7 +448,7 @@ func TestPasskeyDeviceCBORLengths(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dev := accesstest.NewPasskeyDevice(t)
 			dev.CredentialID = bytes.Repeat([]byte{1}, tc.idLen)
-			body := dev.Register([]byte(`{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`))
+			body := dev.Register([]byte(`{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`))
 			var reg struct {
 				Response struct {
 					AttestationObject string `json:"attestationObject"`
@@ -478,8 +482,50 @@ func TestPasskeyDeviceCBORLengths(t *testing.T) {
 	}
 }
 
+// TestPasskeyDeviceRefusesWrapped: the device reads the bare
+// PublicKeyCredentialCreationOptionsJSON and PublicKeyCredentialRequestOptionsJSON
+// (WebAuthn L3 §5.1.8, §5.1.9), and fails the test on options wrapped in the
+// {"publicKey": …} object of Credential Management Level 1 §2.3.1.
+func TestPasskeyDeviceRefusesWrapped(t *testing.T) {
+	const creation = `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`
+	const request = `{"rpId":"example.com","challenge":"Y2hhbGxlbmdl"}`
+	for _, tc := range []struct {
+		name    string
+		assert  bool
+		options string
+		refused bool
+	}{
+		{"bare_creation", false, creation, false},
+		{"bare_request", true, request, false},
+		{"wrapped_creation", false, `{"publicKey":` + creation + `}`, true},
+		{"wrapped_request", true, `{"publicKey":` + request + `,"mediation":"conditional"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &fatalRecorder{TB: t}
+			dev := accesstest.NewPasskeyDevice(rec)
+			done := make(chan []byte)
+			go func() {
+				var body []byte
+				defer func() { done <- body }()
+				if tc.assert {
+					body = dev.Assert([]byte(tc.options))
+				} else {
+					body = dev.Register([]byte(tc.options))
+				}
+			}()
+			body := <-done
+			if tc.refused && (body != nil || !strings.Contains(rec.msg, "wrapped")) {
+				t.Errorf("returned %q, recorded %q; want a fatal refusal of the wrapped options", body, rec.msg)
+			}
+			if !tc.refused && (body == nil || rec.msg != "") {
+				t.Errorf("returned %q, recorded %q; want a credential body", body, rec.msg)
+			}
+		})
+	}
+}
+
 func TestPasskeyDeviceRefusals(t *testing.T) {
-	const registered = `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`
+	const registered = `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`
 	for _, tc := range []struct {
 		name    string
 		assert  bool
@@ -488,17 +534,15 @@ func TestPasskeyDeviceRefusals(t *testing.T) {
 		want    string
 	}{
 		{"not_json", false, `{`, 0, "creation options"},
-		{"no_public_key", false, `{}`, 0, "no publicKey member"},
-		{"empty_challenge", false, `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"}}}`, 0, "challenge"},
-		{"bad_challenge", false, `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"!!"}}`, 0, "challenge"},
-		{"no_user_id", false, `{"publicKey":{"rp":{"id":"example.com"},"challenge":"Y2hhbGxlbmdl"}}`, 0, "user.id"},
-		{"no_es256", false, `{"publicKey":{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-257}]}}`, 0, "no ES256"},
-		{"no_rp_id", false, `{"publicKey":{"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}}`, 0, "no RP ID"},
+		{"empty_challenge", false, `{"rp":{"id":"example.com"},"user":{"id":"dTE"}}`, 0, "challenge"},
+		{"bad_challenge", false, `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"!!"}`, 0, "challenge"},
+		{"no_user_id", false, `{"rp":{"id":"example.com"},"challenge":"Y2hhbGxlbmdl"}`, 0, "user.id"},
+		{"no_es256", false, `{"rp":{"id":"example.com"},"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl","pubKeyCredParams":[{"type":"public-key","alg":-257}]}`, 0, "no ES256"},
+		{"no_rp_id", false, `{"user":{"id":"dTE"},"challenge":"Y2hhbGxlbmdl"}`, 0, "no RP ID"},
 		{"credential_id_too_long", false, registered, 65536, "over the 65535"},
 		{"assert_not_json", true, `[]`, 0, "request options"},
-		{"assert_no_public_key", true, `{"mediation":"conditional"}`, 0, "no publicKey member"},
-		{"assert_no_challenge", true, `{"publicKey":{"rpId":"example.com"}}`, 0, "challenge"},
-		{"assert_no_rp_id", true, `{"publicKey":{"challenge":"Y2hhbGxlbmdl"}}`, 0, "no RP ID"},
+		{"assert_no_challenge", true, `{"rpId":"example.com"}`, 0, "challenge"},
+		{"assert_no_rp_id", true, `{"challenge":"Y2hhbGxlbmdl"}`, 0, "no RP ID"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &fatalRecorder{TB: t}

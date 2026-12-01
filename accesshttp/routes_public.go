@@ -65,7 +65,8 @@ func serveSetupPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func serveSetupPasskeyFinish(h *Handler, c *call) error {
@@ -120,19 +121,16 @@ func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInRespons
 }
 
 func serveLoginPasskeyBegin(h *Handler, c *call) error {
-	mode := account.LoginModal
-	if queryOf[PasskeyBeginQuery](c).Mediation == mediationConditional {
-		mode = account.LoginConditional
-	}
 	origin, err := requestOrigin(c.r)
 	if err != nil {
 		return err
 	}
-	pc, err := h.acct.PasskeyLoginBegin(c.r.Context(), c.client, origin, mode)
+	pc, err := h.acct.PasskeyLoginBegin(c.r.Context(), c.client, origin)
 	if err != nil {
 		return err
 	}
-	return writeCeremony(c, pc)
+	writeCeremony(c, pc)
+	return nil
 }
 
 func serveLoginPasskeyFinish(h *Handler, c *call) error {
@@ -182,12 +180,8 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	return nil
 }
 
-// writeCeremony answers a begun ceremony.
-func writeCeremony(c *call, pc account.PendingCeremony) error {
-	resp, err := ceremonyResponse(pc)
-	if err != nil {
-		return err
-	}
-	c.answer(resp)
-	return nil
+// writeCeremony answers a begun ceremony, its options copied as account
+// marshalled them.
+func writeCeremony(c *call, pc account.PendingCeremony) {
+	c.answer(CeremonyResponse{Ceremony: pc.ID, PublicKey: pc.Options})
 }

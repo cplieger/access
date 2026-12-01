@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"testing"
@@ -14,7 +15,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // storeState is every record a MemStore holds, each hash replaced by its
@@ -265,9 +265,9 @@ func txScenarios() []txScenario {
 		{name: "oidc_intent_link_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
 			p := w.recent(t, w.alice)
-			flow, claims := w.rig.sessionFlow(t, oidc.IntentLink, w.alice, p.SessionID)
+			cb := w.sessionFlow(t, startLink, p)
 			return func(ctx context.Context) error {
-					_, err := w.svc.OIDCComplete(ctx, localClient, flow, claims)
+					_, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
 					return err
 				},
 				dormantLinkCheck(w, p.SessionID)
@@ -275,8 +275,9 @@ func txScenarios() []txScenario {
 		{name: "link_pending_oidc_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
 			p := w.recent(t, w.alice)
+			pending := pendingOf(t, w.svc, w.rig.identity())
 			return func(ctx context.Context) error {
-				_, _, err := w.svc.LinkPendingOIDC(ctx, p, account.PendingLink{Identity: w.rig.identity()})
+				_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
 				return err
 			}, dormantLinkCheck(w, p.SessionID)
 		}},

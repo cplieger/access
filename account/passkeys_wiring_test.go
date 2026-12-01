@@ -1,0 +1,318 @@
+package account_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/webauthn"
+)
+
+// passkeysOff wires passkeys to a relying party that is off now.
+func passkeysOff(c *account.Config) {
+	c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
+}
+
+// countingRows counts every PasskeysByUserID read, through the store and
+// inside its Updates.
+type countingRows struct {
+	account.Store
+	n *atomic.Int64
+}
+
+func (c countingRows) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+	c.n.Add(1)
+	return c.Store.PasskeysByUserID(ctx, userID)
+}
+
+func (c countingRows) Update(ctx context.Context, fn func(tx account.Tx) error) error {
+	return c.Store.Update(ctx, func(tx account.Tx) error { return fn(countingRowsTx{Tx: tx, n: c.n}) })
+}
+
+type countingRowsTx struct {
+	account.Tx
+	n *atomic.Int64
+}
+
+func (c countingRowsTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+	c.n.Add(1)
+	return c.Tx.PasskeysByUserID(ctx, userID)
+}
+
+// TestPasskeyRowsReadOnlyWhenWired: with Config.Passkeys zero no passkey
+// row is a method, so a password sign-in, the user's own view, the admin
+// list and the sign-in state read none, and count none; wired, the same
+// calls read them.
+func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		wire  func(*account.Config)
+		name  string
+		reads bool
+	}{
+		{name: "unwired"},
+		{name: "wired", reads: true, wire: func(c *account.Config) {
+			rp := newRP(t)
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var n atomic.Int64
+			p := newPW(t, pwOptions{edit: func(c *account.Config) {
+				if tc.wire != nil {
+					tc.wire(c)
+				}
+				c.Store = countingRows{Store: c.Store, n: &n}
+			}})
+			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			addPasskey(t, p.mem, alice, rpID)
+			admin := mustUser(t, p.mem, "root", access.RoleAdmin)
+			adminPr, _ := p.signedInVia(t, admin, access.MethodPassword)
+			n.Store(0)
+			in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+			if err != nil {
+				t.Fatalf("password sign-in = %v", err)
+			}
+			pr, err := p.authenticate(t.Context(), in.Token)
+			if err != nil {
+				t.Fatalf("Authenticate: %v", err)
+			}
+			me, err := p.svc.Me(t.Context(), pr)
+			if err != nil {
+				t.Fatalf("Me = %v", err)
+			}
+			listed, err := p.svc.Users(t.Context(), adminPr, account.UserFilter{})
+			if err != nil {
+				t.Fatalf("Users = %v", err)
+			}
+			if _, err := p.svc.State(t.Context(), localClient); err != nil {
+				t.Fatalf("State = %v", err)
+			}
+			if got := n.Load(); (got > 0) != tc.reads {
+				t.Errorf("PasskeysByUserID calls = %d, want reads %t", got, tc.reads)
+			}
+			want := 0
+			if tc.reads {
+				want = 1
+			}
+			if me.Methods.PasskeyCount != want {
+				t.Errorf("Me.Methods.PasskeyCount = %d, want %d", me.Methods.PasskeyCount, want)
+			}
+			for i := range listed {
+				if listed[i].User.ID == alice.ID && listed[i].PasskeyCount != want {
+					t.Errorf("listed PasskeyCount = %d, want %d", listed[i].PasskeyCount, want)
+				}
+			}
+		})
+	}
+}
+
+// TestPasskeyResolvedOncePerOperation: every operation reads Config.Passkeys
+// once, so none mixes two relying parties, whatever guards and views it runs.
+func TestPasskeyResolvedOncePerOperation(t *testing.T) {
+	t.Parallel()
+	var (
+		calls  atomic.Int64
+		strict atomic.Bool
+	)
+	rp := newRP(t)
+	p := newPK(t, pwOptions{
+		rules: func() account.Rules { return account.Rules{RequireSecondFactor: strict.Load()} },
+		edit: func(c *account.Config) {
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { calls.Add(1); return rp })
+		},
+	})
+	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	dev := accesstest.NewPasskeyDevice(t)
+	p.enrol(t, alice, dev)
+	strict.Store(true)
+	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
+	once := func(t *testing.T, op string, run func() error) {
+		t.Helper()
+		calls.Store(0)
+		if err := run(); err != nil {
+			t.Fatalf("%s = %v", op, err)
+		}
+		if got := calls.Load(); got != 1 {
+			t.Errorf("%s resolved Config.Passkeys %d times, want once", op, got)
+		}
+	}
+	var login, stepUp, proof, add account.PendingCeremony
+	for _, step := range []struct {
+		run  func() error
+		name string
+	}{
+		{name: "password_sign_in", run: func() error { _, err := p.step1(t.Context(), localClient, "alice", goodPassword); return err }},
+		{name: "me", run: func() error { _, err := p.svc.Me(t.Context(), pr); return err }},
+		{name: "state", run: func() error { _, err := p.svc.State(t.Context(), localClient); return err }},
+		{name: "signals", run: func() error { _, err := p.svc.WebAuthnSignals(t.Context(), pr); return err }},
+		{name: "passkey_sign_in_begin", run: func() (err error) {
+			login, err = p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+			return err
+		}},
+		{name: "passkey_sign_in_finish", run: func() error {
+			_, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, login.ID, bytes.NewReader(dev.Assert(login.Options)))
+			return err
+		}},
+		{name: "step_up_begin", run: func() (err error) {
+			stepUp, err = p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+			return err
+		}},
+		{name: "step_up_finish", run: func() error {
+			issued, err := p.svc.StepUpPasskeyFinish(t.Context(), localClient, pr, stepUp.ID, bytes.NewReader(dev.Assert(stepUp.Options)))
+			if err == nil {
+				pr = p.principal(t, issued.Token)
+			}
+			return err
+		}},
+		{name: "proof_begin", run: func() (err error) {
+			proof, err = p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+			return err
+		}},
+		{name: "register_begin_with_proof", run: func() (err error) {
+			add, err = p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, p.origin, account.ProofPasskey(proof.ID, dev.Assert(proof.Options)))
+			return err
+		}},
+		{name: "register_finish", run: func() error {
+			_, err := p.svc.PasskeyRegisterFinish(t.Context(), pr, add.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(add.Options)))
+			return err
+		}},
+	} {
+		once(t, step.name, step.run)
+	}
+}
+
+// TestPasskeyBinding_WebAuthn7: a ceremony is bound by the spec's values,
+// not by the relying party's pointer. A finish runs on the relying party
+// Config.Passkeys resolves to then: one rebuilt from the same RPConfig
+// finishes it; one with another RP ID fails the rpIdHash step, and one that
+// no longer expects the ceremony's origin fails the C.origin step
+// (WebAuthn L3 §7.1 and §7.2).
+func TestPasskeyBinding_WebAuthn7(t *testing.T) {
+	t.Parallel()
+	const host = "app.example.com"
+	build := func(t *testing.T, cfg webauthn.RPConfig) *webauthn.RelyingParty {
+		t.Helper()
+		rp, err := webauthn.New(cfg)
+		if err != nil {
+			t.Fatalf("webauthn.New(%+v): %v", cfg, err)
+		}
+		return rp
+	}
+	origin, err := access.ParseOrigin("https://" + host)
+	if err != nil {
+		t.Fatalf("ParseOrigin: %v", err)
+	}
+	base := webauthn.RPConfig{ID: host, DisplayName: "Example", Origins: []string{"https://" + host}}
+	for _, tc := range []struct {
+		cfg  webauthn.RPConfig
+		name string
+		ok   bool
+	}{
+		{name: "rebuilt_from_the_same_config", cfg: base, ok: true},
+		{name: "another_rp_id", cfg: webauthn.RPConfig{ID: "example.com", DisplayName: "Example", Origins: []string{"https://" + host}}},
+		{name: "origin_no_longer_expected", cfg: webauthn.RPConfig{ID: host, DisplayName: "Example", Origins: []string{"https://other." + host}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var current atomic.Pointer[webauthn.RelyingParty]
+			current.Store(build(t, base))
+			p := newPW(t, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(current.Load) }})
+			alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			pr, _ := p.signedInVia(t, alice, access.MethodPassword)
+			check := func(t *testing.T, ceremony string, err error) {
+				t.Helper()
+				var oe *access.OriginError
+				switch {
+				case tc.ok && err != nil:
+					t.Errorf("%s finish under %s = %v, want nil", ceremony, tc.name, err)
+				case !tc.ok && err == nil:
+					t.Errorf("%s finish under %s = nil, want a refusal", ceremony, tc.name)
+				case errors.As(err, &oe), errors.Is(err, access.ErrCeremonyInvalid):
+					t.Errorf("%s finish under %s = %v, want the response's verification failure", ceremony, tc.name, err)
+				}
+			}
+			dev := accesstest.NewPasskeyDevice(t)
+			add, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, origin, account.SecondFactorProof{})
+			if err != nil {
+				t.Fatalf("PasskeyRegisterBegin: %v", err)
+			}
+			body := dev.Register(add.Options)
+			current.Store(build(t, tc.cfg))
+			_, err = p.svc.PasskeyRegisterFinish(t.Context(), pr, add.ID, bytes.NewReader(body))
+			check(t, "registration", err)
+
+			current.Store(build(t, base))
+			if !tc.ok {
+				enrolled := accesstest.NewPasskeyDevice(t)
+				reg, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, origin, account.SecondFactorProof{})
+				if err != nil {
+					t.Fatalf("PasskeyRegisterBegin: %v", err)
+				}
+				if _, err := p.svc.PasskeyRegisterFinish(t.Context(), pr, reg.ID, bytes.NewReader(enrolled.Register(reg.Options))); err != nil {
+					t.Fatalf("PasskeyRegisterFinish under the begin's relying party: %v", err)
+				}
+				dev = enrolled
+			}
+			login, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, origin)
+			if err != nil {
+				t.Fatalf("PasskeyLoginBegin: %v", err)
+			}
+			assertion := dev.Assert(login.Options)
+			current.Store(build(t, tc.cfg))
+			_, err = p.svc.PasskeyLoginFinish(t.Context(), localClient, login.ID, bytes.NewReader(assertion))
+			check(t, "assertion", err)
+		})
+	}
+}
+
+// TestPasskeySignalsAfterTheLastPasskey: once the user's last passkey is
+// removed, the payload accepts no credential, an empty list and never null
+// (WebAuthn L3 §5.1.10.3, allAcceptedCredentialIds).
+func TestPasskeySignalsAfterTheLastPasskey(t *testing.T) {
+	t.Parallel()
+	p := newPK(t, pwOptions{})
+	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	pk := p.enrol(t, alice, accesstest.NewPasskeyDevice(t))
+	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
+	if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{}); err != nil {
+		t.Fatalf("RemovePasskey = %v", err)
+	}
+	raw, err := p.svc.WebAuthnSignals(t.Context(), pr)
+	if err != nil {
+		t.Fatalf("WebAuthnSignals = %v", err)
+	}
+	if !bytes.Contains(raw, []byte(`"allAcceptedCredentialIds":[]`)) {
+		t.Errorf("WebAuthnSignals = %s, want allAcceptedCredentialIds []", raw)
+	}
+}
+
+// TestPasskeyCeremonyReadsConfigNow_WebAuthn13_4_3: the ceremony's timeout
+// (WebAuthn L3 §13.4.3) runs on Config.Now, as account's own pending cache
+// does, so the two never disagree: a ceremony finishes within its five
+// minutes of Config.Now however far the wall clock moved.
+func TestPasskeyCeremonyReadsConfigNow_WebAuthn13_4_3(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		frozen := time.Now()
+		p := newPK(t, pwOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return frozen } }})
+		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		dev := accesstest.NewPasskeyDevice(t)
+		p.enrol(t, alice, dev)
+		login, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin: %v", err)
+		}
+		time.Sleep(access.PasskeyCeremonyTimeout + time.Minute)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, login.ID, bytes.NewReader(dev.Assert(login.Options))); err != nil {
+			t.Errorf("finish at the begin's Config.Now, the wall clock %s on = %v, want a sign-in", access.PasskeyCeremonyTimeout+time.Minute, err)
+		}
+	})
+}

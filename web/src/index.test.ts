@@ -219,6 +219,8 @@ const helpers = [
 // One validator per wire type in wire.ts.
 const validators = [
   "parseCeremonyResponse",
+  "parseCreationCeremonyResponse",
+  "parseRequestCeremonyResponse",
   "parseCodeRequest",
   "parseCurrentSessionView",
   "parseInviteAcceptRequest",

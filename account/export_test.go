@@ -2,10 +2,14 @@ package account
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
+	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // Hooks are the test hooks of testHooks; each nil one is skipped.
@@ -46,6 +50,47 @@ func SweepRegistrations(ctx context.Context, s *Service) int {
 
 // SweepLog runs the log leg once at Config.Now, as the sweep does.
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
+
+// CompleteOIDC runs the callback's completion of flow for claims under the
+// current Rules, as OIDCFinish does once the provider verified them.
+func CompleteOIDC(ctx context.Context, s *Service, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
+	r, err := s.begin()
+	if err != nil {
+		return OIDCOutcome{}, err
+	}
+	done, err := s.oidcComplete(ctx, r, c, flow, claims)
+	return done.out, err
+}
+
+// PendingState is what a not-linked callback seals into the pending
+// cookie.
+type PendingState struct {
+	Provision         *access.Role
+	Invite            access.Hash
+	UsernameHint      string
+	Email             string
+	SuggestedUsername string
+	Identity          access.OIDCIdentity
+}
+
+// PendingCookie is the pending cookie s sets for st on a secure request, as
+// a not-linked callback sets it, for a test with no flow to run.
+func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
+	t.Helper()
+	p := pendingLink{
+		Provision: st.Provision, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
+		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername,
+	}
+	rec := httptest.NewRecorder()
+	if err := s.setPending(t.Context(), rec, true, &p); err != nil {
+		t.Fatalf("setPending: %v", err)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("setPending set %d cookies, want 1", len(cookies))
+	}
+	return cookies[0]
+}
 
 // AllowanceUsed is how many untrusted slots the current interval has taken.
 func AllowanceUsed(s *Service) int {
@@ -106,7 +151,10 @@ func EventActorOf(a Actor) EventActor { return eventActor(a) }
 func Deliver(s *Service, ev Event) { s.deliver(ev) }
 
 // Begin is the first call of every operation.
-func Begin(s *Service) (Rules, error) { return s.begin() }
+func Begin(s *Service) (Rules, error) {
+	r, err := s.begin()
+	return r.Rules, err
+}
 
 // PendingCache is the pending-ceremony cache, for its own tests.
 type PendingCache struct{ c *pendingCache }

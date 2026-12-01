@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/aaguidgen"
 )
 
@@ -68,9 +69,9 @@ func TestAuthenticatorName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, ok := AuthenticatorName(tc.aaguid)
+			got, ok := authenticatorName(tc.aaguid)
 			if got != tc.want || ok != tc.wantOkay {
-				t.Errorf("AuthenticatorName(%x) = %q, %v, want %q, %v", tc.aaguid, got, ok, tc.want, tc.wantOkay)
+				t.Errorf("authenticatorName(%x) = %q, %v, want %q, %v", tc.aaguid, got, ok, tc.want, tc.wantOkay)
 			}
 		})
 	}
@@ -80,8 +81,8 @@ func TestAuthenticatorName_knows_every_listed_provider(t *testing.T) {
 	t.Parallel()
 	_, names := readSnapshot(t)
 	for key, want := range names {
-		if got, ok := AuthenticatorName(parseAAGUID(key)); got != want || !ok {
-			t.Errorf("AuthenticatorName(%s) = %q, %v, want %q, true", key, got, ok, want)
+		if got, ok := authenticatorName(parseAAGUID(key)); got != want || !ok {
+			t.Errorf("authenticatorName(%s) = %q, %v, want %q, true", key, got, ok, want)
 		}
 	}
 }
@@ -110,9 +111,33 @@ func TestPasskeyFriendlyName_numbers_a_listed_provider(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := PasskeyFriendlyName(tc.aaguid, tc.existing); got != tc.want {
-				t.Errorf("PasskeyFriendlyName(%x, %q) = %q, want %q", tc.aaguid, tc.existing, got, tc.want)
+			if got := passkeyFriendlyName(tc.aaguid, tc.existing); got != tc.want {
+				t.Errorf("passkeyFriendlyName(%x, %q) = %q, want %q", tc.aaguid, tc.existing, got, tc.want)
 			}
 		})
 	}
+}
+
+// TestAAGUIDNamesAreNicknames checks RFC 8266 §2.3: every name
+// passkeyFriendlyName gives a new passkey is its own Nickname enforced form
+// at account's passkey-name limit of 128 code points, so renaming a passkey
+// to the name it was given is never refused.
+func TestAAGUIDNamesAreNicknames(t *testing.T) {
+	t.Parallel()
+	const limit = 128
+	check := func(t *testing.T, aaguid []byte, existing []string) string {
+		t.Helper()
+		name := passkeyFriendlyName(aaguid, existing)
+		if got, err := access.NormalizeDisplayName(name, limit); err != nil || got != name {
+			t.Errorf("NormalizeDisplayName(%q, %d) = %q, %v; want the name unchanged", name, limit, got, err)
+		}
+		return name
+	}
+	for _, e := range knownAAGUIDTable {
+		aaguid := parseAAGUID(e.UUID)
+		first := check(t, aaguid, nil)
+		check(t, aaguid, []string{first})
+	}
+	check(t, nil, nil)
+	check(t, nil, []string{"Passkey 1"})
 }

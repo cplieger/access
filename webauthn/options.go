@@ -1,114 +1,52 @@
 package webauthn
 
-import (
-	"encoding/base64"
-	"encoding/json"
-	"fmt"
-)
-
 // These types are WebAuthn §5.4 PublicKeyCredentialCreationOptions and §5.5
 // PublicKeyCredentialRequestOptions in their JSON form (WebAuthn §5.1.8), whose
 // camelCase members the browser's parsers read, so no member may be renamed.
 
-// Base64URL is a byte string that travels as unpadded base64url, the encoding
-// every binary member of the options dictionaries uses.
-type Base64URL []byte
-
-// MarshalJSON encodes the bytes as an unpadded base64url JSON string.
-func (b Base64URL) MarshalJSON() ([]byte, error) {
-	return json.Marshal(base64.RawURLEncoding.EncodeToString(b))
-}
-
-// UnmarshalJSON decodes an unpadded base64url JSON string. Padded input is
-// accepted too, because some clients emit it.
-func (b *Base64URL) UnmarshalJSON(data []byte) error {
-	var s string
-	if err := json.Unmarshal(data, &s); err != nil {
-		return err
-	}
-	decoded, err := base64.RawURLEncoding.WithPadding(base64.StdPadding).DecodeString(s)
-	if err != nil {
-		decoded, err = base64.RawURLEncoding.DecodeString(s)
-		if err != nil {
-			return fmt.Errorf("access/webauthn: value is not base64url: %w", err)
-		}
-	}
-	*b = decoded
-	return nil
-}
-
-// CredentialType is the credential type of a public key credential. The
+// credentialType is the credential type of a public key credential. The
 // specification defines exactly one value and marks the enumeration extensible.
-type CredentialType string
+type credentialType string
 
-// PublicKeyCredentialType is the only credential type WebAuthn defines.
-const PublicKeyCredentialType CredentialType = "public-key"
+// publicKeyCredentialType is the only credential type WebAuthn defines.
+const publicKeyCredentialType credentialType = "public-key"
 
-// AuthenticatorTransport is a transport an authenticator may be reached over.
-// Clients must ignore a value they do not know, so this list is not exhaustive
-// of what may arrive.
-type AuthenticatorTransport string
+// authenticatorTransport is a transport an authenticator may be reached over
+// (WebAuthn §5.8.4), as the credential record holds it. Clients ignore a value
+// they do not know, so the record's values pass through unchecked.
+type authenticatorTransport string
 
-// The transports defined by WebAuthn §5.8.4.
-const (
-	TransportUSB       AuthenticatorTransport = "usb"
-	TransportNFC       AuthenticatorTransport = "nfc"
-	TransportBLE       AuthenticatorTransport = "ble"
-	TransportSmartCard AuthenticatorTransport = "smart-card"
-	TransportHybrid    AuthenticatorTransport = "hybrid"
-	TransportInternal  AuthenticatorTransport = "internal"
-)
+// userVerificationRequirement is the relying party's user-verification
+// requirement for a ceremony (WebAuthn §5.8.6).
+type userVerificationRequirement string
 
-// UserVerificationRequirement is the relying party's user-verification
-// requirement for a ceremony.
-type UserVerificationRequirement string
+// verificationRequired is the requirement every ceremony sends.
+const verificationRequired userVerificationRequirement = "required"
 
-// The user-verification requirements defined by WebAuthn §5.8.6.
-const (
-	VerificationRequired    UserVerificationRequirement = "required"
-	VerificationPreferred   UserVerificationRequirement = "preferred"
-	VerificationDiscouraged UserVerificationRequirement = "discouraged"
-)
+// residentKeyRequirement is the relying party's requirement for a
+// client-side discoverable credential (WebAuthn §5.4.6).
+type residentKeyRequirement string
 
-// ResidentKeyRequirement is the relying party's requirement for a
-// client-side discoverable credential.
-type ResidentKeyRequirement string
+// residentKeyRequired is the requirement every registration sends, since a
+// passkey sign-in is discoverable.
+const residentKeyRequired residentKeyRequirement = "required"
 
-// The resident-key requirements defined by WebAuthn §5.4.6.
-const (
-	ResidentKeyDiscouraged ResidentKeyRequirement = "discouraged"
-	ResidentKeyPreferred   ResidentKeyRequirement = "preferred"
-	ResidentKeyRequired    ResidentKeyRequirement = "required"
-)
-
-// Mediation is the credential-mediation requirement, which decides how much the
-// client may complete a ceremony without an explicit user gesture.
-type Mediation string
-
-// The mediation requirements defined by the Credential Management specification.
-const (
-	MediationSilent      Mediation = "silent"
-	MediationOptional    Mediation = "optional"
-	MediationConditional Mediation = "conditional"
-	MediationRequired    Mediation = "required"
-)
-
-// COSEAlgorithm is a COSE algorithm identifier, the value a relying party names
+// coseAlgorithm is a COSE algorithm identifier, the value a relying party names
 // to ask for a particular signature algorithm.
-type COSEAlgorithm int
+type coseAlgorithm int
 
-// RelyingPartyEntity describes the relying party a credential is registered to
+// relyingPartyEntity describes the relying party a credential is registered to
 // (WebAuthn §5.4.2).
-type RelyingPartyEntity struct {
+type relyingPartyEntity struct {
 	// Name is the human-palatable relying party name, for display only.
 	Name string `json:"name"`
 	// ID is the relying party identifier, which sets the RP ID.
 	ID string `json:"id"`
 }
 
-// UserEntity describes the user account a credential is registered to
+// userEntity describes the user account a credential is registered to
 // (WebAuthn §5.4.3).
-type UserEntity struct {
+type userEntity struct {
 	// Name is a human-palatable account identifier, for display only.
 	Name string `json:"name"`
 	// DisplayName is a human-palatable name for the account holder, for display
@@ -116,77 +54,64 @@ type UserEntity struct {
 	DisplayName string `json:"displayName"`
 	// ID is the user handle. Authentication and authorization decisions are made
 	// on this value, never on the two names above.
-	ID Base64URL `json:"id"`
+	ID base64URL `json:"id"`
 }
 
-// CredentialParameter names a credential type and signature algorithm the
+// credentialParameter names a credential type and signature algorithm the
 // relying party will accept (WebAuthn §5.3).
-type CredentialParameter struct {
-	Type      CredentialType `json:"type"`
-	Algorithm COSEAlgorithm  `json:"alg"`
+type credentialParameter struct {
+	Type      credentialType `json:"type"`
+	Algorithm coseAlgorithm  `json:"alg"`
 }
 
-// CredentialDescriptor refers to an existing credential (WebAuthn §5.8.3).
-type CredentialDescriptor struct {
-	Type       CredentialType           `json:"type"`
-	ID         Base64URL                `json:"id"`
-	Transports []AuthenticatorTransport `json:"transports,omitempty"`
+// credentialDescriptor refers to an existing credential (WebAuthn §5.8.3).
+type credentialDescriptor struct {
+	Type       credentialType           `json:"type"`
+	ID         base64URL                `json:"id"`
+	Transports []authenticatorTransport `json:"transports,omitempty"`
 }
 
-// AuthenticatorSelection is the relying party's criteria for which
+// authenticatorSelection is the relying party's criteria for which
 // authenticators may be used (WebAuthn §5.4.4).
-type AuthenticatorSelection struct {
-	ResidentKey      ResidentKeyRequirement      `json:"residentKey,omitempty"`
-	UserVerification UserVerificationRequirement `json:"userVerification,omitempty"`
+type authenticatorSelection struct {
+	ResidentKey      residentKeyRequirement      `json:"residentKey,omitempty"`
+	UserVerification userVerificationRequirement `json:"userVerification,omitempty"`
 	// RequireResidentKey is true when ResidentKey is required, since a Level 1
 	// client reads only this member (WebAuthn §5.4.4).
 	RequireResidentKey bool `json:"requireResidentKey,omitempty"`
 }
 
-// RegistrationExtensions are the client extension inputs a registration
+// registrationExtensions are the client extension inputs a registration
 // requests. It carries only credProps, because that is the only extension this
 // library requests; an extension that is not requested is never reported, so a
 // member for one would always be false.
-type RegistrationExtensions struct {
+type registrationExtensions struct {
 	// CredProps requests the Credential Properties extension, whose output tells
 	// the relying party whether the new credential is discoverable.
 	CredProps bool `json:"credProps,omitempty"`
 }
 
-// CredentialCreationOptions is WebAuthn §5.4
+// credentialCreationOptions is WebAuthn §5.4
 // PublicKeyCredentialCreationOptions: everything the client needs to create a
 // credential.
-type CredentialCreationOptions struct {
-	RelyingParty           RelyingPartyEntity     `json:"rp"`
-	AuthenticatorSelection AuthenticatorSelection `json:"authenticatorSelection"`
-	User                   UserEntity             `json:"user"`
-	Challenge              Base64URL              `json:"challenge"`
-	Parameters             []CredentialParameter  `json:"pubKeyCredParams,omitempty"`
-	ExcludeCredentials     []CredentialDescriptor `json:"excludeCredentials,omitempty"`
+type credentialCreationOptions struct {
+	RelyingParty           relyingPartyEntity     `json:"rp"`
+	AuthenticatorSelection authenticatorSelection `json:"authenticatorSelection"`
+	User                   userEntity             `json:"user"`
+	Challenge              base64URL              `json:"challenge"`
+	Parameters             []credentialParameter  `json:"pubKeyCredParams,omitempty"`
+	ExcludeCredentials     []credentialDescriptor `json:"excludeCredentials,omitempty"`
 	Timeout                int                    `json:"timeout,omitempty"`
-	Extensions             RegistrationExtensions `json:"extensions"`
+	Extensions             registrationExtensions `json:"extensions"`
 }
 
-// CredentialRequestOptions is WebAuthn §5.5
+// credentialRequestOptions is WebAuthn §5.5
 // PublicKeyCredentialRequestOptions: everything the client needs to produce an
 // assertion.
-type CredentialRequestOptions struct {
+type credentialRequestOptions struct {
 	RelyingPartyID   string                      `json:"rpId,omitempty"`
-	UserVerification UserVerificationRequirement `json:"userVerification,omitempty"`
-	Challenge        Base64URL                   `json:"challenge"`
-	AllowCredentials []CredentialDescriptor      `json:"allowCredentials,omitempty"`
+	UserVerification userVerificationRequirement `json:"userVerification,omitempty"`
+	Challenge        base64URL                   `json:"challenge"`
+	AllowCredentials []credentialDescriptor      `json:"allowCredentials,omitempty"`
 	Timeout          int                         `json:"timeout,omitempty"`
-}
-
-// CredentialCreation is what a registration ceremony hands the browser. The
-// publicKey member is the name navigator.credentials.create() reads, so it is
-// the specification yielding rather than this module's JSON convention breaking.
-type CredentialCreation struct {
-	Response CredentialCreationOptions `json:"publicKey"`
-}
-
-// CredentialAssertion is what a login ceremony hands the browser.
-type CredentialAssertion struct {
-	Mediation Mediation                `json:"mediation,omitempty"`
-	Response  CredentialRequestOptions `json:"publicKey"`
 }

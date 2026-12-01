@@ -20,7 +20,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/printcheck"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/totp"
 )
 
@@ -217,11 +216,11 @@ func stateVariants() []operation {
 			}
 		}},
 		// An unreadable role claim changes no role and is journalled.
-		{name: "OIDCComplete_role_sync_skipped", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "OIDCFinish_role_sync_skipped", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSyncSkipped, Role: access.RoleUser})
 		}},
 		// A changed role ends the user's other sessions and names them.
-		{name: "OIDCComplete_role_synced", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "OIDCFinish_role_synced", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			*w.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &w.rig.subject, Groups: []string{"ops"}})
 			var ended []string
 			for _, s := range sessionsOf(t, w.mem, w.alice.ID) {
@@ -234,18 +233,18 @@ func stateVariants() []operation {
 			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSynced, Role: access.RoleAdmin, SessionIDs: ended})
 		}},
 		// A token OIDCAdmission refuses is journalled and refused.
-		{name: "OIDCComplete_not_admitted", class: classPublic, rules: func(r *account.Rules) {
+		{name: "OIDCFinish_not_admitted", class: classPublic, rules: func(r *account.Rules) {
 			r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
 		}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), w.rig.identity())
-			flow, claims := w.rig.signInFlow(t)
+			cb := w.signInFlow(t)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.OIDCComplete(ctx, w.client, flow, claims)
+					_, _, err := w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
 					if errors.Is(err, account.ErrNotAdmitted) {
 						return nil
 					}
-					return fmt.Errorf("OIDCComplete = %v, want ErrNotAdmitted", err)
+					return fmt.Errorf("OIDCFinish = %v, want ErrNotAdmitted", err)
 				},
 				want: events(account.Event{Kind: account.EventOIDCNotAdmitted, UserID: w.alice.ID, Method: access.MethodOIDC}),
 			}
@@ -274,11 +273,11 @@ func syncRoles(r *account.Rules) {
 func oidcSignInCall(t *testing.T, w *opWorld, rig *oidcRig, sync account.Event) opCall {
 	t.Helper()
 	linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), rig.identity())
-	flow, claims := rig.signInFlow(t)
+	cb := rig.signInFlow(t, w.svc)
 	var out account.OIDCOutcome
 	return opCall{
 		run: func(ctx context.Context) (err error) {
-			out, err = w.svc.OIDCComplete(ctx, w.client, flow, claims)
+			out, _, err = w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
 			return err
 		},
 		want: func() []account.Event {
@@ -561,8 +560,8 @@ func TestLogActorSnapshot(t *testing.T) {
 		f := newOIDCFixture(t, rigFor(t, "link-subject"), pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		p := labeledPrincipal(t, f.fixture, u, access.MethodPassword)
-		flow, claims := f.rig.sessionFlow(t, oidc.IntentLink, u, p.SessionID)
-		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, flow, claims); return err })
+		cb := f.sessionFlow(t, startLink, p)
+		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
 		if got := shownOf(&entries[0]); entries[0].Event.Kind != account.EventOIDCLinked || got.label == "" {
 			t.Errorf("link entry %s snapshot = %+v, want oidc_linked with the sealed session's", entries[0].Event.Kind, got)
 		}
@@ -573,8 +572,8 @@ func TestLogActorSnapshot(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		p := labeledPrincipal(t, f.fixture, u, access.MethodPassword)
-		flow, claims := f.rig.sessionFlow(t, oidc.IntentStepUp, u, p.SessionID)
-		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, flow, claims); return err })
+		cb := f.sessionFlow(t, startStepUp, p)
+		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
 		e := &entries[0]
 		if e.Event.Kind != account.EventSteppedUp || !slices.Equal(e.Event.SessionIDs, []string{p.SessionID}) || e.ActorLabel == "" || e.ActorUserAgent == "" {
 			t.Errorf("step-up entry = %+v, want stepped_up naming %s with the sealed session's Label and UserAgent", e, p.SessionID)
@@ -582,11 +581,11 @@ func TestLogActorSnapshot(t *testing.T) {
 	})
 	t.Run("oidc_jit", func(t *testing.T) {
 		t.Parallel()
-		f := newOIDCFixture(t, rigFor(t, "jit-subject"), pwOptions{rules: provisioningOn()})
+		rig := newOIDCRig(t, accesstest.IdPOptions{Subject: new("jit-subject"), PreferredUsername: new("newcomer")})
+		f := newOIDCFixture(t, rig, pwOptions{rules: provisioningOn()})
 		mustUser(t, f.mem, "owner", access.RoleAdmin)
-		flow, claims := f.rig.signInFlow(t)
-		claims.PreferredUsername = "newcomer"
-		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, flow, claims); return err })
+		cb := f.signInFlow(t)
+		entries := snapshotCall(t, f.mem, func() error { _, err := f.complete(t, localClient, cb); return err })
 		if entries[0].Event.Kind != account.EventUserCreated || entries[0].ActorUserAgent != localClient.UserAgent || entries[0].Event.Actor != (account.EventActor{}) {
 			t.Errorf("JIT entry = %+v, want user_created with no actor carrying the created session's UserAgent", entries[0])
 		}
@@ -696,7 +695,7 @@ func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Princip
 
 // clientOperations take a Client, whose IP their entries record.
 var clientOperations = []string{
-	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCComplete",
+	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
 	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
 	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",

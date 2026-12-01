@@ -9,21 +9,11 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
 )
 
 // This file holds accesshttp's only reads of a request's query: a handler
 // receives its route's decoded Query struct and cannot read an undeclared
 // key.
-
-// mediationConditional is the one mediation value authLoginPasskeyBegin
-// accepts.
-const mediationConditional = "conditional"
-
-// queryValues lists the only values a declared string key accepts.
-var queryValues = map[string][]string{
-	"mediation": {mediationConditional},
-}
 
 // signInRedirect is the one query key the sign-in start repairs to "/".
 const signInRedirect = "redirect"
@@ -48,7 +38,7 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 			setLenient(s, key, vals, malformed, out.Field(i))
 			continue
 		}
-		if malformed || len(vals) > 1 || (len(vals) == 1 && !setStrict(key, vals[0], out.Field(i))) {
+		if malformed || len(vals) > 1 || (len(vals) == 1 && !setStrict(vals[0], out.Field(i))) {
 			return reflect.Value{}, badRequest(key)
 		}
 	}
@@ -114,9 +104,9 @@ func valuesOf(pairs []queryPair, key string) (vals []string, malformed bool) {
 	return vals, malformed
 }
 
-// setStrict sets a JSON route's declared key, reporting false for a value
+// setStrict sets a JSON route's declared key to raw, reporting false for a value
 // it refuses.
-func setStrict(key, raw string, field reflect.Value) bool {
+func setStrict(raw string, field reflect.Value) bool {
 	switch field.Kind() {
 	case reflect.Bool:
 		if raw != "true" {
@@ -130,9 +120,6 @@ func setStrict(key, raw string, field reflect.Value) bool {
 		}
 		field.SetInt(n)
 	case reflect.String:
-		if allowed, listed := queryValues[key]; listed && !slices.Contains(allowed, raw) {
-			return false
-		}
 		field.SetString(raw)
 	default:
 		return false
@@ -156,9 +143,9 @@ func setLenient(s *routeSpec, key string, vals []string, malformed bool, field r
 }
 
 // signInTarget is the sign-in start's redirect: one well-formed value that
-// ValidateRedirectURI keeps and that fits oidc.MaxRedirectBytes, else "/".
+// ValidateRedirectURI keeps and that fits access.MaxOIDCRedirectBytes, else "/".
 func signInTarget(vals []string, malformed bool) string {
-	if malformed || len(vals) != 1 || len(vals[0]) > oidc.MaxRedirectBytes {
+	if malformed || len(vals) != 1 || len(vals[0]) > access.MaxOIDCRedirectBytes {
 		return "/"
 	}
 	return access.ValidateRedirectURI(vals[0])

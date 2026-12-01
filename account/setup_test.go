@@ -199,7 +199,7 @@ func TestSetupOrderNoHashBeforeChecks(t *testing.T) {
 			t.Errorf("events = %+v, want EventUserCreated of the admin, then EventSignedIn", evs)
 		}
 		st, err := f.svc.State(t.Context(), localClient)
-		if err != nil || st.SetupRequired || !st.PasswordLogin || st.Passkeys || st.OIDC {
+		if err != nil || st.SetupRequired || !st.PasswordLogin || st.Passkeys || st.OIDCProvider != "" {
 			t.Errorf("State after setup = %+v, %v, want setup done and only password sign-in", st, err)
 		}
 	})
@@ -437,7 +437,7 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 	long := strings.Repeat("é", account.MaxUsernameLength+1)
 	limit := strings.Repeat("é", account.MaxUsernameLength)
 	// errNotLinked is the JIT path's NotLinked outcome, the one answer
-	// OIDCComplete gives a refused name as any other unprovisioned identity.
+	// OIDCFinish gives a refused name as any other unprovisioned identity.
 	errNotLinked := errors.New("not linked")
 	usernameRefused := func(err error, reason string) bool {
 		var ue *account.UsernameError
@@ -467,14 +467,10 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 		}},
 		{name: "jit", refused: func(err error, _ string) bool { return errors.Is(err, errNotLinked) }, create: func(t *testing.T, f *fixture, rig *oidcRig, name string) (*access.User, error) {
 			mustUser(t, f.mem, "owner", access.RoleAdmin)
-			flow, claims := rig.signInFlow(t)
-			claims.PreferredUsername = name
-			if name == "" {
-				// With no preferred_username, UsernameCandidate takes the
-				// verified email; without it there is no name at all.
-				claims.Email = ""
-			}
-			out, err := f.svc.OIDCComplete(t.Context(), localClient, flow, claims)
+			// With no preferred_username, usernameCandidate takes the
+			// verified email; an unverified one leaves no name at all.
+			*rig = *newOIDCRig(t, accesstest.IdPOptions{PreferredUsername: &name, EmailVerified: name != ""})
+			out, err := complete(t, f.svc, localClient, rig.signInFlow(t, f.svc))
 			if err == nil && out.Kind == account.OutcomeNotLinked {
 				return nil, errNotLinked
 			}

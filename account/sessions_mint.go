@@ -30,7 +30,7 @@ type draft struct {
 // writes for c: a 128-bit hex ID, a fresh token, c's transport, the sanitised
 // user agent, c's IP, and the per-session caps from one Rules.SessionCaps
 // call, keeping only positive values.
-func (s *Service) newDraft(ctx context.Context, r Rules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
 	_, _ = rand.Read(id) // crypto/rand.Read never fails (Go 1.24+); it crashes the program instead
@@ -60,7 +60,7 @@ func (s *Service) newDraft(ctx context.Context, r Rules, c Client, op *sessionOp
 // session replace names, then, under Rules.MaxSessionsPerUser, the user's
 // least recently active sessions until one more fits, and returns both for
 // the caller's EventSessionRevoked entries ("" for no replacement).
-func (d *draft) store(ctx context.Context, tx Tx, r Rules, userID int64) (replaced string, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced string, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	d.session.UserID = userID
 	if replaced, err = d.replace(ctx, tx); err != nil {
 		return "", nil, err
@@ -182,7 +182,7 @@ type sessionOp struct {
 }
 
 // createSession is signIn for an operation with no pend.
-func (s *Service) createSession(ctx context.Context, r Rules, c Client, op *sessionOp) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) createSession(ctx context.Context, r opRules, c Client, op *sessionOp) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	out, err := s.signIn(ctx, r, c, op)
 	return out.SignedIn, err
 }
@@ -196,7 +196,7 @@ type completion struct {
 
 // signIn is complete for an op whose in creates no account that waits for
 // approval.
-func (s *Service) signIn(ctx context.Context, r Rules, c Client, op *sessionOp) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	out, err := s.complete(ctx, r, c, op)
 	return out.LoginResult, err
 }
@@ -208,7 +208,7 @@ func (s *Service) signIn(ctx context.Context, r Rules, c Client, op *sessionOp) 
 // for approval and so gets no session, cancel it; a pend refusal answering as
 // a wrong secret fails it. A prepare error cancels it; an Update error, or a
 // commit whose op.in gave no user (the zero completion), fails it.
-func (s *Service) complete(ctx context.Context, r Rules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := op.admitAndPrepare()
 	if err != nil {
 		return completion{}, err
@@ -301,7 +301,7 @@ func (op *sessionOp) admitAndPrepare() (*ratelimit.Reservation, error) {
 // replacement, the evictions and the entries; or, when op.pend holds the
 // sign-in back or the user waits for approval, op.announce's entries with no
 // session.
-func (s *Service) writeSession(ctx context.Context, r Rules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	err = s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		user, entry, refused = nil, nil, nil
 		u, inErr := op.in(tx)
@@ -324,7 +324,7 @@ func (s *Service) writeSession(ctx context.Context, r Rules, c Client, op *sessi
 // completeIn is writeSession's part after op.pend let u's sign-in complete:
 // op.bind, then d's session (storeSession), or for a user who waits for
 // approval op.announce's entries alone.
-func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r Rules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	sess := &d.session
 	if u.WaitingApproval {
 		sess = nil
@@ -360,7 +360,7 @@ func (op *sessionOp) hold(tx Tx, j *journal, u *access.User, full error) (entry 
 
 // storeSession is writeSession's session write for u: op.fill, d's session
 // with the replacement and the evictions, and the entries.
-func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r Rules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if op.fill != nil {
 		op.fill(&d.session)
 	}

@@ -33,8 +33,8 @@ func usableFixture(t *testing.T) *pwFixture {
 			}
 		},
 		edit: func(c *account.Config) {
-			c.RP = func() *webauthn.RelyingParty { return nil }
-			c.OIDC = func() *oidc.Provider { return nil }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
+			c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 		},
 	})
 }

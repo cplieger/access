@@ -6,24 +6,30 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
-// publicKeyJSON returns the publicKey member of v's JSON as a decoded object.
-func publicKeyJSON(t *testing.T, v any) map[string]any {
+// testSet is rp's operation set, resolved as account resolves it.
+func testSet(t testing.TB, rp *RelyingParty) wiring.PasskeyOps {
 	t.Helper()
-	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
+	set, ok := wiring.ResolvePasskeys(Method(func() *RelyingParty { return rp }))
+	if !ok {
+		t.Fatal("ResolvePasskeys(Method(rp)) = false, want the set")
 	}
-	var doc struct {
-		PublicKey map[string]any `json:"publicKey"`
+	return set
+}
+
+// dictionary decodes the options dictionary a begin answered.
+func dictionary(t *testing.T, raw json.RawMessage) map[string]any {
+	t.Helper()
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
+		t.Fatalf("Unmarshal %s: %v, error %v", raw, doc, err)
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil || doc.PublicKey == nil {
-		t.Fatalf("Unmarshal %s: publicKey %v, error %v", raw, doc.PublicKey, err)
-	}
-	return doc.PublicKey
+	return doc
 }
 
 // TestCreationOptions_WebAuthn5_4_4_requireResidentKey checks that the
@@ -33,14 +39,14 @@ func publicKeyJSON(t *testing.T, v any) map[string]any {
 // requireResidentKey.
 func TestCreationOptions_WebAuthn5_4_4_requireResidentKey(t *testing.T) {
 	t.Parallel()
-	user := &User{AuthUser: &access.User{ID: 42, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}}
-	creation, _, err := BeginRegistration(testRelyingParty(t), user, exampleOrigin(t))
+	user := &access.User{ID: 42, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	creation, _, err := testSet(t, testRelyingParty(t)).BeginRegistration(user, nil, exampleOrigin(t), time.Now())
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	selection, ok := publicKeyJSON(t, creation)["authenticatorSelection"].(map[string]any)
+	selection, ok := dictionary(t, creation)["authenticatorSelection"].(map[string]any)
 	if !ok {
-		t.Fatalf("publicKey.authenticatorSelection is not an object")
+		t.Fatalf("authenticatorSelection is not an object")
 	}
 	if got := selection["requireResidentKey"]; got != true {
 		t.Errorf("authenticatorSelection.requireResidentKey = %v, want true", got)
@@ -56,38 +62,33 @@ func TestCreationOptions_WebAuthn5_4_4_requireResidentKey(t *testing.T) {
 // sends no hints (WebAuthn §5.8.7).
 func TestOptions_WebAuthn5_4_7_noAttestationOrHints(t *testing.T) {
 	t.Parallel()
-	rp := testRelyingParty(t)
-	user := &User{AuthUser: &access.User{ID: 42, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}}
-	creation, _, err := BeginRegistration(rp, user, exampleOrigin(t))
+	set, now := testSet(t, testRelyingParty(t)), time.Now()
+	user := &access.User{ID: 42, Username: "alex", WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	creation, _, err := set.BeginRegistration(user, nil, exampleOrigin(t), now)
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	login, _, err := BeginLogin(rp, exampleOrigin(t))
+	login, _, err := set.BeginLogin(exampleOrigin(t), now)
 	if err != nil {
 		t.Fatalf("BeginLogin: %v", err)
 	}
-	conditional, _, err := BeginConditionalLogin(rp, exampleOrigin(t))
-	if err != nil {
-		t.Fatalf("BeginConditionalLogin: %v", err)
-	}
-	user.Credentials = []access.PasskeyCredential{{CredentialID: []byte{1, 2, 3}}}
-	reauth, _, err := BeginReauthentication(rp, user, exampleOrigin(t))
+	reauth, _, err := set.BeginReauthentication(user, []access.PasskeyCredential{{CredentialID: []byte{1, 2, 3}}}, exampleOrigin(t), now)
 	if err != nil {
 		t.Fatalf("BeginReauthentication: %v", err)
 	}
-	for name, options := range map[string]any{"creation": creation, "login": login, "conditional": conditional, "reauthentication": reauth} {
-		publicKey := publicKeyJSON(t, options)
+	for name, options := range map[string]json.RawMessage{"creation": creation, "login": login, "reauthentication": reauth} {
+		dict := dictionary(t, options)
 		for _, member := range []string{"attestation", "attestationFormats", "hints"} {
-			if v, present := publicKey[member]; present {
-				t.Errorf("%s options carry publicKey.%s = %v, want no such member", name, member, v)
+			if v, present := dict[member]; present {
+				t.Errorf("%s options carry %s = %v, want no such member", name, member, v)
 			}
 		}
 	}
 }
 
-// TestBase64URL_roundTrip pins the encoding every binary member uses. Padded
-// input is accepted on the way in because some clients emit it, but output is
-// always unpadded.
+// TestBase64URL_roundTrip pins the encoding every binary member uses
+// (WebAuthn L3 §3, Base64URLString; RFC 4648 §5): unpadded on the way out,
+// and read back to the same bytes.
 func TestBase64URL_roundTrip(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -104,14 +105,14 @@ func TestBase64URL_roundTrip(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			encoded, err := json.Marshal(Base64URL(tt.in))
+			encoded, err := json.Marshal(base64URL(tt.in))
 			if err != nil {
 				t.Fatalf("Marshal(%x): %v", tt.in, err)
 			}
 			if string(encoded) != tt.want {
 				t.Errorf("Marshal(%x) = %s, want %s", tt.in, encoded, tt.want)
 			}
-			var back Base64URL
+			var back base64URL
 			if err := json.Unmarshal(encoded, &back); err != nil {
 				t.Fatalf("Unmarshal(%s): %v", encoded, err)
 			}
@@ -122,11 +123,11 @@ func TestBase64URL_roundTrip(t *testing.T) {
 	}
 }
 
-// TestBase64URL_acceptsPaddedInput records the asymmetry deliberately: output is
-// unpadded, input tolerates padding.
+// TestBase64URL_acceptsPaddedInput checks that a member read from a response
+// tolerates the trailing padding some clients send.
 func TestBase64URL_acceptsPaddedInput(t *testing.T) {
 	t.Parallel()
-	var got Base64URL
+	var got base64URL
 	if err := json.Unmarshal([]byte(`"_w=="`), &got); err != nil {
 		t.Fatalf(`Unmarshal("_w=="): %v`, err)
 	}
@@ -139,7 +140,7 @@ func TestBase64URL_acceptsPaddedInput(t *testing.T) {
 // decode error rather than silent empty bytes.
 func TestBase64URL_rejectsNonBase64(t *testing.T) {
 	t.Parallel()
-	var got Base64URL
+	var got base64URL
 	if err := json.Unmarshal([]byte(`"not base64!!"`), &got); err == nil {
 		t.Errorf(`Unmarshal("not base64!!") = %x with nil error, want an error`, got)
 	}
@@ -154,15 +155,14 @@ func testRelyingParty(t *testing.T) *RelyingParty {
 	return rp
 }
 
-// optionsUser is an account holding two passkeys, one with transports.
-func optionsUser() *User {
-	return &User{
-		AuthUser: &access.User{ID: 42, Username: "alex", DisplayName: "Alex", WebAuthnHandle: []byte("alex's user handle")},
-		Credentials: []access.PasskeyCredential{
+// optionsUser is an account and the two passkeys it holds, one with
+// transports.
+func optionsUser() (*access.User, []access.PasskeyCredential) {
+	return &access.User{ID: 42, Username: "alex", DisplayName: "Alex", WebAuthnHandle: []byte("alex's user handle")},
+		[]access.PasskeyCredential{
 			{CredentialID: []byte{1, 2, 3}, Transport: "internal,hybrid"},
 			{CredentialID: []byte{4, 5, 6}},
-		},
-	}
+		}
 }
 
 // jsonDoc is v's JSON decoded into maps, slices and scalars, so two
@@ -180,20 +180,19 @@ func jsonDoc(t *testing.T, v any) any {
 	return doc
 }
 
-// optionsChallenge returns the publicKey challenge of doc, failing unless it
-// is the unpadded base64url of 32 bytes (WebAuthn §13.4.3 asks for at least
-// 16 random bytes).
+// optionsChallenge returns the challenge of doc, failing unless it is the
+// unpadded base64url of 32 bytes (WebAuthn §13.4.3 asks for at least 16
+// random bytes).
 func optionsChallenge(t *testing.T, doc any) string {
 	t.Helper()
-	top, _ := doc.(map[string]any)
-	publicKey, _ := top["publicKey"].(map[string]any)
-	challenge, ok := publicKey["challenge"].(string)
+	dict, _ := doc.(map[string]any)
+	challenge, ok := dict["challenge"].(string)
 	if !ok {
-		t.Fatalf("options %v carry no publicKey.challenge string", doc)
+		t.Fatalf("options %v carry no challenge string", doc)
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(challenge)
 	if err != nil || len(raw) != 32 {
-		t.Errorf("publicKey.challenge %q decodes to %d bytes (%v), want 32 as unpadded base64url", challenge, len(raw), err)
+		t.Errorf("challenge %q decodes to %d bytes (%v), want 32 as unpadded base64url", challenge, len(raw), err)
 	}
 	return challenge
 }
@@ -226,11 +225,12 @@ func mustJSON(t *testing.T, v any) []byte {
 // attestationFormats or hints.
 func TestCreationOptions_WebAuthn5_4_members(t *testing.T) {
 	t.Parallel()
-	creation, _, err := BeginRegistration(testRelyingParty(t), optionsUser(), exampleOrigin(t))
+	u, creds := optionsUser()
+	creation, _, err := testSet(t, testRelyingParty(t)).BeginRegistration(u, creds, exampleOrigin(t), time.Now())
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	wantDoc(t, "creation options", jsonDoc(t, creation), `{"publicKey": {
+	wantDoc(t, "creation options", jsonDoc(t, creation), `{
 		"rp": {"name": "Example", "id": "example.com"},
 		"user": {"name": "alex", "displayName": "Alex", "id": "`+base64.RawURLEncoding.EncodeToString([]byte("alex's user handle"))+`"},
 		"challenge": "CHALLENGE",
@@ -245,44 +245,39 @@ func TestCreationOptions_WebAuthn5_4_members(t *testing.T) {
 		],
 		"authenticatorSelection": {"residentKey": "required", "requireResidentKey": true, "userVerification": "required"},
 		"extensions": {"credProps": true}
-	}}`)
+	}`)
 }
 
 // TestRequestOptions_WebAuthn5_5_members checks each request options
 // document against WebAuthn §5.5's member names and access's values:
 // rpId, required user verification and a 300000 ms timeout; no
 // allowCredentials for a discoverable login and the user's passkeys for a
-// reauthentication (WebAuthn §5.5, §5.8.3); and mediation "conditional" for the
-// conditional login only (Credential Management Level 1,
-// CredentialMediationRequirement).
+// reauthentication (WebAuthn §5.5, §5.8.3); and no mediation, which the page
+// sets (Credential Management Level 1 §2.3.1).
 func TestRequestOptions_WebAuthn5_5_members(t *testing.T) {
 	t.Parallel()
-	rp := testRelyingParty(t)
+	set, now := testSet(t, testRelyingParty(t)), time.Now()
+	u, creds := optionsUser()
 	const common = `"rpId": "example.com", "userVerification": "required", "challenge": "CHALLENGE", "timeout": 300000`
 	tests := []struct {
-		begin func() (*CredentialAssertion, Ceremony, error)
+		begin func() (json.RawMessage, wiring.Ceremony, error)
 		name  string
 		want  string
 	}{
 		{
 			name:  "login",
-			begin: func() (*CredentialAssertion, Ceremony, error) { return BeginLogin(rp, exampleOrigin(t)) },
-			want:  `{"publicKey": {` + common + `}}`,
-		},
-		{
-			name:  "conditional_login",
-			begin: func() (*CredentialAssertion, Ceremony, error) { return BeginConditionalLogin(rp, exampleOrigin(t)) },
-			want:  `{"mediation": "conditional", "publicKey": {` + common + `}}`,
+			begin: func() (json.RawMessage, wiring.Ceremony, error) { return set.BeginLogin(exampleOrigin(t), now) },
+			want:  `{` + common + `}`,
 		},
 		{
 			name: "reauthentication",
-			begin: func() (*CredentialAssertion, Ceremony, error) {
-				return BeginReauthentication(rp, optionsUser(), exampleOrigin(t))
+			begin: func() (json.RawMessage, wiring.Ceremony, error) {
+				return set.BeginReauthentication(u, creds, exampleOrigin(t), now)
 			},
-			want: `{"publicKey": {` + common + `, "allowCredentials": [
+			want: `{` + common + `, "allowCredentials": [
 				{"type": "public-key", "id": "AQID", "transports": ["internal", "hybrid"]},
 				{"type": "public-key", "id": "BAUG"}
-			]}}`,
+			]}`,
 		},
 	}
 	for _, tt := range tests {

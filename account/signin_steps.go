@@ -8,7 +8,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // stepTicket is the head of every second step: the Rules, then ticket's
@@ -17,20 +16,20 @@ import (
 // is dropped, having crossed in clear or come from a plain response: a
 // plain c is access.ErrHTTPSRequired and a secure one access.ErrTokenInvalid.
 // found is false for no live ticket, which each step answers itself.
-func (s *Service) stepTicket(ticket access.Secret, c Client, rule plainRule) (r Rules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
+func (s *Service) stepTicket(ticket access.Secret, c Client, rule plainRule) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
 	if r, err = s.begin(); err != nil {
-		return Rules{}, pending{}, false, err
+		return opRules{}, pending{}, false, err
 	}
 	entry, found = s.pending.peekTicket(ticket.Reveal(), s.now())
 	if found && entry.ticket.secure != c.Secure {
 		s.pending.drop(ticket.Reveal())
 		if c.Secure {
-			return Rules{}, pending{}, false, access.ErrTokenInvalid
+			return opRules{}, pending{}, false, access.ErrTokenInvalid
 		}
-		return Rules{}, pending{}, false, access.ErrHTTPSRequired
+		return opRules{}, pending{}, false, access.ErrHTTPSRequired
 	}
 	if err := s.transport(rule, c.Secure); err != nil {
-		return Rules{}, pending{}, false, err
+		return opRules{}, pending{}, false, err
 	}
 	return r, entry, found, nil
 }
@@ -172,26 +171,26 @@ func refusedProof(err error, m access.Method) bool {
 	if _, limited := errors.AsType[*ratelimit.RefusedError](err); limited {
 		return false
 	}
-	return !errors.Is(err, access.ErrAuthBackend) && !errors.Is(err, ErrPasskeysUnavailable) && !errors.Is(err, webauthn.ErrResponseTooLarge)
+	return !errors.Is(err, access.ErrAuthBackend) && !errors.Is(err, ErrPasskeysUnavailable) && !errors.Is(err, access.ErrPasskeyResponseTooLarge)
 }
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
 // sign-in ticket names, at origin, limited to the user's passkeys under the
 // relying party's ID. Its refusals: stepTicket's under a secure-only rule;
-// no live ticket listing passkey, access.ErrTokenInvalid; a nil RP()
+// no live ticket listing passkey, access.ErrTokenInvalid; passkeys off
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
-// the relying party's ID, access.ErrTokenInvalid; its *webauthn.OriginError.
-func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin webauthn.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	_, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+// the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
+func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
 	if !lists(&entry, found, access.MethodPasskey) {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	rp := s.relyingParty()
-	if rp == nil {
+	set, on := r.passkeyOps()
+	if !on {
 		return PendingCeremony{}, ErrPasskeysUnavailable
 	}
 	if _, limitErr := s.requestLimit(c)(); limitErr != nil {
@@ -201,28 +200,29 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	wu, err := s.webauthnUser(ctx, u)
+	creds, err := s.storedPasskeys(ctx, u)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if wu.Credentials = currentRP(wu.Credentials, rp); len(wu.Credentials) == 0 {
+	if creds = currentRP(creds, set.ID); len(creds) == 0 {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	assertion, ceremony, err := webauthn.BeginReauthentication(rp, wu, origin)
+	now := s.now()
+	options, ceremony, err := set.BeginReauthentication(u, creds, origin, now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSecondFactor, pending{user: *u, ceremony: ceremony, ticketID: ticket}, s.now())
+	id, live := s.pending.putOnTicket(ticket.Reveal(), purposeSecondFactor, pending{user: *u, ceremony: ceremony, ticketID: ticket}, now)
 	if !live {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	return PendingCeremony{ID: id, Assertion: assertion}, nil
+	return PendingCeremony{ID: id, Options: options}, nil
 }
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
 // ticket names with the passkey assertion in body, as a session of
 // MethodPassword. An unknown, spent or expired ceremony is
-// ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
+// access.ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
 // access.ErrTokenInvalid, the limiter's, and the assertion's, which keep
 // the ticket, the first journalling EventSecondFactorFailed.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
@@ -231,7 +231,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
 			return LoginResult{}, err
 		}
-		return LoginResult{}, ErrCeremonyInvalid
+		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
 	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
@@ -241,20 +241,15 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	case !lists(&entry, found, access.MethodPasskey) || entry.user.ID != cer.user.ID:
 		return LoginResult{}, access.ErrTokenInvalid
 	}
-	rp := s.relyingParty()
-	if rp == nil {
+	set, on := r.passkeyOps()
+	if !on {
 		return LoginResult{}, ErrPasskeysUnavailable
 	}
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
-			wu, userErr := s.webauthnUser(ctx, &cer.user)
-			if userErr != nil {
-				return userErr
-			}
-			wu.Credentials = currentRP(wu.Credentials, rp)
-			if _, verifyErr := webauthn.CompleteReauthentication(ctx, rp, ceremonyStore{s.store}, wu, cer.ceremony, body); verifyErr != nil {
+			if verifyErr := s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
 				res.Fail()
 				return verifyErr
 			}

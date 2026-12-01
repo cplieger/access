@@ -77,11 +77,11 @@ func (r *custodyRun) start(t *testing.T, tag string, count uint32) <-chan finish
 	t.Helper()
 	dev := *r.dev
 	dev.SignCount = count - 1
-	pc, err := r.svc.PasskeyLoginBegin(t.Context(), localClient, r.origin, account.LoginModal)
+	pc, err := r.svc.PasskeyLoginBegin(t.Context(), localClient, r.origin)
 	if err != nil {
 		t.Fatalf("PasskeyLoginBegin: %v", err)
 	}
-	body := dev.Assert(browserJSON(t, pc.Assertion))
+	body := dev.Assert(pc.Options)
 	ctx := context.WithValue(t.Context(), ceremonyTag{}, tag)
 	out := make(chan finished, 1)
 	go func() {

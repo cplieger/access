@@ -202,7 +202,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	t.Run("no_relying_party_password_login_off", func(t *testing.T) {
 		t.Parallel()
 		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true}, func(c *account.Config) {
-			c.RP = func() *webauthn.RelyingParty { return nil }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
 		})
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("step 1 = %v, want ErrNoUsableMethod", err)
@@ -282,7 +282,7 @@ func TestTemporaryPasswordPlain(t *testing.T) {
 	t.Run("empty_set", func(t *testing.T) {
 		t.Parallel()
 		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true}, func(c *account.Config) {
-			c.RP = func() *webauthn.RelyingParty { return nil }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
 		}, nil)
 		burned(t, f, alice, secret)
 	})

@@ -14,7 +14,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 // decoded checks that w answered status and decodes its body as T.
@@ -222,12 +221,10 @@ func TestRouteAuthStepUpPasskeyBegin(t *testing.T) {
 		e.enrol(t, "alice")
 		id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", cookie)
 		var opts struct {
-			PublicKey struct {
-				RPID  string            `json:"rpId"`
-				Allow []json.RawMessage `json:"allowCredentials"`
-			} `json:"publicKey"`
+			RPID  string            `json:"rpId"`
+			Allow []json.RawMessage `json:"allowCredentials"`
 		}
-		if id == "" || json.Unmarshal(options, &opts) != nil || opts.PublicKey.RPID != testRPID || len(opts.PublicKey.Allow) != 1 {
+		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RPID != testRPID || len(opts.Allow) != 1 {
 			t.Errorf("ceremony %q options %s, want request options for %s allowing alice's one passkey", id, options, testRPID)
 		}
 	})
@@ -416,11 +413,9 @@ func TestRouteAuthPasskeyRegisterBegin(t *testing.T) {
 		e := newEnv(t, passkeys)
 		id, options := e.begin(t, "authPasskeyRegisterBegin", "", "", e.aliceSession(t))
 		var opts struct {
-			PublicKey struct {
-				RP struct{ ID string } `json:"rp"`
-			} `json:"publicKey"`
+			RP struct{ ID string } `json:"rp"`
 		}
-		if id == "" || json.Unmarshal(options, &opts) != nil || opts.PublicKey.RP.ID != testRPID {
+		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RP.ID != testRPID {
 			t.Errorf("ceremony %q options %s, want creation options for %s", id, options, testRPID)
 		}
 	})
@@ -468,14 +463,49 @@ func TestRouteAuthPasskeyRemove(t *testing.T) {
 	})
 }
 
+// signalsBody is the Signal API payloads in their member names: WebAuthn
+// L3 §5.1.10.3 AllAcceptedCredentialsOptions and WebAuthn L3 §5.1.10.4
+// CurrentUserDetailsOptions.
+type signalsBody struct {
+	CurrentUserDetails struct {
+		RPID string `json:"rpId"`
+		Name string `json:"name"`
+	} `json:"currentUserDetails"`
+	AllAcceptedCredentials struct {
+		RPID string   `json:"rpId"`
+		IDs  []string `json:"allAcceptedCredentialIds"`
+	} `json:"allAcceptedCredentials"`
+}
+
+// signalsOf answers body as every user's signals.
+type signalsOf struct {
+	accountAPI
+	body json.RawMessage
+}
+
+func (s signalsOf) WebAuthnSignals(context.Context, access.Principal) (json.RawMessage, error) {
+	return s.body, nil
+}
+
 func TestRouteAuthWebAuthnSignals(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
 		e.enrol(t, "alice")
-		sig := decoded[webauthn.Signals](t, e, do(e.route(t, "authWebAuthnSignals"), e.post(t, "authWebAuthnSignals", "", cookie)), http.StatusOK)
-		if sig.CurrentUserDetails.RPID != testRPID || sig.CurrentUserDetails.Name != "alice" || sig.AllAcceptedCredentials.RPID != testRPID || len(sig.AllAcceptedCredentials.AllAcceptedCredentialIDs) != 1 {
+		sig := decoded[signalsBody](t, e, do(e.route(t, "authWebAuthnSignals"), e.post(t, "authWebAuthnSignals", "", cookie)), http.StatusOK)
+		if sig.CurrentUserDetails.RPID != testRPID || sig.CurrentUserDetails.Name != "alice" || sig.AllAcceptedCredentials.RPID != testRPID || len(sig.AllAcceptedCredentials.IDs) != 1 {
 			t.Errorf("signals %+v, want alice's details and her one credential under %s", sig, testRPID)
+		}
+	})
+	// The payloads are the passkey engine's encoding: the route sends its
+	// bytes as they are, members in the engine's order.
+	t.Run("the_engine_bytes_unchanged", func(t *testing.T) {
+		body := json.RawMessage(`{"allAcceptedCredentials":{"rpId":"app.example.com","userId":"aGFuZGxl","allAcceptedCredentialIds":[]},"currentUserDetails":{"rpId":"app.example.com","userId":"aGFuZGxl","name":"alice","displayName":"Alice \u0026 Bob"}}`)
+		e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return signalsOf{accountAPI: s, body: body} }})
+		cookie := e.aliceSession(t)
+		w := do(e.route(t, "authWebAuthnSignals"), e.post(t, "authWebAuthnSignals", "", cookie))
+		if got := w.Body.String(); w.Code != http.StatusOK || got != string(body)+"\n" {
+			t.Errorf("answer %d %s, want 200 and the engine's bytes %s", w.Code, got, body)
 		}
 	})
 }

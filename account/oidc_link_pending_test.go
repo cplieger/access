@@ -44,10 +44,13 @@ func TestLinkPendingViewReadRollsBack(t *testing.T) {
 	pr, old := f.signedInVia(t, f.u, access.MethodPassword)
 	events := len(f.events.all())
 	armed.Store(true)
-	is, view, err := f.svc.LinkPendingOIDC(t.Context(), pr, f.pending)
+	is, view, left, err := f.linkPending(t, pr, f.pending)
 	armed.Store(false)
 	if !errors.Is(err, access.ErrAuthBackend) || !errors.Is(err, errFault) || !is.Token.IsZero() || view.User != nil {
 		t.Fatalf("LinkPendingOIDC = %+v, %+v, %v; want ErrAuthBackend and nothing issued", is, view, err)
+	}
+	if left != nil {
+		t.Errorf("a rolled-back link set the pending cookie %v, want it kept", left)
 	}
 	if got := storedUser(t, f.mem, f.u.ID).OIDC; !got.IsZero() {
 		t.Errorf("stored link = %+v, want none: the link must roll back", got)

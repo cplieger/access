@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -227,7 +228,7 @@ func (w *opWorld) secondPasskey(t *testing.T) (account.PendingCeremony, []byte) 
 	if err != nil {
 		t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 	}
-	return pc, w.devs[w.alice.ID].Assert(browserJSON(t, pc.Assertion))
+	return pc, w.devs[w.alice.ID].Assert(pc.Options)
 }
 
 // recoveryTicket gives alice a TOTP record and a recovery code, and
@@ -422,7 +423,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("RegisterPasskeyBegin = %v", err)
 			}
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) error {
@@ -526,7 +527,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("PendingPasskeyBegin = %v", err)
 			}
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -577,7 +578,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -600,16 +601,16 @@ func publicOperations() []operation {
 		}},
 		{name: "PasskeyLoginBegin", class: classPublic, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.PasskeyLoginBegin(ctx, w.client, w.origin, account.LoginModal)
+				_, err := w.svc.PasskeyLoginBegin(ctx, w.client, w.origin)
 				return err
 			}, want: none}
 		}},
 		{name: "PasskeyLoginFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.PasskeyLoginBegin(t.Context(), localClient, w.origin, account.LoginModal)
+			pc, err := w.svc.PasskeyLoginBegin(t.Context(), localClient, w.origin)
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin = %v", err)
 			}
-			body := w.devs[w.alice.ID].Assert(browserJSON(t, pc.Assertion))
+			body := w.devs[w.alice.ID].Assert(pc.Options)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -619,13 +620,31 @@ func publicOperations() []operation {
 				want: func() []account.Event { return []account.Event{signedIn(in, access.MethodPasskey)} },
 			}
 		}},
-		{name: "OIDCComplete", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "OIDCStart", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStart(w.client, httptest.NewRecorder(), startRequest(t), "/home")
+				return err
+			}, want: none}
+		}},
+		{name: "OIDCStartLink", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStartLink(w.client, p, httptest.NewRecorder(), startRequest(t), "/settings")
+				return err
+			}, want: none}
+		}},
+		{name: "OIDCStartStepUp", class: classSession, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStartStepUp(w.client, p, httptest.NewRecorder(), startRequest(t), "/settings")
+				return err
+			}, want: none}
+		}},
+		{name: "OIDCFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), w.rig.identity())
-			flow, claims := w.rig.signInFlow(t)
+			cb := w.signInFlow(t)
 			var out account.OIDCOutcome
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					out, err = w.svc.OIDCComplete(ctx, w.client, flow, claims)
+					out, _, err = w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
 					return err
 				},
 				want: func() []account.Event { return []account.Event{signedIn(out.SignedIn, access.MethodOIDC)} },
@@ -654,22 +673,32 @@ func publicOperations() []operation {
 			}
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.AcceptInviteOIDCBegin(ctx, w.client, inv.Plaintext)
+					_, err := w.svc.AcceptInviteOIDCBegin(ctx, w.client, httptest.NewRecorder(), startRequest(t), inv.Plaintext)
 					return err
 				},
 				want: none,
 			}
 		}},
-		{name: "CreatePendingOIDC", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
-			pending := account.PendingLink{
-				Identity:  access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")},
-				Provision: &account.Provision{Role: access.RoleUser},
+		{name: "PendingOIDC", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
+			return opCall{
+				run: func(ctx context.Context) error {
+					_, err := w.svc.PendingOIDC(w.client, pendingRequest(ctx, pending))
+					return err
+				},
+				want: none,
 			}
+		}},
+		{name: "CreatePendingOIDC", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			role := access.RoleUser
+			pending := account.PendingCookie(t, w.svc, account.PendingState{
+				Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, Provision: &role,
+			})
 			name := w.name("provisioned")
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.CreatePendingOIDC(ctx, w.client, pending, name)
+					in, err = w.svc.CreatePendingOIDC(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), name)
 					return err
 				},
 				want: func() []account.Event {
@@ -686,11 +715,11 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("SetTemporaryPassword = %v", err)
 			}
-			pending := account.PendingLink{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("admin-link-")}}
+			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("admin-link-")})
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.LinkPendingOIDCByAdmin(ctx, w.client, pending, target.Username, issued.Password)
+					in, err = w.svc.LinkPendingOIDCByAdmin(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), target.Username, issued.Password)
 					return err
 				},
 				want: func() []account.Event {
@@ -787,7 +816,7 @@ func sessionOperations() []operation {
 			b, pc := finishWith(t, w, classSession, p, func(q access.Principal) (account.PendingCeremony, error) {
 				return w.svc.StepUpPasskeyBegin(t.Context(), q, w.origin)
 			})
-			body := w.devs[w.owner(t, b).ID].Assert(browserJSON(t, pc.Assertion))
+			body := w.devs[w.owner(t, b).ID].Assert(pc.Options)
 			return opCall{
 				run: func(ctx context.Context) error {
 					_, err := w.svc.StepUpPasskeyFinish(ctx, w.client, p, pc.ID, bytes.NewReader(body))
@@ -921,7 +950,7 @@ func recentOperations() []operation {
 			_, pc := finishWith(t, w, classRecentAuth, p, func(q access.Principal) (account.PendingCeremony, error) {
 				return w.svc.PasskeyRegisterBegin(t.Context(), w.client, q, w.origin, account.SecondFactorProof{})
 			})
-			body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var reg account.Registered
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -954,9 +983,12 @@ func recentOperations() []operation {
 		}},
 		{name: "LinkPendingOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
-			pending := account.PendingLink{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}}
+			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
 			return opCall{
-				run:  func(ctx context.Context) error { _, _, err := w.svc.LinkPendingOIDC(ctx, p, pending); return err },
+				run: func(ctx context.Context) error {
+					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					return err
+				},
 				want: events(account.Event{Kind: account.EventOIDCLinked, UserID: u.ID, Actor: actorOf(p)}),
 			}
 		}},

@@ -3,12 +3,10 @@ package account
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/scopetoken"
-	"github.com/cplieger/access/webauthn"
 )
 
 // BreachMode is what a password set does with the breached-password check.
@@ -102,7 +100,7 @@ type Rules struct {
 	// what the check reads: the deciding Update, the Store for a pre-check,
 	// Me and Passkeys, or the caller's tx in UsableMethods; an app may
 	// type-assert it. MethodUsable must not block or call the Store outside
-	// tx. Config.RP() and Config.OIDC() are read as published. Nil means
+	// tx. Config.Passkeys and Config.OIDC are read as published. Nil means
 	// every held method is usable.
 	MethodUsable func(ctx context.Context, tx Tx, u *access.User, m access.Method) bool
 	// SessionCaps returns per-session limits for a session about to be
@@ -162,7 +160,7 @@ type Rules struct {
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
 	// factor, or bind one first; passkey and OIDC sign-ins meet it already.
-	// It needs Config.TOTP or Config.RP set. The zero value is off.
+	// It needs Config.TOTP or Config.Passkeys set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and
@@ -171,7 +169,7 @@ type Rules struct {
 }
 
 // MethodState is the configuration UsableMethods counts under, in place of
-// the published Config.Rules(), Config.RP() and Config.OIDC(), so an app
+// the published Config.Rules(), Config.Passkeys and Config.OIDC, so an app
 // can check values before it publishes them.
 type MethodState struct {
 	// RPID is the relying party ID a counted passkey is registered under;
@@ -298,8 +296,8 @@ func (r *Rules) validateRegistration() error {
 // serialisation (RFC 6454 section 6.2): lowercase, with no default port, path,
 // query or fragment.
 func isHTTPSOrigin(s string) bool {
-	o, err := webauthn.ParseOrigin(s)
-	return err == nil && strings.HasPrefix(s, "https://") && o.String() == s
+	o, err := access.ParseOrigin(s)
+	return err == nil && o.Scheme() == "https" && o.String() == s
 }
 
 // withDefaults returns r with each zero field that has a default set to it.

@@ -9,7 +9,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/webauthn"
 )
 
 // mustPut is c.Put, failing t on a refusal.
@@ -69,10 +68,10 @@ func TestPendingCache(t *testing.T) {
 		c := account.NewPendingCache(10)
 		early := mustPut(t, c, account.PurposeLogin, user(1), t0)
 		late := mustPut(t, c, account.PurposeLogin, user(2), t0)
-		if _, ok := c.Take(early, account.PurposeLogin, t0.Add(webauthn.CeremonyTimeout-time.Nanosecond)); !ok {
+		if _, ok := c.Take(early, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout-time.Nanosecond)); !ok {
 			t.Error("Take just before the ceremony timeout failed")
 		}
-		if _, ok := c.Take(late, account.PurposeLogin, t0.Add(webauthn.CeremonyTimeout)); ok {
+		if _, ok := c.Take(late, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout)); ok {
 			t.Error("Take at the ceremony timeout succeeded")
 		}
 	})
@@ -81,11 +80,11 @@ func TestPendingCache(t *testing.T) {
 		c := account.NewPendingCache(10)
 		mustPut(t, c, account.PurposeLogin, user(1), t0)
 		mustPut(t, c, account.PurposeLogin, user(2), t0.Add(time.Minute))
-		mustPut(t, c, account.PurposeLogin, user(3), t0.Add(webauthn.CeremonyTimeout))
+		mustPut(t, c, account.PurposeLogin, user(3), t0.Add(access.PasskeyCeremonyTimeout))
 		if n := c.Len(); n != 2 {
 			t.Errorf("entries after a put at the first one's expiry = %d, want 2", n)
 		}
-		c.Prune(t0.Add(webauthn.CeremonyTimeout + time.Minute))
+		c.Prune(t0.Add(access.PasskeyCeremonyTimeout + time.Minute))
 		if n := c.Len(); n != 1 {
 			t.Errorf("entries after a prune = %d, want 1", n)
 		}
@@ -204,8 +203,8 @@ func TestPendingCacheLists(t *testing.T) {
 		ceremony := mustPut(t, c, account.PurposeLogin, user(0), t0)
 		late := mustPut(t, c, account.PurposeSignIn, user(1), t0)
 		early := mustPut(t, c, account.PurposeSignIn, user(2), t0)
-		if _, ok := c.Take(ceremony, account.PurposeLogin, t0.Add(webauthn.CeremonyTimeout)); ok {
-			t.Error("a ceremony outlived CeremonyTimeout")
+		if _, ok := c.Take(ceremony, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout)); ok {
+			t.Error("a ceremony outlived PasskeyCeremonyTimeout")
 		}
 		if _, ok := c.Take(early, account.PurposeSignIn, t0.Add(10*time.Minute-time.Nanosecond)); !ok {
 			t.Error("a pending sign-in died before its ten minutes")

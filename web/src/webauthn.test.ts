@@ -35,19 +35,17 @@ const creation: Answer = {
   body: {
     ceremony: "c-create",
     public_key: {
-      publicKey: {
-        challenge: "Y2g",
-        rp: { name: "App" },
-        user: { id: "aGFuZGxl", name: "alice", displayName: "Alice" },
-        pubKeyCredParams: [{ alg: -7, type: "public-key" }],
-        extensions: { credProps: true },
-      },
+      challenge: "Y2g",
+      rp: { name: "App" },
+      user: { id: "aGFuZGxl", name: "alice", displayName: "Alice" },
+      pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+      extensions: { credProps: true },
     },
   },
 };
 const request: Answer = {
   status: 200,
-  body: { ceremony: "c-get", public_key: { publicKey: { challenge: "Y2g", rpId: "rp.example" } } },
+  body: { ceremony: "c-get", public_key: { challenge: "Y2g", rpId: "rp.example" } },
 };
 const ok = (name: string): Answer => ({ status: 200, body: fixture(name) });
 const noContent: Answer = { status: 204 };
@@ -158,7 +156,7 @@ describe("signInWithPasskey", () => {
     });
     expect(out).toEqual({ kind: "signed-in", result: fixture("SignedInResponse") });
     expect(s.sent.map((x) => x.route)).toEqual([
-      "POST /api/auth/login/passkey/begin?mediation=conditional",
+      "POST /api/auth/login/passkey/begin",
       "POST /api/auth/login/passkey/finish",
     ]);
     expect(s.sent[1]?.headers.get("X-Auth-Ceremony")).toBe("c1");
@@ -205,7 +203,7 @@ describe("signInWithPasskey", () => {
     const s = fakeServer({ "POST /api/auth/login/passkey/begin": creation });
     expect(await signInWithPasskey(s.client)).toMatchObject({
       kind: "failed",
-      error: { ok: false, status: 0, code: "decode" },
+      error: { ok: false, status: 200, code: "decode" },
     });
     expect(get).not.toHaveBeenCalled();
     expect(s.sent).toHaveLength(1);
@@ -263,7 +261,10 @@ describe("signInWithPasskey", () => {
     bareplatform({ signalUnknownCredential });
     credentialsGet(resolves);
     const s = fakeServer({
-      "POST /api/auth/stepup/passkey/begin": ok("CeremonyResponse"),
+      "POST /api/auth/stepup/passkey/begin": {
+        status: 200,
+        body: { ceremony: "c1", public_key: { challenge: "Y2hhbGxlbmdl" } },
+      },
       "POST /api/auth/stepup/passkey/finish": refusal(401, "auth_unknown_credential"),
     });
     expect(await stepUpWithPasskey(s.client)).toEqual({ kind: "unknown-credential" });
@@ -531,7 +532,7 @@ describe("registerPasskey", () => {
     const s = fakeServer({ "POST /api/auth/passkeys/begin": request });
     expect(await registerPasskey(s.client)).toMatchObject({
       kind: "failed",
-      error: { status: 0, code: "decode" },
+      error: { status: 200, code: "decode" },
     });
     expect(create).not.toHaveBeenCalled();
   });
@@ -573,12 +574,12 @@ describe("the finish body", () => {
     bareplatform();
     credentialsCreate(() => Promise.resolve(attestationCredential({ legacy: true })));
     const { extensions: _e, ...publicKey } = (
-      creation.body as { public_key: { publicKey: Record<string, unknown> } }
-    ).public_key.publicKey;
+      creation.body as { public_key: Record<string, unknown> }
+    ).public_key;
     const s = fakeServer({
       "POST /api/auth/passkeys/begin": {
         status: 200,
-        body: { ceremony: "c-create", public_key: { publicKey } },
+        body: { ceremony: "c-create", public_key: publicKey },
       },
       "POST /api/auth/passkeys/finish": ok("PasskeyRegisteredResponse"),
     });

@@ -18,7 +18,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/access/webauthn"
 )
 
 // wantOwnReasons is accesshttp's part of the reason list, written by hand
@@ -74,8 +73,8 @@ func wireReasons(t *testing.T) []string {
 	for _, r := range account.LogFilterReasons() {
 		errs = append(errs, &account.LogFilterError{Reason: r})
 	}
-	for _, r := range webauthn.OriginRejections() {
-		errs = append(errs, &webauthn.OriginError{Reason: r})
+	for _, r := range access.OriginRejections() {
+		errs = append(errs, &access.OriginError{Reason: r})
 	}
 	var out []string
 	for _, err := range errs {
@@ -145,7 +144,7 @@ func TestReasonTable(t *testing.T) {
 		want = append(want, account.UsernameReasons()...)
 		want = append(want, "label_empty", "label_disallowed_character", "label_too_long", "display_name_disallowed_character", "display_name_too_long")
 		want = append(want, "log_limit", "log_range", "log_kind", "log_id")
-		for _, r := range webauthn.OriginRejections() {
+		for _, r := range access.OriginRejections() {
 			want = append(want, string(r))
 		}
 		var dedup []string

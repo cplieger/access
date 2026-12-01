@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
@@ -78,6 +79,13 @@ func checkAppEntry(e *AppEntry) error {
 		return &AppEntryError{Reason: ReasonAppMethod}
 	}
 	return nil
+}
+
+// lineBreaking reports a character that breaks a displayed line or reorders
+// it: a control (tab and newline included), a bidi control, or a line or
+// paragraph separator.
+func lineBreaking(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Bidi_Control, unicode.Zl, unicode.Zp)
 }
 
 // cacheKeyActor caches a key actor's Label and Suffix from its user's

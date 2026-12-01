@@ -1,3 +1,4 @@
+import { parseInstant } from "@cplieger/httpwire";
 import type { ApiErr } from "@cplieger/reactive/fetch";
 
 /**
@@ -132,9 +133,18 @@ const id: Validator<number> = (v) => {
   const n = int(v);
   return n !== undefined && n > 0 ? n : undefined;
 };
-const RFC3339 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-const time: Validator<string> = (v) =>
-  typeof v === "string" && RFC3339.test(v) && !Number.isNaN(Date.parse(v)) ? v : undefined;
+// The view keeps the server's text; parseInstant owns which text is an instant.
+const time: Validator<string> = (v) => {
+  if (typeof v !== "string") {
+    return undefined;
+  }
+  try {
+    parseInstant(v);
+    return v;
+  } catch {
+    return undefined;
+  }
+};
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
 const base64url: Validator<string> = (v) =>
   typeof v === "string" && BASE64URL.test(v) && v.length % 4 !== 1 ? v : undefined;
@@ -454,15 +464,20 @@ export interface PasswordLengthView {
 }
 
 /**
- * password_login, passkeys and oidc are each offered and admitted over this request's
- * transport. https_required lists what HTTPS would add; plain_session is set only on a plain
- * request under PosturePerRequest, and https_origin only on a plain request whose app set one.
+ * password_login and passkeys are each offered and admitted over this request's transport.
+ * https_required lists what HTTPS would add; plain_session is set only on a plain request under
+ * PosturePerRequest, and https_origin only on a plain request whose app set one.
  */
 export interface StateResponse {
   readonly setup_required: boolean;
   readonly password_login: boolean;
   readonly passkeys: boolean;
-  readonly oidc: boolean;
+  /**
+   * The single sign-on provider's display name, present whenever the app wires single sign-on
+   * and its provider is built, on any transport. Its button shows only while https_required does
+   * not list "oidc"; with the name absent, copy says "single sign-on".
+   */
+  readonly oidc_provider?: string;
   readonly secure: boolean;
   readonly plain_session?: PlainSessionView;
   readonly https_required: readonly HTTPSFeature[];
@@ -482,7 +497,7 @@ export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
   password_login: req(bool),
   passkeys: req(bool),
-  oidc: req(bool),
+  oidc_provider: opt(nonEmpty),
   secure: req(bool),
   plain_session: opt(
     object<PlainSessionView>({ idle_seconds: req(count), absolute_seconds: req(count) }),
@@ -627,18 +642,18 @@ export const parseRegistrationOutcome: Validator<RegistrationOutcome> = anyOf<Re
   object<{ readonly waiting_approval: true }>({ waiting_approval: req(waitingApproval) }),
 );
 
-/** The WebAuthn options of a begin route, in the browser's JSON shape. */
+/**
+ * A begin route's options: the dictionary PublicKeyCredential.parseCreationOptionsFromJSON() or
+ * parseRequestOptionsFromJSON() reads (WebAuthn L3 §5.1.8, §5.1.9). The page sets the mediation.
+ */
 export type CeremonyOptions =
-  | { readonly publicKey: PublicKeyCredentialCreationOptionsJSON }
-  | {
-      readonly publicKey: PublicKeyCredentialRequestOptionsJSON;
-      readonly mediation?: CredentialMediationRequirement;
-    };
+  PublicKeyCredentialCreationOptionsJSON | PublicKeyCredentialRequestOptionsJSON;
 
-export interface CeremonyResponse {
+/** A begun ceremony; O is the dictionary its route answers. */
+export interface CeremonyResponse<O extends CeremonyOptions = CeremonyOptions> {
   /** Sent back in the finish request's X-Auth-Ceremony header. */
   readonly ceremony: string;
-  readonly public_key: CeremonyOptions;
+  readonly public_key: O;
 }
 
 const descriptor: Validator<PublicKeyCredentialDescriptorJSON> = object(
@@ -691,7 +706,7 @@ const creationOptions: Validator<PublicKeyCredentialCreationOptionsJSON> = (v) =
     ? creationFields({ ...v, pubKeyCredParams: [] })
     : creationFields(v);
 
-const requestOptions = object<PublicKeyCredentialRequestOptionsJSON>(
+const requestFields = object<PublicKeyCredentialRequestOptionsJSON>(
   {
     challenge: req(base64url),
     rpId: opt(str),
@@ -704,32 +719,28 @@ const requestOptions = object<PublicKeyCredentialRequestOptionsJSON>(
   false,
 );
 
-const mediation = oneOf("conditional", "optional", "required", "silent");
+// rp and user are the creation dictionary's required members (WebAuthn L3 §5.4), which the loose
+// request decoder would otherwise drop, reading creation options as request options.
+const requestOptions: Validator<PublicKeyCredentialRequestOptionsJSON> = (v) =>
+  isRecord(v) && (Object.hasOwn(v, "rp") || Object.hasOwn(v, "user"))
+    ? undefined
+    : requestFields(v);
 
-const ceremonyOptions: Validator<CeremonyOptions> = (v) => {
-  if (!isRecord(v)) {
-    return undefined;
-  }
-  const pk = v["publicKey"];
-  if (isRecord(pk) && (Object.hasOwn(pk, "rp") || Object.hasOwn(pk, "user"))) {
-    const publicKey = creationOptions(pk);
-    return publicKey === undefined ? undefined : { publicKey };
-  }
-  const publicKey = requestOptions(pk);
-  if (publicKey === undefined) {
-    return undefined;
-  }
-  if (!Object.hasOwn(v, "mediation")) {
-    return { publicKey };
-  }
-  const m = mediation(v["mediation"]);
-  return m === undefined ? undefined : { publicKey, mediation: m };
-};
+/** A registration begin's answer. */
+export const parseCreationCeremonyResponse: Validator<
+  CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>
+> = object({ ceremony: req(str), public_key: req(creationOptions) });
 
-export const parseCeremonyResponse: Validator<CeremonyResponse> = object({
-  ceremony: req(str),
-  public_key: req(ceremonyOptions),
-});
+/** A sign-in, step-up or second-factor begin's answer. */
+export const parseRequestCeremonyResponse: Validator<
+  CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>
+> = object({ ceremony: req(str), public_key: req(requestOptions) });
+
+/** Either answer; each client begin reads its own route's with the two above. */
+export const parseCeremonyResponse: Validator<CeremonyResponse> = anyOf<CeremonyResponse>(
+  parseCreationCeremonyResponse,
+  parseRequestCeremonyResponse,
+);
 
 export interface OIDCStartResponse {
   readonly url: string;

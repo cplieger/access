@@ -3,6 +3,7 @@ package account
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,9 +14,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/scopetoken"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 	"github.com/cplieger/go/keylock"
 )
 
@@ -27,14 +27,19 @@ type Service struct {
 	authn   *access.Authenticator
 	hasher  hashing
 	limiter *ratelimit.Limiter
-	rp      func() *webauthn.RelyingParty
-	oidc    func() *oidc.Provider
-	rulesFn func() Rules
-	onEvent func(Event)
-	breach  *http.Client
-	log     *slog.Logger
-	clock   func() time.Time
-	pending *pendingCache
+	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
+	// once per operation.
+	passkeys wiring.Passkeys
+	oidc     wiring.OIDC
+	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
+	// made for a nil one.
+	pendingSealer *access.Sealer
+	rulesFn       func() Rules
+	onEvent       func(Event)
+	breach        *http.Client
+	log           *slog.Logger
+	clock         func() time.Time
+	pending       *pendingCache
 	// names orders the verifiers of one account's temporary password: at
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
@@ -86,12 +91,12 @@ type testHooks struct {
 }
 
 // New refuses a nil Store, Policy, Authenticator, Hasher, Limiter or Rules, a
-// FailureKey that is not 32 bytes (naming the field, never the bytes), a
-// half-set TOTP, a set key scope that is not one RFC 6750 scope-token or
-// equals another, a negative CleanupInterval, MaxPending or Log* field, and
-// a Rules() value checkRules refuses. It drains the security log and sweeps
-// the failure records, returning either's store error, then registers the
-// Service as the Authenticator's one session revoker (an error if one is).
+// FailureKey that is not 32 bytes (naming the field, not the bytes), a half-set
+// TOTP, a keyless PendingSealer, a set key scope that is not one RFC 6750
+// scope-token or equals another, a negative CleanupInterval, MaxPending or Log*
+// field, and a Rules() value checkRules refuses. It drains the security log and
+// sweeps the failure records, returning either's store error, then registers
+// the Service as the Authenticator's one session revoker (an error if one is).
 // It sweeps on ctx's values, not its cancellation, until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
@@ -102,38 +107,42 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	s := &Service{
-		store:       cfg.Store,
-		policy:      cfg.Policy,
-		authn:       cfg.Authenticator,
-		hasher:      hasherOf{cfg.Hasher},
-		limiter:     cfg.Limiter,
-		rp:          cfg.RP,
-		oidc:        cfg.OIDC,
-		rulesFn:     cfg.Rules,
-		onEvent:     cfg.OnEvent,
-		breach:      cfg.Breach,
-		log:         cfg.Logger,
-		clock:       cfg.Now,
-		hooks:       hooks,
-		adminScope:  cfg.AdminScope,
-		usersScope:  cfg.ManageUsersScope,
-		keysScope:   cfg.CreateKeysScope,
-		failureKey:  access.NewSecret(string(cfg.FailureKey)),
-		interval:    cfg.CleanupInterval,
-		logMaxAge:   cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
-		logChanges:  cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
-		logSessions: cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
-		done:        make(chan struct{}),
-		allowance:   newAllowance(),
-		names:       keylock.New(strings.Compare),
-		singleUser:  cfg.Policy.SingleUser(),
-		totp:        cfg.TOTP,
+		store:         cfg.Store,
+		policy:        cfg.Policy,
+		authn:         cfg.Authenticator,
+		hasher:        hasherOf{cfg.Hasher},
+		limiter:       cfg.Limiter,
+		passkeys:      cfg.Passkeys,
+		oidc:          cfg.OIDC,
+		pendingSealer: cfg.PendingSealer,
+		rulesFn:       cfg.Rules,
+		onEvent:       cfg.OnEvent,
+		breach:        cfg.Breach,
+		log:           cfg.Logger,
+		clock:         cfg.Now,
+		hooks:         hooks,
+		adminScope:    cfg.AdminScope,
+		usersScope:    cfg.ManageUsersScope,
+		keysScope:     cfg.CreateKeysScope,
+		failureKey:    access.NewSecret(string(cfg.FailureKey)),
+		interval:      cfg.CleanupInterval,
+		logMaxAge:     cmp.Or(cfg.LogMaxAge, DefaultLogMaxAge),
+		logChanges:    cmp.Or(cfg.LogMaxChanges, DefaultLogMaxChanges),
+		logSessions:   cmp.Or(cfg.LogMaxSessions, DefaultLogMaxSessions),
+		done:          make(chan struct{}),
+		allowance:     newAllowance(),
+		names:         keylock.New(strings.Compare),
+		singleUser:    cfg.Policy.SingleUser(),
+		totp:          cfg.TOTP,
 	}
 	if hooks.wrapHasher != nil {
 		s.hasher = hooks.wrapHasher(s.hasher)
 	}
 	if s.interval == 0 {
 		s.interval = defaultCleanupInterval
+	}
+	if s.pendingSealer == nil {
+		s.pendingSealer = access.NewEphemeralSealer()
 	}
 	maxPending := cfg.MaxPending
 	if maxPending == 0 {
@@ -152,7 +161,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, cfg.Rules().withDefaults()); err != nil {
+	if err := s.markOwners(ctx, s.operationRules(cfg.Rules().withDefaults())); err != nil {
 		return nil, err
 	}
 	if err := cfg.Authenticator.UseSessionRevoker(s); err != nil {
@@ -212,6 +221,9 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	if err := cfg.TOTP.validate(); err != nil {
 		return err
 	}
+	if cfg.PendingSealer != nil && cfg.PendingSealer.IsZero() {
+		return errors.New("account: Config.PendingSealer holds no key; leave it nil for an ephemeral sealer")
+	}
 	if cfg.CleanupInterval < 0 {
 		return fmt.Errorf("account: Config.CleanupInterval must not be negative, got %s", cfg.CleanupInterval)
 	}
@@ -263,16 +275,6 @@ func (s *Service) Shutdown(ctx context.Context) error {
 	}
 }
 
-// provider resolves Config.OIDC; nil means OIDC is off. Each admission and
-// operation reads it once, so a provider the app swaps is used from the next
-// request on.
-func (s *Service) provider() *oidc.Provider {
-	if s.oidc == nil {
-		return nil
-	}
-	return s.oidc()
-}
-
 // Authenticator returns Config.Authenticator.
 func (s *Service) Authenticator() *access.Authenticator { return s.authn }
 
@@ -296,7 +298,7 @@ func (s *Service) RequireRecentAuth(p access.Principal) error { //nolint:gocriti
 	return s.recentAuth(r, p)
 }
 
-func (s *Service) recentAuth(r Rules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) recentAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	return access.RequireRecentAuth(p, r.RecentAuth, s.now())
 }
 
@@ -348,7 +350,7 @@ func (*Service) admitKey(p access.Principal, scope string, session func() error)
 // admitPermission is RequireKeyPermission under scope for a's principal,
 // then the principal's user: the zero Actor and a principal naming no user
 // are ErrSessionRequired.
-func (s *Service) admitPermission(r Rules, a Actor, scope string) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) admitPermission(r opRules, a Actor, scope string) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
@@ -363,24 +365,55 @@ func (s *Service) admitPermission(r Rules, a Actor, scope string) (access.Princi
 }
 
 // begin is the first call of every operation: ErrServiceClosed after
-// Shutdown began, else the one Rules value the operation uses throughout,
-// with its defaults applied. An invalid value fails the operation closed,
-// logged at ERROR; no earlier value is reused.
-func (s *Service) begin() (Rules, error) {
+// Shutdown began, else what the operation runs under throughout (opRules).
+// An invalid Rules value fails the operation closed, logged at ERROR; no
+// earlier value is reused.
+func (s *Service) begin() (opRules, error) {
 	if s.closed.Load() {
-		return Rules{}, ErrServiceClosed
+		return opRules{}, ErrServiceClosed
 	}
 	r := s.rulesFn()
 	if err := s.checkRules(r); err != nil {
 		s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
-		return Rules{}, err
+		return opRules{}, err
 	}
-	return r.withDefaults(), nil
+	return s.operationRules(r.withDefaults()), nil
 }
+
+// opRules is what one operation runs under, read once at its begin: the
+// Rules with their defaults, and the sets Config.Passkeys and Config.OIDC
+// resolved to, so one operation never mixes two relying parties or two
+// providers.
+type opRules struct {
+	passkeys wiring.PasskeyOps
+	oidc     wiring.OIDCOps
+	Rules
+	passkeysOn bool
+	oidcOn     bool
+}
+
+// operationRules resolves Config.Passkeys and Config.OIDC once for an
+// operation under r.
+func (s *Service) operationRules(r Rules) opRules { //nolint:gocritic // hugeParam: as withDefaults
+	keys, keysOn := wiring.ResolvePasskeys(s.passkeys)
+	sso, ssoOn := wiring.ResolveOIDC(s.oidc)
+	return opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidc: sso, oidcOn: ssoOn}
+}
+
+// passkeyOps answers the operation's passkey set, false while passkeys are
+// unwired or off.
+func (r *opRules) passkeyOps() (wiring.PasskeyOps, bool) { return r.passkeys, r.passkeysOn }
+
+// oidcOps answers the operation's single sign-on set, false while single
+// sign-on is unwired or off.
+func (r *opRules) oidcOps() (wiring.OIDCOps, bool) { return r.oidc, r.oidcOn }
+
+// rpID is the operation's relying party ID, empty while passkeys are off.
+func (r *opRules) rpID() string { return r.passkeys.ID }
 
 // checkRules is Rules.Validate plus the rules Validate cannot see: a
 // breach mode needs Config.Breach, RequireSecondFactor a wired second
-// factor (Config.TOTP or Config.RP set), and the kept single-user
+// factor (Config.TOTP or Config.Passkeys set), and the kept single-user
 // declaration refuses provisioning and registration.
 func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if err := r.Validate(); err != nil {
@@ -389,8 +422,8 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 	switch {
 	case r.Breach != BreachOff && s.breach == nil:
 		return &RulesError{Field: "Breach", Reason: "a breach mode needs Config.Breach"}
-	case r.RequireSecondFactor && s.totp.Sealer == nil && s.rp == nil:
-		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.RP"}
+	case r.RequireSecondFactor && s.totp.Sealer == nil && !wiring.PasskeysWired(s.passkeys):
+		return &RulesError{Field: "RequireSecondFactor", Reason: "no second factor is wired: set Config.TOTP or Config.Passkeys"}
 	case r.Provisioning.Enabled && s.singleUser:
 		return &RulesError{Field: "Provisioning", Reason: "a single-user Policy admits no provisioned account"}
 	case r.Registration != RegistrationOff && s.singleUser:
@@ -402,7 +435,7 @@ func (s *Service) checkRules(r Rules) error { //nolint:gocritic // hugeParam: as
 // totpOn reports whether TOTP is usable under r: wired by Config.TOTP and
 // not turned off by Rules.DisableTOTP. Every reader of a TOTP record asks
 // it, so a record reads as absent while it is false.
-func (s *Service) totpOn(r Rules) bool { return s.totp.Sealer != nil && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) totpOn(r opRules) bool { return s.totp.Sealer != nil && !r.DisableTOTP } //nolint:gocritic // hugeParam: the operation's one Rules value
 
 func (s *Service) now() time.Time {
 	if s.clock != nil {

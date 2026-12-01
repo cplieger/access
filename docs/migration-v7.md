@@ -19,7 +19,7 @@ Functional options are gone. Each constructor takes one struct whose zero values
 | `NewSessionVerifier`, `NewAPIKeyVerifier`, `SessionVerifier`, `APIKeyVerifier` and their store interfaces | built inside `New` from its `Config`; the store side is `AuthenticatorStore` |
 | `NewHasher(params, opts...)`, `HasherOption` | `NewHasher(access.HasherConfig{Params, Budget, Wait})` |
 | `WithPepper` | none |
-| `oidc.NewProvider(ctx, cfg, opts...)`, `oidc.Config = auth.OIDCConfig` | `oidc.NewProvider(ctx, oidc.Config{...})` with its own struct. `RedirectURI` is renamed `RedirectURL`, `ClientSecret` is an `access.Secret`, and `HTTPClient`, `FlowSealer` and `Now` are fields |
+| `oidc.NewProvider(ctx, cfg, opts...)`, `oidc.Config = auth.OIDCConfig` | `oidc.NewProvider(ctx, oidc.Config{...})` with its own struct. `RedirectURI` is renamed `RedirectURL`, `ClientSecret` is an `access.Secret`, and `HTTPClient`, `FlowSealer` and `Now` are fields. `Name`, the provider's display name, is required |
 | `oidc.ValidateConfig(cfg)` | `oidc.Config.Validate()` |
 | `ratelimit.New(ctx, cfg) *RateLimiter` | `ratelimit.New(ctx, cfg) (*Limiter, error)`. `Config.Devices`, the device-cookie sealer, is required |
 
@@ -47,7 +47,7 @@ Every plaintext credential is an `access.Secret` and every stored hash an `acces
 | `AuthenticatorStore` | adds `APIKeyToucher`; activity takes a `SessionActivity` |
 | `SessionActivityUpdater.UpdateSessionActivity(ctx, hash, now)` | `(ctx, access.Hash, SessionActivity)`. An older or equal time writes nothing |
 
-New in the root package: `Principal`, `Rechecker`, `Authenticator.Recheck`, `RequireRecentAuth`, `Passive`, `ErrAuthBackend`, `ErrInvalidCredential`, `MethodAPIKey`, `MethodBypass`, `SessionRef`, `OIDCIdentity`, `OneTimeToken`, `TokenPurpose`, `KeyAttribution`, `Sealer` with `SealAtRest` and `OpenAtRest`, `TOTP`, `RecoveryCode`, `TemporaryPassword`, `MethodTOTP`, `MethodRecoveryCode`, `StatusOf`, `ClientAddr`, `Config.ClientAddr` and `CookieConfig.Derive`. `Via` is new too, with its constants `ViaUnknown`, `ViaDirect`, `ViaUntrustedForwarding`, `ViaProxy` and `ViaProxyNoClient`.
+New in the root package: `Principal`, `Rechecker`, `Authenticator.Recheck`, `RequireRecentAuth`, `Passive`, `ErrAuthBackend`, `ErrInvalidCredential`, `MethodAPIKey`, `MethodBypass`, `SessionRef`, `OIDCIdentity`, `OneTimeToken`, `TokenPurpose`, `KeyAttribution`, `Sealer` with `SealAtRest` and `OpenAtRest`, `TOTP`, `RecoveryCode`, `TemporaryPassword`, `MethodTOTP`, `MethodRecoveryCode`, `NormalizeDisplayName` with `ErrDisplayNameEmpty`, `ErrDisplayNameInvalid` and `ErrDisplayNameTooLong`, `StatusOf`, `ClientAddr`, `Config.ClientAddr` and `CookieConfig.Derive`. `Via` is new too, with its constants `ViaUnknown`, `ViaDirect`, `ViaUntrustedForwarding`, `ViaProxy` and `ViaProxyNoClient`.
 
 The refusal vocabulary is in the root package as well, so an app that guards its own routes imports neither `accesshttp` nor the passkey and OIDC packages behind it: `Code`, every `Code…` constant and `Codes`, `Error`, `ErrorWriter`, `AuditEvent`, `NewError`, `ErrorFor`, and `Authenticator.Challenge` with its `Config.Realm`. A service built on an earlier access dev tag renames `accesshttp.Code…`, `accesshttp.Codes`, `accesshttp.Error`, `accesshttp.ErrorWriter` and `accesshttp.AuditEvent` to these `access.` names. The wire strings are unchanged. A service built on an earlier dev tag also replaces `Authenticator.RequireAuth` with `access/gate`, and drops `Config.Unauthorized`, which is gone with it. Every 401 the auth routes answer now carries a `WWW-Authenticate` challenge, and `account.New` and `Rules.Validate` refuse a key scope that is not one RFC 6750 scope-token (printable ASCII other than space, `"` and `\`). Two codes are new: 403 `auth_key_required`, a gate `Key` row reached without an API key, and 409 `auth_key_label_taken`, a key label the same user's keys already carry.
 
@@ -67,7 +67,7 @@ A store persists the new `Session.Secure` field, the transport of the request th
 
 ### Cookies
 
-The cookie methods take the request's transport, `ClientAddr(r).Secure`, in place of the request, as the cookie rows of [Tokens, cookies and checks](#tokens-cookies-and-checks) show, with the removal of `PostureInsecureLAN`, `CookieConfig.Path` and `CookieConfig.Domain`. `CookieConfig.HTTPS` and `RequestIsHTTPS` are removed too, since the argument replaces them, and `CookieConfig.Persistent` is removed, since a plain `SetCookie` drops a positive `maxAge` for every cookie. `CookieConfig.EffectiveName` is replaced by `CookieName(true)`. `PosturePerRequest` is now the second posture's value, 1. `oidc`'s `Begin` and `Finish` always use the flow cookie's secure name.
+The cookie methods take the request's transport, `ClientAddr(r).Secure`, in place of the request, as the cookie rows of [Tokens, cookies and checks](#tokens-cookies-and-checks) show, with the removal of `PostureInsecureLAN`, `CookieConfig.Path` and `CookieConfig.Domain`. `CookieConfig.HTTPS` and `RequestIsHTTPS` are removed too, since the argument replaces them, and `CookieConfig.Persistent` is removed, since a plain `SetCookie` drops a positive `maxAge` for every cookie. `CookieConfig.EffectiveName` is replaced by `CookieName(true)`. `PosturePerRequest` is now the second posture's value, 1. The single sign-on begins and `account`'s `OIDCFinish` always use the flow cookie's secure name.
 
 ### Sessions bound to their transport
 
@@ -77,7 +77,7 @@ A session presented on the other transport is refused with `ErrSessionTransport`
 
 Under `PostureSecure`, `Authenticate` refuses every plain request with the new `ErrHTTPSRequired`, before the bypass and every verifier, and revokes nothing ([Session cookie](configuration.md#session-cookie)). `ErrorFor` answers it with the new code 403 `auth_https_required`, which every authenticating route of the gate and of `accesshttp` lists. The gate's new `Route.HTTPS` refuses a plain request on its row with the same code ([Guarding your own routes](gate.md#the-classes)), and `gate.New` refuses it on a `Public` row.
 
-Under `PosturePerRequest`, a plain request may sign in and set up by password and use a password session, and `account` refuses the rest with `ErrHTTPSRequired`: passkeys, OIDC, step-up, invite acceptance, password removal, key creation and rotation, and invites ([Plain HTTP](plain-http.md)). Under `PostureSecure`, every operation that takes a `Client` refuses a plain one, except `State` and `Logout`. A `Client` or `Principal` built without `Secure` reads plain. `Service.OIDCProvider` is removed: the link and step-up starts call the new `Service.AdmitOIDCSession`, and the pending-link read (`authOIDCPending`) is admitted by `AdmitOIDC` like the sign-in start, so it now also answers `auth_https_required`, `auth_oidc_unavailable`, `auth_rate_limited` and `auth_unavailable`, and each read counts against the per-IP request limit.
+Under `PosturePerRequest`, a plain request may sign in and set up by password and use a password session, and `account` refuses the rest with `ErrHTTPSRequired`: passkeys, OIDC, step-up, invite acceptance, password removal, key creation and rotation, and invites ([Plain HTTP](plain-http.md)). Under `PostureSecure`, every operation that takes a `Client` refuses a plain one, except `State` and `Logout`. A `Client` or `Principal` built without `Secure` reads plain. `Service.OIDCProvider` is removed: the link and step-up starts are `Service.OIDCStartLink` and `OIDCStartStepUp`, and the pending-link read (`authOIDCPending`, `Service.PendingOIDC`) is admitted like the sign-in start, `OIDCStart`, so it now also answers `auth_https_required`, `auth_oidc_unavailable`, `auth_rate_limited` and `auth_unavailable`, and each read counts against the per-IP request limit.
 
 ### Recent auth and the fresh sign-in
 
@@ -195,7 +195,7 @@ Code written against an earlier development release, one that predates the secur
 
 `account.Service.CreateInvite` returns an `account.IssuedToken{Plaintext, ExpiresAt}` in place of an `access.Secret`. `ExpiresAt` is the stored expiry, which an API key's own `ExpiresAt` caps when a key issues the token, so the expiry you show is the one the token has. `accesshttp` copies it into `TokenResponse.ExpiresAt`.
 
-A label (a key or session label, or a passkey name) or a display name that is too long, or that holds a disallowed character, returns an `*account.TextError{Field, Reason}` before any write. A disallowed character is invalid UTF-8, a control, a bidi control or a line separator. `Field` is `label` or `display_name`, and `Reason` is `empty`, `too_long` or `disallowed_character`; `account.TextErrors()` lists the pairs an operation returns. `accesshttp` answers it with 400 `auth_bad_request` and the `Reason` `<field>_<reason>`, for example `label_too_long`, never with a 500.
+A label (a key or session label, or a passkey name) and a display name follow RFC 8266's Nickname profile, `access.NormalizeDisplayName`: a valid one is stored in its mapped form, with its spaces trimmed and collapsed and NFKC applied, and one that is too long, or that holds a disallowed character, returns an `*account.TextError{Field, Reason}` before any write. A disallowed character is invalid UTF-8, a control, or an invisible, bidi-override or private-use character, which includes an emoji written with a variation selector or a joiner. A display name, session label or passkey name that maps to empty clears the field. `Field` is `label` or `display_name`, and `Reason` is `empty`, `too_long` or `disallowed_character`; `account.TextErrors()` lists the pairs an operation returns. `accesshttp` answers it with 400 `auth_bad_request` and the `Reason` `<field>_<reason>`, for example `label_too_long`, never with a 500.
 
 A key label is required and unique per user. `CreateAPIKey` refuses an empty label with `TextError{label, empty}` (wire reason `label_empty`), and a label one of the same user's unexpired keys already carries, compared after NFC normalisation and Unicode case folding, with `account.ErrKeyLabelTaken`, answered 409 `auth_key_label_taken`. An expired key's label is free again. A full session renames one of its own keys with `account.Service.RenameAPIKey`, served as `authKeyRename` (`PUT /apikeys/{id}`, a `NameRequest` body, `client.renameKey` in `@cplieger/access`): the new label meets the same rule, the key's own label aside, and another user's key or a missing one is `ErrNotFound`. A rename logs no event. The rule applies when a key is created or renamed: keys already stored with an empty or a repeated label stay as they are, addressable by ID, and a store adds no unique index.
 
@@ -216,25 +216,34 @@ A key label is required and unique per user. `CreateAPIKey` refuses an empty lab
 | auth v6 | access |
 | --- | --- |
 | `RPConfig` accepting every subdomain by default | accepts only the relying party's exact origin by default. `AllowSubdomains` restores the auth v6 behaviour ([Passkeys](webauthn.md#the-origin-policy)) |
-| `FinishRegistration(..., *http.Request)` | `(..., io.Reader)`, capped at `MaxResponseBytes` (64 KiB) |
-| `CompleteLogin(..., *http.Request) (*auth.User, error)` | `(..., io.Reader) (LoginResult, error)` |
-| `Store.UpdatePasskeyAfterLogin` | scoped to the user, with `access.PasskeyLoginUpdate` |
-| `KnownAAGUIDs` | `AuthenticatorName` |
-| `ErrUnknownCredential` | now also returned on the discoverable path |
+| `FinishRegistration(..., *http.Request)` | none; `account`'s registration finishes, such as `PasskeyRegisterFinish`, read the response from an `io.Reader`, capped at `access.MaxPasskeyResponseBytes` (64 KiB) |
+| `CompleteLogin(..., *http.Request) (*auth.User, error)` | `account.Service.PasskeyLoginFinish`, which reads the response from an `io.Reader` and answers an `account.SignedIn` |
+| `Store` | `account.PasskeyStore` and `account.UserStore.UserByWebAuthnHandle`, which `account` calls. `UpdatePasskeyAfterLogin` is scoped to the user, with `access.PasskeyLoginUpdate` |
+| `KnownAAGUIDs`, `AAGUIDEntry`, `AuthenticatorName`, `PasskeyFriendlyName` | none; `account` names each new passkey from its AAGUID ([Passkeys](webauthn.md#running-a-ceremony)) |
+| `ErrUnknownCredential` | `access.ErrUnknownCredential`, now also returned on the discoverable path |
+| `Origin`, `ParseOrigin`, `OriginError`, `OriginRejection` and the `Reject…` constants | `access.Origin`, `access.ParseOrigin`, `access.OriginError` and `access.OriginRejection`, whose constants take the type's name (`RejectNotAllowlisted` is `access.OriginRejectNotAllowlisted`) with their string values unchanged; `access.OriginRejections` lists them |
+| `New`, `RelyingParty`, `RelyingParty.ID`, `RelyingParty.CheckOrigin`, `ValidateRPID`, `ErrIllegalRPID`, `OriginsError` | stay in `webauthn`; `CheckOrigin` takes an `access.Origin` |
+| `ErrNotDiscoverable`, `CeremonyTimeout` | `access.ErrNotDiscoverable`, `access.PasskeyCeremonyTimeout` |
+| `ErrCeremonyUnbound` | none; every begin binds its ceremony to the `access.Origin` it takes, and refuses a zero one with an `*access.OriginError` whose `Reason` is `access.OriginRejectNoOrigin` |
+| `BeginRegistration`, `BeginLogin`, `BeginConditionalLogin`, `Ceremony`, `User`, `NewUser`, `Mediation`, `Base64URL`, and the options types `CredentialCreation` and `CredentialAssertion` with the types and constants their fields use (`CredentialCreationOptions`, `CredentialRequestOptions`, `CredentialDescriptor`, `CredentialParameter`, `CredentialType`, `PublicKeyCredentialType`, `CredentialHint`, `AuthenticatorSelection`, `AuthenticatorTransport`, `AttestationStatementFormat`, `ConveyancePreference`, `UserVerificationRequirement`, `ResidentKeyRequirement`, `COSEAlgorithm`, `RelyingPartyEntity`, `UserEntity`, `RegistrationExtensions`) | none; `account`'s begins, such as `PasskeyLoginBegin` and `PasskeyRegisterBegin`, answer an `account.PendingCeremony` whose `Options` is the WebAuthn L3 JSON dictionary. The page sets the mediation, so a modal and a conditional sign-in begin the same ceremony |
+| `NewSignals`, `Signals`, `SignalCurrentUserDetails`, `SignalAllAcceptedCredentials` | `account.Service.WebAuthnSignals`, which answers the payloads as JSON |
 
-New: `ErrResponseTooLarge`, `LoginResult`, `BeginReauthentication` and `CompleteReauthentication`.
+New: `Method`, which wires a relying party into `account.Config.Passkeys`. The ceremonies run only through `account`'s passkey operations ([Passkeys](webauthn.md#running-a-ceremony)).
 
 ## oidc
 
 | auth v6 | access |
 | --- | --- |
-| `Provider.AuthorizationURL`, `Provider.Exchange` | `Provider.Begin` and `Provider.Finish` with an `oidc.Callback` |
-| `GenerateState`, `GeneratePKCE` and the `State`, `Nonce`, `CodeChallenge`, `Code`, `CodeVerifier` types | none; `Begin` and `Finish` handle them |
-| `Claims.Subject`, `Claims.Issuer` and its JSON tags | `Claims.Identity`, an `access.OIDCIdentity`; `Claims` gains `AuthTime`, `Raw` and `Strings` |
-| `ResolveUser` | `account.Rules.OIDCAdmission`, `account.Rules.Provisioning` and `UsernameCandidate`, which `account` composes |
-| a discovery document with `http` endpoints | refused with `ErrProviderInvalid` unless the issuer is a loopback `http` URL |
+| `Provider`, `NewProvider`, `Config`, `ValidateConfig`, `ErrConfigInvalid` | `Provider`, `NewProvider` and `ErrConfigInvalid` stay in `oidc`; `NewProvider` takes the new `oidc.Config`, and `ValidateConfig` is `Config.Validate` ([Construction takes config structs](#construction-takes-config-structs)) |
+| `Provider.AuthorizationURL`, `Provider.Exchange` | `account`'s single sign-on operations, the begins (`OIDCStart`, `OIDCStartLink`, `OIDCStartStepUp`, `AcceptInviteOIDCBegin`) and `OIDCFinish` with an `access.OIDCCallback`, run on the provider `oidc.Method` wires |
+| `GenerateState`, `GeneratePKCE` and the `State`, `Nonce`, `CodeChallenge`, `Code`, `CodeVerifier` types | none; the begins and `OIDCFinish` handle them |
+| `Claims` and its JSON tags | none; `account` reads the verified claims itself and links the identity as an `access.OIDCIdentity` |
+| `ResolveUser` | `account.Rules.OIDCAdmission` and `account.Rules.Provisioning`, which `account` applies itself |
+| `ErrDiscovery`, `ErrExchange`, `ErrTokenInvalid`, `ErrNonceMismatch` | `access.ErrOIDCDiscovery`, `access.ErrOIDCExchange`, `access.ErrOIDCTokenInvalid`, `access.ErrOIDCNonceMismatch`, and `ErrOIDCDiscovery` now means only a provider that could not be reached ([OIDC sign-in](oidc.md#changes-from-earlier-versions)) |
+| `ErrNoUsername` | none; an identity provisioning cannot name gets the pending link with a create offer ([OIDC sign-in](oidc.md#provisioning-and-usernames)) |
+| a discovery document with `http` endpoints | refused with `access.ErrOIDCProviderInvalid` unless the issuer is a loopback `http` URL |
 
-New: `Provider.Issuer`, `BeginRequest`, the `Intent` constants, `Flow`, `MaxRedirectBytes`, `MaxInviteHashBytes`, `ProviderError`, `UsernameError`, `ErrFlowInvalid`, `ErrStaleAuthentication`, `ErrRedirectTooLong` and `ErrProviderInvalid`.
+New: `Provider.Issuer`, `Config.Name` and `Method`, which wires a provider into `account.Config.OIDC`. New in the root package: `access.OIDCCallback`, `OIDCProviderError`, `MaxOIDCRedirectBytes`, and the errors `ErrOIDCProviderInvalid`, `ErrOIDCFlowInvalid`, `ErrOIDCStaleAuthentication` and `ErrOIDCRedirectTooLong` ([OIDC sign-in](oidc.md)).
 
 ## accesstest
 

@@ -67,7 +67,7 @@ func singleUserFit(users []access.User) (*access.User, error) {
 // multi-user store with users and no owner marks its earliest enabled admin,
 // preferring one with a local method. Each flag written is journalled by
 // actorMigration, and a flag that already holds is not written.
-func (s *Service) markOwners(ctx context.Context, r Rules) error { //nolint:gocritic // hugeParam: New's one Rules value
+func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:gocritic // hugeParam: New's one Rules value
 	var bare *access.User
 	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal) error {
 		var err error
@@ -83,7 +83,7 @@ func (s *Service) markOwners(ctx context.Context, r Rules) error { //nolint:gocr
 
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
 // that owner holds no local method.
-func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r Rules) (bare *access.User, err error) { //nolint:gocritic // hugeParam: New's one Rules value
+func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) { //nolint:gocritic // hugeParam: New's one Rules value
 	users, err := tx.ListUsers(ctx)
 	if err != nil || len(users) == 0 {
 		return nil, err
@@ -124,7 +124,7 @@ func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, users []a
 // pickOwner is the enabled admin with the earliest CreatedAt, ties by
 // username, preferring one that holds a local method; local reports
 // whether the pick holds one. IDs are never read: a store may reuse them.
-func (s *Service) pickOwner(ctx context.Context, tx Tx, r Rules, users []access.User) (pick *access.User, local bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, local bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	var admins []*access.User
 	for i := range users {
 		if users[i].Enabled && users[i].Role == access.RoleAdmin {
@@ -148,11 +148,8 @@ func (s *Service) pickOwner(ctx context.Context, tx Tx, r Rules, users []access.
 
 // holdsLocalMethod reports whether u holds a password or a passkey it signs
 // in with as an owner: held, allowed by r and unlocked, OIDC left out.
-func (s *Service) holdsLocalMethod(ctx context.Context, tx Tx, r Rules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	st := MethodState{Rules: r}
-	if rp := s.relyingParty(); rp != nil {
-		st.RPID = rp.ID()
-	}
+func (s *Service) holdsLocalMethod(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	st := MethodState{Rules: r.Rules, RPID: r.rpID()}
 	avail, err := s.availability(ctx, tx, st, u, credential{})
 	if err != nil {
 		return false, err
@@ -259,7 +256,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 // setOwnerIn is SetOwner's Update: the Policy and the owner protections on
 // the rows read in tx, then the flag when it differs. dormant reports an
 // ex-owner whose local methods the stored mode now keeps dormant.
-func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r Rules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64, owner bool) (_ *access.User, dormant bool, _ error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	target, found, users, err := targetIn(ctx, tx, userID)
 	if err != nil {
 		return nil, false, err

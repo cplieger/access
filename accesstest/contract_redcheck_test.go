@@ -190,7 +190,11 @@ var variants = map[string]variant{
 	},
 	"secret-keeps-first-previous": {
 		make:  memVariant(func(m *MemStore) account.Store { return &firstPreviousStore{m} }),
-		fails: []string{"rule_23_key_secrets/rotate_during_overlap"},
+		fails: []string{"rule_23_key_secrets/rotate_over_previous"},
+	},
+	"secret-keeps-replaced-current-index": {
+		make:  memVariant(func(m *MemStore) account.Store { return &replacedIndexStore{m} }),
+		fails: []string{"rule_23_key_secrets/rotate_keeping_previous"}, only: true,
 	},
 	"secret-keeps-superseded-index": {
 		make:  memVariant(func(m *MemStore) account.Store { return &staleIndexStore{m} }),
@@ -206,13 +210,13 @@ var variants = map[string]variant{
 		make: memVariant(func(m *MemStore) account.Store {
 			return &overlapRotationStore{MemStore: m, prev: map[access.HashKey]access.Key{}}
 		}),
-		fails: []string{"rule_23_key_secrets/rotate_during_overlap"}, only: true,
+		fails: []string{"rule_23_key_secrets/rotate_over_previous", "rule_23_key_secrets/rotate_keeping_previous"}, only: true,
 	},
 	"tx-overlap-rotation-keeps-stale-previous": {
 		make: memVariant(func(m *MemStore) account.Store {
 			return &overlapRotationStore{MemStore: m, prev: map[access.HashKey]access.Key{}, viaTx: true}
 		}),
-		fails: []string{"via_tx/rule_23_key_secrets/rotate_during_overlap"}, only: true,
+		fails: []string{"via_tx/rule_23_key_secrets/rotate_over_previous", "via_tx/rule_23_key_secrets/rotate_keeping_previous"}, only: true,
 	},
 	"tx-label-drops-previous": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txLabelDropsPreviousStore{m} }),
@@ -890,6 +894,18 @@ func (s *staleIndexStore) UpdateAPIKeySecret(ctx context.Context, ref access.Key
 	return edit(s.MemStore, func(st *state) { st.keyHashes[before.PreviousHash.Key()] = ref.ID })
 }
 
+// replacedIndexStore leaves the replaced current hash in the index when a
+// rotation keeps the stored previous secret.
+type replacedIndexStore struct{ *MemStore }
+
+func (s *replacedIndexStore) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
+	before := s.snap.Load().keys[ref.ID]
+	if err := s.MemStore.UpdateAPIKeySecret(ctx, ref, sec); err != nil || before.KeyHash.Equal(sec.PreviousHash) {
+		return err
+	}
+	return edit(s.MemStore, func(st *state) { st.keyHashes[before.KeyHash.Key()] = ref.ID })
+}
+
 // previousSnapshotStore keeps, under a rotated key's previous hash, the
 // record as the rotation wrote it, so a later touch or label write shows
 // through the current hash alone: a store that indexes records by hash and
@@ -915,11 +931,10 @@ func (s *previousSnapshotStore) APIKeyByHash(ctx context.Context, h access.Hash)
 	return servePrevious(ctx, s.MemStore, &s.mu, s.prev, h)
 }
 
-// overlapRotationStore keeps, under the hash a rotation during an overlap
-// supersedes, the record as it stood while that hash was current: its
-// KeyHash still names the superseded secret. With viaTx it does so only
-// inside an Update, for the rotation and the lookups there, else only on
-// the Store.
+// overlapRotationStore keeps, under the PreviousHash a rotation writes over
+// a key already holding one, the record as it stood before that write: a
+// stale copy under that hash. With viaTx it does so only inside an Update,
+// for the rotation and the lookups there, else only on the Store.
 type overlapRotationStore struct {
 	*MemStore
 	prev  map[access.HashKey]access.Key

@@ -1,14 +1,17 @@
 package account_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // oidcIssuer is the issuer every test IdP presents, so the identities of
@@ -17,15 +20,23 @@ const oidcIssuer = "https://idp.example.com"
 
 const oidcCallback = "https://" + rpID + "/auth/oidc/callback"
 
-// oidcRig is one IdP and the Provider discovered from it.
+// oidcRig is one IdP and the Provider discovered from it, on the IdP's
+// clock.
 type oidcRig struct {
 	idp      *accesstest.IdP
 	provider *oidc.Provider
 	subject  string
 }
 
-// newOIDCRig starts an IdP presenting oidcIssuer for o and discovers it.
+// newOIDCRig starts an IdP presenting oidcIssuer for o and discovers it as
+// "Authelia".
 func newOIDCRig(t testing.TB, o accesstest.IdPOptions) *oidcRig {
+	t.Helper()
+	return newNamedRig(t, o, "Authelia")
+}
+
+// newNamedRig is newOIDCRig with the provider's oidc.Config.Name.
+func newNamedRig(t testing.TB, o accesstest.IdPOptions, name string) *oidcRig {
 	t.Helper()
 	o.URL = oidcIssuer
 	subject := accesstest.DefaultIdPSubject
@@ -35,7 +46,7 @@ func newOIDCRig(t testing.TB, o accesstest.IdPOptions) *oidcRig {
 	idp := accesstest.NewIdP(t, o)
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: oidcCallback, HTTPClient: idp.Client(),
+		RedirectURL: oidcCallback, HTTPClient: idp.Client(), Name: name, Now: o.Now,
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
@@ -53,22 +64,32 @@ func (g *oidcRig) identity() access.OIDCIdentity {
 	return access.OIDCIdentity{Issuer: oidcIssuer, Subject: g.subject}
 }
 
-// withOIDC is a Config edit resolving g's Provider.
+// withOIDC is a Config edit resolving g's Provider; a test that copies
+// another rig over g switches the Service to that rig's Provider.
 func (g *oidcRig) withOIDC(c *account.Config) {
-	c.OIDC = func() *oidc.Provider { return g.provider }
+	c.OIDC = oidc.Method(func() *oidc.Provider { return g.provider })
 }
 
-// run is one browser's whole flow for req: Begin, the IdP's authorize and
-// Finish, returning what Finish recovered.
-func (g *oidcRig) run(t testing.TB, req oidc.BeginRequest) (oidc.Flow, oidc.Claims) {
+// startClient is the Client every rig flow begins from, an address no
+// finish under test charges.
+var startClient = clientAt(0x5157)
+
+// callback is the browser's return from the IdP for a flow a begin opened:
+// the callback request, carrying the flow cookie, and its query.
+type callback struct {
+	r     *http.Request
+	query access.OIDCCallback
+}
+
+// startRequest is the request a begin answers.
+func startRequest(t testing.TB) *http.Request {
+	return httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+rpID+"/auth/oidc/start", http.NoBody)
+}
+
+// follow is the browser taking authURL, which a begin answered while it set
+// the flow cookie on rec, through g's IdP back to the callback.
+func (g *oidcRig) follow(t testing.TB, rec *httptest.ResponseRecorder, authURL string) callback {
 	t.Helper()
-	session := access.DefaultCookieConfig()
-	rec := httptest.NewRecorder()
-	start := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://"+rpID+"/auth/oidc/start", http.NoBody)
-	authURL, err := g.provider.Begin(rec, start, session, req)
-	if err != nil {
-		t.Fatalf("Begin: %v", err)
-	}
 	browser := &http.Client{Transport: g.idp.Client().Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := browser.Get(authURL)
 	if err != nil {
@@ -80,29 +101,130 @@ func (g *oidcRig) run(t testing.TB, req oidc.BeginRequest) (oidc.Flow, oidc.Clai
 		t.Fatalf("authorize answered %s with no redirect", resp.Status)
 	}
 	q := loc.Query()
-	cb := oidc.Callback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}
 	back := httptest.NewRequestWithContext(t.Context(), http.MethodGet, oidcCallback+"?"+loc.RawQuery, http.NoBody)
 	for _, c := range rec.Result().Cookies() {
 		back.AddCookie(c)
 	}
-	flow, claims, err := g.provider.Finish(httptest.NewRecorder(), back, session, cb)
+	return callback{r: back, query: access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}}
+}
+
+// signInFlow is a sign-in s began, returning to /home, that g's IdP
+// answered.
+func (g *oidcRig) signInFlow(t testing.TB, s *account.Service) callback {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	authURL, err := s.OIDCStart(startClient, rec, startRequest(t), "/home")
 	if err != nil {
-		t.Fatalf("Finish: %v", err)
+		t.Fatalf("OIDCStart: %v", err)
 	}
-	return flow, claims
+	return g.follow(t, rec, authURL)
 }
 
-// signInFlow is a sign-in flow returning to /home.
-func (g *oidcRig) signInFlow(t testing.TB) (oidc.Flow, oidc.Claims) {
+// sessionStart is a begin bound to a session: OIDCStartLink or
+// OIDCStartStepUp.
+type sessionStart func(s *account.Service, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
+
+var (
+	startLink   sessionStart = (*account.Service).OIDCStartLink
+	startStepUp sessionStart = (*account.Service).OIDCStartStepUp
+)
+
+// sessionFlow is a link or step-up s began from p's session, returning to
+// /settings, that g's IdP answered.
+func (g *oidcRig) sessionFlow(t testing.TB, s *account.Service, start sessionStart, p access.Principal) callback {
 	t.Helper()
-	return g.run(t, oidc.BeginRequest{Intent: oidc.IntentSignIn, Redirect: "/home"})
+	rec := httptest.NewRecorder()
+	authURL, err := start(s, startClient, p, rec, startRequest(t), "/settings")
+	if err != nil {
+		t.Fatalf("session begin: %v", err)
+	}
+	return g.follow(t, rec, authURL)
 }
 
-// sessionFlow is a link or step-up flow begun from session id of u,
-// returning to /settings.
-func (g *oidcRig) sessionFlow(t testing.TB, intent oidc.Intent, u *access.User, id string) (oidc.Flow, oidc.Claims) {
+// finish is OIDCFinish of cb on s from c.
+func finish(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, string, error) {
 	t.Helper()
-	return g.run(t, oidc.BeginRequest{Intent: intent, SessionID: id, UserID: u.ID, Redirect: "/settings"})
+	return s.OIDCFinish(t.Context(), c, httptest.NewRecorder(), cb.r, cb.query)
+}
+
+// complete is finish's outcome and error, for a test that reads no failure
+// redirect.
+func complete(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, error) {
+	t.Helper()
+	out, _, err := finish(t, s, c, cb)
+	return out, err
+}
+
+// pendingCookieName is the pending cookie's name on a secure request to s.
+func pendingCookieName(s *account.Service) string {
+	cfg := s.Authenticator().Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
+	return cfg.CookieName(true)
+}
+
+// pendingCookieOf is the pending cookie rec holds from s, nil for none.
+func pendingCookieOf(s *account.Service, rec *httptest.ResponseRecorder) *http.Cookie {
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == pendingCookieName(s) {
+			return c
+		}
+	}
+	return nil
+}
+
+// finishPending is OIDCFinish of cb on s from c and the pending cookie it
+// set, nil for none.
+func finishPending(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, *http.Cookie, error) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	out, _, err := s.OIDCFinish(t.Context(), c, rec, cb.r, cb.query)
+	return out, pendingCookieOf(s, rec), err
+}
+
+// notLinked is the pending cookie cb's callback on s from c set, failing
+// unless it answered OutcomeNotLinked with one.
+func notLinked(t testing.TB, s *account.Service, c account.Client, cb callback) *http.Cookie {
+	t.Helper()
+	out, cookie, err := finishPending(t, s, c, cb)
+	if err != nil || out.Kind != account.OutcomeNotLinked || cookie == nil {
+		t.Fatalf("OIDCFinish = %+v, %v, pending cookie %v; want NotLinked with the cookie", out, err, cookie)
+	}
+	return cookie
+}
+
+// pendingRequest is a secure request to the app on ctx carrying cookie,
+// none when it is nil.
+func pendingRequest(ctx context.Context, cookie *http.Cookie) *http.Request {
+	r := httptest.NewRequestWithContext(ctx, http.MethodPost, "https://"+rpID+"/auth/oidc/pending", http.NoBody)
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	return r
+}
+
+// pendingView is PendingOIDC of cookie on s from c.
+func pendingView(t testing.TB, s *account.Service, c account.Client, cookie *http.Cookie) account.PendingLinkView {
+	t.Helper()
+	v, err := s.PendingOIDC(c, pendingRequest(t.Context(), cookie))
+	if err != nil {
+		t.Fatalf("PendingOIDC = %v", err)
+	}
+	return v
+}
+
+// createPending is CreatePendingOIDC of name from c on a request carrying
+// cookie, and the pending cookie it left on its recorder: cleared, or nil
+// when it set none.
+func createPending(t testing.TB, s *account.Service, c account.Client, cookie *http.Cookie, name string) (account.SignedIn, *http.Cookie, error) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	in, err := s.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), cookie), name)
+	return in, pendingCookieOf(s, rec), err
+}
+
+// pendingOf is the pending cookie s sets for a not-linked callback of id.
+func pendingOf(t testing.TB, s *account.Service, id access.OIDCIdentity) *http.Cookie {
+	t.Helper()
+	return account.PendingCookie(t, s, account.PendingState{Identity: id})
 }
 
 // linkIdentity stores id as u's OIDC link.
@@ -124,4 +246,32 @@ func putSession(t testing.TB, s account.Store, sess access.Session) access.Sessi
 		t.Fatalf("CreateSession: %v", err)
 	}
 	return sess
+}
+
+// admitFixture is a Service under posture whose limiter admits one request
+// per IP an hour, with OIDC resolving to provider (nil: OIDC off).
+func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
+	t.Helper()
+	lcfg := ratelimit.DefaultConfig()
+	lcfg.Devices = access.NewEphemeralSealer()
+	lcfg.Request = ratelimit.Rate{Limit: 1, Window: time.Hour}
+	limiter, err := ratelimit.New(t.Context(), lcfg)
+	if err != nil {
+		t.Fatalf("ratelimit.New: %v", err)
+	}
+	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
+	f := newFixture(t, options{posture: posture, edit: func(c *account.Config) {
+		c.Limiter = limiter
+		c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
+	}})
+	return f, limiter
+}
+
+// requireUncharged fails unless c's IP still has its one request: a call
+// that charged it leaves this one refused.
+func requireUncharged(t *testing.T, l *ratelimit.Limiter, c account.Client) {
+	t.Helper()
+	if err := l.Request(ratelimit.IPKey(c.IP())); err != nil {
+		t.Errorf("Limiter.Request after the refusal = %v, want admitted: the refusal charged the IP", err)
+	}
 }

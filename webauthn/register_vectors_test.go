@@ -39,7 +39,7 @@ func TestFinishRegistration_WebAuthn16_asPublished(t *testing.T) {
 			}
 			rec, err := c.finish(t)
 			if err != nil {
-				t.Fatalf("finishRegistration = %v, want a record", err)
+				t.Fatalf("register = %v, want a record", err)
 			}
 			wantVectorRecord(t, v, vectorAuthData(t, v), rec.CredentialID, rec.PublicKey, rec.AAGUID)
 		})
@@ -58,7 +58,7 @@ func TestFinishRegistration_WebAuthn16_rebuilt(t *testing.T) {
 			v := s16Section(t, section)
 			rec, err := noneCase(t, section).finish(t)
 			if err != nil {
-				t.Fatalf("finishRegistration = %v, want a record", err)
+				t.Fatalf("register = %v, want a record", err)
 			}
 			wantVectorRecord(t, v, uvSet(t, v), rec.CredentialID, rec.PublicKey, rec.AAGUID)
 			if rec.RawFlags != flags || rec.SignCount != 0 {

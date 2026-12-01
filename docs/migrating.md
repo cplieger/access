@@ -1,0 +1,93 @@
+# Upgrading between dev releases
+
+Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
+
+## Upgrading to v1.0.0-dev.20
+
+An app now links only the sign-in methods it wires. `account` and `accesshttp` import neither the `webauthn` nor the `oidc` package, and `webauthn.Method` and `oidc.Method` are the only way to wire one. Passkey ceremonies and single sign-on flows run only through `account`'s operations. Every name a person reads follows RFC 8266's Nickname profile, and the sign-in state names the single sign-on provider. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Wire each method with `Method`
+
+`account.Config.RP` is gone. Set `Config.Passkeys` with `webauthn.Method` and `Config.OIDC` with `oidc.Method`, each given the func you passed before:
+
+```go
+var rp atomic.Pointer[webauthn.RelyingParty]
+var provider atomic.Pointer[oidc.Provider]
+
+svc, err := account.New(ctx, account.Config{
+	// ... your other fields
+	Passkeys: webauthn.Method(rp.Load),
+	OIDC:     oidc.Method(provider.Load),
+})
+```
+
+- The fields' types are `account.PasskeyMethod` and `account.OIDCMethod`. Their zero value wires nothing, so an app that uses neither method sets neither field and imports neither package, and its binary links no passkey or single sign-on code and no `golang.org/x/oauth2`.
+- A `current` func that returns nil still turns the method off for that operation. A stored SSO mode other than `SSOAlongside` still needs `Config.OIDC` set at `New`, where a set `current` that returns nil starts.
+- While passkeys are unwired, `Me`, `Users` and the SSO readiness counts read no passkey rows and count none. Listing, renaming and removing stored passkeys, and deleting their user, still work.
+- `webauthn.New`, `RPConfig`, `RelyingParty`, `RelyingParty.ID`, `RelyingParty.CheckOrigin`, `ValidateRPID`, `ErrIllegalRPID` and `OriginsError` do not change.
+
+### 2. Rename what moved to the root package
+
+| Before | Now |
+| --- | --- |
+| `webauthn.Origin`, `ParseOrigin`, `OriginError`, `OriginRejection`, `OriginRejections` | `access.Origin`, `access.ParseOrigin`, `access.OriginError`, `access.OriginRejection`, `access.OriginRejections` |
+| `webauthn.RejectMalformed`, `RejectTrailingDot`, `RejectEmptyLabel`, `RejectNonASCII`, `RejectNoOrigin`, `RejectInsecureScheme`, `RejectIPHost`, `RejectHostNotCovered`, `RejectNotAllowlisted` | `access.OriginRejectMalformed` and likewise for each, with the same string values |
+| `webauthn.ErrResponseTooLarge`, `webauthn.MaxResponseBytes` | `access.ErrPasskeyResponseTooLarge`, `access.MaxPasskeyResponseBytes` |
+| `webauthn.ErrNotDiscoverable`, `webauthn.ErrUnknownCredential` | `access.ErrNotDiscoverable`, `access.ErrUnknownCredential` |
+| `webauthn.CeremonyTimeout` | `access.PasskeyCeremonyTimeout` |
+| `account.ErrCeremonyInvalid`, `webauthn.ErrCeremonyUnbound` | `access.ErrCeremonyInvalid` |
+| `oidc.ErrRedirectTooLong`, `ErrFlowInvalid`, `ErrStaleAuthentication`, `ErrDiscovery`, `ErrProviderInvalid`, `ErrExchange`, `ErrTokenInvalid`, `ErrNonceMismatch` | `access.ErrOIDCRedirectTooLong`, `access.ErrOIDCFlowInvalid`, `access.ErrOIDCStaleAuthentication`, `access.ErrOIDCDiscovery`, `access.ErrOIDCProviderInvalid`, `access.ErrOIDCExchange`, `access.ErrOIDCTokenInvalid`, `access.ErrOIDCNonceMismatch` |
+| `oidc.ProviderError`, `oidc.MaxRedirectBytes`, `oidc.Callback` | `access.OIDCProviderError`, `access.MaxOIDCRedirectBytes`, `access.OIDCCallback` |
+
+`oidc.ErrConfigInvalid` stays in `oidc`. `access.Origin` gains `Scheme()`, the lowercase scheme beside `Host()`. A check that reads an origin's scheme from its text, such as `strings.HasPrefix(o.String(), "http:")`, reads `o.Scheme() == "http"` instead.
+
+### 3. Run ceremonies and flows through `account`
+
+The engines no longer export a ceremony or a flow. `webauthn` drops `BeginRegistration`, `FinishRegistration`, `BeginLogin`, `BeginConditionalLogin`, `BeginReauthentication`, `CompleteLogin`, `CompleteReauthentication`, `LoginResult`, `Store`, `User`, `NewUser`, `Ceremony`, `Signals`, `NewSignals`, `SignalAllAcceptedCredentials`, `SignalCurrentUserDetails`, `Base64URL`, `Mediation`, `PasskeyFriendlyName`, `AuthenticatorName` and the options types with their constants. `oidc` drops `Provider.Begin`, `Provider.Finish`, `BeginRequest`, `Flow`, `Claims`, `Intent` and its constants, `UsernameCandidate`, `UsernameError`, `ErrNoUsername` and `MaxInviteHashBytes`. An app configures its relying party or provider, passes `Method` the func that returns it, and calls `account.Service`'s passkey and single sign-on operations, or mounts `accesshttp`.
+
+- Single sign-on begins with `OIDCStart(c, w, r, redirect)`, `OIDCStartLink(c, p, w, r, redirect)`, `OIDCStartStepUp(c, p, w, r, redirect)` or `AcceptInviteOIDCBegin(ctx, c, w, r, token)`. Each sets the flow cookie and answers the provider URL. `OIDCFinish(ctx, c, w, r, cb)` answers the outcome and, on a failure, the redirect of a link or step-up flow. `OIDCStartLink` needs a session signed in within `Rules.RecentAuth`, and `OIDCStartStepUp` a session.
+- `AdmitOIDC`, `AdmitOIDCSession` and `OIDCComplete` are removed. `OIDCOutcome` loses `Pending`: a not-linked outcome carries only its kind.
+- One passkey sign-in begin serves the modal dialog and the autofill form. `account.LoginMode`, `LoginModal`, `LoginConditional`, `PasskeyLoginBegin`'s mode argument, `accesshttp.PasskeyBeginQuery` and the login begin's `mediation` query are removed. The page chooses the mediation when it calls the browser.
+- Tests that drove an engine directly drive these operations instead, with `accesstest.PasskeyDevice` and `accesstest.IdP` over `httptest`: the start sets the flow cookie, and the callback query reaches `OIDCFinish` as an `access.OIDCCallback`. `accesstest.IdPOptions.Claims` writes further ID-token claims.
+
+### 4. Move the pending-link sealer to `account`
+
+`accesshttp.Config.PendingSealer` is now `account.Config.PendingSealer`. Nil still means an ephemeral sealer, and `New` refuses a `Sealer` with no key. `PendingOIDC(c, r)`, `CreatePendingOIDC(ctx, c, w, r, username)`, `LinkPendingOIDC(ctx, p, w, r)` and `LinkPendingOIDCByAdmin(ctx, c, w, r, username, secret)` read the pending-link cookie themselves and clear it only when they commit; `OIDCFinish` sets it on a not-linked outcome. `PendingOIDC` answers a `PendingLinkView`, which never holds the subject. `account.PendingLink` and `account.Provision` are no longer exported. A pending link too large for its cookie answers `account.ErrPendingTooLarge`.
+
+### 5. Name your single sign-on provider
+
+- `oidc.Config.Name`, the provider's display name, is required. `Validate`, and so `NewProvider`, refuses a name that is empty after mapping, invalid, or longer than 64 code points, matching `oidc.ErrConfigInvalid`. A name passes when `access.NormalizeDisplayName(name, 64)` accepts it, so a name read from your own configuration can be checked there first.
+- `StateResponse.oidc`, a boolean, is now `oidc_provider`, an optional string, and `account.State.OIDC` is now `OIDCProvider`. It is present whenever single sign-on is wired and its provider is built, on any transport, and holds the provider's mapped `Name`.
+- Show the provider button when `oidc_provider` is present and `https_required` does not list `oidc`. Where it is absent, a sentence that names the provider says "single sign-on". A sign-in screen needs no provider option, and an app route that only served the provider's name can go.
+
+### 6. Expect RFC 8266 names
+
+Display names, passkey names, key and session labels and the OIDC provider name follow RFC 8266's Nickname profile. A name with invisible, control, bidi-override or private-use characters is refused with `disallowed_character`. That includes emoji written with a variation selector or a joiner (❤️, 🏳️‍🌈, 👨‍👩‍👧); plain emoji, skin tones and every script still pass (RFC 8264 §9.13 and §9.8). A required name that is empty after mapping is refused, an optional one is cleared, and a valid name is stored in its mapped form. A value already stored is read as it is. Copy for `disallowed_character` can say that some characters, such as emoji made of several symbols, cannot be used in a name.
+
+### 7. Read the bare WebAuthn dictionaries
+
+`CeremonyResponse.public_key` and `account.PendingCeremony.Options` carry WebAuthn's own `PublicKeyCredentialCreationOptionsJSON` or `PublicKeyCredentialRequestOptionsJSON` dictionary, every binary member unpadded base64url, with no `{"publicKey": ..., "mediation": ...}` wrapper: code that read `public_key.publicKey` reads `public_key`. `PendingCeremony` loses `Creation` and `Assertion`. `Service.WebAuthnSignals` answers its payload as `json.RawMessage`, which the `authWebAuthnSignals` route sends unchanged, and that route's `Descriptor.Response` is `accesshttp.Signals`. `accesstest.PasskeyDevice` reads the bare dictionary and refuses a wrapped one.
+
+### 8. Update the TypeScript client
+
+- Install the second peer dependency beside `@cplieger/reactive`: `npm install @cplieger/httpwire@dev` (1.0.0-dev.6 or later). The client checks every instant in a body with its `parseInstant`. A screen that compares or formats an instant from a view reads it through `parseInstant`, never as text or through `Date.parse`.
+- `CeremonyOptions` is the two dictionaries, and `CeremonyResponse<O>` names the one its route answers. `loginPasskeyBegin()` takes no argument. `loginPasskeyBegin`, `loginSecondPasskeyBegin` and `stepUpPasskeyBegin` answer `CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>`, and `setupPasskeyBegin`, `loginSetPasskeyBegin`, `pendingPasskeyBegin`, `registerPasskeyBegin` and `passkeyRegisterBegin` answer `CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>`, through `parseRequestCeremonyResponse` and `parseCreationCeremonyResponse`.
+- `CeremonyResponse` with no argument is still the union, and each narrowed answer is assignable to it, so code that reads a begin's answer compiles unchanged. A fake `AuthClient` must answer its route's dictionary. `registerPasskey`, `signInWithPasskey` (with or without `mediation`) and the step-up passkey call are unchanged.
+- Screens read the provider's name from `state().oidc_provider` (step 5).
+
+### 9. A custom store
+
+Store contract rule 23 covers a rotation that keeps the stored previous secret. `Tx.UpdateAPIKeySecret` drops from the index every stored hash the write keeps as neither `KeyHash` nor `PreviousHash`, so a write that hands back the stored `PreviousHash` and `PreviousUntil` with a new `KeyHash` leaves only those two hashes finding the key. `accesstest.StoreContract` checks it in `rule_23_key_secrets/rotate_keeping_previous`, and its `rotate_during_overlap` case is now `rotate_over_previous`. A store that derives its index from the record's own two hash columns needs no change.
+
+### What else changes
+
+- Rotating a key again while the previous secret is still in its overlap keeps that previous secret working, instead of cutting off the clients that use it.
+- The web client reads every instant the server writes, including nine-digit fractions, instead of relying on `Date.parse`.
+- A passkey finish whose ceremony the engine itself refuses answers `auth_ceremony_invalid`, where it answered `auth_assertion_failed` or `auth_registration_failed`; `account`'s own ceremony checks answer first, so no client observes it.
+- A passkey finish runs on the relying party `Config.Passkeys` resolves to then, so one rebuilt from the same `RPConfig` finishes a ceremony its predecessor began. A finish under a relying party that no longer accepts the ceremony's origin is refused as the response's verification failure.
+- A single sign-on token whose `name` claim is an object or a boolean now verifies; `name` is an optional profile claim (OpenID Connect Core 1.0 §5.1) that nothing reads.
+- An invalid `Config.Rules` refuses the OIDC starts and the pending-link routes' admission too.
+- Every `account` operation resolves `Config.Passkeys` and `Config.OIDC` once at its start, so each `current` runs once per call.
+- The pending link's ten minutes run on `account.Config.Now`, and its WARN for a link that does not fit its cookie goes to `account.Config.Logger`.
+- `CreatePendingOIDC` and `LinkPendingOIDCByAdmin` charge the IP request limit themselves, so an app calling them directly is charged as their routes are.
+- `authLoginPasskeyBegin` reads no query, so its `Descriptor.Codes` no longer lists `auth_bad_request`. A begin answer holding the other ceremony's dictionary is the client's `decode` failure at the answer's status.

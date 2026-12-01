@@ -1237,39 +1237,6 @@
       "arm": "pending"
     }
   ],
-  "Signals": [
-    {
-      "name": "currentUserDetails",
-      "fields": [
-        {
-          "name": "rpId"
-        },
-        {
-          "name": "name"
-        },
-        {
-          "name": "displayName"
-        },
-        {
-          "name": "userId"
-        }
-      ]
-    },
-    {
-      "name": "allAcceptedCredentials",
-      "fields": [
-        {
-          "name": "rpId"
-        },
-        {
-          "name": "userId"
-        },
-        {
-          "name": "allAcceptedCredentialIds"
-        }
-      ]
-    }
-  ],
   "SignedInResponse": [
     {
       "name": "session_id"
@@ -1373,6 +1340,10 @@
       "optional": true
     },
     {
+      "name": "oidc_provider",
+      "optional": true
+    },
+    {
       "name": "sso",
       "values": [
         "alongside",
@@ -1416,9 +1387,6 @@
     },
     {
       "name": "passkeys"
-    },
-    {
-      "name": "oidc"
     },
     {
       "name": "secure"

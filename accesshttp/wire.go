@@ -104,7 +104,7 @@ type RegisterPasskeyBeginRequest struct {
 
 // RedirectRequest is the OIDC link and step-up starts' body.
 type RedirectRequest struct {
-	Redirect string `json:"redirect,omitempty"` // the app's return path, at most oidc.MaxRedirectBytes
+	Redirect string `json:"redirect,omitempty"` // the app's return path, at most access.MaxOIDCRedirectBytes
 }
 
 // InviteAcceptRequest is authInviteAcceptPassword's body.
@@ -203,8 +203,11 @@ type InviteRequest struct {
 // StateResponse is authState's answer: account.State on the wire, and the
 // password length bounds.
 type StateResponse struct {
-	PlainSession *PlainSessionView   `json:"plain_session,omitempty"`
-	HTTPSOrigin  string              `json:"https_origin,omitempty"`
+	PlainSession *PlainSessionView `json:"plain_session,omitempty"`
+	HTTPSOrigin  string            `json:"https_origin,omitempty"`
+	// OIDCProvider is account.State's; absent while single sign-on is
+	// unwired or its provider is not built.
+	OIDCProvider string              `json:"oidc_provider,omitempty"`
 	SSO          account.SSOModeName `json:"sso"` // the stored SSO mode
 	// Registration is account.State's: "off" in a single-user app and
 	// under the stored mode SSOOnly.
@@ -215,7 +218,6 @@ type StateResponse struct {
 	SetupRequired  bool               `json:"setup_required"`
 	PasswordLogin  bool               `json:"password_login"`
 	Passkeys       bool               `json:"passkeys"`
-	OIDC           bool               `json:"oidc"`
 	Secure         bool               `json:"secure"`
 	TOTP           bool               `json:"totp"` // the app offers TOTP
 	// TemporaryPasswordHTTPSOnly is account.State's; absent when false, as
@@ -357,8 +359,8 @@ type RegistrationOutcome struct {
 // CeremonyResponse is a begun WebAuthn ceremony.
 type CeremonyResponse struct {
 	Ceremony string `json:"ceremony"` // echoed in X-Auth-Ceremony on finish
-	// PublicKey is webauthn.CredentialCreation or webauthn.CredentialAssertion
-	// in the browser's JSON shape ({"publicKey": …, "mediation"?}).
+	// PublicKey is account.PendingCeremony.Options, the bare WebAuthn L3
+	// options dictionary; the page sets the mediation.
 	PublicKey json.RawMessage `json:"public_key"`
 }
 
@@ -486,6 +488,13 @@ type PasskeyView struct {
 	Removable bool `json:"removable"`
 }
 
+// Signals is authWebAuthnSignals' answer: the Signal API payloads
+// (WebAuthn L3 §5.1.10) as the passkey engine encoded them, sent unchanged.
+type Signals json.RawMessage
+
+// MarshalJSON answers s as it is.
+func (s Signals) MarshalJSON() ([]byte, error) { return json.RawMessage(s).MarshalJSON() }
+
 // SessionView is one session.
 type SessionView struct {
 	CreatedAt    time.Time `json:"created_at"`
@@ -603,18 +612,13 @@ type LogActorView struct {
 
 // A query struct's JSON names are its query keys (query.go).
 
-// PasskeyBeginQuery is authLoginPasskeyBegin's query.
-type PasskeyBeginQuery struct {
-	Mediation string `json:"mediation,omitempty"` // "conditional" or absent
-}
-
 // OIDCSignInQuery is authOIDCStartSignIn's query.
 type OIDCSignInQuery struct {
 	Redirect string `json:"redirect,omitempty"`
 }
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
-// sections 4.1.2 and 4.1.2.1). It converts to oidc.Callback, which compiles
+// sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
 // only while the two types have the same fields.
 type OIDCCallbackQuery struct {
 	State string `json:"state"`
@@ -688,8 +692,8 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
 	v := StateResponse{
-		SetupRequired: st.SetupRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, OIDC: st.OIDC, Secure: st.Secure,
-		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, SSO: st.SSO.Name(),
+		SetupRequired: st.SetupRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, Secure: st.Secure,
+		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
 		TOTP: st.TOTP, TemporaryPasswordHTTPSOnly: st.TemporaryPasswordHTTPSOnly, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
 	}
@@ -810,17 +814,4 @@ func pendingView(p *account.Pending) *Pending {
 
 func signedInResponse(s account.SignedIn) SignedInResponse { //nolint:gocritic // hugeParam: account's own result, read once
 	return SignedInResponse{User: userView(s.User), SessionID: s.Session.ID, RecoveryCode: s.RecoveryCode.Reveal(), CloneWarning: s.CloneWarning}
-}
-
-// ceremonyResponse encodes a begun ceremony's options in the browser's shape.
-func ceremonyResponse(pc account.PendingCeremony) (CeremonyResponse, error) {
-	var v any = pc.Assertion
-	if pc.Creation != nil {
-		v = pc.Creation
-	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return CeremonyResponse{}, err
-	}
-	return CeremonyResponse{Ceremony: pc.ID, PublicKey: raw}, nil
 }

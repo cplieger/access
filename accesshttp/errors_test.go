@@ -14,9 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // TestErrorCodeTable is classify over every error an account call or the
@@ -55,7 +53,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "ttl_negative", err: account.ErrTTLNegative, code: "auth_bad_request", reason: "ttl_negative"},
 		{name: "no_change", err: account.ErrNoChange, code: "auth_bad_request", reason: "no_change"},
 		{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: "auth_bad_request", reason: "expiry_invalid"},
-		{name: "redirect_too_long", err: oidc.ErrRedirectTooLong, code: "auth_bad_request", reason: "redirect_too_long"},
+		{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: "auth_bad_request", reason: "redirect_too_long"},
 		{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: "auth_bad_request", reason: "current_password_required"},
 		{name: "text_label_too_long", err: &account.TextError{Field: "label", Reason: "too_long"}, code: "auth_bad_request", reason: "label_too_long"},
 		{name: "text_display_name_character", err: wrapped(&account.TextError{Field: "display_name", Reason: "disallowed_character"}), code: "auth_bad_request", reason: "display_name_disallowed_character"},
@@ -64,7 +62,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "log_filter_kind", err: &account.LogFilterError{Reason: "log_kind"}, code: "auth_bad_request", reason: "log_kind"},
 		{name: "log_filter_id", err: &account.LogFilterError{Reason: "log_id"}, code: "auth_bad_request", reason: "log_id"},
 		{name: "max_bytes", err: &http.MaxBytesError{Limit: 4096}, code: "auth_body_too_large"},
-		{name: "response_too_large", err: webauthn.ErrResponseTooLarge, code: "auth_body_too_large"},
+		{name: "response_too_large", err: access.ErrPasskeyResponseTooLarge, code: "auth_body_too_large"},
 		{name: "username_invalid", err: &account.UsernameError{Reason: "too_long"}, code: "auth_username_invalid", reason: "too_long"},
 		{name: "username_taken", err: account.ErrUsernameTaken, code: "auth_username_taken"},
 		{name: "key_label_taken", err: account.ErrKeyLabelTaken, code: "auth_key_label_taken"},
@@ -83,17 +81,18 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: "auth_duplicate_credential"},
 		{name: "unknown_scope", err: account.ErrUnknownScope, code: "auth_unknown_scope"},
 		{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: "auth_passkeys_unavailable"},
-		{name: "origin_refused", err: &webauthn.OriginError{Reason: webauthn.RejectNotAllowlisted}, code: "auth_origin_refused", reason: "not_allowlisted"},
-		{name: "ceremony_invalid", err: account.ErrCeremonyInvalid, code: "auth_ceremony_invalid"},
-		{name: "not_discoverable", err: webauthn.ErrNotDiscoverable, code: "auth_not_discoverable"},
-		{name: "unknown_credential", err: webauthn.ErrUnknownCredential, code: "auth_unknown_credential"},
+		{name: "origin_refused", err: &access.OriginError{Reason: access.OriginRejectNotAllowlisted}, code: "auth_origin_refused", reason: "not_allowlisted"},
+		{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: "auth_ceremony_invalid"},
+		{name: "not_discoverable", err: access.ErrNotDiscoverable, code: "auth_not_discoverable"},
+		{name: "unknown_credential", err: access.ErrUnknownCredential, code: "auth_unknown_credential"},
 		{name: "assertion_failed", err: errors.New("signature"), cer: ceremonyAssertion, code: "auth_assertion_failed"},
 		{name: "registration_failed", err: errors.New("attestation"), cer: ceremonyRegistration, code: "auth_registration_failed"},
 		{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: "auth_oidc_unavailable"},
-		{name: "oidc_exchange", err: oidc.ErrExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
-		{name: "oidc_provider_error", err: &oidc.ProviderError{Code: "access_denied"}, code: "auth_oidc_failed", reason: "provider_error:access_denied"},
+		{name: "oidc_exchange", err: access.ErrOIDCExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
+		{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: "auth_oidc_failed", reason: "provider_error:access_denied"},
 		{name: "session_gone", err: account.ErrSessionGone, code: "auth_session_expired", reason: "session_gone"},
-		{name: "oidc_stale", err: oidc.ErrStaleAuthentication, code: "auth_oidc_failed", reason: "stale_authentication"},
+		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},
+		{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: "auth_oidc_failed", reason: "stale_authentication"},
 		{name: "not_found", err: account.ErrNotFound, code: "auth_not_found"},
 		{name: "method_not_allowed", err: errMethodNotAllowed, code: "auth_method_not_allowed"},
 		{name: "code_invalid", err: account.ErrCodeInvalid, code: "auth_code_invalid"},
@@ -245,7 +244,7 @@ func TestSessionGoneCodes(t *testing.T) {
 		errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
 		w := httptest.NewRecorder()
 		c := &call{w: w, r: httptest.NewRequest(rt.Method, rt.Path, nil), spec: specNamed(t, rt.Name), desc: &rt.Descriptor}
-		e.h.redirectFailure(c, fmt.Errorf("link: %w", account.ErrSessionGone), oidc.Flow{Intent: oidc.IntentLink, Redirect: "/settings"})
+		e.h.redirectFailure(c, fmt.Errorf("link: %w", account.ErrSessionGone), "/settings")
 		if loc := w.Header().Get("Location"); w.Code != http.StatusFound || loc != "/settings?auth_error=auth_session_expired" {
 			t.Errorf("status %d Location %q, want 302 /settings?auth_error=auth_session_expired", w.Code, loc)
 		}

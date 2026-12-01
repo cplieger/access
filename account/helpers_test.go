@@ -41,6 +41,7 @@ type options struct {
 	hook     func(ctx context.Context) // Hooks.BetweenSessionCalls
 	hooks    account.Hooks
 	store    *faultStore // the Store when set, over its own MemStore
+	cookie   string      // the session cookie's base name; empty is the default
 	posture  access.CookiePosture
 }
 
@@ -57,7 +58,7 @@ func newFixture(t testing.TB, o options) *fixture {
 	if f.events == nil {
 		f.events = &eventLog{}
 	}
-	authn, err := access.New(f.mem, access.Config{TimeoutSource: o.timeouts, Cookie: access.CookieConfig{Posture: o.posture}})
+	authn, err := access.New(f.mem, access.Config{TimeoutSource: o.timeouts, Cookie: access.CookieConfig{Name: o.cookie, Posture: o.posture}})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}

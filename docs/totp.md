@@ -61,7 +61,7 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 ## Requiring a second factor
 
-`Rules.RequireSecondFactor` makes every password sign-in prove a second factor, or bind one first. It needs `Config.TOTP` or `Config.RP` set, and `account.New`, every operation and `Service.CheckRules` refuse it otherwise.
+`Rules.RequireSecondFactor` makes every password sign-in prove a second factor, or bind one first. It needs `Config.TOTP` or `Config.Passkeys` set, and `account.New`, every operation and `Service.CheckRules` refuse it otherwise.
 
 - A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a secure sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
 - Setup, invite acceptance and registration by password create the account only when the second factor is bound, so an abandoned enrolment leaves nothing behind.

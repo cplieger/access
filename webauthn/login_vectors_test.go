@@ -23,11 +23,11 @@ func vectorCredential(t testing.TB, section string) access.PasskeyCredential {
 	return access.PasskeyCredential{UserID: 42, CredentialID: id, PublicKey: a[55+len(id):], RawFlags: a[32], RPID: vectorRPID}
 }
 
-// TestVerifyLogin_WebAuthn16_asPublished runs every §16 authentication half
-// through both finishes as published, against its registration's record:
+// TestAssert_WebAuthn16_asPublished runs every §16 authentication half
+// through both assertion kinds as published, against its registration's record:
 // WebAuthn §16.6, §16.7 and §16.13 sign in, and every other half stops at its
 // first refusal in WebAuthn §7.2's step order.
-func TestVerifyLogin_WebAuthn16_asPublished(t *testing.T) {
+func TestAssert_WebAuthn16_asPublished(t *testing.T) {
 	t.Parallel()
 	// From each half's published client data, flags octet and its
 	// registration's credential key (WebAuthn §16): vectors 16.4 and 16.5 are
@@ -48,13 +48,13 @@ func TestVerifyLogin_WebAuthn16_asPublished(t *testing.T) {
 			t.Run(section+" "+k.name, func(t *testing.T) {
 				t.Parallel()
 				c := assertCase(t, k.kind, v.Authentication, vectorCredential(t, section))
-				res, err := c.finish(t)
+				a, err := c.finish(t)
 				if want, refused := refusals[section]; refused {
-					wantNoLogin(t, c, res, err, want)
+					wantNoLogin(t, a, err, want)
 					return
 				}
-				wantLoggedIn(t, c, res, err)
-				if res.CloneWarning {
+				wantLoggedIn(t, c, a, err)
+				if a.Update.CloneWarning {
 					t.Error("CloneWarning set with both counts the published 0")
 				}
 			})
@@ -62,22 +62,22 @@ func TestVerifyLogin_WebAuthn16_asPublished(t *testing.T) {
 	}
 }
 
-// TestVerifyLogin_WebAuthn16_resigned signs in the ES256 credentials of
+// TestAssert_WebAuthn16_resigned signs in the ES256 credentials of
 // WebAuthn §16.2 and §16.3, the RS256 of WebAuthn §16.10 and the Ed25519 of
-// WebAuthn §16.11 through both finishes, against the records
-// finishRegistration stored: each authentication half with UV set and BE as
+// WebAuthn §16.11 through both assertion kinds, against the records
+// register stored: each authentication half with UV set and BE as
 // registered, signed anew with the vector's private key.
-func TestVerifyLogin_WebAuthn16_resigned(t *testing.T) {
+func TestAssert_WebAuthn16_resigned(t *testing.T) {
 	t.Parallel()
 	for _, section := range []string{"16.2", "16.3", "16.10", "16.11"} {
 		for _, k := range bothKinds {
 			t.Run(section+" "+k.name, func(t *testing.T) {
 				t.Parallel()
 				c := resigned(t, k.kind, section)
-				res, err := c.finish(t)
-				wantLoggedIn(t, c, res, err)
-				if got := c.store.recorded[0].upd; got.RawFlags != c.authData[32] || got.SignCount != 0 {
-					t.Errorf("written %+v, want RawFlags %#x and the published 0", got, c.authData[32])
+				a, err := c.finish(t)
+				wantLoggedIn(t, c, a, err)
+				if got := a.Update; got.RawFlags != c.authData[32] || got.SignCount != 0 {
+					t.Errorf("Update = %+v, want RawFlags %#x and the published 0", got, c.authData[32])
 				}
 			})
 		}
@@ -85,7 +85,7 @@ func TestVerifyLogin_WebAuthn16_resigned(t *testing.T) {
 }
 
 // mldsaCredential registers an ML-DSA credential of alg (RFC 9964 §5) from a
-// fixed seed through finishRegistration, and returns the signer and the
+// fixed seed through register, and returns the signer and the
 // stored record.
 func mldsaCredential(t *testing.T, alg int, params mldsa.Parameters, seed byte) (*mldsa.PrivateKey, access.PasskeyCredential) {
 	t.Helper()
@@ -101,11 +101,13 @@ func mldsaCredential(t *testing.T, alg int, params mldsa.Parameters, seed byte) 
 	authData = append(append(authData, id...), cborEnc(cborMap{1, 7, 3, alg, -1, sk.PublicKey().Bytes()})...)
 	challenge := bytes.Repeat([]byte{seed}, 32)
 	user := regUser()
+	now := time.Now()
 	rc := regCase{
-		rp: mustNew(t, RPConfig{ID: vectorRPID}),
+		now: now,
+		rp:  mustNew(t, RPConfig{ID: vectorRPID}),
 		st: &ceremonyState{
 			kind: ceremonyRegistration, challenge: challenge, origin: mustParseOrigin(t, vectorOrigin),
-			userHandle: user.WebAuthnID(), expires: time.Now().Add(CeremonyTimeout),
+			userHandle: user.WebAuthnHandle, expires: now.Add(access.PasskeyCeremonyTimeout),
 		},
 		user: user,
 		m: map[string]any{
@@ -119,18 +121,18 @@ func mldsaCredential(t *testing.T, alg int, params mldsa.Parameters, seed byte) 
 	}
 	rec, err := rc.finish(t)
 	if err != nil {
-		t.Fatalf("finishRegistration = %v", err)
+		t.Fatalf("register = %v", err)
 	}
 	return sk, *rec
 }
 
-// TestVerifyLogin_RFC9964_mldsa registers and signs in an ML-DSA-44, -65
-// and -87 credential through both finishes. Go's signer cannot prove the
+// TestAssert_RFC9964_mldsa registers and signs in an ML-DSA-44, -65
+// and -87 credential through both assertion kinds. Go's signer cannot prove the
 // primitive (RFC 9964 Appendix A does, in cose); a signature over another
 // message, or under a non-empty context, refused shows the ceremony hands
 // Verify authData ‖ clientDataHash under the empty context RFC 9964 §5
 // requires.
-func TestVerifyLogin_RFC9964_mldsa(t *testing.T) {
+func TestAssert_RFC9964_mldsa(t *testing.T) {
 	t.Parallel()
 	for _, p := range []struct {
 		params mldsa.Parameters
@@ -170,12 +172,12 @@ func TestVerifyLogin_RFC9964_mldsa(t *testing.T) {
 					rpIDHash := sha256.Sum256([]byte(vectorRPID))
 					lc.authData = append(rpIDHash[:], 0x05, 0, 0, 0, 1)
 					lc.sig = c.sign(t, sk, signedMessage(lc.authData, lc.clientData))
-					res, err := lc.finish(t)
+					a, err := lc.finish(t)
 					if c.want != nil {
-						wantNoLogin(t, lc, res, err, c.want)
+						wantNoLogin(t, a, err, c.want)
 						return
 					}
-					wantLoggedIn(t, lc, res, err)
+					wantLoggedIn(t, lc, a, err)
 				})
 			}
 		}

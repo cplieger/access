@@ -27,13 +27,13 @@ func (s *Service) transport(rule plainRule, secure bool) error {
 // beginOver is begin, then transport: an operation's head, ahead of every
 // other check, limiter charge and store read, so a refused plain request
 // costs nothing and its answer never depends on its input.
-func (s *Service) beginOver(rule plainRule, secure bool) (Rules, error) {
+func (s *Service) beginOver(rule plainRule, secure bool) (opRules, error) {
 	r, err := s.begin()
 	if err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	if err := s.transport(rule, secure); err != nil {
-		return Rules{}, err
+		return opRules{}, err
 	}
 	return r, nil
 }

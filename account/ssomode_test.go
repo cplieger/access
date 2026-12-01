@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -181,11 +182,11 @@ func TestSSOModePasskeySignIn(t *testing.T) {
 	f.enrol(t, u, dev)
 	linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice"})
 	storeMode(t, f.mem, account.SSOForLinked)
-	if _, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, account.ErrInvalidCredentials) {
+	if _, err := f.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Errorf("a linked non-owner's passkey sign-in under for_linked = %v, want ErrInvalidCredentials", err)
 	}
 	storeMode(t, f.mem, account.SSOAlongside)
-	if _, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev); err != nil {
+	if _, err := f.signIn(t.Context(), t, localClient, dev); err != nil {
 		t.Errorf("the same passkey under alongside = %v, want signed in", err)
 	}
 }
@@ -248,10 +249,10 @@ func TestSSOModeCeremonyBegunBeforeChange(t *testing.T) {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
 	storeMode(t, f.mem, account.SSOForLinked)
-	if _, err := f.svc.StepUpPasskeyFinish(t.Context(), localClient, pr, stepUp.ID, strings.NewReader(string(dev.Assert(browserJSON(t, stepUp.Assertion))))); !errors.Is(err, account.ErrSSOOnly) {
+	if _, err := f.svc.StepUpPasskeyFinish(t.Context(), localClient, pr, stepUp.ID, strings.NewReader(string(dev.Assert(stepUp.Options)))); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("StepUpPasskeyFinish = %v, want ErrSSOOnly", err)
 	}
-	if _, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, reg.ID, strings.NewReader(string(accesstest.NewPasskeyDevice(t).Register(browserJSON(t, reg.Creation))))); !errors.Is(err, account.ErrSSOOnly) {
+	if _, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, reg.ID, strings.NewReader(string(accesstest.NewPasskeyDevice(t).Register(reg.Options)))); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("PasskeyRegisterFinish = %v, want ErrSSOOnly", err)
 	}
 	if n := len(passkeysOf(t, f.mem, u.ID)); n != 1 {
@@ -428,7 +429,7 @@ func TestSSOStateRefusals(t *testing.T) {
 	t.Parallel()
 	t.Run("provider_off_now", func(t *testing.T) {
 		t.Parallel()
-		f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) { c.OIDC = func() *oidc.Provider { return nil } }})
+		f, _ := modeFixture(t, pwOptions{edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }})
 		checkStateRefusal(t, f, socket, account.SSOForLinked, account.ErrOIDCUnavailable, "")
 	})
 	t.Run("single_user", func(t *testing.T) {
@@ -555,12 +556,12 @@ func TestMigrateSSO(t *testing.T) {
 		var on atomic.Bool
 		rig := rigFor(t, "subject-y")
 		f := newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) {
-			c.OIDC = func() *oidc.Provider {
+			c.OIDC = oidc.Method(func() *oidc.Provider {
 				if on.Load() {
 					return rig.provider
 				}
 				return nil
-			}
+			})
 		}})
 		passwordOwner(t, f.pwFixture, "root")
 		if err := f.svc.MigrateSSO(t.Context(), account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
@@ -609,12 +610,12 @@ func TestApplySSOReadsProviderOutsideUpdate(t *testing.T) {
 	fs := newFaultStore()
 	rig := rigFor(t, "subject-y")
 	f := newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) {
-		c.OIDC = func() *oidc.Provider {
+		c.OIDC = oidc.Method(func() *oidc.Provider {
 			if inUpdate.Load() {
 				inside.Store(true)
 			}
 			return rig.provider
-		}
+		})
 	}})
 	passwordOwner(t, f.pwFixture, "root")
 	fs.onUpdate(func(context.Context, int) { inUpdate.Store(true) })
@@ -685,8 +686,8 @@ func TestRefusedApplySSOSurvivesRestart(t *testing.T) {
 }
 
 // New refuses a stored mode no ApplySSO
-// could have written, or one single sign-on is not wired for; a set
-// Config.OIDC returning nil starts.
+// could have written, or one single sign-on is not wired for; a
+// Config.OIDC wired to a provider that is off now starts.
 func TestNewStoredMode(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -698,15 +699,15 @@ func TestNewStoredMode(t *testing.T) {
 	}{
 		{name: "single_user", mode: account.SSOForLinked, edit: func(c *account.Config) {
 			c.Policy = account.SingleOwnerPolicy{}
-			c.OIDC = func() *oidc.Provider { return nil }
+			c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 		}, says: []string{"for_linked", "single-user", "alongside with the app stopped"}},
-		{name: "unwired", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = nil }, says: []string{"only", "Config.OIDC is unset", "alongside with the app stopped"}},
+		{name: "unwired", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }, says: []string{"only", "Config.OIDC is unset", "alongside with the app stopped"}},
 		{name: "both", mode: account.SSOOnly, edit: func(c *account.Config) {
 			c.Policy = account.SingleOwnerPolicy{}
-			c.OIDC = nil
+			c.OIDC = account.OIDCMethod{}
 		}, says: []string{"single-user", "Config.OIDC is unset"}},
-		{name: "off_now", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = func() *oidc.Provider { return nil } }, starts: true},
-		{name: "unwired_alongside_set", mode: account.SSOAlongside, edit: func(c *account.Config) { c.OIDC = nil }, starts: true},
+		{name: "off_now", mode: account.SSOOnly, edit: func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return nil }) }, starts: true},
+		{name: "unwired_alongside_set", mode: account.SSOAlongside, edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} }, starts: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -877,14 +878,14 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		f.enrol(t, bob, dev)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, bob.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob"})
 		storeMode(t, f.mem, account.SSOOnly)
-		if _, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := f.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("bob's passkey before the flag = %v, want ErrInvalidCredentials", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if _, err := f.svc.SetOwner(t.Context(), account.As(pr), bob.ID, true); err != nil {
 			t.Fatalf("SetOwner(bob, true) under SSOOnly = %v, want nil", err)
 		}
-		in, err := f.signIn(t.Context(), t, localClient, account.LoginModal, dev)
+		in, err := f.signIn(t.Context(), t, localClient, dev)
 		if err != nil || in.User == nil || in.User.ID != bob.ID {
 			t.Errorf("bob's passkey after the flag = %+v, %v; want bob signed in", in.User, err)
 		}
@@ -905,8 +906,8 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		if n := len(sessionsOf(t, f.mem, other.ID)); n != 0 {
 			t.Errorf("the ex-owner holds %d sessions, want none", n)
 		}
-		flow, claims := f.rig.signInFlow(t)
-		out, err := f.complete(t, localClient, flow, claims)
+		cb := f.signInFlow(t)
+		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.ID != other.ID {
 			t.Errorf("the ex-owner's SSO sign-in = %+v, %v; want signed in", out, err)
 		}
@@ -935,8 +936,8 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		boss := mustOwner(t, f.mem, "boss")
 		linkIdentity(t, f.mem, boss, f.rig.identity())
 		storeMode(t, f.mem, account.SSOOnly)
-		flow, claims := f.rig.signInFlow(t)
-		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrNotAdmitted) {
+		cb := f.signInFlow(t)
+		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
 			t.Fatalf("the owner's SSO sign-in outside the group = %v, want ErrNotAdmitted", err)
 		}
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), socket, boss.ID, account.TemporaryPasswordOptions{})
@@ -993,23 +994,19 @@ func TestLastMethodUnderMode(t *testing.T) {
 
 // Both links from a session, under a mode that then keeps the
 // user dormant, move the current session onto MethodOIDC and end the other
-// local sessions; only the IntentLink callback moves AuthTime.
+// local sessions; only the link intent's callback moves AuthTime.
 func TestLinkUnderMode(t *testing.T) {
 	t.Parallel()
 	paths := map[string]func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error{
-		"intent_link": func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) error {
-			flow, claims := f.rig.sessionFlow(t, oidc.IntentLink, u, sess.ID)
-			_, err := f.complete(t, localClient, flow, claims)
+		"intent_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
+			pr, _ := f.principalOf(t, &sess)
+			_, err := f.complete(t, localClient, f.sessionFlow(t, startLink, pr))
 			return err
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
-			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, localClient, flow, claims)
-			if err != nil || out.Kind != account.OutcomeNotLinked {
-				t.Fatalf("OIDCComplete = %+v, %v; want NotLinked", out, err)
-			}
+			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 			pr, _ := f.principalOf(t, &sess)
-			_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, out.Pending)
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie))
 			return err
 		},
 	}
@@ -1024,9 +1021,6 @@ func TestLinkUnderMode(t *testing.T) {
 				authTime := time.Now().Add(-2 * time.Minute)
 				cur := liveSession(t, u)
 				cur.AuthTime = authTime
-				if path == "intent_link" {
-					cur = putSession(t, f.mem, cur)
-				}
 				other := putSession(t, f.mem, liveSession(t, u))
 				before := time.Now()
 				if err := link(t, f, u, cur); err != nil {

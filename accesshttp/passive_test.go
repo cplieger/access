@@ -53,7 +53,7 @@ func TestPassiveRoutes(t *testing.T) {
 			e := newEnv(t, activityCounting(&writes))
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			e.createUser(t, "alice", access.RoleUser)
-			r := request(e.route(t, tc.name), "", e.sessionCookie(t, "alice"), e.pendingCookie(t, pendingPayload{Issuer: testIssuer, Subject: "pending-subject"}))
+			r := request(e.route(t, tc.name), "", e.sessionCookie(t, "alice"), e.notLinkedCookie(t))
 			writes.Store(0)
 			if w := do(e.route(t, tc.name), r); w.Code != http.StatusOK {
 				t.Fatalf("status %d, errors %+v, want 200", w.Code, e.errs.all())

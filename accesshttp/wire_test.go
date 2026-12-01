@@ -172,13 +172,13 @@ func TestViewsCarryEveryField(t *testing.T) {
 		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true, Secure: true,
 	}
 	state := account.State{
-		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDC: true, Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		PlainSession:  &access.SessionTimeouts{Idle: 15*time.Minute + 999*time.Millisecond, Absolute: 12 * time.Hour},
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true, TemporaryPasswordHTTPSOnly: true,
 		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
-		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDC: true, Secure: true, HTTPSOrigin: "https://app.example.com",
+		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
 		PlainSession:  &PlainSessionView{IdleSeconds: 900, AbsoluteSeconds: 43200},
 		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true, TemporaryPasswordHTTPSOnly: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,

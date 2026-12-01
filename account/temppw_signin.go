@@ -46,7 +46,7 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // refusal that answers as a wrong secret commits only the deletion it
 // makes, and none on a secure request the mode refuses; reenabled is
 // resetFailures' answer on the paths that settle the attempt as correct.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r Rules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	mode, err := storedMode(ctx, tx)
 	if err != nil {
 		return nil, nil, false, err

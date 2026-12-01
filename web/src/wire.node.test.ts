@@ -1,5 +1,5 @@
 import type { ApiErr } from "@cplieger/reactive/fetch";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   codes,
   fixture,
@@ -28,9 +28,11 @@ import {
   authReason,
   errorReason,
   parseCeremonyResponse,
+  parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
   parseKeyView,
   parseRegistrationOutcome,
+  parseRequestCeremonyResponse,
   parseSecurityLogView,
   parseStateResponse,
   parseUserView,
@@ -135,13 +137,18 @@ function err(status: number, code?: string, body?: unknown): ApiErr {
   };
 }
 
+// The wire types whose members types.json lists. Signals is the passkey engine's encoding, sent
+// as it is; its fixture is the engine's and its members are WebAuthn's (below).
+const described = index.filter((t) => types.has(t));
+
 // The union types: types.json marks their fields as arms.
-const unions = index.filter((t) => fieldsOf(t).some((x) => x.arm !== undefined));
+const unions = described.filter((t) => fieldsOf(t).some((x) => x.arm !== undefined));
 
 describe("wire fixtures", () => {
   it("has one validator per Go wire type, and a type for every fixture", () => {
     expect(Object.keys(validators).sort()).toEqual([...index].sort());
-    expect([...types.keys()].sort()).toEqual([...index].sort());
+    expect([...types.keys()].sort()).toEqual([...described].sort());
+    expect(index.filter((t) => !types.has(t))).toEqual(["Signals"]);
     for (const name of fixtures.keys()) {
       if (!META.has(name)) {
         expect(index, `${name}.json`).toContain(typeOf(name));
@@ -157,7 +164,7 @@ describe("wire fixtures", () => {
     expect(out).not.toBe(f);
   });
 
-  it.each([...index])("%s: the fixture sets exactly the fields Go declares", (type) => {
+  it.each([...described])("%s: the fixture sets exactly the fields Go declares", (type) => {
     const f = fixture(type);
     expect(isObject(f)).toBe(true);
     const rows = fieldsOf(type);
@@ -176,7 +183,7 @@ describe("wire fixtures", () => {
     }
   });
 
-  it.each([...index])(
+  it.each([...described])(
     "%s: a missing required field at any depth is refused, a missing optional one is not",
     (type) => {
       const f = fixture(type);
@@ -207,6 +214,7 @@ describe("wire fixtures", () => {
 
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
+      "CeremonyResponse.creation",
       "EnrolmentOutcome.waiting",
       "NewUserRequest.noPassword",
       "PasskeyRegisteredResponse.none",
@@ -344,7 +352,7 @@ describe("value sets", () => {
   const fixturesOf = (t: string): string[] =>
     unions.includes(t) ? [...fixtures.keys()].filter((n) => typeOf(n) === t) : [t];
   const sites = new Map(
-    index.map((t) => [
+    described.map((t) => [
       t,
       fixturesOf(t).flatMap((n) =>
         enumSites(fieldsOf(t), fixture(n)).map((site) => ({ ...site, from: n })),
@@ -364,7 +372,7 @@ describe("value sets", () => {
     CODES,
   ];
 
-  it.each(index)("%s: a fixture reaches every value set types.json lists", (type) => {
+  it.each(described)("%s: a fixture reaches every value set types.json lists", (type) => {
     const reached = new Set((sites.get(type) ?? []).map((x) => x.row));
     expect(enumRows(fieldsOf(type)).filter((row) => !reached.has(row))).toEqual([]);
   });
@@ -380,7 +388,7 @@ describe("value sets", () => {
     }
   });
 
-  const typed = index.filter((t) => (sites.get(t) ?? []).length > 0);
+  const typed = described.filter((t) => (sites.get(t) ?? []).length > 0);
 
   it.each(typed)(
     "%s: each enum field takes Go's values, and an unknown one exactly when open",
@@ -414,18 +422,6 @@ describe("field narrowing", () => {
     expect(parseUserView({ ...user, id })).toBeUndefined();
   });
 
-  it.each(["2026-01-02", "2026-01-02 03:04:05Z", "2026-13-02T03:04:05Z", 0])(
-    "refuses the time %s",
-    (created_at) => {
-      expect(parseUserView({ ...user, created_at })).toBeUndefined();
-    },
-  );
-
-  it("accepts fractional seconds and an offset", () => {
-    const created_at = "2026-01-02T03:04:05.123456789+02:00";
-    expect(parseUserView({ ...user, created_at })).toEqual({ ...user, created_at });
-  });
-
   it("narrows every array element", () => {
     expect(parseUserView({ ...user, key_lineage: [3, "5"] })).toBeUndefined();
     expect(parseUserView({ ...user, key_lineage: {} })).toBeUndefined();
@@ -456,6 +452,55 @@ describe("field narrowing", () => {
   it.each([null, [], "x", 1, true, undefined])("refuses %s as an object", (v) => {
     for (const type of index) {
       expect(validatorFor(type)(v), type).toBeUndefined();
+    }
+  });
+});
+
+// RFC 3339 §5.6 date-time as Go's time.Time JSON writes it (time.RFC3339Nano): an
+// upper-case T, 0 to 9 fraction digits, Z or a ±hh:mm offset.
+describe("RFC 3339 §5.6 instants", () => {
+  const user = fixture("UserView") as Record<string, unknown>;
+  const read = (created_at: unknown) => parseUserView({ ...user, created_at });
+
+  it.each([
+    "2026-01-02T03:04:05Z",
+    "2026-01-02T03:04:05.12Z",
+    "2026-01-02T03:04:05.123456789Z",
+    "2026-01-02T03:04:05+02:00",
+    "2026-01-02T03:04:05.123456-05:30",
+    "2024-02-29T23:59:59Z",
+  ])("decodes %s", (created_at) => {
+    expect(read(created_at)).toEqual({ ...user, created_at });
+  });
+
+  // RFC 3339 §5.6 date-mday and §5.7: the day's range depends on the month and year.
+  it("refuses 2026-02-30T00:00:00Z, a day its month does not have", () => {
+    expect(read("2026-02-30T00:00:00Z")).toBeUndefined();
+  });
+
+  // RFC 3339 §5.6 permits a lower-case t and any number of fraction digits;
+  // Go's time.Time JSON writes neither.
+  it.each(["2026-01-02t03:04:05Z", "2026-01-02T03:04:05.1234567890Z"])(
+    "refuses %s, which Go never writes",
+    (created_at) => {
+      expect(read(created_at)).toBeUndefined();
+    },
+  );
+
+  it.each([0, null])("refuses %s, which is not a string", (created_at) => {
+    expect(read(created_at)).toBeUndefined();
+  });
+
+  // ECMA-262 21.4.1.32 specifies Date.parse only for exactly three fraction digits, and
+  // lets an engine answer NaN for any other count.
+  it("decodes any fraction where Date.parse reads only three digits", () => {
+    const parse = Date.parse.bind(Date);
+    vi.spyOn(Date, "parse").mockImplementation((s) => {
+      const fraction = /\.(\d+)/.exec(s)?.[1];
+      return fraction !== undefined && fraction.length !== 3 ? Number.NaN : parse(s);
+    });
+    for (const created_at of ["2026-01-02T03:04:05.12Z", "2026-01-02T03:04:05.123456789+02:00"]) {
+      expect(read(created_at), created_at).toEqual({ ...user, created_at });
     }
   });
 });
@@ -513,6 +558,21 @@ describe("StateResponse", () => {
     ).toBeUndefined();
   });
 
+  it("reads oidc_provider, and an answer without it", () => {
+    expect(parseStateResponse(state)?.oidc_provider).toBe("Authelia");
+    const unnamed = without(state, "oidc_provider");
+    expect(parseStateResponse(unnamed)).toEqual(unnamed);
+  });
+
+  // RFC 8266 §2.3: an enforced name is never empty, so the server omits the member instead.
+  it.each(["", true, 1, null, ["Authelia"]])("refuses the oidc_provider %j", (name) => {
+    expect(parseStateResponse({ ...(state as object), oidc_provider: name })).toBeUndefined();
+  });
+
+  it("refuses the boolean oidc member", () => {
+    expect(parseStateResponse({ ...(state as object), oidc: true })).toBeUndefined();
+  });
+
   it("HTTPS_FEATURES is the value set types.json lists, in order", () => {
     const row = fieldsOf("StateResponse").find((f) => f.name === "https_required");
     expect(row?.values).toEqual([...HTTPS_FEATURES]);
@@ -561,37 +621,63 @@ describe("SecurityLogView", () => {
   });
 });
 
+// WebAuthn L3 §5.1.8 and §5.1.9: public_key is the bare options dictionary its route answers.
 describe("CeremonyResponse.public_key", () => {
   const creation = {
-    publicKey: {
-      challenge: "Y2hhbGxlbmdl",
-      rp: { name: "App", id: "app.example.com" },
-      user: { id: "aGFuZGxl", name: "alice", displayName: "Alice" },
-      pubKeyCredParams: [{ alg: -7, type: "public-key" }],
-      authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
-      excludeCredentials: [{ id: "Y3JlZA", type: "public-key", transports: ["internal"] }],
-      extensions: { credProps: true },
-      timeout: 60000,
-    },
+    challenge: "Y2hhbGxlbmdl",
+    rp: { name: "App", id: "app.example.com" },
+    user: { id: "aGFuZGxl", name: "alice", displayName: "Alice" },
+    pubKeyCredParams: [{ alg: -7, type: "public-key" }],
+    authenticatorSelection: { residentKey: "required", userVerification: "preferred" },
+    excludeCredentials: [{ id: "Y3JlZA", type: "public-key", transports: ["internal"] }],
+    extensions: { credProps: true },
+    timeout: 60000,
+  };
+  const request = {
+    challenge: "Y2g",
+    rpId: "app.example.com",
+    userVerification: "required",
+    allowCredentials: [{ id: "Y3JlZA", type: "public-key" }],
+    timeout: 60000,
   };
 
-  it("narrows creation options", () => {
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: creation })).toEqual({
+  it("narrows creation options and request options", () => {
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key: creation })).toEqual({
       ceremony: "c",
       public_key: creation,
     });
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key: request })).toEqual({
+      ceremony: "c",
+      public_key: request,
+    });
+  });
+
+  it("reads either dictionary as the wire type", () => {
+    for (const public_key of [creation, request]) {
+      expect(parseCeremonyResponse({ ceremony: "c", public_key })).toEqual({
+        ceremony: "c",
+        public_key,
+      });
+    }
   });
 
   it("fills an omitted pubKeyCredParams with an empty list", () => {
-    const { pubKeyCredParams: _p, ...rest } = creation.publicKey;
-    const out = parseCeremonyResponse({ ceremony: "c", public_key: { publicKey: rest } });
-    expect(out?.public_key.publicKey).toEqual({ ...rest, pubKeyCredParams: [] });
+    const { pubKeyCredParams: _p, ...rest } = creation;
+    const out = parseCreationCeremonyResponse({ ceremony: "c", public_key: rest });
+    expect(out?.public_key).toEqual({ ...rest, pubKeyCredParams: [] });
   });
 
   it("drops an option member it does not know", () => {
-    const publicKey = { ...creation.publicKey, futureOption: 1 };
-    const out = parseCeremonyResponse({ ceremony: "c", public_key: { publicKey } });
-    expect(out?.public_key).toEqual(creation);
+    const c = parseCreationCeremonyResponse({
+      ceremony: "c",
+      public_key: { ...creation, futureOption: 1 },
+    });
+    expect(c?.public_key).toEqual(creation);
+    const r = parseRequestCeremonyResponse({
+      ceremony: "c",
+      public_key: { ...request, futureOption: 1 },
+    });
+    expect(r?.public_key).toEqual(request);
   });
 
   it.each([
@@ -611,27 +697,105 @@ describe("CeremonyResponse.public_key", () => {
     ["a prf extension", { extensions: { prf: {} } }],
     ["a negative timeout", { timeout: -1 }],
   ])("refuses creation options with %s", (_name, change) => {
-    const publicKey = { ...creation.publicKey, ...change };
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: { publicKey } })).toBeUndefined();
+    const public_key = { ...creation, ...change };
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
   });
 
-  it.each(["optional", "conditional"])("keeps request options with mediation %s", (mediation) => {
-    const public_key = { publicKey: { challenge: "Y2g", allowCredentials: [] }, mediation };
-    expect(parseCeremonyResponse({ ceremony: "c", public_key })).toEqual({
+  // Credential Management Level 1 §2.3.1: {publicKey, mediation} is the page's get() argument,
+  // never a begin's answer.
+  it("refuses options wrapped in a publicKey member", () => {
+    expect(
+      parseCreationCeremonyResponse({ ceremony: "c", public_key: { publicKey: creation } }),
+    ).toBeUndefined();
+    expect(
+      parseRequestCeremonyResponse({
+        ceremony: "c",
+        public_key: { publicKey: request, mediation: "conditional" },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("refuses the other dictionary", () => {
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key: request })).toBeUndefined();
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key: creation })).toBeUndefined();
+  });
+
+  it("refuses a public_key that is not a dictionary", () => {
+    for (const public_key of [{}, [], "x", null]) {
+      expect(parseCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+    }
+  });
+});
+
+// The engine's own options dictionaries, as webauthn's TestWireGolden writes them: each decodes
+// as its begin routes' answer and is refused as the other's (WebAuthn L3 §5.1.8, §5.1.9).
+const engineOptions: ReadonlyMap<string, unknown> = new Map(
+  Object.entries(
+    import.meta.glob<unknown>("../testdata/webauthn/*.json", { eager: true, import: "default" }),
+  ).map(([path, value]) => [path.slice(path.lastIndexOf("/") + 1, -".json".length), value]),
+);
+
+describe("the engine's options dictionaries", () => {
+  it("are the two the engine writes", () => {
+    expect([...engineOptions.keys()].sort()).toEqual([
+      "PublicKeyCredentialCreationOptionsJSON",
+      "PublicKeyCredentialRequestOptionsJSON",
+    ]);
+  });
+
+  it("decode as a registration begin's answer only", () => {
+    const public_key = engineOptions.get("PublicKeyCredentialCreationOptionsJSON");
+    expect(public_key).toBeDefined();
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toEqual({
       ceremony: "c",
       public_key,
     });
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
   });
 
-  it.each(["immediate", 1, null])("refuses the mediation %s", (mediation) => {
-    const public_key = { publicKey: { challenge: "Y2g" }, mediation };
-    expect(parseCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+  it("decode as a sign-in, step-up or second-factor begin's answer only", () => {
+    const public_key = engineOptions.get("PublicKeyCredentialRequestOptionsJSON");
+    expect(public_key).toBeDefined();
+    expect(parseRequestCeremonyResponse({ ceremony: "c", public_key })).toEqual({
+      ceremony: "c",
+      public_key,
+    });
+    expect(parseCreationCeremonyResponse({ ceremony: "c", public_key })).toBeUndefined();
+  });
+});
+
+// The Signal API payloads as webauthn's TestWireGolden writes them, every member required: the
+// arguments of PublicKeyCredential.signalAllAcceptedCredentials() (WebAuthn L3 §5.1.10.3,
+// AllAcceptedCredentialsOptions) and signalCurrentUserDetails() (WebAuthn L3 §5.1.10.4,
+// CurrentUserDetailsOptions).
+const SIGNAL_MEMBERS: Readonly<Record<string, readonly string[]>> = {
+  allAcceptedCredentials: ["rpId", "userId", "allAcceptedCredentialIds"],
+  currentUserDetails: ["rpId", "userId", "name", "displayName"],
+};
+
+describe("the engine's Signal API payloads", () => {
+  const signals = fixture("Signals") as Record<string, Record<string, unknown>>;
+
+  it("hold the two dictionaries with WebAuthn's members", () => {
+    expect(Object.keys(signals).sort()).toEqual(Object.keys(SIGNAL_MEMBERS).sort());
+    for (const [dict, members] of Object.entries(SIGNAL_MEMBERS)) {
+      expect(Object.keys(signals[dict] ?? {}).sort(), dict).toEqual([...members].sort());
+    }
   });
 
-  it("refuses a missing publicKey", () => {
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: {} })).toBeUndefined();
-    expect(parseCeremonyResponse({ ceremony: "c", public_key: [] })).toBeUndefined();
+  it("decode to an equal value", () => {
+    expect(validatorFor("Signals")(signals)).toEqual(signals);
   });
+
+  it.each(Object.entries(SIGNAL_MEMBERS))(
+    "refuses %s without a required member",
+    (dict, members) => {
+      expect(validatorFor("Signals")(without(signals, dict))).toBeUndefined();
+      for (const member of members) {
+        expect(validatorFor("Signals")(withoutAt(signals, [dict, member])), member).toBeUndefined();
+      }
+    },
+  );
 });
 
 describe("AuthCode", () => {

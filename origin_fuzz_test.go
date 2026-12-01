@@ -1,4 +1,4 @@
-package webauthn
+package access
 
 import (
 	"net/url"
@@ -10,8 +10,8 @@ import (
 // the parser never panics on an attacker-controlled header, a parsed origin
 // re-parses to itself, and its String is the input origin's RFC 6454 §6.2
 // serialization. clientDataJSON's origin is compared byte for byte with that
-// String (verifyClientData), so a parser that repairs its input, stripping a
-// trailing dot, binds an origin the browser never sends.
+// String (WebAuthn L3 §7.1, origin step), so a parser that repairs its input,
+// stripping a trailing dot, binds an origin the browser never sends.
 func FuzzParseOrigin_roundtrip(f *testing.F) {
 	for _, seed := range []string{
 		"https://example.com",

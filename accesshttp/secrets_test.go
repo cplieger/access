@@ -15,7 +15,6 @@ import (
 	"github.com/cplieger/access/accesshttp"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -26,9 +25,8 @@ const secretsPassword = "correct-horse-battery-staple-9" // gitleaks:allow (test
 // Service it embeds.
 type recordingAccount struct {
 	accesshttp.AccountAPI
-	provider *oidc.Provider
-	got      map[string][]string
-	mu       sync.Mutex
+	got map[string][]string
+	mu  sync.Mutex
 }
 
 func (a *recordingAccount) record(op string, secrets ...access.Secret) {
@@ -71,13 +69,9 @@ func (a *recordingAccount) RegisterPassword(_ context.Context, _ account.Client,
 	return account.RegistrationResult{SignedIn: signedIn}, nil
 }
 
-// AdmitOIDC admits every request with the fixture's provider, so the
-// invite start reaches AcceptInviteOIDCBegin.
-func (a *recordingAccount) AdmitOIDC(account.Client) (*oidc.Provider, error) { return a.provider, nil }
-
-func (a *recordingAccount) AcceptInviteOIDCBegin(_ context.Context, _ account.Client, token access.Secret) (oidc.BeginRequest, error) {
+func (a *recordingAccount) AcceptInviteOIDCBegin(_ context.Context, _ account.Client, _ http.ResponseWriter, _ *http.Request, token access.Secret) (string, error) {
 	a.record("authInviteAcceptOIDC", token)
-	return oidc.BeginRequest{Intent: oidc.IntentInvite, InviteHash: []byte("hash")}, nil
+	return "https://idp.example.com/authorize", nil
 }
 
 func (a *recordingAccount) StepUpPassword(_ context.Context, _ account.Client, _ access.Principal, password access.Secret) (account.Issued, error) {
@@ -159,14 +153,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 	in := out.SignedIn
 	session := &http.Cookie{Name: cfg.CookieName(true), Value: in.Token.Reveal()}
 
-	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-	provider, err := oidc.NewProvider(t.Context(), oidc.Config{
-		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), RedirectURL: "https://app.example.com/api/auth/oidc/callback", HTTPClient: idp.Client(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	fake := &recordingAccount{AccountAPI: svc, provider: provider, got: map[string][]string{}}
+	fake := &recordingAccount{AccountAPI: svc, got: map[string][]string{}}
 	h, err := accesshttp.NewWithAccount(accesshttp.Config{
 		Errors: func(w http.ResponseWriter, _ *http.Request, e access.Error) {
 			errs(e)

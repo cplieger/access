@@ -18,7 +18,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // testClientIP is httptest.NewRequest's RemoteAddr host, the address the
@@ -149,7 +148,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	p := e.principal(t, cookie)
-	origin, err := webauthn.ParseOrigin(testOrigin)
+	origin, err := access.ParseOrigin(testOrigin)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -157,7 +156,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
-	if _, err := e.svc.PasskeyRegisterFinish(t.Context(), p, pc.ID, bytes.NewReader(dev.Register(jsonBytes(t, pc.Creation)))); err != nil {
+	if _, err := e.svc.PasskeyRegisterFinish(t.Context(), p, pc.ID, bytes.NewReader(dev.Register(pc.Options))); err != nil {
 		t.Fatalf("PasskeyRegisterFinish: %v", err)
 	}
 	return dev
@@ -195,9 +194,9 @@ func (v vanishing) drop(ctx context.Context, p access.Principal) {
 	_ = v.mem.DeleteUser(ctx, p.User.ID)
 }
 
-func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, pending account.PendingLink) (account.Issued, account.Me, error) {
+func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.LinkPendingOIDC(ctx, p, pending)
+	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r)
 }
 
 func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {
@@ -255,7 +254,7 @@ func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p acces
 	return v.accountAPI.RemovePassword(ctx, c, p, current)
 }
 
-func (v vanishing) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin webauthn.Origin) (account.PendingCeremony, error) {
+func (v vanishing) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.StepUpPasskeyBegin(ctx, p, origin)
 }
@@ -265,7 +264,7 @@ func (v vanishing) StepUpPasskeyFinish(ctx context.Context, c account.Client, p 
 	return v.accountAPI.StepUpPasskeyFinish(ctx, c, p, id, body)
 }
 
-func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin webauthn.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
+func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.PasskeyRegisterBegin(ctx, c, p, origin, proof)
 }
@@ -280,7 +279,7 @@ func (v vanishing) RemovePasskey(ctx context.Context, c account.Client, p access
 	return v.accountAPI.RemovePasskey(ctx, c, p, id, proof)
 }
 
-func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (webauthn.Signals, error) {
+func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {
 	v.drop(ctx, p)
 	return v.accountAPI.WebAuthnSignals(ctx, p)
 }

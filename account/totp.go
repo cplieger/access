@@ -165,7 +165,7 @@ type enrolled struct {
 // mode and the record it replaces re-read, the proof committed, then the
 // new record and its entry, then the issue rule with code. A record its
 // old secret's failures locked is gone, so they go too.
-func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r Rules, p access.Principal, pr *proven, e enrolled, code *issuable) (Enrolled, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, pr *proven, e enrolled, code *issuable) (Enrolled, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	u, err := ownUserIn(ctx, tx, p)
 	switch {
 	case err != nil:
@@ -241,7 +241,7 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 
 // removeTOTPIn is RemoveTOTP's change: the record re-read, and while TOTP
 // is usable the guard re-run and the proof committed, then the deletion.
-func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r Rules, p access.Principal, usable bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	gone := credential{method: access.MethodTOTP}
 	cur, err := ownUserIn(ctx, tx, p)
 	if err != nil {
@@ -264,7 +264,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r Rules, 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is
 // usable, the second-factor guard then the proof; for a record it no
 // longer reads, recent auth alone.
-func (s *Service) totpRemovalProof(ctx context.Context, r Rules, c Client, p access.Principal, u *access.User, proof SecondFactorProof, usable bool) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+func (s *Service) totpRemovalProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof, usable bool) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	if !usable {
 		return proven{}, s.recentAuth(r, p)
 	}

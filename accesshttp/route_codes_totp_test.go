@@ -138,7 +138,7 @@ func (e *env) assertionProof(t testing.TB, cookie *http.Cookie, dev *accesstest.
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
-	return proofBody(t, SecondFactorProof{Ceremony: pc.ID, Assertion: json.RawMessage(dev.Assert(jsonBytes(t, pc.Assertion)))})
+	return proofBody(t, SecondFactorProof{Ceremony: pc.ID, Assertion: json.RawMessage(dev.Assert(pc.Options))})
 }
 
 // recentSession stores name, a RoleUser, with a password session signed in
@@ -268,7 +268,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
-			body := dev.Assert(jsonBytes(t, pc.Assertion))
+			body := dev.Assert(pc.Options)
 			if edit != nil {
 				body = edit(body)
 			}

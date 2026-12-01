@@ -411,7 +411,7 @@ func setPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secr
 	if err != nil {
 		t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 	}
-	return f.svc.SetCredentialPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(browserJSON(t, pc.Creation))))
+	return f.svc.SetCredentialPasskeyFinish(t.Context(), c, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
 }
 
 // TestSetCredentialPasskey sets the credential by passkey: a registered
@@ -472,7 +472,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	t.Run("no_relying_party", func(t *testing.T) {
 		t.Parallel()
 		var rp atomicRP
-		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) { c.RP = rp.get }})
+		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(rp.get) }})
 		rp.set(f.rp)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
@@ -480,7 +480,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 		}
 		rp.set(nil)
-		body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 		if _, err := f.svc.SetCredentialPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrPasskeysUnavailable) {
 			t.Errorf("SetCredentialPasskeyFinish with no relying party = %v, want ErrPasskeysUnavailable", err)
 		}
@@ -498,7 +498,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 		if err := f.mem.SetTemporaryPassword(t.Context(), access.TemporaryPassword{UserID: alice.ID, Hash: alice.PasswordHash, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
-		body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
+		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 		if _, err := f.svc.SetCredentialPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the finish with a live record = %v, want access.ErrTokenInvalid", err)
 		}
@@ -515,14 +515,15 @@ func TestSetCredentialPasskey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 		}
-		body := accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))
-		if _, err := f.svc.PendingPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
+		if _, err := f.svc.PendingPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("PendingPasskeyFinish on a set-credential ceremony = %v, want ErrCeremonyInvalid", err)
 		}
 	})
 }
 
-// atomicRP is a Config.RP a test turns off mid-ceremony.
+// atomicRP is the relying party Config.Passkeys resolves to, which a test
+// turns off mid-ceremony.
 type atomicRP struct {
 	p atomic.Pointer[webauthn.RelyingParty]
 }

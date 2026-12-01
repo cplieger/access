@@ -1,10 +1,11 @@
 package account_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"maps"
+	"net/http/httptest"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,7 +14,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 )
 
 // storeInvite stores an invite for role, as CreateInvite would, and returns
@@ -46,11 +46,31 @@ func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
 	return found
 }
 
-// inviteFlow runs the invite intent for token through g's IdP, as
-// AcceptInviteOIDCBegin's request would begin it.
-func (g *oidcRig) inviteFlow(t testing.TB, token access.Secret) (oidc.Flow, oidc.Claims) {
+// inviteFlow is the acceptance of token s began that g's IdP answered.
+func (g *oidcRig) inviteFlow(t testing.TB, s *account.Service, token access.Secret) callback {
 	t.Helper()
-	return g.run(t, oidc.BeginRequest{Intent: oidc.IntentInvite, InviteHash: inviteHash(token)})
+	authURL, cookie, err := inviteBegin(t, s, startClient, token)
+	if err != nil {
+		t.Fatalf("AcceptInviteOIDCBegin: %v", err)
+	}
+	return g.follow(t, cookie, authURL)
+}
+
+// inviteBegin is AcceptInviteOIDCBegin of token on s from c, with the
+// recorder holding what it set.
+func inviteBegin(t testing.TB, s *account.Service, c account.Client, token access.Secret) (string, *httptest.ResponseRecorder, error) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	authURL, err := s.AcceptInviteOIDCBegin(t.Context(), c, rec, startRequest(t), token)
+	return authURL, rec, err
+}
+
+// noCookie fails the test when a refused begin set a cookie on rec.
+func noCookie(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if cookies := rec.Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("a refused begin set %d cookies, first %s; want none", len(cookies), cookies[0].Name)
+	}
 }
 
 // rolesSeen is a multi-user Policy that records the Role of every invite
@@ -81,26 +101,34 @@ func (p rolesSeen) seen() []access.Role {
 
 // TestAcceptInviteOIDCBegin: the
 // begin route reads the invite first, in both kinds of app, then asks the
-// Policy with the invite's Role, and seals only the invite's hash.
+// Policy with the invite's Role, and seals the invite in the flow it begins.
 func TestAcceptInviteOIDCBegin(t *testing.T) {
 	t.Parallel()
+	// OpenID Connect Core 1.0 §3.1.2.1: an acceptance asks the provider for
+	// a fresh sign-in (prompt=login, max_age=0), and its callback accepts
+	// the invite the begin sealed.
 	t.Run("begins_the_invite_intent", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
-		token := storeInvite(t, f.mem, access.RoleUser, nil)
-		req, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, token)
+		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
+		authURL, rec, err := inviteBegin(t, f.svc, localClient, token)
 		if err != nil {
 			t.Fatalf("AcceptInviteOIDCBegin = %v", err)
 		}
-		if req.Intent != oidc.IntentInvite || !bytes.Equal(req.InviteHash, inviteHash(token)) || req.SessionID != "" || req.UserID != 0 {
-			t.Errorf("request = %+v, want IntentInvite carrying the invite's stored hash alone", req)
+		u, err := url.Parse(authURL)
+		if err != nil || u.Query().Get("prompt") != "login" || u.Query().Get("max_age") != "0" {
+			t.Errorf("authorization URL %q (%v), want prompt=login and max_age=0", authURL, err)
 		}
 		if !inviteUsable(t, f.mem, token) {
 			t.Error("the begin consumed the invite")
 		}
 		if evs := f.events.all(); len(evs) != 0 {
 			t.Errorf("events = %+v, want none", evs)
+		}
+		out, err := f.complete(t, localClient, f.rig.follow(t, rec, authURL))
+		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Role != access.RoleAdmin || inviteUsable(t, f.mem, token) {
+			t.Errorf("the callback = %+v, %v; want the invite's admin signed in and the invite spent", out, err)
 		}
 	})
 	policies := map[string]account.Policy{"role_policy": account.RolePolicy{}}
@@ -120,9 +148,11 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 				t.Parallel()
 				f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = pol }})
 				mustOwner(t, f.mem, "owner")
-				if _, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, mk(t, f.mem)); !errors.Is(err, access.ErrTokenInvalid) {
+				_, rec, err := inviteBegin(t, f.svc, localClient, mk(t, f.mem))
+				if !errors.Is(err, access.ErrTokenInvalid) {
 					t.Errorf("a %s token = %v, want access.ErrTokenInvalid before any policy question", tokenName, err)
 				}
+				noCookie(t, rec)
 			})
 		}
 	}
@@ -132,9 +162,11 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = pol }})
 			mustOwner(t, f.mem, "owner")
 			token := storeInvite(t, f.mem, access.RoleUser, nil)
-			if _, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, token); reason(err) != account.ReasonSingleOwner {
+			_, rec, err := inviteBegin(t, f.svc, localClient, token)
+			if reason(err) != account.ReasonSingleOwner {
 				t.Errorf("a stored invite in a single-user app = %v, want single_owner", err)
 			}
+			noCookie(t, rec)
 			if !inviteUsable(t, f.mem, token) {
 				t.Error("the refusal consumed the invite")
 			}
@@ -144,16 +176,18 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = refuseInvited{} }})
 		mustOwner(t, f.mem, "owner")
-		if _, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, storeInvite(t, f.mem, access.RoleUser, nil)); reason(err) != "no_invites" {
+		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleUser, nil))
+		if reason(err) != "no_invites" {
 			t.Errorf("a refused acceptance = %v, want the Policy's no_invites", err)
 		}
+		noCookie(t, rec)
 	})
 	t.Run("policy_sees_the_role", func(t *testing.T) {
 		t.Parallel()
 		seen := newRolesSeen()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = seen }})
 		mustOwner(t, f.mem, "owner")
-		if _, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, storeInvite(t, f.mem, access.RoleAdmin, nil)); err != nil {
+		if _, _, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleAdmin, nil)); err != nil {
 			t.Fatalf("AcceptInviteOIDCBegin = %v", err)
 		}
 		if got := seen.seen(); len(got) != 1 || got[0] != access.RoleAdmin {
@@ -165,16 +199,20 @@ func TestAcceptInviteOIDCBegin(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		plain := localClient
 		plain.Secure = false
-		if _, err := f.svc.AcceptInviteOIDCBegin(t.Context(), plain, storeInvite(t, f.mem, access.RoleUser, nil)); !errors.Is(err, access.ErrHTTPSRequired) {
+		_, rec, err := inviteBegin(t, f.svc, plain, storeInvite(t, f.mem, access.RoleUser, nil))
+		if !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("a plain begin = %v, want access.ErrHTTPSRequired", err)
 		}
+		noCookie(t, rec)
 	})
 	t.Run("unwired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		if _, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, storeInvite(t, f.mem, access.RoleUser, nil)); !errors.Is(err, account.ErrOIDCUnavailable) {
+		_, rec, err := inviteBegin(t, f.svc, localClient, storeInvite(t, f.mem, access.RoleUser, nil))
+		if !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Errorf("a begin with no provider = %v, want ErrOIDCUnavailable", err)
 		}
+		noCookie(t, rec)
 	})
 }
 
@@ -187,10 +225,10 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
-		flow, claims := f.rig.inviteFlow(t, token)
-		out, err := f.complete(t, localClient, flow, claims)
+		cb := f.rig.inviteFlow(t, f.svc, token)
+		out, err := f.complete(t, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeSignedIn {
-			t.Fatalf("OIDCComplete = %+v, %v; want SignedIn", out, err)
+			t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
 		}
 		u := storedUser(t, f.mem, out.SignedIn.User.ID)
 		if u.Username != accesstest.DefaultIdPUsername || u.Role != access.RoleAdmin || u.OIDC != f.rig.identity() || !u.PasswordHash.IsZero() || u.Owner {
@@ -205,10 +243,11 @@ func TestOIDCInvite(t *testing.T) {
 		if evs := eventsOf(f.events, account.EventUserCreated); len(evs) != 1 || evs[0].UserID != u.ID || evs[0].Role != access.RoleAdmin {
 			t.Errorf("user_created = %+v, want one for the new admin", evs)
 		}
-		again, claims2 := f.rig.inviteFlow(t, token)
-		if _, err := f.complete(t, localClient, again, claims2); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Errorf("the spent invite = %v, want access.ErrTokenInvalid", err)
+		_, rec, err := inviteBegin(t, f.svc, localClient, token)
+		if !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("a begin of the spent invite = %v, want access.ErrTokenInvalid", err)
 		}
+		noCookie(t, rec)
 	})
 	// Provisioning need not be on, and under SSOOnly this is the
 	// only way to accept an invite.
@@ -218,8 +257,8 @@ func TestOIDCInvite(t *testing.T) {
 			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 			mustOwner(t, f.mem, "owner")
 			storeMode(t, f.mem, mode)
-			flow, claims := f.rig.inviteFlow(t, storeInvite(t, f.mem, access.RoleUser, nil))
-			if out, err := f.complete(t, localClient, flow, claims); err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Role != access.RoleUser {
+			cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
+			if out, err := f.complete(t, localClient, cb); err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Role != access.RoleUser {
 				t.Errorf("an invite by SSO under %s = %+v, %v; want a signed-in RoleUser", mode.Name(), out, err)
 			}
 		})
@@ -231,8 +270,8 @@ func TestOIDCInvite(t *testing.T) {
 		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
 		linkIdentity(t, f.mem, bob, f.rig.identity())
 		token := storeInvite(t, f.mem, access.RoleUser, nil)
-		flow, claims := f.rig.inviteFlow(t, token)
-		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrOIDCIdentityTaken) {
+		cb := f.rig.inviteFlow(t, f.svc, token)
+		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrOIDCIdentityTaken) {
 			t.Fatalf("an invite by a linked identity = %v, want ErrOIDCIdentityTaken", err)
 		}
 		if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 2 {
@@ -248,36 +287,32 @@ func TestOIDCInvite(t *testing.T) {
 		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
 		passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
 		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
-		flow, claims := f.rig.inviteFlow(t, token)
-		out, err := f.complete(t, localClient, flow, claims)
-		if err != nil || out.Kind != account.OutcomeNotLinked {
-			t.Fatalf("OIDCComplete = %+v, %v; want NotLinked", out, err)
-		}
-		p := out.Pending
-		if !p.Invite.Equal(access.NewHash(string(inviteHash(token)))) || p.Provision != nil || !p.CanCreate() || p.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" || p.Identity != f.rig.identity() {
-			t.Errorf("pending = %+v, want the invite, no provisioning offer, CanCreate and the _2 suggestion", p)
+		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, token))
+		v := pendingView(t, f.svc, localClient, cookie)
+		if want := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail, SuggestedUsername: accesstest.DefaultIdPUsername + "_2", CanCreate: true}); v != want {
+			t.Errorf("pending link %+v, want %+v", v, want)
 		}
 		if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 3 {
 			t.Fatal("the pending pick consumed the invite or created a user")
 		}
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, p, "carol"); !errors.Is(err, account.ErrUsernameTaken) {
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrUsernameTaken) {
 			t.Fatalf("a taken name at create = %v, want ErrUsernameTaken", err)
 		}
 		if !inviteUsable(t, f.mem, token) {
 			t.Fatal("the taken name consumed the invite")
 		}
-		in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, p, p.SuggestedUsername)
+		in, _, err := createPending(t, f.svc, localClient, cookie, v.SuggestedUsername)
 		if err != nil {
 			t.Fatalf("CreatePendingOIDC = %v", err)
 		}
-		if u := storedUser(t, f.mem, in.User.ID); u.Username != p.SuggestedUsername || u.Role != access.RoleAdmin || u.OIDC != f.rig.identity() || in.Session.AuthMethod != access.MethodOIDC {
+		if u := storedUser(t, f.mem, in.User.ID); u.Username != v.SuggestedUsername || u.Role != access.RoleAdmin || u.OIDC != f.rig.identity() || in.Session.AuthMethod != access.MethodOIDC {
 			t.Errorf("created %+v, session %+v; want the picked name with the invite's admin role, linked, signed in by OIDC", u, in.Session)
 		}
 		if inviteUsable(t, f.mem, token) {
 			t.Error("the invite is still usable after the create")
 		}
-		if _, err := f.svc.CreatePendingOIDC(t.Context(), localClient, p, "dave"); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Errorf("the pending invite once spent = %v, want access.ErrTokenInvalid", err)
+		if _, _, err := createPending(t, f.svc, localClient, cookie, "dave"); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("the pending cookie replayed once its invite is spent = %v, want access.ErrTokenInvalid", err)
 		}
 	})
 	t.Run("pending_invite_needs_no_provisioning", func(t *testing.T) {
@@ -285,8 +320,8 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleUser, nil)
-		pending := account.PendingLink{Identity: f.rig.identity(), Invite: access.NewHash(string(inviteHash(token)))}
-		if in, err := f.svc.CreatePendingOIDC(t.Context(), localClient, pending, "erin"); err != nil || in.User.Role != access.RoleUser {
+		pending := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Invite: access.NewHash(string(inviteHash(token)))})
+		if in, _, err := createPending(t, f.svc, localClient, pending, "erin"); err != nil || in.User.Role != access.RoleUser {
 			t.Errorf("CreatePendingOIDC of an invite with provisioning off = %+v, %v; want erin created", in, err)
 		}
 	})
@@ -295,16 +330,12 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleUser, nil)
-		req, err := f.svc.AcceptInviteOIDCBegin(t.Context(), localClient, token)
-		if err != nil {
-			t.Fatalf("AcceptInviteOIDCBegin = %v", err)
-		}
-		flow, claims := f.rig.run(t, req)
+		cb := f.rig.inviteFlow(t, f.svc, token)
 		if _, err := f.accept(t, token, "frank"); err != nil {
 			t.Fatalf("AcceptInvitePassword = %v", err)
 		}
 		before := len(f.events.all())
-		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.complete(t, localClient, cb); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("the callback of a used invite = %v, want access.ErrTokenInvalid", err)
 		}
 		if n := userCount(t, f.fixture); n != 2 {
@@ -319,8 +350,8 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleUser, func(r *access.OneTimeToken) { r.IssuedByKey = 999 })
-		flow, claims := f.rig.inviteFlow(t, token)
-		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, access.ErrTokenInvalid) {
+		cb := f.rig.inviteFlow(t, f.svc, token)
+		if _, err := f.complete(t, localClient, cb); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Fatalf("an invite whose issuing key is gone = %v, want access.ErrTokenInvalid", err)
 		}
 		if inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 1 {
@@ -332,8 +363,8 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rulesWith(staffAdmission)})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleUser, nil)
-		flow, claims := f.rig.inviteFlow(t, token)
-		if _, err := f.complete(t, localClient, flow, claims); !errors.Is(err, account.ErrNotAdmitted) {
+		cb := f.rig.inviteFlow(t, f.svc, token)
+		if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
 			t.Fatalf("an invite by an identity outside the group = %v, want ErrNotAdmitted", err)
 		}
 		if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 1 {
@@ -343,8 +374,9 @@ func TestOIDCInvite(t *testing.T) {
 			t.Errorf("events = %+v, want one oidc_not_admitted naming no user", evs)
 		}
 	})
-	// The callback asks the one method again, before
-	// admission, whatever the identity, a not-admitted one included.
+	// The callback of a flow begun before the app restarted as a
+	// single-user one asks the one method again, before admission, whatever
+	// the identity, a not-admitted one included.
 	for name, pol := range singleUserPolicies() {
 		for _, admission := range []bool{false, true} {
 			t.Run(name+"/single_user_admission_"+map[bool]string{false: "unset", true: "refusing"}[admission], func(t *testing.T) {
@@ -353,11 +385,18 @@ func TestOIDCInvite(t *testing.T) {
 				if admission {
 					rules = rulesWith(staffAdmission)
 				}
-				f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rules, edit: func(c *account.Config) { c.Policy = pol }})
+				f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{rules: rules})
 				mustOwner(t, f.mem, "owner")
 				token := storeInvite(t, f.mem, access.RoleUser, nil)
-				flow, claims := f.rig.inviteFlow(t, token)
-				if _, err := f.complete(t, localClient, flow, claims); reason(err) != account.ReasonSingleOwner {
+				cb := f.rig.inviteFlow(t, f.svc, token)
+				cfg := ownAuthenticator(t, f.cfg)
+				cfg.Policy = pol
+				single, err := account.New(t.Context(), cfg)
+				if err != nil {
+					t.Fatalf("account.New: %v", err)
+				}
+				t.Cleanup(func() { _ = single.Shutdown(context.Background()) })
+				if _, err := complete(t, single, localClient, cb); reason(err) != account.ReasonSingleOwner {
 					t.Errorf("an invite's callback in a single-user app = %v, want single_owner", err)
 				}
 				if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 1 {
@@ -374,9 +413,9 @@ func TestOIDCInvite(t *testing.T) {
 		seen := newRolesSeen()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = seen }})
 		mustOwner(t, f.mem, "owner")
-		flow, claims := f.rig.inviteFlow(t, storeInvite(t, f.mem, access.RoleAdmin, nil))
-		if _, err := f.complete(t, localClient, flow, claims); err != nil {
-			t.Fatalf("OIDCComplete = %v", err)
+		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleAdmin, nil))
+		if _, err := f.complete(t, localClient, cb); err != nil {
+			t.Fatalf("OIDCFinish = %v", err)
 		}
 		if got := seen.seen(); len(got) == 0 || got[0] != access.RoleAdmin {
 			t.Errorf("the Policy saw roles %v at the callback, want the invite's admin first", got)
@@ -387,27 +426,35 @@ func TestOIDCInvite(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		mustOwner(t, f.mem, "owner")
 		token := storeInvite(t, f.mem, access.RoleUser, nil)
+		// Each identity's IdP serves its own replica of the app over the one
+		// store, which spends the invite.
 		type run struct {
-			flow   oidc.Flow
-			claims oidc.Claims
+			svc *account.Service
+			cb  callback
 		}
 		runs := []run{}
 		for _, subject := range []string{"subject-a", "subject-b"} {
-			flow, claims := rigFor(t, subject).inviteFlow(t, token)
-			claims.PreferredUsername = subject
-			runs = append(runs, run{flow, claims})
+			rig := newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, PreferredUsername: &subject})
+			cfg := ownAuthenticator(t, f.cfg)
+			rig.withOIDC(&cfg)
+			svc, err := account.New(t.Context(), cfg)
+			if err != nil {
+				t.Fatalf("account.New: %v", err)
+			}
+			t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
+			runs = append(runs, run{svc: svc, cb: rig.inviteFlow(t, svc, token)})
 		}
 		var ok, refused atomic.Int32
 		var wg sync.WaitGroup
 		for _, r := range runs {
 			wg.Go(func() {
-				switch _, err := f.complete(t, localClient, r.flow, r.claims); {
+				switch _, err := complete(t, r.svc, localClient, r.cb); {
 				case err == nil:
 					ok.Add(1)
 				case errors.Is(err, access.ErrTokenInvalid):
 					refused.Add(1)
 				default:
-					t.Errorf("OIDCComplete = %v", err)
+					t.Errorf("OIDCFinish = %v", err)
 				}
 			})
 		}

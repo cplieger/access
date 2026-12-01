@@ -40,10 +40,12 @@ type env struct {
 	logs    *capture.Recorder
 	errs    *recorded[access.Error]
 	audits  *recorded[access.AuditEvent]
-	// rp is what Config.RP returns; nil turns passkeys off mid-test.
+	// rp is what Config.Passkeys resolves to; nil turns passkeys off mid-test.
 	rp atomic.Pointer[webauthn.RelyingParty]
-	// provider is what Config.OIDC returns; nil is OIDC off.
+	// provider is what Config.OIDC resolves to; nil is OIDC off.
 	provider atomic.Pointer[oidc.Provider]
+	// idp is the IdP useIdP last started, which notLinkedCookie signs in at.
+	idp *accesstest.IdP
 	// around, when set, wraps the handler of every route route returns.
 	around func(Route) http.Handler
 	// sealer is Config.TOTP.Sealer under envOptions.totp.
@@ -150,8 +152,8 @@ func newEnv(t testing.TB, o envOptions) *env {
 		Authenticator: authn,
 		Hasher:        hasher,
 		Limiter:       limiter,
-		RP:            e.rp.Load,
-		OIDC:          e.provider.Load,
+		Passkeys:      webauthn.Method(e.rp.Load),
+		OIDC:          oidc.Method(e.provider.Load),
 		Rules: func() account.Rules {
 			r := account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
 			if o.rules != nil {

@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 const (
@@ -122,7 +122,7 @@ func (p pendingPurpose) isTicket() bool {
 type pending struct {
 	enrol      enrolment
 	setupToken access.Hash // the setup token a setup finish spends; zero when setup asked for none
-	ceremony   webauthn.Ceremony
+	ceremony   wiring.Ceremony
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
 	ticketID access.Secret
@@ -185,8 +185,8 @@ type pendingCache struct {
 // newPendingCache bounds each ceremony list at maxCeremonies.
 func newPendingCache(maxCeremonies int) *pendingCache {
 	c := &pendingCache{byID: make(map[string]*pendingEntry), byOwner: make(map[owner]*pendingEntry)}
-	c.lists[listCeremony] = entryList{lifetime: webauthn.CeremonyTimeout, max: maxCeremonies}
-	c.lists[listOwnedCeremony] = entryList{lifetime: webauthn.CeremonyTimeout, max: maxCeremonies}
+	c.lists[listCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
+	c.lists[listOwnedCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
 	c.lists[listSignIn] = entryList{lifetime: ticketLifetime, max: maxPendingSignIns}
 	c.lists[listEnrolment] = entryList{lifetime: ticketLifetime, max: maxEnrolments}
 	c.lists[listDraft] = entryList{lifetime: ticketLifetime, max: maxDrafts}
@@ -333,11 +333,12 @@ func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, 
 }
 
 // putOnTicket stores v, a passkey ceremony of purpose begun for ticketID's
-// live pending sign-in, as that ticket's one ceremony for CeremonyTimeout
-// from now, replacing an earlier one; false when the ticket is gone. The
-// ceremony ends with its ticket, so the ticket lists bound it.
+// live pending sign-in, as that ticket's one ceremony for
+// access.PasskeyCeremonyTimeout from now, replacing an earlier one; false when
+// the ticket is gone. The ceremony ends with its ticket, so the ticket lists
+// bound it.
 func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pending, now time.Time) (string, bool) { //nolint:gocritic // hugeParam: the entry keeps its own copy
-	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(webauthn.CeremonyTimeout)}
+	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(access.PasskeyCeremonyTimeout)}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t, ok := c.byID[ticketID]

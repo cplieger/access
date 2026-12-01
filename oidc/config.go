@@ -44,6 +44,11 @@ type Config struct {
 	IssuerURL    string
 	ClientID     string
 	RedirectURL  string
+	// Name is the provider's display name, which sign-in screens show, as
+	// in "Continue with Authelia". It is required: Validate refuses one
+	// access.NormalizeDisplayName refuses at 64 code points, and the
+	// provider keeps its enforced form.
+	Name string
 	// Scopes is the requested scope list, which must include "openid"; nil
 	// means openid, profile and email.
 	Scopes []string
@@ -60,37 +65,54 @@ const scopeOpenID = "openid"
 
 var defaultScopes = []string{scopeOpenID, "profile", "email"}
 
+// maxNameRunes bounds Config.Name's enforced form, in code points.
+const maxNameRunes = 64
+
 // Validate requires an https issuer and redirect URL, except http on a
 // loopback host, each absolute with a host and no userinfo or fragment,
 // and the issuer with no query (OpenID Connect Discovery 1.0 section 3); a
-// client ID; a Scopes list that includes "openid" when one is given; a
-// non-negative HTTPClient.Timeout; and a largest flow that seals and fits
+// client ID; a Name; a Scopes list that includes "openid" when one is given;
+// a non-negative HTTPClient.Timeout; and a largest flow that seals and fits
 // its cookie. It makes no request. Every refusal matches ErrConfigInvalid,
 // and NewProvider refuses no other config with it.
 func (c Config) Validate() error { //nolint:gocritic // hugeParam: a value receiver keeps it callable on a non-addressable config
+	_, err := c.checked()
+	return err
+}
+
+// checked is c as NewProvider keeps it, its Name enforced and its defaults
+// filled, or Validate's refusal.
+func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: returns a checked copy, leaving c the caller's
 	if err := checkSettingURL("IssuerURL", c.IssuerURL, true); err != nil {
-		return err
+		return Config{}, err
 	}
 	if c.ClientID == "" {
-		return fmt.Errorf("%w: ClientID is required", ErrConfigInvalid)
+		return Config{}, fmt.Errorf("%w: ClientID is required", ErrConfigInvalid)
 	}
 	if err := checkSettingURL("RedirectURL", c.RedirectURL, false); err != nil {
-		return err
+		return Config{}, err
 	}
+	name, err := access.NormalizeDisplayName(c.Name, maxNameRunes)
+	if err != nil {
+		return Config{}, fmt.Errorf("%w: Name: %w", ErrConfigInvalid, err)
+	}
+	c.Name = name
 	if c.Scopes != nil && !slices.Contains(c.Scopes, scopeOpenID) {
-		return fmt.Errorf("%w: Scopes must include %q", ErrConfigInvalid, scopeOpenID)
+		return Config{}, fmt.Errorf("%w: Scopes must include %q", ErrConfigInvalid, scopeOpenID)
 	}
 	if c.HTTPClient != nil && c.HTTPClient.Timeout < 0 {
-		return fmt.Errorf("%w: HTTPClient.Timeout must not be negative", ErrConfigInvalid)
+		return Config{}, fmt.Errorf("%w: HTTPClient.Timeout must not be negative", ErrConfigInvalid)
 	}
-	filled := c.withDefaults()
-	return checkFlowFits(&filled)
+	c = c.withDefaults()
+	if err := checkFlowFits(&c); err != nil {
+		return Config{}, err
+	}
+	return c, nil
 }
 
 // withDefaults is c with the Scopes, FlowSealer and Now NewProvider uses
 // when they are unset. A sealed value's length depends only on its
-// payload's, so Validate's fit check under a new ephemeral sealer holds for
-// the one NewProvider keeps.
+// payload's, so a fit check under one ephemeral sealer holds for any other.
 func (c Config) withDefaults() Config { //nolint:gocritic // hugeParam: returns a filled copy, leaving c the caller's
 	c.Scopes = slices.Clone(c.Scopes)
 	if c.Scopes == nil {
@@ -132,19 +154,19 @@ type Provider struct {
 	cfg      Config
 }
 
-// NewProvider refuses a cfg that fails Validate, then fetches discovery
-// and the JWK Set through cfg's client, following no redirect; no error
-// names a URL. It fails with ErrDiscovery when either could not be fetched
-// or answered other than 200, and with ErrProviderInvalid when the provider
-// answered with a body past 1 MiB, a document that is not one JSON object,
-// names another issuer, has no accepted algorithm or, naming the field, an
-// endpoint outside the https rule (http only under a loopback http
-// issuer), or a JWK Set that is malformed or holds no usable key.
+// NewProvider refuses a cfg that fails Validate, then fetches discovery and the
+// JWK Set through cfg's client, following no redirect; no error names a URL. It
+// fails with access.ErrOIDCDiscovery when either could not be fetched or
+// answered other than 200, and with access.ErrOIDCProviderInvalid when the
+// provider answered with a body past 1 MiB, a document that is not one JSON
+// object, names another issuer, has no accepted algorithm or, naming the field,
+// an endpoint outside the https rule (http only under a loopback http issuer),
+// or a JWK Set that is malformed or holds no usable key.
 func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:gocritic // hugeParam: by value, so the caller's config stays its own while NewProvider fills defaults
-	if err := cfg.Validate(); err != nil {
+	cfg, err := cfg.checked()
+	if err != nil {
 		return nil, err
 	}
-	cfg = cfg.withDefaults()
 	cfg.HTTPClient = providerClient(cfg.HTTPClient)
 	doc, err := discovery.Fetch(ctx, cfg.HTTPClient, cfg.IssuerURL)
 	if err != nil {
@@ -162,13 +184,14 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 	}, nil
 }
 
-// providerFailure is err from discovery under ErrProviderInvalid when the
-// provider answered with what discovery refuses, else under ErrDiscovery.
+// providerFailure is err from discovery under access.ErrOIDCProviderInvalid
+// when the provider answered with what discovery refuses, else under
+// access.ErrOIDCDiscovery.
 func providerFailure(err error) error {
 	if errors.Is(err, discovery.ErrDocument) || errors.Is(err, discovery.ErrKeys) {
-		return fmt.Errorf("%w: %w", ErrProviderInvalid, err)
+		return fmt.Errorf("%w: %w", access.ErrOIDCProviderInvalid, err)
 	}
-	return fmt.Errorf("%w: %w", ErrDiscovery, err)
+	return fmt.Errorf("%w: %w", access.ErrOIDCDiscovery, err)
 }
 
 // Issuer returns cfg.IssuerURL, the issuer every ID token this provider
@@ -183,7 +206,7 @@ func (p *Provider) LogValue() slog.Value {
 }
 
 // oauth2Config builds the per-call client config without the secret; only
-// Finish's code exchange sets it.
+// finish's code exchange sets it.
 func (p *Provider) oauth2Config() oauth2.Config {
 	return oauth2.Config{
 		ClientID:    p.cfg.ClientID,

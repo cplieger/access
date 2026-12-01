@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // oidcInvite accepts the invite stored under hash for claims' identity:
@@ -13,38 +13,39 @@ import (
 // begun before a restart or a Policy change meets both again. Then
 // acceptOIDC creates the account under the name provisionName gives. A
 // name taken or absent commits nothing and answers OutcomeNotLinked, its
-// PendingLink holding the invite.
-func (s *Service) oidcInvite(ctx context.Context, r Rules, c Client, hash access.Hash, claims oidc.Claims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Claims
+// pending link holding the invite.
+func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
-		return OIDCOutcome{}, err
+		return oidcResult{}, err
 	}
 	if !admitted {
-		return OIDCOutcome{}, s.refuseInvite(ctx, c)
+		return oidcResult{}, s.refuseInvite(ctx, c)
 	}
 	name, named := provisionName(claims)
 	in, err := s.acceptOIDC(ctx, r, c, hash, claims.Identity, name, nil)
 	switch {
 	case err != nil:
-		return OIDCOutcome{}, err
+		return oidcResult{}, err
 	case in.User != nil:
-		return OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}, nil
+		return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 	}
-	pending := pendingLink(claims)
-	pending.Invite = hash
+	link := pendingFor(claims)
+	link.Invite = hash.Reveal()
 	if named {
-		pending.SuggestedUsername = suggestedName(name)
+		link.Suggested = suggestedName(name)
 	}
-	return OIDCOutcome{Kind: OutcomeNotLinked, Pending: pending}, nil
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: link}, nil
 }
 
 // createPendingInvite is CreatePendingOIDC's invite arm: the invite read
 // (access.ErrTokenInvalid) and the Policy, then acceptOIDC under name, a
 // taken one ErrUsernameTaken.
-func (s *Service) createPendingInvite(ctx context.Context, r Rules, c Client, pending PendingLink, name string) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and pending link
-	if err := s.inviteAuthorized(ctx, pending.Invite); err != nil {
+func (s *Service) createPendingInvite(ctx context.Context, r opRules, c Client, link *pendingLink, name string) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+	hash := link.invite()
+	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return SignedIn{}, err
 	}
-	return s.acceptOIDC(ctx, r, c, pending.Invite, pending.Identity, name, ErrUsernameTaken)
+	return s.acceptOIDC(ctx, r, c, hash, link.identity(), name, ErrUsernameTaken)
 }
 
 // inviteAuthorized reads the invite stored under hash and asks the Policy
@@ -76,7 +77,7 @@ func (s *Service) refuseInvite(ctx context.Context, c Client) error { //nolint:g
 // returns the zero SignedIn; else acceptIn creates the account under name
 // with the invite's role, signed in by OIDC. A spent invite or a refused
 // issuer is access.ErrTokenInvalid.
-func (s *Service) acceptOIDC(ctx context.Context, r Rules, c Client, hash access.Hash, id access.OIDCIdentity, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash access.Hash, id access.OIDCIdentity, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var acc accepted
 	in, err := s.createSession(ctx, r, c, &sessionOp{
 		method: access.MethodOIDC,

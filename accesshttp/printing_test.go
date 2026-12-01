@@ -23,7 +23,6 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 const (
@@ -95,7 +94,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		// public challenge state, and a public origin.
 		Types: []string{
 			"time.Time", "netip.Addr", "http.Client", "slog.Logger",
-			"access.Authenticator", "ratelimit.Limiter", "webauthn.Ceremony", "webauthn.Origin",
+			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony", "access.Origin",
 		},
 		Fields: []string{
 			"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",
@@ -110,12 +109,11 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
 			"access.Principal.KeyLabel",
 			"access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
-			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Scopes",
+			"oidc.Config.IssuerURL", "oidc.Config.ClientID", "oidc.Config.RedirectURL", "oidc.Config.Name", "oidc.Config.Scopes",
 			// The discovered public endpoints and algorithm rows, and the key
 			// set: the jwks_uri and the public keys fetched from it.
 			"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.keys",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
-			"account.PendingLink.Email", "account.PendingLink.UsernameHint", "account.PendingLink.SuggestedUsername", "account.Provision.Role",
 			"account.Client.Host", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username", "account.SetupPasskey.Username",
 			"account.AcceptInvite.Username", "account.NewUser.Username", "account.NewUser.Role",
@@ -170,7 +168,7 @@ func inventory(t *testing.T) []inventoryRow {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: printingClientSecret})
 	ocfg := oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
-		RedirectURL: testCallback, HTTPClient: idp.Client(),
+		RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 	}
 	provider, err := oidc.NewProvider(t.Context(), ocfg)
 	if err != nil {
@@ -225,7 +223,7 @@ func inventory(t *testing.T) []inventoryRow {
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash, Secure: true}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
-	origin, err := webauthn.ParseOrigin(testOrigin)
+	origin, err := access.ParseOrigin(testOrigin)
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
@@ -376,7 +374,7 @@ func checkRequestLogs(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: testIssuer, ClientSecret: clientSecret})
 		p, err := oidc.NewProvider(t.Context(), oidc.Config{
 			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(printingClientSecret),
-			RedirectURL: testCallback, HTTPClient: idp.Client(),
+			RedirectURL: testCallback, HTTPClient: idp.Client(), Name: "Authelia",
 		})
 		if err != nil {
 			t.Fatalf("oidc.NewProvider: %v", err)

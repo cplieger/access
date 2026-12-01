@@ -55,7 +55,8 @@ func TestSignInWithCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u, ticket, secret := codeTicket(t, f, clientAt(1))
-		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret))
+		minted := totp.Step(time.Now()) // the sign-in may run a step later, inside the window
+		out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, minted))
 		if err != nil || out.Pending != nil || out.SignedIn.User == nil || out.SignedIn.User.ID != u.ID {
 			t.Fatalf("SignInWithCode = %+v, %v, want alice signed in", out.Pending, err)
 		}
@@ -68,8 +69,8 @@ func TestSignInWithCode(t *testing.T) {
 		if live(f, ticket) {
 			t.Error("the ticket outlived the sign-in it completed")
 		}
-		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != totp.Step(time.Now()) {
-			t.Errorf("LastStep = %d, want the matched step %d (RFC 6238 §5.2: accepted once)", rec.LastStep, totp.Step(time.Now()))
+		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != minted {
+			t.Errorf("LastStep = %d, want the matched step %d (RFC 6238 §5.2: accepted once)", rec.LastStep, minted)
 		}
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
 			t.Error("a matched code left its failure record")
@@ -619,7 +620,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
-		return f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(dev.Assert(browserJSON(t, pc.Assertion))))
+		return f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 	}
 	t.Run("signs_in", func(t *testing.T) {
 		t.Parallel()
@@ -655,11 +656,11 @@ func TestSecondFactorPasskey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
-		body := dev.Assert(browserJSON(t, pc.Assertion))
+		body := dev.Assert(pc.Options)
 		if _, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); err != nil {
 			t.Fatalf("first finish = %v", err)
 		}
-		if _, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrCeremonyInvalid) {
+		if _, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("the finish replayed = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -748,9 +749,9 @@ func TestOIDCSignInNeverAskedForTheCode(t *testing.T) {
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	sealTOTP(t, f.mem, sealer, u)
 	linkIdentity(t, f.mem, u, f.rig.identity())
-	flow, claims := f.rig.signInFlow(t)
-	out, err := f.complete(t, localClient, flow, claims)
+	cb := f.signInFlow(t)
+	out, err := f.complete(t, localClient, cb)
 	if err != nil || out.Kind != account.OutcomeSignedIn {
-		t.Fatalf("OIDCComplete for a TOTP user = %+v, %v; want a session", out, err)
+		t.Fatalf("OIDCFinish for a TOTP user = %+v, %v; want a session", out, err)
 	}
 }

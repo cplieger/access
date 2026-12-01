@@ -6,7 +6,8 @@ import type {
 } from "@cplieger/reactive/fetch";
 import {
   list,
-  parseCeremonyResponse,
+  parseCreationCeremonyResponse,
+  parseRequestCeremonyResponse,
   parseKeyCreatedResponse,
   parseKeyView,
   parseMeResponse,
@@ -137,7 +138,9 @@ export interface AuthClient {
   state(): Promise<ApiResult<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<ApiResult<SignInOutcome>>;
-  setupPasskeyBegin(r: SetupPasskeyBeginRequest): Promise<ApiResult<CeremonyResponse>>;
+  setupPasskeyBegin(
+    r: SetupPasskeyBeginRequest,
+  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   setupPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -146,7 +149,9 @@ export interface AuthClient {
   /** A pending sign-in's code step; continue with the answer's newest ticket. */
   loginCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
   /** loginSecondPasskey's begin: a ceremony limited to the ticket's user's passkeys. */
-  loginSecondPasskeyBegin(r: TicketRequest): Promise<ApiResult<CeremonyResponse>>;
+  loginSecondPasskeyBegin(
+    r: TicketRequest,
+  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   loginSecondPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -156,7 +161,9 @@ export interface AuthClient {
   /** A set_credential step's password: signed_in, or pending enrol under "Require a second factor". */
   loginSetPassword(ticket: string, password: string): Promise<ApiResult<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
-  loginSetPasskeyBegin(r: TicketRequest): Promise<ApiResult<CeremonyResponse>>;
+  loginSetPasskeyBegin(
+    r: TicketRequest,
+  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   loginSetPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -166,14 +173,15 @@ export interface AuthClient {
   /** Binds the authenticator pendingTOTPBegin showed and completes the sign-in. */
   pendingTOTPFinish(ticket: string, code: string): Promise<ApiResult<EnrolmentOutcome>>;
   /** pendingPasskey's begin: a registration for the ticket's user. */
-  pendingPasskeyBegin(r: TicketRequest): Promise<ApiResult<CeremonyResponse>>;
+  pendingPasskeyBegin(
+    r: TicketRequest,
+  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   pendingPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
   ): Promise<ApiResult<EnrolmentOutcome>>;
-  loginPasskeyBegin(o?: {
-    readonly mediation?: "conditional";
-  }): Promise<ApiResult<CeremonyResponse>>;
+  /** A modal and a conditional sign-in begin alike; signInWithPasskey sets the mediation. */
+  loginPasskeyBegin(): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   loginPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -195,7 +203,9 @@ export interface AuthClient {
   /** Only while state().registration is not "off": signed in, pending enrol under the rule, or waiting. */
   registerPassword(r: RegisterPasswordRequest): Promise<ApiResult<RegistrationOutcome>>;
   /** signUpWithPasskey's begin. */
-  registerPasskeyBegin(r: RegisterPasskeyBeginRequest): Promise<ApiResult<CeremonyResponse>>;
+  registerPasskeyBegin(
+    r: RegisterPasskeyBeginRequest,
+  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   registerPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -217,7 +227,7 @@ export interface AuthClient {
   removeTOTP(proof?: SecondFactorProof): Promise<ApiResult<void>>;
   /** Under recent sign-in and HTTPS, with a current code or passkey: the new code, shown once. */
   regenerateRecoveryCode(proof: SecondFactorProof): Promise<ApiResult<RecoveryCodeResponse>>;
-  stepUpPasskeyBegin(): Promise<ApiResult<CeremonyResponse>>;
+  stepUpPasskeyBegin(): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   stepUpPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -227,7 +237,9 @@ export interface AuthClient {
   removePassword(r: PasswordRemoveRequest): Promise<ApiResult<void>>;
   passkeys(): Promise<ApiResult<readonly PasskeyView[]>>;
   /** proof while methods.second_factor_held. */
-  passkeyRegisterBegin(proof?: SecondFactorProof): Promise<ApiResult<CeremonyResponse>>;
+  passkeyRegisterBegin(
+    proof?: SecondFactorProof,
+  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   passkeyRegisterFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -251,9 +263,11 @@ export interface AuthClient {
   /** The label follows createKey's rule; the key's own label is free, so a key can be recased. */
   renameKey(id: number, r: NameRequest): Promise<ApiResult<void>>;
   /**
-   * A new secret for the same key, which needs recent auth. The old secret
-   * keeps working until the new one is first used or details.previous_until
-   * passes, so a leaked key is revoked, not rotated.
+   * A new secret for the same key, which needs recent auth. The secret the
+   * key's clients use keeps working until the new one is first used or
+   * details.previous_until passes. Rotating again while it still works keeps
+   * it and its previous_until, and the secret the earlier rotation answered
+   * stops working at once. A leaked key is revoked, not rotated.
    */
   rotateKey(id: number): Promise<ApiResult<KeyCreatedResponse>>;
   revokeKey(id: number): Promise<ApiResult<void>>;
@@ -365,14 +379,14 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
     setupPasskeyBegin: (r) =>
-      json("POST", p("/setup/passkey/begin"), parseCeremonyResponse, { body: r }),
+      json("POST", p("/setup/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     setupPasskeyFinish: (c, cred) =>
       json("POST", p("/setup/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),
     loginCode: (ticket, code) =>
       json("POST", p("/login/code"), parseSignInOutcome, { body: { ticket, code } }),
     loginSecondPasskeyBegin: (r) =>
-      json("POST", p("/login/second-passkey/begin"), parseCeremonyResponse, { body: r }),
+      json("POST", p("/login/second-passkey/begin"), parseRequestCeremonyResponse, { body: r }),
     loginSecondPasskeyFinish: (c, cred) =>
       json("POST", p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     loginRecoveryCode: (ticket, code) =>
@@ -380,7 +394,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     loginSetPassword: (ticket, password) =>
       json("POST", p("/login/set-password"), parseSignInOutcome, { body: { ticket, password } }),
     loginSetPasskeyBegin: (r) =>
-      json("POST", p("/login/set-passkey/begin"), parseCeremonyResponse, { body: r }),
+      json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     loginSetPasskeyFinish: (c, cred) =>
       json("POST", p("/login/set-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     pendingTOTPBegin: (r) =>
@@ -388,15 +402,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     pendingTOTPFinish: (ticket, code) =>
       json("POST", p("/pending/totp/finish"), parseEnrolmentOutcome, { body: { ticket, code } }),
     pendingPasskeyBegin: (r) =>
-      json("POST", p("/pending/passkey/begin"), parseCeremonyResponse, { body: r }),
+      json("POST", p("/pending/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     pendingPasskeyFinish: (c, cred) =>
       json("POST", p("/pending/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
-    loginPasskeyBegin: (q) =>
-      json(
-        "POST",
-        p(`/login/passkey/begin${query({ mediation: q?.mediation })}`),
-        parseCeremonyResponse,
-      ),
+    loginPasskeyBegin: () => json("POST", p("/login/passkey/begin"), parseRequestCeremonyResponse),
     loginPasskeyFinish: (c, cred) =>
       json("POST", p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     logout: () => empty("POST", p("/logout")),
@@ -415,7 +424,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     registerPassword: (r) =>
       json("POST", p("/register/password"), parseRegistrationOutcome, { body: r }),
     registerPasskeyBegin: (r) =>
-      json("POST", p("/register/passkey/begin"), parseCeremonyResponse, { body: r }),
+      json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
       json("POST", p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => json("GET", p("/me"), parseMeResponse),
@@ -429,7 +438,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     removeTOTP: (proof) => empty("DELETE", p("/totp"), proof),
     regenerateRecoveryCode: (proof) =>
       json("POST", p("/recovery-code"), parseRecoveryCodeResponse, { body: proof }),
-    stepUpPasskeyBegin: () => json("POST", p("/stepup/passkey/begin"), parseCeremonyResponse),
+    stepUpPasskeyBegin: () =>
+      json("POST", p("/stepup/passkey/begin"), parseRequestCeremonyResponse),
     stepUpPasskeyFinish: (c, cred) =>
       f.requestRaw<undefined>("POST", p("/stepup/passkey/finish"), {
         ...finish(c, cred),
@@ -442,7 +452,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json(
         "POST",
         p("/passkeys/begin"),
-        parseCeremonyResponse,
+        parseCreationCeremonyResponse,
         proof === undefined ? {} : { body: proof },
       ),
     passkeyRegisterFinish: (c, cred) =>

@@ -9,9 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // Config configures a Service. It has no LogValue or Format: it is a
@@ -25,9 +23,13 @@ type Config struct {
 	Authenticator *access.Authenticator
 	Hasher        *access.Hasher
 	Limiter       *ratelimit.Limiter
-	RP            func() *webauthn.RelyingParty // nil func or nil result: passkeys off
-	OIDC          func() *oidc.Provider         // likewise for OIDC
-	Rules         func() Rules                  // read once per operation (hot reload)
+	Passkeys      PasskeyMethod // webauthn.Method; the zero value wires none
+	OIDC          OIDCMethod    // oidc.Method; the zero value wires none
+	// PendingSealer seals the pending cookie a not-linked single sign-on
+	// callback sets; nil is an ephemeral sealer, whose links a restart
+	// drops, and a non-nil Sealer must hold a key.
+	PendingSealer *access.Sealer
+	Rules         func() Rules // read once per operation (hot reload)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig

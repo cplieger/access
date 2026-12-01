@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
-	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -23,7 +22,7 @@ const testCallback = testOrigin + "/api/auth/oidc/callback"
 
 // useIdP starts an IdP for o, presenting testIssuer unless o.URL names
 // another, and makes its Provider, sealing flows with sealer (nil: the
-// Provider's own), the one Config.OIDC returns.
+// Provider's own), the one Config.OIDC resolves to.
 func (e *env) useIdP(t testing.TB, o accesstest.IdPOptions, sealer *access.Sealer) *accesstest.IdP {
 	t.Helper()
 	if o.URL == "" {
@@ -31,6 +30,7 @@ func (e *env) useIdP(t testing.TB, o accesstest.IdPOptions, sealer *access.Seale
 	}
 	idp := accesstest.NewIdP(t, o)
 	e.provider.Store(newProvider(t, idp, sealer))
+	e.idp = idp
 	return idp
 }
 
@@ -38,7 +38,7 @@ func newProvider(t testing.TB, idp *accesstest.IdP, sealer *access.Sealer) *oidc
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: testCallback, HTTPClient: idp.Client(), FlowSealer: sealer,
+		RedirectURL: testCallback, HTTPClient: idp.Client(), FlowSealer: sealer, Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
@@ -186,19 +186,57 @@ func (e *env) sessionFlow(t testing.TB, b *browser, idp *accesstest.IdP, route, 
 	return e.callback(t, b, cb)
 }
 
-// pendingCookie seals p as the handler's pending-link cookie.
-func (e *env) pendingCookie(t testing.TB, p pendingPayload) *http.Cookie {
+// The addresses a test's own pending flow begins and returns from: neither
+// is testClientIP, and each takes one request, so the flow charges none of
+// a scenario's limits.
+const (
+	pendingStartRemote    = "198.51.100.71:4000"
+	pendingCallbackRemote = "198.51.100.72:4000"
+)
+
+// notLinkedCookie runs a sign-in flow at the IdP useIdP last started for an
+// identity no account is linked to, and answers the pending cookie its
+// callback set.
+func (e *env) notLinkedCookie(t testing.TB) *http.Cookie {
 	t.Helper()
-	payload, err := json.Marshal(p)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
+	b := newBrowser(t)
+	rt := e.route(t, "authOIDCStartSignIn")
+	r := get(rt, "")
+	r.RemoteAddr = pendingStartRemote
+	return e.followToPending(t, b, location(t, b.send(rt, r)))
+}
+
+// notLinkedInviteCookie is notLinkedCookie for an invite flow of token whose
+// name is taken.
+func (e *env) notLinkedInviteCookie(t testing.TB, token access.Secret) *http.Cookie {
+	t.Helper()
+	b := newBrowser(t)
+	rt := e.route(t, "authInviteAcceptOIDC")
+	r := request(rt, jsonBody(t, TokenRequest{Token: token.Reveal()}))
+	r.RemoteAddr = pendingStartRemote
+	w := b.send(rt, r)
+	var out OIDCStartResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("invite start = %d %s, want 200 OIDCStartResponse", w.Code, w.Body.String())
 	}
-	sealed, err := e.h.pending.Seal(pendingPurpose, payload, time.Now().Add(pendingLifetime))
-	if err != nil {
-		t.Fatalf("Seal: %v", err)
+	return e.followToPending(t, b, out.URL)
+}
+
+// followToPending follows authURL through e's IdP back to the callback,
+// which must answer not linked, and answers the pending cookie it set.
+func (e *env) followToPending(t testing.TB, b *browser, authURL string) *http.Cookie {
+	t.Helper()
+	cb := authorize(t, e.idp, authURL)
+	cb.RemoteAddr = pendingCallbackRemote
+	w := e.callback(t, b, cb)
+	if loc := location(t, w); loc != "/signin?oidc=not_linked" {
+		t.Fatalf("callback Location %q, want /signin?oidc=not_linked", loc)
 	}
-	cfg := pendingCookie(e.authn.Cookie())
-	return &http.Cookie{Name: cfg.CookieName(true), Value: sealed}
+	c := cookieNamed(w, e.pendingCookieName())
+	if c == nil || c.Value == "" {
+		t.Fatalf("callback cookies %v, want the pending cookie", w.Result().Cookies())
+	}
+	return c
 }
 
 // flowCookieName is the flow cookie's name on testOrigin.
@@ -208,9 +246,13 @@ func (e *env) flowCookieName() string {
 }
 
 // pendingCookieName is the pending-link cookie's name on testOrigin.
-func (e *env) pendingCookieName() string {
+func (e *env) pendingCookieName() string { return e.pendingCookieNameOn(true) }
+
+// pendingCookieNameOn is the pending-link cookie's name on a request
+// secure as secure.
+func (e *env) pendingCookieNameOn(secure bool) string {
 	cfg := e.authn.Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
-	return cfg.CookieName(true)
+	return cfg.CookieName(secure)
 }
 
 // location is w's redirect target, failing unless w is a 302.

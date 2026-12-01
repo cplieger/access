@@ -44,6 +44,8 @@ export {
   authCode,
   authReason,
   parseCeremonyResponse,
+  parseCreationCeremonyResponse,
+  parseRequestCeremonyResponse,
   parseCodeRequest,
   parseCurrentSessionView,
   parseInviteAcceptRequest,

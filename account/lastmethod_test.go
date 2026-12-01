@@ -36,7 +36,7 @@ func newProvider(t testing.TB, idp *accesstest.IdP) *oidc.Provider {
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: "https://" + rpID + "/auth/oidc/callback", HTTPClient: &http.Client{Timeout: 10 * time.Second},
+		RedirectURL: "https://" + rpID + "/auth/oidc/callback", HTTPClient: &http.Client{Timeout: 10 * time.Second}, Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
@@ -98,8 +98,8 @@ func (e lastMethodEnv) fixture(t *testing.T) *pwFixture {
 	return newPW(t, pwOptions{
 		rules: func() account.Rules { return e.rules },
 		edit: func(c *account.Config) {
-			c.RP = func() *webauthn.RelyingParty { return e.rp }
-			c.OIDC = func() *oidc.Provider { return e.provider }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return e.rp })
+			c.OIDC = oidc.Method(func() *oidc.Provider { return e.provider })
 		},
 	})
 }
@@ -163,7 +163,7 @@ func removalTxs(t *testing.T, rp *webauthn.RelyingParty, remove func(*pwFixture,
 		edit: func(c *account.Config) {
 			rec = &txRecorder{Store: c.Store}
 			c.Store = rec
-			c.RP = func() *webauthn.RelyingParty { return rp }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		},
 	})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
@@ -386,7 +386,7 @@ func TestLastMethodUsableSeesTheUpdate(t *testing.T) {
 				return true
 			}}
 		},
-		edit: func(c *account.Config) { c.RP = func() *webauthn.RelyingParty { return rp } },
+		edit: func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
 	})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	addPasskey(t, p.mem, u, rpID)
@@ -494,7 +494,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 				f.p = newPW(t, pwOptions{
 					store: f.fs,
 					hooks: account.Hooks{AfterVerify: f.hk.hook},
-					edit:  func(c *account.Config) { c.RP = func() *webauthn.RelyingParty { return rp } },
+					edit:  func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp }) },
 				})
 				f.u = passwordUser(t, f.p.mem, f.p.hasher, "alice", goodPassword)
 				f.usable = addPasskey(t, f.p.mem, f.u, rpID)

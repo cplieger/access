@@ -17,7 +17,7 @@ const noContent: Answer = { status: 204 };
 const me: Answer = { status: 200, body: fixture("MeResponse") };
 const request: Answer = {
   status: 200,
-  body: { ceremony: "c-get", public_key: { publicKey: { challenge: "Y2g" } } },
+  body: { ceremony: "c-get", public_key: { challenge: "Y2g" } },
 };
 
 forbidStorage();

@@ -29,7 +29,6 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
-	"github.com/cplieger/access/webauthn"
 )
 
 // TestOpCodesFromProducers holds opAnswers against each route's serve
@@ -384,7 +383,7 @@ var refutedReasons = func() []refutedReason {
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
 		"authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
-	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin answers a BeginRequest with no Redirect, so Begin's ErrRedirectTooLong arm cannot fire there",
+	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
 	return out
 }()
@@ -394,9 +393,9 @@ type refutedReason struct {
 	code                     access.Code
 }
 
-// oidcConfigRefuted is why no validated configuration reaches an
-// oidc.ErrConfigInvalid arm of Begin or Finish.
-const oidcConfigRefuted = "Begin's and Finish's session-cookie Validate arms are ruled out by access.New validating the Authenticator's cookie config in Config.resolve; Begin's seal arm by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces"
+// oidcConfigRefuted is why no validated configuration reaches Begin's
+// oidc.ErrConfigInvalid arm.
+const oidcConfigRefuted = "Begin's seal arm is ruled out by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces at access.New"
 
 // refuted is each path the analysis follows that the runtime rules out: a
 // code the route's producers seem to answer, or, with leaf set, an error
@@ -406,11 +405,11 @@ var refuted = []struct {
 	code                   access.Code
 }{
 	{route: "authKeyCreate", code: access.CodeNotFound, invariant: "serveKeyCreate passes account.As(c.p), which is never out of band, so admitMinter picks OpCreateOwnKey and the ErrNotFound arm for OpCreateKeyFor in authorizeMint cannot run"},
-	{route: "authOIDCStartSignIn", code: access.CodeBadRequest, invariant: "the sign-in query decode's signInTarget replaces a redirect over oidc.MaxRedirectBytes with /, so Begin's ErrRedirectTooLong arm cannot fire"},
-	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "serveOIDCStartSignIn begins IntentSignIn with no session or user, which BeginRequest.check's sign-in arm accepts, and Begin skips its Sec-Fetch-Site check for a sign-in"},
-	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "startSessionFlow refuses a Sec-Fetch-Site other than same-origin before Begin and passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which BeginRequest.check's session-bound arms accept"},
-	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "startSessionFlow refuses a Sec-Fetch-Site other than same-origin before Begin and passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which BeginRequest.check's session-bound arms accept"},
-	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "serveInviteAcceptOIDC refuses a Sec-Fetch-Site other than same-origin before Begin and passes AcceptInviteOIDCBegin's request, IntentInvite with a 64-byte hex SHA-256 and no redirect, which BeginRequest.check's invite arm accepts"},
+	{route: "authOIDCStartSignIn", code: access.CodeBadRequest, invariant: "the sign-in query decode's signInTarget replaces a redirect over access.MaxOIDCRedirectBytes with /, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
+	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts, and the engine's begin skips its Sec-Fetch-Site check for a sign-in"},
+	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
+	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
+	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "serveInviteAcceptOIDC refuses a Sec-Fetch-Site other than same-origin before AcceptInviteOIDCBegin, whose request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authOIDCCallback", code: access.CodeUsernameTaken, invariant: "oidcInvite reads the name inside the Update that creates the account and commits nothing when it is taken, so acceptIn's ErrUsernameTaken refusal of a store's CreateUser cannot fire on the callback under a serialisable Update"},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
 	{route: "authSetupPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with ticketMint's unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
@@ -433,7 +432,6 @@ var refuted = []struct {
 	{route: "authOIDCStartLink", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authOIDCStartStepUp", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authInviteAcceptOIDC", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCCallback", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 }
 
 const modulePath = "github.com/cplieger/access"
@@ -448,7 +446,6 @@ const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only o
 var producerErrors = map[string]error{
 	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
 	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
-	modulePath + "/accesshttp.errPendingTooLarge":        errPendingTooLarge,
 	modulePath + "/accesshttp.requestError":              &requestError{reason: "x"},
 	modulePath + ".ErrRecentAuthRequired":                access.ErrRecentAuthRequired,
 	modulePath + ".ErrUnauthenticated":                   access.ErrUnauthenticated,
@@ -496,9 +493,10 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrDuplicateCredential":       account.ErrDuplicateCredential,
 	modulePath + "/account.ErrUnknownScope":              account.ErrUnknownScope,
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,
-	modulePath + "/account.ErrCeremonyInvalid":           account.ErrCeremonyInvalid,
+	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
+	modulePath + "/account.ErrPendingTooLarge":           account.ErrPendingTooLarge,
 	modulePath + "/account.ErrNotFound":                  account.ErrNotFound,
 	modulePath + "/account.ErrInvalidCredentials":        account.ErrInvalidCredentials,
 	modulePath + "/account.ErrPolicyRefused":             account.ErrPolicyRefused,
@@ -515,21 +513,20 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,
 	modulePath + "/account.ErrTOTPDisabled":              account.ErrTOTPDisabled,
 	modulePath + "/account.ErrSecondFactorUnavailable":   account.ErrSecondFactorUnavailable,
-	modulePath + "/webauthn.ErrResponseTooLarge":         webauthn.ErrResponseTooLarge,
-	modulePath + "/webauthn.ErrNotDiscoverable":          webauthn.ErrNotDiscoverable,
-	modulePath + "/webauthn.ErrUnknownCredential":        webauthn.ErrUnknownCredential,
-	modulePath + "/webauthn.OriginError":                 &webauthn.OriginError{Reason: webauthn.RejectNotAllowlisted},
+	modulePath + ".ErrPasskeyResponseTooLarge":           access.ErrPasskeyResponseTooLarge,
+	modulePath + ".ErrNotDiscoverable":                   access.ErrNotDiscoverable,
+	modulePath + ".ErrUnknownCredential":                 access.ErrUnknownCredential,
+	modulePath + ".OriginError":                          &access.OriginError{Reason: access.OriginRejectNotAllowlisted},
 	modulePath + "/ratelimit.RefusedError":               &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second},
-	modulePath + "/oidc.ErrRedirectTooLong":              oidc.ErrRedirectTooLong,
-	modulePath + "/oidc.ErrStaleAuthentication":          oidc.ErrStaleAuthentication,
-	modulePath + "/oidc.ErrFlowInvalid":                  oidc.ErrFlowInvalid,
-	modulePath + "/oidc.ErrExchange":                     oidc.ErrExchange,
-	modulePath + "/oidc.ErrTokenInvalid":                 oidc.ErrTokenInvalid,
-	modulePath + "/oidc.ErrNonceMismatch":                oidc.ErrNonceMismatch,
-	modulePath + "/oidc.ProviderError":                   &oidc.ProviderError{Code: "access_denied"},
+	modulePath + ".ErrOIDCRedirectTooLong":               access.ErrOIDCRedirectTooLong,
+	modulePath + ".ErrOIDCStaleAuthentication":           access.ErrOIDCStaleAuthentication,
+	modulePath + ".ErrOIDCFlowInvalid":                   access.ErrOIDCFlowInvalid,
+	modulePath + ".ErrOIDCExchange":                      access.ErrOIDCExchange,
+	modulePath + ".ErrOIDCTokenInvalid":                  access.ErrOIDCTokenInvalid,
+	modulePath + ".ErrOIDCNonceMismatch":                 access.ErrOIDCNonceMismatch,
+	modulePath + ".OIDCProviderError":                    &access.OIDCProviderError{Code: "access_denied"},
 	modulePath + "/oidc.ErrConfigInvalid":                oidc.ErrConfigInvalid,
 	modulePath + ".ErrSealTooLarge":                      access.ErrSealTooLarge,
-	modulePath + "/webauthn.ErrCeremonyUnbound":          webauthn.ErrCeremonyUnbound,
 	modulePath + ".ErrHashInvalid":                       access.ErrHashInvalid,
 	modulePath + ".ErrInvalidKeyPrefix":                  access.ErrInvalidKeyPrefix,
 	modulePath + ".ErrSealExpired":                       access.ErrSealExpired,
@@ -750,15 +747,18 @@ type producers struct {
 	fieldDefs    map[*types.Var]map[string][]varDef // each assignment to a variable's field, by its path
 	fieldAssigns map[types.Object][]varDef          // each assignment to a struct field, by the field
 	fieldLists   map[string]*fieldList
-	strBusy      map[strKey]bool
-	bearing      map[string]bool
-	policy       *types.TypeName
-	policyError  *types.TypeName
-	module       string
-	root         string
-	concrete     []types.Type
-	iter         int
-	changed      bool
+	// setFields is each func field of an operation set (a struct of
+	// internal/wiring) with every value a module composite literal gives it.
+	setFields   map[*types.Var][]ast.Expr
+	strBusy     map[strKey]bool
+	bearing     map[string]bool
+	policy      *types.TypeName
+	policyError *types.TypeName
+	module      string
+	root        string
+	concrete    []types.Type
+	iter        int
+	changed     bool
 }
 
 var errorType = types.Universe.Lookup("error").Type()
@@ -787,7 +787,14 @@ func loadProducers(t *testing.T) *producers {
 		t.Fatal(err)
 	}
 	module, _, _ := strings.Cut(strings.TrimPrefix(string(mod), "module "), "\n")
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}", "./account", "./accesstest", "./accesshttp")
+	// The engines are loaded beside the packages that call them: account
+	// reaches them only through the operation sets their Method builds.
+	roots := []string{"account", "accesstest", "accesshttp", "webauthn", "oidc"}
+	args := []string{"list", "-export", "-deps", "-f", "{{.ImportPath}}\t{{.Export}}"}
+	for _, r := range roots {
+		args = append(args, "./"+r)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", args...)
 	cmd.Dir = root
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -827,6 +834,7 @@ func loadProducers(t *testing.T) *producers {
 		fieldDefs:    map[*types.Var]map[string][]varDef{},
 		fieldAssigns: map[types.Object][]varDef{},
 		fieldLists:   map[string]*fieldList{},
+		setFields:    map[*types.Var][]ast.Expr{},
 		strBusy:      map[strKey]bool{},
 		bearing:      map[string]bool{},
 		module:       module,
@@ -840,7 +848,7 @@ func loadProducers(t *testing.T) *producers {
 		return os.Open(file)
 	})
 	imp := &moduleImporter{p: p, t: t, gc: gc}
-	for _, path := range []string{"account", "accesstest", "accesshttp"} {
+	for _, path := range roots {
 		if _, err := imp.Import(module + "/" + path); err != nil {
 			t.Fatal(err)
 		}
@@ -949,6 +957,8 @@ func (p *producers) index(f *ast.File) {
 			if fn, ok := p.info.Defs[n.Name].(*types.Func); ok && n.Body != nil {
 				p.decls[fn] = n
 			}
+		case *ast.CompositeLit:
+			p.indexSet(n)
 		case *ast.AssignStmt:
 			switch {
 			case len(n.Lhs) == len(n.Rhs):
@@ -997,6 +1007,57 @@ func (p *producers) index(f *ast.File) {
 		}
 		return true
 	})
+}
+
+// indexSet records the func fields lit sets when it builds an operation
+// set: a struct declared in internal/wiring, which only the engines build.
+func (p *producers) indexSet(lit *ast.CompositeLit) {
+	named, ok := types.Unalias(p.info.TypeOf(lit)).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != p.module+"/internal/wiring" {
+		return
+	}
+	st, ok := named.Underlying().(*types.Struct)
+	if !ok {
+		return
+	}
+	for _, elt := range lit.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		for f := range st.Fields() {
+			if _, isFunc := f.Type().Underlying().(*types.Signature); isFunc && isIdentNamed(kv.Key, f.Name()) {
+				p.setFields[f] = append(p.setFields[f], kv.Value)
+			}
+		}
+	}
+}
+
+// setCall is what call, a call of an operation set's func field, returns in
+// result res over every value the engines give that field, as an interface
+// method's call is over every implementation; false for any other call.
+func (p *producers) setCall(call *ast.CallExpr, res int) (errValue, bool) {
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil, false
+	}
+	s, ok := p.info.Selections[sel]
+	if !ok || s.Kind() != types.FieldVal {
+		return nil, false
+	}
+	vals, ok := p.setFields[s.Obj().(*types.Var)]
+	if !ok {
+		return nil, false
+	}
+	var out errValue
+	for _, v := range vals {
+		if lit, isLit := ast.Unparen(v).(*ast.FuncLit); isLit {
+			out = out.add(p.bind(p.summary(lit, chReturned, res), lit, call))
+			continue
+		}
+		out = out.add(p.callValue(v, "", res))
+	}
+	return out, true
 }
 
 func (p *producers) inModule(pkg *types.Package) bool {
@@ -1698,6 +1759,9 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	}
 	fn, ok := p.callee(call.Fun).(*types.Func)
 	if !ok {
+		if out, isSet := p.setCall(call, index); isSet {
+			return out
+		}
 		if lits := p.closures(call.Fun); lits != nil {
 			var out errValue
 			for _, lit := range lits {

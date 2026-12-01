@@ -37,13 +37,13 @@ const (
 )
 
 // PasskeyDevice is a software WebAuthn authenticator holding one discoverable
-// ES256 credential with "none" attestation. Register and Assert read the
-// options JSON a relying party sends the browser (a {"publicKey": …} object)
-// and return the PublicKeyCredential.toJSON() body the browser sends back.
-// The device answers every options it can parse: it ignores allowCredentials
-// and excludeCredentials, so a test can present a credential a real
-// authenticator would withhold. The exported fields are knobs a test may set
-// between ceremonies; a PasskeyDevice is not safe for concurrent use.
+// ES256 credential with "none" attestation. Register and Assert read the bare
+// WebAuthn L3 options dictionary, as CeremonyResponse.public_key and
+// account.PendingCeremony.Options carry it, and return the
+// PublicKeyCredential.toJSON() body the browser sends back. The device ignores
+// allowCredentials and excludeCredentials, so a test can present a credential
+// a real authenticator would withhold. The exported fields are knobs a test may
+// set between ceremonies; a PasskeyDevice is not safe for concurrent use.
 type PasskeyDevice struct {
 	t   testing.TB
 	key *ecdsa.PrivateKey
@@ -94,26 +94,22 @@ type passkeyCredParam struct {
 }
 
 type passkeyCreationOptions struct {
-	PublicKey *struct {
-		RP struct {
-			ID string `json:"id"`
-		} `json:"rp"`
-		User struct {
-			ID string `json:"id"`
-		} `json:"user"`
-		Challenge  string             `json:"challenge"`
-		Parameters []passkeyCredParam `json:"pubKeyCredParams"`
-		Extensions struct {
-			CredProps bool `json:"credProps"`
-		} `json:"extensions"`
-	} `json:"publicKey"`
+	RP struct {
+		ID string `json:"id"`
+	} `json:"rp"`
+	User struct {
+		ID string `json:"id"`
+	} `json:"user"`
+	Challenge  string             `json:"challenge"`
+	Parameters []passkeyCredParam `json:"pubKeyCredParams"`
+	Extensions struct {
+		CredProps bool `json:"credProps"`
+	} `json:"extensions"`
 }
 
 type passkeyRequestOptions struct {
-	PublicKey *struct {
-		RPID      string `json:"rpId"`
-		Challenge string `json:"challenge"`
-	} `json:"publicKey"`
+	RPID      string `json:"rpId"`
+	Challenge string `json:"challenge"`
 }
 
 type passkeyCredentialJSON[R any] struct {
@@ -143,16 +139,13 @@ type passkeyAssertionJSON struct {
 
 // Register answers credential creation options with a registration body and
 // records the RP ID and user ID for later assertions. It fails the test when
-// the options do not parse, lack a challenge or user ID, offer no ES256
-// parameter, leave the RP ID unknown, or CredentialID is over 65535 bytes.
+// the options do not parse or are wrapped, lack a challenge or user ID, offer
+// no ES256 parameter, leave the RP ID unknown, or CredentialID is over 65535
+// bytes.
 func (d *PasskeyDevice) Register(options []byte) []byte {
 	d.t.Helper()
-	var opts passkeyCreationOptions
-	d.parseOptions("creation", options, &opts)
-	pk := opts.PublicKey
-	if pk == nil {
-		d.t.Fatalf("accesstest: passkey creation options have no publicKey member")
-	}
+	var pk passkeyCreationOptions
+	d.parseOptions("creation", options, &pk)
 	challenge := d.decode("challenge", pk.Challenge)
 	userID := d.decode("user.id", pk.User.ID)
 	es256 := func(p passkeyCredParam) bool { return p.Type == "public-key" && p.Algorithm == coseAlgES256 }
@@ -196,16 +189,13 @@ func (d *PasskeyDevice) Register(options []byte) []byte {
 // Assert answers credential request options with an assertion body signed by
 // the device's key, after incrementing SignCount. The RP ID is the options'
 // rpId, else the last registration's, else Origin's host; the test fails when
-// none is known or the options do not parse or lack a challenge.
+// none is known or the options do not parse, are wrapped or lack a challenge.
 func (d *PasskeyDevice) Assert(options []byte) []byte {
 	d.t.Helper()
 	var opts passkeyRequestOptions
 	d.parseOptions("request", options, &opts)
-	if opts.PublicKey == nil {
-		d.t.Fatalf("accesstest: passkey request options have no publicKey member")
-	}
-	challenge := d.decode("challenge", opts.PublicKey.Challenge)
-	rpID := d.resolveRPID(opts.PublicKey.RPID)
+	challenge := d.decode("challenge", opts.Challenge)
+	rpID := d.resolveRPID(opts.RPID)
 	d.SignCount++
 	clientData := d.clientData("webauthn.get", challenge, rpID)
 	authData := d.authData(rpID, passkeyAssertionFlags)
@@ -228,8 +218,18 @@ func (d *PasskeyDevice) Assert(options []byte) []byte {
 	return credentialBody(d, response, map[string]any{})
 }
 
+// parseOptions decodes a bare options dictionary into into. publicKey is a
+// member of the Credential Management wrapper, never of either dictionary
+// (WebAuthn L3 §5.1.8, §5.1.9).
 func (d *PasskeyDevice) parseOptions(kind string, options []byte, into any) {
 	d.t.Helper()
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(options, &members); err != nil {
+		d.t.Fatalf("accesstest: passkey %s options: %v", kind, err)
+	}
+	if _, wrapped := members["publicKey"]; wrapped {
+		d.t.Fatalf("accesstest: passkey %s options are wrapped in a publicKey member; pass the bare WebAuthn dictionary", kind)
+	}
 	if err := json.Unmarshal(options, into); err != nil {
 		d.t.Fatalf("accesstest: passkey %s options: %v", kind, err)
 	}

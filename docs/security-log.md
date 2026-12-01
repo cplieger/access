@@ -36,8 +36,8 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `recovery_code_replaced` | change | `RegenerateRecoveryCode` |
 | `passkey_added` | change | `PasskeyRegisterFinish` and `PendingPasskeyFinish`. The passkey of a first-user setup gets no entry of its own: the setup appends `user_created` and `signed_in` |
 | `passkey_removed` | change | `RemovePasskey`, and one per passkey `SetTemporaryPassword` or `AdminRelinkOIDC` deletes under `RevokePasskeys` |
-| `oidc_linked`, `oidc_unlinked` | change | `OIDCComplete` finishing a link, `LinkPendingOIDC`, and `LinkPendingOIDCByAdmin`, whose `Event.IssuerUserID` and `Event.KeyID` name the issuer of the temporary password it spent, both zero for one issued out of band; `UnlinkOIDC`, `AdminUnlinkOIDC`, and `AdminRelinkOIDC` before its `temporary_password_set` |
-| `oidc_not_admitted` | session | `OIDCComplete` refusing a token `Rules.OIDCAdmission` does not admit, at a sign-in, link, invite acceptance or step-up; `UserID` names the account it was for, zero at an invite acceptance and at the sign-in of an identity no account is linked to |
+| `oidc_linked`, `oidc_unlinked` | change | `OIDCFinish` completing a link, `LinkPendingOIDC`, and `LinkPendingOIDCByAdmin`, whose `Event.IssuerUserID` and `Event.KeyID` name the issuer of the temporary password it spent, both zero for one issued out of band; `UnlinkOIDC`, `AdminUnlinkOIDC`, and `AdminRelinkOIDC` before its `temporary_password_set` |
+| `oidc_not_admitted` | session | `OIDCFinish` refusing a token `Rules.OIDCAdmission` does not admit, at a sign-in, link, invite acceptance or step-up; `UserID` names the account it was for, zero at an invite acceptance and at the sign-in of an identity no account is linked to |
 | `role_synced`, `role_sync_skipped` | change | an OIDC sign-in under `Rules.Provisioning.SyncRole`: `role_synced` with the new `Role` and the user's other sessions it ended when the claim changed it, `role_sync_skipped` with the kept `Role` when the claim was absent or unreadable |
 | `key_minted` | change | `CreateAPIKey` |
 | `key_rotated` | change | `RotateAPIKey`, naming the key and its user. The end of the overlap appends nothing: it happens when a request verifies the new secret, and the key list shows it |
@@ -61,8 +61,8 @@ Each operation appends its entries in the order it reports its events to `OnEven
 
 These are left out, each for its reason:
 
-- Reads, such as the user, session and key lists, `SecurityLog` itself and `UsableMethods`. They change nothing.
-- Admission checks and accessors such as `AdmitOIDC`, `RequireRecentAuth`, `RequireKeyScope` and `RequireKeyPermission`. None of them writes the store.
+- Reads, such as the user, session and key lists, `SecurityLog` itself, `UsableMethods` and the pending-link read `PendingOIDC`. They change nothing.
+- Admission checks and accessors such as `RequireRecentAuth`, `RequireKeyScope` and `RequireKeyPermission`. None of them writes the store.
 - The begin step of a passkey ceremony, which writes only the in-memory pending cache.
 - Renaming a passkey or a session, and changing a display name. They change display text only, and an entry keeps the label it was written with.
 - Failed sign-in attempts, as the next section explains.

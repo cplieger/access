@@ -56,8 +56,8 @@ import {
 } from "../wire.js";
 import type { Validator } from "../wire.js";
 
-// Keyed by the Go type name the fixtures use (webauthn.Signals is "Signals"); wire.node.test.ts
-// pins the keys against index.json in both directions.
+// Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json
+// in both directions.
 export const validators: Readonly<Record<string, Validator<unknown>>> = {
   CeremonyResponse: parseCeremonyResponse,
   CodeRequest: parseCodeRequest,

@@ -67,7 +67,7 @@ func (e *env) useCountingIdP(t testing.TB) (*accesstest.IdP, *atomic.Int64) {
 	})}
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: testCallback, HTTPClient: client,
+		RedirectURL: testCallback, HTTPClient: client, Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)

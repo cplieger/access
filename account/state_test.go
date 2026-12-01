@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/webauthn"
@@ -35,12 +36,16 @@ func stateFixture(t *testing.T, sc stateConfig) *fixture {
 		o.timeouts = func() access.SessionTimeouts { return *sc.timeouts }
 	}
 	rp := newRP(t)
+	var provider *oidc.Provider
+	if sc.oidc {
+		provider = newOIDCRig(t, accesstest.IdPOptions{}).provider
+	}
 	o.edit = func(c *account.Config) {
 		if sc.passkeys {
-			c.RP = func() *webauthn.RelyingParty { return rp }
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		}
 		if sc.oidc {
-			c.OIDC = func() *oidc.Provider { return &oidc.Provider{} }
+			c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
 		}
 	}
 	f := newFixture(t, o)
@@ -78,16 +83,16 @@ func TestStateTransport(t *testing.T) {
 	}{
 		"per_request_secure": {
 			config: underPosture(everything, access.PosturePerRequest), client: secure,
-			want: account.State{SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDC: true, Secure: true},
+			want: account.State{SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true},
 		},
 		"posture_secure_secure": {
 			config: underPosture(everything, access.PostureSecure), client: secure,
-			want: account.State{SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDC: true, Secure: true},
+			want: account.State{SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true},
 		},
 		"per_request_plain": {
 			config: underPosture(everything, access.PosturePerRequest), client: plain,
 			want: account.State{
-				SetupRequired: true, PasswordLogin: true, PlainSession: defaultPlain,
+				SetupRequired: true, PasswordLogin: true, PlainSession: defaultPlain, OIDCProvider: "Authelia",
 				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPasskeys, account.HTTPSOIDC}, HTTPSOrigin: stateOrigin,
 			},
 		},
@@ -137,12 +142,13 @@ func TestStateTransport(t *testing.T) {
 		},
 		"posture_secure_plain_setup_required": {
 			config: underPosture(everything, access.PostureSecure), client: plain,
-			want: account.State{SetupRequired: true, HTTPSRequired: all, HTTPSOrigin: stateOrigin},
+			want: account.State{SetupRequired: true, HTTPSRequired: all, HTTPSOrigin: stateOrigin, OIDCProvider: "Authelia"},
 		},
 		"posture_secure_plain_setup_done": {
 			config: stateConfig{posture: access.PostureSecure, setupDone: true, oidc: true}, client: plain,
 			want: account.State{
 				HTTPSRequired: []account.HTTPSFeature{account.HTTPSPassword, account.HTTPSOIDC}, HTTPSOrigin: stateOrigin,
+				OIDCProvider: "Authelia",
 			},
 		},
 		"posture_secure_plain_password_off": {
@@ -161,6 +167,54 @@ func TestStateTransport(t *testing.T) {
 				t.Fatalf("State: %v", err)
 			}
 			requireState(t, got, tc.want)
+		})
+	}
+}
+
+// TestStateOIDCProvider_RFC8266_2_3: State names the provider by its
+// enforced oidc.Config.Name whenever single sign-on is wired and the
+// provider is built, on either transport. A plain request lists it in
+// HTTPSRequired, since the flow cookie is __Host- (RFC 6265bis §4.1.3.2).
+func TestStateOIDCProvider_RFC8266_2_3(t *testing.T) {
+	t.Parallel()
+	plain := localClient
+	plain.Secure = false
+	authelia := newOIDCRig(t, accesstest.IdPOptions{}).provider
+	padded := newNamedRig(t, accesstest.IdPOptions{}, "  Authelia  ").provider
+	wire := func(p *oidc.Provider) func(*account.Config) {
+		return func(c *account.Config) { c.OIDC = oidc.Method(func() *oidc.Provider { return p }) }
+	}
+	for name, tc := range map[string]struct {
+		edit     func(*account.Config)
+		want     string
+		required []account.HTTPSFeature
+		client   account.Client
+	}{
+		"unwired_secure": {edit: func(*account.Config) {}, client: localClient},
+		"unwired_plain":  {edit: func(*account.Config) {}, client: plain},
+		"off_now_secure": {edit: wire(nil), client: localClient},
+		"off_now_plain":  {edit: wire(nil), client: plain},
+		"built_secure":   {edit: wire(authelia), client: localClient, want: "Authelia"},
+		"built_plain": {
+			edit: wire(authelia), client: plain, want: "Authelia",
+			required: []account.HTTPSFeature{account.HTTPSOIDC},
+		},
+		"enforced_form": {edit: wire(padded), client: localClient, want: "Authelia"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, options{posture: access.PosturePerRequest, edit: tc.edit})
+			mustUser(t, f.mem, "root", access.RoleAdmin) // setup done, so HTTPSRequired lists only methods
+			st, err := f.svc.State(t.Context(), tc.client)
+			if err != nil {
+				t.Fatalf("State: %v", err)
+			}
+			if st.OIDCProvider != tc.want {
+				t.Errorf("OIDCProvider = %q, want %q", st.OIDCProvider, tc.want)
+			}
+			if !slices.Equal(st.HTTPSRequired, tc.required) {
+				t.Errorf("HTTPSRequired = %v, want %v", st.HTTPSRequired, tc.required)
+			}
 		})
 	}
 }

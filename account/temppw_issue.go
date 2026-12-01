@@ -63,35 +63,35 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int6
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
-	return s.issuedTo(&r, userID, iss), nil
+	return s.issuedTo(&r.Rules, userID, iss), nil
 }
 
 // prepareIssue is an issue's checks before its Update, in order: the
 // transport, the actor's admission, ReasonSelfRecovery and the lifetime;
 // then the secret, drawn and hashed.
-func (s *Service) prepareIssue(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (Rules, *tempIssue, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) prepareIssue(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (opRules, *tempIssue, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.begin()
 	if err != nil {
-		return Rules{}, nil, err
+		return opRules{}, nil, err
 	}
 	p, isPrincipal := a.Principal()
 	if isPrincipal && !p.Secure {
-		return Rules{}, nil, access.ErrHTTPSRequired
+		return opRules{}, nil, access.ErrHTTPSRequired
 	}
 	if admitErr := s.admitUserAdmin(r, a); admitErr != nil {
-		return Rules{}, nil, admitErr
+		return opRules{}, nil, admitErr
 	}
 	if isPrincipal && p.User != nil && p.User.ID == userID {
-		return Rules{}, nil, &PolicyError{Op: OpSetTemporaryPassword, Reason: ReasonSelfRecovery}
+		return opRules{}, nil, &PolicyError{Op: OpSetTemporaryPassword, Reason: ReasonSelfRecovery}
 	}
 	ttl, err := tokenTTL(in.TTL, defaultTemporaryPasswordTTL)
 	if err != nil {
-		return Rules{}, nil, err
+		return opRules{}, nil, err
 	}
 	shown, canonical := newTemporaryPassword()
 	hash, err := s.hasher.Hash(ctx, canonical)
 	if err != nil {
-		return Rules{}, nil, err
+		return opRules{}, nil, err
 	}
 	return r, &tempIssue{opts: in, ttl: ttl, shown: shown, hash: hash}, nil
 }

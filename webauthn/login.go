@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
@@ -20,101 +21,95 @@ var (
 	errAssertionSignature = errors.New("access/webauthn: the assertion signature does not verify")
 )
 
-// verifyLogin runs WebAuthn §7.2's ceremony for a user not identified before
-// it, on body, an AuthenticationResponseJSON answering st, and records the
-// assertion's custody in store.
-func verifyLogin(ctx context.Context, rp *RelyingParty, store Store, st *ceremonyState, body []byte) (LoginResult, error) {
-	if err := st.check(ceremonyLogin); err != nil {
-		return LoginResult{}, err
+// assert runs WebAuthn §7.2's ceremony at now on body, an
+// AuthenticationResponseJSON answering st, reaching the credential record
+// only through find. It stores nothing: the answer carries the custody
+// update.
+func (rp *RelyingParty) assert(ctx context.Context, st *ceremonyState, body []byte, find wiring.PasskeyFinder, now time.Time) (wiring.PasskeyAssertion, error) {
+	if err := st.check(now, ceremonyLogin, ceremonyReauthentication); err != nil {
+		return wiring.PasskeyAssertion{}, err
 	}
 	r, err := parseAssertionResponse(body)
 	if err != nil {
-		return LoginResult{}, err
+		return wiring.PasskeyAssertion{}, err
 	}
-	user, cred, err := discoverableCredential(ctx, store, r)
+	handle, err := st.assertedHandle(r)
 	if err != nil {
-		return LoginResult{}, err
+		return wiring.PasskeyAssertion{}, err
 	}
-	a, err := verifyAssertion(rp, st, cred, r)
+	user, cred, err := st.identify(ctx, find, handle, r.rawID)
 	if err != nil {
-		return LoginResult{}, err
+		return wiring.PasskeyAssertion{}, err
 	}
-	return recordAssertion(ctx, store, user, cred, a)
+	a, err := verifyAssertion(rp, st, &cred, r)
+	if err != nil {
+		return wiring.PasskeyAssertion{}, err
+	}
+	return wiring.PasskeyAssertion{
+		User:         user,
+		CredentialID: slices.Clone(cred.CredentialID),
+		Update: access.PasskeyLoginUpdate{
+			At:           now,
+			SignCount:    a.signCount,
+			RawFlags:     a.flags,
+			CloneWarning: signCountRegressed(cred.SignCount, a.signCount),
+		},
+	}, nil
 }
 
-// verifyReauthentication runs WebAuthn §7.2's ceremony for user, identified
-// before it and holding the passkeys stored now, on body answering st, and
-// records the assertion's custody in store.
-func verifyReauthentication(ctx context.Context, rp *RelyingParty, store Store, user *User, st *ceremonyState, body []byte) (LoginResult, error) {
-	if err := st.check(ceremonyReauthentication); err != nil {
-		return LoginResult{}, err
+// assertedHandle is the user handle WebAuthn §7.2's identification step
+// looks up. A login's user was not identified before the ceremony, so the
+// response must carry one. A reauthentication's was: rawId must be on the
+// ceremony's allowCredentials, a userHandle present must be the ceremony's
+// user's, and the lookup is for that user.
+func (st *ceremonyState) assertedHandle(r *assertionResponse) ([]byte, error) {
+	if st.kind == ceremonyLogin {
+		if r.userHandle == nil {
+			return nil, errNoUserHandle
+		}
+		return r.userHandle, nil
 	}
-	if err := st.heldBy(user); err != nil {
-		return LoginResult{}, err
+	if !slices.ContainsFunc(st.allowed, func(id []byte) bool { return bytes.Equal(id, r.rawID) }) {
+		return nil, access.ErrUnknownCredential
 	}
-	r, err := parseAssertionResponse(body)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	cred, err := st.allowedCredential(user, r)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	a, err := verifyAssertion(rp, st, cred, r)
-	if err != nil {
-		return LoginResult{}, err
-	}
-	return recordAssertion(ctx, store, user, cred, a)
-}
-
-// discoverableCredential is WebAuthn §7.2's identification step for a user not
-// identified before the ceremony: the account userHandle names, and its
-// credential record whose id is rawId.
-func discoverableCredential(ctx context.Context, store Store, r *assertionResponse) (*User, *access.PasskeyCredential, error) {
-	if r.userHandle == nil {
-		return nil, nil, errNoUserHandle
-	}
-	account, found, err := store.UserByWebAuthnHandle(ctx, r.userHandle)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: access/webauthn: passkey lookup: %w", access.ErrAuthBackend, err)
-	}
-	if !found || account == nil {
-		return nil, nil, ErrUnknownCredential
-	}
-	creds, err := store.PasskeysByUserID(ctx, account.ID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: access/webauthn: passkey lookup: %w", access.ErrAuthBackend, err)
-	}
-	user := &User{AuthUser: account, Credentials: creds}
-	cred, held := user.credential(r.rawID)
-	if !held {
-		return nil, nil, ErrUnknownCredential
-	}
-	return user, cred, nil
-}
-
-// allowedCredential is WebAuthn §7.2's allowCredentials and identification
-// steps for user, identified before the ceremony: rawId must be on both st's
-// allowed list and the user's passkeys now, so one deleted since Begin fails.
-func (st *ceremonyState) allowedCredential(user *User, r *assertionResponse) (*access.PasskeyCredential, error) {
-	cred, held := user.credential(r.rawID)
-	if !held || !slices.ContainsFunc(st.allowed, func(id []byte) bool { return bytes.Equal(id, r.rawID) }) {
-		return nil, ErrUnknownCredential
-	}
-	if r.userHandle != nil && !bytes.Equal(r.userHandle, user.WebAuthnID()) {
+	if r.userHandle != nil && !bytes.Equal(r.userHandle, st.userHandle) {
 		return nil, errAssertionUser
 	}
-	return cred, nil
+	return st.userHandle, nil
+}
+
+// identify is WebAuthn §7.2's identification step: the account handle names
+// and its credential record whose id is rawID. find's answer is checked
+// against both, as go-webauthn's ValidatePasskeyLogin re-checks its
+// handler's, so a finder that answers another account or record signs nobody
+// in. A reauthentication's handle is the ceremony's, so there an answer for
+// another account is a ceremony begun for another user.
+func (st *ceremonyState) identify(ctx context.Context, find wiring.PasskeyFinder, handle, rawID []byte) (*access.User, access.PasskeyCredential, error) {
+	user, cred, found, err := find(ctx, handle, rawID)
+	switch {
+	case err != nil:
+		return nil, access.PasskeyCredential{}, fmt.Errorf("%w: access/webauthn: passkey lookup: %w", access.ErrAuthBackend, err)
+	case !found || user == nil || !bytes.Equal(cred.CredentialID, rawID):
+		return nil, access.PasskeyCredential{}, access.ErrUnknownCredential
+	case bytes.Equal(user.WebAuthnHandle, handle):
+		return user, cred, nil
+	case st.kind == ceremonyReauthentication:
+		return nil, access.PasskeyCredential{}, errCeremonyUser
+	}
+	return nil, access.PasskeyCredential{}, errAssertionUser
 }
 
 // verifyAssertion runs WebAuthn §7.2's steps from the client data to the
 // signature against cred, the stored record, and returns the checked
-// authenticator data. Client extension outputs are not read: no Begin
+// authenticator data. Client extension outputs are not read: no begin
 // requests one.
 func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCredential, r *assertionResponse) (*authData, error) {
 	hash, err := verifyClientData(r.clientDataJSON, clientDataGet, st.challenge, st.origin)
 	if err != nil {
 		return nil, err
+	}
+	if originErr := rp.expects(st.origin); originErr != nil {
+		return nil, originErr
 	}
 	a, err := assertionAuthData(r.authenticatorData, rp.id)
 	if err != nil {
@@ -134,27 +129,6 @@ func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCr
 		return nil, fmt.Errorf("%w: %w", errAssertionSignature, err)
 	}
 	return a, nil
-}
-
-// recordAssertion is WebAuthn §7.2's signCount and update steps: the clone
-// signal is decided against the count read at identification, and the store
-// merges the asserted state (Store.RecordAssertion's contract).
-func recordAssertion(ctx context.Context, store Store, user *User, cred *access.PasskeyCredential, a *authData) (LoginResult, error) {
-	regressed := signCountRegressed(cred.SignCount, a.signCount)
-	err := store.RecordAssertion(ctx, user.AuthUser.ID, cred.CredentialID, access.PasskeyLoginUpdate{
-		At:           time.Now(),
-		SignCount:    a.signCount,
-		RawFlags:     a.flags,
-		CloneWarning: regressed,
-	})
-	if err != nil {
-		return LoginResult{}, fmt.Errorf("%w: access/webauthn: post-login passkey update: %w", access.ErrAuthBackend, err)
-	}
-	return LoginResult{
-		User:         user.AuthUser,
-		CredentialID: slices.Clone(cred.CredentialID),
-		CloneWarning: regressed,
-	}, nil
 }
 
 // signCountRegressed is WebAuthn §7.2's signCount step's clone signal: either

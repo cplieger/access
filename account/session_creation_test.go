@@ -44,7 +44,7 @@ func creationPaths() []creationPath {
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, u, dev)
 			old := sessionIDsOf(t, f.fixture, u.ID)
-			in, err := f.signIn(t.Context(), t, c, account.LoginModal, dev)
+			in, err := f.signIn(t.Context(), t, c, dev)
 			return in, old, err
 		}},
 		{name: "oidc_sign_in", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
@@ -52,15 +52,14 @@ func creationPaths() []creationPath {
 			linkIdentity(t, f.mem, u, f.rig.identity())
 			putSession(t, f.mem, liveSession(t, u))
 			old := sessionIDsOf(t, f.fixture, u.ID)
-			flow, claims := f.rig.signInFlow(t)
-			out, err := f.complete(t, c, flow, claims)
+			cb := f.signInFlow(t)
+			out, err := f.complete(t, c, cb)
 			return out.SignedIn, old, err
 		}},
 		{name: "oidc_provisioning", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			mustUser(t, f.mem, "owner", access.RoleAdmin)
-			flow, claims := f.rig.signInFlow(t)
-			claims.PreferredUsername = "newcomer"
-			out, err := f.complete(t, c, flow, claims)
+			*f.rig = *newOIDCRig(t, accesstest.IdPOptions{Subject: &f.rig.subject, PreferredUsername: new("newcomer")})
+			out, err := f.complete(t, c, f.signInFlow(t))
 			return out.SignedIn, nil, err
 		}},
 		{name: "setup_password", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
@@ -201,8 +200,9 @@ type limitedPath struct {
 	refusals []refusal
 }
 
-// The OIDC callback charges nothing here, since its caller charges before
-// Provider.Finish, and a ceremony's finish none, since its begin charged.
+// The OIDC callback is not here: OIDCFinish charges in its admission, which
+// TestOIDCAnonymousAdmission covers. A ceremony's finish charges nothing,
+// since its begin charged.
 func limitedPaths() []limitedPath {
 	userPresent := func(t *testing.T, e *limitEnv, call func() error) error {
 		u := mustUser(t, e.mem, "early", access.RoleUser)
@@ -290,19 +290,6 @@ func limitedPaths() []limitedPath {
 				}},
 				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
 					return setupPasskey(e, t, setupToken(t, e.svc), "")
-				}},
-			},
-		},
-		{
-			name: "passkey_login_begin",
-			valid: func(t *testing.T, e *limitEnv) error {
-				_, err := e.svc.PasskeyLoginBegin(t.Context(), localClient, e.origin, account.LoginConditional)
-				return err
-			},
-			refusals: []refusal{
-				{name: "unknown_mode", want: func(err error) bool { return err != nil && !errors.Is(err, ratelimit.ErrRefused) }, call: func(t *testing.T, e *limitEnv) error {
-					_, err := e.svc.PasskeyLoginBegin(t.Context(), localClient, e.origin, account.LoginMode(9))
-					return err
 				}},
 			},
 		},

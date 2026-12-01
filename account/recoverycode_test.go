@@ -66,7 +66,7 @@ func registerWith(t *testing.T, f *sfFixture, pr access.Principal, dev *accesste
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin = %v", err)
 	}
-	return f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(dev.Register(browserJSON(t, pc.Creation))))
+	return f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
 }
 
 // TestRecoveryCodeIssueRule: an Update that adds a
@@ -129,7 +129,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		proof := account.ProofPasskey(pc.ID, first.Assert(browserJSON(t, pc.Assertion)))
+		proof := account.ProofPasskey(pc.ID, first.Assert(pc.Options))
 		again, err := registerWith(t, f, pr, accesstest.NewPasskeyDevice(t), proof)
 		if err != nil {
 			t.Fatalf("the second PasskeyRegisterFinish = %v", err)
@@ -168,7 +168,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin = %v", err)
 		}
-		reg, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(browserJSON(t, pc.Creation))))
+		reg, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(pc.Options)))
 		if err != nil {
 			t.Fatalf("PasskeyRegisterFinish = %v", err)
 		}
@@ -274,7 +274,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		shown, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofPasskey(pc.ID, dev.Assert(browserJSON(t, pc.Assertion))))
+		shown, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofPasskey(pc.ID, dev.Assert(pc.Options)))
 		if err != nil {
 			t.Fatalf("RegenerateRecoveryCode with a passkey = %v", err)
 		}
