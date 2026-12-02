@@ -551,7 +551,7 @@ func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow
 		}
 		user = u
 		now := s.now()
-		if rot, err = s.rotateSession(ctx, tx, sess, access.Hash{}, access.MethodOIDC, providerSignInTime(claims.AuthTime, now)); err != nil {
+		if rot, err = rotateSession(ctx, tx, sess, access.Hash{}, access.MethodOIDC, providerSignInTime(claims.AuthTime, now)); err != nil {
 			return err
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
@@ -727,10 +727,10 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 		return writeErr
 	}
 	if !mode.dormantFor(u) {
-		l.rot, err = s.rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
+		l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, "", time.Time{})
 		return err
 	}
-	if l.rot, err = s.rotateSession(ctx, tx, ls.sess, ls.expect, access.MethodOIDC, ls.at); err != nil {
+	if l.rot, err = rotateSession(ctx, tx, ls.sess, ls.expect, access.MethodOIDC, ls.at); err != nil {
 		return err
 	}
 	l.dormant = true

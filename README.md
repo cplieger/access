@@ -195,6 +195,7 @@ access hardens the building blocks, and the security of your service depends on 
 - When hosts you do not control share your relying-party domain, keep the default exact origin. [Passkeys](docs/webauthn.md#the-origin-policy) explains `AllowSubdomains` and `Origins`.
 - Three rules stay with you. Guard every route of your own with `access/gate`, set `ClientAddr.Secure` from where TLS ends ([Authenticator configuration](docs/configuration.md#authenticator-configuration)), and keep the store contract. [Implementing the store](docs/storage.md) states the contract, and `accesstest.StoreContract` checks it.
 - Fuzz targets cover password hashes and checks, cookie settings, API keys, opaque tokens, sealed values, display names, redirect paths, the JSON body decoder, OIDC claims, ID tokens, discovery documents and key sets, the rate limiter, TOTP codes and URIs, temporary-password and recovery-code input, and WebAuthn origins, stored credentials, and registration and sign-in responses.
+- A model-based property test runs random sequences of account operations and checks the owner, temporary-password, session and key rules after each, and a test scans every log record, error and event of the sign-in flows for the secrets they used.
 - The cryptography has had no independent third-party audit.
 
 Report a vulnerability privately through the [security policy](https://github.com/cplieger/.github/blob/main/SECURITY.md), not in a public issue.

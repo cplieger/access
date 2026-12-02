@@ -389,16 +389,12 @@ func checkRequestLogs(t *testing.T) {
 	for _, rec := range []*capture.Recorder{logs, e.logs} {
 		for _, r := range rec.Records("") {
 			levels[r.Level]++
-			var text, js bytes.Buffer
-			for _, h := range []slog.Handler{slog.NewTextHandler(&text, nil), slog.NewJSONHandler(&js, nil)} {
-				if err := h.Handle(context.Background(), r); err != nil {
-					t.Fatalf("Handle: %v", err)
-				}
-			}
-			for _, s := range secrets {
-				if leaked(text.String(), s) || leaked(js.String(), s) {
-					t.Errorf("a log record holds a request secret: %s", text.String())
-				}
+		}
+	}
+	for _, text := range printcheck.Records(t, logs, e.logs) {
+		for _, s := range secrets {
+			if leaked(text, s) {
+				t.Errorf("a log record holds a request secret: %s", text)
 			}
 		}
 	}

@@ -25,7 +25,7 @@ func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID 
 	if stepUp != "" {
 		at = s.now()
 	}
-	return s.rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
+	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
 }
 
 // principalSession reads p's session inside tx; one rotated or ended since
@@ -48,7 +48,7 @@ func principalSession(ctx context.Context, tx Tx, p access.Principal, userID int
 // times, caps and labels carry over and its absolute deadline never moves.
 // expect is the RotateSession compare-and-swap; zero rotates by (UserID,
 // ID) alone.
-func (s *Service) rotateSession(ctx context.Context, tx Tx, sess *access.Session, expect access.Hash, method access.Method, at time.Time) (rotated, error) {
+func rotateSession(ctx context.Context, tx Tx, sess *access.Session, expect access.Hash, method access.Method, at time.Time) (rotated, error) {
 	token, hash := access.GenerateSessionToken()
 	next := *sess
 	next.TokenHash = hash
