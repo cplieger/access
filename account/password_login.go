@@ -22,6 +22,10 @@ type Credentials struct {
 // temporary password answers a ticket or refusal (pendTemporary, owedCancels),
 // a password a session or pendAt's ticket; each ticket replaces the last one.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
+	if !s.flight.enter() {
+		return LoginResult{}, ErrServiceClosed
+	}
+	defer s.flight.leave()
 	r, err := s.beginOver(plainPerRequest, c.Secure)
 	if err != nil {
 		return LoginResult{}, err
@@ -57,7 +61,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			}
 			a = s.newAttempt(res, canonical)
 			a.signIn, a.passwordOff = true, r.DisablePasswordLogin
-			return s.verifyCounted(ctx, a, canonical, in.Password, !res.Trusted())
+			return s.verifyStep1(ctx, c, a, canonical, in.Password)
 		},
 		reserve: func() (*pendingSlot, error) {
 			if !a.viaTemporary {
@@ -67,7 +71,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		},
 		in: func(tx Tx) (*access.User, error) {
 			reenabled = false
-			a.cancelling, a.cancelAnswer, a.cancelResets = access.Hash{}, nil, false
+			a.burnAnswer, a.burnResets = nil, false
 			if a.viaTemporary {
 				u, rec, err := s.liveTemporaryIn(ctx, tx, a.user.ID, a.verified)
 				temporary = rec

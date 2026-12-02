@@ -451,3 +451,177 @@ func TestTemporaryPasswordOwedCancelAdminLink(t *testing.T) {
 		t.Errorf("the admin link again = %v, want ErrInvalidCredentials", err)
 	}
 }
+
+// errorsNaming counts the ERROR records naming userID whose message holds
+// text.
+func errorsNaming(f *fixture, userID int64, text string) int {
+	n := 0
+	for _, r := range f.logs.Records("") {
+		if r.Level != slog.LevelError || !strings.Contains(r.Message, text) {
+			continue
+		}
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "user_id" && a.Value.Int64() == userID {
+				n++
+			}
+			return true
+		})
+	}
+	return n
+}
+
+// refusedAsExposed is a correct HTTPS entry of name's secret on p while
+// its cancellation is owed: refused as exposed, no ticket, the record
+// cancelled and nothing left owed.
+func refusedAsExposed(t *testing.T, p *pwFixture, u *access.User, secret string) {
+	t.Helper()
+	out, err := p.step1(t.Context(), localClient, u.Username, secret)
+	if !errors.Is(err, account.ErrTemporaryPasswordExposed) || out.Pending != nil || out.SignedIn.Session.ID != "" {
+		t.Errorf("a correct HTTPS entry of a secret verified over plain HTTP whose sign-in failed = %+v, %v; want ErrTemporaryPasswordExposed and no ticket", out, err)
+	}
+	if _, found := tempRecord(t, p.mem, u.ID); found {
+		t.Errorf("%s's temporary password survived the HTTPS entry's cancellation", u.Username)
+	}
+	if got := account.OwedCancels(p.svc); len(got) != 0 {
+		t.Errorf("owed cancellations after the HTTPS entry = %v, want none", got)
+	}
+}
+
+// Store contract rule 10 and NIST SP 800-63B-4 §3.1.1.2: a secret sent over
+// an unprotected channel is not reused. A plain step 1 owes the
+// cancellation of a temporary password from the comparison that verified
+// it, so every exit short of a committed spend or cancellation of that
+// secret leaves it refused on either transport.
+func TestTemporaryPasswordDebtAtVerification(t *testing.T) {
+	t.Parallel()
+	const other = 999 // a user whose live ticket fills the list
+	for name, tc := range map[string]struct {
+		// fault arms the store once the comparison verified, before the
+		// success Update; the settlement in the request must fail too.
+		fault  func(fs *faultStore, cancel context.CancelFunc)
+		full   bool
+		panics bool
+	}{
+		"spend_rolled_back_free_slot": {fault: func(fs *faultStore, _ context.CancelFunc) {
+			fs.failCalls("DeleteTemporaryPassword", 2)
+		}},
+		"burn_rolled_back_full_slot": {full: true, fault: func(fs *faultStore, _ context.CancelFunc) {
+			fs.refuseCall("SSOMode", errFault)
+			fs.failCalls("DeleteTemporaryPassword", 1)
+		}},
+		"failure_reset_fails": {fault: func(fs *faultStore, _ context.CancelFunc) {
+			fs.failCall("DeleteAuthFailure")
+			fs.failCalls("DeleteTemporaryPassword", 1)
+		}},
+		"store_panics": {panics: true, fault: func(fs *faultStore, _ context.CancelFunc) { fs.panicWrite(1) }},
+		"ctx_cancelled": {fault: func(fs *faultStore, cancel context.CancelFunc) {
+			fs.honourCtx.Store(true)
+			cancel()
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			var arm atomic.Pointer[func()]
+			f := newSF(t, account.Rules{}, pwOptions{store: fs, posture: access.PosturePerRequest, hooks: account.Hooks{
+				AfterVerify: func(context.Context) {
+					if p := arm.Swap(nil); p != nil {
+						(*p)()
+					}
+				},
+			}})
+			root := mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
+			cache := account.PendingOf(f.svc)
+			if tc.full {
+				cache.SetMax(account.PurposeSignIn, 1)
+				mustPut(t, cache, account.PurposeSignIn, access.User{ID: other, Username: root.Username}, time.Now())
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			fault := func() { tc.fault(fs, cancel) }
+			arm.Store(&fault)
+			var (
+				out      account.LoginResult
+				err      error
+				panicked any
+			)
+			func() {
+				defer func() { panicked = recover() }()
+				out, err = f.step1(ctx, plain(localClient), "alice", secret)
+			}()
+			switch {
+			case tc.panics && panicked != errFault:
+				t.Fatalf("a store panic in the success Update reached the caller as %v, want the store's panic", panicked)
+			case !tc.panics && panicked != nil:
+				t.Fatalf("the plain entry panicked: %v", panicked)
+			case !tc.panics && (err == nil || out.Pending != nil || out.SignedIn.Session.ID != ""):
+				t.Fatalf("a plain entry whose success Update and settlement fail = %+v, %v; want an error and nothing signed in", out, err)
+			}
+			fs.failCalls("DeleteTemporaryPassword", 0)
+			fs.honourCtx.Store(false)
+			if got := account.OwedCancels(f.svc); !slices.Equal(got, []int64{alice.ID}) {
+				t.Errorf("owed cancellations after the failed plain entry = %v, want [%d]", got, alice.ID)
+			}
+			if _, found := tempRecord(t, f.mem, alice.ID); !found {
+				t.Fatal("the record went with the failed plain entry")
+			}
+			cache.DropUser(other)
+			refusedAsExposed(t, f.pwFixture, alice, secret)
+		})
+	}
+	// An admin link whose Update fails keeps the cancellation a failed
+	// plain step 1 owes: the next admin link presenting the secret is
+	// refused as exposed and links nothing.
+	t.Run("admin_link_rolled_back", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		var armed atomic.Bool
+		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, posture: access.PosturePerRequest, hooks: account.Hooks{
+			AfterVerify: func(context.Context) {
+				if armed.CompareAndSwap(true, false) {
+					fs.refuseCall("SSOMode", errFault)
+					fs.failCalls("DeleteTemporaryPassword", 1)
+				}
+			},
+		}}, nil)
+		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
+		secret := issued.Password.Reveal()
+		armed.Store(true)
+		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
+			t.Fatalf("a plain entry whose success Update and settlement fail = %v, want access.ErrAuthBackend", err)
+		}
+		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
+		cookie := pendingOf(t, f.svc, id)
+		fs.failCalls("DeleteTemporaryPassword", 2)
+		if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
+			t.Fatalf("an admin link whose Update and settlement fail = %v, want access.ErrAuthBackend", err)
+		}
+		fs.failCalls("DeleteTemporaryPassword", 0)
+		if got := account.OwedCancels(f.svc); !slices.Equal(got, []int64{alice.ID}) {
+			t.Errorf("owed cancellations after the failed admin link = %v, want [%d]", got, alice.ID)
+		}
+		if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrTemporaryPasswordExposed) {
+			t.Errorf("the admin link presenting the owed secret = %v, want ErrTemporaryPasswordExposed", err)
+		}
+		requireUnlinked(t, f, alice)
+	})
+	// guard: under SSOOnly an owner's correct plain entry redeems, and the
+	// spend that commits drops what the comparison owed.
+	t.Run("owner_sso_only_redeems", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{store: newFaultStore(), posture: access.PosturePerRequest})
+		root := mustOwner(t, f.mem, "root")
+		secret := issueTemp(t, f, account.OutOfBand("cli"), root)
+		setMode(t, f.mem, account.SSOOnly)
+		out, err := f.step1(t.Context(), plain(localClient), root.Username, secret)
+		if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
+			t.Fatalf("an owner's correct plain entry under SSOOnly = %+v, %v; want a set_credential ticket", out.Pending, err)
+		}
+		if got := account.OwedCancels(f.svc); len(got) != 0 {
+			t.Errorf("owed cancellations after a committed spend = %v, want none", got)
+		}
+		requireUsed(t, f, root.ID, true)
+	})
+}

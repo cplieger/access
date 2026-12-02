@@ -105,13 +105,13 @@
 //     is durable in the store's medium. On an error account treats the
 //     operation as not done: it answers [access.ErrAuthBackend] and fires no
 //     event. Every record it decides on lives in the store, except one it
-//     holds in memory: a temporary password sent over plain HTTP whose
-//     cancellation failed, refused until a later Update cancels it. A medium
-//     that can publish before it confirms durability (a file store whose
-//     directory sync fails after its rename) therefore returns an error
-//     there; how that store then stays consistent, for example by fencing
-//     writes until a durable rewrite, is its own business. bbolt's
-//     db.Update reports durability with its commit.
+//     holds in memory: a temporary password verified over plain HTTP whose
+//     spend or cancellation never committed, refused until a later Update
+//     cancels it. A medium that can publish before it confirms durability
+//     (a file store whose directory sync fails after its rename) therefore
+//     returns an error there; how that store then stays consistent, for
+//     example by fencing writes until a durable rewrite, is its own
+//     business. bbolt's db.Update reports durability with its commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
 //     precision, and a zero Session.AuthTime reads back zero.
 //  12. Errors. Caller faults use only the sentinels of this package.

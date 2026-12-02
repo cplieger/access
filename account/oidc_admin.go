@@ -19,6 +19,10 @@ import (
 // counted on c's IP and the identity; a verified secret meets ErrAlreadyLinked,
 // ErrOIDCIdentityTaken and owedCancels' refusal. The name's lock spans all.
 func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	if !s.flight.enter() {
+		return SignedIn{}, ErrServiceClosed
+	}
+	defer s.flight.leave()
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
@@ -163,12 +167,14 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 }
 
 // adminLinkPend decides, after the record re-read, whether the admin link
-// of id to u goes on: owedHeadIn, whose refusal cancels rec; the issuer
+// of id to u goes on: owedHeadIn of u's owed cancellation, whose refusal
+// cancels rec; the issuer
 // re-check, whose failure deletes rec and answers as a wrong secret; then a
 // user already linked and an identity linked to another, which refuse
 // writing nothing.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, id access.OIDCIdentity) (entry *pending, refused, err error) {
-	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash); err != nil || refused != nil {
+	e, owed := s.owed.get(u.ID)
+	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, e, owed); err != nil || refused != nil {
 		return nil, refused, err
 	}
 	current, err := s.temporaryIssuerCurrent(ctx, tx, rec, u)

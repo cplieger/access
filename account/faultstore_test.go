@@ -55,6 +55,7 @@ type faultStore struct {
 	msTimes      atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
 	reRuns       atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
 	locksFirst   atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
+	tempOf       atomic.Int64           // every DeleteTemporaryPassword of this user inside an Update fails; 0 off
 }
 
 var _ account.Store = (*faultStore)(nil)
@@ -130,6 +131,10 @@ type namedRefusal struct {
 func (s *faultStore) refuseCall(name string, err error) {
 	s.refuseNamed.Store(&namedRefusal{name: name, err: err})
 }
+
+// failTemporaryOf makes every DeleteTemporaryPassword of userID inside an
+// Update return errFault; 0 disarms it.
+func (s *faultStore) failTemporaryOf(userID int64) { s.tempOf.Store(userID) }
 
 // panicWrite makes the nth write inside an Update, counted from now, panic.
 func (s *faultStore) panicWrite(n int) {
@@ -827,11 +832,16 @@ func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) err
 	if err := t.s.write(ctx, t.update, "DeleteTemporaryPassword", ""); err != nil {
 		return err
 	}
+	if t.update != 0 && userID == t.s.tempOf.Load() {
+		return errFault
+	}
 	return t.inner.DeleteTemporaryPassword(ctx, userID)
 }
 
-func (t *faultTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
-	t.s.read(ctx, t.update, "SSOMode", "")
+func (t *faultTx) SSOMode(ctx context.Context) (mode account.SSOMode, found bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "SSOMode"); err != nil {
+		return mode, false, err
+	}
 	return t.inner.SSOMode(ctx)
 }
 

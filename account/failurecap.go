@@ -45,26 +45,30 @@ const untrustedRetry = time.Second
 // carries the durable count's result into the comparison and the success
 // Update.
 type passwordAttempt struct {
-	// cancelAnswer is the refusal of a plain step whose success Update
-	// deletes the temporary password of hash cancelling; oweCancel answers
-	// it once a settlement commits in place of that Update, which clears a's
-	// failure record too when cancelResets.
-	cancelAnswer error
+	// burnAnswer is the refusal of a plain step whose success Update deletes
+	// the verified temporary password (passwordAttempt.burned); oweCancel
+	// answers it once a settlement commits in place of that Update, which
+	// clears a's failure record too when burnResets.
+	burnAnswer error
 	// user is the name's user as the count Update read it; nil when no user
 	// has the name.
-	user       *access.User
-	res        *ratelimit.Reservation
-	verified   access.Hash // the stored hash the comparison verified
-	rehash     access.Hash // the new hash at the hasher's parameters; zero for none
-	cancelling access.Hash
+	user     *access.User
+	res      *ratelimit.Reservation
+	verified access.Hash // the stored hash the comparison verified
+	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
+	// owing is the temporary password a plain compare verified, owed from
+	// then on (Service.oweVerified); zero over HTTPS.
+	owing access.Hash
+	// prior is the user's cancellation owed before this step, when
+	// priorOwed, which the success Update settles first (owedHeadIn).
+	prior owedCancel
 	// lockedAt is the LockedAt this attempt's own count set; zero when its
 	// count set no lock.
 	lockedAt time.Time
 	ref      FailureRef
 	// temporary is user's live temporary password as the count read it, and
 	// viaTemporary whether the compare verified it rather than PasswordHash.
-	temporary    access.TemporaryPassword
-	cancelResets bool
+	temporary access.TemporaryPassword
 	// replaces is set when the success Update replaces or removes the hash,
 	// so a rehash of the verified password would be derived for nothing.
 	replaces bool
@@ -76,6 +80,7 @@ type passwordAttempt struct {
 	// it; no other check reads the record.
 	signIn, passwordOff    bool
 	liveTemp, viaTemporary bool
+	priorOwed, burnResets  bool
 }
 
 // newAttempt names res's record for canonical: the password's record in

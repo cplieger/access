@@ -44,7 +44,8 @@ type Service struct {
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
 	names *keylock.Set[string]
-	// owed holds the plain-HTTP cancellations whose Update failed.
+	// owed holds the cancellations of temporary passwords verified over
+	// plain HTTP that no write committed.
 	owed owedCancels
 	// allowance bounds the untrusted counted password attempts between two
 	// failure-record prunes.
@@ -54,11 +55,14 @@ type Service struct {
 	hooks     testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
-	failureKey  access.Secret
-	adminScope  string
-	usersScope  string
-	keysScope   string
-	totp        TOTPConfig
+	failureKey access.Secret
+	adminScope string
+	usersScope string
+	keysScope  string
+	totp       TOTPConfig
+	// flight counts the operations that can owe or settle one, so Shutdown
+	// settles only after they return.
+	flight      inFlight
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
@@ -263,23 +267,27 @@ func (s *Service) warnNoHTTPSOrigin(r Rules) { //nolint:gocritic // hugeParam: a
 	}
 }
 
-// Shutdown stops the sweep and waits for a sweep in progress, then writes
-// every failed cancellation of a temporary password sent over plain HTTP,
-// retrying until each commits. It returns ctx's error when ctx ends first,
-// logging one ERROR per account still owed; the sweep then still
-// dispatches the events of a cleanup call that returned and stops before
-// the next. Every operation called after Shutdown begins returns
-// ErrServiceClosed. A second Shutdown waits the same way.
+// Shutdown refuses every operation called after it begins with
+// ErrServiceClosed, waits for the password sign-ins and admin links in
+// flight and a sweep in progress, then writes every owed cancellation
+// (owedCancels), retrying until each commits; one account's failure stops
+// no other. When ctx ends first it returns ctx's error, logging one ERROR
+// per account still owed; the sweep then still dispatches the events of a
+// cleanup call that returned and stops before the next. A second Shutdown
+// waits the same way.
 func (s *Service) Shutdown(ctx context.Context) error {
 	s.closed.Store(true)
+	idle := s.flight.close()
 	s.cancel()
-	select {
-	case <-s.done:
-		return s.settleOwedAtShutdown(ctx)
-	case <-ctx.Done():
-		s.logOwedLeft()
-		return ctx.Err()
+	for _, done := range []<-chan struct{}{idle, s.done} {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			s.logOwedLeft()
+			return ctx.Err()
+		}
 	}
+	return s.settleOwedAtShutdown(ctx)
 }
 
 // Authenticator returns Config.Authenticator.
