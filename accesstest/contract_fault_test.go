@@ -536,6 +536,10 @@ func (f *faultStore) PruneLog(ctx context.Context, p account.LogPrune) (int, err
 	return n, err
 }
 
+func (f *faultStore) LogEntryByOperation(ctx context.Context, op string) (account.LogEntry, bool, error) {
+	return f.view().LogEntryByOperation(ctx, op)
+}
+
 func (f *faultStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	return f.view().LogStats(ctx)
 }

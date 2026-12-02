@@ -56,7 +56,13 @@ type faultStore struct {
 	reRuns       atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
 	locksFirst   atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
 	tempOf       atomic.Int64           // every DeleteTemporaryPassword of this user inside an Update fails; 0 off
+	durable      atomic.Pointer[accesstest.MemStore]
+	unsynced     []replay // writes published under an errFault answer, not yet durable
+	dmu          sync.Mutex
 }
+
+// replay is one write, applied again to the durable medium.
+type replay func(ctx context.Context, tx account.Tx) error
 
 var _ account.Store = (*faultStore)(nil)
 
@@ -130,6 +136,48 @@ type namedRefusal struct {
 // refusableRead, named name, inside an Update or a single call, return err.
 func (s *faultStore) refuseCall(name string, err error) {
 	s.refuseNamed.Store(&namedRefusal{name: name, err: err})
+}
+
+// keepDurable gives the store a durable medium apart from the MemStore its
+// reads see, as a file store whose directory sync can fail after its
+// rename: a single-call write is durable at once, and an Update's writes
+// when it answers nil; an Update that published and answered errFault is
+// visible but durable only once a later Update with a write answers nil,
+// and an Update with no write makes nothing durable. Durable is that medium,
+// for a reopen. Call it before any write; grouped commits and re-runs do
+// not reach the medium.
+func (s *faultStore) keepDurable() { s.durable.Store(accesstest.NewMemStore()) }
+
+// syncDurable applies the unsynced writes, then rs, to the durable medium
+// in one Update.
+func (s *faultStore) syncDurable(rs []replay) error {
+	d := s.durable.Load()
+	if d == nil || len(rs) == 0 {
+		return nil
+	}
+	s.dmu.Lock()
+	defer s.dmu.Unlock()
+	all := append(s.unsynced, rs...)
+	s.unsynced = nil
+	return d.Update(context.Background(), func(tx account.Tx) error {
+		for _, r := range all {
+			if err := r(context.Background(), tx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// unsync holds rs, an Update's published writes it answered errFault for,
+// until the next durable commit.
+func (s *faultStore) unsync(rs []replay) {
+	if s.durable.Load() == nil {
+		return
+	}
+	s.dmu.Lock()
+	defer s.dmu.Unlock()
+	s.unsynced = append(s.unsynced, rs...)
 }
 
 // failTemporaryOf makes every DeleteTemporaryPassword of userID inside an
@@ -305,7 +353,7 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	}
 	if s.reRuns.Load() {
 		err := s.mem.Update(ctx, func(tx account.Tx) error {
-			if err := fn(&faultTx{inner: tx, s: s, update: n}); err != nil {
+			if err := fn(&faultTx{inner: tx, s: s, update: n, replays: new([]replay)}); err != nil {
 				return err
 			}
 			return errRolledBack
@@ -314,7 +362,11 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 			return err
 		}
 	}
-	err := s.mem.Update(ctx, func(tx account.Tx) error { return s.run(fn, tx, n) })
+	var rs []replay
+	err := s.mem.Update(ctx, func(tx account.Tx) error {
+		rs = nil
+		return s.run(fn, tx, n, &rs)
+	})
 	if err != nil {
 		return err
 	}
@@ -324,9 +376,10 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 		time.Sleep(d) // a durable medium's publish
 	}
 	if s.failApplied.Swap(false) || s.applyFailAt.CompareAndSwap(int64(n), 0) {
+		s.unsync(rs)
 		return errFault
 	}
-	return nil
+	return s.syncDurable(rs)
 }
 
 // batch is one grouped commit: the calls that joined it before it ran.
@@ -386,7 +439,7 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 		err := s.mem.Update(calls[0].ctx, func(tx account.Tx) error {
 			var pending []descoping
 			for i, c := range calls {
-				ft := &faultTx{inner: tx, s: s, update: c.n}
+				ft := &faultTx{inner: tx, s: s, update: c.n, replays: new([]replay)}
 				if err := c.fn(ft); err != nil {
 					failed = i
 					return err
@@ -404,7 +457,7 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 			return
 		}
 		c := calls[failed]
-		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n) })
+		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n, new([]replay)) })
 		if c.err == nil {
 			s.published.Add(1)
 			s.commit(c.ctx)
@@ -416,8 +469,8 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 // run is one Update callback on the MemStore's tx: fn, then the de-scopes
 // fn made, applied while the MemStore still holds its writer lock, so the
 // next Update reads them and a failed fn applies none.
-func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int) error {
-	ft := &faultTx{inner: tx, s: s, update: n}
+func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int, rs *[]replay) error {
+	ft := &faultTx{inner: tx, s: s, update: n, replays: rs}
 	if err := fn(ft); err != nil {
 		return err
 	}
@@ -477,17 +530,39 @@ func (s *faultStore) scrub(keys ...*access.Key) {
 
 func (s *faultStore) CleanupExpiredSessions(ctx context.Context, now time.Time, timeouts access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
 	s.record(storeCall{ctx: ctx, name: "CleanupExpiredSessions"})
-	return s.mem.CleanupExpiredSessions(ctx, now, timeouts, limit)
+	refs, err := s.mem.CleanupExpiredSessions(ctx, now, timeouts, limit)
+	return refs, s.keptCall(err, func(ctx context.Context, d *accesstest.MemStore) error {
+		_, err := d.CleanupExpiredSessions(ctx, now, timeouts, limit)
+		return err
+	})
+}
+
+// keptCall is a Sweeper call's answer err, applying f to the durable
+// medium at once when it succeeded.
+func (s *faultStore) keptCall(err error, f func(ctx context.Context, d *accesstest.MemStore) error) error {
+	d := s.durable.Load()
+	if err != nil || d == nil {
+		return err
+	}
+	return f(context.Background(), d)
 }
 
 func (s *faultStore) CleanupExpiredOneTimeTokens(ctx context.Context, now time.Time) (int64, error) {
 	s.record(storeCall{ctx: ctx, name: "CleanupExpiredOneTimeTokens"})
-	return s.mem.CleanupExpiredOneTimeTokens(ctx, now)
+	n, err := s.mem.CleanupExpiredOneTimeTokens(ctx, now)
+	return n, s.keptCall(err, func(ctx context.Context, d *accesstest.MemStore) error {
+		_, err := d.CleanupExpiredOneTimeTokens(ctx, now)
+		return err
+	})
 }
 
 func (s *faultStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Time, limit int) (int, error) {
 	s.record(storeCall{ctx: ctx, name: "ClearRetiredAPIKeySecrets"})
-	return s.mem.ClearRetiredAPIKeySecrets(ctx, now, limit)
+	n, err := s.mem.ClearRetiredAPIKeySecrets(ctx, now, limit)
+	return n, s.keptCall(err, func(ctx context.Context, d *accesstest.MemStore) error {
+		_, err := d.ClearRetiredAPIKeySecrets(ctx, now, limit)
+		return err
+	})
 }
 
 // faultTx records every call and applies the store's write faults inside
@@ -495,8 +570,29 @@ func (s *faultStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Tim
 type faultTx struct {
 	inner    account.Tx
 	descopes []descoping // made by this Update's run, applied at its commit
+	replays  *[]replay   // this Update run's writes, for the durable medium
 	s        *faultStore
 	update   int
+}
+
+// kept is a write's answer err, keeping r for the durable medium when it
+// succeeded: at once for a single call, else at the Update's commit.
+func (t *faultTx) kept(err error, r replay) error {
+	switch {
+	case err != nil || t.s.durable.Load() == nil:
+		return err
+	case t.update == 0:
+		return t.s.syncDurable([]replay{r})
+	}
+	*t.replays = append(*t.replays, r)
+	return nil
+}
+
+// logCopy is a deep copy of e.
+func logCopy(e *account.LogEntry) *account.LogEntry {
+	cp := *e
+	cp.Event.SessionIDs = slices.Clone(e.Event.SessionIDs)
+	return &cp
 }
 
 func (t *faultTx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {
@@ -508,14 +604,16 @@ func (t *faultTx) CreateUser(ctx context.Context, user *access.User) error {
 	if err := t.s.write(ctx, t.update, "CreateUser", ""); err != nil {
 		return err
 	}
-	return t.inner.CreateUser(ctx, user)
+	keptUser := user.Clone()
+	return t.kept(t.inner.CreateUser(ctx, user), func(ctx context.Context, tx account.Tx) error { return tx.CreateUser(ctx, keptUser) })
 }
 
 func (t *faultTx) CreateInitialUser(ctx context.Context, user *access.User) error {
 	if err := t.s.write(ctx, t.update, "CreateInitialUser", ""); err != nil {
 		return err
 	}
-	return t.inner.CreateInitialUser(ctx, user)
+	keptUser := user.Clone()
+	return t.kept(t.inner.CreateInitialUser(ctx, user), func(ctx context.Context, tx account.Tx) error { return tx.CreateInitialUser(ctx, keptUser) })
 }
 
 func (t *faultTx) UserByUsername(ctx context.Context, canonical string) (*access.User, bool, error) {
@@ -542,14 +640,15 @@ func (t *faultTx) UpdateUser(ctx context.Context, user *access.User) error {
 	if err := t.s.write(ctx, t.update, "UpdateUser", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdateUser(ctx, user)
+	keptUser := user.Clone()
+	return t.kept(t.inner.UpdateUser(ctx, user), func(ctx context.Context, tx account.Tx) error { return tx.UpdateUser(ctx, keptUser) })
 }
 
 func (t *faultTx) DeleteUser(ctx context.Context, id int64) error {
 	if err := t.s.write(ctx, t.update, "DeleteUser", ""); err != nil {
 		return err
 	}
-	return t.inner.DeleteUser(ctx, id)
+	return t.kept(t.inner.DeleteUser(ctx, id), func(ctx context.Context, tx account.Tx) error { return tx.DeleteUser(ctx, id) })
 }
 
 func (t *faultTx) UserCount(ctx context.Context) (int, error) {
@@ -561,7 +660,8 @@ func (t *faultTx) CreateSession(ctx context.Context, sess *access.Session) error
 	if err := t.s.write(ctx, t.update, "CreateSession", ""); err != nil {
 		return err
 	}
-	return t.inner.CreateSession(ctx, sess)
+	keptSess := new(*sess)
+	return t.kept(t.inner.CreateSession(ctx, sess), func(ctx context.Context, tx account.Tx) error { return tx.CreateSession(ctx, keptSess) })
 }
 
 func (t *faultTx) SessionByHash(ctx context.Context, tokenHash access.Hash) (*access.Session, bool, error) {
@@ -580,49 +680,54 @@ func (t *faultTx) UpdateSessionActivity(ctx context.Context, tokenHash access.Ha
 	if err := t.s.write(ctx, t.update, "UpdateSessionActivity", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdateSessionActivity(ctx, tokenHash, act)
+	return t.kept(t.inner.UpdateSessionActivity(ctx, tokenHash, act), func(ctx context.Context, tx account.Tx) error { return tx.UpdateSessionActivity(ctx, tokenHash, act) })
 }
 
 func (t *faultTx) RotateSession(ctx context.Context, rot account.Rotation) error {
 	if err := t.s.write(ctx, t.update, "RotateSession", ""); err != nil {
 		return err
 	}
-	return t.inner.RotateSession(ctx, rot)
+	return t.kept(t.inner.RotateSession(ctx, rot), func(ctx context.Context, tx account.Tx) error { return tx.RotateSession(ctx, rot) })
 }
 
 func (t *faultTx) UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error {
 	if err := t.s.write(ctx, t.update, "UpdateSessionLabel", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdateSessionLabel(ctx, ref, label)
+	return t.kept(t.inner.UpdateSessionLabel(ctx, ref, label), func(ctx context.Context, tx account.Tx) error { return tx.UpdateSessionLabel(ctx, ref, label) })
 }
 
 func (t *faultTx) DeleteSession(ctx context.Context, ref access.SessionRef) error {
 	if err := t.s.write(ctx, t.update, "DeleteSession", ""); err != nil {
 		return err
 	}
-	return t.inner.DeleteSession(ctx, ref)
+	return t.kept(t.inner.DeleteSession(ctx, ref), func(ctx context.Context, tx account.Tx) error { return tx.DeleteSession(ctx, ref) })
 }
 
 func (t *faultTx) DeleteSessionByHash(ctx context.Context, tokenHash access.Hash) error {
 	if err := t.s.write(ctx, t.update, "DeleteSessionByHash", ""); err != nil {
 		return err
 	}
-	return t.inner.DeleteSessionByHash(ctx, tokenHash)
+	return t.kept(t.inner.DeleteSessionByHash(ctx, tokenHash), func(ctx context.Context, tx account.Tx) error { return tx.DeleteSessionByHash(ctx, tokenHash) })
 }
 
 func (t *faultTx) DeleteUserSessions(ctx context.Context, userID int64, exceptID string) ([]string, error) {
 	if err := t.s.write(ctx, t.update, "DeleteUserSessions", ""); err != nil {
 		return nil, err
 	}
-	return t.inner.DeleteUserSessions(ctx, userID, exceptID)
+	v1, err := t.inner.DeleteUserSessions(ctx, userID, exceptID)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, err := tx.DeleteUserSessions(ctx, userID, exceptID)
+		return err
+	})
 }
 
 func (t *faultTx) CreatePasskey(ctx context.Context, cred *access.PasskeyCredential) error {
 	if err := t.s.write(ctx, t.update, "CreatePasskey", ""); err != nil {
 		return err
 	}
-	return t.inner.CreatePasskey(ctx, cred)
+	keptCred := cred.Clone()
+	return t.kept(t.inner.CreatePasskey(ctx, cred), func(ctx context.Context, tx account.Tx) error { return tx.CreatePasskey(ctx, keptCred) })
 }
 
 func (t *faultTx) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
@@ -634,35 +739,43 @@ func (t *faultTx) UpdatePasskeyAfterLogin(ctx context.Context, userID int64, cre
 	if err := t.s.write(ctx, t.update, "UpdatePasskeyAfterLogin", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdatePasskeyAfterLogin(ctx, userID, credID, upd)
+	keptCredid := slices.Clone(credID)
+	return t.kept(t.inner.UpdatePasskeyAfterLogin(ctx, userID, credID, upd), func(ctx context.Context, tx account.Tx) error {
+		return tx.UpdatePasskeyAfterLogin(ctx, userID, keptCredid, upd)
+	})
 }
 
 func (t *faultTx) RenamePasskey(ctx context.Context, ref access.PasskeyRef, name string) error {
 	if err := t.s.write(ctx, t.update, "RenamePasskey", ""); err != nil {
 		return err
 	}
-	return t.inner.RenamePasskey(ctx, ref, name)
+	return t.kept(t.inner.RenamePasskey(ctx, ref, name), func(ctx context.Context, tx account.Tx) error { return tx.RenamePasskey(ctx, ref, name) })
 }
 
 func (t *faultTx) DeletePasskey(ctx context.Context, ref access.PasskeyRef) error {
 	if err := t.s.write(ctx, t.update, "DeletePasskey", ""); err != nil {
 		return err
 	}
-	return t.inner.DeletePasskey(ctx, ref)
+	return t.kept(t.inner.DeletePasskey(ctx, ref), func(ctx context.Context, tx account.Tx) error { return tx.DeletePasskey(ctx, ref) })
 }
 
 func (t *faultTx) DeleteUserPasskeys(ctx context.Context, userID int64) ([]int64, error) {
 	if err := t.s.write(ctx, t.update, "DeleteUserPasskeys", ""); err != nil {
 		return nil, err
 	}
-	return t.inner.DeleteUserPasskeys(ctx, userID)
+	v1, err := t.inner.DeleteUserPasskeys(ctx, userID)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, err := tx.DeleteUserPasskeys(ctx, userID)
+		return err
+	})
 }
 
 func (t *faultTx) CreateAPIKey(ctx context.Context, key *access.Key) error {
 	if err := t.s.write(ctx, t.update, "CreateAPIKey", ""); err != nil {
 		return err
 	}
-	return t.inner.CreateAPIKey(ctx, key)
+	keptKey := key.Clone()
+	return t.kept(t.inner.CreateAPIKey(ctx, key), func(ctx context.Context, tx account.Tx) error { return tx.CreateAPIKey(ctx, keptKey) })
 }
 
 func (t *faultTx) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.Key, bool, error) {
@@ -699,42 +812,46 @@ func (t *faultTx) DeleteAPIKey(ctx context.Context, ref access.KeyRef) error {
 	if err := t.s.write(ctx, t.update, "DeleteAPIKey", ""); err != nil {
 		return err
 	}
-	return t.inner.DeleteAPIKey(ctx, ref)
+	return t.kept(t.inner.DeleteAPIKey(ctx, ref), func(ctx context.Context, tx account.Tx) error { return tx.DeleteAPIKey(ctx, ref) })
 }
 
 func (t *faultTx) DeleteUserAPIKeys(ctx context.Context, userID int64) ([]int64, error) {
 	if err := t.s.write(ctx, t.update, "DeleteUserAPIKeys", ""); err != nil {
 		return nil, err
 	}
-	return t.inner.DeleteUserAPIKeys(ctx, userID)
+	v1, err := t.inner.DeleteUserAPIKeys(ctx, userID)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, err := tx.DeleteUserAPIKeys(ctx, userID)
+		return err
+	})
 }
 
 func (t *faultTx) TouchAPIKey(ctx context.Context, keyID int64, hash access.Hash, at time.Time) error {
 	if err := t.s.write(ctx, t.update, "TouchAPIKey", ""); err != nil {
 		return err
 	}
-	return t.inner.TouchAPIKey(ctx, keyID, hash, at)
+	return t.kept(t.inner.TouchAPIKey(ctx, keyID, hash, at), func(ctx context.Context, tx account.Tx) error { return tx.TouchAPIKey(ctx, keyID, hash, at) })
 }
 
 func (t *faultTx) UpdateAPIKeySecret(ctx context.Context, ref access.KeyRef, sec access.KeySecret) error {
 	if err := t.s.write(ctx, t.update, "UpdateAPIKeySecret", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdateAPIKeySecret(ctx, ref, sec)
+	return t.kept(t.inner.UpdateAPIKeySecret(ctx, ref, sec), func(ctx context.Context, tx account.Tx) error { return tx.UpdateAPIKeySecret(ctx, ref, sec) })
 }
 
 func (t *faultTx) UpdateAPIKeyLabel(ctx context.Context, ref access.KeyRef, label string) error {
 	if err := t.s.write(ctx, t.update, "UpdateAPIKeyLabel", ""); err != nil {
 		return err
 	}
-	return t.inner.UpdateAPIKeyLabel(ctx, ref, label)
+	return t.kept(t.inner.UpdateAPIKeyLabel(ctx, ref, label), func(ctx context.Context, tx account.Tx) error { return tx.UpdateAPIKeyLabel(ctx, ref, label) })
 }
 
 func (t *faultTx) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	if err := t.s.write(ctx, t.update, "CreateOneTimeToken", ""); err != nil {
 		return err
 	}
-	return t.inner.CreateOneTimeToken(ctx, tok)
+	return t.kept(t.inner.CreateOneTimeToken(ctx, tok), func(ctx context.Context, tx account.Tx) error { return tx.CreateOneTimeToken(ctx, tok) })
 }
 
 func (t *faultTx) OneTimeTokenByHash(ctx context.Context, hash access.Hash) (access.OneTimeToken, bool, error) {
@@ -746,14 +863,22 @@ func (t *faultTx) ConsumeOneTimeToken(ctx context.Context, hash access.Hash, now
 	if err := t.s.write(ctx, t.update, "ConsumeOneTimeToken", ""); err != nil {
 		return access.OneTimeToken{}, false, err
 	}
-	return t.inner.ConsumeOneTimeToken(ctx, hash, now)
+	v1, v2, err := t.inner.ConsumeOneTimeToken(ctx, hash, now)
+	return v1, v2, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, _, err := tx.ConsumeOneTimeToken(ctx, hash, now)
+		return err
+	})
 }
 
 func (t *faultTx) DeleteOneTimeTokens(ctx context.Context, purpose access.TokenPurpose) (int, error) {
 	if err := t.s.write(ctx, t.update, "DeleteOneTimeTokens", ""); err != nil {
 		return 0, err
 	}
-	return t.inner.DeleteOneTimeTokens(ctx, purpose)
+	v1, err := t.inner.DeleteOneTimeTokens(ctx, purpose)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, err := tx.DeleteOneTimeTokens(ctx, purpose)
+		return err
+	})
 }
 
 func (t *faultTx) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
@@ -765,7 +890,12 @@ func (t *faultTx) DeleteOneTimeTokensIssuedBy(ctx context.Context, keyIDs []int6
 	if err := t.s.write(ctx, t.update, "DeleteOneTimeTokensIssuedBy", ""); err != nil {
 		return 0, err
 	}
-	return t.inner.DeleteOneTimeTokensIssuedBy(ctx, keyIDs)
+	keptKeyids := slices.Clone(keyIDs)
+	v1, err := t.inner.DeleteOneTimeTokensIssuedBy(ctx, keyIDs)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, err := tx.DeleteOneTimeTokensIssuedBy(ctx, keptKeyids)
+		return err
+	})
 }
 
 func (t *faultTx) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
@@ -782,14 +912,14 @@ func (t *faultTx) SetTOTP(ctx context.Context, rec access.TOTP) error {
 	if err := t.s.write(ctx, t.update, "SetTOTP", ""); err != nil {
 		return err
 	}
-	return t.inner.SetTOTP(ctx, rec)
+	return t.kept(t.inner.SetTOTP(ctx, rec), func(ctx context.Context, tx account.Tx) error { return tx.SetTOTP(ctx, rec) })
 }
 
 func (t *faultTx) DeleteTOTP(ctx context.Context, userID int64) error {
 	if err := t.s.write(ctx, t.update, "DeleteTOTP", ""); err != nil {
 		return err
 	}
-	return t.inner.DeleteTOTP(ctx, userID)
+	return t.kept(t.inner.DeleteTOTP(ctx, userID), func(ctx context.Context, tx account.Tx) error { return tx.DeleteTOTP(ctx, userID) })
 }
 
 func (t *faultTx) ListTOTP(ctx context.Context, afterUserID int64, limit int) ([]access.TOTP, error) {
@@ -806,14 +936,14 @@ func (t *faultTx) SetRecoveryCode(ctx context.Context, rec access.RecoveryCode) 
 	if err := t.s.write(ctx, t.update, "SetRecoveryCode", ""); err != nil {
 		return err
 	}
-	return t.inner.SetRecoveryCode(ctx, rec)
+	return t.kept(t.inner.SetRecoveryCode(ctx, rec), func(ctx context.Context, tx account.Tx) error { return tx.SetRecoveryCode(ctx, rec) })
 }
 
 func (t *faultTx) DeleteRecoveryCode(ctx context.Context, userID int64) error {
 	if err := t.s.write(ctx, t.update, "DeleteRecoveryCode", ""); err != nil {
 		return err
 	}
-	return t.inner.DeleteRecoveryCode(ctx, userID)
+	return t.kept(t.inner.DeleteRecoveryCode(ctx, userID), func(ctx context.Context, tx account.Tx) error { return tx.DeleteRecoveryCode(ctx, userID) })
 }
 
 func (t *faultTx) TemporaryPasswordByUserID(ctx context.Context, userID int64) (access.TemporaryPassword, bool, error) {
@@ -825,7 +955,7 @@ func (t *faultTx) SetTemporaryPassword(ctx context.Context, rec access.Temporary
 	if err := t.s.write(ctx, t.update, "SetTemporaryPassword", ""); err != nil {
 		return err
 	}
-	return t.inner.SetTemporaryPassword(ctx, rec)
+	return t.kept(t.inner.SetTemporaryPassword(ctx, rec), func(ctx context.Context, tx account.Tx) error { return tx.SetTemporaryPassword(ctx, rec) })
 }
 
 func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
@@ -835,7 +965,7 @@ func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) err
 	if t.update != 0 && userID == t.s.tempOf.Load() {
 		return errFault
 	}
-	return t.inner.DeleteTemporaryPassword(ctx, userID)
+	return t.kept(t.inner.DeleteTemporaryPassword(ctx, userID), func(ctx context.Context, tx account.Tx) error { return tx.DeleteTemporaryPassword(ctx, userID) })
 }
 
 func (t *faultTx) SSOMode(ctx context.Context) (mode account.SSOMode, found bool, err error) {
@@ -849,14 +979,15 @@ func (t *faultTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	if err := t.s.write(ctx, t.update, "SetSSOMode", ""); err != nil {
 		return err
 	}
-	return t.inner.SetSSOMode(ctx, mode)
+	return t.kept(t.inner.SetSSOMode(ctx, mode), func(ctx context.Context, tx account.Tx) error { return tx.SetSSOMode(ctx, mode) })
 }
 
 func (t *faultTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
 	if err := t.s.write(ctx, t.update, "CreateKeyAttribution", ""); err != nil {
 		return err
 	}
-	return t.inner.CreateKeyAttribution(ctx, a)
+	keptA := new(*a)
+	return t.kept(t.inner.CreateKeyAttribution(ctx, a), func(ctx context.Context, tx account.Tx) error { return tx.CreateKeyAttribution(ctx, keptA) })
 }
 
 func (t *faultTx) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribution, error) {
@@ -876,7 +1007,7 @@ func (t *faultTx) PutAuthFailure(ctx context.Context, f account.FailureCount) er
 	if t.s.msTimes.Load() {
 		f.LockedAt = f.LockedAt.Truncate(time.Millisecond)
 	}
-	return t.inner.PutAuthFailure(ctx, f)
+	return t.kept(t.inner.PutAuthFailure(ctx, f), func(ctx context.Context, tx account.Tx) error { return tx.PutAuthFailure(ctx, f) })
 }
 
 func (t *faultTx) UnreportedLocks(ctx context.Context) ([]account.FailureCount, error) {
@@ -898,28 +1029,35 @@ func (t *faultTx) DeleteAuthFailure(ctx context.Context, ref account.FailureRef)
 	if err := t.s.writeCall(storeCall{ctx: ctx, name: "DeleteAuthFailure", arg: ref.Name, ref: ref, update: t.update}); err != nil {
 		return err
 	}
-	return t.inner.DeleteAuthFailure(ctx, ref)
+	return t.kept(t.inner.DeleteAuthFailure(ctx, ref), func(ctx context.Context, tx account.Tx) error { return tx.DeleteAuthFailure(ctx, ref) })
 }
 
 func (t *faultTx) DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error {
 	if err := t.s.write(ctx, t.update, "DeleteAuthFailures", name); err != nil {
 		return err
 	}
-	return t.inner.DeleteAuthFailures(ctx, name, methods)
+	keptMethods := slices.Clone(methods)
+	return t.kept(t.inner.DeleteAuthFailures(ctx, name, methods), func(ctx context.Context, tx account.Tx) error { return tx.DeleteAuthFailures(ctx, name, keptMethods) })
 }
 
 func (t *faultTx) PruneAuthFailures(ctx context.Context, keep []string) (int64, error) {
 	if err := t.s.write(ctx, t.update, "PruneAuthFailures", ""); err != nil {
 		return 0, err
 	}
-	return t.inner.PruneAuthFailures(ctx, keep)
+	keptKeep := slices.Clone(keep)
+	v1, err := t.inner.PruneAuthFailures(ctx, keep)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error {
+		_, err := tx.PruneAuthFailures(ctx, keptKeep)
+		return err
+	})
 }
 
 func (t *faultTx) AppendLog(ctx context.Context, e *account.LogEntry) error {
 	if err := t.s.write(ctx, t.update, "AppendLog", string(e.Event.Kind)); err != nil {
 		return err
 	}
-	return t.inner.AppendLog(ctx, e)
+	keptE := logCopy(e)
+	return t.kept(t.inner.AppendLog(ctx, e), func(ctx context.Context, tx account.Tx) error { return tx.AppendLog(ctx, keptE) })
 }
 
 func (t *faultTx) ListLog(ctx context.Context, r account.LogRange) ([]account.LogEntry, error) {
@@ -933,7 +1071,15 @@ func (t *faultTx) PruneLog(ctx context.Context, p account.LogPrune) (int, error)
 	if err := t.s.write(ctx, t.update, "PruneLog", string(p.Class)); err != nil {
 		return 0, err
 	}
-	return t.inner.PruneLog(ctx, p)
+	v1, err := t.inner.PruneLog(ctx, p)
+	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error { _, err := tx.PruneLog(ctx, p); return err })
+}
+
+func (t *faultTx) LogEntryByOperation(ctx context.Context, op string) (account.LogEntry, bool, error) {
+	if err := t.s.refusableRead(ctx, t.update, "LogEntryByOperation"); err != nil {
+		return account.LogEntry{}, false, err
+	}
+	return t.inner.LogEntryByOperation(ctx, op)
 }
 
 func (t *faultTx) LogStats(ctx context.Context) ([]account.LogClassStats, error) {

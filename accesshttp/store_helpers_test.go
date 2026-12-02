@@ -241,6 +241,11 @@ func (s *countingStore) PruneLog(ctx context.Context, a1 account.LogPrune) (int,
 	return s.next.PruneLog(ctx, a1)
 }
 
+func (s *countingStore) LogEntryByOperation(ctx context.Context, a1 string) (account.LogEntry, bool, error) {
+	s.count(ctx, "LogEntryByOperation")
+	return s.next.LogEntryByOperation(ctx, a1)
+}
+
 func (s *countingStore) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	s.count(ctx, "LogStats")
 	return s.next.LogStats(ctx)

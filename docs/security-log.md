@@ -55,7 +55,8 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `sso_mode_changed` | change | `ApplySSO` and `MigrateSSO`, with `Event.SSOMode` the new mode and `Event.PreviousSSOMode` the old one |
 | `second_factor_reset` | change | `ResetSecondFactor`, before the `user_sessions_revoked` entry of the sessions it ended |
 | `temporary_password_set` | change | `SetTemporaryPassword` and `AdminRelinkOIDC`, before the `passkey_removed`, `key_revoked` and `user_sessions_revoked` entries of what the issue deleted and ended |
-| `temporary_password_used` | session | `PasswordLogin` matching a live temporary password and deleting it: spent into a pending sign-in, or cancelled where its path cannot finish. A temporary password verified over plain HTTP whose sign-in never committed gets its entry when a later write cancels it: the same request, the account's next sign-in or admin link, the sweep or `Shutdown`. `LinkPendingOIDCByAdmin` spending one appends `oidc_linked` instead. `Event.Plain` (`plain` on the wire) is set when the secret crossed plain HTTP, so a reader of that network may hold it: an app with a notification channel tells the account's holder |
+| `temporary_password_used` | session | `PasswordLogin` matching a live temporary password and deleting it: spent into a pending sign-in, or cancelled where its path cannot finish. A temporary password verified over plain HTTP whose sign-in never committed gets its entry when a later write cancels it: the same request, the account's next sign-in or admin link, the sweep or `Shutdown`. That entry keeps the time, address and user agent of the request that sent the secret, and one cancellation never gets two. `LinkPendingOIDCByAdmin` spending one appends `oidc_linked` instead. `Event.Plain` (`plain` on the wire) is set when the secret crossed plain HTTP, so a reader of that network may hold it: an app with a notification channel tells the account's holder |
+| `temporary_password_reconciled` | session | A later write settling a temporary password verified over plain HTTP whose sign-in never committed, when nothing is left to cancel: the store already holds that cancellation's `temporary_password_used` entry from a write that reported an error, a new issue replaced the record, or the account is gone. It carries the same time, address and user agent and `plain`, and its commit makes the earlier state durable. It never means the secret was redeemed |
 | `temporary_password_withdrawn` | change | `ApplySSO` and `MigrateSSO` bringing an account's local methods back, and `SetOwner` making an owner, each deleting the account's dormant temporary password; `Event.IssuerUserID` and `Event.KeyID` name its issuer, both zero for one issued out of band |
 | your app's kinds | change | `Service.AppendLog` ([App entries](#app-entries)) |
 
@@ -100,7 +101,7 @@ A refused entry is an `*account.AppEntryError` whose `Reason` is `app_kind`, `ap
 
 The log has two classes, counted separately so that sign-in churn never removes an account change:
 
-- `session`: `signed_in`, `stepped_up`, `session_revoked`, `oidc_not_admitted`, `second_factor_failed` and `temporary_password_used`;
+- `session`: `signed_in`, `stepped_up`, `session_revoked`, `oidc_not_admitted`, `second_factor_failed`, `temporary_password_used` and `temporary_password_reconciled`;
 - `change`: every other kind, your app's included.
 
 | `account.Config` field | What it sets | Default |

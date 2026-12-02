@@ -227,7 +227,7 @@ func TestServicePrinting(t *testing.T) {
 			Types: []string{
 				"access.Authenticator", "ratelimit.Limiter", "http.Client",
 				"slog.Logger", "wiring.Ceremony", "access.User", "time.Time",
-				"access.Sealer",
+				"access.Sealer", "netip.Addr",
 			},
 			Fields: []string{
 				"account.Service.store", "account.Service.policy",
@@ -257,8 +257,10 @@ func TestServicePrinting(t *testing.T) {
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",
 				// An owed cancellation's canonical username, as access.User
-				// holds it; its hash is masked.
-				"account.owedCancel.name",
+				// holds it; its hash is masked. Its operation is a random ID
+				// that only finds its log entry, and its user agent is the
+				// sanitised one a session stores.
+				"account.owedCancel.name", "account.owedCancel.op", "account.owedCancel.userAgent",
 			},
 		}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*account.Service]()) {

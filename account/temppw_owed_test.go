@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -178,9 +179,9 @@ func TestTemporaryPasswordOwedCancel(t *testing.T) {
 		wrongAfter(t, f.svc, secret)
 	})
 	// The store published the cancellation and then answered an error, and
-	// the request's own settlement commits: it finds no record, journals the
-	// entry the failed Update never confirmed, and answers as an unfailed
-	// request does.
+	// the request's own settlement commits: it finds the use entry the
+	// failed Update stored, so it journals temporary_password_reconciled,
+	// the one event delivered, and answers as an unfailed request does.
 	t.Run("published_then_failed", func(t *testing.T) {
 		t.Parallel()
 		f, fs, alice, secret := setup(t)
@@ -189,7 +190,13 @@ func TestTemporaryPasswordOwedCancel(t *testing.T) {
 			t.Fatalf("a plain entry whose cancellation published, then failed = %v, want ErrTemporaryPasswordExposed", err)
 		}
 		kept(t, f, alice, false)
-		requireUsed(t, f, alice.ID, true)
+		noneUsed(t, f)
+		if evs := eventsOf(f.events, account.EventTemporaryPasswordReconciled); len(evs) != 1 || evs[0].UserID != alice.ID || !evs[0].Plain {
+			t.Errorf("temporary_password_reconciled delivered = %+v, want one for user %d with Plain", evs, alice.ID)
+		}
+		if n := len(entriesOf(t, f.mem, account.EventTemporaryPasswordUsed, alice.ID)); n != 1 {
+			t.Errorf("stored temporary_password_used entries = %d, want the failed Update's 1", n)
+		}
 		owed(t, f.svc)
 		wrongAfter(t, f.svc, secret)
 	})
@@ -624,4 +631,193 @@ func TestTemporaryPasswordDebtAtVerification(t *testing.T) {
 		}
 		requireUsed(t, f, root.ID, true)
 	})
+}
+
+// entriesOf is the stored entries of kind about userID.
+func entriesOf(t *testing.T, s account.Store, kind account.EventKind, userID int64) []account.LogEntry {
+	t.Helper()
+	var out []account.LogEntry
+	for _, e := range logOf(t, s) {
+		if e.Event.Kind == kind && e.Event.UserID == userID {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// OWASP Logging Cheat Sheet, "Event attributes": an entry records when,
+// where and by whom its event happened. A plain temporary password's
+// cancellation is one temporary_password_used entry carrying the time,
+// address and user agent of the request that sent the secret, whichever
+// write stores it; a retry after a write that stored it and then answered
+// an error appends temporary_password_reconciled, never a second use.
+func TestOwedCancelOneAuditEntry(t *testing.T) {
+	t.Parallel()
+	sentAt := time.Now().Add(time.Minute).Truncate(time.Millisecond) // within the issue's lifetime
+	sender := plain(localClient)
+	setup := func(t *testing.T) (*sfFixture, *faultStore, *access.User, string) {
+		t.Helper()
+		fs := newFaultStore()
+		f := newSF(t, account.Rules{}, pwOptions{store: fs, posture: access.PosturePerRequest})
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
+		f.at.Store(&sentAt)
+		return f, fs, alice, secret
+	}
+	fromSender := func(t *testing.T, e *account.LogEntry) {
+		t.Helper()
+		if e.IP != sender.IP() || e.ActorUserAgent != sender.UserAgent || !e.Event.At.Equal(sentAt) || !e.Event.Plain || e.Operation == "" {
+			t.Errorf("%s entry = IP %v, user agent %q, at %v, plain %t, operation %q; want the sending request's %v, %q, %v, plain and an operation ID",
+				e.Event.Kind, e.IP, e.ActorUserAgent, e.Event.At, e.Event.Plain, e.Operation, sender.IP(), sender.UserAgent, sentAt)
+		}
+	}
+
+	// The spend's Update stored the deletion and its use entry, then
+	// answered an error: the retry finds that entry by its operation.
+	t.Run("published_then_failed", func(t *testing.T) {
+		t.Parallel()
+		f, fs, alice, secret := setup(t)
+		fs.failAfterApplyOn("DeleteTemporaryPassword")
+		if _, err := f.step1(t.Context(), sender, "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
+			t.Fatalf("a plain spend whose Update published, then failed = %v, want access.ErrAuthBackend", err)
+		}
+		used := entriesOf(t, f.mem, account.EventTemporaryPasswordUsed, alice.ID)
+		reconciled := entriesOf(t, f.mem, account.EventTemporaryPasswordReconciled, alice.ID)
+		if len(used) != 1 || len(reconciled) != 1 {
+			t.Fatalf("stored temporary_password_used, temporary_password_reconciled = %d, %d; want 1, 1", len(used), len(reconciled))
+		}
+		fromSender(t, &used[0])
+		fromSender(t, &reconciled[0])
+		if used[0].Operation != reconciled[0].Operation {
+			t.Errorf("reconciliation operation = %q, want the use entry's %q", reconciled[0].Operation, used[0].Operation)
+		}
+		if evs := usedEvents(f); len(evs) != 0 {
+			t.Errorf("temporary_password_used delivered = %+v, want none: its Update failed", evs)
+		}
+		if evs := eventsOf(f.events, account.EventTemporaryPasswordReconciled); len(evs) != 1 || !evs[0].Plain {
+			t.Errorf("temporary_password_reconciled delivered = %+v, want one with Plain", evs)
+		}
+		if got := account.OwedCancels(f.svc); len(got) != 0 {
+			t.Errorf("owed cancellations = %v, want none", got)
+		}
+	})
+	// Both writes in the request rolled back, then another write removed
+	// the record: a later request from another address settles the debt
+	// with the use entry of the request that sent the secret.
+	t.Run("settled_from_another_address", func(t *testing.T) {
+		t.Parallel()
+		f, fs, alice, secret := setup(t)
+		fs.failCalls("DeleteTemporaryPassword", 2)
+		if _, err := f.step1(t.Context(), sender, "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
+			t.Fatalf("a plain spend whose writes roll back = %v, want access.ErrAuthBackend", err)
+		}
+		if err := f.mem.DeleteTemporaryPassword(t.Context(), alice.ID); err != nil {
+			t.Fatalf("DeleteTemporaryPassword: %v", err)
+		}
+		later := sentAt.Add(time.Minute)
+		f.at.Store(&later)
+		other := account.Client{Peer: netip.MustParseAddr("10.0.0.9"), Via: access.ViaDirect, Host: "nas.lan:8374", UserAgent: "other-agent"}
+		if _, err := f.step1(t.Context(), other, "alice", "wrong-password-123"); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("a wrong password from another address = %v, want ErrInvalidCredentials", err)
+		}
+		used := entriesOf(t, f.mem, account.EventTemporaryPasswordUsed, alice.ID)
+		if len(used) != 1 {
+			t.Fatalf("stored temporary_password_used = %d, want 1", len(used))
+		}
+		fromSender(t, &used[0])
+		if n := len(entriesOf(t, f.mem, account.EventTemporaryPasswordReconciled, alice.ID)); n != 0 {
+			t.Errorf("stored temporary_password_reconciled = %d, want 0: no use entry was stored", n)
+		}
+		if got := account.OwedCancels(f.svc); len(got) != 0 {
+			t.Errorf("owed cancellations = %v, want none", got)
+		}
+	})
+}
+
+// Store contract rule 10 (account/doc.go): a write that answered an error
+// may have been published, and is durable only once a later write commits.
+// NIST SP 800-63B-4 §3.1.1.2: a secret with evidence of compromise is never
+// accepted again. A settlement that finds nothing to delete commits a
+// durable entry before it drops the debt, so a reopen of what the medium
+// made durable never finds the exposed secret live.
+func TestOwedSettlementDurable(t *testing.T) {
+	t.Parallel()
+	const other = 999 // a user whose live ticket fills the list
+	for name, tc := range map[string]struct {
+		// replace makes alice's record unreachable in a write the medium
+		// publishes without confirming.
+		replace func(t *testing.T, f *sfFixture, fs *faultStore, alice *access.User)
+		// kept checks what the durable medium holds of alice.
+		kept func(t *testing.T, d account.Store, alice *access.User, exposed access.Hash)
+	}{
+		"reissue_unconfirmed": {
+			replace: func(t *testing.T, f *sfFixture, fs *faultStore, alice *access.User) {
+				fs.failAfterApplyOn("SetTemporaryPassword")
+				if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, access.ErrAuthBackend) {
+					t.Fatalf("a reissue the store published, then failed = %v, want access.ErrAuthBackend", err)
+				}
+			},
+			kept: func(t *testing.T, d account.Store, alice *access.User, exposed access.Hash) {
+				if rec, found := tempRecord(t, d, alice.ID); !found || rec.Hash.Equal(exposed) {
+					t.Errorf("durable temporary password found %t, the exposed one %t; want the reissue's", found, found && rec.Hash.Equal(exposed))
+				}
+			},
+		},
+		"user_deleted_unconfirmed": {
+			replace: func(t *testing.T, _ *sfFixture, fs *faultStore, alice *access.User) {
+				fs.failAfterApply()
+				if err := fs.Update(t.Context(), func(tx account.Tx) error { return tx.DeleteUser(t.Context(), alice.ID) }); !errors.Is(err, errFault) {
+					t.Fatalf("a deletion the store published, then failed = %v, want errFault", err)
+				}
+			},
+			kept: func(t *testing.T, d account.Store, alice *access.User, _ access.Hash) {
+				if _, found, err := d.UserByID(t.Context(), alice.ID); err != nil || found {
+					t.Errorf("durable UserByID(alice) = %t, %v; want the deletion durable", found, err)
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			fs.keepDurable()
+			f := newSF(t, account.Rules{}, pwOptions{store: fs, posture: access.PosturePerRequest})
+			root := mustOwner(t, fs, "root")
+			alice := passwordUser(t, fs, f.hasher, "alice", goodPassword)
+			secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
+			exposed, _ := tempRecord(t, f.mem, alice.ID)
+			cache := account.PendingOf(f.svc)
+			cache.SetMax(account.PurposeSignIn, 1)
+			mustPut(t, cache, account.PurposeSignIn, access.User{ID: other, Username: root.Username}, time.Now())
+			fs.failCalls("DeleteTemporaryPassword", 2)
+			if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
+				t.Fatalf("a plain burn whose writes roll back = %v, want access.ErrAuthBackend", err)
+			}
+			tc.replace(t, f, fs, alice)
+			if err := f.svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown = %v, want nil", err)
+			}
+			if got := account.OwedCancels(f.svc); len(got) != 0 {
+				t.Errorf("owed cancellations after Shutdown = %v, want none", got)
+			}
+			d := fs.durable.Load()
+			tc.kept(t, d, alice, exposed.Hash)
+			if n := len(entriesOf(t, d, account.EventTemporaryPasswordReconciled, alice.ID)); n != 1 {
+				t.Errorf("durable temporary_password_reconciled entries = %d, want 1", n)
+			}
+			cfg := f.cfg
+			cfg.Store, cfg.OnEvent = d, nil
+			svc, err := account.New(t.Context(), ownAuthenticator(t, cfg))
+			if err != nil {
+				t.Fatalf("New over the durable medium = %v", err)
+			}
+			t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
+			for _, c := range []account.Client{localClient, plain(localClient)} {
+				out, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(secret)})
+				if !errors.Is(err, account.ErrInvalidCredentials) || out.Pending != nil {
+					t.Errorf("the exposed secret after a reopen (secure %t) = %+v, %v; want ErrInvalidCredentials", c.Secure, out, err)
+				}
+			}
+		})
+	}
 }

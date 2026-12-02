@@ -56,9 +56,9 @@ type passwordAttempt struct {
 	res      *ratelimit.Reservation
 	verified access.Hash // the stored hash the comparison verified
 	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
-	// owing is the temporary password a plain compare verified, owed from
-	// then on (Service.oweVerified); zero over HTTPS.
-	owing access.Hash
+	// owing is the cancellation of the temporary password a plain compare
+	// verified, owed from then on (Service.oweVerified); zero over HTTPS.
+	owing owedCancel
 	// prior is the user's cancellation owed before this step, when
 	// priorOwed, which the success Update settles first (owedHeadIn).
 	prior owedCancel

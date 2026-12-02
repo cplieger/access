@@ -174,7 +174,7 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // writing nothing.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, id access.OIDCIdentity) (entry *pending, refused, err error) {
 	e, owed := s.owed.get(u.ID)
-	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, e, owed); err != nil || refused != nil {
+	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, &e, owed); err != nil || refused != nil {
 		return nil, refused, err
 	}
 	current, err := s.temporaryIssuerCurrent(ctx, tx, rec, u)

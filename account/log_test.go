@@ -60,6 +60,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 	for _, k := range []account.EventKind{
 		account.EventSignedIn, account.EventSteppedUp, account.EventSessionRevoked,
 		account.EventOIDCNotAdmitted, account.EventSecondFactorFailed, account.EventTemporaryPasswordUsed,
+		account.EventTemporaryPasswordReconciled,
 	} {
 		m[k] = account.LogClassSession
 	}
@@ -889,7 +890,7 @@ func TestLogEntryHoldsNoSecret(t *testing.T) {
 		t.Parallel()
 		allow := printcheck.Allow{Fields: []string{
 			"account.LogEntry.ActorLabel", "account.LogEntry.ActorUserAgent", "account.LogEntry.ActorKeySuffix",
-			"account.LogEntry.Detail", "account.LogEntry.Class",
+			"account.LogEntry.Detail", "account.LogEntry.Class", "account.LogEntry.Operation",
 			"account.Event.Kind", "account.Event.Method", "account.Event.Role", "account.Event.SessionIDs",
 			"account.EventActor.SessionID", "account.EventActor.OutOfBand",
 		}, Types: []string{"time.Time", "netip.Addr"}}
@@ -1010,6 +1011,16 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			p.failN(t, clientAt(1), "alice", account.FailureCap)
 			sweepFailures(t, p.svc)
 			note(logOf(t, p.mem))
+		})
+		t.Run("owed_reconciliation", func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			f := newSF(t, account.Rules{}, pwOptions{store: fs, posture: access.PosturePerRequest})
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
+			fs.failAfterApplyOn("DeleteTemporaryPassword")
+			_, _ = f.step1(t.Context(), plain(localClient), "alice", secret)
+			note(logOf(t, f.mem))
 		})
 		t.Run("registration_sweep", func(t *testing.T) {
 			t.Parallel()

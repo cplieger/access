@@ -600,8 +600,8 @@ type LogEntryView struct {
 	// of one an admin link spent.
 	IssuerUserID int64 `json:"issuer_user_id,omitempty"`
 	Trusted      bool  `json:"trusted,omitempty"`
-	// Plain is a temporary_password_used entry whose secret crossed plain
-	// HTTP.
+	// Plain is a temporary_password_used or temporary_password_reconciled
+	// entry whose secret crossed plain HTTP.
 	Plain bool `json:"plain,omitempty"`
 }
 

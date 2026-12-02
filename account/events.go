@@ -48,8 +48,14 @@ const (
 	// EventTemporaryPasswordUsed is a temporary password a password sign-in
 	// matched and deleted, spent or, over plain HTTP where it cannot finish,
 	// cancelled; or such a cancellation whose first write failed, written
-	// later. Event.Plain names the transport it crossed.
+	// later. Event.Plain names the transport it crossed; a plain entry's
+	// At, IP and user agent are the verifying request's.
 	EventTemporaryPasswordUsed EventKind = "temporary_password_used"
+	// EventTemporaryPasswordReconciled is an owed cancellation a later write
+	// settled with no record of that secret left to delete, whose use entry
+	// an earlier write already stored, or whose record a new issue replaced
+	// or whose user is gone; its commit makes that earlier state durable.
+	EventTemporaryPasswordReconciled EventKind = "temporary_password_reconciled"
 	// EventOIDCNotAdmitted is a token, or a pending link's carried claims,
 	// Rules.OIDCAdmission refused; its UserID is zero at an invite
 	// acceptance, a pending creation or admin link, and for an identity no
@@ -123,6 +129,7 @@ var eventKinds = [...]struct {
 	{EventTemporaryPasswordWithdrawn, LogClassChange},
 	{EventTemporaryPasswordSet, LogClassChange},
 	{EventTemporaryPasswordUsed, LogClassSession},
+	{EventTemporaryPasswordReconciled, LogClassSession},
 	{EventOIDCNotAdmitted, LogClassSession},
 	{EventRoleSynced, LogClassChange},
 	{EventRoleSyncSkipped, LogClassChange},
@@ -188,8 +195,9 @@ type Event struct {
 	// EventSessionsExpired, which the log does not hold.
 	Seq     uint64
 	Trusted bool // EventMethodLocked: which context locked
-	// Plain is an EventTemporaryPasswordUsed whose secret crossed plain
-	// HTTP, so a reader of that network may hold it.
+	// Plain is an EventTemporaryPasswordUsed or
+	// EventTemporaryPasswordReconciled whose secret crossed plain HTTP, so a
+	// reader of that network may hold it.
 	Plain bool
 }
 

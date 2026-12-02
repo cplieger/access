@@ -44,10 +44,13 @@ type journal struct {
 	s        *Service
 	sessions map[string]shown
 	keys     map[int64]shown
-	made     *shown // the session the run created; nil for none
-	ua       string // the origin's userAgent
-	entries  []LogEntry
-	commits  []func() // run once the change committed, in add order
+	// agents is the user agent addOwed gave an entry, by index, which
+	// append keeps in place of the snapshot's.
+	agents  map[int]string
+	made    *shown // the session the run created; nil for none
+	ua      string // the origin's userAgent
+	entries []LogEntry
+	commits []func() // run once the change committed, in add order
 }
 
 // change runs fn in one Store.Update as a logged change made by o. Each run
@@ -83,7 +86,7 @@ func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journa
 
 func (j *journal) reset(ip netip.Addr) {
 	j.sessions, j.keys = map[string]shown{}, map[int64]shown{}
-	j.made, j.entries, j.commits, j.ip = nil, nil, nil, ip
+	j.made, j.entries, j.commits, j.agents, j.ip = nil, nil, nil, nil, ip
 }
 
 // afterCommit runs f once this run's change committed, never for a run the
@@ -125,6 +128,19 @@ func (j *journal) record(ev Event, class LogClass, detail string, at time.Time) 
 	j.entries = append(j.entries, LogEntry{At: at, IP: j.ip, Class: class, Detail: detail, Event: ev})
 }
 
+// addOwed is add for an entry recording e, an owed cancellation: it carries
+// e's operation, and the address and user agent of the request that sent
+// the secret, whichever request's change settles it.
+func (j *journal) addOwed(ev Event, e *owedCancel) { //nolint:gocritic // hugeParam: as add
+	j.add(ev)
+	i := len(j.entries) - 1
+	j.entries[i].IP, j.entries[i].Operation = e.ip, e.op
+	if j.agents == nil {
+		j.agents = map[int]string{}
+	}
+	j.agents[i] = e.userAgent
+}
+
 // created caches the session fn just wrote as the run's created session,
 // whose data every entry with the zero actor takes.
 func (j *journal) created(sess *access.Session) {
@@ -154,6 +170,9 @@ func (j *journal) append(ctx context.Context, tx Tx) error {
 			return fmt.Errorf("%w: %s", errUnlogged, e.Event.Kind)
 		}
 		e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix = sh.label, sh.userAgent, sh.keySuffix
+		if ua, ok := j.agents[i]; ok {
+			e.ActorUserAgent = ua
+		}
 	}
 	for i := range j.entries {
 		if err := tx.AppendLog(ctx, &j.entries[i]); err != nil {

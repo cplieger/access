@@ -61,7 +61,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case !current && c.Secure:
 		return nil, ErrInvalidCredentials, false, tx.DeleteTemporaryPassword(ctx, u.ID)
 	case !current, modeRefused:
-		return nil, a.burned(ErrInvalidCredentials, false), false, s.useTemporaryIn(ctx, tx, j, u, rec, c)
+		return nil, a.burned(ErrInvalidCredentials, false), false, s.useTemporaryIn(ctx, tx, j, a, u, rec)
 	}
 	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
 		return nil, nil, false, err
@@ -71,13 +71,13 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	case err != nil:
 		return nil, nil, false, err
 	case !c.Secure && plainBurns(&r.Rules, refused, full):
-		return nil, a.burned(ErrTemporaryPasswordExposed, true), reenabled, s.useTemporaryIn(ctx, tx, j, u, rec, c)
+		return nil, a.burned(ErrTemporaryPasswordExposed, true), reenabled, s.useTemporaryIn(ctx, tx, j, a, u, rec)
 	case refused != nil:
 		return nil, refused, reenabled, nil
 	case full != nil:
 		return nil, full, reenabled, nil
 	}
-	if err := s.useTemporaryIn(ctx, tx, j, u, rec, c); err != nil {
+	if err := s.useTemporaryIn(ctx, tx, j, a, u, rec); err != nil {
 		return nil, nil, false, err
 	}
 	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, secure: c.Secure}
@@ -92,16 +92,21 @@ func plainBurns(r *Rules, refused, full error) bool {
 	return refused != nil || full != nil || temporaryStepNeedsHTTPS(r)
 }
 
-// useTemporaryIn deletes u's temporary password rec, which a step 1 spent
-// or burned, and journals EventTemporaryPasswordUsed with c's transport;
-// its commit drops rec's owed cancellation.
-func (s *Service) useTemporaryIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, c Client) error { //nolint:gocritic // hugeParam: the request's Client
+// useTemporaryIn deletes u's temporary password rec, which a's step 1
+// spent or burned, and journals EventTemporaryPasswordUsed, over plain HTTP
+// as the entry of a's owed cancellation (journal.addOwed); its commit drops
+// that cancellation.
+func (s *Service) useTemporaryIn(ctx context.Context, tx Tx, j *journal, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword) error {
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}
 	hash := rec.Hash
 	j.afterCommit(func() { s.owed.dropIf(u.ID, hash) })
-	j.add(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: u.ID, Plain: !c.Secure})
+	if a.owing.hash.IsZero() {
+		j.add(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: u.ID})
+		return nil
+	}
+	j.addOwed(Event{Kind: EventTemporaryPasswordUsed, At: a.owing.at, UserID: u.ID, Plain: true}, &a.owing)
 	return nil
 }
 

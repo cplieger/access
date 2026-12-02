@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -109,6 +110,14 @@ var logVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &lockedLogReadsStore{m} }),
 		fails: []string{"rule_22_log/list_never_waits"},
 	},
+	"log-operation-loose-match": {
+		make:  memVariant(func(m *MemStore) account.Store { return &looseOperationStore{m} }),
+		fails: []string{"rule_22_log/entry_by_operation"},
+	},
+	"log-operation-never-found": {
+		make:  memVariant(func(m *MemStore) account.Store { return &lostOperationStore{m} }),
+		fails: []string{"rule_22_log/entry_by_operation"},
+	},
 	"log-re-run-keeps-earlier-appends": {
 		make:  faultStoreVariant(func(f *faultStore) account.Store { return &keptAppendsStore{f} }),
 		fails: []string{"rule_22_log/seq_re_run"},
@@ -149,6 +158,7 @@ var logClauseVariants = map[string][]string{
 	"stats_reopen":            {"log-evicted-lost-on-reopen"},
 	"delete_user_keeps":       {"log-delete-user-deletes-entries"},
 	"list_never_waits":        {"log-reads-take-writer-lock"},
+	"entry_by_operation":      {"log-operation-loose-match", "log-operation-never-found"},
 }
 
 // TestLogClausesRedChecked pins rule 22's clause table to the red-check
@@ -538,6 +548,34 @@ func (s *lockedLogReadsStore) LogStats(ctx context.Context) ([]account.LogClassS
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.view().LogStats(ctx)
+}
+
+func (s *lockedLogReadsStore) LogEntryByOperation(ctx context.Context, op string) (account.LogEntry, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.view().LogEntryByOperation(ctx, op)
+}
+
+// looseOperationStore's LogEntryByOperation matches an operation that
+// starts with op, ignoring case, in either class's order.
+type looseOperationStore struct{ *MemStore }
+
+func (s *looseOperationStore) LogEntryByOperation(_ context.Context, op string) (account.LogEntry, bool, error) {
+	for _, class := range account.LogClasses() {
+		for i := range s.snap.Load().log[class].entries {
+			if e := &s.snap.Load().log[class].entries[i]; strings.HasPrefix(strings.ToLower(e.Operation), strings.ToLower(op)) {
+				return cloneEntry(e), true, nil
+			}
+		}
+	}
+	return account.LogEntry{}, false, nil
+}
+
+// lostOperationStore's LogEntryByOperation never finds an entry.
+type lostOperationStore struct{ *MemStore }
+
+func (s *lostOperationStore) LogEntryByOperation(context.Context, string) (account.LogEntry, bool, error) {
+	return account.LogEntry{}, false, nil
 }
 
 // keptAppendsStore re-appends, on each run of an Update's callback, every

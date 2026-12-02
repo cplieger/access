@@ -2,7 +2,9 @@ package account
 
 import (
 	"context"
+	"crypto/rand"
 	"maps"
+	"net/netip"
 	"slices"
 	"sync"
 	"time"
@@ -26,22 +28,29 @@ type owedCancels struct {
 	mu sync.Mutex
 }
 
-// owedCancel is one user's owed cancellation: the hash of the record the
-// failed Update would have deleted, and the canonical name whose lock
-// (Service.names) a settlement holds.
+// owedCancel is one user's owed cancellation: the hash of the verified
+// record, the canonical name whose lock (Service.names) a settlement holds,
+// and the occurrence its entry records whichever request settles it: a
+// random operation ID, which finds an entry an unconfirmed write stored
+// (LogStore.LogEntryByOperation), and the verifying request's time,
+// address and user agent.
 type owedCancel struct {
-	hash access.Hash
-	name string
+	at        time.Time
+	hash      access.Hash
+	ip        netip.Addr
+	name      string
+	op        string
+	userAgent string
 }
 
 // put records userID's owed cancellation, replacing an older one.
-func (o *owedCancels) put(userID int64, e owedCancel) {
+func (o *owedCancels) put(userID int64, e *owedCancel) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if o.m == nil {
 		o.m = map[int64]owedCancel{}
 	}
-	o.m[userID] = e
+	o.m[userID] = *e
 }
 
 // holds reports whether userID's entry owes hash.
@@ -107,8 +116,8 @@ func (s *Service) oweVerified(a *passwordAttempt, c Client, canonical string) { 
 	}
 	a.prior, a.priorOwed = s.owed.get(a.user.ID)
 	if !c.Secure {
-		a.owing = a.verified
-		s.owed.put(a.user.ID, owedCancel{hash: a.verified, name: canonical})
+		a.owing = owedCancel{at: s.now(), hash: a.verified, ip: c.IP(), name: canonical, op: rand.Text(), userAgent: sanitizeUserAgent(c.UserAgent)}
+		s.owed.put(a.user.ID, &a.owing)
 	}
 }
 
@@ -127,7 +136,7 @@ func (a *passwordAttempt) burned(answer error, resets bool) error {
 // answers cause and logs one ERROR naming the account.
 func (s *Service) oweCancel(ctx context.Context, c Client, a *passwordAttempt, cause error) error { //nolint:gocritic // hugeParam: the request's Client
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		if err := s.settleOwedIn(ctx, tx, j, a.user.ID, a.owing); err != nil || !a.burnResets {
+		if err := s.settleOwedIn(ctx, tx, j, a.user.ID, &a.owing); err != nil || !a.burnResets {
 			return err
 		}
 		return a.resetIn(ctx, tx, j, s.now())
@@ -148,7 +157,7 @@ func (s *Service) oweCancel(ctx context.Context, c Client, a *passwordAttempt, c
 // answers first and clears a's failure record, as the cancellation it
 // stands for does; reenabled is resetFailures' answer.
 func (s *Service) pendStep1Temporary(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
-	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, a.prior, a.priorOwed); err != nil {
+	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, &a.prior, a.priorOwed); err != nil {
 		return nil, nil, false, err
 	}
 	if refused != nil {
@@ -167,7 +176,7 @@ func (s *Service) owedAfterStep1(ctx context.Context, c Client, canonical string
 	switch {
 	case a == nil:
 		return err
-	case !a.owing.IsZero() && s.owed.holds(a.user.ID, a.owing):
+	case !a.owing.hash.IsZero() && s.owed.holds(a.user.ID, a.owing.hash):
 		return s.oweCancel(ctx, c, a, err)
 	}
 	s.settleOwedNamed(ctx, byClient(Actor{}, c), canonical)
@@ -190,11 +199,11 @@ func (a *passwordAttempt) resetIn(ctx context.Context, tx Tx, j *journal, at tim
 // settles e, userID's cancellation owed before the step when ok, in that
 // Update, and answers ErrTemporaryPasswordExposed when e is temporary's
 // own, which the step cancels and never redeems.
-func (s *Service) owedHeadIn(ctx context.Context, tx Tx, j *journal, userID int64, temporary access.Hash, e owedCancel, ok bool) (refused, err error) {
+func (s *Service) owedHeadIn(ctx context.Context, tx Tx, j *journal, userID int64, temporary access.Hash, e *owedCancel, ok bool) (refused, err error) {
 	if !ok {
 		return nil, nil
 	}
-	if err := s.settleOwedIn(ctx, tx, j, userID, e.hash); err != nil {
+	if err := s.settleOwedIn(ctx, tx, j, userID, e); err != nil {
 		return nil, err
 	}
 	if temporary.Equal(e.hash) {
@@ -203,38 +212,58 @@ func (s *Service) owedHeadIn(ctx context.Context, tx Tx, j *journal, userID int6
 	return nil, nil
 }
 
-// settleOwedIn is the write of userID's owed cancellation of hash: a record
-// still holding hash is deleted, and with it or with no record
-// EventTemporaryPasswordUsed (Plain) is journalled. With no record left the
-// entry is the one write, and its commit makes durable a delete the store
-// published without confirming (store rule 10). A record holding another
-// hash, as after a new issue, or no user writes nothing. The entry goes
-// once tx commits, unless a newer comparison owes another hash by then.
-func (s *Service) settleOwedIn(ctx context.Context, tx Tx, j *journal, userID int64, hash access.Hash) error {
+// settleOwedIn is the write of e, userID's owed cancellation. It always
+// journals one entry of e's occurrence (journal.addOwed, kind from
+// owedEntryIn), so its commit makes durable whatever the store published
+// without confirming (store rule 10). The entry goes once tx commits,
+// unless a newer comparison owes another hash by then.
+func (s *Service) settleOwedIn(ctx context.Context, tx Tx, j *journal, userID int64, e *owedCancel) error {
+	hash := e.hash
 	j.afterCommit(func() { s.owed.dropIf(userID, hash) })
-	_, found, err := tx.UserByID(ctx, userID)
-	if err != nil || !found {
+	kind, err := owedEntryIn(ctx, tx, userID, e)
+	if err != nil {
 		return err
+	}
+	j.addOwed(Event{Kind: kind, At: e.at, UserID: userID, Plain: true}, e)
+	return nil
+}
+
+// owedEntryIn deletes the record holding e's hash and answers the kind of
+// the entry that records e's settlement: EventTemporaryPasswordUsed for that
+// deletion, or with no record left and no entry of e's operation stored;
+// else EventTemporaryPasswordReconciled (another hash, as after a new
+// issue; no user; the use entry already stored).
+func owedEntryIn(ctx context.Context, tx Tx, userID int64, e *owedCancel) (EventKind, error) {
+	_, found, err := tx.UserByID(ctx, userID)
+	switch {
+	case err != nil:
+		return "", err
+	case !found:
+		return EventTemporaryPasswordReconciled, nil
 	}
 	rec, held, err := tx.TemporaryPasswordByUserID(ctx, userID)
 	switch {
 	case err != nil:
-		return err
-	case held && !rec.Hash.Equal(hash):
-		return nil
+		return "", err
+	case held && !rec.Hash.Equal(e.hash):
+		return EventTemporaryPasswordReconciled, nil
 	case held:
-		if err := tx.DeleteTemporaryPassword(ctx, userID); err != nil {
-			return err
-		}
+		return EventTemporaryPasswordUsed, tx.DeleteTemporaryPassword(ctx, userID)
 	}
-	j.add(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: userID, Plain: true})
-	return nil
+	_, logged, err := tx.LogEntryByOperation(ctx, e.op)
+	switch {
+	case err != nil:
+		return "", err
+	case logged:
+		return EventTemporaryPasswordReconciled, nil
+	}
+	return EventTemporaryPasswordUsed, nil
 }
 
 // settleOwed settles e, userID's owed cancellation, in an Update of its own
 // made by o, for a caller holding e.name's lock.
-func (s *Service) settleOwed(ctx context.Context, o origin, userID int64, e owedCancel) error { //nolint:gocritic // hugeParam: the change's one origin
-	return s.change(ctx, o, func(tx Tx, j *journal) error { return s.settleOwedIn(ctx, tx, j, userID, e.hash) })
+func (s *Service) settleOwed(ctx context.Context, o origin, userID int64, e *owedCancel) error { //nolint:gocritic // hugeParam: the change's one origin
+	return s.change(ctx, o, func(tx Tx, j *journal) error { return s.settleOwedIn(ctx, tx, j, userID, e) })
 }
 
 // settleOwedNamed settles the owed cancellation of the user named
@@ -245,7 +274,7 @@ func (s *Service) settleOwedNamed(ctx context.Context, o origin, canonical strin
 	if !ok {
 		return
 	}
-	if err := s.settleOwed(ctx, o, id, e); err != nil && ctx.Err() == nil {
+	if err := s.settleOwed(ctx, o, id, &e); err != nil && ctx.Err() == nil {
 		s.logger().Warn("account: settling a temporary password's owed cancellation failed; it stays refused and is retried", "user_id", id, "err", err)
 	}
 }
@@ -289,7 +318,7 @@ func (s *Service) settleOwedLocked(ctx context.Context, userID int64) error {
 	if e, ok = s.owed.get(userID); !ok {
 		return nil
 	}
-	return s.settleOwed(ctx, origin{}, userID, e)
+	return s.settleOwed(ctx, origin{}, userID, &e)
 }
 
 // settleOwedAtShutdown settles every owed cancellation, a round every

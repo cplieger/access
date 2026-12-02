@@ -50,5 +50,10 @@ type LogEntry struct {
 	// Detail is an app entry's own detail, or one of the library's LogDetail
 	// values; empty on every other library entry.
 	Detail string
-	Event  Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
+	// Operation is the stable, non-secret ID of the owed cancellation of a
+	// temporary password that a temporary_password_used or
+	// temporary_password_reconciled entry records; empty on every other
+	// entry. It is stored, never shown on the wire.
+	Operation string
+	Event     Event // Kind, the subject, the actor's IDs, the kind's fields, and Seq
 }

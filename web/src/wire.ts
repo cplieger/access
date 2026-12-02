@@ -1113,7 +1113,7 @@ export interface LogEntryView {
   readonly method?: Method;
   readonly role?: Role;
   readonly trusted?: boolean;
-  /** A temporary_password_used entry whose secret crossed plain HTTP. */
+  /** A temporary_password_used or temporary_password_reconciled entry whose secret crossed plain HTTP. */
   readonly plain?: boolean;
   readonly detail?: string;
 }
