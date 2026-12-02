@@ -45,9 +45,9 @@ type pendingLink struct {
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
-	// AuthTime is the callback's verified auth_time in Unix seconds, zero
-	// when the provider stated none: the sign-in time of a session made
-	// from the link.
+	// AuthTime is providerSignInTime of the callback's verified auth_time
+	// in Unix seconds, zero when the provider stated none: the sign-in time
+	// of a session made from the link.
 	AuthTime int64 `json:"auth_time,omitempty"`
 	// Offer is set when provisioning admitted the identity at the callback
 	// but its name was taken.
@@ -77,17 +77,12 @@ func (p *pendingLink) canCreate(r *Rules) bool {
 	return p.Invite != "" || p.Offer && r.Provisioning.Enabled
 }
 
-// pendingAuthSkew is how far ahead of now a fresh proof's auth_time may be:
-// the ID token's clock skew, which the callback already bounds it by.
-const pendingAuthSkew = 5 * time.Minute
-
 // fresh reports whether p's proof links now under recentAuth: a forced
-// provider sign-in whose auth_time is within recentAuth before now and not
-// past pendingAuthSkew ahead (OpenID Connect Core 1.0 §2). The zero time of
-// a provider that stated none is before every window.
+// provider sign-in whose sign-in time is within recentAuth before now
+// (OpenID Connect Core 1.0 §2). The zero time of a provider that stated
+// none is before every window.
 func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
-	at := p.authTime()
-	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now.Add(pendingAuthSkew))
+	return p.Forced && !p.authTime().Before(now.Add(-recentAuth))
 }
 
 // pendingClaimNames are the claims r's OIDCAdmission and Provisioning
@@ -384,7 +379,7 @@ func (s *Service) oidcConfirm(ctx context.Context, r *Rules, c Client, w http.Re
 		s.clearPending(w, c.Secure)
 		return oidcResult{}, s.refuseIdentity(ctx, c)
 	}
-	p := pendingFor(*claims, r)
+	p := pendingFor(*claims, r, s.now())
 	p.Invite, p.Offer, p.Suggested, p.Forced = held.Invite, held.Offer, held.Suggested, true
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeConfirmed}, pending: p}, nil
 }

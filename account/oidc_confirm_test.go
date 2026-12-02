@@ -211,8 +211,6 @@ func TestOIDCConfirm(t *testing.T) {
 		}{
 			"within_recent_auth":     {st: account.PendingState{Forced: true, AuthTime: time.Now().Add(-9 * time.Minute)}, fresh: true},
 			"past_recent_auth":       {st: account.PendingState{Forced: true, AuthTime: time.Now().Add(-11 * time.Minute)}},
-			"inside_the_skew_ahead":  {st: account.PendingState{Forced: true, AuthTime: time.Now().Add(4 * time.Minute)}, fresh: true},
-			"past_the_skew_ahead":    {st: account.PendingState{Forced: true, AuthTime: time.Now().Add(6 * time.Minute)}},
 			"no_auth_time":           {st: account.PendingState{Forced: true}},
 			"recent_but_not_forced":  {st: account.PendingState{AuthTime: time.Now()}},
 			"forced_now_from_export": {st: account.PendingState{Fresh: true}, fresh: true},
@@ -229,6 +227,33 @@ func TestOIDCConfirm(t *testing.T) {
 				t.Errorf("%s: LinkPendingOIDC = %v, want ErrConfirmRequired", name, err)
 			}
 		}
+	})
+	// An auth_time ahead of the callback, inside the token's skew, counts as
+	// the callback's time, so the window ends RecentAuth after the callback.
+	t.Run("auth_time_ahead_counts_as_the_callback", func(t *testing.T) {
+		t.Parallel()
+		clock := newTestClock(time.Now())
+		o := pwOptions{
+			rules: rulesWith(func(r *account.Rules) { r.RecentAuth = 2 * time.Minute }),
+			edit:  func(c *account.Config) { c.Now = clock.now },
+		}
+		f, u, cookie := unconfirmed(t, o, accesstest.IdPOptions{AuthTimeOffset: 4 * time.Minute})
+		renewed := f.confirmed(t, cookie)
+		if v := pendingView(t, f.svc, localClient, renewed); !v.Fresh {
+			t.Fatalf("pending view at the callback %+v, want the proof fresh", v)
+		}
+		clock.add(2*time.Minute + time.Second)
+		requireStale(t, f, renewed)
+		at := clock.now()
+		pr, _ := f.principalOf(t, &access.Session{
+			ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword,
+			CreatedAt: at, LastActivity: at, AuthTime: at, Secure: true,
+		})
+		rec := httptest.NewRecorder()
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), renewed)); !errors.Is(err, account.ErrConfirmRequired) {
+			t.Fatalf("LinkPendingOIDC once RecentAuth passed since the callback = %v, want ErrConfirmRequired", err)
+		}
+		requireUnlinked(t, f, u)
 	})
 	t.Run("admission_changed_after_the_confirm", func(t *testing.T) {
 		t.Parallel()

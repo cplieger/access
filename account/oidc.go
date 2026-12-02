@@ -272,7 +272,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r opRules, claims wirin
 	case s.singleUser:
 		return nil, refuse(ErrInvalidCredentials)
 	}
-	res.pending = pendingFor(claims, &r.Rules)
+	res.pending = pendingFor(claims, &r.Rules, s.now())
 	if !r.Provisioning.Enabled {
 		return nil, nil
 	}
@@ -393,16 +393,17 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaProvisioning, Role: role, Users: users}), nil
 }
 
-// pendingFor is claims' identity with its verified auth_time, the claims r
-// names and its display hints: the preferred_username as sent, and the
-// email only when verified.
-func pendingFor(claims wiring.OIDCClaims, r *Rules) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
+// pendingFor is claims' identity with the sign-in time its verified
+// auth_time gives at now (providerSignInTime), the claims r names and its
+// display hints: the preferred_username as sent, and the email only when
+// verified.
+func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
 	p := pendingLink{
 		Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername,
 		Claims: pendingClaimsOf(claims, r),
 	}
-	if !claims.AuthTime.IsZero() {
-		p.AuthTime = claims.AuthTime.Unix()
+	if at := providerSignInTime(claims.AuthTime, now); !at.IsZero() {
+		p.AuthTime = at.Unix()
 	}
 	if claims.EmailVerified {
 		p.Email = claims.Email

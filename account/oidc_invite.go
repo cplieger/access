@@ -30,7 +30,7 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 	case in.User != nil:
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 	}
-	link := pendingFor(claims, &r.Rules)
+	link := pendingFor(claims, &r.Rules, s.now())
 	link.Invite, link.Forced = hash.Reveal(), true
 	if named {
 		link.Suggested = suggestedName(name)

@@ -17,11 +17,12 @@ const owedRetry = 250 * time.Millisecond
 
 // owedCancels holds, per user, the cancellation of a temporary password
 // sent over plain HTTP whose Update did not commit. While an entry is held
-// no step redeems that secret, and the next Update naming the user, the
-// sweep or Shutdown settles it (settleOwedIn). It is process memory, so a
-// restart forgets an entry no settlement committed. Every put and drop of
-// a user's entry runs under its name's lock (Service.names); without it a
-// settlement's drop could remove a newer failure's entry.
+// no step redeems that secret; oweCancel's own Update, the user's next
+// step 1 or admin link (owedHeadIn, settleOwedNamed), the sweep or Shutdown
+// settles it (settleOwedIn). It is process memory, so a restart forgets an
+// entry no settlement committed. Every put and drop of a user's entry runs
+// under its name's lock (Service.names); without it a settlement's drop
+// could remove a newer failure's entry.
 type owedCancels struct {
 	m  map[int64]owedCancel
 	mu sync.Mutex
