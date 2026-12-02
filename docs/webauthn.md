@@ -51,6 +51,8 @@ Set `RPConfig.Origins` when your service answers on an origin other than `https:
 
 One sign-in begin serves the passkey dialog and the autofill form of sign-in (conditional mediation) alike, since the page chooses the mediation when it calls the browser. The step-up asks the signed-in user for one of their own passkeys, and refuses a user who holds none.
 
+A ceremony begun to add a passkey or to step up, a step-up's ceremony sent as a second-factor proof included, finishes only on the session that began it, as a TOTP enrolment does. On any other session, even one of the same user, its finish is `access.ErrCeremonyInvalid` and changes nothing, so a ceremony begun on a session that is then revoked can no longer finish.
+
 A registration's finish stores the new passkey under a name that repeats none of the user's existing names. A known passkey provider is named from its AAGUID, such as `Chrome on Mac`, numbered from the second passkey of that provider (`Chrome on Mac 2`), and every other passkey is numbered, from `Passkey 1`.
 
 The provider names come from the [passkey authenticator AAGUID list](https://github.com/passkeydeveloper/passkey-authenticator-aaguids), which the passkey developer community maintains. The package ships a copy, adds three authenticators the list lacks, and reads nothing over the network. A monthly job proposes a pull request when the list changes, and each copy names the commit of the list it came from.
@@ -116,7 +118,7 @@ Each response is read so that it has one meaning:
 
 - `access.ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold. Use it to tell the client to forget that passkey. It wraps nothing.
 - `access.ErrNotDiscoverable` reports a registration that cannot be used to sign in.
-- `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish or another user.
+- `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish, for another user or on another session.
 - `access.ErrPasskeyResponseTooLarge` reports a response over `access.MaxPasskeyResponseBytes`, 64 KiB.
 - `*access.OriginError` reports a refused origin, and its `Reason` field names why.
 - A store failure in the lookup or the custody write matches `access.ErrAuthBackend`.

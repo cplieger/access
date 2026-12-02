@@ -127,15 +127,23 @@ type pending struct {
 	// for.
 	ticketID access.Secret
 	user     access.User // the ceremony's user, setup's provisional user, the ticket's user (a draft's has ID zero), or zero for a sign-in ceremony
-	ticket   ticket
+	// sessionID is the session a session's own entry was begun on: a TOTP
+	// enrolment, adding a passkey or a passkey step-up.
+	sessionID string
+	ticket    ticket
+}
+
+// ownedBy reports whether v is p's own session's entry, which alone
+// finishes it.
+func (v *pending) ownedBy(p *access.Principal) bool {
+	return v.user.ID == p.User.ID && v.sessionID == p.SessionID
 }
 
 // enrolment is a TOTP enrolment's state between its begin and its finish,
 // from a session or inside a pending sign-in.
 type enrolment struct {
-	issued    time.Time
-	secret    access.Secret
-	sessionID string // the beginning session; no other finishes it
+	issued time.Time
+	secret access.Secret
 }
 
 type pendingEntry struct {

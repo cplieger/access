@@ -252,7 +252,7 @@ func TestServicePrinting(t *testing.T) {
 				"account.draftOf.via",
 				// A session ID names a session, as Principal.SessionID does;
 				// only its token, which the store holds as a hash, signs in.
-				"account.enrolment.sessionID",
+				"account.pending.sessionID",
 				// The name lock's keys: canonical usernames, as access.User
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",

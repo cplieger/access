@@ -11,7 +11,7 @@ import (
 
 // SecondFactorProof is a current second factor sent with a change that
 // needs one: a TOTP code, or an assertion from a ceremony
-// StepUpPasskeyBegin began. The zero value is no proof.
+// StepUpPasskeyBegin began on the same session. The zero value is no proof.
 type SecondFactorProof struct {
 	code      string
 	ceremony  string

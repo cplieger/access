@@ -127,7 +127,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A draft's creation path is a public route's name for it.
 			"account.draftOf.via",
 			// A session ID names a session; only its token signs in.
-			"account.enrolment.sessionID",
+			"account.pending.sessionID",
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy and Argon2 hasher behind their interfaces,
 			// and the configured scope names.

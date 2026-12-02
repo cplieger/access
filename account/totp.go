@@ -57,7 +57,7 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 		return TOTPEnrolment{}, ErrPasswordRequired
 	}
 	secret := totp.NewSecret()
-	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, enrol: enrolment{issued: s.stamp(), sessionID: p.SessionID, secret: access.NewSecret(string(secret))}}, s.now())
+	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(secret))}}, s.now())
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
@@ -118,7 +118,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 // secret.
 func (s *Service) enrolmentOf(ctx context.Context, p access.Principal, in TOTPFinish) (*access.User, enrolled, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	entry, ok := s.pending.peek(in.Ticket.Reveal(), purposeEnrolTOTP, s.now())
-	if !ok || entry.user.ID != p.User.ID || entry.enrol.sessionID != p.SessionID {
+	if !ok || !entry.ownedBy(&p) {
 		return nil, enrolled{}, access.ErrTokenInvalid
 	}
 	u, err := s.ownUser(ctx, p)

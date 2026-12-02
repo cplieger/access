@@ -143,7 +143,7 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	if proofErr := s.proveIfHeld(ctx, r, c, p, u, proof); proofErr != nil {
 		return PendingCeremony{}, proofErr
 	}
-	return PendingCeremony{ID: slot.fill(pending{user: *u, ceremony: ceremony}, now), Options: options}, nil
+	return PendingCeremony{ID: slot.fill(pending{user: *u, sessionID: p.SessionID, ceremony: ceremony}, now), Options: options}, nil
 }
 
 // proveIfHeld verifies and commits proof, in its own change, while u holds
@@ -168,7 +168,7 @@ func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access
 // PasskeyRegisterFinish stores the passkey ceremonyID enrols for p's own user,
 // named for its authenticator against the user's passkeys (addPasskey), and
 // rotates p's session into Issued, in one Update. A plain p is
-// access.ErrHTTPSRequired, a ceremony another user began
+// access.ErrHTTPSRequired, a ceremony another session began
 // access.ErrCeremonyInvalid, and a credential already registered to any user
 // ErrDuplicateCredential. The same Update runs the recovery code's issue rule
 // (issueRecoveryIn).
@@ -262,7 +262,7 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	id, err := s.pending.put(purposeStepUp, pending{user: *u, ceremony: ceremony}, now)
+	id, err := s.pending.put(purposeStepUp, pending{user: *u, sessionID: p.SessionID, ceremony: ceremony}, now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -273,7 +273,7 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 // passkeys p's user holds now, and rotates p's session to AuthTime now and
 // AuthMethod MethodPasskey, returning in Issued a device cookie that keeps the
 // ID of c.Device when that is valid for the user. A plain c or p is
-// access.ErrHTTPSRequired, a ceremony another user began
+// access.ErrHTTPSRequired, a ceremony another session began
 // access.ErrCeremonyInvalid, a dormant user ErrSSOOnly, and a session rotated
 // or ended meanwhile ErrSessionGone.
 func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Principal, ceremonyID string, body io.Reader) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
@@ -584,12 +584,12 @@ func (s *Service) addPasskey(ctx context.Context, tx Tx, set wiring.PasskeyOps, 
 	return pk, nil
 }
 
-// takeOwn takes p's own pending ceremony id of purpose at now: one that is
-// unknown, spent, expired, of another purpose or another user's is
-// access.ErrCeremonyInvalid, and is spent all the same.
+// takeOwn takes the pending ceremony id of purpose p's session began, at
+// now: one that is unknown, spent, expired, of another purpose or begun on
+// another session is access.ErrCeremonyInvalid, and is spent all the same.
 func (s *Service) takeOwn(id string, purpose pendingPurpose, p access.Principal, now time.Time) (pending, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	entry, ok := s.pending.take(id, purpose, now)
-	if !ok || entry.user.ID != p.User.ID {
+	if !ok || !entry.ownedBy(&p) {
 		return pending{}, access.ErrCeremonyInvalid
 	}
 	return entry, nil
