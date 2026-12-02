@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -136,7 +137,9 @@ func TestRevokeTransportMismatch(t *testing.T) {
 func TestNewRegistersRevoker(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
-	svc, err := account.New(t.Context(), f.cfg)
+	cfg := f.cfg
+	cfg.Store = &storeHandle{Store: f.cfg.Store}
+	svc, err := account.New(t.Context(), cfg)
 	if err == nil {
 		_ = svc.Shutdown(t.Context())
 		t.Fatal("a second New over the same Authenticator = nil, want an error")
@@ -144,13 +147,15 @@ func TestNewRegistersRevoker(t *testing.T) {
 	if svc != nil {
 		t.Errorf("New() = %v, want nil with the error", svc)
 	}
+	if !strings.Contains(err.Error(), "revoker") {
+		t.Errorf("a second New over the same Authenticator = %v, want the revoker refusal", err)
+	}
 	// A fresh Authenticator takes a Service, which then revokes its
 	// mismatches.
 	authn, err := access.New(f.mem, access.Config{Cookie: access.CookieConfig{Posture: access.PosturePerRequest}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := f.cfg
 	cfg.Authenticator = authn
 	other, err := account.New(t.Context(), cfg)
 	if err != nil {

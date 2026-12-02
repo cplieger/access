@@ -57,6 +57,14 @@ A security-log entry now carries `LogEntry.Operation`, the non-secret ID of a te
 - Store: `LogStore.LogEntryByOperation(ctx, op)` returns the committed entry of lowest `Seq` whose `Operation` equals `op` byte for byte, inside an `Update` too, none for an empty `op`, and never waits on a write; `LogEntry.Operation` is stored and read back as written. `accesstest.StoreContract` checks it under rule 22 (`rule_22_log/entry_by_operation`).
 - A store of your own adds the method and the field's column; an entry stored before the upgrade has an empty `Operation`, which no lookup finds.
 
+### 8. Build one Service per store
+
+`account.New` refuses a second live Service over the same `Store` value with `account.ErrStoreInUse`, before any store call, until the first Service's `Shutdown` returns. A Service holds in memory what keeps a temporary password sent over plain HTTP refused, so a second Service beside it could redeem that secret.
+
+- Build one `account.Service` and mount it on every listener, plain and HTTPS alike.
+- Code that builds a Service again over the same store, a test of a restart or a reload, calls the first Service's `Shutdown` before it.
+- Store: the `Store` value passed to `account.New` is comparable, a pointer to your store in practice; `New` refuses one that is not with an error naming `Config.Store`.
+
 ### What else changes
 
 - A pending account creation takes the role the rules give when it runs, or the invite's role as stored then, never the role mapped at the callback. A pending-link cookie set before the upgrade offers no creation: the person signs in at the provider again.

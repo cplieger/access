@@ -110,7 +110,7 @@ func TestNewRefuses(t *testing.T) {
 	}
 	t.Run("breach_mode_with_client", func(t *testing.T) {
 		t.Parallel()
-		cfg := ownAuthenticator(t, base)
+		cfg := otherProcess(t, base)
 		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
 		cfg.Breach = &http.Client{}
 		svc, err := account.New(t.Context(), cfg)
@@ -127,7 +127,7 @@ func TestNewRefuses(t *testing.T) {
 			},
 			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
 		} {
-			cfg := ownAuthenticator(t, base)
+			cfg := otherProcess(t, base)
 			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 			edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
@@ -160,7 +160,7 @@ func TestNewRefuses(t *testing.T) {
 	})
 	t.Run("caller_key_slice_not_kept", func(t *testing.T) {
 		t.Parallel()
-		cfg := ownAuthenticator(t, base)
+		cfg := otherProcess(t, base)
 		cfg.FailureKey = bytes.Clone(testFailureKey)
 		svc, err := account.New(t.Context(), cfg)
 		if err != nil {
@@ -178,7 +178,7 @@ func TestNewRefuses(t *testing.T) {
 				t.Errorf("FailureName(%q) after zeroing the caller's key = %s, want %s", n, got, before[i])
 			}
 		}
-		other, err := account.New(t.Context(), ownAuthenticator(t, cfg))
+		other, err := account.New(t.Context(), otherProcess(t, cfg))
 		if err != nil {
 			t.Fatalf("New(zeroed key): %v", err)
 		}

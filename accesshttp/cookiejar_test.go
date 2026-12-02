@@ -553,6 +553,9 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			first.createUser(t, "alice", access.RoleUser)
 			b := first.lockUntrusted(t)
 			first.requireUntrustedLocked(t, b, true)
+			if err := first.svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown = %v", err)
+			}
 			rebuilt := newEnv(t, with(ring(), envOptions{mem: first.mem}))
 			rebuilt.requireUntrustedLocked(t, b, false)
 		})

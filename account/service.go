@@ -20,7 +20,8 @@ import (
 )
 
 // Service runs the account operations over one Store. Build it with New and
-// stop it with Shutdown.
+// stop it with Shutdown. A Store value backs one live Service, so an app
+// serving several listeners mounts that one Service on each.
 type Service struct {
 	store   Store
 	policy  Policy
@@ -96,14 +97,14 @@ type testHooks struct {
 	codeCounted func(ctx context.Context)
 }
 
-// New refuses a nil Store, Policy, Authenticator, Hasher, Limiter or Rules, a
-// FailureKey that is not 32 bytes (naming the field, not the bytes), a half-set
-// TOTP, a keyless PendingSealer, a set key scope that is not one RFC 6750
-// scope-token or equals another, a negative CleanupInterval, MaxPending or Log*
-// field, and a Rules() value checkRules refuses. It drains the security log and
-// sweeps the failure records, returning either's store error, then registers
-// the Service as the Authenticator's one session revoker (an error if one is).
-// It sweeps on ctx's values, not its cancellation, until Shutdown.
+// New refuses a nil collaborator, a Store value that is not comparable, a
+// FailureKey that is not 32 bytes, a half-set TOTP, a keyless
+// PendingSealer, a key scope that is not one RFC 6750 scope-token or equals
+// another, a negative CleanupInterval, MaxPending or Log* field and a Rules()
+// value checkRules refuses, each naming its field; then ErrStoreInUse while
+// another Service holds Config.Store. It trims the security log and sweeps
+// the failure records, returning either's store error, then registers the
+// Service as the Authenticator's one session revoker, sweeping until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -158,6 +159,15 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkRules(cfg.Rules()); err != nil {
 		return nil, err
 	}
+	if err := claimStore(s); err != nil {
+		return nil, err
+	}
+	started := false
+	defer func() {
+		if !started {
+			releaseStore(s)
+		}
+	}()
 	s.warnNoHTTPSOrigin(cfg.Rules())
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
@@ -176,6 +186,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
+	started = true
 	go s.run(sweepCtx)
 	return s, nil
 }
@@ -218,6 +229,9 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 		if nilcheck.Is(f.v) {
 			return fmt.Errorf("account: Config.%s is nil", f.name)
 		}
+	}
+	if err := checkComparable(cfg.Store); err != nil {
+		return err
 	}
 	if len(cfg.FailureKey) != failureKeySize {
 		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
@@ -274,8 +288,9 @@ func (s *Service) warnNoHTTPSOrigin(r Rules) { //nolint:gocritic // hugeParam: a
 // no other. When ctx ends first it returns ctx's error, logging one ERROR
 // per account still owed; the sweep then still dispatches the events of a
 // cleanup call that returned and stops before the next. A second Shutdown
-// waits the same way.
+// waits the same way. Every return frees Config.Store for a New.
 func (s *Service) Shutdown(ctx context.Context) error {
+	defer releaseStore(s)
 	s.closed.Store(true)
 	idle := s.flight.close()
 	s.cancel()

@@ -6,7 +6,7 @@ access stores nothing itself. This page is for the developer writing the storage
 
 A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
 
-`access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
+`access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
 ## The transaction boundary
 

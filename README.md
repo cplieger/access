@@ -204,7 +204,7 @@ Report a vulnerability privately through the [security policy](https://github.co
 
 These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason for each and what to use instead.
 
-- Several processes over one store. Every read-check-write decision runs inside one store transaction, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process, so run one process per store.
+- Several processes over one store. Every read-check-write decision runs inside one store transaction, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process, so run one process per store. Within that process `account.New` admits one live Service per store value: mount that one Service on every listener, plain and HTTPS alike.
 - Page rendering. The browser client renders nothing.
 - A CSRF token, because Go's `http.CrossOriginProtection` refuses cross-origin state-changing requests without needing one.
 - OIDC token refresh, a registry of several providers, back-channel logout and the userinfo endpoint.

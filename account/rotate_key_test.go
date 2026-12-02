@@ -340,7 +340,10 @@ func TestRotateAPIKey(t *testing.T) {
 	t.Run("keys_admin_only", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		svc := newFixture(t, keyOptions(options{store: w.fs, edit: func(c *account.Config) { c.Now = w.clock.now }}, account.RolePolicy{KeysAdminOnly: true})).svc
+		// Another process over w's records, under KeysAdminOnly.
+		svc := newFixture(t, keyOptions(options{store: w.fs, edit: func(c *account.Config) {
+			c.Store, c.Now = &storeHandle{Store: c.Store}, w.clock.now
+		}}, account.RolePolicy{KeysAdminOnly: true})).svc
 		if _, err := svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID); reason(err) != account.ReasonNotAdmin {
 			t.Errorf("a RoleUser's own rotation under KeysAdminOnly = %v, want not_admin", err)
 		}

@@ -44,8 +44,9 @@ var sentinelCodes = []struct {
 	{access.ErrHashBusy, access.CodeBusy, ""},
 	{access.ErrBreachCheckUnavailable, access.CodeBreachCheckUnavailable, ""},
 	{account.ErrRulesInvalid, access.CodeUnavailable, ""},
-	// Service.Owner's answers reach no route; an app handler mapping one
-	// answers a store the operator must repair, or a misconfigured Policy.
+	// New's and Service.Owner's answers reach no route; an app handler
+	// mapping one answers a store or a wiring the operator must repair.
+	{account.ErrStoreInUse, access.CodeUnavailable, ""},
 	{account.ErrNoOwner, access.CodeUnavailable, ""},
 	{account.ErrNotSingleUser, access.CodeUnavailable, ""},
 	{account.ErrTTLTooLong, access.CodeBadRequest, ReasonTTLTooLong},

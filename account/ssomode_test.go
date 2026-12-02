@@ -716,7 +716,7 @@ func TestNewStoredMode(t *testing.T) {
 			storeMode(t, f.mem, tc.mode)
 			cfg := f.cfg
 			tc.edit(&cfg)
-			svc, err := account.New(t.Context(), ownAuthenticator(t, cfg))
+			svc, err := account.New(t.Context(), otherProcess(t, cfg))
 			if err == nil {
 				t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 			}

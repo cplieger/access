@@ -500,7 +500,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	mustOwner(t, p.mem, "root")
 	fresh := func() *account.Service {
-		svc, err := account.New(t.Context(), ownAuthenticator(t, p.cfg))
+		svc, err := account.New(t.Context(), otherProcess(t, p.cfg))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
