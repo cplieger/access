@@ -149,6 +149,8 @@ hash, err := hasher.Hash(ctx, "my-secure-password")
 ok, needsRehash, err := hasher.Verify(ctx, "my-secure-password", hash)
 ```
 
+A budget bounds one process. Apps that share a host each hold their own, so the host's peak Argon2 memory is the sum of their budgets: size each app's budget so that the sum fits the host's memory beside everything else it runs, or so that each fits its container's memory limit.
+
 When the budget has no room, `Hash`, `Verify` and `Reserve` wait for it. They return `ErrHashBusy` once the budget wait ends, 2 s by default, or once the context ends. A stored hash costlier than the hasher's parameters then waits for its own cost, and only the budget wait bounds that second wait. Once `Verify` holds its first share, it runs to completion even if the context ends. A stored hash costlier than the whole budget returns `ErrHashInvalid`.
 
 `Verify` against the zero `Hash`, a malformed hash or an out-of-bounds one still derives once at the hasher's parameters and reports `ok=false`. An unknown username therefore costs what a wrong password does.
@@ -361,7 +363,7 @@ An app may refuse a sign-in method in its own gate before `account` sees the att
 
 `ManageUsersScope` and `CreateKeysScope` are empty by default, and a key holds either only when the admin grants that scope when creating it. No other scope implies them, full access included.
 
-- A `ManageUsersScope` key creates, updates and deletes `RoleUser` accounts and invites `RoleUser` accounts. It never reaches an admin account: it cannot create, promote, invite, disable or delete one.
+- A `ManageUsersScope` key creates, updates and deletes `RoleUser` accounts and invites `RoleUser` accounts. It also recovers a `RoleUser` account: it issues it a temporary password (`SetTemporaryPassword`) and resets its second factor (`ResetSecondFactor`), each only with the key's current secret. Grant it only to a client trusted with that recovery. It never reaches an admin account or an owner: it cannot create, promote, invite, disable, delete or recover one. No key changes a person's own password, second factor, passkeys or sessions, which need that person's session.
 - A `CreateKeysScope` key mints, lists, renames and revokes keys of its own user only, itself included, each under the `Policy`'s `OpCreateOwnKey` and so `KeysAdminOnly`. Each key it mints carries a subset of its scopes and expires no later than it does, so a key can pass on a permission only when it holds it. No key rotates a key: rotation needs a session under recent sign-in, since a stolen key that could rotate itself would keep the attacker in and lock the key's user out.
 - The invite links a key issues expire no later than the key and are re-checked against it when used.
 - A key's expiry needs no cleanup: its descendant keys and every link they issued expire no later than it does, and every use refuses an expired key or link.

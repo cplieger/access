@@ -33,16 +33,13 @@ func owedErrors(f *sfFixture, userID int64) []slog.Record {
 	return out
 }
 
-// Store contract rule 10 (account/doc.go): an Update that returns an error
-// is an unknown outcome, never done, and a temporary password sent over
-// plain HTTP has crossed in clear whatever the write that cancels it
-// answers (NIST SP 800-63B-4 §3.1.1.2: a secret with evidence of compromise
-// is never accepted again). From that failure on no step redeems it, on
-// either transport; the next write that names the account, the sweep or
-// Shutdown settles the cancellation, and once one commits the refusal is
-// durable, restart included. A store that accepts no write before the
-// process stops leaves the secret to a new issue, and the ERROR names the
-// account.
+// Store contract rule 10 (account/doc.go): a failed Update is an unknown
+// outcome, never done. NIST SP 800-63B-4 §3.1.1.2: a secret with evidence of
+// compromise is never accepted again, so a plain temporary password whose
+// cancelling write failed is refused from then on, on either transport, and
+// the next attempt, the sweep or Shutdown writes the cancellation, durable
+// once one commits. A store that accepts no write before the process stops
+// leaves the secret to a new issue, the ERROR naming the account.
 func TestTemporaryPasswordOwedCancel(t *testing.T) {
 	t.Parallel()
 	const other = 999 // a user whose live ticket fills the list
