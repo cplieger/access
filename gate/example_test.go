@@ -13,7 +13,7 @@ import (
 )
 
 func ExampleNew() {
-	authn, err := access.New(accesstest.NewMemStore(), access.Config{})
+	authn, err := access.New(accesstest.NewMemStore(), access.Config{Cookie: access.CookieConfig{Name: "app_session"}})
 	if err != nil {
 		log.Fatal(err)
 	}

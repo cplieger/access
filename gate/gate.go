@@ -144,8 +144,11 @@ func register(mux *http.ServeMux, rw *row) (err error) {
 // ServeHTTP serves r on the row its method and path match, and answers
 // every other request through Config.Errors: 404 auth_not_found for a path
 // that is not canonical or that no row has, and 405 auth_method_not_allowed
-// with Allow for a path whose rows want another method.
+// with Allow for a path whose rows want another method. It resolves r's
+// client once ([access.Authenticator.ResolveClient]), so the row, the audit
+// event, Config.Errors and the row's handler read one answer.
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r, _ = g.cfg.Authenticator.ResolveClient(r)
 	// ServeMux would answer a path it cleans with a redirect.
 	if !canonical(r.URL.EscapedPath()) {
 		g.refuse(w, r, "", access.NewError(access.CodeNotFound, "", errNotFound))

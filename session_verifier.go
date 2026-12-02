@@ -10,6 +10,7 @@ import (
 
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/nilcheck"
+	"github.com/cplieger/access/internal/warnlimit"
 )
 
 // The session verifier's "presented but unusable" answers.
@@ -26,9 +27,9 @@ type sessionVerifier struct {
 	// now is the verifier's only clock.
 	now     func() time.Time
 	revoker atomic.Pointer[SessionRevoker]
-	warn    warnLimiter
+	warn    warnlimit.Limiter
 	// mismatchWarn limits the WARN for a transport mismatch left unrevoked.
-	mismatchWarn warnLimiter
+	mismatchWarn warnlimit.Limiter
 }
 
 // revokeTimeout bounds one transport-mismatch revoke. It runs detached
@@ -79,7 +80,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 	if !IsPassive(ctx) && v.activityDue(sess, ts, now) {
 		act := SessionActivity{At: now, IP: activityIP(ca.IP())}
 		if err := v.store.UpdateSessionActivity(ctx, hash, act); err != nil {
-			v.warn.log(v.cfg.log(), "access: session activity update failed", "session_id", sess.ID, "error", err)
+			v.warn.Log(v.cfg.log(), "access: session activity update failed", "session_id", sess.ID, "error", err)
 		} else {
 			sess.LastActivity = now
 		}
@@ -94,13 +95,13 @@ func (v *sessionVerifier) revokeMismatch(ctx context.Context, sess *Session) {
 	const msg = "access: a session presented on the other transport was refused but not revoked"
 	r := v.revoker.Load()
 	if r == nil {
-		v.mismatchWarn.log(v.cfg.log(), msg, "session_id", sess.ID)
+		v.mismatchWarn.Log(v.cfg.log(), msg, "session_id", sess.ID)
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), revokeTimeout)
 	defer cancel()
 	if err := (*r).RevokeTransportMismatch(ctx, SessionRef{ID: sess.ID, UserID: sess.UserID}); err != nil {
-		v.mismatchWarn.log(v.cfg.log(), msg, "session_id", sess.ID, "error", err)
+		v.mismatchWarn.Log(v.cfg.log(), msg, "session_id", sess.ID, "error", err)
 	}
 }
 

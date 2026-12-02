@@ -81,6 +81,7 @@ func TestBypassWarnsOnEachEdge(t *testing.T) {
 	a := mustAuthenticator(t, newFakeSessionStore(), Config{
 		Bypass: on.Load,
 		Logger: slog.New(slog.NewTextHandler(lockedWriter{w: &log, mu: &mu}, nil)),
+		Cookie: CookieConfig{Name: "app_session"},
 	})
 	text := func() string {
 		mu.Lock()

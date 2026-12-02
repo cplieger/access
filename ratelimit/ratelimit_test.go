@@ -1580,3 +1580,92 @@ func TestAttemptOmitIP(t *testing.T) {
 		admit(t, l, Attempt{IP: ip})
 	})
 }
+
+// unknownWarnMsg is the shared-unknown-key WARN's message, matched by
+// substring.
+const unknownWarnMsg = "no client address"
+
+// go-chi/httprate's CanonicalizeIP warns that an unresolved client puts
+// every request in one bucket. Every Attempt or Request keyed on the shared
+// unknown IP key WARNs through Config.Logger at most once a minute, naming
+// the resolver fix, the next WARN carrying the count held back; an Attempt
+// that omits the IP dimension, and any known address, never does.
+func TestLimiterWarnsUnknownBucket(t *testing.T) {
+	t.Parallel()
+	unknown := IPKey(netip.Addr{})
+	acct := AccountKey("alice")
+	newWarned := func(t *testing.T) (*Limiter, *testClock, *capture.Recorder) {
+		t.Helper()
+		cfg := testConfig()
+		logger, rec := capture.New()
+		cfg.Logger = logger
+		l, clk := newTest(t, cfg)
+		return l, clk, rec
+	}
+	suppressed := func(r slog.Record) (int64, bool) {
+		var n int64
+		var found bool
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "suppressed" {
+				n, found = a.Value.Int64(), true
+			}
+			return true
+		})
+		return n, found
+	}
+	t.Run("once_a_minute_with_the_count", func(t *testing.T) {
+		t.Parallel()
+		l, clk, rec := newWarned(t)
+		admit(t, l, Attempt{IP: unknown, Account: acct})
+		if err := l.Request(unknown); err != nil {
+			t.Fatalf("Request: %v", err)
+		}
+		admit(t, l, Attempt{IP: unknown})
+		recs := rec.Records(unknownWarnMsg)
+		if len(recs) != 1 {
+			t.Fatalf("%d WARNs in the first minute, want 1", len(recs))
+		}
+		if r := recs[0]; r.Level != slog.LevelWarn || !strings.Contains(r.Message, "trust") {
+			t.Errorf("WARN %v %q, want a WARN naming the resolver's trusted proxies", r.Level, r.Message)
+		}
+		if _, found := suppressed(recs[0]); found {
+			t.Error("the first WARN carries suppressed, want none")
+		}
+		clk.advance(time.Minute)
+		admit(t, l, Attempt{IP: unknown, Account: acct})
+		recs = rec.Records(unknownWarnMsg)
+		if len(recs) != 2 {
+			t.Fatalf("%d WARNs after a minute, want 2", len(recs))
+		}
+		if n, _ := suppressed(recs[1]); n != 2 {
+			t.Errorf("second WARN suppressed = %d, want 2", n)
+		}
+	})
+	t.Run("a_refused_attempt_warns", func(t *testing.T) {
+		t.Parallel()
+		cfg := testConfig()
+		cfg.IP = Rate{Limit: 1, Window: time.Hour}
+		logger, rec := capture.New()
+		cfg.Logger = logger
+		l, clk := newTest(t, cfg)
+		admit(t, l, Attempt{IP: unknown})
+		clk.advance(time.Minute)
+		refuseIn(t, l, Attempt{IP: unknown}, "ip")
+		if got := rec.CountMsg(unknownWarnMsg); got != 2 {
+			t.Errorf("%d WARNs, want 2", got)
+		}
+	})
+	t.Run("never_for_a_known_address_or_an_omitted_ip", func(t *testing.T) {
+		t.Parallel()
+		l, _, rec := newWarned(t)
+		admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: acct})
+		admit(t, l, Attempt{IP: ipOf("2001:db8::1")})
+		if err := l.Request(ipOf("192.0.2.1")); err != nil {
+			t.Fatalf("Request: %v", err)
+		}
+		admit(t, l, Attempt{IP: unknown, Account: acct, OmitIP: true})
+		if got := rec.CountMsg(unknownWarnMsg); got != 0 {
+			t.Errorf("%d WARNs, want 0", got)
+		}
+	})
+}

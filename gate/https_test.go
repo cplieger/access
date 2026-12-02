@@ -22,7 +22,7 @@ var httpsRoutes = []gate.Route{
 func TestHTTPSRow(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	authn, err := access.New(f.store, access.Config{Cookie: access.CookieConfig{Posture: access.PosturePerRequest}, Logger: f.logger()})
+	authn, err := access.New(f.store, access.Config{Cookie: access.CookieConfig{Name: "gate_session", Posture: access.PosturePerRequest}, Logger: f.logger()})
 	if err != nil {
 		t.Fatal(err)
 	}

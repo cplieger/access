@@ -80,7 +80,7 @@ func main() {
 	authn, err := access.New(store, access.Config{
 		IdleTimeout: time.Hour,
 		AbsTimeout:  24 * time.Hour,
-		Cookie:      access.DefaultCookieConfig(),
+		Cookie:      access.CookieConfig{Name: "myapp_session"}, // a name of your app's own
 	})
 	if err != nil {
 		log.Fatal(err)

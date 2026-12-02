@@ -20,7 +20,8 @@ type IP struct{ addr netip.Addr }
 // IPKey returns addr's key. A 4in6 address keys as its IPv4 form, IPv4
 // keeps all 32 bits, an IPv6 zone is dropped, and IPv6 is masked to
 // Config.IPv6Prefix when the Limiter admits it. The zero Addr maps to one
-// shared "unknown" key.
+// shared "unknown" key, whose use the Limiter WARNs about at most once a
+// minute.
 func IPKey(addr netip.Addr) IP {
 	return IP{addr: addr.Unmap().WithZone("")}
 }

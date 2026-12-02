@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/warnlimit"
 )
 
 // Rate is a limit of Limit entries per sliding Window.
@@ -38,7 +39,8 @@ type Config struct {
 	// restart; with access.NewEphemeralSealer() a restart makes every browser
 	// untrusted until a sign-in by another method reissues its cookie.
 	Devices *access.Sealer
-	// Logger receives the eviction warnings; nil uses slog.Default().
+	// Logger receives the eviction and unknown-address warnings; nil uses
+	// slog.Default().
 	Logger *slog.Logger
 	// IP bounds failed attempts per IP key.
 	IP Rate
@@ -140,20 +142,22 @@ func (c *Config) validate() error {
 // Limiter admits attempts and requests. Build one with New; it is safe for
 // concurrent use.
 type Limiter struct {
-	logger     *slog.Logger
-	devices    *access.Sealer
-	now        func() time.Time
-	cancel     context.CancelFunc
-	done       chan struct{}
-	ip         *dimension[netip.Addr]
-	account    *dimension[Account]
-	device     *dimension[deviceKey]
-	request    *dimension[netip.Addr]
-	prune      time.Duration
-	ipv6Prefix int
-	maxEntries int
-	lastID     uint64
-	mu         sync.Mutex // guards ip, account, device, lastID and each Reservation's settled
+	logger  *slog.Logger
+	devices *access.Sealer
+	now     func() time.Time
+	cancel  context.CancelFunc
+	done    chan struct{}
+	ip      *dimension[netip.Addr]
+	account *dimension[Account]
+	device  *dimension[deviceKey]
+	request *dimension[netip.Addr]
+	// unknownWarn limits the WARN that the shared unknown IP key was used.
+	unknownWarn warnlimit.Limiter
+	prune       time.Duration
+	ipv6Prefix  int
+	maxEntries  int
+	lastID      uint64
+	mu          sync.Mutex // guards ip, account, device, lastID and each Reservation's settled
 	// requestMu guards request alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
@@ -182,6 +186,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 		ipv6Prefix: cfg.IPv6Prefix,
 		maxEntries: cfg.MaxEntries,
 	}
+	l.unknownWarn.Now = now
 	l.ip = newDimension[netip.Addr]("ip", cfg.IP, cfg.MaxEntries)
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
 	l.device = newDimension[deviceKey]("device", cfg.Device, cfg.MaxEntries)
@@ -223,6 +228,9 @@ var errNoDimension = errors.New("ratelimit: an Attempt with OmitIP needs an Acco
 func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 	if a.OmitIP && a.Account.isZero() {
 		return nil, errNoDimension
+	}
+	if !a.OmitIP {
+		l.warnUnknown(a.IP)
 	}
 	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP}
 	if !a.Account.isZero() {
@@ -278,6 +286,7 @@ func (l *Limiter) reserve(r *Reservation) error {
 // *RefusedError when ip's request window is full. A refused call is not
 // counted.
 func (l *Limiter) Request(ip IP) error {
+	l.warnUnknown(ip)
 	key := ip.bucket(l.ipv6Prefix)
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
@@ -287,6 +296,17 @@ func (l *Limiter) Request(ip IP) error {
 	}
 	l.request.add(key, entry{at: now})
 	return nil
+}
+
+// warnUnknown logs, at most once a minute, when ip is the shared unknown
+// key: a resolver that answers no address puts every client in that key.
+// Callers call it before taking a lock, so a slow log handler never stalls
+// admission.
+func (l *Limiter) warnUnknown(ip IP) {
+	if ip.addr.IsValid() {
+		return
+	}
+	l.unknownWarn.Log(l.log(), "access/ratelimit: a request with no client address is counted on the one IP key every such request shares; if a proxy forwards your clients, make the app's client resolver trust it")
 }
 
 // Shutdown stops the prune goroutine and blocks until it has exited or ctx

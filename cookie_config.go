@@ -48,7 +48,8 @@ var _ fmt.Stringer = CookiePosture(0)
 // Domain, as the __Host- prefix requires.
 type CookieConfig struct {
 	// Name is the base cookie name (without __Host- prefix).
-	// Default: "auth_session".
+	// Default: "auth_session", which [New] warns about: two apps on one
+	// host sharing the name overwrite each other's session.
 	Name string
 
 	// SameSite is the cookie SameSite attribute: unset (Lax), Lax or Strict.
@@ -63,7 +64,8 @@ type CookieConfig struct {
 // defaultCookieName is the base cookie name used when CookieConfig.Name is unset.
 const defaultCookieName = "auth_session"
 
-// DefaultCookieConfig returns a CookieConfig with secure defaults.
+// DefaultCookieConfig returns a CookieConfig with secure defaults and the
+// default Name, which [New] warns about; set a Name of the app's own.
 func DefaultCookieConfig() CookieConfig {
 	return CookieConfig{
 		Posture:  PostureSecure,

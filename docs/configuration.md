@@ -49,7 +49,7 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `Secure` is true when TLS ended at your server or at a proxy you trust. Each principal carries it as `Principal.Secure`. A resolver that leaves it false reads every request as plain HTTP.
 
-`Authenticate` calls your resolver once per request and hands that one answer to every verifier, and `accesshttp` and the gate call it again for the same request. Your resolver must give the same answer each time for one request. A resolver over a trusted-proxy list you reload at runtime can break that if a reload lands between two calls, so read the list once per request, for example into the request's context in an outer middleware.
+`Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
 With the `github.com/cplieger/go/httpserver` resolver, v1.5.0-dev.1 or later, map its `ClientResolution` in one function:
 
@@ -91,6 +91,8 @@ When a request is not `Secure` but the first token of its `X-Forwarded-Proto` is
 | `Name` | The base cookie name, without the `__Host-` prefix | `auth_session` |
 | `Posture` | Which name and Secure flag each transport gets, in the next table | `PostureSecure` |
 | `SameSite` | The cookie's SameSite attribute: Lax or Strict | `http.SameSiteLaxMode` |
+
+Give the cookie a name of your app's own. Browsers do not keep cookies apart by port ([RFC 6265 §8.5](https://www.rfc-editor.org/rfc/rfc6265#section-8.5)), so two apps on one host, such as `http://192.168.1.10:8080` and `http://192.168.1.10:8081` during first setup, receive each other's cookies, and under one name they overwrite each other's session. `New` logs one warning while the name is `auth_session`, set or left empty. Distinct names stop the overwrite, but a plain cookie is the bare name without Secure, so each app on that host still receives the others' plain session cookies. Separate hostnames, one per app behind your proxy, keep them apart for good.
 
 Every cookie is HttpOnly, with `Path=/` and no `Domain`, as the `__Host-` prefix requires. [Cookies](migration-v7.md#cookies) lists the posture and fields an earlier release had and what replaces each.
 
@@ -176,11 +178,11 @@ A stored hash outside the same bounds, or not in canonical PHC form, never match
 | `MaxEntries` | 10000 | the keys, and so the memory, each dimension tracks |
 | `Prune` | 5m | how often windows with no live entry are dropped, and the eviction warning's interval |
 | `Devices` | none | the `*access.Sealer` that seals device cookies, required |
-| `Logger` | `slog.Default()` | where the eviction warning goes |
+| `Logger` | `slog.Default()` | where the eviction and unknown-address warnings go |
 
 `New` refuses a limit or window at or below zero, an `IPv6Prefix` outside 48 to 128, a `MaxEntries` or `Prune` at or below zero, and a nil `Devices`. The error is a `*ConfigError` naming the field, and it matches `ErrConfigInvalid`.
 
-`IPKey` keys an IPv4 address by all 32 bits and an IPv6 address by its first `IPv6Prefix` bits. A 4in6 address keys as its IPv4 address, and the zero address is one shared "unknown" key. `AccountKey` keys a username by its `access.NormalizeUsername` form, so `admin`, `ADMIN` and `ａｄｍｉｎ` are one account. A username that `NormalizeUsername` refuses keys by its first 256 bytes, apart from every accepted name. Every stored account key is a fixed-size digest, so the limiter's retained state does not grow with username length.
+`IPKey` keys an IPv4 address by all 32 bits and an IPv6 address by its first `IPv6Prefix` bits. A 4in6 address keys as its IPv4 address, and the zero address is one shared "unknown" key. A resolver that answers no client address puts every such client in that key, which reads as random lockouts, so every attempt or request on it logs a warning through `Logger`, at most once a minute, the next carrying `suppressed`, the count held back. Make your resolver answer each client's address, trusting the proxy that forwards it. `AccountKey` keys a username by its `access.NormalizeUsername` form, so `admin`, `ADMIN` and `ａｄｍｉｎ` are one account. A username that `NormalizeUsername` refuses keys by its first 256 bytes, apart from every accepted name. Every stored account key is a fixed-size digest, so the limiter's retained state does not grow with username length.
 
 `Attempt` checks and reserves a slot in every window that applies, under one lock, so concurrent attempts never pass a limit. The IP window applies unless `Attempt.OmitIP` is set, which `account` sets for a password step-up and for the current-password check of `SetPassword` and `RemovePassword`. A browser with a valid device cookie for the account counts against its own device bucket, and any other client against the account's untrusted bucket. A full window refuses with `*RefusedError`, which matches `ErrRefused` and names the `Dimension` that waits longest and the exact `RetryAfter`.
 

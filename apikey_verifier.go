@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/warnlimit"
 )
 
 // apiKeyVerifier authenticates a request by its Authorization: Bearer key.
@@ -18,7 +19,7 @@ type apiKeyVerifier struct {
 	cfg   *Config
 	// now is the verifier's only clock.
 	now  func() time.Time
-	warn warnLimiter
+	warn warnlimit.Limiter
 }
 
 // Verify grants the key in r's one Authorization: Bearer header. Another
@@ -69,7 +70,7 @@ func (v *apiKeyVerifier) touch(ctx context.Context, k *Key, hash Hash, now time.
 	case k.PreviousSecretUsable(now):
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
-		v.warn.log(v.cfg.log(), "access: API key touch failed", "key_id", k.ID, "error", err)
+		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", k.ID, "error", err)
 		return nil
 	}
 }

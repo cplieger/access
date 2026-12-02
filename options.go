@@ -49,8 +49,9 @@ type Config struct {
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
 	// [Authenticator.ClientAddr]. Its answer's Via says how the request
-	// arrived. Authenticate calls it once per request and accesshttp and gate
-	// call it again, so it must answer the same for one request. Nil treats
+	// arrived. It is asked once per request [Authenticator.ResolveClient]
+	// returned, as every gate and accesshttp request is; on any other
+	// request each Authenticate and ClientAddr asks it again. Nil treats
 	// no peer as a proxy: Peer is r.RemoteAddr's address, unmapped, Secure is
 	// r.TLS != nil, and Via is [ViaDirect], or [ViaUntrustedForwarding] when
 	// Forwarded, X-Forwarded-For, X-Real-IP or X-Forwarded-Proto is present.

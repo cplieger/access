@@ -102,10 +102,11 @@ func newFixture(t *testing.T) *fixture {
 	f.disabledSession = f.addSession(t, &access.Session{ID: "bob", UserID: off.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now, Secure: true})
 	logger := f.logger()
 	var err error
-	if f.authn, err = access.New(f.store, access.Config{Verifier: agentVerifier{}, Logger: logger}); err != nil {
+	cookie := access.CookieConfig{Name: "gate_session"}
+	if f.authn, err = access.New(f.store, access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: cookie}); err != nil {
 		t.Fatal(err)
 	}
-	if f.bypass, err = access.New(f.store, access.Config{Bypass: func() bool { return true }, Logger: logger}); err != nil {
+	if f.bypass, err = access.New(f.store, access.Config{Bypass: func() bool { return true }, Logger: logger, Cookie: cookie}); err != nil {
 		t.Fatal(err)
 	}
 	c := f.authn.Cookie()

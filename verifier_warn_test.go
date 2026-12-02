@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/capture"
+	"github.com/cplieger/access/internal/warnlimit"
 )
 
 const (
@@ -147,7 +148,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 				logger, h := capture.New()
 				f := tc.setup(t, logger)
 				f.requestAt(t, sessionT0)
-				f.requestAt(t, sessionT0.Add(warnInterval))
+				f.requestAt(t, sessionT0.Add(warnlimit.Interval))
 				checkWarns(t, h, tc.msg, 0, 0)
 			})
 			t.Run("failures completing out of order", func(t *testing.T) {
@@ -190,7 +191,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		var calls atomic.Int32
 		// The first failure reads sessionT0 and then stalls, as a goroutine
 		// descheduled between reading the clock and taking the lock would.
-		l := &warnLimiter{now: func() time.Time {
+		l := &warnlimit.Limiter{Now: func() time.Time {
 			at := clock.Now()
 			if calls.Add(1) == 1 {
 				close(entered)
@@ -199,7 +200,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 			return at
 		}}
 		fail := func(done chan<- struct{}) {
-			l.log(logger, sessionWarnMsg, "session_id", "s", "error", errors.New("store down"))
+			l.Log(logger, sessionWarnMsg, "session_id", "s", "error", errors.New("store down"))
 			close(done)
 		}
 		firstDone, secondDone := make(chan struct{}), make(chan struct{})
@@ -219,7 +220,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		<-secondDone
 		checkWarns(t, h, sessionWarnMsg, 0)
 		clock.Set(sessionT0.Add(61 * time.Second))
-		l.log(logger, sessionWarnMsg, "session_id", "s", "error", errors.New("store down"))
+		l.Log(logger, sessionWarnMsg, "session_id", "s", "error", errors.New("store down"))
 		checkWarns(t, h, sessionWarnMsg, 0, 1)
 	})
 	t.Run("a session and a key failure each log", func(t *testing.T) {
@@ -308,7 +309,7 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 		clock.Set(sessionT0.Add(30 * time.Second))
 		mustAuthenticate(t, a, request("http://app.example/", "https"))
 		check(t, h, 0)
-		clock.Set(sessionT0.Add(warnInterval))
+		clock.Set(sessionT0.Add(warnlimit.Interval))
 		mustAuthenticate(t, a, request("http://app.example/", "https"))
 		check(t, h, 0, 1)
 	})
