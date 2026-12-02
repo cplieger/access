@@ -26,7 +26,7 @@ const (
 	ReasonConfirmRequired          = "confirm_required" // auth_oidc_failed: the pending link needs a new provider sign-in
 	ReasonReenableNeedsOtherMethod = failreason.ReenableNeedsOtherMethod
 	ReasonTrailingData             = "trailing_data"            // auth_bad_request: data after the JSON value
-	ReasonMalformedJSON            = "malformed_json"           // auth_bad_request: the body is not one JSON value
+	ReasonMalformedJSON            = "malformed_json"           // auth_bad_request: the body is not one JSON value, repeats a member name or holds invalid UTF-8
 	ReasonContentType              = "content_type"             // auth_bad_request: the body is not application/json
 	ReasonBody                     = "body"                     // auth_bad_request: the body is unreadable or not an object
 	ReasonUnknownField             = "unknown_field"            // auth_bad_request: a key the request type lacks

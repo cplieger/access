@@ -68,6 +68,9 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - `access.New` logs a WARN when the session cookie keeps the default name `auth_session`, set or left empty. Set `CookieConfig.Name` to a name of your app's own: two apps on one host share their cookies across ports.
 - The rate limiter logs a WARN, at most once a minute, for every attempt or request with no client address, which all share one IP key. Make your resolver answer each client's address.
 - A ceremony begun to add a passkey or to step up with one, a step-up's ceremony sent as a second-factor proof included, finishes only on the session that began it, as a TOTP enrolment does. Finished on another session of the same user, it answers 401 `auth_ceremony_invalid` and changes nothing; begin it again on the session that finishes it.
+- A request body that repeats a member name at any depth, or holds invalid UTF-8 or a lone surrogate escape anywhere, answers 400 `auth_bad_request` with reason `malformed_json`. Before, the last repeated value won, and invalid text was replaced with U+FFFD. A mistyped value inside an array now names its top-level member, `scopes` where it named `scopes.1`.
+- A record your store answers for a name, an identity or a hash it does not hold is treated as absent: the session cookie, sign-in, single sign-on, setup token and invite paths refuse instead of acting on the other record. A store that meets the contract sees no change.
+- A panic from your store in the background sweep no longer ends the process. It ends that pass with one ERROR holding the panic and its stack, and the next `CleanupInterval` runs the whole sweep again.
 
 ## Upgrading to v1.0.0-dev.20
 

@@ -207,7 +207,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 	err = s.update(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
-		u, found, readErr := tx.UserByUsername(ctx, canonical)
+		u, found, readErr := userByName(ctx, tx, canonical)
 		if readErr != nil {
 			return readErr
 		}

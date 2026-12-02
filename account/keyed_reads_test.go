@@ -1,0 +1,360 @@
+package account_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+)
+
+// looseStore answers a read by key with the record stored under another
+// key, as a store doing a prefix or collated lookup that matched another
+// row: a read by hash outside an Update for the hashes in reads, inside one
+// for those in tx, and a user read by name or identity, in or out of one,
+// for those in names and links.
+type looseStore struct {
+	account.Store
+	reads, tx map[access.HashKey]access.Hash
+	names     map[string]string
+	links     map[access.OIDCIdentity]access.OIDCIdentity
+	updates   atomic.Int32
+	mu        sync.Mutex
+}
+
+func newLooseStore() *looseStore {
+	return &looseStore{
+		reads: map[access.HashKey]access.Hash{}, tx: map[access.HashKey]access.Hash{},
+		names: map[string]string{}, links: map[access.OIDCIdentity]access.OIDCIdentity{},
+	}
+}
+
+// answerName and answerLink make the store answer a user read of from with
+// the user stored under to.
+func (s *looseStore) answerName(from, to string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.names[from] = to
+}
+
+func (s *looseStore) answerLink(from, to access.OIDCIdentity) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.links[from] = to
+}
+
+func (s *looseStore) name(n string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if to, ok := s.names[n]; ok {
+		return to
+	}
+	return n
+}
+
+func (s *looseStore) link(id access.OIDCIdentity) access.OIDCIdentity {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if to, ok := s.links[id]; ok {
+		return to
+	}
+	return id
+}
+
+func (s *looseStore) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
+	return s.Store.UserByUsername(ctx, s.name(name))
+}
+
+func (s *looseStore) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
+	return s.Store.UserByOIDC(ctx, s.link(id))
+}
+
+// answerRead and answerInTx make the store answer a read of from with the
+// record stored under to.
+func (s *looseStore) answerRead(from, to access.Hash) { s.set(s.reads, from, to) }
+func (s *looseStore) answerInTx(from, to access.Hash) { s.set(s.tx, from, to) }
+
+func (s *looseStore) set(m map[access.HashKey]access.Hash, from, to access.Hash) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m[from.Key()] = to
+}
+
+func (s *looseStore) redirect(m map[access.HashKey]access.Hash, h access.Hash) access.Hash {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if to, ok := m[h.Key()]; ok {
+		return to
+	}
+	return h
+}
+
+func (s *looseStore) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
+	return s.Store.SessionByHash(ctx, s.redirect(s.reads, h))
+}
+
+func (s *looseStore) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
+	return s.Store.OneTimeTokenByHash(ctx, s.redirect(s.reads, h))
+}
+
+func (s *looseStore) Update(ctx context.Context, fn func(account.Tx) error) error {
+	s.updates.Add(1)
+	return s.Store.Update(ctx, func(tx account.Tx) error { return fn(looseTx{Tx: tx, s: s}) })
+}
+
+type looseTx struct {
+	account.Tx
+	s *looseStore
+}
+
+func (t looseTx) UserByUsername(ctx context.Context, name string) (*access.User, bool, error) {
+	return t.Tx.UserByUsername(ctx, t.s.name(name))
+}
+
+func (t looseTx) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
+	return t.Tx.UserByOIDC(ctx, t.s.link(id))
+}
+
+func (t looseTx) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
+	return t.Tx.SessionByHash(ctx, t.s.redirect(t.s.tx, h))
+}
+
+func (t looseTx) OneTimeTokenByHash(ctx context.Context, h access.Hash) (access.OneTimeToken, bool, error) {
+	return t.Tx.OneTimeTokenByHash(ctx, t.s.redirect(t.s.tx, h))
+}
+
+func (t looseTx) ConsumeOneTimeToken(ctx context.Context, h access.Hash, now time.Time) (access.OneTimeToken, bool, error) {
+	return t.Tx.ConsumeOneTimeToken(ctx, t.s.redirect(t.s.tx, h), now)
+}
+
+// bobPassword is bob's own password, which alice's name must not sign in.
+const bobPassword = "bob-own-battery-staple-41" // gitleaks:allow (test fixture password)
+
+// putToken stores a live one-time token of purpose and role whose
+// plaintext is plain, and returns its hash.
+func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access.TokenPurpose, role access.Role) access.Hash {
+	t.Helper()
+	now := time.Now()
+	h := tokenHashOf(plain)
+	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		t.Fatalf("CreateOneTimeToken: %v", err)
+	}
+	return h
+}
+
+// tokenKept fails t unless a live token is stored under h.
+func tokenKept(t *testing.T, s account.Store, h access.Hash, what string) {
+	t.Helper()
+	if _, found, err := s.OneTimeTokenByHash(t.Context(), h); err != nil || !found {
+		t.Errorf("%s after the refusal: found %t, %v; want it kept", what, found, err)
+	}
+}
+
+// noUser fails t when name is a stored user.
+func noUser(t *testing.T, s account.Store, name string) {
+	t.Helper()
+	if u, found, err := s.UserByUsername(t.Context(), name); err != nil || found {
+		t.Errorf("user %s = %+v, %t, %v; want none", name, u, found, err)
+	}
+}
+
+// TestKeyedReadsRecheckKey: account store contract rules 3, 4 and 20, a
+// name, an identity and a hash are unique keys compared exactly and read
+// back as written, so a record a store answers for a key it does not hold
+// is not the record asked for, and nothing is decided or written on it.
+func TestKeyedReadsRecheckKey(t *testing.T) {
+	t.Parallel()
+	loose := func(ls *looseStore) func(*account.Config) {
+		return func(c *account.Config) {
+			ls.Store = c.Store
+			c.Store = ls
+		}
+	}
+	t.Run("logout_answered_with_another_users_session", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f := newFixture(t, options{edit: loose(ls)})
+		bob := mustUser(t, f.mem, "bob", access.RoleUser)
+		sess := sessionOf(t, f.mem, bob, true, time.Minute)
+		presented := access.SessionHash("a-cookie-no-session-holds")
+		ls.answerInTx(presented, sess.TokenHash)
+		if err := f.svc.Logout(t.Context(), presented); err != nil {
+			t.Fatalf("Logout = %v, want nil: no session holds the hash", err)
+		}
+		if _, found, err := f.mem.SessionByHash(t.Context(), sess.TokenHash); err != nil || !found {
+			t.Errorf("bob's session after alice's logout: found %t, %v; want it kept", found, err)
+		}
+		for _, ev := range f.events.all() {
+			if ev.Kind == account.EventSessionRevoked {
+				t.Errorf("Logout journalled %+v, want no revocation", ev)
+			}
+		}
+	})
+	t.Run("sign_in_presenting_a_hash_no_session_holds", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		p := newPW(t, pwOptions{edit: loose(ls)})
+		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		other := sessionOf(t, p.mem, alice, true, time.Minute)
+		presented := access.SessionHash("a-cookie-no-session-holds")
+		ls.answerInTx(presented, other.TokenHash)
+		c := clientAt(1)
+		c.Secure, c.Presented = true, presented
+		in, err := p.login(t.Context(), c, "alice", goodPassword)
+		if err != nil {
+			t.Fatalf("PasswordLogin = %v", err)
+		}
+		want := []string{other.ID, in.Session.ID}
+		slices.Sort(want)
+		if got := sessionIDsOf(t, p.fixture, alice.ID); !slices.Equal(got, want) {
+			t.Errorf("alice's sessions = %v, want her other device's %s kept beside the new %s", got, other.ID, in.Session.ID)
+		}
+	})
+	t.Run("setup_token_read_answered_with_another", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f := newFixture(t, options{edit: loose(ls)})
+		held := putToken(t, f.mem, access.NewSecret("the-issued-setup-token"), access.PurposeSetup, "")
+		wrong := access.NewSecret("a-guessed-setup-token")
+		ls.answerRead(tokenHashOf(wrong), held)
+		ls.updates.Store(0)
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: wrong, Username: "root", Password: access.NewSecret(goodPassword)})
+		if !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("setup with a token no record holds = %v, want access.ErrTokenInvalid", err)
+		}
+		tokenKept(t, f.mem, held, "the issued setup token")
+		noUser(t, f.mem, "root")
+		if n := ls.updates.Load(); n != 0 {
+			t.Errorf("setup ran %d Updates, want none: the token is refused at its read", n)
+		}
+	})
+	t.Run("setup_token_consume_answered_with_another", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f := newFixture(t, options{edit: loose(ls)})
+		presented := access.NewSecret("the-presented-setup-token")
+		own := putToken(t, f.mem, presented, access.PurposeSetup, "")
+		other := putToken(t, f.mem, access.NewSecret("another-setup-token"), access.PurposeSetup, "")
+		ls.answerInTx(own, other)
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: presented, Username: "root", Password: access.NewSecret(goodPassword)})
+		if !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("setup whose consume answered another token = %v, want access.ErrTokenInvalid", err)
+		}
+		tokenKept(t, f.mem, own, "the presented setup token")
+		tokenKept(t, f.mem, other, "the other setup token")
+		noUser(t, f.mem, "root")
+	})
+	t.Run("invite_read_answered_with_another", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f := newFixture(t, options{edit: loose(ls)})
+		mustUser(t, f.mem, "root", access.RoleAdmin)
+		held := putToken(t, f.mem, access.NewSecret("the-issued-invite"), access.PurposeInvite, access.RoleUser)
+		wrong := access.NewSecret("a-guessed-invite")
+		ls.answerRead(tokenHashOf(wrong), held)
+		ls.updates.Store(0)
+		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: wrong, Username: "carol", Password: access.NewSecret(goodPassword)})
+		if !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("acceptance of an invite no record holds = %v, want access.ErrTokenInvalid", err)
+		}
+		tokenKept(t, f.mem, held, "the issued invite")
+		noUser(t, f.mem, "carol")
+		if n := ls.updates.Load(); n != 0 {
+			t.Errorf("the acceptance ran %d Updates, want none: the invite is refused at its read", n)
+		}
+	})
+	t.Run("invite_consume_answered_with_an_admin_invite", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f := newFixture(t, options{edit: loose(ls)})
+		mustUser(t, f.mem, "root", access.RoleAdmin)
+		presented := access.NewSecret("the-presented-user-invite")
+		own := putToken(t, f.mem, presented, access.PurposeInvite, access.RoleUser)
+		admin := putToken(t, f.mem, access.NewSecret("an-admin-invite"), access.PurposeInvite, access.RoleAdmin)
+		ls.answerInTx(own, admin)
+		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: presented, Username: "carol", Password: access.NewSecret(goodPassword)})
+		if !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("acceptance whose consume answered the admin invite = %v, want access.ErrTokenInvalid", err)
+		}
+		tokenKept(t, f.mem, own, "the presented invite")
+		tokenKept(t, f.mem, admin, "the admin invite")
+		noUser(t, f.mem, "carol")
+	})
+	t.Run("password_sign_in_answered_with_another_users_row", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		p := newPW(t, pwOptions{edit: loose(ls)})
+		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		bob := passwordUser(t, p.mem, p.hasher, "bob", bobPassword)
+		ls.answerName("alice", "bob")
+		if _, err := p.login(t.Context(), clientAt(1), "alice", bobPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("alice's name with bob's password = %v, want ErrInvalidCredentials", err)
+		}
+		if n := len(sessionsOf(t, p.mem, bob.ID)); n != 0 {
+			t.Errorf("bob holds %d sessions, want none", n)
+		}
+	})
+	t.Run("admin_link_answered_with_another_users_row", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f, _, _ := adminLinkFixture(t, pwOptions{edit: loose(ls)}, nil)
+		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		issued := issueFor(t, f, socket, bob, account.TemporaryPasswordOptions{})
+		ls.answerName("alice", "bob")
+		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("an admin link naming alice with bob's temporary password = %v, want ErrInvalidCredentials", err)
+		}
+		requireUnlinked(t, f, bob)
+		if _, found := tempRecord(t, f.mem, bob.ID); !found {
+			t.Error("the refused link spent bob's temporary password")
+		}
+	})
+	linkedBob := func(t *testing.T, ls *looseStore, rules func() account.Rules) (*oidcFixture, *access.User) {
+		t.Helper()
+		f := newOIDCFixture(t, rigFor(t, "carol-sub"), pwOptions{edit: loose(ls), rules: rules})
+		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		bobID := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob-sub"}
+		linkIdentity(t, f.mem, bob, bobID)
+		ls.answerLink(f.rig.identity(), bobID)
+		return f, storedUser(t, f.mem, bob.ID)
+	}
+	t.Run("oidc_sign_in_answered_with_another_users_link", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		f, bob := linkedBob(t, ls, nil)
+		out, err := f.complete(t, localClient, f.signInFlow(t))
+		if err != nil || out.Kind != account.OutcomeNotLinked {
+			t.Errorf("carol's sign-in = (%+v, %v), want her identity pending as not linked", out, err)
+		}
+		if n := len(sessionsOf(t, f.mem, bob.ID)); n != 0 {
+			t.Errorf("bob holds %d sessions, want none", n)
+		}
+	})
+	t.Run("oidc_refusal_answered_with_another_users_link", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		staff := rulesWith(func(r *account.Rules) {
+			r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
+		})
+		f, bob := linkedBob(t, ls, staff)
+		bob.Enabled = false
+		if err := f.mem.UpdateUser(t.Context(), bob); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		mark := len(f.events.all())
+		if _, err := f.complete(t, localClient, f.signInFlow(t)); !errors.Is(err, account.ErrNotAdmitted) {
+			t.Errorf("carol's refused sign-in = %v, want ErrNotAdmitted: no user holds her identity", err)
+		}
+		for _, ev := range f.events.all()[mark:] {
+			if ev.UserID == bob.ID {
+				t.Errorf("the refusal journalled %+v against bob", ev)
+			}
+		}
+	})
+}

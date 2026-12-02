@@ -263,14 +263,14 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 }
 
 // spendSetupToken consumes the setup token whose hash is spend inside the
-// setup's Update; one a concurrent setup spent, or of another purpose, is
-// access.ErrTokenInvalid.
+// setup's Update; one a concurrent setup spent, or a token of another hash
+// or purpose, is access.ErrTokenInvalid.
 func spendSetupToken(ctx context.Context, tx Tx, spend access.Hash, now time.Time) error {
 	tok, found, err := tx.ConsumeOneTimeToken(ctx, spend, now)
 	if err != nil {
 		return err
 	}
-	if !found || tok.Purpose != access.PurposeSetup {
+	if !found || !tok.Hash.Equal(spend) || tok.Purpose != access.PurposeSetup {
 		return refuse(access.ErrTokenInvalid)
 	}
 	return nil
@@ -283,11 +283,12 @@ func (s *Service) peekSetupToken(ctx context.Context, token access.Secret) error
 	if token.IsZero() {
 		return ErrSetupTokenRequired
 	}
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, tokenHash(token))
+	hash := tokenHash(token)
+	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
 	if err != nil {
 		return storeErr(err)
 	}
-	if !found || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(s.now()) {
+	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(s.now()) {
 		return access.ErrTokenInvalid
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"hash"
+	"runtime/debug"
 	"time"
 
 	"github.com/cplieger/access"
@@ -23,13 +24,32 @@ func (s *Service) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			s.sweep(ctx)
+			s.pass(ctx, s.sweep)
 		case <-s.allowance.wake:
-			s.logger().Info("account: untrusted allowance spent; failure-record sweep started")
-			if s.sweepFailuresLogged(ctx) {
-				s.logger().Info("account: failure-record sweep finished; untrusted allowance refilled")
-			}
+			s.pass(ctx, s.wokenFailures)
 		}
+	}
+}
+
+// pass runs one pass of the sweep, ending it at a panic from the app's
+// store with one ERROR holding the value and its stack, so the next tick
+// runs again: a panic no deferred call recovers ends the program (The Go
+// Programming Language Specification, "Handling panics").
+func (s *Service) pass(ctx context.Context, legs func(context.Context)) {
+	defer func() {
+		if v := recover(); v != nil {
+			s.logger().Error("account: a sweep pass panicked and was ended; the next tick runs it again",
+				"panic", v, "stack", string(debug.Stack()))
+		}
+	}()
+	legs(ctx)
+}
+
+// wokenFailures is the failure leg run alone on a spent allowance.
+func (s *Service) wokenFailures(ctx context.Context) {
+	s.logger().Info("account: untrusted allowance spent; failure-record sweep started")
+	if s.sweepFailuresLogged(ctx) {
+		s.logger().Info("account: failure-record sweep finished; untrusted allowance refilled")
 	}
 }
 

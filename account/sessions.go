@@ -118,7 +118,7 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 	}
 	return s.change(ctx, origin{}, func(tx Tx, j *journal) error {
 		sess, found, err := tx.SessionByHash(ctx, tokenHash)
-		if err != nil || !found {
+		if err != nil || !found || !sess.TokenHash.Equal(tokenHash) {
 			return err
 		}
 		j.actorSession(sess)

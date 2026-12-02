@@ -189,7 +189,7 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 	case !found:
 		acc.spent = true
 		return nil
-	case tok.Purpose != access.PurposeInvite:
+	case !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeInvite:
 		return refuse(access.ErrTokenInvalid)
 	}
 	if tok.IssuedByKey != 0 {
@@ -225,7 +225,7 @@ func (s *Service) peekTokenHash(ctx context.Context, hash access.Hash, purpose a
 	if err != nil {
 		return access.OneTimeToken{}, storeErr(err)
 	}
-	if !found || tok.Purpose != purpose || !tok.ExpiresAt.After(s.now()) {
+	if !found || !tok.Hash.Equal(hash) || tok.Purpose != purpose || !tok.ExpiresAt.After(s.now()) {
 		return access.OneTimeToken{}, access.ErrTokenInvalid
 	}
 	return tok, nil

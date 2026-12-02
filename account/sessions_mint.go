@@ -113,7 +113,7 @@ func (d *draft) replace(ctx context.Context, tx Tx) (string, error) {
 		return "", nil
 	}
 	old, found, err := tx.SessionByHash(ctx, d.presented)
-	if err != nil || !found || old.UserID != d.session.UserID || old.Secure != d.session.Secure {
+	if err != nil || !found || !old.TokenHash.Equal(d.presented) || old.UserID != d.session.UserID || old.Secure != d.session.Secure {
 		return "", err
 	}
 	if err := tx.DeleteSession(ctx, access.SessionRef{ID: old.ID, UserID: old.UserID}); err != nil {

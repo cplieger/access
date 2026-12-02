@@ -123,7 +123,8 @@ func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time)
 	if err != nil {
 		return nil, nil, ts, fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	}
-	if !found || sess == nil {
+	// A store doing a loose or prefix lookup cannot grant another session.
+	if !found || sess == nil || !sess.TokenHash.Equal(hash) {
 		return nil, nil, ts, failreason.Wrap(errSessionGone, failreason.SessionUnknown)
 	}
 	if ValidateSession(sess, ts, now) != nil {

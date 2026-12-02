@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/capture"
 )
 
 const sweepEvery = time.Minute
@@ -913,5 +915,197 @@ func TestSweepClearsRetiredKeySecrets(t *testing.T) {
 				t.Errorf("clear calls = %d, want 1: the leg stops once ctx ends", len(calls))
 			}
 		})
+	})
+}
+
+// sweepKey marks New's context, which the sweep keeps, so panicStore tells
+// the sweep's calls from a request's.
+type sweepKey struct{}
+
+// panicStore panics with errExploded on the sweep's next sessionPanics
+// CleanupExpiredSessions calls and updatePanics Update calls, and counts the
+// sweep's calls on each leg.
+type panicStore struct {
+	account.Store
+	sessionPanics, updatePanics              atomic.Int32
+	sessions, tokens, keys, waiting, updates atomic.Int32
+}
+
+var errExploded = errors.New("store exploded")
+
+func swept(ctx context.Context) bool { return ctx.Value(sweepKey{}) != nil }
+
+// take reports whether this call panics, using up one of n.
+func take(n *atomic.Int32) bool {
+	for {
+		left := n.Load()
+		if left <= 0 {
+			return false
+		}
+		if n.CompareAndSwap(left, left-1) {
+			return true
+		}
+	}
+}
+
+func (s *panicStore) CleanupExpiredSessions(ctx context.Context, now time.Time, to access.SessionTimeouts, limit int) ([]access.SessionRef, error) {
+	if swept(ctx) {
+		s.sessions.Add(1)
+		if take(&s.sessionPanics) {
+			panic(errExploded)
+		}
+	}
+	return s.Store.CleanupExpiredSessions(ctx, now, to, limit)
+}
+
+func (s *panicStore) CleanupExpiredOneTimeTokens(ctx context.Context, now time.Time) (int64, error) {
+	if swept(ctx) {
+		s.tokens.Add(1)
+	}
+	return s.Store.CleanupExpiredOneTimeTokens(ctx, now)
+}
+
+func (s *panicStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Time, limit int) (int, error) {
+	if swept(ctx) {
+		s.keys.Add(1)
+	}
+	return s.Store.ClearRetiredAPIKeySecrets(ctx, now, limit)
+}
+
+func (s *panicStore) UsersWaiting(ctx context.Context, limit int) ([]access.User, error) {
+	if swept(ctx) {
+		s.waiting.Add(1)
+	}
+	return s.Store.UsersWaiting(ctx, limit)
+}
+
+func (s *panicStore) Update(ctx context.Context, fn func(account.Tx) error) error {
+	if swept(ctx) {
+		s.updates.Add(1)
+		if take(&s.updatePanics) {
+			panic(errExploded)
+		}
+	}
+	return s.Store.Update(ctx, fn)
+}
+
+// legs is the sweep's calls on each leg so far.
+func (s *panicStore) legs() [5]int32 {
+	return [5]int32{s.sessions.Load(), s.tokens.Load(), s.keys.Load(), s.waiting.Load(), s.updates.Load()}
+}
+
+// panicLogged checks rec holds exactly one ERROR, carrying the panic's value
+// and a stack through frame.
+func panicLogged(t *testing.T, rec *capture.Recorder, frame string) {
+	t.Helper()
+	var errs []slog.Record
+	for _, r := range rec.Records("") {
+		if r.Level == slog.LevelError {
+			errs = append(errs, r)
+		}
+	}
+	if len(errs) != 1 {
+		t.Fatalf("ERROR lines = %d, want 1 for the one panic", len(errs))
+	}
+	attrs := map[string]string{}
+	errs[0].Attrs(func(a slog.Attr) bool { attrs[a.Key] = a.Value.String(); return true })
+	if !strings.Contains(attrs["panic"], errExploded.Error()) || !strings.Contains(attrs["stack"], frame) {
+		t.Errorf("the ERROR %q carries %v, want the panic's value and a stack through %s", errs[0].Message, attrs, frame)
+	}
+}
+
+// TestSweepSurvivesStorePanic: The Go Programming Language Specification,
+// "Handling panics": a panic no deferred call recovers ends the program, so
+// the sweep goroutine recovers one from the app's store, ends that pass and
+// runs every leg on the next.
+func TestSweepSurvivesStorePanic(t *testing.T) {
+	const finished = "account: sweep finished"
+	for _, tc := range []struct {
+		name  string
+		arm   func(*panicStore)
+		frame string
+	}{
+		{"sessions_leg", func(s *panicStore) { s.sessionPanics.Store(1) }, "sweepSessions"},
+		{"failure_leg_update", func(s *panicStore) { s.updatePanics.Store(1) }, "sweepFailures"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ps := &panicStore{}
+				f := newFixture(t, options{ctx: context.WithValue(t.Context(), sweepKey{}, true), edit: func(c *account.Config) {
+					withInterval(c)
+					ps.Store = c.Store
+					c.Store = ps
+				}})
+				tc.arm(ps)
+				start := ps.legs()
+				tick()
+				panicLogged(t, f.logs, tc.frame)
+				if n := f.logs.CountMsg(finished); n != 0 {
+					t.Errorf("%q logged %d times on the pass that panicked, want 0: the panic ends the pass", finished, n)
+				}
+				if got := ps.legs(); got[3] != start[3] {
+					t.Errorf("waiting-registration reads on the pass that panicked = %d, want none", got[3]-start[3])
+				}
+				before := ps.legs()
+				tick()
+				after := ps.legs()
+				for i, leg := range []string{"session", "token", "key-secret", "waiting-registration", "Update"} {
+					if after[i] == before[i] {
+						t.Errorf("the %s leg made no call on the next pass, want every leg to run", leg)
+					}
+				}
+				if n := f.logs.CountMsg(finished); n != 1 {
+					t.Errorf("%q logged %d times after the next pass, want 1", finished, n)
+				}
+				if n := errorLogs(f.logs); n != 1 {
+					t.Errorf("ERROR lines after the next pass = %d, want still 1", n)
+				}
+				if err := f.svc.Shutdown(t.Context()); err != nil {
+					t.Errorf("Shutdown after a recovered panic = %v, want nil", err)
+				}
+			})
+		})
+	}
+	t.Run("woken_failure_leg", func(t *testing.T) {
+		t.Parallel()
+		ps := &panicStore{}
+		p := newPW(t, pwOptions{ctx: context.WithValue(t.Context(), sweepKey{}, true), edit: func(c *account.Config) {
+			noTick(c)
+			ps.Store = c.Store
+			c.Store = ps
+		}})
+		ps.updatePanics.Store(1)
+		const refilled = "account: failure-record sweep finished; untrusted allowance refilled"
+		wake := func(name string) {
+			t.Helper()
+			account.LeaveAllowance(p.svc, 1)
+			if _, err := p.login(t.Context(), clientAt(0), name, wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Fatalf("attempt taking the last slot = %v, want ErrInvalidCredentials", err)
+			}
+		}
+		waitFor := func(what string, done func() bool) {
+			t.Helper()
+			deadline := time.Now().Add(time.Minute)
+			for !done() {
+				if time.Now().After(deadline) {
+					t.Fatalf("%s within a minute", what)
+				}
+				time.Sleep(time.Millisecond)
+			}
+		}
+		wake("flood")
+		waitFor("the woken leg's panic logged no ERROR", func() bool { return errorLogs(p.logs) > 0 })
+		panicLogged(t, p.logs, "sweepFailures")
+		if n := logged(p.logs, slog.LevelInfo, refilled); n != 0 {
+			t.Errorf("%q logged %d times after the panic, want 0", refilled, n)
+		}
+		wake("again")
+		waitFor("the next wake refilled nothing", func() bool { return logged(p.logs, slog.LevelInfo, refilled) == 1 })
+		if err := p.svc.Shutdown(t.Context()); err != nil {
+			t.Errorf("Shutdown after a recovered panic = %v, want nil", err)
+		}
+		if n := errorLogs(p.logs); n != 1 {
+			t.Errorf("ERROR lines = %d, want 1", n)
+		}
 	})
 }

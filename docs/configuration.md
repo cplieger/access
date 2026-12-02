@@ -248,7 +248,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `AdminScope` | The key scope that lets an admin's key list users, every user's keys and the live invite tokens, read the security log and the SSO readiness, and revoke any key | empty: session only |
 | `ManageUsersScope` | The key scope that lets a key manage `RoleUser` accounts, described below | empty: session only, under recent sign-in |
 | `CreateKeysScope` | The key scope that lets a key mint, list, rename and revoke its own user's keys, described below | empty: session only, minting under recent sign-in |
-| `CleanupInterval` | How often expired sessions, tokens, pending ceremonies, stale failure records and security-log entries past `LogMaxAge` are swept, locks reported, and a failed cancellation of a temporary password sent over plain HTTP written again | 5m |
+| `CleanupInterval` | How often expired sessions, tokens, pending ceremonies, stale failure records and security-log entries past `LogMaxAge` are swept, locks reported, and a failed cancellation of a temporary password sent over plain HTTP written again. A pass that a panic from your store ends logs one ERROR with the panic and its stack, and the next interval runs every part again | 5m |
 | `MaxPending` | The most pending WebAuthn ceremonies in each of two lists, anonymous begins and a user's or setup's own ([In-flight entries](#in-flight-entries)) | 10000 |
 | `LogMaxAge` | How long a security-log entry is kept; the sweep removes older ones | `account.DefaultLogMaxAge`, 365 days |
 | `LogMaxChanges` | The most entries of the security log's change class; each append removes the oldest beyond it | `account.DefaultLogMaxChanges`, 10000 |
@@ -415,6 +415,8 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 | `Logger` | The `*slog.Logger` | `slog.Default()` at each call |
 
 `Handler.Routes()` returns every route as a `Descriptor` and an `http.Handler`. accesshttp registers nothing itself: mount the routes on your own mux, behind your own gate. You may mount any subset, and no route depends on another being mounted. An unmounted pending-link pair leaves only an unread 10-minute cookie. Each handler applies its own class guard, its own body cap on a route that reads a body, and, on an unsafe (non-GET) method, its own cross-origin protection. Your gate adds to them and never replaces them.
+
+A JSON body is one `application/json` object of the route's request type. Member names match exactly, case included, and a member the type lacks is refused with `unknown_field`. A body that is not one JSON value, that repeats a member name at any depth, or that holds invalid UTF-8 anywhere, a lone `\ud800`-style surrogate escape included, is refused with `malformed_json`: [RFC 8259](https://www.rfc-editor.org/rfc/rfc8259#section-4) leaves a repeated name and an unpaired surrogate to each reader, so two readers of one body could see different values ([RFC 7493](https://www.rfc-editor.org/rfc/rfc7493#section-2.3)). A mistyped value is refused with the name of its top-level member as the `Reason`, such as `scopes` for a number inside the `scopes` array.
 
 accesshttp and `access/gate` write no error body themselves. Every refusal reaches your `access.ErrorWriter` as an `access.Error`, with `Cache-Control`, the `WWW-Authenticate` challenge `Authenticator.Challenge` sets for its code, and, when `RetryAfter` is set, `Retry-After` already on the response. Render it in your own envelope:
 

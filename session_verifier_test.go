@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -255,6 +256,111 @@ func TestSessionCapsEnforced(t *testing.T) {
 			}
 			if n := store.activities.Load(); n != 0 {
 				t.Errorf("store saw %d activity writes, want 0", n)
+			}
+		})
+	}
+}
+
+// looseSessionStore answers every SessionByHash, while loose is set, with
+// the session stored under other: a store doing a prefix or collated
+// lookup that matched another row.
+type looseSessionStore struct {
+	*recordingStore
+	other Hash
+	loose atomic.Bool
+}
+
+func (s *looseSessionStore) SessionByHash(ctx context.Context, h Hash) (*Session, bool, error) {
+	if s.loose.Load() {
+		return s.recordingStore.SessionByHash(ctx, s.other)
+	}
+	return s.recordingStore.SessionByHash(ctx, h)
+}
+
+// TestSessionVerifierRechecksHash: account store contract rules 4 and 20,
+// a session hash is unique and reads back as written, so a row answered for
+// a hash that it does not hold is no session of that cookie.
+func TestSessionVerifierRechecksHash(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		stored   bool // the presented token is a stored session of its own
+		recheck  bool // the loose answer reaches Recheck, not Authenticate
+		otherIsB bool // the row answered belongs to another user
+	}{
+		{name: "unknown_token_answered_with_another_users_row", otherIsB: true},
+		{name: "unknown_token_answered_with_the_same_users_row"},
+		{name: "stored_token_answered_with_another_users_row", stored: true, otherIsB: true},
+		{name: "recheck_answered_with_another_users_row", stored: true, recheck: true, otherIsB: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			base := newRecordingStore()
+			alice := &User{Username: "alice", Role: RoleUser, Enabled: true}
+			bob := &User{Username: "bob", Role: RoleAdmin, Enabled: true}
+			for _, u := range []*User{alice, bob} {
+				if err := base.CreateUser(ctx, u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owner := alice
+			if tt.otherIsB {
+				owner = bob
+			}
+			_, otherHash := GenerateSessionToken()
+			other := &Session{
+				ID: "other", UserID: owner.ID, TokenHash: otherHash, AuthMethod: MethodPassword,
+				CreatedAt: sessionT0, LastActivity: sessionT0.Add(-time.Hour / 2), AuthTime: sessionT0, Secure: true,
+			}
+			if err := base.CreateSession(ctx, other); err != nil {
+				t.Fatal(err)
+			}
+			presented, presentedHash := GenerateSessionToken()
+			if tt.stored {
+				own := &Session{
+					ID: "own", UserID: alice.ID, TokenHash: presentedHash, AuthMethod: MethodPassword,
+					CreatedAt: sessionT0, LastActivity: sessionT0.Add(-time.Hour / 2), Secure: true,
+				}
+				if err := base.CreateSession(ctx, own); err != nil {
+					t.Fatal(err)
+				}
+			}
+			store := &looseSessionStore{recordingStore: base, other: otherHash}
+			a := mustAuthenticator(t, store, Config{})
+			setVerifierClock(a, &testClock{at: sessionT0})
+
+			var (
+				p   Principal
+				err error
+			)
+			if tt.recheck {
+				granted, gErr := a.Authenticate(sessionRequest(ctx, presented.Reveal()))
+				if gErr != nil || granted.SessionID != "own" {
+					t.Fatalf("Authenticate before the loose answer = (%+v, %v), want session own", granted, gErr)
+				}
+				writes := base.writes()
+				store.loose.Store(true)
+				p, err = a.Recheck(ctx, granted)
+				if n := base.writes(); n != writes {
+					t.Errorf("Recheck wrote %d times, want none", n-writes)
+				}
+			} else {
+				store.loose.Store(true)
+				p, err = a.Authenticate(sessionRequest(ctx, presented.Reveal()))
+				if n := base.writes(); n != 0 {
+					t.Errorf("store saw %d writes, want 0", n)
+				}
+			}
+			if !errors.Is(err, ErrUnauthenticated) || !errors.Is(err, ErrSessionNotFound) || !isZeroPrincipal(p) {
+				t.Fatalf("got (%+v, %v), want ErrUnauthenticated wrapping ErrSessionNotFound and no principal", p, err)
+			}
+			if got := failreason.Of(err); got != failreason.SessionUnknown {
+				t.Errorf("reason = %q, want %q", got, failreason.SessionUnknown)
+			}
+			stored, _, _ := base.SessionByHash(ctx, otherHash)
+			if !stored.LastActivity.Equal(other.LastActivity) {
+				t.Errorf("the other row's LastActivity = %v, want %v unchanged", stored.LastActivity, other.LastActivity)
 			}
 		})
 	}

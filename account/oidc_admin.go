@@ -123,7 +123,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 // to compare: the live record of an enabled non-owner, else the zero hash,
 // which fails at full cost. The account's PasswordHash is never one.
 func (s *Service) adminLinkHash(ctx context.Context, canonical string, v *adminLinkVerify) (access.Hash, error) {
-	u, found, err := s.store.UserByUsername(ctx, canonical)
+	u, found, err := userByName(ctx, s.store, canonical)
 	if err != nil {
 		return access.Hash{}, storeErr(err)
 	}

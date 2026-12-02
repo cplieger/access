@@ -237,7 +237,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 // journalling it.
 func (s *Service) refuseSignIn(ctx context.Context, c Client, id access.OIDCIdentity) error { //nolint:gocritic // hugeParam: the callback's Client
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		u, found, err := tx.UserByOIDC(ctx, id)
+		u, found, err := userByOIDC(ctx, tx, id)
 		switch {
 		case err != nil:
 			return err
@@ -261,7 +261,7 @@ func (s *Service) refuseSignIn(ctx context.Context, c Client, id access.OIDCIden
 // role synced, else in a single-user app ErrInvalidCredentials, else a
 // provisioned user, else nil with res.pending set.
 func (s *Service) oidcUserIn(ctx context.Context, tx Tx, r opRules, claims wiring.OIDCClaims, res *signInResult) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
-	u, found, err := tx.UserByOIDC(ctx, claims.Identity)
+	u, found, err := userByOIDC(ctx, tx, claims.Identity)
 	switch {
 	case err != nil:
 		return nil, err
