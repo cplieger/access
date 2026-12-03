@@ -60,8 +60,13 @@ type User struct {
 	// field, because an authenticator may reveal it without verifying the user.
 	WebAuthnHandle []byte `json:"-"`
 
-	ID      int64 `json:"id"`
-	Enabled bool  `json:"-"`
+	ID int64 `json:"id"`
+	// RecoveryGeneration is raised by every change that ends the user's
+	// temporary-password sign-ins in progress: an issue, SetPassword, a
+	// role, owner or enabled-state change, and each finish of one. A store
+	// keeps it as written.
+	RecoveryGeneration uint64 `json:"-"`
+	Enabled            bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.
 	Owner bool `json:"-"`
 	// WaitingApproval marks a registration an admin has not approved yet;

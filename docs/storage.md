@@ -81,7 +81,7 @@ Three records belong to one user each, under rule 24, and `DeleteUser` removes a
 
 - `TOTP.Sealed` is the secret sealed with `Config.TOTP.Sealer`, bound to its user ID. Store it as the text you were given and never decode it. `ListTOTP` serves `Service.ResealTOTP`, which re-seals every record after a key rotation ([Second factors and temporary passwords](totp.md#rotating-the-totp-sealer-key)).
 - Keep the temporary password apart from `User.PasswordHash`. A store that drops the record fails closed: the person gets no sign-in, never a permanent password.
-- `User` carries two flags the store keeps like any other field (rule 20). `Owner` marks a break-glass account ([Identity and single sign-on](identity.md#owners)), and `WaitingApproval` marks a registration an admin has not approved. `UsersWaiting` lists the waiting accounts, oldest first (rule 25), for the cap on waiting registrations and for the sweep that deletes them after 30 days.
+- `User` carries two flags the store keeps like any other field (rule 20). `Owner` marks a break-glass account ([Identity and single sign-on](identity.md#owners)), and `WaitingApproval` marks a registration an admin has not approved. `RecoveryGeneration` is a counter `account` raises to end a temporary password's pending sign-ins; store it as written by `CreateUser` and by `UpdateUser`, never one of your own. `UsersWaiting` lists the waiting accounts, oldest first (rule 25), for the cap on waiting registrations and for the sweep that deletes them after 30 days.
 - `SSOMode` and `SetSSOMode` hold the one stored SSO mode and whether it was ever set (rule 26). No setting of your app carries it.
 
 ## How the store changes between versions

@@ -271,6 +271,7 @@ func (s *Service) changeCredential(ctx context.Context, tx Tx, r opRules, p acce
 		return err
 	}
 	u.UpdatedAt = s.now()
+	endRecoveries(u)
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}

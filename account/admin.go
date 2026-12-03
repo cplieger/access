@@ -305,6 +305,7 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		target.WaitingApproval = false
 	}
 	target.UpdatedAt = s.now()
+	endRecoveries(target)
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return err
 	}

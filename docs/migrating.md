@@ -65,6 +65,13 @@ A security-log entry now carries `LogEntry.Operation`, the non-secret ID of a te
 - Code that builds a Service again over the same store, a test of a restart or a reload, calls the first Service's `Shutdown` before it.
 - Store: the `Store` value passed to `account.New` is comparable, a pointer to your store in practice; `New` refuses one that is not with an error naming `Config.Store`.
 
+### 9. Store the user's recovery generation
+
+`access.User` gains `RecoveryGeneration`, which `account` raises in the transaction of a temporary-password issue, `SetPassword`, a role, owner or enabled-state change, and the finish of a temporary password's pending sign-in. That pending sign-in finishes only while the value it was minted under is stored, so a copy of its ticket finishes nothing after any of them.
+
+- Store: `User.RecoveryGeneration` is stored and read back as written, by `CreateUser` and by `UpdateUser`. `accesstest.StoreContract` checks it under rule 20 (`rule_20_fidelity/write_read` and the new `rule_20_fidelity/update_read`).
+- A store of your own adds the field's column; a user stored before the upgrade reads zero, which needs no backfill.
+
 ### What else changes
 
 - A pending account creation takes the role the rules give when it runs, or the invite's role as stored then, never the role mapped at the callback. A pending-link cookie set before the upgrade offers no creation: the person signs in at the provider again.
@@ -82,6 +89,8 @@ A security-log entry now carries `LogEntry.Operation`, the non-secret ID of a te
 - Over plain HTTP, a temporary password refused because its issuer lost its authority now logs `temporary_password_used` with `plain`, as every other plain cancellation does.
 - A temporary password issued while the account's local methods were dormant (`IssuedTemporaryPassword.Dormant`) is for the admin link only: password sign-in answers it as a wrong password, and over plain HTTP also cancels it. Before, an owner disabled when it was issued and re-enabled since could sign in with it. Re-enabling such an owner with `UpdateUser` now withdraws it and logs `temporary_password_withdrawn`. An owner re-enabled before the upgrade whose dormant temporary password is still stored needs a new one.
 - `SetCredentialPassword` refuses, with `is_temporary_password`, a chosen password that NFC-normalises to the temporary password, such as one spelling `K` as U+212A KELVIN SIGN. Before, that spelling passed the check and was stored as the temporary password itself.
+- Turning `Rules.DisablePasswordLogin` on ends every pending sign-in a password started: its code, passkey or recovery-code step answers 401 `auth_token_invalid`, and the person signs in another way. Before, a ticket minted while password sign-in was on still finished. A temporary password's pending step still finishes.
+- A temporary password's pending step answers 401 `auth_token_invalid` and sets nothing once a new issue, `SetPassword`, or a role, owner or enabled-state change has committed since step 1, a request already under way included, and a second finish of the same ticket does the same. Before, a request holding the ticket could still set the password and sign in, under a role granted after the issue too.
 - The `temporary_password_used` entry of a plain cancellation keeps the time (`Event.At`, `occurred_at` on the wire), address and user agent of the request that sent the secret, whichever later request's write stores it. A write retried after one that stored the entry and then reported an error no longer logs a second one.
 - The security log gains the kind `temporary_password_reconciled`, class `session`, with `plain`: a later write settled an owed plain cancellation with nothing left to delete, because its `temporary_password_used` entry was already stored, a new issue replaced the record, or the account is gone. It never means the secret was redeemed. A filter, alert or screen that lists the temporary-password kinds adds it.
 - The gate and each `accesshttp` route ask `Config.ClientAddr` once per request, through the new `Authenticator.ResolveClient`, and every reader of the request reads that answer. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns, so it reads the same answer.

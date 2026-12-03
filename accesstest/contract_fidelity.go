@@ -24,6 +24,20 @@ func (c *contract) fidelity(t *testing.T) {
 		s := c.store(t)
 		checkFidelity(t, writeFilled(t, s), s)
 	})
+	t.Run("update_read", func(t *testing.T) {
+		s, ctx := c.store(t), t.Context()
+		f := &filler{t: t}
+		first := filled[access.User](f)
+		check(t, "CreateUser", s.CreateUser(ctx, first))
+		want := filled[access.User](f)
+		want.ID = first.ID
+		check(t, "UpdateUser", s.UpdateUser(ctx, want))
+		got, _, err := s.UserByID(ctx, want.ID)
+		check(t, "UserByID", err)
+		if path := firstDiff(reflect.ValueOf(want).Elem(), reflect.ValueOf(got), "User"); path != "" {
+			t.Errorf("rule 20: %s does not read back as UpdateUser wrote it", path)
+		}
+	})
 	t.Run("reopen", func(t *testing.T) {
 		c.needReopen(t, "rule 20 (fidelity across a reopen)")
 		s := c.store(t)

@@ -15,7 +15,9 @@ import (
 // then rule for c. A ticket presented on the other transport than its own
 // is dropped, having crossed in clear or come from a plain response: a
 // plain c is access.ErrHTTPSRequired and a secure one access.ErrTokenInvalid.
-// found is false for no live ticket, which each step answers itself.
+// So is a password's ticket under Rules.DisablePasswordLogin, as
+// access.ErrTokenInvalid. found is false for no live ticket, which each step
+// answers itself.
 func (s *Service) stepTicket(ticket access.Secret, c Client, rule plainRule) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
 	if r, err = s.begin(); err != nil {
 		return opRules{}, pending{}, false, err
@@ -31,7 +33,35 @@ func (s *Service) stepTicket(ticket access.Secret, c Client, rule plainRule) (r 
 	if err := s.transport(rule, c.Secure); err != nil {
 		return opRules{}, pending{}, false, err
 	}
+	if found && r.DisablePasswordLogin && entry.byPassword() {
+		s.pending.drop(ticket.Reveal())
+		return opRules{}, pending{}, false, access.ErrTokenInvalid
+	}
 	return r, entry, found, nil
+}
+
+// byPassword reports whether v is an existing user's ticket a password
+// minted: neither a draft's nor a temporary password's, whose recovery
+// Rules.DisablePasswordLogin leaves open.
+func (v *pending) byPassword() bool {
+	return v.ticket.draft == nil && v.ticket.temporary.IsZero()
+}
+
+// endRecoveries raises u's RecoveryGeneration, which ends every
+// temporary-password ticket minted before it once the caller's UpdateUser of
+// u commits.
+func endRecoveries(u *access.User) { u.RecoveryGeneration++ }
+
+// spendTicketIn is a temporary-password ticket's finish, inside the Update
+// that signs u in: it stores u with its RecoveryGeneration raised, so no
+// copy of the ticket finishes again. Nothing for any other ticket.
+func (s *Service) spendTicketIn(ctx context.Context, tx Tx, entry *pending, u *access.User) error {
+	if entry.ticket.temporary.IsZero() {
+		return nil
+	}
+	endRecoveries(u)
+	u.UpdatedAt = s.now()
+	return tx.UpdateUser(ctx, u)
 }
 
 // lists reports whether entry is a live NextSecondFactor ticket listing m.
@@ -42,9 +72,10 @@ func lists(entry *pending, found bool, m access.Method) bool {
 // ticketUserIn is a later step's re-check, inside tx, of what step 1
 // verified: the ticket's user still stored and enabled, its PasswordHash
 // still the one step 1 left, and the stored mode not keeping it dormant.
-// A ticket of temporary-password origin also needs PasswordHash zero and
-// no live temporary password, since step 1 spent it. Any miss ends the
-// ticket as a refused access.ErrTokenInvalid.
+// A ticket of temporary-password origin also needs PasswordHash zero, no
+// live temporary password, since step 1 spent it, and the RecoveryGeneration
+// it was minted under. Any miss ends the ticket as a refused
+// access.ErrTokenInvalid.
 func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*access.User, error) {
 	u, found, err := tx.UserByID(ctx, entry.user.ID)
 	switch {
@@ -58,7 +89,7 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 		switch {
 		case err != nil:
 			return nil, err
-		case !u.PasswordHash.IsZero() || held && rec.ExpiresAt.After(s.now()):
+		case !u.PasswordHash.IsZero() || u.RecoveryGeneration != entry.ticket.generation || held && rec.ExpiresAt.After(s.now()):
 			return nil, refuse(access.ErrTokenInvalid)
 		}
 	}

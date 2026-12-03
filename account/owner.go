@@ -163,6 +163,7 @@ func (s *Service) holdsLocalMethod(ctx context.Context, tx Tx, r opRules, u *acc
 func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, local bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	u.Owner = owner
 	u.UpdatedAt = s.now()
+	endRecoveries(u)
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}

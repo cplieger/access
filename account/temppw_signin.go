@@ -79,7 +79,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if err := s.useTemporaryIn(ctx, tx, j, a, u, rec); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, secure: c.Secure}
+	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, secure: c.Secure}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
 }
 

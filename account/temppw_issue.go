@@ -161,9 +161,15 @@ func (s *Service) issueTargetIn(ctx context.Context, tx Tx, j *journal, a Actor,
 }
 
 // issueWriteIn is an issue's writes for target as tx holds it under the
-// stored mode: the record and its arm's writes.
+// stored mode: target with its RecoveryGeneration raised, the record and its
+// arm's writes.
 func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, ua *userAdmin, target *access.User, iss *tempIssue, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	dormant := mode.dormantFor(target)
+	endRecoveries(target)
+	target.UpdatedAt = s.now()
+	if err := tx.UpdateUser(ctx, target); err != nil {
+		return err
+	}
 	rec := s.temporaryRecord(ua, a, target.ID, iss, dormant)
 	if err := tx.SetTemporaryPassword(ctx, rec); err != nil {
 		return err

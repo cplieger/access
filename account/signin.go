@@ -27,8 +27,11 @@ const (
 // RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
 // deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC link,
 // ApplySSO, MigrateSSO and SetOwner when they leave the user's local methods
-// dormant. Methods are what Next accepts on this request's transport, the only
-// one it finishes on. Recovered marks a NextEnrol that completes a recovery.
+// dormant. Rules.DisablePasswordLogin ends a password's ticket at its next
+// step, and a role, owner or enabled-state change ends a temporary
+// password's. Methods are what Next accepts on this request's transport, the
+// only one it finishes on. Recovered marks a NextEnrol that completes a
+// recovery.
 type Pending struct {
 	Ticket    access.Secret
 	Next      Next
@@ -63,8 +66,11 @@ type ticket struct {
 	// recovered is the key of the recovery code hash that matched; the
 	// enrolment finish spends that code. Zero when none matched.
 	recovered access.HashKey
-	secure    bool // the minting request's transport
-	failed    bool // a second step on it was refused and journalled
+	// generation is the user's RecoveryGeneration a temporary password's
+	// ticket was minted under; the ticket goes on only while it is stored.
+	generation uint64
+	secure     bool // the minting request's transport
+	failed     bool // a second step on it was refused and journalled
 }
 
 // secondFactorHeld is the one predicate of whether u, read through tx under

@@ -59,6 +59,9 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 			return s.stagePassword(ctx, tx, r, c, &entry, u, hash)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
+			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
 			return s.writeChosenIn(ctx, tx, j, u, hash, EventActor{UserID: u.ID, SessionID: sess.ID})
 		},
 	})
@@ -237,6 +240,9 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		},
 		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
+			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
 			pk, addErr := s.addPasskey(ctx, tx, set, u.ID, &cred, ErrDuplicateCredential)
 			if addErr != nil {
 				return addErr
