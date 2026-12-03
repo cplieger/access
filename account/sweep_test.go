@@ -994,8 +994,8 @@ func (s *panicStore) legs() [5]int32 {
 	return [5]int32{s.sessions.Load(), s.tokens.Load(), s.keys.Load(), s.waiting.Load(), s.updates.Load()}
 }
 
-// panicLogged checks rec holds exactly one ERROR, carrying the panic's value
-// and a stack through frame.
+// panicLogged checks rec holds exactly one ERROR, naming the panic by its
+// type and a stack through frame, and never its value.
 func panicLogged(t *testing.T, rec *capture.Recorder, frame string) {
 	t.Helper()
 	var errs []slog.Record
@@ -1007,10 +1007,9 @@ func panicLogged(t *testing.T, rec *capture.Recorder, frame string) {
 	if len(errs) != 1 {
 		t.Fatalf("ERROR lines = %d, want 1 for the one panic", len(errs))
 	}
-	attrs := map[string]string{}
-	errs[0].Attrs(func(a slog.Attr) bool { attrs[a.Key] = a.Value.String(); return true })
-	if !strings.Contains(attrs["panic"], errExploded.Error()) || !strings.Contains(attrs["stack"], frame) {
-		t.Errorf("the ERROR %q carries %v, want the panic's value and a stack through %s", errs[0].Message, attrs, frame)
+	requirePanicNamed(t, &errs[0], "*errors.errorString", frame)
+	if strings.Contains(recordText(errs[0]), errExploded.Error()) {
+		t.Errorf("the ERROR %q holds the panic's value", errs[0].Message)
 	}
 }
 

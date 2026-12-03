@@ -67,7 +67,8 @@ type Config struct {
 	// ceremonies, failure records of names that are not users and
 	// security-log entries past LogMaxAge are swept, and locks reported;
 	// zero means 5m. A pass that a panic from the Store ends logs one ERROR
-	// with its stack, and the next interval runs every leg again.
+	// naming the panic's type and stack, and the next interval runs every
+	// leg again.
 	CleanupInterval time.Duration
 	// MaxPending bounds each of the two lists of pending WebAuthn
 	// ceremonies, anonymous begins and a user's or setup's own; zero means

@@ -143,7 +143,7 @@ func (s *Service) oweCancel(ctx context.Context, c Client, a *passwordAttempt, c
 	})
 	if err != nil {
 		s.logger().Error("account: a temporary password verified over plain HTTP could not be cancelled; it is refused from now on, "+
-			"but a restart before a store write settles it leaves it live: issue a new temporary password", "user_id", a.user.ID, "err", err)
+			"but a restart before a store write settles it leaves it live: issue a new temporary password", "user_id", a.user.ID, "err_class", errClass(err))
 		return cause
 	}
 	if a.burnAnswer != nil {
@@ -275,7 +275,7 @@ func (s *Service) settleOwedNamed(ctx context.Context, o origin, canonical strin
 		return
 	}
 	if err := s.settleOwed(ctx, o, id, &e); err != nil && ctx.Err() == nil {
-		s.logger().Warn("account: settling a temporary password's owed cancellation failed; it stays refused and is retried", "user_id", id, "err", err)
+		s.logger().Warn("account: settling a temporary password's owed cancellation failed; it stays refused and is retried", "user_id", id, "err_class", errClass(err))
 	}
 }
 
@@ -283,7 +283,7 @@ func (s *Service) settleOwedNamed(ctx context.Context, o origin, canonical strin
 // whose first failure it logs.
 func (s *Service) sweepOwedCancels(ctx context.Context) {
 	if _, err := s.settleOwedRound(ctx); err != nil && ctx.Err() == nil {
-		s.logger().Warn("account: settling an owed temporary-password cancellation failed; retrying next tick", "err", err)
+		s.logger().Warn("account: settling an owed temporary-password cancellation failed; retrying next tick", "err_class", errClass(err))
 	}
 }
 

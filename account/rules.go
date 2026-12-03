@@ -268,7 +268,7 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 func (r *Rules) validateOrigin() error {
 	switch {
 	case r.HTTPSOrigin != "" && !isHTTPSOrigin(r.HTTPSOrigin):
-		return &RulesError{Field: "HTTPSOrigin", Reason: fmt.Sprintf("%q is not an https origin in its canonical form, https://host or https://host:port", r.HTTPSOrigin)}
+		return &RulesError{Field: "HTTPSOrigin", Reason: "not an https origin in its canonical form, https://host or https://host:port"}
 	case r.RequireSecondFactor && r.HTTPSOrigin == "":
 		return &RulesError{Field: "RequireSecondFactor", Reason: "needs Rules.HTTPSOrigin, the app's https address (https://host or https://host:port)"}
 	}

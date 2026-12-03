@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"hash"
-	"runtime/debug"
 	"time"
 
 	"github.com/cplieger/access"
@@ -32,14 +31,13 @@ func (s *Service) run(ctx context.Context) {
 }
 
 // pass runs one pass of the sweep, ending it at a panic from the app's
-// store with one ERROR holding the value and its stack, so the next tick
-// runs again: a panic no deferred call recovers ends the program (The Go
+// store with one ERROR naming the panic (panicAttrs), so the next tick runs
+// again: a panic no deferred call recovers ends the program (The Go
 // Programming Language Specification, "Handling panics").
 func (s *Service) pass(ctx context.Context, legs func(context.Context)) {
 	defer func() {
 		if v := recover(); v != nil {
-			s.logger().Error("account: a sweep pass panicked and was ended; the next tick runs it again",
-				"panic", v, "stack", string(debug.Stack()))
+			s.logger().Error("account: a sweep pass panicked and was ended; the next tick runs it again", panicAttrs(v)...)
 		}
 	}()
 	legs(ctx)
@@ -68,7 +66,7 @@ func (s *Service) sweep(ctx context.Context) {
 	}
 	tokens, err := s.store.CleanupExpiredOneTimeTokens(ctx, now)
 	if err != nil {
-		s.logger().Warn("account: expired-token sweep failed; retrying next tick", "err", err)
+		s.logger().Warn("account: expired-token sweep failed; retrying next tick", "err_class", errClass(err))
 	}
 	s.pending.prune(now)
 	if ctx.Err() != nil {
@@ -103,7 +101,7 @@ func (s *Service) sweepRegistrations(ctx context.Context, now time.Time) int {
 	for {
 		waiting, err := s.store.UsersWaiting(ctx, MaxSweepBatch)
 		if err != nil {
-			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "err", err)
+			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "err_class", errClass(err))
 			return deleted
 		}
 		n, more := s.expireRegistrations(ctx, waiting, cutoff)
@@ -125,7 +123,7 @@ func (s *Service) expireRegistrations(ctx context.Context, waiting []access.User
 		}
 		gone, err := s.expireRegistration(ctx, waiting[i].ID, cutoff)
 		if err != nil {
-			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "user_id", waiting[i].ID, "err", err)
+			s.logger().Warn("account: waiting-registration sweep failed; retrying next tick", "user_id", waiting[i].ID, "err_class", errClass(err))
 			return deleted, false
 		}
 		if gone {
@@ -171,7 +169,7 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 	for {
 		n, err := s.store.ClearRetiredAPIKeySecrets(ctx, now, MaxSweepBatch)
 		if err != nil {
-			s.logger().Warn("account: retired key-secret sweep failed; retrying next tick", "err", err)
+			s.logger().Warn("account: retired key-secret sweep failed; retrying next tick", "err_class", errClass(err))
 			return cleared
 		}
 		cleared += n
@@ -193,7 +191,7 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 	for {
 		refs, err := s.store.CleanupExpiredSessions(ctx, now, s.authn.Timeouts(), MaxSweepBatch)
 		if err != nil {
-			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err", err)
+			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errClass(err))
 			return deleted
 		}
 		deleted += len(refs)
@@ -218,7 +216,7 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 func (s *Service) sweepFailuresLogged(ctx context.Context) bool {
 	if err := s.sweepFailures(ctx); err != nil {
 		s.logger().Error("account: failure-record sweep failed; once the untrusted allowance is spent, "+
-			"untrusted password sign-in is refused until a sweep commits; retrying next tick", "err", err)
+			"untrusted password sign-in is refused until a sweep commits; retrying next tick", "err_class", errClass(err))
 		return false
 	}
 	return true
@@ -297,7 +295,7 @@ func (s *Service) sweepLog(ctx context.Context, now time.Time) {
 			return
 		}
 		if err != nil {
-			s.logger().Warn("account: security-log age prune failed; retrying next tick", "class", class, "err", err)
+			s.logger().Warn("account: security-log age prune failed; retrying next tick", "class", class, "err_class", errClass(err))
 		}
 	}
 }

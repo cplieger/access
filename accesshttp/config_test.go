@@ -45,3 +45,19 @@ func TestNewPrefixIsAbsolutePath(t *testing.T) {
 		}
 	}
 }
+
+// OWASP Logging Cheat Sheet, "Data to exclude": a refused prefix is named by
+// its field, never echoed, since an app that logs New's error would log a
+// value holding credentials or a query along with it.
+func TestNewPrefixRefusalEchoesNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, envOptions{})
+	const prefix = "https://access:hunter2@app.example.com/api?token=abc" // gitleaks:allow (test fixture)
+	for _, cfg := range []Config{{Prefix: prefix, OIDCPrefix: "/api/auth/oidc"}, {Prefix: "/api/auth", OIDCPrefix: prefix}} {
+		cfg.Account, cfg.Errors = e.svc, func(http.ResponseWriter, *http.Request, access.Error) {}
+		_, err := New(cfg)
+		if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "token=abc") {
+			t.Errorf("New(Prefix %q, OIDCPrefix %q) = %v, want a refusal that echoes no part of the prefix", cfg.Prefix, cfg.OIDCPrefix, err)
+		}
+	}
+}

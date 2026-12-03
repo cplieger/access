@@ -63,7 +63,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 	}
 	for _, f := range []struct{ name, prefix string }{{"Prefix", cfg.Prefix}, {"OIDCPrefix", cfg.OIDCPrefix}} {
 		if !mountPrefix(f.prefix) {
-			return nil, fmt.Errorf("accesshttp: Config.%s %q is not a path to mount the routes under, such as /api/auth", f.name, f.prefix)
+			return nil, fmt.Errorf("accesshttp: Config.%s is not a path to mount the routes under, such as /api/auth", f.name)
 		}
 	}
 	h := &Handler{

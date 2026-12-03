@@ -211,15 +211,15 @@ type EventActor struct {
 }
 
 // deliver hands ev to Config.OnEvent in the calling goroutine. A panic in
-// the hook is recovered and logged at ERROR: the write has committed, and
-// the operation must not fail after the fact.
+// the hook is recovered and logged at ERROR (panicAttrs): the write has
+// committed, and the operation must not fail after the fact.
 func (s *Service) deliver(ev Event) { //nolint:gocritic // hugeParam: each event is built for this one call
 	if s.onEvent == nil {
 		return
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			s.logger().Error("account: OnEvent panicked", "kind", string(ev.Kind), "panic", r)
+			s.logger().Error("account: OnEvent panicked", append([]any{"kind", string(ev.Kind)}, panicAttrs(r)...)...)
 		}
 	}()
 	s.onEvent(ev)

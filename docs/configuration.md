@@ -47,7 +47,7 @@ The `Verifier` runs after the session cookie and before the API-key verifier, wh
 
 `IP()` is the client's address: `Forwarded` under `ViaProxy`, and `Peer` otherwise. The rate limiter, each session's last IP and a principal's IP read it. Whether a client counts as local is `account.Locality`'s rule, which reads `Via` and `Peer` ([Local clients](#local-clients)).
 
-`Secure` is true when TLS ended at your server or at a proxy you trust. Each principal carries it as `Principal.Secure`. A resolver that leaves it false reads every request as plain HTTP.
+`Secure` is true when the client's own connection used TLS, ending at your server or at a proxy you trust. Each principal carries it as `Principal.Secure`. A resolver that leaves it false reads every request as plain HTTP.
 
 `Authenticator.ResolveClient(r)` asks your resolver once and returns `r` carrying the answer, with the answer. Every reader of that request, or of one derived from its context, gets the same answer: `Authenticator.ClientAddr`, `Authenticate` and each verifier, the rate limiter, each session's last IP and the audit events. The gate and each `accesshttp` route call it on entry, so your resolver runs once per request there, and a resolver over a trusted-proxy list you reload at runtime cannot answer two ways for one request. Middleware of yours that reads the client address calls `ResolveClient` first and passes on the request it returns. On a request `ResolveClient` did not return, each `ClientAddr` and `Authenticate` call asks your resolver again.
 
@@ -55,12 +55,12 @@ With the `github.com/cplieger/go/httpserver` resolver, v1.5.0-dev.1 or later, ma
 
 ```go
 func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientAddr {
-	c := access.ClientAddr{Peer: res.Peer, Secure: r.TLS != nil || res.ForwardedHTTPS}
+	c := access.ClientAddr{Peer: res.Peer, Secure: r.TLS != nil}
 	switch {
 	case res.Forwarded:
-		c.Via, c.Forwarded = access.ViaProxy, res.IP
+		c.Via, c.Forwarded, c.Secure = access.ViaProxy, res.IP, res.ForwardedHTTPS
 	case res.PeerTrusted:
-		c.Via = access.ViaProxyNoClient
+		c.Via, c.Secure = access.ViaProxyNoClient, res.ForwardedHTTPS
 	case res.UntrustedForwarding:
 		c.Via = access.ViaUntrustedForwarding
 	default:
@@ -72,7 +72,7 @@ func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientA
 
 Keep `ViaDirect` as the last arm. Without the `PeerTrusted` arm, a trusted proxy that forwards no client address reads as a direct client, often a loopback one. Anything else you distrust from an untrusted peer, such as its `X-Forwarded-Proto`, also answers `ViaUntrustedForwarding`. Test your resolver with whole requests: a trusted peer with no `X-Forwarded-For` must answer `ViaProxyNoClient`, and so must a trusted peer whose `X-Forwarded-For` holds only trusted hops.
 
-`ForwardedHTTPS` is true only when a trusted peer sent exactly one `X-Forwarded-Proto` field holding the one token `https`, in any case. A list such as `https, http`, a repeated field and an untrusted peer all read as plain, so the check fails closed, and `Forwarded: proto=` is not read. A proxy you trust must set `X-Forwarded-Proto` itself, replacing the client's value rather than appending to it. Caddy does.
+For a proxy you trust, `Secure` is the scheme the client used to reach that proxy, never the proxy's own hop to you: a proxy that takes plain HTTP from the client and reaches you over TLS still forwards a plain request. `ForwardedHTTPS` is true only when a trusted peer sent exactly one `X-Forwarded-Proto` field holding the one token `https`, in any case. A missing field, a list such as `https, http`, a repeated field and an untrusted peer all read as plain, so the check fails closed, and `Forwarded: proto=` is not read. A proxy you trust must set `X-Forwarded-Proto` itself, replacing the client's value rather than appending to it. Caddy does. A peer you do not trust, and a direct client, are secure only when TLS ended at your server, `r.TLS`.
 
 An app that serves a loopback origin by configuration, such as `http://localhost`, may also set `Secure` for a loopback request, because a browser treats that origin as secure. Set it only when `Via` is `ViaDirect`, the peer is a loopback address, and the hostname of `r.Host` is `localhost` or a loopback literal, since the browser decides by the origin it was given. Requiring the `Host` refuses a relay on the same host that delivers LAN traffic over loopback with a LAN `Host`, such as socat, `ssh -R` or a tunnel daemon. The library does not make this call itself, because it cannot see a forwarder on the same host.
 
@@ -250,12 +250,12 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `AdminScope` | The key scope that lets an admin's key list users, every user's keys and the live invite tokens, read the security log and the SSO readiness, and revoke any key | empty: session only |
 | `ManageUsersScope` | The key scope that lets a key manage `RoleUser` accounts, described below | empty: session only, under recent sign-in |
 | `CreateKeysScope` | The key scope that lets a key mint, list, rename and revoke its own user's keys, described below | empty: session only, minting under recent sign-in |
-| `CleanupInterval` | How often expired sessions, tokens, pending ceremonies, stale failure records and security-log entries past `LogMaxAge` are swept, locks reported, and a failed cancellation of a temporary password sent over plain HTTP written again. A pass that a panic from your store ends logs one ERROR with the panic and its stack, and the next interval runs every part again | 5m |
+| `CleanupInterval` | How often expired sessions, tokens, pending ceremonies, stale failure records and security-log entries past `LogMaxAge` are swept, locks reported, and a failed cancellation of a temporary password sent over plain HTTP written again. A pass that a panic from your store ends logs one ERROR with the panic's type (`panic_type`) and the function names on its stack (`frames`), and the next interval runs every part again | 5m |
 | `MaxPending` | The most pending WebAuthn ceremonies in each of two lists, anonymous begins and a user's or setup's own ([In-flight entries](#in-flight-entries)) | 10000 |
 | `LogMaxAge` | How long a security-log entry is kept; the sweep removes older ones | `account.DefaultLogMaxAge`, 365 days |
 | `LogMaxChanges` | The most entries of the security log's change class; each append removes the oldest beyond it | `account.DefaultLogMaxChanges`, 10000 |
 | `LogMaxSessions` | The most entries of the security log's session class, with the same rule | `account.DefaultLogMaxSessions`, 10000 |
-| `Logger` | The `*slog.Logger` | `slog.Default()` at each call |
+| `Logger` | The `*slog.Logger`. A line about a failed store call carries the error's Go type as `err_class` and never its text, which a driver fills with connection strings and record data; a recovered panic, from your store or `OnEvent`, carries `panic_type` and `frames`, never the panic's value or a frame's arguments | `slog.Default()` at each call |
 | `Now` | The clock | `time.Now` |
 
 Each sign-in method beside the password is optional: wire TOTP with `Config.TOTP`, passkeys with `Config.Passkeys` and OIDC with `Config.OIDC`, or leave the field unset. `New` refuses two settings an unwired method cannot meet: `Rules.RequireSecondFactor` with neither TOTP nor passkeys wired, and a stored SSO mode other than `SSOAlongside` with `Config.OIDC` unset. [Second factors and temporary passwords](totp.md) and [Identity and single sign-on](identity.md) explain the methods and the recovery paths.
