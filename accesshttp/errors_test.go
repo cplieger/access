@@ -89,6 +89,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "registration_failed", err: errors.New("attestation"), cer: ceremonyRegistration, code: "auth_registration_failed"},
 		{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: "auth_oidc_unavailable"},
 		{name: "oidc_exchange", err: access.ErrOIDCExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
+		{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: "auth_oidc_failed", reason: "exchange_failed"},
 		{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: "auth_oidc_failed", reason: "provider_error:access_denied"},
 		{name: "session_gone", err: account.ErrSessionGone, code: "auth_session_expired", reason: "session_gone"},
 		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},

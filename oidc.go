@@ -1,6 +1,9 @@
 package access
 
-import "errors"
+import (
+	"errors"
+	"strconv"
+)
 
 // MaxOIDCRedirectBytes is the longest return path a single sign-on begin
 // accepts; a longer one is [ErrOIDCRedirectTooLong].
@@ -18,7 +21,8 @@ var (
 	// the issuer field rather than retrying soon. It never matches
 	// ErrOIDCDiscovery.
 	ErrOIDCProviderInvalid = errors.New("access: OIDC provider configuration refused")
-	// ErrOIDCExchange reports a failed authorization-code exchange.
+	// ErrOIDCExchange reports a failed authorization-code exchange. A failed
+	// call to the token endpoint is an [*OIDCExchangeError] that matches it.
 	ErrOIDCExchange = errors.New("access: OIDC code exchange failed")
 	// ErrOIDCTokenInvalid reports an ID token that failed verification.
 	ErrOIDCTokenInvalid = errors.New("access: OIDC ID token verification failed")
@@ -29,8 +33,8 @@ var (
 	// a malformed or cross-site begin.
 	ErrOIDCFlowInvalid = errors.New("access: OIDC sign-in flow invalid")
 	// ErrOIDCStaleAuthentication reports a flow of any intent but sign-in
-	// whose ID token's auth_time is absent or more than 60 seconds before the
-	// flow began.
+	// whose ID token's auth_time is absent or before the second the flow
+	// began.
 	ErrOIDCStaleAuthentication = errors.New("access: the OIDC provider did not authenticate the user again")
 	// ErrOIDCKeysStale reports a provider whose signing keys access has not
 	// fetched for 7 days: no new provider proof is accepted until a fetch
@@ -50,6 +54,34 @@ type OIDCProviderError struct {
 }
 
 func (e *OIDCProviderError) Error() string { return "access: the OIDC provider answered " + e.Code }
+
+// OIDCExchangeError is a token endpoint's refusal of the code exchange
+// (RFC 6749 section 5.2), or a call that got no usable answer. It holds
+// these two values alone: no provider text, body, URL or request, since the
+// provider can echo the code, the PKCE verifier or the client secret.
+type OIDCExchangeError struct {
+	// Code is the answer's error member when it is one of RFC 6749 section
+	// 5.2's codes, "other" for any other value, and empty when it carried
+	// none.
+	Code string
+	// Status is the HTTP status of an answer read as an error, and 0 when
+	// the call got no answer or a success answer it could not use.
+	Status int
+}
+
+func (e *OIDCExchangeError) Error() string {
+	msg := ErrOIDCExchange.Error()
+	if e.Status != 0 {
+		msg += ": HTTP " + strconv.Itoa(e.Status)
+	}
+	if e.Code != "" {
+		msg += " " + e.Code
+	}
+	return msg
+}
+
+// Unwrap answers [ErrOIDCExchange].
+func (e *OIDCExchangeError) Unwrap() error { return ErrOIDCExchange }
 
 // OIDCCallback is what the provider sent on its redirect to the callback
 // (RFC 6749 sections 4.1.2 and 4.1.2.1), decoded once by the caller.

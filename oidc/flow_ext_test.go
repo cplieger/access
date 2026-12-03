@@ -599,7 +599,7 @@ func flowProviderErrors(t *testing.T) {
 // flowReauthentication is every intent but sign-in:
 // OpenID Connect Core 1.0 §3.1.2.1 max_age=0 and prompt=login on the
 // authorize request, and Core 1.0 §2's auth_time, required once max_age is
-// sent, no earlier than the flow's start less the skew.
+// sent, no earlier than the second the flow began.
 func flowReauthentication(t *testing.T) {
 	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm} {
 		t.Run(string(req.Intent), func(t *testing.T) {
@@ -631,11 +631,11 @@ func flowReauthentication(t *testing.T) {
 					wantFlow(t, f.flow, req)
 				})
 			}
-			t.Run("inside_the_skew", func(t *testing.T) {
+			t.Run("before_the_begin", func(t *testing.T) {
 				t.Parallel()
-				idp := accesstest.NewIdP(t, accesstest.IdPOptions{AuthTimeOffset: -50 * time.Second})
-				if f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req); f.err != nil {
-					t.Errorf("auth_time 50s before the flow: Finish = %v, want nil", f.err)
+				idp := accesstest.NewIdP(t, accesstest.IdPOptions{AuthTimeOffset: -10 * time.Second})
+				if f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req); !errors.Is(f.err, access.ErrOIDCStaleAuthentication) {
+					t.Errorf("auth_time 10s before the forced sign-in: Finish = %v, want ErrOIDCStaleAuthentication", f.err)
 				}
 			})
 			t.Run("forged_cookie", func(t *testing.T) {
@@ -868,11 +868,6 @@ func outboundBodyCap(t *testing.T, mk func() (*http.Client, *recordingTransport)
 			}
 		})
 	}
-	// x/oauth2 wraps a body read error with %v, so the cap is known by its
-	// message: https://github.com/golang/oauth2/blob/v0.37.0/internal/token.go#L266.
-	fromCap := func(err error) bool {
-		return err != nil && strings.Contains(err.Error(), oidc.ErrResponseTooLarge.Error())
-	}
 	for _, tc := range []struct {
 		want error
 		name string
@@ -886,7 +881,7 @@ func outboundBodyCap(t *testing.T, mk func() (*http.Client, *recordingTransport)
 		t.Run(tc.name, func(t *testing.T) {
 			idp, cfg := newCfg(t, tc.opts)
 			f := newBrowser(t).run(idp, mustProvider(t, cfg), signIn)
-			if tc.want == nil && f.err != nil || tc.want != nil && (!errors.Is(f.err, tc.want) || !fromCap(f.err)) {
+			if tc.want == nil && f.err != nil || tc.want != nil && (!errors.Is(f.err, tc.want) || !errors.Is(f.err, oidc.ErrResponseTooLarge)) {
 				t.Errorf("Finish = %v, want %v from the cap", f.err, tc.want)
 			}
 		})

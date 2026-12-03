@@ -35,6 +35,10 @@ type pendingLink struct {
 	// list, the whole claims not fitting the cookie: those Rules' prints.
 	// A narrowed claim decides only a rule of the same print.
 	Narrowed *narrowing `json:"narrowed,omitempty"`
+	// AuthTime is providerSignInTime of the callback's verified auth_time
+	// in Unix seconds, nil when the provider stated none: the sign-in time
+	// of a session made from the link. The epoch is a stated 0.
+	AuthTime *int64 `json:"auth_time,omitempty"`
 	// Invite is the stored hash of the invite CreatePendingOIDC accepts, set
 	// instead when an invite's callback found its name taken.
 	Invite       string `json:"invite,omitempty"`
@@ -45,10 +49,6 @@ type pendingLink struct {
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
-	// AuthTime is providerSignInTime of the callback's verified auth_time
-	// in Unix seconds, zero when the provider stated none: the sign-in time
-	// of a session made from the link.
-	AuthTime int64 `json:"auth_time,omitempty"`
 	// Offer is set when provisioning admitted the identity at the callback
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
@@ -65,10 +65,10 @@ func (p *pendingLink) invite() access.Hash { return access.NewHash(p.Invite) }
 
 // authTime is p.AuthTime as a time, zero when the provider stated none.
 func (p *pendingLink) authTime() time.Time {
-	if p.AuthTime == 0 {
+	if p.AuthTime == nil {
 		return time.Time{}
 	}
-	return time.Unix(p.AuthTime, 0)
+	return time.Unix(*p.AuthTime, 0)
 }
 
 // canCreate reports whether CreatePendingOIDC may create an account for p

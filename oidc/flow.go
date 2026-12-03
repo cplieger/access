@@ -7,13 +7,16 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jws"
 	"golang.org/x/oauth2"
@@ -192,9 +195,15 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
 	// A 307 or 308 would resend the code, verifier and secret
 	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
-	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, discovery.NoRedirect(p.cfg.HTTPClient)), cb.Code, oauth2.VerifierOption(st.verifier))
+	client := discovery.NoRedirect(p.cfg.HTTPClient)
+	watch := &capWatch{next: client.Transport}
+	client.Transport = watch
+	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, client), cb.Code, oauth2.VerifierOption(st.verifier))
 	if err != nil {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCExchange, err)
+		if watch.exceeded.Load() {
+			return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
+		}
+		return wiring.OIDCClaims{}, exchangeError(err)
 	}
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
@@ -212,6 +221,59 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	return checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
+}
+
+// tokenErrorCodes are RFC 6749 §5.2's error codes.
+var tokenErrorCodes = []string{"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"}
+
+// exchangeError is err, x/oauth2's exchange error, as the status and code
+// access.OIDCExchangeError keeps. err itself is dropped: a RetrieveError
+// holds the answer's body and request, and a transport error the URL.
+func exchangeError(err error) *access.OIDCExchangeError {
+	var re *oauth2.RetrieveError
+	if !errors.As(err, &re) {
+		return &access.OIDCExchangeError{}
+	}
+	e := &access.OIDCExchangeError{}
+	if re.Response != nil {
+		e.Status = re.Response.StatusCode
+	}
+	switch {
+	case slices.Contains(tokenErrorCodes, re.ErrorCode):
+		e.Code = re.ErrorCode
+	case re.ErrorCode != "":
+		e.Code = "other"
+	}
+	return e
+}
+
+// capWatch records a response body that ended at bodycap's cap, which
+// x/oauth2 reports with %v, out of errors.Is's reach:
+// https://github.com/golang/oauth2/blob/v0.38.0/internal/token.go#L266.
+type capWatch struct {
+	next     http.RoundTripper
+	exceeded atomic.Bool
+}
+
+func (w *capWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := w.next.RoundTrip(r)
+	if err == nil {
+		resp.Body = watchedBody{ReadCloser: resp.Body, w: w}
+	}
+	return resp, err
+}
+
+type watchedBody struct {
+	io.ReadCloser
+	w *capWatch
+}
+
+func (b watchedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, bodycap.ErrTooLarge) {
+		b.w.exceeded.Store(true)
+	}
+	return n, err
 }
 
 // flowState is the sealed payload of the flow cookie.

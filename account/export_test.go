@@ -99,7 +99,8 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		st.AuthTime, p.Forced = s.now(), true
 	}
 	if !st.AuthTime.IsZero() {
-		p.AuthTime = st.AuthTime.Unix()
+		at := st.AuthTime.Unix()
+		p.AuthTime = &at
 	}
 	rec := httptest.NewRecorder()
 	if err := s.setPending(t.Context(), rec, true, &p, &Rules{}); err != nil {

@@ -25,8 +25,6 @@ const (
 	// the provider and this host: go-oidc's nbf leeway and
 	// Microsoft.IdentityModel's default ClockSkew.
 	tokenSkew = 5 * time.Minute
-	// authTimeSkew is the clock difference the freshness check tolerates.
-	authTimeSkew = 60 * time.Second
 	// maxSubjectBytes is OpenID Connect Core 1.0 §2's bound on sub.
 	maxSubjectBytes = 255
 )
@@ -53,8 +51,8 @@ type idClaims struct {
 // claim, an auth_time past now plus tokenSkew included, is
 // access.ErrOIDCTokenInvalid, a nonce that is a string other than the sealed one
 // access.ErrOIDCNonceMismatch, and any intent but sign-in whose auth_time is
-// absent or over 60 seconds before the flow began
-// access.ErrOIDCStaleAuthentication. The claims carry auth_time, zero if absent.
+// absent or before the whole second the flow began
+// access.ErrOIDCStaleAuthentication.
 func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	m, err := jsonmember.Object(payload)
 	if err != nil {
@@ -64,21 +62,22 @@ func checkIDToken(payload []byte, r *claimRules) (wiring.OIDCClaims, error) {
 	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
-	c, authTime, err := decodeClaims(m)
+	c, err := decodeClaims(m)
 	if err != nil {
 		return wiring.OIDCClaims{}, err
 	}
 	if err := r.compare(&ic); err != nil {
 		return wiring.OIDCClaims{}, err
 	}
-	if authTime.After(r.now.Add(tokenSkew)) {
+	if c.AuthTime.After(r.now.Add(tokenSkew)) {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: auth_time is ahead", access.ErrOIDCTokenInvalid)
 	}
-	if r.flow.Intent != wiring.OIDCSignIn && (authTime.IsZero() || authTime.Before(r.flow.BeganAt.Add(-authTimeSkew))) {
+	// Every intent but sign-in sent prompt=login, so only a sign-in during
+	// this attempt answers it (Core 1.0 §3.1.2.1); auth_time is whole seconds.
+	if r.flow.Intent != wiring.OIDCSignIn && (!c.HasAuthTime || c.AuthTime.Before(time.Unix(r.flow.BeganAt.Unix(), 0))) {
 		return wiring.OIDCClaims{}, access.ErrOIDCStaleAuthentication
 	}
 	c.Identity = access.OIDCIdentity{Issuer: r.issuer, Subject: ic.sub}
-	c.AuthTime = authTime
 	return c, nil
 }
 
@@ -184,24 +183,25 @@ func validSubject(sub string) bool {
 
 // decodeClaims reads the profile claims account reads, and auth_time, from
 // m, each null reading as absent, and fills Strings from every member.
-func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, authTime time.Time, _ error) {
+func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
 	for claim, dst := range map[string]*string{"email": &c.Email, "preferred_username": &c.PreferredUsername} {
 		v, present := nonNull(m, claim)
 		var ok bool
 		if *dst, ok = jsonmember.String(v); present && !ok {
-			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: claim %s is not a string", access.ErrOIDCTokenInvalid, claim)
+			return wiring.OIDCClaims{}, fmt.Errorf("%w: claim %s is not a string", access.ErrOIDCTokenInvalid, claim)
 		}
 	}
 	var ok bool
 	if v, present := nonNull(m, "email_verified"); present {
 		if c.EmailVerified, ok = emailVerified(v); !ok {
-			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: email_verified is neither a boolean nor \"true\" or \"false\"", access.ErrOIDCTokenInvalid)
+			return wiring.OIDCClaims{}, fmt.Errorf("%w: email_verified is neither a boolean nor \"true\" or \"false\"", access.ErrOIDCTokenInvalid)
 		}
 	}
 	if v, present := nonNull(m, "auth_time"); present {
-		if authTime, ok = jsonmember.NumericDate(v); !ok {
-			return wiring.OIDCClaims{}, time.Time{}, fmt.Errorf("%w: auth_time is not a NumericDate", access.ErrOIDCTokenInvalid)
+		if c.AuthTime, ok = jsonmember.NumericDate(v); !ok {
+			return wiring.OIDCClaims{}, fmt.Errorf("%w: auth_time is not a NumericDate", access.ErrOIDCTokenInvalid)
 		}
+		c.HasAuthTime = true
 	}
 	c.Strings = make(map[string][]string, len(m))
 	for claim, v := range m {
@@ -211,7 +211,7 @@ func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, authTime ti
 			c.Strings[claim] = many
 		}
 	}
-	return c, authTime, nil
+	return c, nil
 }
 
 // emailVerified reads a JSON boolean, or the string "true" or "false",

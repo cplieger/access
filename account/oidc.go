@@ -402,8 +402,9 @@ func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink {
 		Issuer: claims.Identity.Issuer, Subject: claims.Identity.Subject, UsernameHint: claims.PreferredUsername,
 		Claims: pendingClaimsOf(claims, r),
 	}
-	if at := providerSignInTime(claims.AuthTime, now); !at.IsZero() {
-		p.AuthTime = at.Unix()
+	if claims.HasAuthTime {
+		at := providerSignInTime(claims.AuthTime, now).Unix()
+		p.AuthTime = &at
 	}
 	if claims.EmailVerified {
 		p.Email = claims.Email

@@ -179,11 +179,14 @@ type OIDCFlow struct {
 // strings (OpenID Connect Core 1.0 §5.1).
 type OIDCClaims struct {
 	// AuthTime is the verified auth_time, when the End-User authenticated
-	// (OpenID Connect Core 1.0 §2); zero when the provider stated none.
+	// (OpenID Connect Core 1.0 §2); zero when HasAuthTime is false.
 	AuthTime          time.Time
 	Strings           map[string][]string
 	Identity          access.OIDCIdentity
 	PreferredUsername string
 	Email             string
 	EmailVerified     bool
+	// HasAuthTime reports that the token stated auth_time, the Unix epoch
+	// included.
+	HasAuthTime bool
 }

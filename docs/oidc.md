@@ -18,6 +18,7 @@ A failed `NewProvider` matches exactly one of two errors, and neither names a UR
 - a document that is not one JSON object, or holds a duplicate member
 - a document whose `issuer` is another issuer. Check the issuer URL, trailing slash included.
 - a document whose `authorization_endpoint`, `token_endpoint` or `jwks_uri` is not an absolute `https` URL with a host and no user information. The error names the field. A loopback `http` endpoint is accepted only while the issuer is itself a loopback `http` URL.
+- a document whose `authorization_endpoint` has a query holding a parameter of the authorization request access sends (`max_age`, `prompt`, `nonce`, `state`, `response_type`, `client_id`, `redirect_uri`, `scope`, `code_challenge` or `code_challenge_method`) in any case, or a query that does not parse. The error names the parameter. `golang.org/x/oauth2` adds the request's parameters to the endpoint's own query, so a provider could read the endpoint's copy in place of access's, such as a `max_age` access never checks. Any other parameter, a tenant's policy for example, is kept.
 - a document whose `id_token_signing_alg_values_supported` shares no algorithm with the table below. When the field is absent, the provider's set is `RS256`, the OpenID Connect default.
 - a key set that is not a JWK Set, or holds no usable key
 
@@ -49,14 +50,16 @@ Decode the callback's query once and pass its `state`, `code` and `error` values
 
 1. It opens the cookie. A cookie that is missing, forged, expired or duplicated fails with `access.ErrOIDCFlowInvalid`, and so does one sealed by a provider with another issuer, client ID or redirect URL.
 2. It compares the state. A callback that then holds both a `code` and an `error` fails with `access.ErrOIDCFlowInvalid`, since a response carries one or the other (RFC 6749 sections 4.1.2 and 4.1.2.1). Only then does it read the provider's error, which becomes a `*access.OIDCProviderError` whose `Code` is one of the RFC 6749 codes or `other`. The `error_description` is never read.
-3. It exchanges the code with the PKCE verifier. A failure is `access.ErrOIDCExchange`.
+3. It exchanges the code with the PKCE verifier. A failure is `access.ErrOIDCExchange`, and a failed call to the token endpoint is an `*access.OIDCExchangeError` matching it ("The exchange error").
 4. It verifies the ID token's signature, as "Parsing a token" describes, then checks its claims, as "The ID-token claims" describes. A key set past its 7-day limit is `access.ErrOIDCKeysStale` ("The key cache"). A refused token is `access.ErrOIDCTokenInvalid`, a nonce that differs from the sealed one is `access.ErrOIDCNonceMismatch`, and a link, step-up, invite or confirm without fresh authentication is `access.ErrOIDCStaleAuthentication`.
 
 When a link or step-up flow fails from step 2 on, `OIDCFinish` also answers the redirect it sealed, so the browser goes back to the page the flow began on. Before that, and for a sign-in, invite or confirm flow, the redirect is empty.
 
 ## Linking, step-up and invites
 
-A link adds a sign-in method to an account, a step-up proves the user again, an invite creates the invited account for the identity that signs in, and a confirm renews the proof of a pending identity so it can be linked ([Confirming a pending identity](#confirming-a-pending-identity)). Each needs proof that the person signed in at the provider just now, rather than a silent single sign-on answer, so a shared browser's existing provider session cannot bind the wrong person. For a link, step-up, invite or confirm flow, the begin sends both `max_age=0` and `prompt=login`. The finish then requires an `auth_time` claim no earlier than 60 seconds before the flow began, and a missing or older one is `access.ErrOIDCStaleAuthentication`. OpenID Connect Core 1.0 section 2 makes `auth_time` required once `max_age` is sent, so a provider that omits it fails closed.
+A link adds a sign-in method to an account, a step-up proves the user again, an invite creates the invited account for the identity that signs in, and a confirm renews the proof of a pending identity so it can be linked ([Confirming a pending identity](#confirming-a-pending-identity)). Each needs proof that the person signed in at the provider during this attempt, rather than a silent single sign-on answer, so a shared browser's existing provider session cannot bind the wrong person. For a link, step-up, invite or confirm flow, the begin sends both `max_age=0` and `prompt=login`. The finish then requires an `auth_time` claim no earlier than the second the flow began, since `auth_time` counts whole seconds, and a missing or earlier one is `access.ErrOIDCStaleAuthentication`. OpenID Connect Core 1.0 section 2 makes `auth_time` required once `max_age` is sent, so a provider that omits it fails closed.
+
+The check trusts the provider's signed `auth_time`: access cannot see the sign-in itself, so a provider that states a time after the begin without asking the person again passes it. The provider's clock and your app's must agree. A provider whose clock runs behind yours by more than the time a person takes to sign in states a time before the begin, and every such flow fails with `access.ErrOIDCStaleAuthentication`; keep both on NTP.
 
 An invite's flow seals the invite's stored hash in the flow cookie and never sends it in the authorization request; `OIDCFinish` reads the invite by it at the callback.
 
@@ -66,10 +69,16 @@ Providers honour different parameters, which is why both are sent. Authentik 202
 
 A session that single sign-on creates or steps up takes its sign-in time from the ID token's verified `auth_time`, when the person signed in at the provider, never from the time of the callback (OpenID Connect Core 1.0 section 2). A provider can answer a sign-in silently from a session it opened days ago, so that sign-in is not a recent one: the first action that needs a sign-in within `Rules.RecentAuth` answers `auth_recent_auth_required`, and the single sign-on step-up, which makes the provider ask again, refreshes the time.
 
-- A token with no `auth_time` gives the session no sign-in time. It is stored as the zero time, never counts as recent, and the session views omit `auth_time`.
+- A token with no `auth_time` gives the session no sign-in time. It is stored as the zero time, never counts as recent, and the session views omit `auth_time`. A stated `auth_time` of `0` is the Unix epoch, a time like any other.
 - A time ahead of now, within the 5-minute skew the claims allow, counts as now.
-- The rule holds for a sign-in, an invite, the pending screen's create and its admin link, which take the time of the callback that set the pending cookie, and for a link that moves the session onto single sign-on.
 - Security log entries carry the time of the operation, not the provider's.
+
+Each path takes its session's sign-in time from one place:
+
+- A sign-in, an invite and a step-up: the `auth_time` of their own callback.
+- The pending screen's create and its admin link, which make a new session: the `auth_time` of the callback that last set the pending cookie, a confirm's or the sign-in's that found no linked account.
+- A link from a session (`OIDCStartLink`) whose link moves the session onto single sign-on: the link's callback's `auth_time`. A link that leaves the session's method as it was keeps its sign-in time.
+- A pending link by the signed-in account (`LinkPendingOIDC`) keeps the session's own sign-in time, which it requires within `Rules.RecentAuth`, also when it moves the session onto single sign-on.
 
 ## Outbound calls
 
@@ -81,6 +90,15 @@ Discovery, the key-set fetch and the token exchange all use `Config.HTTPClient`,
 `Jar` and the transport's own dialer and TLS settings stay as you set them. A transport you pass that guards against server-side request forgery still sees every request.
 
 No call follows a redirect, and none calls your `CheckRedirect`. For discovery and the key-set fetch, a redirect, or any answer other than 200, is a failed fetch whose body is never read. Every key-set request sends `Cache-Control: no-cache`, so a caching proxy cannot serve a stale set. For the token exchange, a redirect fails the exchange with `access.ErrOIDCExchange`: a 307 or 308 would send the code, the PKCE verifier and the client secret again to wherever it points (RFC 9700 section 4.12). A provider whose token endpoint moved is configured with the final address, which its discovery document names.
+
+### The exchange error
+
+A failed call to the token endpoint returns an `*access.OIDCExchangeError`, which matches `access.ErrOIDCExchange` and holds two values:
+
+- `Status` is the HTTP status of an answer read as an error: a status outside 2xx, a redirect among them, or a 2xx answer holding an OAuth `error` (RFC 6749 section 5.2). It is 0 when the call got no answer, its body passed 1 MiB, or a success answer could not be used.
+- `Code` is the answer's `error` when it is one of RFC 6749 section 5.2's codes, `invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type` or `invalid_scope`, `other` for any other value, and empty when the answer held none.
+
+Nothing else from the call is kept: no `error_description`, `error_uri`, body, URL, request or transport error, since a provider can fill its answer with the code, the PKCE verifier or the client secret it received, and the transport error names the URL. Log the error as it is, or its two fields.
 
 ## Accepted algorithms
 
@@ -143,11 +161,11 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 | `iat` | yes | a time no later than now plus 5 minutes |
 | `nbf` | no | a time no later than now plus 5 minutes |
 | `nonce` | yes | a string equal to the sealed nonce |
-| `auth_time` | for a link, a step-up, an invite and a confirm | a time no later than now plus 5 minutes, and for a link, a step-up, an invite and a confirm no earlier than 60 seconds before the flow began |
+| `auth_time` | for a link, a step-up, an invite and a confirm | a time no later than now plus 5 minutes, and for a link, a step-up, an invite and a confirm no earlier than the second the flow began |
 | `email`, `preferred_username` | no | a string |
 | `email_verified` | no | a boolean, or the string `"true"` or `"false"` |
 
-A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. The verified `auth_time`, when the person signed in at the provider, reaches `account` with the identity, and an absent one reaches it as unknown ([The session's sign-in time](#the-sessions-sign-in-time)). Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
+A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. The verified `auth_time`, when the person signed in at the provider, reaches `account` with the identity, `0` as the Unix epoch, and an absent one reaches it as unknown ([The session's sign-in time](#the-sessions-sign-in-time)). Any other claim, `name` among them, is never type-checked. The admission and role rules read every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. The identity's issuer is always `Config.IssuerURL`, so both forms give one identity.
 

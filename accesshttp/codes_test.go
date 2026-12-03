@@ -74,6 +74,7 @@ var accountSentinels = []struct {
 	{name: "unclassified", err: errStubbed},
 	{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: access.CodeOIDCUnavailable},
 	{name: "oidc_exchange", err: access.ErrOIDCExchange, code: access.CodeOIDCFailed},
+	{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: access.CodeOIDCFailed},
 	{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: access.CodeOIDCFailed},
 	{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: access.CodeOIDCFailed},
 	{name: "session_gone", err: account.ErrSessionGone, code: access.CodeSessionExpired},
