@@ -76,6 +76,9 @@ type envOptions struct {
 	passkeys bool
 	// totp wires TOTP with env.sealer.
 	totp bool
+	// owner stores root, the owner, before account.New, as a completed
+	// setup leaves it.
+	owner bool
 }
 
 // fastParams is OWASP's lightest Argon2id row, so a test hashes quickly at
@@ -143,6 +146,9 @@ func newEnv(t testing.TB, o envOptions) *env {
 			t.Fatalf("webauthn.New: %v", rpErr)
 		}
 		e.rp.Store(rp)
+	}
+	if o.owner {
+		e.createUser(t, "root", access.RoleAdmin)
 	}
 	logger, logs := capture.New()
 	e.logs = logs

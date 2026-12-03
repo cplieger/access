@@ -143,6 +143,10 @@ func addDraftFinishScenarios(out map[scenarioKey]scenario) {
 		out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: draftRule, arrange: func(t *testing.T, e *env) *http.Request {
 			return finishOf(t, e, e.inviteDraftTicket(t), func() { e.createUser(t, "bob", access.RoleUser) })
 		}}
+		asked := &atomic.Bool{}
+		out[scenarioKey{route, access.CodeSetupTokenRequired}] = scenario{opts: with(draftRule, laterToken(asked)), arrange: func(t *testing.T, e *env) *http.Request {
+			return finishOf(t, e, e.setupDraftTicket(t), func() { asked.Store(true) })
+		}}
 		out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: draftRule, arrange: func(t *testing.T, e *env) *http.Request {
 			return finishOf(t, e, e.inviteDraftTicket(t), func() {
 				if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {

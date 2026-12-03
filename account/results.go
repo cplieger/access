@@ -70,8 +70,9 @@ type State struct {
 	HTTPSRequired []HTTPSFeature
 	// SSO is the stored SSO mode.
 	SSO SSOMode
-	// Registration is Rules.Registration, and RegistrationOff under the
-	// stored mode SSOOnly, which refuses every registration.
+	// Registration is Rules.Registration, and RegistrationOff before owner
+	// setup and under the stored mode SSOOnly, which refuse every
+	// registration.
 	Registration RegistrationMode
 	// PasswordLogin and Passkeys are each offered and admitted over the
 	// request's transport.

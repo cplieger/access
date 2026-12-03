@@ -62,7 +62,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 		return State{}, storeErr(err)
 	}
 	st := State{SetupRequired: n == 0, Secure: c.Secure, SSO: mode, TOTP: s.totpOn(r), Registration: r.Registration}
-	if mode == SSOOnly {
+	if mode == SSOOnly || st.SetupRequired {
 		st.Registration = RegistrationOff
 	}
 	// Each feature answers its sign-in operations' own plainRule, so the
@@ -234,7 +234,7 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 	if n != 0 {
 		return access.Hash{}, "", ErrSetupComplete
 	}
-	if r.SetupTokenRequired == nil || r.SetupTokenRequired(ctx, c) {
+	if tokenAsked(ctx, r, c) {
 		if tokErr := s.peekSetupToken(ctx, token); tokErr != nil {
 			return access.Hash{}, "", tokErr
 		}
@@ -244,6 +244,33 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 		return access.Hash{}, "", err
 	}
 	return spend, username, nil
+}
+
+// tokenAsked reports whether r's setup rule asks c for a setup token: always
+// while Rules.SetupTokenRequired is nil.
+func tokenAsked(ctx context.Context, r opRules, c Client) bool { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+	return r.SetupTokenRequired == nil || r.SetupTokenRequired(ctx, c)
+}
+
+// tokenlessSetupHolds is a deferred setup finish's recheck of its begin's
+// setup rule: a setup begun with no token (spend zero) is
+// ErrSetupTokenRequired once the rule asks c, the finish's client, for one.
+// A finish carrying the hash of the token its begin verified spends that
+// token instead.
+func (s *Service) tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.Hash) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+	if spend.IsZero() && tokenAsked(ctx, r, c) {
+		return ErrSetupTokenRequired
+	}
+	return nil
+}
+
+// draftSetupHolds is tokenlessSetupHolds for the enrolment finish of
+// entry, a setup draft's ticket; nil for every other ticket.
+func (s *Service) draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
+		return s.tokenlessSetupHolds(ctx, r, c, d.token)
+	}
+	return nil
 }
 
 // createFirstUser is setup step 7 inside tx, up to the session

@@ -299,7 +299,7 @@ var opAnswers = map[string]answers{
 	"SetupPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodeOriginRefused, originReasons...),
-	"SetupPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeSetupComplete, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
+	"SetupPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeSetupComplete, access.CodeTokenInvalid, access.CodeSetupTokenRequired, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
 		open(access.CodeForbidden),
 	"PasswordLogin": none(access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable).
 		with(access.CodeHTTPSRequired, "", ReasonTemporaryPasswordExposed).
@@ -323,13 +323,13 @@ var opAnswers = map[string]answers{
 		with(access.CodeOriginRefused, originReasons...),
 	"SetCredentialPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential),
 	"PendingTOTPBegin":           none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled),
-	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
 		open(access.CodeForbidden, account.ReasonSingleOwner).
 		open(access.CodeBadRequest).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid),
 	"PendingPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
 		open(access.CodeForbidden, ReasonNoUsableMethod).

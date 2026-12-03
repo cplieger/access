@@ -46,11 +46,11 @@ func setupIn(name string) account.SetupPassword {
 	return account.SetupPassword{Username: name, Password: access.NewSecret(goodPassword)}
 }
 
-// requireNoUsers fails when a draft created anyone.
+// requireNoUsers fails when s holds any account.
 func requireNoUsers(t *testing.T, s account.Store) {
 	t.Helper()
 	if n, err := s.UserCount(t.Context()); err != nil || n != 0 {
-		t.Fatalf("users = %d, %v; a draft creates no account before its finish", n, err)
+		t.Fatalf("users = %d, %v; want no account", n, err)
 	}
 }
 

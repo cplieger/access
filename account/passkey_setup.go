@@ -67,8 +67,9 @@ func (s *Service) SetupPasskeyBegin(ctx context.Context, c Client, in SetupPassk
 // (OpCreateUser, ViaSetup), and creates the admin, its passkey and a full
 // session. A concurrent setup that won is ErrSetupComplete or
 // access.ErrTokenInvalid, with nothing written. A plain c is
-// access.ErrHTTPSRequired, and an unknown, spent, expired or other ceremony
-// access.ErrCeremonyInvalid.
+// access.ErrHTTPSRequired, an unknown, spent, expired or other ceremony
+// access.ErrCeremonyInvalid, and ErrSetupTokenRequired, the ceremony spent,
+// when the begin carried no token and the setup rule now asks c for one.
 func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(plainRefused, c.Secure)
 	if err != nil {
@@ -90,6 +91,9 @@ func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID s
 			var ok bool
 			if entry, ok = s.pending.take(ceremonyID, purposeSetup, now); !ok {
 				return access.ErrCeremonyInvalid
+			}
+			if err := s.tokenlessSetupHolds(ctx, r, c, entry.setupToken); err != nil {
+				return err
 			}
 			var verifyErr error
 			cred, verifyErr = set.FinishRegistration(&entry.user, entry.ceremony, body, now)

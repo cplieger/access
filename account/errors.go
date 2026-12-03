@@ -121,7 +121,7 @@ var (
 	// ErrTOTPDisabled is a TOTP operation under Rules.DisableTOTP.
 	ErrTOTPDisabled = errors.New("account: authenticator apps are turned off")
 	// ErrRegistrationClosed is a registration while Rules.Registration is
-	// off.
+	// off, or before owner setup.
 	ErrRegistrationClosed = errors.New("account: registration is closed")
 	// ErrRegistrationFull is a registration while the waiting accounts are
 	// at Rules.MaxWaitingRegistrations.

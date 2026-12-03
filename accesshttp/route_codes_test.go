@@ -1,12 +1,14 @@
 package accesshttp
 
 import (
+	"context"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -129,6 +131,7 @@ func with(opts ...envOptions) envOptions {
 		}
 		out.passkeys = out.passkeys || o.passkeys
 		out.totp = out.totp || o.totp
+		out.owner = out.owner || o.owner
 	}
 	return out
 }
@@ -140,6 +143,14 @@ var (
 	tokenRequired = envOptions{rules: func(r *account.Rules) { r.SetupTokenRequired = nil }}
 	vanishes      = envOptions{wrap: vanish}
 )
+
+// laterToken is a setup rule that asks a token once asked is set, so a
+// scenario begins a setup token-free and asks a token of its finish.
+func laterToken(asked *atomic.Bool) envOptions {
+	return envOptions{rules: func(r *account.Rules) {
+		r.SetupTokenRequired = func(context.Context, account.Client) bool { return asked.Load() }
+	}}
+}
 
 // post is a same-origin request for name with body.
 func (e *env) post(t *testing.T, name, body string, cookies ...*http.Cookie) *http.Request {
@@ -204,6 +215,7 @@ func (e *env) loginFinish(t *testing.T, between func(dev *accesstest.PasskeyDevi
 }
 
 func publicScenarios() map[scenarioKey]scenario {
+	asked := &atomic.Bool{}
 	shut := func(name, body string) scenario {
 		return scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, name, body)
@@ -296,6 +308,9 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authSetupPasskeyFinish", access.CodeTokenInvalid}: {opts: with(passkeys, tokenRequired), arrange: func(t *testing.T, e *env) *http.Request {
 			return e.setupFinish(t, e.setupToken(t), nil, func() { e.setupToken(t) })
+		}},
+		{"authSetupPasskeyFinish", access.CodeSetupTokenRequired}: {opts: with(passkeys, laterToken(asked)), arrange: func(t *testing.T, e *env) *http.Request {
+			return e.setupFinish(t, "", nil, func() { asked.Store(true) })
 		}},
 		{"authSetupPasskeyFinish", access.CodePasskeysUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.setupFinish(t, "", nil, func() { e.rp.Store(nil) })

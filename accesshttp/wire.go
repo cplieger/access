@@ -209,8 +209,8 @@ type StateResponse struct {
 	// unwired or its provider is not built.
 	OIDCProvider string              `json:"oidc_provider,omitempty"`
 	SSO          account.SSOModeName `json:"sso"` // the stored SSO mode
-	// Registration is account.State's: "off" in a single-user app and
-	// under the stored mode SSOOnly.
+	// Registration is account.State's: "off" in a single-user app, before
+	// owner setup and under the stored mode SSOOnly.
 	Registration  account.RegistrationModeName `json:"registration"`
 	HTTPSRequired []account.HTTPSFeature       `json:"https_required"`
 	// PasswordLength is the bounds [access.ValidatePasswordLength] enforces.

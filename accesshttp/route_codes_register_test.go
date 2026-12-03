@@ -12,9 +12,10 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// registration is the rules with registration in mode.
+// registration is the rules with registration in mode, over a store whose
+// owner setup is done.
 func registration(mode account.RegistrationMode) envOptions {
-	return envOptions{rules: func(r *account.Rules) { r.Registration = mode }}
+	return envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = mode }}
 }
 
 // fullAt is a waiting cap of one, filled by the scenario's arrange.
@@ -141,7 +142,7 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 	const route = "authRegisterPasskeyFinish"
 	mode := &atomic.Int32{}
 	mode.Store(int32(account.RegistrationOpen))
-	live := with(passkeys, envOptions{rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+	live := with(passkeys, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
 	out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{opts: live, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol", nil, func() { mode.Store(int32(account.RegistrationOff)) })
 	}}
@@ -197,7 +198,7 @@ func addRegistrationDraftScenarios(out map[scenarioKey]scenario) {
 	}
 	// draftRule is the rule with registration in a mode a scenario moves.
 	draftRule := func(mode *atomic.Int32) envOptions {
-		return with(requireRule, totpOn, fullAt, envOptions{rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+		return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
 	}
 	for route, finishOf := range finishes {
 		closed := &atomic.Int32{}
@@ -307,6 +308,19 @@ func TestRegistrationRoutes(t *testing.T) {
 		}
 		if !signedInCookie(e, w) {
 			t.Error("signed_in set no session cookie")
+		}
+	})
+	t.Run("closed_before_owner_setup", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{rules: func(r *account.Rules) { r.Registration = account.RegistrationOpen }})
+		w := do(e.route(t, "authRegisterPassword"), e.post(t, "authRegisterPassword", registerBody(t, "carol", testPassword)))
+		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRegistrationClosed {
+			t.Errorf("a registration before setup: status %d, errors %+v; want 403 auth_registration_closed", w.Code, errs)
+		}
+		var st StateResponse
+		decode(t, do(e.route(t, "authState"), e.post(t, "authState", "")), &st)
+		if !st.SetupRequired || st.Registration != account.RegistrationNameOff {
+			t.Errorf("StateResponse = setup_required %t, registration %q; want setup required and off", st.SetupRequired, st.Registration)
 		}
 	})
 	t.Run("state_answers_the_mode", func(t *testing.T) {

@@ -156,7 +156,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		maxPending = defaultMaxPending
 	}
 	s.pending = newPendingCache(maxPending)
-	if err := s.checkRules(cfg.Rules()); err != nil {
+	rules := cfg.Rules()
+	if err := s.checkRules(rules); err != nil {
 		return nil, err
 	}
 	if err := claimStore(s); err != nil {
@@ -168,7 +169,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 			releaseStore(s)
 		}
 	}()
-	s.warnNoHTTPSOrigin(cfg.Rules())
+	s.warnNoHTTPSOrigin(rules)
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
@@ -178,7 +179,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, s.operationRules(cfg.Rules().withDefaults())); err != nil {
+	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
 	if err := cfg.Authenticator.UseSessionRevoker(s); err != nil {
