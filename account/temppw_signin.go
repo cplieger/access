@@ -47,11 +47,10 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // that makes one is recorded on a (passwordAttempt.burned). reenabled is
 // resetFailures' answer.
 func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
-	mode, err := storedMode(ctx, tx)
+	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	modeRefused := mode.dormantFor(u)
 	current, err := s.temporaryIssuerCurrent(ctx, tx, rec, u)
 	switch {
 	case err != nil:
@@ -82,6 +81,14 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	}
 	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, secure: c.Secure}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
+}
+
+// refusedDormant reports whether step 1 refuses u's temporary password rec as
+// a dormant user's: the stored mode keeps u dormant, or rec is Dormant, an
+// issue whose one use is the admin link.
+func refusedDormant(ctx context.Context, tx Tx, u *access.User, rec *access.TemporaryPassword) (bool, error) {
+	mode, err := storedMode(ctx, tx)
+	return err == nil && (mode.dormantFor(u) || rec.Dormant), err
 }
 
 // plainBurns reports whether a plain step 1 whose temporary password

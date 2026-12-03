@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"golang.org/x/text/unicode/norm"
 )
 
 // setCredentialTicket is the head of every NextSetCredential step:
@@ -65,11 +66,14 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 }
 
 // chosenPassword is SetCredentialPassword's check and hash of password, a
-// refusal keeping the ticket. Only a value in the one form the ticket's
-// temporary password hash can match is verified against it, under a hash
-// permit and before checkPassword, so no other password costs a second
-// derivation or a breach lookup.
+// refusal keeping the ticket. Every check reads password NFC-normalised, the
+// text the hasher derives from, so a spelling that normalises to the
+// temporary password is refused as it. Only a value in the one form the
+// ticket's temporary password hash can match is verified against it, under
+// a hash permit and before checkPassword, so no other password costs a
+// second derivation or a breach lookup.
 func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
 		same, err := s.verifyOnce(ctx, canonical, entry.ticket.temporary)
 		switch {

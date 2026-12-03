@@ -552,3 +552,62 @@ func TestSetCredentialPasswordTicketEnded(t *testing.T) {
 		t.Errorf("entries = %d, want none: an ended ticket was brought back", n)
 	}
 }
+
+// TestReplacementNormalisedBeforeChecks: RFC 8265 §4.2 (OpaqueString, NFC)
+// and NIST SP 800-63B-4 §3.1.1.2. The hasher stores a password NFC-normalised,
+// so a replacement spelling the temporary password with U+212A KELVIN SIGN
+// for K hashes to the issued value; it is refused as the temporary password,
+// grouped and ungrouped, and the issued spelling never signs in afterwards,
+// a restart included.
+func TestReplacementNormalisedBeforeChecks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		typed func(secret string) string
+	}{
+		{"grouped", func(s string) string { return s }},
+		{"ungrouped", func(s string) string { return strings.ReplaceAll(s, "-", "") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			var secret string
+			for range 64 {
+				if secret = issueTemp(t, f, account.OutOfBand("cli"), alice); strings.Contains(secret, "K") {
+					break
+				}
+			}
+			if !strings.Contains(secret, "K") {
+				t.Fatal("64 issues drew no secret holding a K")
+			}
+			out, err := f.step1(t.Context(), localClient, "alice", secret)
+			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			kelvin := strings.ReplaceAll(tc.typed(secret), "K", "\u212A")
+			_, err = f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(kelvin))
+			if pe, ok := errors.AsType[*access.PasswordError](err); !ok || pe.Reason != access.PasswordIsTemporary {
+				t.Errorf("the temporary password with U+212A for K = %v, want PasswordError %s", err, access.PasswordIsTemporary)
+			} else {
+				out, err = f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+				requireSignedIn(t, out, err, alice.ID)
+			}
+			spellings := []string{secret, strings.ReplaceAll(secret, "-", "")}
+			for i, typed := range spellings {
+				if _, err := f.step1(t.Context(), clientAt(i+1), "alice", typed); !errors.Is(err, account.ErrInvalidCredentials) {
+					t.Errorf("the issued spelling %d afterwards = %v, want ErrInvalidCredentials", i, err)
+				}
+			}
+			svc, err := restart(t, f.fixture)
+			if err != nil {
+				t.Fatalf("restart = %v", err)
+			}
+			for i, typed := range spellings {
+				c := clientAt(i + 10)
+				if _, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(typed)}); !errors.Is(err, account.ErrInvalidCredentials) {
+					t.Errorf("the issued spelling %d after a restart = %v, want ErrInvalidCredentials", i, err)
+				}
+			}
+		})
+	}
+}
