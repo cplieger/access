@@ -241,7 +241,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `Authenticator` | The `*access.Authenticator` whose cookie and timeouts `account` reads; it keeps no copy | required |
 | `Hasher` | The `*access.Hasher` for every password | required |
 | `Limiter` | The `*ratelimit.Limiter` every attempt goes through | required |
-| `Rules` | A function returning the app's `Rules`, read once per operation | required |
+| `Rules` | A function returning the app's `Rules`, read once per operation and again when a single sign-on write commits | required |
 | `FailureKey` | The 32-byte HMAC key that names failure records. Persist it beside the device-cookie key ring: a new key resets every count and clears every lock, with no event | required |
 | `Passkeys` | `webauthn.Method(current)`, `current` returning the passkey relying party; a nil answer is passkeys off for that operation | zero: passkeys unwired |
 | `TOTP` | `TOTPConfig{Sealer, Issuer}`: the sealer that keeps each TOTP secret at rest, and the app's name in an authenticator. `New` refuses a half-set value, a sealer with no key, and an issuer holding a colon | zero: TOTP off |
@@ -298,7 +298,7 @@ Before an app saves `RequireSecondFactor` on, it calls `Service.CheckSecondFacto
 
 `Service.SecurityLog` returns `account.DefaultLogPage` (50) entries when `LogFilter.Limit` is zero, and at most `account.MaxLogPage` (500). [The security log](security-log.md) explains the classes, the caps and reading the log.
 
-`Passkeys` and `OIDC` are read once per operation, so an app that swaps its relying party or provider at run time does so by returning the new value. A passkey ceremony finishes under a relying party rebuilt from the same `RPConfig`, and fails under one with another RP ID or one that no longer accepts the origin it began at. A single sign-on flow finishes under a provider rebuilt with the same issuer, client ID, redirect URL and `FlowSealer`, under a rotated client secret too, and fails closed under one that differs in any of the four.
+`Passkeys` and `OIDC` are read once per operation, `OIDC` again when a single sign-on write commits, which refuses a provider other than the one its operation began on, so an app that swaps its relying party or provider at run time does so by returning the new value. A passkey ceremony finishes under a relying party rebuilt from the same `RPConfig`, and fails under one with another RP ID or one that no longer accepts the origin it began at. A single sign-on flow finishes under a provider rebuilt with the same issuer, client ID, redirect URL and `FlowSealer`, under a rotated client secret too, and fails closed under one that differs in any of the four.
 
 `RolePolicy` has one field. `KeysAdminOnly` lets only admins mint keys for themselves, and rotate their own keys; by default any enabled user may. An out-of-band actor may rotate the key of any enabled user. `SingleOwnerPolicy` keeps one user, the owner, and refuses every change to the user set; the owner and an out-of-band actor may rotate the owner's keys.
 
@@ -337,7 +337,7 @@ A dormant method is kept, never deleted, and a looser mode brings it back. A loc
 
 ### Rules
 
-`account.Rules` is your policy as data. `Config.Rules` is read once per operation, and once by `account.New`, so a reloaded value applies from the next operation on. The zero value of every field is its default.
+`account.Rules` is your policy as data. `Config.Rules` is read once per operation, and once by `account.New`, so a reloaded value applies from the next operation on. A single sign-on write (a sign-in that provisions or signs in, an invite acceptance, a link, a step-up, the pending screen's create and links) reads it once more inside the transaction that writes and decides admission, provisioning, the role mapping and the proof's freshness on that value; a value your source publishes between that read and the commit applies from the next operation. The zero value of every field is its default.
 
 `Rules.Validate` checks the value alone: every bounded field, `KeyPrefix`, `Scopes`, `OIDCAdmission`, `Provisioning`, `Registration`, `HTTPSOrigin`, and that `RequireSecondFactor` has an `HTTPSOrigin`. It cannot see your wiring. `account.New`, every operation and `Service.CheckRules` add the checks that need it: a breach mode needs `Config.Breach`, `RequireSecondFactor` needs `Config.TOTP` or `Config.Passkeys`, and a single-user Policy refuses `Provisioning.Enabled` and either registration mode. `CheckRules` also refuses a registration mode while the stored SSO mode is `SSOOnly`. Call `CheckRules` before you publish a settings write or a reload.
 

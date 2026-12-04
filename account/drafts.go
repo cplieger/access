@@ -81,7 +81,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 // running the draft's admission again: a setup's
 // createFirstUser (no user yet, the token spent, the Policy), a
 // registration's admitRegistrantIn under the finish's r, or an
-// invite's stored mode, Policy and acceptIn. An invite spent or whose
+// invite's stored mode and acceptIn. An invite spent or whose
 // issuer is refused since step 1 sets acc.spent and creates no one.
 func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	now := s.now()
@@ -96,9 +96,6 @@ func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 	}
 	if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
 		return nil, err
-	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: acc.user.Role}); err != nil {
-		return nil, refuse(err)
 	}
 	if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {
 		return nil, err

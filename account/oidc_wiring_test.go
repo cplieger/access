@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -92,7 +93,9 @@ func TestOIDCUnavailable(t *testing.T) {
 }
 
 // TestOIDCResolvedOncePerOperation: every operation reads Config.OIDC once,
-// so none mixes two providers, whatever guards and views it runs.
+// so none mixes two providers, whatever guards and views it runs; a write
+// that decides on the Rules at its commit reads it once more there, and
+// commits only on the provider it began on.
 func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
@@ -134,6 +137,9 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	readCookie := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})
 	linkPending := linkCookie(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}, pr)
 	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
+	// atCommit are the steps whose Update reads the Rules and the provider
+	// again.
+	atCommit := []string{"sign_in_finish", "link_finish", "step_up_finish", "continue", "link_pending", "create_pending"}
 	for _, step := range []struct {
 		run  func() error
 		name string
@@ -225,8 +231,12 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		if err := step.run(); err != nil {
 			t.Fatalf("%s = %v", step.name, err)
 		}
-		if got := calls.Load(); got != 1 {
-			t.Errorf("%s resolved Config.OIDC %d times, want once", step.name, got)
+		want := int64(1)
+		if slices.Contains(atCommit, step.name) {
+			want = 2
+		}
+		if got := calls.Load(); got != want {
+			t.Errorf("%s resolved Config.OIDC %d times, want %d", step.name, got, want)
 		}
 	}
 }

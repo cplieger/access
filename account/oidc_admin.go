@@ -15,9 +15,9 @@ import (
 // password and signs it in by OIDC. Before any count or hash it needs the
 // cookie, a fresh proof confirmed for ConfirmAdminLink (else
 // ErrConfirmRequired) and admission. A name, secret, account, issuer or mode
-// that cannot link is one ErrInvalidCredentials after one hash, counted on c's
-// IP and the identity; a verified secret then meets adminLinkPend's refusals.
-// The name's lock spans all.
+// that cannot link is one ErrInvalidCredentials after one hash, counted on
+// c's IP and the identity; a verified secret then meets adminLinkPend's
+// refusals. The name's lock spans all.
 func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if !s.flight.enter() {
 		return SignedIn{}, ErrServiceClosed
@@ -70,7 +70,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
-			return s.adminLinkPend(ctx, tx, j, u, &v.rec, &link)
+			return s.adminLinkPend(ctx, tx, j, u, &v.rec, &link, set.Binding)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			return s.adminLinkIn(ctx, tx, j, u, &v.rec, &link)
@@ -172,11 +172,11 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // adminLinkPend decides, after the record re-read, whether the admin link
 // of link's identity to u goes on: owedHeadIn of u's owed cancellation,
 // whose refusal cancels rec; the issuer re-check, whose failure deletes rec
-// and answers as a wrong secret; then link's attempt live (else
-// errAttemptEnded) and its confirm bound to u and rec (else
-// ErrConfirmRequired), a user already linked and an identity linked to
-// another, which refuse writing nothing.
-func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink) (entry *pending, refused, err error) {
+// and answers as a wrong secret; then, under the Rules at binding read in tx,
+// link's attempt live (errAttemptEnded), its proof fresh and confirmed for u
+// and rec (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
+// ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken.
+func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
 	e, owed := s.owed.get(u.ID)
 	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, &e, owed); err != nil || refused != nil {
 		return nil, refused, err
@@ -188,14 +188,25 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case !current:
 		return nil, ErrInvalidCredentials, tx.DeleteTemporaryPassword(ctx, u.ID)
 	}
-	live, err := link.attempt().live(ctx, tx)
+	rules, err := s.commitRules(binding)
+	if err != nil {
+		return nil, err, nil
+	}
+	live, err := link.attempt().live(ctx, tx, s.now())
 	switch {
 	case err != nil:
 		return nil, nil, err
 	case !live:
 		return nil, errAttemptEnded, nil
-	case !link.boundTo(ConfirmAdminLink, boundDigest(ConfirmAdminLink, u.ID, rec.Hash.Reveal())):
+	case !link.fresh(s.now(), rules.RecentAuth), !link.boundTo(ConfirmAdminLink, boundDigest(ConfirmAdminLink, u.ID, rec.Hash.Reveal())):
 		return nil, ErrConfirmRequired, nil
+	}
+	admitted, err := link.admittedUnder(&rules.Rules)
+	switch {
+	case err != nil:
+		return nil, err, nil
+	case !admitted:
+		return nil, ErrNotAdmitted, s.refuseIdentityIn(ctx, tx, j, link.identity(), link.attempt())
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}

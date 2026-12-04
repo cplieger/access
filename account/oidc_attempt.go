@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"time"
 
 	"github.com/cplieger/access"
 )
@@ -65,11 +66,10 @@ func (p *pendingLink) attempt() *attemptRef {
 	return &attemptRef{key: attemptKey(p.Binding, p.Subject), hash: access.NewHash(access.HexSHA256(p.Attempt))}
 }
 
-// live reports whether reads holds a's attempt; a ref with a zero hash is
-// live. The record's ExpiresAt is not compared: a ref comes from a cookie
-// whose seal opened, and the seal lapses no later than the record, so
-// ExpiresAt serves the sweep alone.
-func (a *attemptRef) live(ctx context.Context, reads PendingAttemptStore) (bool, error) {
+// live reports whether reads holds a's attempt unexpired at now; a ref
+// with a zero hash is live. The record lapses with its cookie's seal, so a
+// write that waited past the cookie's lifetime finds it ended.
+func (a *attemptRef) live(ctx context.Context, reads PendingAttemptStore, now time.Time) (bool, error) {
 	if a.hash.IsZero() {
 		return true, nil
 	}
@@ -77,13 +77,13 @@ func (a *attemptRef) live(ctx context.Context, reads PendingAttemptStore) (bool,
 	if err != nil {
 		return false, err
 	}
-	return found && rec.Attempt.Equal(a.hash), nil
+	return found && rec.Attempt.Equal(a.hash) && rec.ExpiresAt.After(now), nil
 }
 
-// liveIn refuses, inside tx, an attempt that is not live with
+// liveIn refuses, inside tx, an attempt that is not live at now with
 // errAttemptEnded.
-func (a *attemptRef) liveIn(ctx context.Context, tx Tx) error {
-	live, err := a.live(ctx, tx)
+func (a *attemptRef) liveIn(ctx context.Context, tx Tx, now time.Time) error {
+	live, err := a.live(ctx, tx, now)
 	switch {
 	case err != nil:
 		return err
@@ -98,28 +98,29 @@ func (a *attemptRef) endIn(ctx context.Context, tx Tx) error {
 	return tx.DeletePendingAttempt(ctx, a.key)
 }
 
-// consumeIn ends a's attempt inside tx, refusing one that is not live with
-// errAttemptEnded.
-func (a *attemptRef) consumeIn(ctx context.Context, tx Tx) error {
-	if err := a.liveIn(ctx, tx); err != nil {
+// consumeIn ends a's attempt inside tx, refusing one that is not live at
+// now with errAttemptEnded.
+func (a *attemptRef) consumeIn(ctx context.Context, tx Tx, now time.Time) error {
+	if err := a.liveIn(ctx, tx, now); err != nil {
 		return err
 	}
 	return a.endIn(ctx, tx)
 }
 
-// writeAttempt stores p's attempt over any older attempt of its identity in
-// one Update, so every older cookie of the identity ends. held, a confirm's
-// attempt, must still be live there: of two confirms from one cookie, the
-// first to commit wins and the other is errAttemptEnded.
-func (s *Service) writeAttempt(ctx context.Context, p *pendingLink, held *attemptRef) error {
+// writeAttempt stores p's attempt, lapsing at exp with its cookie, over any
+// older attempt of its identity in one Update, so every older cookie of the
+// identity ends. held, a confirm's attempt, must still be live there: of two
+// confirms from one cookie, the first to commit wins and the other is
+// errAttemptEnded.
+func (s *Service) writeAttempt(ctx context.Context, p *pendingLink, held *attemptRef, exp time.Time) error {
 	next := p.attempt()
 	return s.update(ctx, func(tx Tx) error {
 		if held != nil {
-			if err := held.liveIn(ctx, tx); err != nil {
+			if err := held.liveIn(ctx, tx, s.now()); err != nil {
 				return err
 			}
 		}
-		return tx.SetPendingAttempt(ctx, PendingAttempt{Key: next.key, Attempt: next.hash, ExpiresAt: s.now().Add(pendingLinkLifetime)})
+		return tx.SetPendingAttempt(ctx, PendingAttempt{Key: next.key, Attempt: next.hash, ExpiresAt: exp})
 	})
 }
 

@@ -177,10 +177,12 @@ func (acc *accepted) announce(j *journal, u *access.User, sess *access.Session) 
 }
 
 // acceptIn is the acceptance's part of the Update, before its session:
-// consume the invite stored under hash, re-check a key-issued one's issuer,
-// create the user with the invite's role, and append a key-issued invite's
-// attribution. An invite the store found expired or absent, or a refused
-// issuer, sets acc.spent and commits the consumption alone.
+// consume the invite stored under hash, ask the Policy (OpCreateUser,
+// ViaInvite) for the role it holds, re-check a key-issued one's issuer,
+// create the user with that role, and append a key-issued invite's
+// attribution. A Policy refusal writes nothing; an invite the store found
+// expired or absent, or a refused issuer, sets acc.spent and commits the
+// consumption alone.
 func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *accepted) error {
 	tok, found, err := tx.ConsumeOneTimeToken(ctx, hash, s.now())
 	switch {
@@ -191,6 +193,9 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		return nil
 	case !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeInvite:
 		return refuse(access.ErrTokenInvalid)
+	}
+	if polErr := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: tok.Role}); polErr != nil {
+		return refuse(polErr)
 	}
 	if tok.IssuedByKey != 0 {
 		var current bool

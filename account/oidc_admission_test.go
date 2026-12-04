@@ -300,8 +300,8 @@ func TestSingleUserOIDCIdentity(t *testing.T) {
 			f, _ := setup(t, rulesWith(staffAdmission), "staff")
 			*f.rig = *other(t, nil)
 			cb := f.signInFlow(t)
-			if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Errorf("an unknown identity outside the group = %v, want ErrInvalidCredentials, which reveals no owner", err)
+			if _, err := f.complete(t, localClient, cb); !errors.Is(err, account.ErrNotAdmitted) {
+				t.Errorf("an unknown identity outside the group = %v, want ErrNotAdmitted, the owner's identity's answer too", err)
 			}
 		})
 		t.Run(name+"/admission_owner_identity", func(t *testing.T) {

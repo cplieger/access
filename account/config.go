@@ -29,7 +29,7 @@ type Config struct {
 	// callback sets; nil is an ephemeral sealer, whose links a restart
 	// drops, and a non-nil Sealer must hold a key.
 	PendingSealer *access.Sealer
-	Rules         func() Rules // read once per operation (hot reload)
+	Rules         func() Rules // read once per operation, again in a single sign-on write's Update (hot reload)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig

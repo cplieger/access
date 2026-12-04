@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -29,7 +30,7 @@ type Service struct {
 	hasher  hashing
 	limiter *ratelimit.Limiter
 	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
-	// once per operation.
+	// once per operation; commitRules resolves oidc again inside a write.
 	passkeys wiring.Passkeys
 	oidc     wiring.OIDC
 	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
@@ -403,12 +404,37 @@ func (s *Service) begin() (opRules, error) {
 	if s.closed.Load() {
 		return opRules{}, ErrServiceClosed
 	}
+	return s.loadRules()
+}
+
+// loadRules reads Config.Rules and resolves the method sets once, as begin
+// does.
+func (s *Service) loadRules() (opRules, error) {
 	r := s.rulesFn()
 	if err := s.checkRules(r); err != nil {
 		s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
 		return opRules{}, err
 	}
 	return s.operationRules(r.withDefaults()), nil
+}
+
+// commitRules is what a single sign-on write decides on, read again inside
+// its Update so a reload published while the write waited is the one it
+// commits under: invalid Rules, single sign-on now off (ErrOIDCUnavailable)
+// and a provider binding other than binding, the one the operation began on
+// (errAttemptEnded), refuse. A Rules source outside the store can still
+// change between this read and the commit.
+func (s *Service) commitRules(binding []byte) (opRules, error) {
+	r, err := s.loadRules()
+	switch {
+	case err != nil:
+		return opRules{}, err
+	case !r.oidcOn:
+		return opRules{}, ErrOIDCUnavailable
+	case !bytes.Equal(r.oidc.Binding, binding):
+		return opRules{}, errAttemptEnded
+	}
+	return r, nil
 }
 
 // opRules is what one operation runs under, read once at its begin: the

@@ -91,11 +91,13 @@ func (p *pendingLink) canCreate(r *Rules) bool {
 }
 
 // fresh reports whether p's proof links now under recentAuth: a forced
-// provider sign-in whose sign-in time is within recentAuth before now
-// (OpenID Connect Core 1.0 §2). The zero time of a provider that stated
-// none is before every window.
+// provider sign-in whose sign-in time lies in [now - recentAuth, now]
+// (OpenID Connect Core 1.0 §2), so a clock stepped back behind the confirm
+// refuses it. The zero time of a provider that stated none is before every
+// window.
 func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
-	return p.Forced && !p.authTime().Before(now.Add(-recentAuth))
+	at := p.authTime()
+	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now)
 }
 
 // pendingClaimNames are the claims r's OIDCAdmission and Provisioning
@@ -241,11 +243,11 @@ func (s *Service) pendingCookie() access.CookieConfig {
 func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, secure bool, binding []byte, done *oidcResult, r *Rules) error {
 	p := &done.pending
 	p.Binding, p.Attempt = binding, rand.Text()
-	cfg := s.pendingCookie()
-	sealed, size, err := s.sealPending(cfg, secure, p)
+	cfg, exp := s.pendingCookie(), s.now().Add(pendingLinkLifetime)
+	sealed, size, err := s.sealPending(cfg, secure, p, exp)
 	if errors.Is(err, ErrPendingTooLarge) && p.Claims != nil && p.Narrowed == nil {
 		p.narrow(r)
-		sealed, size, err = s.sealPending(cfg, secure, p)
+		sealed, size, err = s.sealPending(cfg, secure, p, exp)
 	}
 	switch {
 	case errors.Is(err, ErrPendingTooLarge):
@@ -254,22 +256,22 @@ func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, secur
 	case err != nil:
 		return err
 	}
-	if err := s.writeAttempt(ctx, p, done.held); err != nil {
+	if err := s.writeAttempt(ctx, p, done.held, exp); err != nil {
 		return err
 	}
 	cfg.SetCookie(w, secure, sealed, int(pendingLinkLifetime/time.Second))
 	return nil
 }
 
-// sealPending is p sealed for cfg's cookie and the payload's size. A link
-// Seal refuses as too large, or whose cookie name and value pass
-// maxCookieBytes, is ErrPendingTooLarge.
-func (s *Service) sealPending(cfg access.CookieConfig, secure bool, p *pendingLink) (sealed string, size int, err error) {
+// sealPending is p sealed for cfg's cookie until exp and the payload's
+// size. A link Seal refuses as too large, or whose cookie name and value
+// pass maxCookieBytes, is ErrPendingTooLarge.
+func (s *Service) sealPending(cfg access.CookieConfig, secure bool, p *pendingLink, exp time.Time) (sealed string, size int, err error) {
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return "", 0, err
 	}
-	sealed, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, s.now().Add(pendingLinkLifetime))
+	sealed, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, exp)
 	switch {
 	case errors.Is(err, access.ErrSealTooLarge), err == nil && len(cfg.CookieName(secure))+len(sealed) > maxCookieBytes:
 		return "", len(payload), ErrPendingTooLarge
@@ -328,16 +330,17 @@ func (s *Service) endedPending(w http.ResponseWriter, secure bool, err error) er
 	return err
 }
 
-// admitPending decides p's admission under r before a commit: claims that
-// cannot decide it are ErrConfirmRequired, and refused ones end p's attempt
-// as refuseIdentity says and answer ErrNotAdmitted.
+// admitPending decides p's admission under r before a commit, which
+// decides it again (admittedIn): claims that cannot decide it are
+// ErrConfirmRequired, and refused ones end p's attempt as refuseIdentity
+// says and answer ErrNotAdmitted.
 func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r *Rules) error { //nolint:gocritic // hugeParam: the request's Client, read once
 	admitted, err := p.admittedUnder(r)
 	switch {
 	case err != nil:
 		return err
 	case !admitted:
-		return s.refuseIdentity(ctx, c, p.attempt())
+		return s.refuseIdentity(ctx, c, p.identity(), p.attempt())
 	}
 	return nil
 }
@@ -383,7 +386,7 @@ func (s *Service) requireFresh(p *pendingLink, r *Rules) error {
 // requireLive refuses p, with errAttemptEnded, once the store no longer
 // holds its attempt live.
 func (s *Service) requireLive(ctx context.Context, p *pendingLink) error {
-	live, err := p.attempt().live(ctx, s.store)
+	live, err := p.attempt().live(ctx, s.store, s.now())
 	switch {
 	case err != nil:
 		return storeErr(err)
@@ -469,7 +472,7 @@ func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.
 		return oidcResult{}, ErrInvalidCredentials
 	case !admitted:
 		s.clearPending(w, c.Secure)
-		return oidcResult{}, s.refuseIdentity(ctx, c, &attemptRef{key: held.attempt().key})
+		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity(), &attemptRef{key: held.attempt().key})
 	}
 	p := pendingFor(*claims, &r.Rules, s.now())
 	p.Invite, p.Offer, p.Suggested, p.Forced = held.Invite, held.Offer, held.Suggested, true

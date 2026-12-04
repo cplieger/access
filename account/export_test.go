@@ -143,7 +143,7 @@ func UnboundPendingCookie(t testing.TB, s *Service, id access.OIDCIdentity) *htt
 	t.Helper()
 	at := s.now().Unix()
 	cfg := s.pendingCookie()
-	sealed, _, err := s.sealPending(cfg, true, &pendingLink{Issuer: id.Issuer, Subject: id.Subject, Forced: true, AuthTime: &at})
+	sealed, _, err := s.sealPending(cfg, true, &pendingLink{Issuer: id.Issuer, Subject: id.Subject, Forced: true, AuthTime: &at}, s.now().Add(pendingLinkLifetime))
 	if err != nil {
 		t.Fatalf("sealPending: %v", err)
 	}

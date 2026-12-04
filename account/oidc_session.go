@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -36,9 +37,11 @@ func ownsSession(p access.Principal, userID int64, sessionID string, digest []by
 
 // sessionProof is a verified link or step-up waiting for its commit: the
 // flow's intent, user and session, the proven identity and its sign-in
-// time (providerSignInTime of the verified auth_time).
+// time (providerSignInTime of the verified auth_time); admits decides
+// OIDCAdmission under the Rules the commit reads.
 type sessionProof struct {
 	at        time.Time
+	admits    func(*Rules) (bool, error)
 	identity  access.OIDCIdentity
 	sessionID string
 	intent    wiring.OIDCIntent
@@ -82,7 +85,7 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, flow)
 	}
 	proof := sessionProof{
-		at: providerSignInTime(claims.AuthTime, s.now()), identity: claims.Identity,
+		at: providerSignInTime(claims.AuthTime, s.now()), admits: admitsClaims(claims), identity: claims.Identity,
 		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
 	}
 	session := s.authn.Cookie()
@@ -179,19 +182,38 @@ func (s *Service) OIDCContinue(ctx context.Context, c Client, p access.Principal
 		return OIDCOutcome{}, ErrSessionRequired
 	}
 	proof := sessionProof{
-		at: cont.At, identity: access.OIDCIdentity{Issuer: set.Issuer, Subject: cont.Subject},
+		at: cont.At, admits: cont.admits, identity: access.OIDCIdentity{Issuer: set.Issuer, Subject: cont.Subject},
 		sessionID: cont.SessionID, intent: cont.Intent, userID: cont.UserID,
 	}
 	return s.commitSessionProof(ctx, &rules, c, p.SessionTokenHash(), &proof)
 }
 
-// commitSessionProof commits proof under r on the session stored under
-// hash.
-func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
-	if proof.intent == wiring.OIDCStepUp {
-		return s.commitStepUp(ctx, c, hash, proof)
+// admits is a continuation's admission at its commit: the rule its callback
+// decided under, else ErrNotFound.
+func (cont *continuation) admits(r *Rules) (bool, error) {
+	if !bytes.Equal(cont.Admit, admitPrint(&r.OIDCAdmission)) {
+		return false, ErrNotFound
 	}
-	return s.commitLink(ctx, r, c, hash, proof)
+	return true, nil
+}
+
+// commitSessionProof commits proof under r on the session stored under
+// hash. An identity the commit's Rules no longer admit is journalled as
+// refuseSessionFlow does and ErrNotAdmitted.
+func (s *Service) commitSessionProof(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+	var (
+		out OIDCOutcome
+		err error
+	)
+	if proof.intent == wiring.OIDCStepUp {
+		out, err = s.commitStepUp(ctx, r, c, hash, proof)
+	} else {
+		out, err = s.commitLink(ctx, r, c, hash, proof)
+	}
+	if errors.Is(err, errDeniedAtCommit) {
+		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, &wiring.OIDCFlow{UserID: proof.userID, SessionID: proof.sessionID})
+	}
+	return out, err
 }
 
 // proofSession is proof's user, enabled, and its session as tx reads it
@@ -216,13 +238,18 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 	return u, sess, nil
 }
 
-// commitLink links proof's identity to its user in one Update: the
-// session check, then the session's own sign-in within r.RecentAuth (else
-// access.ErrRecentAuthRequired), then linkIn, rotating the session by
-// hash to proof's sign-in time, from c's address.
-func (s *Service) commitLink(ctx context.Context, r *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+// commitLink links proof's identity to its user in one Update under the
+// Rules read there (admittedIn): the session check, then the session's own
+// sign-in within RecentAuth (else access.ErrRecentAuthRequired), then
+// linkIn, rotating the session by hash to proof's sign-in time, from c's
+// address.
+func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var l linked
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+		r, err := s.admittedIn(begun.oidc.Binding, proof.admits)
+		if err != nil {
+			return err
+		}
 		u, sess, err := s.proofSession(ctx, tx, proof, hash)
 		if err != nil {
 			return err
@@ -249,16 +276,20 @@ func (s *Service) commitLink(ctx context.Context, r *opRules, c Client, hash acc
 }
 
 // commitStepUp re-proves proof's user by its linked identity in one
-// Update: the session check, the identity equal to the user's non-zero
-// link (else ErrInvalidCredentials), then a rotation by hash to
-// MethodOIDC and proof's sign-in time, with a device cookie that keeps the
-// ID of c.Device when that is valid for the user.
-func (s *Service) commitStepUp(ctx context.Context, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
+// Update, admitted under the Rules read there (admittedIn): the session
+// check, the identity equal to the user's non-zero link (else
+// ErrInvalidCredentials), then a rotation by hash to MethodOIDC and proof's
+// sign-in time, with a device cookie that keeps the ID of c.Device when that
+// is valid for the user.
+func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, hash access.Hash, proof *sessionProof) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client
 	var (
 		user *access.User
 		rot  rotated
 	)
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
+		if _, err := s.admittedIn(begun.oidc.Binding, proof.admits); err != nil {
+			return err
+		}
 		u, sess, err := s.proofSession(ctx, tx, proof, hash)
 		if err != nil {
 			return err

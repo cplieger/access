@@ -663,7 +663,9 @@ func publicOperations() []operation {
 				want: events(account.Event{Kind: account.EventSteppedUp, UserID: w.alice.ID, Method: access.MethodOIDC, SessionIDs: []string{p.SessionID}, Actor: actor}),
 			}
 		}},
-		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		// The invite's role is asked before the limiter, then the consumed
+		// invite's inside the Update.
+		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), access.RoleUser, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
