@@ -589,7 +589,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 	if admitted, err = link.admittedUnder(&rules.Rules); err != nil {
 		return Me{}, false, refuse(err)
 	}
-	u, sess, err := ownSessionIn(ctx, tx, p)
+	u, sess, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return Me{}, false, err
 	}
@@ -612,23 +612,6 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 	}
 	s.addLinked(j, l)
 	return me, true, nil
-}
-
-// ownSessionIn is p's own enabled user and its session, as tx reads them;
-// a disabled user is ErrSessionGone.
-func ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	u, err := ownUserIn(ctx, tx, p)
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case !u.Enabled:
-		return nil, nil, refuse(ErrSessionGone)
-	}
-	sess, err := principalSession(ctx, tx, p, u.ID)
-	if err != nil {
-		return nil, nil, err
-	}
-	return u, sess, nil
 }
 
 // linked is what a link's Update wrote besides the link: the rotated

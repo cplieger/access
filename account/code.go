@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
 )
@@ -199,14 +200,24 @@ func (s *Service) openTOTP(rec *access.TOTP) (secret []byte, current bool, err e
 // own Update commits, and the reservation its commit settles. An assertion
 // holds neither, since its ceremony was spent when it verified.
 type proven struct {
-	res   *ratelimit.Reservation
-	check *codeCheck
-	match codeMatch
+	res      *ratelimit.Reservation
+	check    *codeCheck
+	asserted *wiring.PasskeyAssertion
+	rpID     string // the relying party's ID asserted was verified under
+	match    codeMatch
 }
 
 // commit is commitCode for a code, journalling a cleared reported lock by
-// p; nothing for an assertion.
+// p; for an assertion, its custody update over the credential it verified
+// against (assertedIn), so the update commits only with the change.
 func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	if pr.asserted != nil {
+		rec, err := assertedIn(ctx, tx, pr.asserted, pr.rpID)
+		if err != nil {
+			return err
+		}
+		return custodyIn(ctx, tx, pr.asserted, &rec)
+	}
 	if pr.check == nil {
 		return nil
 	}

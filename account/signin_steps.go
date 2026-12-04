@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -276,17 +277,28 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	if !on {
 		return LoginResult{}, ErrPasskeysUnavailable
 	}
+	var asserted wiring.PasskeyAssertion
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
-			if verifyErr := s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
+			var verifyErr error
+			if asserted, verifyErr = s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
 				res.Fail()
 				return verifyErr
 			}
 			return nil
 		},
-		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		in: func(tx Tx) (*access.User, error) {
+			u, userErr := s.ticketUserIn(ctx, tx, &entry)
+			if userErr != nil {
+				return nil, userErr
+			}
+			if _, credErr := assertedIn(ctx, tx, &asserted, set.ID); credErr != nil {
+				return nil, credErr
+			}
+			return u, nil
+		},
 	})
 	return s.stepAnswered(ctx, c, ticket, &entry, access.MethodPasskey, out, err)
 }

@@ -175,8 +175,8 @@ func TestRecordAssertion_WebAuthn7_2_signCount(t *testing.T) {
 		}
 		before := len(sessionsOf(t, r.mem, r.user.ID))
 		f := r.finish(t, "late", out)
-		if !errors.Is(f.err, access.ErrAuthBackend) || errors.Is(f.err, account.ErrNotFound) {
-			t.Errorf("finish for a deleted credential = %v, want access.ErrAuthBackend with the store's ErrNotFound reduced to its text", f.err)
+		if !errors.Is(f.err, access.ErrUnknownCredential) {
+			t.Errorf("finish for a credential deleted since its lookup = %v, want access.ErrUnknownCredential (WebAuthn L3 §7.2: no credential record to update)", f.err)
 		}
 		if after := len(sessionsOf(t, r.mem, r.user.ID)); after != before {
 			t.Errorf("sessions %d after the failed finish, want %d", after, before)

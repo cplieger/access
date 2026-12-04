@@ -113,13 +113,17 @@ type PasskeyOps struct {
 type PasskeyFinder func(ctx context.Context, userHandle, credentialID []byte) (user *access.User, cred access.PasskeyCredential, found bool, err error)
 
 // PasskeyAssertion is a verified assertion and the custody update account
-// writes for it.
+// writes for it. RecordID, CredentialID and PublicKey name the credential
+// record the signature verified against, which account requires still
+// stored when it commits what the assertion proves.
 type PasskeyAssertion struct {
 	// Update.CloneWarning reports the sign count's regression
 	// (WebAuthn L3 §7.2, the signCount step).
 	Update       access.PasskeyLoginUpdate
 	User         *access.User
 	CredentialID []byte
+	PublicKey    []byte
+	RecordID     int64
 }
 
 // OIDCOps is one provider's single sign-on operations.

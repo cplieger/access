@@ -422,11 +422,14 @@ func TestLastMethodConcurrent(t *testing.T) {
 	t.Parallel()
 	rp := newRP(t)
 	type fixture struct {
-		p      *pwFixture
-		fs     *faultStore
-		hk     *armed
-		u      *access.User
-		pr     access.Principal
+		p  *pwFixture
+		fs *faultStore
+		hk *armed
+		u  *access.User
+		pr access.Principal
+		// pk is a second session of u's: the password removal rotates pr,
+		// which a removal held on pr would find gone before its guard.
+		pk     access.Principal
 		usable access.PasskeyCredential
 	}
 	removePassword := func(t *testing.T, f fixture) error {
@@ -434,7 +437,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 		return err
 	}
 	removePasskey := func(t *testing.T, f fixture) error {
-		return f.p.svc.RemovePasskey(t.Context(), localClient, f.pr, f.usable.ID, account.SecondFactorProof{})
+		return f.p.svc.RemovePasskey(t.Context(), localClient, f.pk, f.usable.ID, account.SecondFactorProof{})
 	}
 	keptOne := func(t *testing.T, f fixture) {
 		t.Helper()
@@ -500,6 +503,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 				f.usable = addPasskey(t, f.p.mem, f.u, rpID)
 				addPasskey(t, f.p.mem, f.u, foreignRP)
 				f.pr, _ = f.p.signedInVia(t, f.u, access.MethodPassword)
+				f.pk, _ = f.p.signedInVia(t, f.u, access.MethodPassword)
 				order.run(t, f)
 				keptOne(t, f)
 			})

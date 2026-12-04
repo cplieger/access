@@ -101,10 +101,11 @@ type loginCase struct {
 }
 
 // assertCase answers half's authentication ceremony of kind, begun at the
-// vectors' origin, for regUser holding cred.
+// vectors' origin, for regUser holding cred as stored record 7.
 func assertCase(t testing.TB, kind ceremonyKind, half vectorHalf, cred access.PasskeyCredential) *loginCase {
 	t.Helper()
 	user := regUser()
+	cred.ID = 7
 	now := time.Now()
 	st := &ceremonyState{
 		kind:      kind,
@@ -262,13 +263,15 @@ func wantNoLogin(t *testing.T, a wiring.PasskeyAssertion, err, want error) {
 	if !errors.Is(err, want) {
 		t.Errorf("finish = %v, want %v", err, want)
 	}
-	if a.User != nil || a.CredentialID != nil || a.Update != (access.PasskeyLoginUpdate{}) {
+	if a.User != nil || a.CredentialID != nil || a.PublicKey != nil || a.RecordID != 0 || a.Update != (access.PasskeyLoginUpdate{}) {
 		t.Errorf("finish returned %+v beside its refusal", a)
 	}
 }
 
 // wantLoggedIn checks a is user 42's assertion of the case's credential,
-// found by one finder call, its custody update taken at the case's now.
+// naming the record it verified against (WebAuthn L3 §7.2, the credential
+// record the assertion updates), found by one finder call, its
+// custody update taken at the case's now.
 func wantLoggedIn(t *testing.T, c *loginCase, a wiring.PasskeyAssertion, err error) {
 	t.Helper()
 	if err != nil {
@@ -276,6 +279,9 @@ func wantLoggedIn(t *testing.T, c *loginCase, a wiring.PasskeyAssertion, err err
 	}
 	if a.User == nil || a.User.ID != 42 || !bytes.Equal(a.CredentialID, c.rawID) {
 		t.Errorf("assertion = %+v, want user 42 and credential %x", a, c.rawID)
+	}
+	if held := c.finder.passkeys[42]; len(held) != 1 || a.RecordID != held[0].ID || !bytes.Equal(a.PublicKey, held[0].PublicKey) {
+		t.Errorf("assertion names record %d with key %x, want the one verified record and its key", a.RecordID, a.PublicKey)
 	}
 	if c.finder.calls != 1 {
 		t.Errorf("%d finder calls, want 1", c.finder.calls)
@@ -669,8 +675,8 @@ func TestAssert_WebAuthn7_2_signCount(t *testing.T) {
 	}
 }
 
-// TestAssert_resultOwnsItsBytes checks that the assertion's credential ID is
-// not the finder's record's slice.
+// TestAssert_resultOwnsItsBytes checks that the assertion's credential ID and
+// public key are not the finder's record's slices.
 func TestAssert_resultOwnsItsBytes(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
@@ -678,11 +684,16 @@ func TestAssert_resultOwnsItsBytes(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")
 			want := slices.Clone(lc.rawID)
+			wantKey := slices.Clone(lc.finder.passkeys[42][0].PublicKey)
 			a, err := lc.finish(t)
 			wantLoggedIn(t, lc, a, err)
 			a.CredentialID[0] ^= 0xff
+			a.PublicKey[0] ^= 0xff
 			if !bytes.Equal(lc.finder.passkeys[42][0].CredentialID, want) {
 				t.Error("changing the assertion's CredentialID changed the stored record")
+			}
+			if !bytes.Equal(lc.finder.passkeys[42][0].PublicKey, wantKey) {
+				t.Error("changing the assertion's PublicKey changed the stored record")
 			}
 		})
 	}

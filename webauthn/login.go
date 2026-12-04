@@ -48,6 +48,8 @@ func (rp *RelyingParty) assert(ctx context.Context, st *ceremonyState, body []by
 	return wiring.PasskeyAssertion{
 		User:         user,
 		CredentialID: slices.Clone(cred.CredentialID),
+		PublicKey:    slices.Clone(cred.PublicKey),
+		RecordID:     cred.ID,
 		Update: access.PasskeyLoginUpdate{
 			At:           now,
 			SignCount:    a.signCount,

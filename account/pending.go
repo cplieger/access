@@ -131,6 +131,9 @@ type pending struct {
 	// enrolment, adding a passkey or a passkey step-up.
 	sessionID string
 	ticket    ticket
+	// proved is an add-passkey ceremony's begin having taken a second-factor
+	// proof.
+	proved bool
 }
 
 // ownedBy reports whether v is p's own session's entry, which alone

@@ -51,13 +51,15 @@ Set `RPConfig.Origins` when your service answers on an origin other than `https:
 
 One sign-in begin serves the passkey dialog and the autofill form of sign-in (conditional mediation) alike, since the page chooses the mediation when it calls the browser. The step-up asks the signed-in user for one of their own passkeys, and refuses a user who holds none.
 
-A ceremony begun to add a passkey or to step up, a step-up's ceremony sent as a second-factor proof included, finishes only on the session that began it, as a TOTP enrolment does. On any other session, even one of the same user, its finish is `access.ErrCeremonyInvalid` and changes nothing, so a ceremony begun on a session that is then revoked can no longer finish.
+A ceremony begun to add a passkey or to step up, a step-up's ceremony sent as a second-factor proof included, finishes only on the session that began it, as a TOTP enrolment does. On any other session, even one of the same user, its finish is `access.ErrCeremonyInvalid` and spends the ceremony: no passkey is stored, no assertion is verified, so the credential's sign count stays as it was, and neither session is rotated. The session that began it begins again, and a ceremony begun on a session that is then revoked can no longer finish.
 
 A registration's finish stores the new passkey under a name that repeats none of the user's existing names. A known passkey provider is named from its AAGUID, such as `Chrome on Mac`, numbered from the second passkey of that provider (`Chrome on Mac 2`), and every other passkey is numbered, from `Passkey 1`.
 
 The provider names come from the [passkey authenticator AAGUID list](https://github.com/passkeydeveloper/passkey-authenticator-aaguids), which the passkey developer community maintains. The package ships a copy, adds three authenticators the list lacks, and reads nothing over the network. A monthly job proposes a pull request when the list changes, and each copy names the commit of the list it came from.
 
-A sign-in's or step-up's finish verifies the assertion with no store access of its own: `account` finds the credential for it, then records the custody in one transaction, keeping the larger of the stored and the new sign count, ORing the clone warnings and storing the new flags and time, so two concurrent sign-ins never lower the count or clear a warning.
+A sign-in's or step-up's finish verifies the assertion with no store access of its own: `account` finds the credential for it, then records the custody in one transaction, keeping the larger of the stored and the new sign count, ORing the clone warnings and storing the new flags and time, so two concurrent sign-ins never lower the count or clear a warning. The assertion names the credential record it verified against, and the transaction that writes the session, the rotated step-up session or a second step's session writes it only while that record is still stored for the user under the relying party's ID, with the same credential ID and public key. A passkey removed in between, by the user or by an administrator's recovery that also ends every session, answers `access.ErrUnknownCredential` and signs no one in. A step-up's assertion sent as a second-factor proof writes its custody in the transaction of the change it authorises, under the same check, so a refused change leaves the sign count as it was.
+
+Every change a session authorises to the user's authenticators (adding or removing a passkey, removing TOTP, enrolling TOTP, replacing the recovery code) commits only while the user is enabled and that session is still stored, with the token it presented, and not past its idle or absolute limit. Otherwise it answers `account.ErrSessionGone` and stores nothing. A passkey added under a begin that took no second-factor proof, because the user then held none, answers `account.ErrSecondFactorProofRequired` and stores nothing when the user has bound a second factor since: the add begins again with a proof of it.
 
 ## The algorithms offered
 
@@ -116,7 +118,7 @@ Each response is read so that it has one meaning:
 
 ## Errors you can branch on
 
-- `access.ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold. Use it to tell the client to forget that passkey. It wraps nothing.
+- `access.ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold, also when it was deleted after the assertion verified. Use it to tell the client to forget that passkey. It wraps nothing.
 - `access.ErrNotDiscoverable` reports a registration that cannot be used to sign in.
 - `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish, for another user or on another session.
 - `access.ErrPasskeyResponseTooLarge` reports a response over `access.MaxPasskeyResponseBytes`, 64 KiB.

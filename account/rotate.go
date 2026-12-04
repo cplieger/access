@@ -42,6 +42,27 @@ func principalSession(ctx context.Context, tx Tx, p access.Principal, userID int
 	return sess, nil
 }
 
+// ownSessionIn is p's own enabled user and its live session, as tx reads
+// them, for a write p's session authorises. A disabled user, or a session
+// rotated, ended or expired since p was verified, is ErrSessionGone.
+func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	u, err := ownUserIn(ctx, tx, p)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case !u.Enabled:
+		return nil, nil, refuse(ErrSessionGone)
+	}
+	sess, err := principalSession(ctx, tx, p, u.ID)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case access.ValidateSession(sess, s.authn.Timeouts(), s.now()) != nil:
+		return nil, nil, refuse(ErrSessionGone)
+	}
+	return u, sess, nil
+}
+
 // rotateSession gives sess, as tx read it, a new token. Rotation.Next is
 // sess with only TokenHash changed, plus AuthMethod when method is
 // non-empty and AuthTime when at is non-zero, so the session's ID, other
