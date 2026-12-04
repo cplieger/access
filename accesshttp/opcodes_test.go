@@ -383,6 +383,8 @@ var refutedReasons = func() []refutedReason {
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
 		"authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
+	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+		"authOIDCStartConfirm")
 	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
 	return out
@@ -409,7 +411,6 @@ var refuted = []struct {
 	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts, and the engine's begin skips its Sec-Fetch-Site check for a sign-in"},
 	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
-	{route: "authOIDCStartConfirm", code: access.CodeBadRequest, invariant: "OIDCStartConfirm begins the confirm intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "serveOIDCStartConfirm refuses a Sec-Fetch-Site other than same-origin before OIDCStartConfirm, whose subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "serveInviteAcceptOIDC refuses a Sec-Fetch-Site other than same-origin before AcceptInviteOIDCBegin, whose request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authOIDCCallback", code: access.CodeUsernameTaken, invariant: "oidcInvite reads the name inside the Update that creates the account and commits nothing when it is taken, so acceptIn's ErrUsernameTaken refusal of a store's CreateUser cannot fire on the callback under a serialisable Update"},
@@ -501,6 +502,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
 	modulePath + "/account.ErrPendingTooLarge":           account.ErrPendingTooLarge,
 	modulePath + "/account.ErrConfirmRequired":           account.ErrConfirmRequired,
+	modulePath + "/account.ErrConfirmIntentInvalid":      account.ErrConfirmIntentInvalid,
 	modulePath + "/account.ErrNotFound":                  account.ErrNotFound,
 	modulePath + "/account.ErrInvalidCredentials":        account.ErrInvalidCredentials,
 	modulePath + "/account.ErrPolicyRefused":             account.ErrPolicyRefused,

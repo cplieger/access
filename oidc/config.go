@@ -150,6 +150,7 @@ type Provider struct {
 	keys     *discovery.KeySet
 	endpoint oauth2.Endpoint
 	algs     []jwk.Alg
+	binding  []byte
 	cfg      Config
 }
 
@@ -179,6 +180,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 		keys:     keys,
 		algs:     doc.Algs,
 		endpoint: oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
+		binding:  bindingOf(&cfg),
 		cfg:      cfg,
 	}, nil
 }

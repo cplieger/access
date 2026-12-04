@@ -77,6 +77,10 @@ var (
 	// the claims were narrowed for other Rules. A new provider sign-in
 	// carries what the Rules read now.
 	ErrConfirmRequired = errors.New("account: the pending link needs a new provider sign-in")
+	// ErrConfirmIntentInvalid is a PendingConfirm whose Intent is none of
+	// the three, or whose Username is empty for ConfirmAdminLink or set for
+	// another intent.
+	ErrConfirmIntentInvalid = errors.New("account: the confirm's intent is not valid")
 	// ErrUnknownScope is a key scope outside Rules.Scopes.
 	ErrUnknownScope = errors.New("account: unknown key scope")
 	// ErrBreachCheckUnavailable is access's sentinel, so either name matches

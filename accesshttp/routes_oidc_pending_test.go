@@ -82,10 +82,10 @@ func TestPendingCreate(t *testing.T) {
 // and OpenID Connect Core 1.0 §5.1, the pending routes decide on the
 // verified claims the callback carried under the Rules as they stand:
 // through the mounted handler a
-// refused identity answers auth_forbidden with not_admitted, claims that
-// cannot decide the Rules auth_oidc_failed with confirm_required, both
-// keeping the pending cookie, and a link of a provider no longer configured
-// auth_not_found, clearing it.
+// refused identity answers auth_forbidden with not_admitted, ending its
+// attempt and clearing the pending cookie, claims that cannot decide the
+// Rules auth_oidc_failed with confirm_required, keeping it, and a link of a
+// provider no longer configured auth_not_found, clearing it.
 func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	// pendingUnder is an env under base, then before's Rules until shift
 	// and after's from it, holding alice, a browser with the pending
@@ -127,8 +127,8 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		e, b, shift := pendingUnder(t, provisionOn, admitStaff, admitContractors)
 		shift()
 		status, got, left := create(t, e, b)
-		if status != http.StatusForbidden || got.Code != access.CodeForbidden || got.Reason != ReasonNotAdmitted || left != nil {
-			t.Errorf("create: %d %s/%s, pending cookie %v; want 403 auth_forbidden/not_admitted with the cookie kept", status, got.Code, got.Reason, left)
+		if status != http.StatusForbidden || got.Code != access.CodeForbidden || got.Reason != ReasonNotAdmitted || left == nil || left.MaxAge >= 0 {
+			t.Errorf("create: %d %s/%s, pending cookie %v; want 403 auth_forbidden/not_admitted with the cookie cleared", status, got.Code, got.Reason, left)
 		}
 	})
 	t.Run("create_confirm_required", func(t *testing.T) {
@@ -144,13 +144,15 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	})
 	t.Run("link_not_admitted", func(t *testing.T) {
 		e, b, shift := pendingUnder(t, func(*account.Rules) {}, admitStaff, admitContractors)
-		shift()
 		e.createUser(t, "alice", access.RoleUser)
+		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "alice")})
+		e.confirmInAs(t, b, confirmLink)
+		shift()
 		rt := e.route(t, "authOIDCLinkPending")
-		w := b.send(rt, request(rt, "", e.sessionCookie(t, "alice")))
+		w := b.send(rt, request(rt, ""))
 		got := e.requireRefused(t, w, access.CodeForbidden)
-		if got.Reason != ReasonNotAdmitted || cookieNamed(w, e.pendingCookieName()) != nil || !e.user(t, "alice").OIDC.IsZero() {
-			t.Errorf("link: %s/%s, want not_admitted with the cookie kept and nothing linked", got.Code, got.Reason)
+		if pc := cookieNamed(w, e.pendingCookieName()); got.Reason != ReasonNotAdmitted || pc == nil || pc.MaxAge >= 0 || !e.user(t, "alice").OIDC.IsZero() {
+			t.Errorf("link: %s/%s, pending cookie %v; want not_admitted with the cookie cleared and nothing linked", got.Code, got.Reason, pc)
 		}
 	})
 	t.Run("other_issuer", func(t *testing.T) {

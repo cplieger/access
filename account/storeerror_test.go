@@ -59,7 +59,8 @@ func isWrite(name string) bool {
 	case "UserByID", "UserByUsername", "UserByOIDC", "UserByWebAuthnHandle", "ListUsers", "UserCount",
 		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "ListAPIKeysByUserID",
 		"ListAPIKeys", "OneTimeTokenByHash", "LiveOneTimeTokens", "ListKeyAttributions", "AuthFailure",
-		"UnreportedLocks", "SSOMode", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
+		"UnreportedLocks", "SSOMode", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting",
+		"PendingAttemptByKey":
 		return false
 	}
 	return true

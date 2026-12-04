@@ -115,8 +115,10 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		if !errors.Is(err, want) {
 			t.Fatalf("CreatePendingOIDC = %v, want %v", err, want)
 		}
-		if left != nil {
-			t.Errorf("a refused creation set the pending cookie %v, want it kept", left)
+		// A denial ends the attempt, so its cookie goes; every other
+		// refusal keeps it.
+		if cleared := left != nil && left.MaxAge < 0; cleared != errors.Is(want, account.ErrNotAdmitted) || left != nil && !cleared {
+			t.Errorf("a refused creation left the pending cookie %v, want it cleared exactly on a denial", left)
 		}
 		requireNoAccount(t, f)
 	}
@@ -294,7 +296,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		f, _, cookie := offerUnder(t, o, at)
 		members := account.PendingMembers(t, f.svc, cookie)
 		for name := range members {
-			if !slices.Contains([]string{"claims", "iss", "sub", "hint", "email", "suggested", "auth_time", "offer"}, name) {
+			if !slices.Contains([]string{"claims", "iss", "sub", "hint", "email", "suggested", "auth_time", "offer", "attempt", "binding"}, name) {
 				t.Errorf("the pending cookie seals %q: %s", name, members[name])
 			}
 		}
@@ -397,17 +399,21 @@ func TestPendingLinkRechecks(t *testing.T) {
 		subject := "subject-y"
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}), pwOptions{rules: live.get})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		return &pendingFixture{oidcFixture: f, u: u, pending: f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))}, live
+		return &pendingFixture{oidcFixture: f, u: u, notLinked: notLinked(t, f.svc, localClient, f.signInFlow(t))}, live
 	}
-	linkRefused := func(t *testing.T, f *pendingFixture, want error) {
+	// linkRefused links f's pending cookie, confirmed for the link before
+	// shift changes the Rules, and requires want with nothing linked.
+	linkRefused := func(t *testing.T, f *pendingFixture, shift func(), want error) {
 		t.Helper()
 		pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-		_, _, left, err := f.linkPending(t, pr, f.pending)
+		cookie := f.linkable(t, pr)
+		shift()
+		_, _, left, err := f.linkPending(t, pr, cookie)
 		if !errors.Is(err, want) {
 			t.Fatalf("LinkPendingOIDC = %v, want %v", err, want)
 		}
-		if left != nil {
-			t.Errorf("a refused link set the pending cookie %v, want it kept", left)
+		if cleared := left != nil && left.MaxAge < 0; cleared != errors.Is(want, account.ErrNotAdmitted) || left != nil && !cleared {
+			t.Errorf("a refused link left the pending cookie %v, want it cleared exactly on a denial", left)
 		}
 		requireUnlinked(t, f.oidcFixture, f.u)
 	}
@@ -415,15 +421,14 @@ func TestPendingLinkRechecks(t *testing.T) {
 		t.Parallel()
 		f, _ := linkUnder(t)
 		pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-		if _, _, _, err := f.linkPending(t, pr, f.pending); err != nil {
+		if _, _, _, err := f.linkPending(t, pr, f.linkable(t, pr)); err != nil {
 			t.Fatalf("LinkPendingOIDC under unchanged Rules = %v", err)
 		}
 	})
 	t.Run("link_not_admitted", func(t *testing.T) {
 		t.Parallel()
 		f, live := linkUnder(t)
-		live.edit(func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} })
-		linkRefused(t, f, account.ErrNotAdmitted)
+		linkRefused(t, f, func() { live.edit(func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} }) }, account.ErrNotAdmitted)
 		if evs := notAdmittedEvents(f.oidcFixture); len(evs) != 1 || evs[0].UserID != f.u.ID || evs[0].Actor.UserID != f.u.ID {
 			t.Errorf("not-admitted events %+v, want one for alice by alice", evs)
 		}
@@ -431,8 +436,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 	t.Run("link_confirm_required", func(t *testing.T) {
 		t.Parallel()
 		f, live := linkUnder(t)
-		live.edit(func(r *account.Rules) { r.OIDCAdmission.Claim = "roles" })
-		linkRefused(t, f, account.ErrConfirmRequired)
+		linkRefused(t, f, func() { live.edit(func(r *account.Rules) { r.OIDCAdmission.Claim = "roles" }) }, account.ErrConfirmRequired)
 	})
 	// A link maps no role, so a role claim the link did not carry decides
 	// nothing for it.
@@ -443,7 +447,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 			r.Provisioning = account.Provisioning{RoleClaim: "roles", AdminValues: []string{"admin"}}
 		})
 		pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-		if _, _, _, err := f.linkPending(t, pr, f.pending); err != nil {
+		if _, _, _, err := f.linkPending(t, pr, f.linkable(t, pr)); err != nil {
 			t.Fatalf("LinkPendingOIDC with a role claim the link did not carry = %v, want linked", err)
 		}
 	})
@@ -455,6 +459,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		cookie := account.PendingCookie(t, f.svc, account.PendingState{
 			Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"},
 			Claims:   map[string][]string{"groups": {"staff"}}, Fresh: true,
+			Confirm: account.PendingConfirm{Intent: account.ConfirmAdminLink, Username: "alice"},
 		})
 		return f, live, alice, issued.Password, cookie
 	}

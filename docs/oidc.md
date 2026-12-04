@@ -37,7 +37,7 @@ A flow begins in one of `account`'s operations: `OIDCStart` for a sign-in, `OIDC
 A begin refuses each of these before it sets any cookie:
 
 - a redirect longer than `access.MaxOIDCRedirectBytes`, which is 512, with `access.ErrOIDCRedirectTooLong`
-- a flow whose session ID, user ID, invite hash and subject do not fit its intent, with `access.ErrOIDCFlowInvalid`. `account` fills them from the entry point, so a link or step-up carries the principal's session and user, an invite the invite's stored hash, a confirm the pending identity's subject (1 to 255 printable ASCII characters, OpenID Connect Core 1.0 section 2), and no intent a field another intent needs.
+- a flow whose session ID, user ID, invite hash, subject and confirm binding do not fit its intent, with `access.ErrOIDCFlowInvalid`. `account` fills them from the entry point, so a link or step-up carries the principal's session and user, an invite the invite's stored hash, a confirm the pending identity's subject (1 to 255 printable ASCII characters, OpenID Connect Core 1.0 section 2) and what the confirm is bound to (at most 96 bytes), and no intent a field another intent needs.
 - a request of any intent but sign-in whose `Sec-Fetch-Site` header is present and is not `same-origin`, with `access.ErrOIDCFlowInvalid`
 
 The redirect goes through `access.ValidateRedirectURI`, so an unsafe path becomes `/`.
@@ -203,19 +203,36 @@ The pending-link cookie holds the identity, its display hints, the provider's `a
 - A created account takes the role the current mapping gives the carried claims, or the invite's role as stored then.
 - A rule that names a claim the cookie does not carry answers `account.ErrConfirmRequired` (`auth_oidc_failed`, reason `confirm_required`). A confirm carries what the rules read now.
 - Claims too large for the cookie keep only the values the callback's rules list, which decide those rules as the whole claims do. A rule that changed since then answers `account.ErrConfirmRequired` too.
-- A pending link whose issuer is not the configured provider's reads as absent, `account.ErrNotFound`, and the operation clears it.
+- A pending link of another provider, or of the same issuer under another client ID or redirect URL, reads as absent, `account.ErrNotFound`, and the operation clears it. So does a cookie sealed before the binding below existed.
 
-Apart from that last case, a refusal keeps the cookie, so the person can try again within its 10 minutes. Claim values never appear in a log line, an error or a security-log entry.
+A refusal for the admission rule ends the attempt, as below, and clears the cookie. Every other refusal keeps the cookie, so the person can try again within its 10 minutes. Claim values never appear in a log line, an error or a security-log entry.
+
+### The pending attempt
+
+Each pending cookie belongs to one attempt, and the store keeps which attempt of an identity is live (`account.PendingAttempt`, [Storage](storage.md)): a record per identity and provider client, keyed by a SHA-256 over the provider binding and the subject, holding a hash of the live attempt's ID. The cookie carries that ID and the provider binding, a SHA-256 over the issuer, client ID and redirect URL. Every pending read and submit compares the binding with the configured provider and the ID with the stored one, so a copy of an older cookie loses its authority as soon as its attempt ends:
+
+- A not-linked callback and a confirm write a new attempt over the older one, so one identity has one live attempt per client.
+- An admission refusal, at a callback or at a submit, deletes it.
+- A link (from a session, by an admin or from the account screen's own link flow), a creation and a sign-in that provisions the identity delete it in the transaction that writes the account.
+
+A cookie whose attempt ended answers `account.ErrNotFound` on every submit, which clears it, and on `PendingOIDC`, which writes nothing and so leaves it. The sweep deletes attempts past their 10 minutes with `Sweeper.CleanupExpiredPendingAttempts`.
 
 ### Confirming a pending identity
 
-A link is permanent, so `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` take only a pending identity whose proof is fresh: its flow made the provider sign the person in again, the provider stated when (`auth_time`), and that time is within `Rules.RecentAuth` of now (OpenID Connect Core 1.0 section 2). A time ahead of the callback counts as the callback's time, as in [The session's sign-in time](#the-sessions-sign-in-time). Any other proof answers `account.ErrConfirmRequired` (`auth_oidc_failed`, reason `confirm_required`) before anything is counted, hashed or written, and keeps the cookie. A sign-in's callback never forces the provider to ask, so its pending identity is never fresh. An invite's callback that found its name taken forces it, so its pending identity is fresh for that window. `PendingOIDC` reports the state as `PendingLinkView.Fresh` (`fresh` on the wire). `CreatePendingOIDC` needs no fresh proof, as an account a sign-in provisions needs none.
+A link is permanent, so `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` take only a pending identity whose proof is fresh and was confirmed for that link: its flow made the provider sign the person in again, the provider stated when (`auth_time`), that time is within `Rules.RecentAuth` of now (OpenID Connect Core 1.0 section 2), and the confirm named the submit now made. A time ahead of the callback counts as the callback's time, as in [The session's sign-in time](#the-sessions-sign-in-time). Any other proof answers `account.ErrConfirmRequired` (`auth_oidc_failed`, reason `confirm_required`) and keeps the cookie; a link from a session refuses it before anything is written, an admin link before anything is counted or hashed unless the proof was confirmed for an admin link, then after the secret is verified when it was confirmed for another account or temporary password. A sign-in's callback never forces the provider to ask, so its pending identity is never fresh. An invite's callback that found its name taken forces it, so its proof is fresh for that window, but bound to no link. `PendingOIDC` reports freshness alone as `PendingLinkView.Fresh` (`fresh` on the wire), not which submit the proof was confirmed for. `CreatePendingOIDC` needs no fresh proof and takes one confirmed for any submit, as an account a sign-in provisions needs none.
 
-`OIDCStartConfirm` (`authOIDCStartConfirm`, `POST {OIDCPrefix}/start/confirm`, no body) begins a flow for the pending identity's subject, admitted as `OIDCStart` is. It answers `account.ErrNotFound` when no pending cookie opens, and clears one of another provider. Its callback signs no one in:
+`OIDCStartConfirm` (`authOIDCStartConfirm`, `POST {OIDCPrefix}/start/confirm`) begins a flow for the pending identity's subject, admitted as `OIDCStart` is. Its `account.PendingConfirm` names the submit the renewed proof serves, the body `{"intent": "link" | "admin_link" | "create", "username"?: string}` on the wire:
 
-- The provider proves the same identity: the pending cookie is sealed again for 10 minutes with the new proof, the display hints and the claims the rules name now, keeping its invite, offer and suggested name, and `OIDCFinish` answers `account.OutcomeConfirmed`. `accesshttp` lands on `Config.SignInPath` with `oidc=confirmed`.
-- Another identity, or a pending cookie that changed since the start, is `account.ErrInvalidCredentials`, and the cookie is kept.
-- An identity the admission rule no longer admits is `account.ErrNotAdmitted`, logged as `oidc_not_admitted` naming no account, and the cookie is cleared.
+- `ConfirmLink` (`"link"`) needs the caller's session (`account.ErrSessionRequired`, `auth_session_required`) and binds its user and session ID: only `LinkPendingOIDC` from that session uses the proof, so a person who signs in on the same browser afterwards cannot.
+- `ConfirmAdminLink` (`"admin_link"`) takes the typed account name and binds that account and the stored hash of its current temporary password: only `LinkPendingOIDCByAdmin` to that name, with that issue, uses the proof. The start reads the name and its temporary password the way the admin link reads them and computes no hash, so a name with a temporary password, a name with none and an unknown name answer alike (OWASP Authentication Cheat Sheet, "Authentication and Error Messages").
+- `ConfirmCreate` (`"create"`) binds nothing.
+
+A missing or unknown intent, a username for another intent and none for `ConfirmAdminLink` are `account.ErrConfirmIntentInvalid` (`auth_bad_request`, reason `intent` or `username`). The start answers `account.ErrNotFound` when no pending cookie opens or its attempt ended, and clears one of another provider or client. The flow seals a digest of the pending cookie it started from. Its callback signs no one in:
+
+- The provider proves the same identity through the cookie the confirm started from: the pending cookie is sealed again for 10 minutes with the new proof, the display hints, the claims the rules name now and the confirm's binding, keeping its invite, offer and suggested name, under a new attempt, and `OIDCFinish` answers `account.OutcomeConfirmed`. `accesshttp` lands on `Config.SignInPath` with `oidc=confirmed`.
+- Another identity, or another pending cookie than the one the confirm started from (another tab's, or a newer one of the same identity), is `account.ErrInvalidCredentials`, and the cookie is kept.
+- Two confirms started from one cookie: the first callback to commit renews it, and the other finds the attempt ended, `account.ErrNotFound`, and sets no cookie.
+- An identity the admission rule no longer admits is `account.ErrNotAdmitted`, logged as `oidc_not_admitted` naming no account; the attempt ends and the cookie is cleared.
 - A pending cookie that no longer opens is `account.ErrNotFound`. Any flow, exchange or token refusal answers as for every flow, `access.ErrOIDCStaleAuthentication` for a silent answer, and keeps the cookie.
 
 ## Changes from earlier versions

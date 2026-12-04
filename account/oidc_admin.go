@@ -12,12 +12,12 @@ import (
 
 // LinkPendingOIDCByAdmin links the identity in r's pending cookie, under
 // SSOOnly, to the account username names by an admin-issued temporary
-// password and signs it in by OIDC; only a commit clears the cookie. Before
-// any count or hash it reads the cookie as CreatePendingOIDC does, then needs
-// a fresh proof (ErrConfirmRequired) and admission. A name, secret, account,
-// issuer or mode that cannot link is one ErrInvalidCredentials after one hash,
-// counted on c's IP and the identity; a verified secret meets ErrAlreadyLinked,
-// ErrOIDCIdentityTaken and owedCancels' refusal. The name's lock spans all.
+// password and signs it in by OIDC. Before any count or hash it needs the
+// cookie, a fresh proof confirmed for ConfirmAdminLink (else
+// ErrConfirmRequired) and admission. A name, secret, account, issuer or mode
+// that cannot link is one ErrInvalidCredentials after one hash, counted on c's
+// IP and the identity; a verified secret then meets adminLinkPend's refusals.
+// The name's lock spans all.
 func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if !s.flight.enter() {
 		return SignedIn{}, ErrServiceClosed
@@ -27,15 +27,18 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, err := s.currentPending(w, r, c.Secure, set.Issuer)
+	link, err := s.currentPending(w, r, c.Secure, &set)
 	if err != nil {
 		return SignedIn{}, err
 	}
 	if freshErr := s.requireFresh(&link, &rules.Rules); freshErr != nil {
 		return SignedIn{}, freshErr
 	}
+	if link.Intent != ConfirmAdminLink {
+		return SignedIn{}, ErrConfirmRequired
+	}
 	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
-		return SignedIn{}, admitErr
+		return SignedIn{}, s.endedPending(w, c.Secure, admitErr)
 	}
 	id := link.identity()
 	var (
@@ -67,17 +70,17 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
-			return s.adminLinkPend(ctx, tx, j, u, &v.rec, id)
+			return s.adminLinkPend(ctx, tx, j, u, &v.rec, &link)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			return s.adminLinkIn(ctx, tx, j, u, &v.rec, id)
+			return s.adminLinkIn(ctx, tx, j, u, &v.rec, &link)
 		},
 	})
 	if unlock != nil {
 		s.settleOwedNamed(ctx, byClient(Actor{}, c), canonical)
 	}
 	if err != nil {
-		return SignedIn{}, err
+		return SignedIn{}, s.endedPending(w, c.Secure, err)
 	}
 	s.clearPending(w, c.Secure)
 	return in, nil
@@ -167,12 +170,13 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 }
 
 // adminLinkPend decides, after the record re-read, whether the admin link
-// of id to u goes on: owedHeadIn of u's owed cancellation, whose refusal
-// cancels rec; the issuer
-// re-check, whose failure deletes rec and answers as a wrong secret; then a
-// user already linked and an identity linked to another, which refuse
-// writing nothing.
-func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, id access.OIDCIdentity) (entry *pending, refused, err error) {
+// of link's identity to u goes on: owedHeadIn of u's owed cancellation,
+// whose refusal cancels rec; the issuer re-check, whose failure deletes rec
+// and answers as a wrong secret; then link's attempt live (else
+// errAttemptEnded) and its confirm bound to u and rec (else
+// ErrConfirmRequired), a user already linked and an identity linked to
+// another, which refuse writing nothing.
+func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink) (entry *pending, refused, err error) {
 	e, owed := s.owed.get(u.ID)
 	if refused, err = s.owedHeadIn(ctx, tx, j, u.ID, rec.Hash, &e, owed); err != nil || refused != nil {
 		return nil, refused, err
@@ -183,10 +187,19 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 		return nil, nil, err
 	case !current:
 		return nil, ErrInvalidCredentials, tx.DeleteTemporaryPassword(ctx, u.ID)
+	}
+	live, err := link.attempt().live(ctx, tx)
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case !live:
+		return nil, errAttemptEnded, nil
+	case !link.boundTo(ConfirmAdminLink, boundDigest(ConfirmAdminLink, u.ID, rec.Hash.Reveal())):
+		return nil, ErrConfirmRequired, nil
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
-	_, taken, err := tx.UserByOIDC(ctx, id)
+	_, taken, err := tx.UserByOIDC(ctx, link.identity())
 	switch {
 	case err != nil:
 		return nil, nil, err
@@ -196,15 +209,19 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	return nil, nil, nil
 }
 
-// adminLinkIn is the admin link's write for u: the link to id, rec spent,
-// and EventOIDCLinked naming rec's issuer. The account's other local
-// methods stay as the mode keeps them, dormant.
-func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, id access.OIDCIdentity) error {
-	u.OIDC, u.UpdatedAt = id, s.now()
+// adminLinkIn is the admin link's write for u: the link to link's
+// identity, rec spent, link's attempt ended, and EventOIDCLinked naming
+// rec's issuer. The account's other local methods stay as the mode keeps
+// them, dormant.
+func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink) error {
+	u.OIDC, u.UpdatedAt = link.identity(), s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
+		return err
+	}
+	if err := link.attempt().endIn(ctx, tx); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: u.ID, IssuerUserID: rec.IssuedByUser, KeyID: rec.IssuedByKey})

@@ -43,7 +43,7 @@ var (
 	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"}
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 	// confirm re-proves the default IdP's subject.
-	confirm = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Redirect: "/"}
+	confirm = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Confirm: []byte("bound"), Redirect: "/"}
 )
 
 func configFor(idp *accesstest.IdP) oidc.Config {
@@ -170,7 +170,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 // returned.
 func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
-	if got.Intent != req.Intent || got.SessionID != req.SessionID || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.BeganAt.IsZero() {
+	if got.Intent != req.Intent || got.SessionID != req.SessionID || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || !bytes.Equal(got.Confirm, req.Confirm) || got.BeganAt.IsZero() {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
 	}
 }
@@ -1336,6 +1336,8 @@ func TestProviderPrinting(t *testing.T) {
 				"oidc.Provider.endpoint", "oidc.Provider.algs",
 				// The discovered jwks_uri and the public keys fetched from it.
 				"oidc.Provider.keys",
+				// The SHA-256 of the issuer, client ID and redirect URL above.
+				"oidc.Provider.binding",
 			},
 		}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*oidc.Provider](), reflect.TypeFor[oidc.Config]()) {
@@ -1830,7 +1832,7 @@ func TestBeginConfirm(t *testing.T) {
 		t.Parallel()
 		subject := strings.Repeat("~", 255)
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{Subject: &subject})
-		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Redirect: "/"}
+		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Confirm: make([]byte, oidc.MaxConfirmBytes), Redirect: "/"}
 		f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req)
 		if f.err != nil {
 			t.Fatalf("Finish: %v", f.err)
@@ -1842,17 +1844,21 @@ func TestBeginConfirm(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		p := mustProvider(t, configFor(idp))
 		for name, req := range map[string]wiring.OIDCBegin{
-			"no subject":           {Intent: wiring.OIDCConfirm},
-			"subject over 255":     {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256)},
-			"control byte":         {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce"},
-			"delete byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce"},
-			"not ASCII":            {Intent: wiring.OIDCConfirm, Subject: "alicé"},
-			"with a session":       {Intent: wiring.OIDCConfirm, Subject: "alice", SessionID: "s", UserID: 1},
-			"with a user":          {Intent: wiring.OIDCConfirm, Subject: "alice", UserID: 1},
-			"with an invite":       {Intent: wiring.OIDCConfirm, Subject: "alice", InviteHash: invite.InviteHash},
+			"no subject":           {Intent: wiring.OIDCConfirm, Confirm: confirm.Confirm},
+			"subject over 255":     {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256), Confirm: confirm.Confirm},
+			"control byte":         {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce", Confirm: confirm.Confirm},
+			"delete byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce", Confirm: confirm.Confirm},
+			"not ASCII":            {Intent: wiring.OIDCConfirm, Subject: "alicé", Confirm: confirm.Confirm},
+			"with a session":       {Intent: wiring.OIDCConfirm, Subject: "alice", Confirm: confirm.Confirm, SessionID: "s", UserID: 1},
+			"with a user":          {Intent: wiring.OIDCConfirm, Subject: "alice", Confirm: confirm.Confirm, UserID: 1},
+			"with an invite":       {Intent: wiring.OIDCConfirm, Subject: "alice", Confirm: confirm.Confirm, InviteHash: invite.InviteHash},
+			"no binding":           {Intent: wiring.OIDCConfirm, Subject: "alice"},
+			"binding over 96":      {Intent: wiring.OIDCConfirm, Subject: "alice", Confirm: make([]byte, oidc.MaxConfirmBytes+1)},
 			"sign-in with subject": {Intent: wiring.OIDCSignIn, Subject: "alice"},
 			"step-up with subject": {Intent: wiring.OIDCStepUp, SessionID: "s", UserID: 1, Subject: "alice"},
 			"invite with subject":  {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
+			"sign-in with binding": {Intent: wiring.OIDCSignIn, Confirm: confirm.Confirm},
+			"link with binding":    {Intent: wiring.OIDCLink, SessionID: "s", UserID: 1, Confirm: confirm.Confirm},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))

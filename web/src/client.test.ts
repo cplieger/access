@@ -148,7 +148,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authLogout: { method: "logout", call: (c) => c.logout() },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
-  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c) => c.oidcStartConfirm() },
+  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
   authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
   authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
   authOIDCCreatePending: {

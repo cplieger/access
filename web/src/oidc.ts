@@ -1,7 +1,13 @@
 import type { ApiResult } from "@cplieger/reactive/fetch";
 import type { AuthClient } from "./client.js";
 import { knownCode } from "./wire.js";
-import type { AuthCode, MeResponse, OIDCStartResponse, PendingLinkResponse } from "./wire.js";
+import type {
+  AuthCode,
+  ConfirmIntent,
+  MeResponse,
+  OIDCStartResponse,
+  PendingLinkResponse,
+} from "./wire.js";
 
 /**
  * The URL that starts an OIDC sign-in, for a plain navigation or a link: GET
@@ -79,12 +85,18 @@ export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkRespons
 }
 
 /**
- * Asks the IdP to sign the pending identity in again, so a link may use it: navigate to the
- * answer's URL, which returns to the sign-in page with oidc=confirmed and the renewed pending
- * state. Run it when pendingLink answers fresh false, or a submit answers confirm_required.
+ * Asks the IdP to sign the pending identity in again for the submit named by intent: navigate to
+ * the answer's URL, which returns to the sign-in page with oidc=confirmed and the renewed pending
+ * state. The renewed proof serves that submit alone: "link" from this session, "admin_link" to
+ * username and its current temporary password, "create" any creation. Run it when pendingLink
+ * answers fresh false, or a submit answers confirm_required.
  */
-export function confirmPendingLink(c: AuthClient): Promise<ApiResult<OIDCStartResponse>> {
-  return c.oidcStartConfirm();
+export function confirmPendingLink(
+  c: AuthClient,
+  intent: ConfirmIntent,
+  username?: string,
+): Promise<ApiResult<OIDCStartResponse>> {
+  return c.oidcStartConfirm(username === undefined ? { intent } : { intent, username });
 }
 
 /** Links the pending IdP identity to the signed-in user and returns the updated user. */

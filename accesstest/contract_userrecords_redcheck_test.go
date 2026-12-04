@@ -308,6 +308,7 @@ const (
 	blindTemporaryPassword
 	blindSSOMode
 	blindUserByID
+	blindPendingAttempt
 )
 
 func txBlindVariant(read blindRead) func() (func(*testing.T) account.Store, ContractConfig) {
@@ -356,6 +357,13 @@ func (t txBlindTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
 		return account.SSOAlongside, false, nil
 	}
 	return t.memTx.SSOMode(ctx)
+}
+
+func (t txBlindTx) PendingAttemptByKey(ctx context.Context, key access.Hash) (account.PendingAttempt, bool, error) {
+	if t.read == blindPendingAttempt {
+		return account.PendingAttempt{}, false, nil
+	}
+	return t.memTx.PendingAttemptByKey(ctx, key)
 }
 
 func (t txBlindTx) UserByID(ctx context.Context, id int64) (*access.User, bool, error) {

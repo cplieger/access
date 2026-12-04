@@ -68,6 +68,10 @@ func (s *Service) sweep(ctx context.Context) {
 	if err != nil {
 		s.logger().Warn("account: expired-token sweep failed; retrying next tick", "err_class", errClass(err))
 	}
+	attempts, err := s.store.CleanupExpiredPendingAttempts(ctx, now)
+	if err != nil {
+		s.logger().Warn("account: expired pending-attempt sweep failed; retrying next tick", "err_class", errClass(err))
+	}
 	s.pending.prune(now)
 	if ctx.Err() != nil {
 		return
@@ -85,7 +89,7 @@ func (s *Service) sweep(ctx context.Context) {
 		return
 	}
 	s.sweepLog(ctx, now)
-	s.logger().Info("account: sweep finished", "sessions", sessions, "tokens", tokens, "keys", keys, "registrations", registrations)
+	s.logger().Info("account: sweep finished", "sessions", sessions, "tokens", tokens, "attempts", attempts, "keys", keys, "registrations", registrations)
 }
 
 // sweepRegistrations deletes the accounts that have waited for approval

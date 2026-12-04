@@ -66,14 +66,22 @@ func TestPendingSealer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSealer: %v", err)
 	}
+	// One store across the restarts, as a deployment keeps its store: the
+	// pending attempt lives there, and one Service runs over it at a time.
+	fs := newFaultStore()
+	var live *oidcFixture
 	service := func(sealer *access.Sealer) *oidcFixture {
-		return newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) { c.PendingSealer = sealer }})
+		t.Helper()
+		if live != nil {
+			if err := live.svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown: %v", err)
+			}
+		}
+		live = newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) { c.PendingSealer = sealer }})
+		return live
 	}
 	before := service(key)
 	cookie := notLinked(t, before.svc, localClient, before.signInFlow(t))
-	if err := before.svc.Shutdown(t.Context()); err != nil {
-		t.Fatalf("Shutdown: %v", err)
-	}
 	if v, err := service(key).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); err != nil || v.Issuer != oidcIssuer {
 		t.Errorf("PendingOIDC after a restart under the same PendingSealer = %+v, %v; want the link", v, err)
 	}
@@ -182,12 +190,12 @@ func TestLinkPendingChargesNothing(t *testing.T) {
 	t.Parallel()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{limiter: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	pending := pendingOf(t, f.svc, f.rig.identity())
+	pr, _ := f.signedInVia(t, u, access.MethodPassword)
+	pending := linkCookie(t, f.svc, f.rig.identity(), pr)
 	pendingView(t, f.svc, localClient, pending)
 	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), pending)); !errors.Is(err, ratelimit.ErrRefused) {
 		t.Fatalf("a second PendingOIDC from the address = %v, want refused: the fixture needs the window spent", err)
 	}
-	pr, _ := f.signedInVia(t, u, access.MethodPassword)
 	r := pendingRequest(t.Context(), pending)
 	r.RemoteAddr = netip.AddrPortFrom(localClient.IP(), 4000).String()
 	if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), r); err != nil {

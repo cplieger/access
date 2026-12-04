@@ -119,7 +119,7 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 			t.Errorf("a dormant issue at password sign-in = %v, want ErrInvalidCredentials", err)
 		}
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, adminLinkCookie(t, f.svc, id, "alice"), "alice", issued.Password.Reveal()); err != nil {
 			t.Fatalf("the admin link of a dormant issue = %v, want a link", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID); got.OIDC != id {

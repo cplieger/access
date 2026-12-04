@@ -150,6 +150,28 @@ type TemporaryPasswordStore interface {
 	DeleteTemporaryPassword(ctx context.Context, userID int64) error // idempotent
 }
 
+// PendingAttempt is the live attempt of a single sign-on identity no
+// account is linked to yet (rule 27). The pending cookie carries the
+// attempt's ID and its claims; the store holds only which ID is live.
+type PendingAttempt struct {
+	ExpiresAt time.Time
+	// Key is the hex SHA-256 over the provider's binding and the subject.
+	Key access.Hash `json:"-"`
+	// Attempt is the hex SHA-256 of the live attempt's ID.
+	Attempt access.Hash `json:"-"`
+}
+
+// PendingAttemptStore holds each pending identity's live attempt, at most
+// one per Key (rule 27).
+type PendingAttemptStore interface {
+	// PendingAttemptByKey answers the record stored under key, a lapsed
+	// one included.
+	PendingAttemptByKey(ctx context.Context, key access.Hash) (a PendingAttempt, found bool, err error)
+	// SetPendingAttempt writes a over any record a.Key holds.
+	SetPendingAttempt(ctx context.Context, a PendingAttempt) error
+	DeletePendingAttempt(ctx context.Context, key access.Hash) error // idempotent
+}
+
 // SSOModeStore holds the one stored [SSOMode] and whether it was ever set
 // (rule 26).
 type SSOModeStore interface {
@@ -265,13 +287,14 @@ type Tx interface {
 	TokenStore
 	SecondFactorStore
 	TemporaryPasswordStore
+	PendingAttemptStore
 	SSOModeStore
 	AttributionStore
 	FailureStore
 	LogStore
 }
 
-// Sweeper holds the three cleanups the background sweep calls, each a
+// Sweeper holds the four cleanups the background sweep calls, each a
 // single-call write outside Update. They are not on Tx: inside a
 // transaction, "exactly the refs it deleted, in one atomic step" cannot
 // hold, since the Update may roll back or run again.
@@ -285,6 +308,9 @@ type Sweeper interface {
 	// CleanupExpiredOneTimeTokens deletes every token whose ExpiresAt is not
 	// after now and returns how many it deleted.
 	CleanupExpiredOneTimeTokens(ctx context.Context, now time.Time) (int64, error)
+	// CleanupExpiredPendingAttempts deletes every pending attempt whose
+	// ExpiresAt is not after now and returns how many it deleted (rule 27).
+	CleanupExpiredPendingAttempts(ctx context.Context, now time.Time) (int64, error)
 	// ClearRetiredAPIKeySecrets zeroes PreviousHash and PreviousUntil, in
 	// one atomic step, on at most limit keys whose previous secret no
 	// longer verifies: PreviousHash set, and PreviousUntil not after now or

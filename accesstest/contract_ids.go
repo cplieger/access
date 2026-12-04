@@ -420,6 +420,7 @@ func sweeperCalls(s account.Store) []namedCall {
 			return err
 		}, "CleanupExpiredSessions"},
 		{func(ctx context.Context) error { _, err := s.CleanupExpiredOneTimeTokens(ctx, epoch); return err }, "CleanupExpiredOneTimeTokens"},
+		{func(ctx context.Context) error { _, err := s.CleanupExpiredPendingAttempts(ctx, epoch); return err }, "CleanupExpiredPendingAttempts"},
 		{func(ctx context.Context) error { _, err := s.ClearRetiredAPIKeySecrets(ctx, epoch, 10); return err }, "ClearRetiredAPIKeySecrets"},
 	}
 }
@@ -462,6 +463,11 @@ func perUserCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { _, _, err := tx.TemporaryPasswordByUserID(ctx, id); return err }, "TemporaryPasswordByUserID"},
 		{func(ctx context.Context) error { return tx.SetSSOMode(ctx, account.SSOForLinked) }, "SetSSOMode"},
 		{func(ctx context.Context) error { _, _, err := tx.SSOMode(ctx); return err }, "SSOMode"},
+		{func(ctx context.Context) error { return tx.SetPendingAttempt(ctx, newPendingAttempt("ctx", epoch)) }, "SetPendingAttempt"},
+		{func(ctx context.Context) error {
+			_, _, err := tx.PendingAttemptByKey(ctx, attemptKey("ctx"))
+			return err
+		}, "PendingAttemptByKey"},
 	}
 }
 
@@ -560,6 +566,7 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { return tx.DeleteTOTP(ctx, sd.user.ID) }, "DeleteTOTP"},
 		{func(ctx context.Context) error { return tx.DeleteRecoveryCode(ctx, sd.user.ID) }, "DeleteRecoveryCode"},
 		{func(ctx context.Context) error { return tx.DeleteTemporaryPassword(ctx, sd.user.ID) }, "DeleteTemporaryPassword"},
+		{func(ctx context.Context) error { return tx.DeletePendingAttempt(ctx, attemptKey("ctx")) }, "DeletePendingAttempt"},
 		{func(ctx context.Context) error { return tx.DeleteUser(ctx, sd.user.ID) }, "DeleteUser"},
 	}
 }

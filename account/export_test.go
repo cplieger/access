@@ -82,9 +82,13 @@ type PendingState struct {
 	Email             string
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
-	Offer             bool
-	Forced            bool
-	Fresh             bool
+	// Confirm, when its Intent is set, seals the proof as a confirm for it
+	// binds it, For being the principal a ConfirmLink began from.
+	Confirm PendingConfirm
+	For     access.Principal
+	Offer   bool
+	Forced  bool
+	Fresh   bool
 }
 
 // PendingCookie is the pending cookie s sets for st on a secure request, as
@@ -102,15 +106,44 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		at := st.AuthTime.Unix()
 		p.AuthTime = &at
 	}
+	p.Intent = st.Confirm.Intent
+	switch st.Confirm.Intent {
+	case ConfirmLink:
+		var userID int64
+		if st.For.User != nil {
+			userID = st.For.User.ID
+		}
+		p.Bound = boundDigest(ConfirmLink, userID, st.For.SessionID)
+	case ConfirmAdminLink:
+		bound, err := s.adminLinkBound(t.Context(), st.Confirm.Username)
+		if err != nil {
+			t.Fatalf("adminLinkBound: %v", err)
+		}
+		p.Bound = bound
+	}
+	set, _ := wiring.ResolveOIDC(s.oidc)
 	rec := httptest.NewRecorder()
-	if err := s.setPending(t.Context(), rec, true, &p, &Rules{}); err != nil {
-		t.Fatalf("setPending: %v", err)
+	if err := s.issuePending(t.Context(), rec, true, set.Binding, &oidcResult{pending: p}, &Rules{}); err != nil {
+		t.Fatalf("issuePending: %v", err)
 	}
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
 		t.Fatalf("setPending set %d cookies, want 1", len(cookies))
 	}
 	return cookies[0]
+}
+
+// UnboundPendingCookie is a fresh pending cookie for id sealed with no
+// attempt and no provider binding, as one set before either was sealed.
+func UnboundPendingCookie(t testing.TB, s *Service, id access.OIDCIdentity) *http.Cookie {
+	t.Helper()
+	at := s.now().Unix()
+	cfg := s.pendingCookie()
+	sealed, _, err := s.sealPending(cfg, true, &pendingLink{Issuer: id.Issuer, Subject: id.Subject, Forced: true, AuthTime: &at})
+	if err != nil {
+		t.Fatalf("sealPending: %v", err)
+	}
+	return &http.Cookie{Name: cfg.CookieName(true), Value: sealed}
 }
 
 // PendingMembers is the JSON object cookie, a pending cookie of s, seals,

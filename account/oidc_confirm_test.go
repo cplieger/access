@@ -31,6 +31,12 @@ func unconfirmed(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcFix
 func linkWith(t *testing.T, f *oidcFixture, u *access.User, cookie *http.Cookie) (*http.Cookie, error) {
 	t.Helper()
 	pr, _ := f.signedInVia(t, u, access.MethodPassword)
+	return linkFrom(t, f, pr, cookie)
+}
+
+// linkFrom is linkWith from pr's session.
+func linkFrom(t *testing.T, f *oidcFixture, pr access.Principal, cookie *http.Cookie) (*http.Cookie, error) {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), cookie))
 	return pendingCookieOf(f.svc, rec), err
@@ -85,7 +91,7 @@ func TestOIDCConfirm(t *testing.T) {
 		}
 		requireUnlinked(t, f, alice)
 		// The refusal counted no attempt: the IP's one attempt still links.
-		if err := f.adminLink(t, localClient, f.confirmed(t, cookie), "alice", secret); err != nil {
+		if err := f.adminLink(t, localClient, f.confirmedAs(t, cookie, forAdminLink("alice"), access.Principal{}), "alice", secret); err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin after the confirm = %v, want linked", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {
@@ -95,7 +101,8 @@ func TestOIDCConfirm(t *testing.T) {
 	t.Run("confirm_links", func(t *testing.T) {
 		t.Parallel()
 		f, u, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
-		out, renewed, err := finishPending(t, f.svc, localClient, f.rig.confirmFlow(t, f.svc, cookie))
+		pr, _ := f.signedInVia(t, u, access.MethodPassword)
+		out, renewed, err := finishPending(t, f.svc, localClient, f.rig.confirmFlowAs(t, f.svc, cookie, forLink, pr))
 		if err != nil || out.Kind != account.OutcomeConfirmed || renewed == nil || renewed.MaxAge != 600 {
 			t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed and a renewed 10-minute cookie", out, err, renewed)
 		}
@@ -110,7 +117,7 @@ func TestOIDCConfirm(t *testing.T) {
 		if v := pendingView(t, f.svc, localClient, renewed); !v.Fresh || v.Issuer != oidcIssuer {
 			t.Errorf("pending view %+v, want the identity fresh", v)
 		}
-		if left, err := linkWith(t, f, u, renewed); err != nil || left == nil || left.MaxAge >= 0 {
+		if left, err := linkFrom(t, f, pr, renewed); err != nil || left == nil || left.MaxAge >= 0 {
 			t.Fatalf("LinkPendingOIDC of the confirmed identity = %v, pending cookie %v; want linked and the cookie cleared", err, left)
 		}
 		if got := storedUser(t, f.mem, u.ID).OIDC; got != f.rig.identity() {
@@ -259,10 +266,11 @@ func TestOIDCConfirm(t *testing.T) {
 		t.Parallel()
 		live := newLiveRules(account.Rules{OIDCAdmission: staff})
 		f, u, cookie := unconfirmed(t, pwOptions{rules: live.get}, accesstest.IdPOptions{Groups: []string{"staff"}})
-		renewed := f.confirmed(t, cookie)
+		pr, _ := f.signedInVia(t, u, access.MethodPassword)
+		renewed := f.confirmedAs(t, cookie, forLink, pr)
 		live.edit(func(r *account.Rules) { r.OIDCAdmission = ops })
-		if left, err := linkWith(t, f, u, renewed); !errors.Is(err, account.ErrNotAdmitted) || left != nil {
-			t.Fatalf("LinkPendingOIDC under a narrowed admission = %v, pending cookie %v; want ErrNotAdmitted and the cookie kept", err, left)
+		if left, err := linkFrom(t, f, pr, renewed); !errors.Is(err, account.ErrNotAdmitted) || left == nil || left.MaxAge >= 0 {
+			t.Fatalf("LinkPendingOIDC under a narrowed admission = %v, pending cookie %v; want ErrNotAdmitted and the cookie cleared", err, left)
 		}
 		requireUnlinked(t, f, u)
 	})
@@ -289,8 +297,13 @@ func TestOIDCConfirm(t *testing.T) {
 		if v := pendingView(t, f.svc, localClient, cookie); !v.Fresh {
 			t.Errorf("pending view %+v, want the invite's forced sign-in fresh", v)
 		}
-		if _, err := linkWith(t, f, u, cookie); err != nil {
-			t.Errorf("LinkPendingOIDC of the invite's identity = %v, want linked", err)
+		// The invite's proof is bound to no link, so a link confirms first.
+		pr, _ := f.signedInVia(t, u, access.MethodPassword)
+		if _, err := linkFrom(t, f, pr, cookie); !errors.Is(err, account.ErrConfirmRequired) {
+			t.Errorf("LinkPendingOIDC of the invite's identity unconfirmed = %v, want ErrConfirmRequired", err)
+		}
+		if _, err := linkFrom(t, f, pr, f.confirmedAs(t, cookie, forLink, pr)); err != nil {
+			t.Errorf("LinkPendingOIDC of the invite's identity confirmed for the link = %v, want linked", err)
 		}
 	})
 	t.Run("confirm_keeps_the_invite", func(t *testing.T) {
@@ -322,7 +335,7 @@ func TestOIDCStartConfirmRefusals(t *testing.T) {
 		if pending != nil {
 			r.AddCookie(pending)
 		}
-		_, err := s.OIDCStartConfirm(c, rec, r)
+		_, err := s.OIDCStartConfirm(t.Context(), c, access.Principal{}, rec, r, forCreate)
 		return rec, err
 	}
 	noFlow := func(t *testing.T, rec *httptest.ResponseRecorder) {

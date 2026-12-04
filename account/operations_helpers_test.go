@@ -683,7 +683,7 @@ func publicOperations() []operation {
 			pending := account.PendingCookie(t, w.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("confirm-")}})
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.OIDCStartConfirm(w.client, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					_, err := w.svc.OIDCStartConfirm(ctx, w.client, access.Principal{}, httptest.NewRecorder(), pendingRequest(ctx, pending), forCreate)
 					return err
 				},
 				want: none,
@@ -724,7 +724,7 @@ func publicOperations() []operation {
 			if err != nil {
 				t.Fatalf("SetTemporaryPassword = %v", err)
 			}
-			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("admin-link-")})
+			pending := adminLinkCookie(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("admin-link-")}, target.Username)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -992,7 +992,7 @@ func recentOperations() []operation {
 		}},
 		{name: "LinkPendingOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
-			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
+			pending := linkCookie(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, p)
 			return opCall{
 				run: func(ctx context.Context) error {
 					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))

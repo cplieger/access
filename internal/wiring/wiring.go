@@ -136,6 +136,10 @@ type OIDCOps struct {
 	Issuer string
 	// Name is the provider's display name in its RFC 8266 enforced form.
 	Name string
+	// Binding is the SHA-256 over the issuer, client ID and redirect URL,
+	// equal for two providers exactly when a flow one began finishes on the
+	// other.
+	Binding []byte
 }
 
 // OIDCIntent is what a single sign-on flow is for. The flow cookie seals its
@@ -152,14 +156,16 @@ const (
 )
 
 // OIDCBegin is what a flow is begun for. SessionID and UserID belong to
-// OIDCLink and OIDCStepUp, InviteHash to OIDCInvite, Subject to
-// OIDCConfirm: the pending identity's subject.
+// OIDCLink and OIDCStepUp, InviteHash to OIDCInvite, Subject and Confirm to
+// OIDCConfirm: the pending identity's subject and what account seals about
+// the confirm, opaque to the provider.
 type OIDCBegin struct {
 	Intent     OIDCIntent
 	SessionID  string
 	Redirect   string
 	Subject    string
 	InviteHash []byte
+	Confirm    []byte
 	UserID     int64
 }
 
@@ -171,6 +177,7 @@ type OIDCFlow struct {
 	Redirect   string
 	Subject    string
 	InviteHash []byte
+	Confirm    []byte
 	UserID     int64
 }
 

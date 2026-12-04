@@ -381,6 +381,20 @@ export const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<Second
   }),
 );
 
+export const CONFIRM_INTENTS = ["link", "admin_link", "create"] as const;
+/** The submit a confirmed proof is for: a link from this session, an admin link to a name, or a creation. */
+export type ConfirmIntent = (typeof CONFIRM_INTENTS)[number];
+
+export interface PendingConfirmRequest {
+  readonly intent: ConfirmIntent;
+  /** The typed account name, for admin_link alone. */
+  readonly username?: string;
+}
+export const parsePendingConfirmRequest: Validator<PendingConfirmRequest> = object({
+  intent: req(oneOf(...CONFIRM_INTENTS)),
+  username: opt(str),
+});
+
 export interface PendingCreateRequest {
   readonly username: string;
 }

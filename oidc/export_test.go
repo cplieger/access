@@ -25,3 +25,6 @@ var ErrResponseTooLarge = bodycap.ErrTooLarge
 
 // MaxInviteHashBytes is the longest invite hash a flow accepts.
 const MaxInviteHashBytes = maxInviteHashBytes
+
+// MaxConfirmBytes is the most a confirm flow carries for account.
+const MaxConfirmBytes = maxConfirmBytes

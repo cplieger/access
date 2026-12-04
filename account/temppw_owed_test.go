@@ -440,7 +440,7 @@ func TestTemporaryPasswordOwedCancelAdminLink(t *testing.T) {
 		t.Fatalf("owed cancellations = %v, want [%d]", got, alice.ID)
 	}
 	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-	cookie := pendingOf(t, f.svc, id)
+	cookie := adminLinkCookie(t, f.svc, id, "alice")
 	if err := f.adminLink(t, localClient, cookie, "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrTemporaryPasswordExposed) {
 		t.Fatalf("the admin link presenting the owed secret = %v, want ErrTemporaryPasswordExposed", err)
 	}
@@ -600,7 +600,7 @@ func TestTemporaryPasswordDebtAtVerification(t *testing.T) {
 			t.Fatalf("a plain entry whose success Update and settlement fail = %v, want access.ErrAuthBackend", err)
 		}
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		cookie := pendingOf(t, f.svc, id)
+		cookie := adminLinkCookie(t, f.svc, id, "alice")
 		fs.failCalls("DeleteTemporaryPassword", 2)
 		if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
 			t.Fatalf("an admin link whose Update and settlement fail = %v, want access.ErrAuthBackend", err)

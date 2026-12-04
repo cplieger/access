@@ -19,11 +19,12 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return oidcResult{}, err
 	}
+	ended := &attemptRef{key: attemptKey(r.oidc.Binding, claims.Identity.Subject)}
 	if !admitted {
-		return oidcResult{}, s.refuseIdentity(ctx, c)
+		return oidcResult{}, s.refuseIdentity(ctx, c, ended)
 	}
 	name, named := provisionName(claims)
-	in, err := s.acceptOIDC(ctx, r, c, hash, claims.Identity, claims.AuthTime, name, nil)
+	in, err := s.acceptOIDC(ctx, r, c, hash, claims.Identity, claims.AuthTime, name, nil, ended)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
@@ -46,7 +47,7 @@ func (s *Service) createPendingInvite(ctx context.Context, r opRules, c Client, 
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return SignedIn{}, err
 	}
-	return s.acceptOIDC(ctx, r, c, hash, link.identity(), link.authTime(), name, ErrUsernameTaken)
+	return s.acceptOIDC(ctx, r, c, hash, link.identity(), link.authTime(), name, ErrUsernameTaken, link.attempt())
 }
 
 // inviteAuthorized reads the invite stored under hash and asks the Policy
@@ -59,12 +60,13 @@ func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error 
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role})
 }
 
-// refuseIdentity journals an identity OIDCAdmission refused, naming no
+// refuseIdentity ends the attempt a of an identity OIDCAdmission refused
+// (one that is not live is errAttemptEnded), journals the refusal, naming no
 // account, and answers ErrNotAdmitted.
-func (s *Service) refuseIdentity(ctx context.Context, c Client) error { //nolint:gocritic // hugeParam: the callback's Client
-	err := s.change(ctx, byClient(Actor{}, c), func(_ Tx, j *journal) error {
+func (s *Service) refuseIdentity(ctx context.Context, c Client, a *attemptRef) error { //nolint:gocritic // hugeParam: the callback's Client
+	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		s.notAdmitted(j, 0, EventActor{})
-		return nil
+		return a.consumeIn(ctx, tx)
 	})
 	if err != nil {
 		return err
@@ -78,13 +80,17 @@ func (s *Service) refuseIdentity(ctx context.Context, c Client) error { //nolint
 // returns the zero SignedIn; else acceptIn creates the account under name
 // with the invite's role, signed in by OIDC with authTime, the verified
 // auth_time. A spent invite or a refused issuer is access.ErrTokenInvalid.
-func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash access.Hash, id access.OIDCIdentity, authTime time.Time, name string, taken error) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+// The attempt a must be live, and a creation ends it.
+func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash access.Hash, id access.OIDCIdentity, authTime time.Time, name string, taken error, a *attemptRef) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var acc accepted
 	in, err := s.createSession(ctx, r, c, &sessionOp{
 		method:   access.MethodOIDC,
 		authTime: authTime,
 		in: func(tx Tx) (*access.User, error) {
 			acc = accepted{user: *s.newOIDCUser(name, "", id)}
+			if liveErr := a.liveIn(ctx, tx); liveErr != nil {
+				return nil, liveErr
+			}
 			free, checkErr := inviteeIn(ctx, tx, &acc.user)
 			switch {
 			case checkErr != nil:
@@ -97,7 +103,7 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, hash acce
 			if acceptErr := s.acceptIn(ctx, tx, hash, &acc); acceptErr != nil || acc.spent {
 				return nil, acceptErr
 			}
-			return &acc.user, nil
+			return &acc.user, a.endIn(ctx, tx)
 		},
 		announce: acc.announce,
 	})

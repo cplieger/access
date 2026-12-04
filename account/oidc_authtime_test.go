@@ -259,13 +259,13 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		storeMode(t, f.mem, account.SSOOnly)
 		pending := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		signedIn := clock.now()
-		cb := f.rig.confirmFlow(t, f.svc, pending)
+		issued := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{})
+		cb := f.rig.confirmFlowAs(t, f.svc, pending, forAdminLink("alice"), access.Principal{})
 		clock.add(callbackDelay)
 		out, cookie, err := finishPending(t, f.svc, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {
 			t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed with the cookie", out, err, cookie)
 		}
-		issued := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{})
 		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "alice", issued.Password)
 		if err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)

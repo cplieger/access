@@ -307,7 +307,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		issued := issueFor(t, f, socket, bob, account.TemporaryPasswordOptions{})
 		ls.answerName("alice", "bob")
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
-		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if err := f.adminLink(t, localClient, adminLinkCookie(t, f.svc, id, "alice"), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("an admin link naming alice with bob's temporary password = %v, want ErrInvalidCredentials", err)
 		}
 		requireUnlinked(t, f, bob)

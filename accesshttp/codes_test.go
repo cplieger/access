@@ -80,6 +80,7 @@ var accountSentinels = []struct {
 	{name: "session_gone", err: account.ErrSessionGone, code: access.CodeSessionExpired},
 	{name: "pending_too_large", err: account.ErrPendingTooLarge, code: access.CodeOIDCFailed},
 	{name: "confirm_required", err: account.ErrConfirmRequired, code: access.CodeOIDCFailed},
+	{name: "confirm_intent_invalid", err: account.ErrConfirmIntentInvalid, code: access.CodeBadRequest},
 	{name: "not_found", err: account.ErrNotFound, code: access.CodeNotFound},
 	{name: "code_invalid", err: account.ErrCodeInvalid, code: access.CodeCodeInvalid},
 	{name: "code_refused", err: &account.CodeError{Reason: account.ReasonCodeReused}, code: access.CodeCodeInvalid},

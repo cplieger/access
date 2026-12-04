@@ -125,6 +125,11 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}
 		return out, err
 	}
+	// The pending cookies are sealed before the count: sealing one resolves
+	// the provider for its binding. Every rotation below keeps pr's session ID.
+	readCookie := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})
+	linkPending := linkCookie(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}, pr)
+	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 	for _, step := range []struct {
 		run  func() error
 		name string
@@ -168,20 +173,18 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}},
 		{name: "unlink", run: func() error { return p.svc.UnlinkOIDC(ctx, pr) }},
 		{name: "pending_read", run: func() error {
-			_, err := p.svc.PendingOIDC(localClient, pendingRequest(ctx, pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})))
+			_, err := p.svc.PendingOIDC(localClient, pendingRequest(ctx, readCookie))
 			return err
 		}},
 		{name: "link_pending", run: func() error {
-			pending := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"})
-			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, linkPending))
 			if err != nil {
 				return err
 			}
 			return signedIn(issued.Token)
 		}},
 		{name: "create_pending", run: func() error {
-			pending := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
-			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, pending), "newcomer")
+			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, createPendingCookie), "newcomer")
 			return err
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},

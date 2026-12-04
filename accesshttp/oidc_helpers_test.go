@@ -208,27 +208,45 @@ func (e *env) notLinkedCookie(t testing.TB) *http.Cookie {
 	return e.followToPending(t, b, location(t, b.send(rt, r)))
 }
 
-// confirmedCookie is notLinkedCookie confirmed at the same IdP, so a link
-// may use its proof.
-func (e *env) confirmedCookie(t testing.TB) *http.Cookie {
+// adminConfirmedCookie is notLinkedCookie confirmed at the same IdP for an
+// admin link to username, whose temporary password the confirm binds as it
+// stands.
+func (e *env) adminConfirmedCookie(t testing.TB, username string) *http.Cookie {
 	t.Helper()
-	return e.confirm(t, e.notLinkedCookie(t))
+	return e.confirmInAs(t, newBrowser(t, e.notLinkedCookie(t)), confirmAdminLink(username))
 }
 
-// confirm runs the confirm route for pending through e's IdP back to the
-// callback, which must land on oidc=confirmed, and answers the pending
-// cookie it sealed again.
-func (e *env) confirm(t testing.TB, pending *http.Cookie) *http.Cookie {
+// linkConfirmedIn gives b, which holds a session, notLinkedCookie confirmed
+// at the same IdP for a link from that session.
+func (e *env) linkConfirmedIn(t testing.TB, b *browser) {
 	t.Helper()
-	return e.confirmIn(t, newBrowser(t, pending))
+	b.jar.SetCookies(b.app, []*http.Cookie{e.notLinkedCookie(t)})
+	e.confirmInAs(t, b, confirmLink)
 }
 
-// confirmIn is confirm of the pending cookie b holds, which b keeps
-// renewed.
+// The confirm bodies: a creation's, a link's from the browser's session,
+// and an admin link's to a name.
+var (
+	confirmCreate = PendingConfirmRequest{Intent: "create"}
+	confirmLink   = PendingConfirmRequest{Intent: "link"}
+)
+
+func confirmAdminLink(username string) PendingConfirmRequest {
+	return PendingConfirmRequest{Intent: "admin_link", Username: username}
+}
+
+// confirmIn is a creation's confirm of the pending cookie b holds, which b
+// keeps renewed.
 func (e *env) confirmIn(t testing.TB, b *browser) *http.Cookie {
 	t.Helper()
+	return e.confirmInAs(t, b, confirmCreate)
+}
+
+// confirmInAs is confirmIn for in.
+func (e *env) confirmInAs(t testing.TB, b *browser, in PendingConfirmRequest) *http.Cookie {
+	t.Helper()
 	rt := e.route(t, "authOIDCStartConfirm")
-	r := request(rt, "")
+	r := request(rt, jsonBody(t, in))
 	r.RemoteAddr = confirmStartRemote
 	w := b.send(rt, r)
 	var out OIDCStartResponse

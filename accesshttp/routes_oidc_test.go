@@ -593,7 +593,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	})
 	t.Run("link_consumes", func(t *testing.T) {
 		e, b := notLinked(t)
-		e.confirmIn(t, b)
+		e.confirmInAs(t, b, confirmLink)
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, ""))
 		var me MeResponse
@@ -641,7 +641,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
 		}
-		e.confirmIn(t, b)
+		e.confirmInAs(t, b, confirmLink)
 		rt := e.route(t, "authOIDCLinkPending")
 		inUpdate.Store(true)
 		w := b.send(rt, request(rt, ""))
@@ -664,7 +664,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	})
 	t.Run("refused_link_keeps_cookie", func(t *testing.T) {
 		e, b := notLinked(t)
-		e.confirmIn(t, b)
+		e.confirmInAs(t, b, confirmLink)
 		e.linkUser(t, "alice", otherIdentity)
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, ""))

@@ -47,10 +47,17 @@ func (f *oidcFixture) signInFlow(t testing.TB) callback {
 	return f.rig.signInFlow(t, f.svc)
 }
 
-// confirmed is cookie's proof renewed by a confirm through f's rig.
+// confirmed is cookie's proof renewed by a creation's confirm through f's
+// rig.
 func (f *oidcFixture) confirmed(t testing.TB, cookie *http.Cookie) *http.Cookie {
 	t.Helper()
 	return f.rig.confirmed(t, f.svc, cookie)
+}
+
+// confirmedAs is confirmed for in, begun from p.
+func (f *oidcFixture) confirmedAs(t testing.TB, cookie *http.Cookie, in account.PendingConfirm, p access.Principal) *http.Cookie {
+	t.Helper()
+	return f.rig.confirmedAs(t, f.svc, cookie, in, p)
 }
 
 // sessionFlow is a link or step-up f's Service began from p's session that
@@ -349,19 +356,24 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 }
 
 // pendingFixture is an oidcFixture over an IdP for subject-y, with alice
-// holding a password and the pending cookie a callback for subject-y set,
-// confirmed so a link may use it.
+// holding a password and the pending cookie a callback for subject-y set.
 type pendingFixture struct {
 	*oidcFixture
-	u       *access.User
-	pending *http.Cookie
+	u         *access.User
+	notLinked *http.Cookie
 }
 
 func newPendingFixture(t *testing.T, o pwOptions) *pendingFixture {
 	t.Helper()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), o)
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	return &pendingFixture{oidcFixture: f, u: u, pending: f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))}
+	return &pendingFixture{oidcFixture: f, u: u, notLinked: notLinked(t, f.svc, localClient, f.signInFlow(t))}
+}
+
+// linkable is f's pending cookie confirmed for a link from p's session.
+func (f *pendingFixture) linkable(t *testing.T, p access.Principal) *http.Cookie {
+	t.Helper()
+	return f.confirmedAs(t, f.notLinked, forLink, p)
 }
 
 // linkPending is LinkPendingOIDC of cookie for p on f, and the cookie it
@@ -380,7 +392,7 @@ func TestOIDCPendingLink(t *testing.T) {
 		t.Parallel()
 		f := newPendingFixture(t, pwOptions{})
 		pr, old := f.signedInVia(t, f.u, access.MethodPassword)
-		is, view, cleared, err := f.linkPending(t, pr, f.pending)
+		is, view, cleared, err := f.linkPending(t, pr, f.linkable(t, pr))
 		if err != nil {
 			t.Fatalf("LinkPendingOIDC = %v", err)
 		}
@@ -415,17 +427,18 @@ func TestOIDCPendingLink(t *testing.T) {
 		kept    access.OIDCIdentity // the link alice still holds
 	}{
 		{name: "stale_session", want: access.ErrRecentAuthRequired, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
-			return f.sessionPrincipal(t, f.u, time.Now().Add(-time.Hour)), f.pending
+			pr := f.sessionPrincipal(t, f.u, time.Now().Add(-time.Hour))
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "identity_taken", want: account.ErrOIDCIdentityTaken, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			linkIdentity(t, f.mem, passwordUser(t, f.mem, nil, "bob", ""), f.rig.identity())
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "already_linked", want: account.ErrAlreadyLinked, kept: identityX, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			linkIdentity(t, f.mem, f.u, identityX)
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "no_cookie", want: account.ErrNotFound, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
@@ -447,14 +460,14 @@ func TestOIDCPendingLink(t *testing.T) {
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "session_ended", want: account.ErrSessionGone, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
 			if err := f.mem.DeleteSession(t.Context(), access.SessionRef{ID: pr.SessionID, UserID: f.u.ID}); err != nil {
 				t.Fatalf("DeleteSession: %v", err)
 			}
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -64,9 +64,9 @@ type Config struct {
 	// store's lifetime. New copies it and keeps no reference to the slice.
 	FailureKey []byte
 	// CleanupInterval is how often expired sessions, tokens, pending
-	// ceremonies, failure records of names that are not users and
-	// security-log entries past LogMaxAge are swept, and locks reported;
-	// zero means 5m. A pass that a panic from the Store ends logs one ERROR
+	// attempts, pending ceremonies, failure records of names that are not
+	// users and security-log entries past LogMaxAge are swept, and locks
+	// reported; zero means 5m. A pass that a panic from the Store ends logs one ERROR
 	// naming the panic's type and stack, and the next interval runs every
 	// leg again.
 	CleanupInterval time.Duration

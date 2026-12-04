@@ -116,6 +116,7 @@ func TestFlowFrame(t *testing.T) {
 				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, maxInviteHashBytes).Draw(t, "inviteHash")
 			case wiring.OIDCConfirm:
 				s.flow.Subject = string(rapid.SliceOfN(rapid.ByteRange(0x20, 0x7e), 1, maxSubjectBytes).Draw(t, "subject"))
+				s.flow.Confirm = rapid.SliceOfN(rapid.Byte(), 1, maxConfirmBytes).Draw(t, "confirm")
 			}
 			got, ok := decodeFlowState(s.encode())
 			if !ok {
@@ -146,7 +147,8 @@ func TestFlowFrame(t *testing.T) {
 		}
 		cases := map[string][]byte{
 			"trailing byte": append(slices.Clone(frame), 0),
-			"version 4":     append([]byte{4}, frame[1:]...),
+			"version 5":     append([]byte{5}, frame[1:]...),
+			"version 3":     version3Frame(&good),
 			"version 2":     version2Frame(&good),
 			"version 1":     version1Frame(&good),
 		}
@@ -161,13 +163,22 @@ func TestFlowFrame(t *testing.T) {
 			"invite without a hash":     func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite} },
 			"invite with a session":     func(s *flowState) { s.flow.Intent, s.flow.InviteHash = wiring.OIDCInvite, hash },
 			"invite with a long hash":   func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite, InviteHash: append(hash, 'f')} },
-			"confirm without a subject": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm} },
-			"step-up with a subject":    func(s *flowState) { s.flow.Subject = "alice" },
-			"confirm with a session":    func(s *flowState) { s.flow.Intent, s.flow.Subject = wiring.OIDCConfirm, "alice" },
-			"confirm with a long subject": func(s *flowState) {
-				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", maxSubjectBytes+1)}
+			"confirm without a subject": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Confirm: []byte("b")} },
+			"confirm without a binding": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "alice"} },
+			"confirm with a long binding": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "alice", Confirm: make([]byte, maxConfirmBytes+1)}
 			},
-			"confirm with a control byte": func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "ali\nce"} },
+			"step-up with a binding": func(s *flowState) { s.flow.Confirm = []byte("b") },
+			"step-up with a subject": func(s *flowState) { s.flow.Subject = "alice" },
+			"confirm with a session": func(s *flowState) {
+				s.flow.Intent, s.flow.Subject, s.flow.Confirm = wiring.OIDCConfirm, "alice", []byte("b")
+			},
+			"confirm with a long subject": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", maxSubjectBytes+1), Confirm: []byte("b")}
+			},
+			"confirm with a control byte": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCConfirm, Subject: "ali\nce", Confirm: []byte("b")}
+			},
 		} {
 			s := sampleFlowState()
 			mod(&s)
@@ -185,6 +196,15 @@ func TestFlowFrame(t *testing.T) {
 			}
 		}
 	})
+}
+
+// version3Frame is s in the frame before the confirm's binding: version
+// byte 3 and no trailing binding field, refused so a flow begun under that
+// layout fails closed.
+func version3Frame(s *flowState) []byte {
+	b := version2Frame(s)
+	b[0] = 3
+	return appendString(b, s.flow.Subject)
 }
 
 // version2Frame is s in the frame before the subject: version byte 2 and
@@ -253,8 +273,8 @@ func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 }
 
 // TestBeginConfirmFits: under the longest client ID Validate accepts, the
-// largest confirm flow, a 255-byte subject (OpenID Connect Core 1.0 §2) and
-// the longest redirect, still seals into a flow cookie whose name and value
+// largest confirm flow, a 255-byte subject (OpenID Connect Core 1.0 §2), the
+// longest binding and the longest redirect, still seals into a flow cookie whose name and value
 // fit 4096 bytes under the longest name (RFC 6265bis §5.6).
 func TestBeginConfirmFits(t *testing.T) {
 	t.Parallel()
@@ -275,7 +295,7 @@ func TestBeginConfirmFits(t *testing.T) {
 		state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(),
 		issuer: cfg.IssuerURL, clientID: cfg.ClientID, redirectURL: cfg.RedirectURL,
 		flow: wiring.OIDCFlow{
-			Intent: wiring.OIDCConfirm, Subject: strings.Repeat("~", maxSubjectBytes),
+			Intent: wiring.OIDCConfirm, Subject: strings.Repeat("~", maxSubjectBytes), Confirm: make([]byte, maxConfirmBytes),
 			Redirect: "/" + strings.Repeat("r", access.MaxOIDCRedirectBytes-1), BeganAt: now,
 		},
 	}
