@@ -33,12 +33,17 @@ const maxInviteHashBytes = 64
 // and two SHA-256 digests fit.
 const maxConfirmBytes = 96
 
+// maxSessionDigestBytes is the most a session-bound flow carries of its
+// session for account: a SHA-256 digest.
+const maxSessionDigestBytes = 32
+
 // checkBegin refuses, with access.ErrOIDCFlowInvalid, an unknown intent, and
 // IDs, a hash or a subject that do not fit it: a session ID of at most
-// maxSessionIDBytes and a positive user ID for exactly the session-bound
-// intents, an invite hash of at most maxInviteHashBytes for exactly the
-// invite intent, and a subject validSubject accepts and 1 to
-// maxConfirmBytes of Confirm for exactly the confirm intent.
+// maxSessionIDBytes, 1 to maxSessionDigestBytes of SessionDigest and a
+// positive user ID for exactly the session-bound intents, an invite hash of
+// at most maxInviteHashBytes for exactly the invite intent, and a subject
+// validSubject accepts and 1 to maxConfirmBytes of Confirm for exactly the
+// confirm intent.
 func checkBegin(req *wiring.OIDCBegin) error {
 	switch req.Intent {
 	case wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite, wiring.OIDCConfirm:
@@ -47,12 +52,14 @@ func checkBegin(req *wiring.OIDCBegin) error {
 	}
 	bound := sessionBound(req.Intent)
 	switch {
-	case !bound && (req.SessionID != "" || req.UserID != 0):
+	case !bound && (req.SessionID != "" || req.UserID != 0 || len(req.SessionDigest) > 0):
 		return fmt.Errorf("%w: intent %q carries no session or user", access.ErrOIDCFlowInvalid, req.Intent)
-	case bound && (req.SessionID == "" || req.UserID <= 0):
-		return fmt.Errorf("%w: intent %q needs a session ID and a positive user ID", access.ErrOIDCFlowInvalid, req.Intent)
+	case bound && (req.SessionID == "" || req.UserID <= 0 || len(req.SessionDigest) == 0):
+		return fmt.Errorf("%w: intent %q needs a session ID, a session digest and a positive user ID", access.ErrOIDCFlowInvalid, req.Intent)
 	case len(req.SessionID) > maxSessionIDBytes:
 		return fmt.Errorf("%w: a session ID over %d bytes", access.ErrOIDCFlowInvalid, maxSessionIDBytes)
+	case len(req.SessionDigest) > maxSessionDigestBytes:
+		return fmt.Errorf("%w: a session digest over %d bytes", access.ErrOIDCFlowInvalid, maxSessionDigestBytes)
 	case (req.Intent == wiring.OIDCInvite) != (len(req.InviteHash) > 0):
 		return fmt.Errorf("%w: an invite hash belongs to the invite intent alone, which needs one", access.ErrOIDCFlowInvalid)
 	case len(req.InviteHash) > maxInviteHashBytes:
@@ -121,14 +128,15 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 		nonce:    rand.Text(),
 		verifier: oauth2.GenerateVerifier(),
 		flow: wiring.OIDCFlow{
-			Intent:     req.Intent,
-			SessionID:  req.SessionID,
-			UserID:     req.UserID,
-			InviteHash: slices.Clone(req.InviteHash),
-			Subject:    req.Subject,
-			Confirm:    slices.Clone(req.Confirm),
-			BeganAt:    now,
-			Redirect:   access.ValidateRedirectURI(req.Redirect),
+			Intent:        req.Intent,
+			SessionID:     req.SessionID,
+			SessionDigest: slices.Clone(req.SessionDigest),
+			UserID:        req.UserID,
+			InviteHash:    slices.Clone(req.InviteHash),
+			Subject:       req.Subject,
+			Confirm:       slices.Clone(req.Confirm),
+			BeganAt:       now,
+			Redirect:      access.ValidateRedirectURI(req.Redirect),
 		},
 		issuer:      p.cfg.IssuerURL,
 		clientID:    p.cfg.ClientID,
@@ -305,7 +313,7 @@ type flowState struct {
 	flow        wiring.OIDCFlow
 }
 
-const flowFrameVersion = 4
+const flowFrameVersion = 5
 
 // checkFlowFits refuses a cfg whose largest flow would not seal, or whose
 // sealed value would not fit a flow cookie under the longest cookie name.
@@ -315,7 +323,7 @@ func checkFlowFits(cfg *Config) error {
 	now := cfg.Now()
 	redirect := string(make([]byte, access.MaxOIDCRedirectBytes))
 	flows := []wiring.OIDCFlow{
-		{Intent: wiring.OIDCStepUp, SessionID: string(make([]byte, maxSessionIDBytes)), UserID: math.MaxInt64, BeganAt: now, Redirect: redirect},
+		{Intent: wiring.OIDCStepUp, SessionID: string(make([]byte, maxSessionIDBytes)), SessionDigest: make([]byte, maxSessionDigestBytes), UserID: math.MaxInt64, BeganAt: now, Redirect: redirect},
 		{Intent: wiring.OIDCInvite, InviteHash: make([]byte, maxInviteHashBytes), BeganAt: now, Redirect: redirect},
 		{Intent: wiring.OIDCConfirm, Subject: string(make([]byte, maxSubjectBytes)), Confirm: make([]byte, maxConfirmBytes), BeganAt: now, Redirect: redirect},
 	}
@@ -338,10 +346,10 @@ func checkFlowFits(cfg *Config) error {
 
 // encode writes the fixed binary frame: a version byte, then state, nonce,
 // verifier, intent, session ID, user ID, began-at, redirect, issuer, client
-// ID, redirect URL, invite hash, subject and confirm, each string or byte
-// field as a uvarint length and its raw bytes, the user ID as a uvarint and
-// began-at as 8 bytes of Unix milliseconds. Nothing is escaped, so the
-// frame's size depends only on the lengths.
+// ID, redirect URL, invite hash, subject, confirm and session digest, each
+// string or byte field as a uvarint length and its raw bytes, the user ID as
+// a uvarint and began-at as 8 bytes of Unix milliseconds. Nothing is
+// escaped, so the frame's size depends only on the lengths.
 func (s *flowState) encode() []byte {
 	b := []byte{flowFrameVersion}
 	for _, v := range []string{s.state, s.nonce, s.verifier, string(s.flow.Intent), s.flow.SessionID} {
@@ -349,7 +357,7 @@ func (s *flowState) encode() []byte {
 	}
 	b = binary.AppendUvarint(b, uint64(s.flow.UserID)) //nolint:gosec // G115: check refuses a negative UserID before any flow is sealed
 	b = binary.BigEndian.AppendUint64(b, uint64(s.flow.BeganAt.UnixMilli()))
-	for _, v := range []string{s.flow.Redirect, s.issuer, s.clientID, s.redirectURL, string(s.flow.InviteHash), s.flow.Subject, string(s.flow.Confirm)} {
+	for _, v := range []string{s.flow.Redirect, s.issuer, s.clientID, s.redirectURL, string(s.flow.InviteHash), s.flow.Subject, string(s.flow.Confirm), string(s.flow.SessionDigest)} {
 		b = appendString(b, v)
 	}
 	return b
@@ -379,12 +387,15 @@ func decodeFlowState(b []byte) (flowState, bool) {
 	if confirm := r.str(); confirm != "" {
 		s.flow.Confirm = []byte(confirm)
 	}
+	if digest := r.str(); digest != "" {
+		s.flow.SessionDigest = []byte(digest)
+	}
 	if r.bad || len(r.b) != 0 || userID > math.MaxInt64 {
 		return flowState{}, false
 	}
 	s.flow.UserID = int64(userID)
 	s.flow.BeganAt = time.UnixMilli(int64(beganAt)) //nolint:gosec // G115: encode wrote a signed millisecond count
-	if checkBegin(&wiring.OIDCBegin{Intent: s.flow.Intent, SessionID: s.flow.SessionID, UserID: s.flow.UserID, InviteHash: s.flow.InviteHash, Subject: s.flow.Subject, Confirm: s.flow.Confirm}) != nil {
+	if checkBegin(&wiring.OIDCBegin{Intent: s.flow.Intent, SessionID: s.flow.SessionID, SessionDigest: s.flow.SessionDigest, UserID: s.flow.UserID, InviteHash: s.flow.InviteHash, Subject: s.flow.Subject, Confirm: s.flow.Confirm}) != nil {
 		return flowState{}, false
 	}
 	return s, true

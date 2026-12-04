@@ -11,6 +11,7 @@ import {
   parseKeyCreatedResponse,
   parseKeyView,
   parseMeResponse,
+  parseOIDCContinueResponse,
   parseOIDCStartResponse,
   parsePasskeyView,
   parsePendingLinkResponse,
@@ -46,6 +47,7 @@ import type {
   NameRequest,
   NewKeyRequest,
   NewUserRequest,
+  OIDCContinueResponse,
   OIDCStartResponse,
   OwnerRequest,
   PasskeyView,
@@ -194,6 +196,8 @@ export interface AuthClient {
   oidcStartConfirm(r: PendingConfirmRequest): Promise<ApiResult<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
   inviteAcceptOIDC(r: TokenRequest): Promise<ApiResult<OIDCStartResponse>>;
+  /** Finish the link or step-up a callback returned with oidc=continue, under this session. */
+  oidcContinue(): Promise<ApiResult<OIDCContinueResponse>>;
   oidcPending(): Promise<ApiResult<PendingLinkResponse>>;
   /** The pending screen's "Create a new account"; a taken name keeps the pending state. */
   oidcCreatePending(r: PendingCreateRequest): Promise<ApiResult<SignedInResponse>>;
@@ -416,6 +420,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
     oidcStartConfirm: (r) => json("POST", o("/start/confirm"), parseOIDCStartResponse, { body: r }),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
+    oidcContinue: () => json("POST", o("/continue"), parseOIDCContinueResponse),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
       json("POST", p("/oidc/pending/create"), parseSignedInResponse, { body: r }),

@@ -41,14 +41,16 @@ export type OIDCReturn =
   | { readonly kind: "linked" }
   | { readonly kind: "stepped_up" }
   | { readonly kind: "confirmed" }
+  | { readonly kind: "continue" }
   | { readonly kind: "error"; readonly code: AuthCode | undefined };
 
 /**
  * Reads the callback's markers from search (location.search). An auth_error outside the
  * AuthCode union gives code undefined, and an auth_error beside an oidc marker is the error.
- * A marker is a hint any link can carry: the page never dispatches on it without the user's
- * click, and a lasting continuation is bound to same-origin state, continuation.put's nonce,
- * never to URL arguments alone.
+ * A marker is a hint any link can carry, so the page dispatches on none without the user's
+ * click but "continue", whose oidcContinue commits only what this browser's continuation
+ * cookie sealed. A lasting continuation is bound to continuation.put's nonce, never to URL
+ * arguments alone.
  */
 export function readOIDCReturn(search: string): OIDCReturn {
   const q = new URLSearchParams(search);
@@ -70,6 +72,8 @@ export function readOIDCReturn(search: string): OIDCReturn {
       return { kind: "stepped_up" };
     case "confirmed":
       return { kind: "confirmed" };
+    case "continue":
+      return { kind: "continue" };
     default:
       return { kind: "none" };
   }

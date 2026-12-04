@@ -761,6 +761,17 @@ export interface OIDCStartResponse {
 }
 export const parseOIDCStartResponse: Validator<OIDCStartResponse> = object({ url: req(str) });
 
+export const OIDC_CONTINUE_OUTCOMES = ["linked", "stepped_up"] as const;
+/** What oidcContinue committed: the callback's oidc marker for it. */
+export type OIDCContinueOutcome = (typeof OIDC_CONTINUE_OUTCOMES)[number];
+
+export interface OIDCContinueResponse {
+  readonly outcome: OIDCContinueOutcome;
+}
+export const parseOIDCContinueResponse: Validator<OIDCContinueResponse> = object({
+  outcome: req(oneOf(...OIDC_CONTINUE_OUTCOMES)),
+});
+
 /** A begun TOTP enrolment, shown once: keep it in memory until finishTOTP or discard. */
 export interface TOTPBeginResponse {
   /** The otpauth URI, for a QR code. */

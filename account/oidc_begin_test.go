@@ -38,7 +38,7 @@ func anonymousCalls() map[string]anonymousCall {
 		},
 		"OIDCFinish": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, _, err := f.svc.OIDCFinish(t.Context(), c, rec, bareCallback(t), access.OIDCCallback{State: "s", Code: "c"})
+			_, _, err := f.svc.OIDCFinish(t.Context(), c, access.Principal{}, rec, bareCallback(t), access.OIDCCallback{State: "s", Code: "c"})
 			return rec, err
 		},
 		"PendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
@@ -285,7 +285,9 @@ func TestOIDCStartBinding(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OIDCStartLink = %v", err)
 		}
-		out, err := f.complete(t, clientAt(2), f.rig.follow(t, rec, authURL))
+		cb := f.rig.follow(t, rec, authURL)
+		cb.p = p
+		out, err := f.complete(t, clientAt(2), cb)
 		if err != nil || out.Kind != account.OutcomeLinked || out.Issued.Session.ID != p.SessionID || out.Redirect != "/elsewhere" {
 			t.Fatalf("callback = %+v, %v; want alice's session %s linked and rotated, back to /elsewhere", out, err, p.SessionID)
 		}

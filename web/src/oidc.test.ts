@@ -76,6 +76,11 @@ describe("readOIDCReturn", () => {
     ["?a=1&oidc=linked", { kind: "linked" }],
     ["?oidc=stepped_up&continue=n", { kind: "stepped_up" }],
     ["?oidc=confirmed", { kind: "confirmed" }],
+    ["?oidc=continue", { kind: "continue" }],
+    [
+      "?oidc=continue&auth_error=auth_session_required",
+      { kind: "error", code: "auth_session_required" },
+    ],
     [
       "?oidc=confirmed&auth_error=auth_invalid_credentials",
       { kind: "error", code: "auth_invalid_credentials" },
@@ -95,6 +100,44 @@ describe("readOIDCReturn", () => {
       expect(readOIDCReturn(search)).toEqual(want);
     });
   }
+});
+
+describe("oidcContinue", () => {
+  it("posts no body to the continue route and parses each outcome", async () => {
+    const s = fakeServer({
+      "POST /api/auth/oidc/continue": [
+        ok("OIDCContinueResponse"),
+        { status: 200, body: { outcome: "stepped_up" } },
+      ],
+    });
+    expect(await s.client.oidcContinue()).toMatchObject({ ok: true, data: { outcome: "linked" } });
+    expect(await s.client.oidcContinue()).toMatchObject({
+      ok: true,
+      data: { outcome: "stepped_up" },
+    });
+    expect(s.sent.map((x) => [x.route, x.body])).toEqual([
+      ["POST /api/auth/oidc/continue", undefined],
+      ["POST /api/auth/oidc/continue", undefined],
+    ]);
+  });
+
+  it("refuses an outcome outside the wire's", async () => {
+    const s = fakeServer({
+      "POST /api/auth/oidc/continue": { status: 200, body: { outcome: "signed_in" } },
+    });
+    expect(await s.client.oidcContinue()).toMatchObject({ ok: false });
+  });
+
+  it("returns the session refusal", async () => {
+    const s = fakeServer({
+      "POST /api/auth/oidc/continue": refusal(401, "auth_session_required"),
+    });
+    expect(await s.client.oidcContinue()).toMatchObject({
+      ok: false,
+      status: 401,
+      code: "auth_session_required",
+    });
+  });
 });
 
 describe("pendingLink and completePendingLink", () => {

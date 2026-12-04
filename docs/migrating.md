@@ -49,7 +49,7 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - A link and an admin link take only a proof confirmed for them: a link's from the same session, an admin link's for the same account and temporary password. Any other proof answers `confirm_required` as an unconfirmed one does, so a screen confirms with the intent it is about to submit. A creation takes a proof confirmed for any intent, or none.
 - `account.PendingLinkView.Fresh` and the always-present `fresh` field of `PendingLinkResponse` say whether a proof is within the recent sign-in window, not which submit it was confirmed for.
 - In `@cplieger/access`: `oidcStartConfirm(r: PendingConfirmRequest)` on the client, the helper `confirmPendingLink(c, intent, username?)`, the types `PendingConfirmRequest` and `ConfirmIntent` with `parsePendingConfirmRequest`, `readOIDCReturn`'s new `{ kind: "confirmed" }`, and the required `PendingLinkResponse.fresh`. A pending screen confirms with the intent it is about to submit before it submits a link whenever `fresh` is false, and after a `confirm_required` from any submit.
-- The flow cookie's format changed to carry the confirm's subject and binding, so a single sign-on flow begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
+- The flow cookie's format changed to carry the confirm's subject and binding, and a link's or step-up's session digest, so a single sign-on flow begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
 
 ### 7. Give your store the log's operation lookup
 
@@ -80,6 +80,16 @@ Each pending-link cookie now belongs to one attempt, and the store keeps which a
 - Store: `PendingAttemptStore` joins `account.Tx`: `PendingAttemptByKey(ctx, key)` answers the record stored under `key`, a lapsed one included, `SetPendingAttempt(ctx, a)` writes `a` over any record `a.Key` holds, and `DeletePendingAttempt(ctx, key)` is idempotent. `account.PendingAttempt` holds `Key` and `Attempt` (`access.Hash` values) and `ExpiresAt`, each stored and read back as written. `accesstest.StoreContract` checks them under rule 27 (`rule_27_pending_attempts`).
 - Store: `Sweeper.CleanupExpiredPendingAttempts(ctx, now)` deletes every record whose `ExpiresAt` is not after `now` and returns how many it deleted; the sweep calls it once a tick and logs the count as `attempts` on `account: sweep finished`. `accesstest.StoreContract` checks it under `rule_27_pending_attempts/cleanup`.
 - A store of your own adds the table, keyed by `Key`. A pending-link cookie set before the upgrade carries no attempt and answers `auth_not_found`, so the person signs in at the provider again; nothing needs a backfill.
+
+### 11. Finish a link or step-up on the session that began it
+
+A single sign-on link or step-up commits only under the session it began on, with the token that session held at the begin ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)). An app that mounts `accesshttp` and uses `@cplieger/ui` at the matching release needs nothing beyond the client step below.
+
+- `OIDCFinish(ctx, c, p, w, r, cb)` takes `p`, the principal the callback request's own credential verifies as, or the zero `access.Principal` when none does. A callback route of your own authenticates the request first and passes what `Authenticate` answered; it fails the callback only on `access.ErrAuthBackend`.
+- A callback that presents another session than the flow's answers `account.ErrSessionRequired` (`auth_session_required`) and links or rotates nothing. A session cookie that does not verify answers `account.ErrSessionGone`. A callback with no session cookie, as under `SameSite=Strict`, answers the new `account.OutcomeContinue`, sets the continuation cookie and links nothing; your callback redirects it to the outcome's `Redirect` with `oidc=continue`.
+- The new route `authOIDCContinue` (`POST {OIDCPrefix}/continue`, no body, `OIDCContinueResponse`) runs `account.OIDCContinue(ctx, c, p, w, r)` with the request's own session and answers `{"outcome": "linked" | "stepped_up"}` with the rotated session cookie. A route of your own refuses a `Sec-Fetch-Site` other than `same-origin` first and sets the `Issued` cookies of the outcome.
+- In `@cplieger/access`: `client.oidcContinue()`, the types `OIDCContinueResponse` and `OIDCContinueOutcome` with `parseOIDCContinueResponse`, and `readOIDCReturn`'s new `{ kind: "continue" }`. A page that reads `continue` calls `oidcContinue()` at once and handles its outcome as the `linked` or `stepped_up` return; `continuation.take` accepts the `continue` return too.
+- A direct link checks the session's own sign-in time against `Rules.RecentAuth` when it commits, where it checked the time the flow began: a session whose sign-in left the window during the provider round trip answers `auth_recent_auth_required` and links nothing.
 
 ### What else changes
 

@@ -59,14 +59,18 @@ func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
 
 // CompleteOIDC runs the callback's completion of flow for claims under the
 // current Rules, as OIDCFinish does once the provider verified them, on a
-// callback request that carries no cookie.
-func CompleteOIDC(ctx context.Context, s *Service, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
+// callback request that carries no cookie and verified as p; a
+// session-bound flow is sealed to p's session, as its begin seals it.
+func CompleteOIDC(ctx context.Context, s *Service, c Client, p access.Principal, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
 	r, err := s.begin()
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
+	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
+		flow.SessionDigest = sessionDigest(p.SessionTokenHash())
+	}
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://app.example/auth/oidc/callback", http.NoBody)
-	done, err := s.oidcComplete(ctx, r, c, httptest.NewRecorder(), req, flow, claims)
+	done, err := s.oidcComplete(ctx, r, c, p, httptest.NewRecorder(), req, flow, claims)
 	return done.out, err
 }
 

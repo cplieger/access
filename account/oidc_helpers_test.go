@@ -75,10 +75,12 @@ func (g *oidcRig) withOIDC(c *account.Config) {
 var startClient = clientAt(0x5157)
 
 // callback is the browser's return from the IdP for a flow a begin opened:
-// the callback request, carrying the flow cookie, and its query.
+// the callback request, carrying the flow cookie, its query, and the
+// principal the request's session cookie verifies as, zero for none.
 type callback struct {
 	r     *http.Request
 	query access.OIDCCallback
+	p     access.Principal
 }
 
 // startRequest is the request a begin answers.
@@ -130,7 +132,7 @@ var (
 )
 
 // sessionFlow is a link or step-up s began from p's session, returning to
-// /settings, that g's IdP answered.
+// /settings, that g's IdP answered, its callback presenting p's session.
 func (g *oidcRig) sessionFlow(t testing.TB, s *account.Service, start sessionStart, p access.Principal) callback {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -138,13 +140,36 @@ func (g *oidcRig) sessionFlow(t testing.TB, s *account.Service, start sessionSta
 	if err != nil {
 		t.Fatalf("session begin: %v", err)
 	}
-	return g.follow(t, rec, authURL)
+	cb := g.follow(t, rec, authURL)
+	cb.p = p
+	return cb
+}
+
+// continuationOf is the continuation cookie of a step-up s began from p's
+// session that g's IdP answered, its callback reaching OIDCFinish without
+// the session, as a SameSite=Strict session cookie stays behind.
+func continuationOf(t testing.TB, s *account.Service, g *oidcRig, p access.Principal) *http.Cookie {
+	t.Helper()
+	cb := g.sessionFlow(t, s, startStepUp, p)
+	rec := httptest.NewRecorder()
+	out, _, err := s.OIDCFinish(t.Context(), startClient, access.Principal{}, rec, cb.r, cb.query)
+	if err != nil || out.Kind != account.OutcomeContinue {
+		t.Fatalf("OIDCFinish without the session = %+v, %v; want OutcomeContinue", out, err)
+	}
+	cfg := s.Authenticator().Cookie().Derive("oidc_continue", http.SameSiteLaxMode)
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == cfg.CookieName(true) && c.Value != "" {
+			return &http.Cookie{Name: c.Name, Value: c.Value}
+		}
+	}
+	t.Fatalf("OIDCFinish without the session set %v, want the continuation cookie", rec.Result().Cookies())
+	return nil
 }
 
 // finish is OIDCFinish of cb on s from c.
 func finish(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, string, error) {
 	t.Helper()
-	return s.OIDCFinish(t.Context(), c, httptest.NewRecorder(), cb.r, cb.query)
+	return s.OIDCFinish(t.Context(), c, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 }
 
 // complete is finish's outcome and error, for a test that reads no failure
@@ -176,7 +201,7 @@ func pendingCookieOf(s *account.Service, rec *httptest.ResponseRecorder) *http.C
 func finishPending(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, *http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	out, _, err := s.OIDCFinish(t.Context(), c, rec, cb.r, cb.query)
+	out, _, err := s.OIDCFinish(t.Context(), c, cb.p, rec, cb.r, cb.query)
 	return out, pendingCookieOf(s, rec), err
 }
 

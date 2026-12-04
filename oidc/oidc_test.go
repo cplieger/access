@@ -82,7 +82,7 @@ func sampleFlowState() flowState {
 	return flowState{
 		state: "state", nonce: "nonce", verifier: "verifier",
 		flow: wiring.OIDCFlow{
-			Intent: wiring.OIDCStepUp, SessionID: "session", UserID: 42,
+			Intent: wiring.OIDCStepUp, SessionID: "session", SessionDigest: []byte("digest"), UserID: 42,
 			BeganAt: time.UnixMilli(1_760_000_000_123), Redirect: "/settings?tab=keys",
 		},
 		issuer: "https://idp.example", clientID: "client", redirectURL: "https://app.example/cb",
@@ -111,6 +111,7 @@ func TestFlowFrame(t *testing.T) {
 			switch intent {
 			case wiring.OIDCLink, wiring.OIDCStepUp:
 				s.flow.SessionID = rapid.StringN(1, -1, maxSessionIDBytes).Draw(t, "sessionID")
+				s.flow.SessionDigest = rapid.SliceOfN(rapid.Byte(), 1, maxSessionDigestBytes).Draw(t, "sessionDigest")
 				s.flow.UserID = rapid.Int64Range(1, math.MaxInt64).Draw(t, "userID")
 			case wiring.OIDCInvite:
 				s.flow.InviteHash = rapid.SliceOfN(rapid.Byte(), 1, maxInviteHashBytes).Draw(t, "inviteHash")
@@ -147,7 +148,8 @@ func TestFlowFrame(t *testing.T) {
 		}
 		cases := map[string][]byte{
 			"trailing byte": append(slices.Clone(frame), 0),
-			"version 5":     append([]byte{5}, frame[1:]...),
+			"version 6":     append([]byte{6}, frame[1:]...),
+			"version 4":     version4Frame(&good),
 			"version 3":     version3Frame(&good),
 			"version 2":     version2Frame(&good),
 			"version 1":     version1Frame(&good),
@@ -157,6 +159,13 @@ func TestFlowFrame(t *testing.T) {
 			"unknown intent":            func(s *flowState) { s.flow.Intent = "admin" },
 			"step-up no session":        func(s *flowState) { s.flow.SessionID = "" },
 			"step-up no user":           func(s *flowState) { s.flow.UserID = 0 },
+			"step-up no session digest": func(s *flowState) { s.flow.SessionDigest = nil },
+			"step-up with a long digest": func(s *flowState) {
+				s.flow.SessionDigest = make([]byte, maxSessionDigestBytes+1)
+			},
+			"invite with a session digest": func(s *flowState) {
+				s.flow = wiring.OIDCFlow{Intent: wiring.OIDCInvite, InviteHash: hash, SessionDigest: []byte("d")}
+			},
 			"sign-in with a user":       func(s *flowState) { s.flow.Intent = wiring.OIDCSignIn },
 			"step-up with a hash":       func(s *flowState) { s.flow.InviteHash = hash },
 			"sign-in with a hash":       func(s *flowState) { s.flow = wiring.OIDCFlow{Intent: wiring.OIDCSignIn, InviteHash: hash} },
@@ -196,6 +205,15 @@ func TestFlowFrame(t *testing.T) {
 			}
 		}
 	})
+}
+
+// version4Frame is s in the frame before the session digest: version byte
+// 4 and no trailing digest field, refused so a link or step-up begun under
+// that layout fails closed.
+func version4Frame(s *flowState) []byte {
+	b := version3Frame(s)
+	b[0] = 4
+	return appendString(b, string(s.flow.Confirm))
 }
 
 // version3Frame is s in the frame before the confirm's binding: version
@@ -371,7 +389,7 @@ func TestBeginFitsTheFlowNewProviderSized(t *testing.T) {
 	session := access.CookieConfig{Name: strings.Repeat("n", access.MaxCookieNameBytes)}
 	redirect := "/" + strings.Repeat("a", access.MaxOIDCRedirectBytes-1)
 	for name, req := range map[string]wiring.OIDCBegin{
-		"step_up": {Intent: wiring.OIDCStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), UserID: math.MaxInt64, Redirect: redirect},
+		"step_up": {Intent: wiring.OIDCStepUp, SessionID: strings.Repeat("f", maxSessionIDBytes), SessionDigest: make([]byte, maxSessionDigestBytes), UserID: math.MaxInt64, Redirect: redirect},
 		"invite":  {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("f", maxInviteHashBytes)), Redirect: redirect},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -406,7 +424,7 @@ func TestCheckBeginInviteHash(t *testing.T) {
 func TestCheckBeginSessionIDBound(t *testing.T) {
 	t.Parallel()
 	for n, ok := range map[int]bool{64: true, 65: false} {
-		req := wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: strings.Repeat("f", n), UserID: 1}
+		req := wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: strings.Repeat("f", n), SessionDigest: []byte("d"), UserID: 1}
 		if err := checkBegin(&req); (err == nil) != ok || err != nil && !errors.Is(err, access.ErrOIDCFlowInvalid) {
 			t.Errorf("check() of a %d-byte session ID = %v, want ok %t, else access.ErrOIDCFlowInvalid", n, err, ok)
 		}

@@ -47,8 +47,8 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 // OIDCStartLink begins linking a single sign-on identity to p's user from
 // p's session, admitted as OIDCStartStepUp is and with p's session also
 // signed in within RecentAuth (else access.ErrRecentAuthRequired) before
-// ErrOIDCUnavailable. The callback links the identity the provider proves
-// to that user while that session lives, and returns to redirect.
+// ErrOIDCUnavailable. The callback, or OIDCContinue, links the identity the
+// provider proves to that user under that session, and returns to redirect.
 func (s *Service) OIDCStartLink(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	rules, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
 	if err != nil {
@@ -74,14 +74,14 @@ func (s *Service) OIDCStartStepUp(c Client, p access.Principal, w http.ResponseW
 	return s.startSession(rules, p, w, r, wiring.OIDCBegin{Intent: wiring.OIDCStepUp, Redirect: redirect})
 }
 
-// startSession begins req bound to p's session and user once the start
-// admitted p under rules.
+// startSession begins req bound to p's session, its token and its user
+// once the start admitted p under rules.
 func (s *Service) startSession(rules opRules, p access.Principal, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the admitted Principal and the begin request, read once
 	set, on := rules.oidcOps()
 	if !on {
 		return "", ErrOIDCUnavailable
 	}
-	req.SessionID, req.UserID = p.SessionID, p.User.ID
+	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionTokenHash())
 	return set.Begin(w, r, s.authn.Cookie(), req)
 }
 
@@ -107,15 +107,15 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
 }
 
-// OIDCFinish completes the callback cb on r, admitted as OIDCStart is: a
-// sign-in signs in the linked or a provisioned user (disabled, or unlinked in
-// a single-user app: ErrInvalidCredentials), else answers OutcomeNotLinked
-// with the pending cookie set on w (ErrPendingTooLarge when it does not fit);
-// a link within RecentAuth or a step-up needs the flow's live session
-// (ErrSessionGone); an invite and a confirm answer as their begins say; a
-// refused token is ErrNotAdmitted. A failed link or step-up whose flow opened
-// answers its redirect, any other failure "".
-func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// OIDCFinish completes the callback cb on r, admitted as OIDCStart is; p is
+// what r's credential verified as, zero for none. A sign-in signs in the
+// linked or a provisioned user (disabled, or unlinked in a single-user app:
+// ErrInvalidCredentials), else answers OutcomeNotLinked, setting the pending
+// cookie on w (ErrPendingTooLarge); a link or step-up commits only on p, the
+// session it began on (another: ErrSessionRequired; none: OutcomeContinue,
+// finished by OIDCContinue); a refused token is ErrNotAdmitted. A failed link
+// or step-up whose flow opened answers its redirect, any other failure "".
+func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return OIDCOutcome{}, "", err
@@ -123,7 +123,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, w http.ResponseWrite
 	flow, claims, err := set.Finish(w, r, s.authn.Cookie(), cb)
 	var done oidcResult
 	if err == nil {
-		done, err = s.oidcComplete(ctx, rules, c, w, r, flow, claims)
+		done, err = s.oidcComplete(ctx, rules, c, p, w, r, flow, claims)
 	}
 	if err == nil && (done.out.Kind == OutcomeNotLinked || done.out.Kind == OutcomeConfirmed) {
 		err = s.issuePending(ctx, w, c.Secure, set.Binding, &done, &rules.Rules)
@@ -155,9 +155,9 @@ type oidcResult struct {
 }
 
 // oidcComplete runs flow's intent for claims under r, the outcome carrying
-// flow.Redirect; w and req are the callback's, for the pending cookie a
-// confirm reads.
-func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, w http.ResponseWriter, req *http.Request, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, flow and claims
+// flow.Redirect; p, w and req are the callback's, for the session a link or
+// step-up finishes on and the cookies a confirm or a continuation uses.
+func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p access.Principal, w http.ResponseWriter, req *http.Request, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, Principal, flow and claims
 	admitted := r.OIDCAdmission.admit(claims) == nil
 	var (
 		done oidcResult
@@ -166,10 +166,8 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, w http.
 	switch flow.Intent {
 	case wiring.OIDCSignIn:
 		done, err = s.oidcSignIn(ctx, r, c, claims, admitted)
-	case wiring.OIDCLink:
-		done.out, err = s.oidcLink(ctx, r, c, flow, claims, admitted)
-	case wiring.OIDCStepUp:
-		done.out, err = s.oidcStepUp(ctx, c, flow, claims, admitted)
+	case wiring.OIDCLink, wiring.OIDCStepUp:
+		done.out, err = s.sessionCallback(ctx, &r, c, p, w, req, &flow, &claims, admitted)
 	case wiring.OIDCInvite:
 		done, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
 	case wiring.OIDCConfirm:
@@ -512,94 +510,10 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, name string, role 
 	return fresh, a.endIn(ctx, tx)
 }
 
-// oidcLink links claims' identity to flow's user in one Update: the session
-// check, then flow.BeganAt within r.RecentAuth (else
-// access.ErrRecentAuthRequired), then admission, then linkIn, rotating the
-// session by (UserID, ID) to the verified auth_time, from c's address.
-func (s *Service) oidcLink(ctx context.Context, r opRules, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client, flow and claims
-	var l linked
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		u, sess, err := s.flowSession(ctx, tx, flow)
-		if err != nil {
-			return err
-		}
-		j.actorSession(sess)
-		now := s.now()
-		if flow.BeganAt.Before(now.Add(-r.RecentAuth)) || flow.BeganAt.After(now) {
-			return refuse(access.ErrRecentAuthRequired)
-		}
-		if !admitted {
-			s.notAdmitted(j, u.ID, eventActor(sessionActor(u, sess)))
-			return nil
-		}
-		ls := linkSession{sess: sess, at: providerSignInTime(claims.AuthTime, now)}
-		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, claims.Identity, &l); err != nil {
-			return err
-		}
-		if err := tx.DeletePendingAttempt(ctx, attemptKey(r.oidc.Binding, claims.Identity.Subject)); err != nil {
-			return err
-		}
-		s.addLinked(j, &l)
-		return nil
-	})
-	switch {
-	case err != nil:
-		return OIDCOutcome{}, err
-	case !admitted:
-		return OIDCOutcome{}, ErrNotAdmitted
-	}
-	s.dropDormant(&l)
-	return OIDCOutcome{Kind: OutcomeLinked, Issued: Issued{Token: l.rot.token, Session: l.rot.session}}, nil
-}
-
-// oidcStepUp re-proves flow's user by its linked identity in one Update:
-// the session check, claims' identity equal to the user's non-zero link
-// (else ErrInvalidCredentials), admission, then a rotation by (UserID, ID)
-// to MethodOIDC and the verified auth_time, with a device cookie that keeps
-// the ID of c.Device when that is valid for the user.
-func (s *Service) oidcStepUp(ctx context.Context, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client, flow and claims
-	var (
-		user *access.User
-		rot  rotated
-	)
-	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		u, sess, err := s.flowSession(ctx, tx, flow)
-		if err != nil {
-			return err
-		}
-		j.actorSession(sess)
-		if u.OIDC.IsZero() || u.OIDC != claims.Identity {
-			return refuse(ErrInvalidCredentials)
-		}
-		if !admitted {
-			s.notAdmitted(j, u.ID, eventActor(sessionActor(u, sess)))
-			return nil
-		}
-		user = u
-		now := s.now()
-		if rot, err = rotateSession(ctx, tx, sess, access.Hash{}, access.MethodOIDC, providerSignInTime(claims.AuthTime, now)); err != nil {
-			return err
-		}
-		actor := EventActor{SessionID: rot.session.ID, UserID: u.ID}
-		j.add(Event{Kind: EventSteppedUp, At: now, UserID: u.ID, Method: access.MethodOIDC, SessionIDs: []string{rot.session.ID}, Actor: actor})
-		return nil
-	})
-	switch {
-	case err != nil:
-		return OIDCOutcome{}, err
-	case !admitted:
-		return OIDCOutcome{}, ErrNotAdmitted
-	}
-	device := s.deviceCookie(user.Username, c)
-	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}}, nil
-}
-
-// flowSession is the session check of a link or step-up callback, inside
-// tx: flow.SessionID must name a full session of flow.UserID that
-// access.ValidateSession accepts under the Authenticator's Timeouts(), which
-// its verifier enforces, and the user must be enabled; else ErrSessionGone.
-// SessionsByUserID returns idle-expired sessions until the sweep, so
-// without ValidateSession a step-up would revive one.
+// flowSession is the session a refused link or step-up token is journalled
+// under, inside tx: flow.SessionID must name a full session of flow.UserID
+// that access.ValidateSession accepts under the Authenticator's Timeouts(),
+// and the user must be enabled; else ErrSessionGone.
 func (s *Service) flowSession(ctx context.Context, tx Tx, flow wiring.OIDCFlow) (*access.User, *access.Session, error) { //nolint:gocritic // hugeParam: the callback's flow
 	u, found, err := tx.UserByID(ctx, flow.UserID)
 	switch {

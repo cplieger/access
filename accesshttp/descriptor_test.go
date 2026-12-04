@@ -27,7 +27,7 @@ var wantClasses = map[string]struct {
 	"authState": {open: ClassPublic}, "authSetupPassword": {open: ClassPublic}, "authSetupPasskeyBegin": {open: ClassPublic},
 	"authSetupPasskeyFinish": {open: ClassPublic}, "authLoginPassword": {open: ClassPublic}, "authLoginPasskeyBegin": {open: ClassPublic},
 	"authLoginPasskeyFinish": {open: ClassPublic}, "authLogout": {open: ClassPublic}, "authOIDCStartSignIn": {open: ClassPublic},
-	"authOIDCStartLink": {open: ClassRecentAuth}, "authOIDCStartStepUp": {open: ClassSession}, "authOIDCStartConfirm": {open: ClassPublic}, "authOIDCCallback": {open: ClassPublic},
+	"authOIDCStartLink": {open: ClassRecentAuth}, "authOIDCStartStepUp": {open: ClassSession}, "authOIDCStartConfirm": {open: ClassPublic}, "authOIDCCallback": {open: ClassPublic}, "authOIDCContinue": {open: ClassPublic},
 	"authOIDCPending": {open: ClassPublic}, "authOIDCCreatePending": {open: ClassPublic}, "authOIDCLinkByAdmin": {open: ClassPublic}, "authOIDCLinkPending": {open: ClassRecentAuth}, "authOIDCUnlink": {open: ClassRecentAuth},
 	"authInviteAcceptPassword": {open: ClassPublic}, "authInviteAcceptOIDC": {open: ClassPublic},
 	"authRegisterPassword": {open: ClassPublic}, "authRegisterPasskeyBegin": {open: ClassPublic}, "authRegisterPasskeyFinish": {open: ClassPublic}, "authMe": {open: ClassSession},
@@ -173,7 +173,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authMethodReenable", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminSecondFactorReset", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authMethodReenable", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminSecondFactorReset", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback", "authOIDCContinue"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {

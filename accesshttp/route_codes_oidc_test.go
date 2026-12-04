@@ -60,6 +60,7 @@ func oidcScenarios() map[scenarioKey]scenario {
 	addCreatePendingScenarios(out)
 	addAdminLinkScenarios(out)
 	addInviteScenarios(out)
+	addContinueScenarios(out)
 	return out
 }
 
@@ -239,6 +240,14 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 			}
 		})
 	}}
+	out[scenarioKey{route, access.CodeSessionRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := e.signedInBrowser(t, "alice")
+		cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))
+		e.createUser(t, "bob", access.RoleUser)
+		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
+		return b.with(cb)
+	}}
 	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.createUser(t, "alice", access.RoleUser)
@@ -335,6 +344,68 @@ func (e *env) startInvite(t testing.TB, b *browser, token access.Secret) string 
 		t.Fatalf("decode the invite start: %v", err)
 	}
 	return out.URL
+}
+
+func addContinueScenarios(out map[scenarioKey]scenario) {
+	const route = "authOIDCContinue"
+	// continued is alice's continue of a link or a step-up whose callback
+	// came back without her session cookie, after between runs.
+	continued := func(t *testing.T, e *env, start string, between func()) *http.Request {
+		b := e.strictReturn(t, start)
+		if between != nil {
+			between()
+		}
+		return b.with(b.request(e.route(t, route), ""))
+	}
+	link := func(t *testing.T, e *env) *http.Request { return continued(t, e, "authOIDCStartLink", nil) }
+	out[scenarioKey{route, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
+		r := link(t, e)
+		e.spendRequest(t)
+		return r
+	}}
+	out[scenarioKey{route, access.CodeUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		r := link(t, e)
+		e.shutdown(t)
+		return r
+	}}
+	out[scenarioKey{route, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		r := link(t, e)
+		r.Header.Set("Sec-Fetch-Site", "none")
+		return r
+	}}
+	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		b := e.signedInBrowser(t, "alice")
+		return b.with(b.request(e.route(t, route), ""))
+	}}
+	out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := e.signedInBrowser(t, "alice")
+		return b.with(b.request(e.route(t, route), ""))
+	}}
+	out[scenarioKey{route, access.CodeSessionRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		b := e.strictReturn(t, "authOIDCStartLink")
+		e.createUser(t, "bob", access.RoleUser)
+		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
+		return b.with(b.request(e.route(t, route), ""))
+	}}
+	out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: link}
+	out[scenarioKey{route, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return continued(t, e, "authOIDCStartLink", func() {
+			e.editSessions(t, "alice", func(s *access.Session) { s.AuthTime = time.Now().Add(-11 * time.Minute) })
+		})
+	}}
+	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return continued(t, e, "authOIDCStartLink", func() {
+			e.createUser(t, "bob", access.RoleUser)
+			e.linkUser(t, "bob", idpIdentity(testIssuer))
+		})
+	}}
+	out[scenarioKey{route, access.CodeAlreadyLinked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return continued(t, e, "authOIDCStartLink", func() { e.linkUser(t, "alice", otherIdentity) })
+	}}
+	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return continued(t, e, "authOIDCStartStepUp", func() { e.linkUser(t, "alice", otherIdentity) })
+	}}
 }
 
 func addInviteScenarios(out map[scenarioKey]scenario) {

@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
@@ -109,7 +110,10 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}
 		return err
 	}
-	var flow callback
+	var (
+		flow      callback
+		continued []*http.Cookie
+	)
 	begun := func(start func(rec *httptest.ResponseRecorder) (string, error)) error {
 		rec := httptest.NewRecorder()
 		authURL, err := start(rec)
@@ -119,7 +123,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		return err
 	}
 	finished := func(want account.OIDCOutcomeKind) (account.OIDCOutcome, error) {
-		out, _, err := p.svc.OIDCFinish(ctx, startClient, httptest.NewRecorder(), flow.r, flow.query)
+		out, _, err := p.svc.OIDCFinish(ctx, startClient, pr, httptest.NewRecorder(), flow.r, flow.query)
 		if err == nil && out.Kind != want {
 			t.Errorf("OIDCFinish = %+v, want kind %d", out, want)
 		}
@@ -162,6 +166,31 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}},
 		{name: "step_up_finish", run: func() error {
 			out, err := finished(account.OutcomeSteppedUp)
+			if err != nil {
+				return err
+			}
+			return signedIn(out.Issued.Token)
+		}},
+		{name: "continue_begin", run: func() error {
+			return begun(func(rec *httptest.ResponseRecorder) (string, error) {
+				return p.svc.OIDCStartStepUp(startClient, pr, rec, startRequest(t), "/settings")
+			})
+		}},
+		{name: "continue_callback", run: func() error {
+			rec := httptest.NewRecorder()
+			out, _, err := p.svc.OIDCFinish(ctx, startClient, access.Principal{}, rec, flow.r, flow.query)
+			if err == nil && out.Kind != account.OutcomeContinue {
+				t.Errorf("OIDCFinish without the session = %+v, want OutcomeContinue", out)
+			}
+			continued = rec.Result().Cookies()
+			return err
+		}},
+		{name: "continue", run: func() error {
+			r := pendingRequest(ctx, nil)
+			for _, c := range continued {
+				r.AddCookie(c)
+			}
+			out, err := p.svc.OIDCContinue(ctx, startClient, pr, httptest.NewRecorder(), r)
 			if err != nil {
 				return err
 			}

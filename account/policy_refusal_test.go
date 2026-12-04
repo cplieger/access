@@ -87,7 +87,7 @@ func policyVariants() []operation {
 		{name: "OIDCFinish_provisioning", class: classPublic, refused: errNotLinked, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			cb := w.signInFlow(t)
 			return opCall{run: func(ctx context.Context) error {
-				out, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
+				out, _, err := w.svc.OIDCFinish(ctx, localClient, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 				if err == nil && out.Kind == account.OutcomeNotLinked {
 					return errNotLinked
 				}

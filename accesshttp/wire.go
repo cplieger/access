@@ -414,6 +414,20 @@ type OIDCStartResponse struct {
 	URL string `json:"url"`
 }
 
+// OIDCContinueOutcome is what authOIDCContinue committed.
+type OIDCContinueOutcome string
+
+// The continue route's outcomes, each the callback's oidc marker for it.
+const (
+	ContinueLinked    OIDCContinueOutcome = "linked"
+	ContinueSteppedUp OIDCContinueOutcome = "stepped_up"
+)
+
+// OIDCContinueResponse is authOIDCContinue's answer.
+type OIDCContinueResponse struct {
+	Outcome OIDCContinueOutcome `json:"outcome"`
+}
+
 // PendingLinkResponse is the identity a pending link would attach.
 type PendingLinkResponse struct {
 	Issuer       string `json:"issuer"`

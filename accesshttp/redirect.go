@@ -19,6 +19,7 @@ const (
 	oidcSteppedUp = "stepped_up"
 	oidcNotLinked = "not_linked"
 	oidcConfirmed = "confirmed"
+	oidcContinue  = "continue"
 )
 
 // withMarker is target with key=value as its only oidc or auth_error pair,

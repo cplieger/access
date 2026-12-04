@@ -241,6 +241,16 @@
   },
   {
     "request": null,
+    "response": "OIDCContinueResponse",
+    "name": "authOIDCContinue",
+    "method": "POST",
+    "path": "{oidcPrefix}/continue",
+    "kind": "json",
+    "array": false,
+    "doc": "Finishes a link or step-up whose callback came back without the session cookie, under the session that began it."
+  },
+  {
+    "request": null,
     "response": null,
     "name": "authOIDCCallback",
     "method": "GET",

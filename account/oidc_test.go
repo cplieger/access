@@ -502,24 +502,8 @@ func TestOIDCPendingLink(t *testing.T) {
 // holding a password.
 func linkFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 	t.Helper()
-	return linkFixtureAt(t, o, 0)
-}
-
-// linkFixtureAt is linkFixture with the IdP and the Provider on a clock
-// offset from the Service's.
-func linkFixtureAt(t *testing.T, o pwOptions, offset time.Duration) (*oidcFixture, *access.User) {
-	t.Helper()
-	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: new("subject-y"), Now: clockAt(offset)}), o)
+	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: new("subject-y")}), o)
 	return f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-}
-
-// clockAt is the wall clock moved by offset; nil, the Provider's and the
-// IdP's default, for no offset.
-func clockAt(offset time.Duration) func() time.Time {
-	if offset == 0 {
-		return nil
-	}
-	return func() time.Time { return time.Now().Add(offset) }
 }
 
 // reshapeSession stores sess, edited by edit, in place of its stored
@@ -563,10 +547,12 @@ func TestOIDCLinkIntent(t *testing.T) {
 	})
 	t.Run("recent_auth_rule", func(t *testing.T) {
 		t.Parallel()
-		f, u := linkFixtureAt(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RecentAuth = 30 * time.Minute })}, -20*time.Minute)
-		p, _ := f.signedInVia(t, u, access.MethodPassword)
+		f, u := linkFixture(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RecentAuth = 30 * time.Minute })})
+		sess := liveSession(t, u)
+		sess.AuthTime = time.Now().Add(-20 * time.Minute)
+		p, _ := f.principalOf(t, &sess)
 		if out, err := f.complete(t, localClient, f.sessionFlow(t, startLink, p)); err != nil || out.Kind != account.OutcomeLinked {
-			t.Errorf("a flow begun 20m ago under RecentAuth 30m = %+v, %v; want Linked", out, err)
+			t.Errorf("a session signed in 20m ago under RecentAuth 30m = %+v, %v; want Linked", out, err)
 		}
 	})
 	identityX := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-x"}
@@ -578,7 +564,6 @@ func TestOIDCLinkIntent(t *testing.T) {
 		want      error
 		name      string
 		kept      access.OIDCIdentity
-		clock     time.Duration // the IdP's and the Provider's clock, offset from the Service's
 		admin     bool
 	}{
 		{name: "revoked_mid_flight", want: account.ErrSessionGone, after: func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) {
@@ -602,8 +587,12 @@ func TestOIDCLinkIntent(t *testing.T) {
 		{name: "another_users_session", want: account.ErrSessionGone, principal: func(t *testing.T, f *oidcFixture, p *access.Principal) {
 			p.User = passwordUser(t, f.mem, nil, "bob", "")
 		}},
-		{name: "stale_flow", want: access.ErrRecentAuthRequired, clock: -11 * time.Minute},
-		{name: "future_flow", want: access.ErrRecentAuthRequired, clock: time.Minute},
+		{name: "session_sign_in_stale_at_commit", want: access.ErrRecentAuthRequired, session: func(s *access.Session) {
+			s.AuthTime = time.Now().Add(-11 * time.Minute)
+		}},
+		{name: "session_sign_in_ahead_at_commit", want: access.ErrRecentAuthRequired, session: func(s *access.Session) {
+			s.AuthTime = time.Now().Add(time.Minute)
+		}},
 		{name: "already_linked", want: account.ErrAlreadyLinked, kept: identityX, after: func(t *testing.T, f *oidcFixture, u *access.User, _ access.Session) {
 			linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), identityX)
 		}},
@@ -613,13 +602,13 @@ func TestOIDCLinkIntent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, u := linkFixtureAt(t, pwOptions{
+			f, u := linkFixture(t, pwOptions{
 				edit: func(c *account.Config) {
 					if tc.pol != nil {
 						c.Policy = tc.pol
 					}
 				},
-			}, tc.clock)
+			})
 			if tc.admin {
 				u.Role = access.RoleAdmin
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -748,7 +737,7 @@ func TestOIDCStepUp(t *testing.T) {
 		f, u, _, p := setup(t)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{})
 		flow := wiring.OIDCFlow{Intent: wiring.OIDCStepUp, SessionID: p.SessionID, UserID: u.ID, BeganAt: time.Now(), Redirect: "/settings"}
-		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, flow, wiring.OIDCClaims{}); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, p, flow, wiring.OIDCClaims{}); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("a step-up proving the zero identity for an unlinked user = %v, want ErrInvalidCredentials", err)
 		}
 		if evs := f.events.all(); len(evs) != 0 {
@@ -932,7 +921,7 @@ func TestOIDCCompleteUnknownIntent(t *testing.T) {
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
 	f := newOIDCFixture(t, rig, pwOptions{})
 	unknown := wiring.OIDCFlow{Intent: "elsewhere", Redirect: "/home", BeganAt: time.Now()}
-	if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, unknown, wiring.OIDCClaims{Identity: rig.identity()}); !errors.Is(err, access.ErrOIDCFlowInvalid) {
+	if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, access.Principal{}, unknown, wiring.OIDCClaims{Identity: rig.identity()}); !errors.Is(err, access.ErrOIDCFlowInvalid) {
 		t.Errorf("the completion of an unknown intent = %v, want access.ErrOIDCFlowInvalid", err)
 	}
 }

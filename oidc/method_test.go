@@ -80,8 +80,8 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 	t.Parallel()
 	for name, req := range map[string]wiring.OIDCBegin{
 		"signin": {Intent: wiring.OIDCSignIn, Redirect: "/home?tab=1"},
-		"link":   {Intent: wiring.OIDCLink, SessionID: "session-1", UserID: 7, Redirect: "/settings"},
-		"stepup": {Intent: wiring.OIDCStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"},
+		"link":   {Intent: wiring.OIDCLink, SessionID: "session-1", SessionDigest: []byte("digest-1"), UserID: 7, Redirect: "/settings"},
+		"stepup": {Intent: wiring.OIDCStepUp, SessionID: "session-2", SessionDigest: []byte("digest-2"), UserID: 9, Redirect: "/keys?new=1"},
 		"invite": {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", 32)), Redirect: "/welcome"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -155,30 +155,33 @@ const (
 	OIDCConfirm OIDCIntent = "confirm" // from a pending identity; re-proves it on return
 )
 
-// OIDCBegin is what a flow is begun for. SessionID and UserID belong to
-// OIDCLink and OIDCStepUp, InviteHash to OIDCInvite, Subject and Confirm to
-// OIDCConfirm: the pending identity's subject and what account seals about
-// the confirm, opaque to the provider.
+// OIDCBegin is what a flow is begun for. SessionID, SessionDigest and
+// UserID belong to OIDCLink and OIDCStepUp, InviteHash to OIDCInvite,
+// Subject and Confirm to OIDCConfirm: the pending identity's subject and
+// what account seals about the confirm. SessionDigest and Confirm are
+// opaque to the provider.
 type OIDCBegin struct {
-	Intent     OIDCIntent
-	SessionID  string
-	Redirect   string
-	Subject    string
-	InviteHash []byte
-	Confirm    []byte
-	UserID     int64
+	Intent        OIDCIntent
+	SessionID     string
+	Redirect      string
+	Subject       string
+	SessionDigest []byte
+	InviteHash    []byte
+	Confirm       []byte
+	UserID        int64
 }
 
 // OIDCFlow is the flow Finish opened from the flow cookie.
 type OIDCFlow struct {
-	BeganAt    time.Time
-	Intent     OIDCIntent
-	SessionID  string
-	Redirect   string
-	Subject    string
-	InviteHash []byte
-	Confirm    []byte
-	UserID     int64
+	BeganAt       time.Time
+	Intent        OIDCIntent
+	SessionID     string
+	Redirect      string
+	Subject       string
+	SessionDigest []byte
+	InviteHash    []byte
+	Confirm       []byte
+	UserID        int64
 }
 
 // OIDCClaims are what account reads from a verified ID token. Strings holds

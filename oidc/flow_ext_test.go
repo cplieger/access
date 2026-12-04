@@ -39,8 +39,8 @@ const appCallback = "https://app.example/auth/callback"
 
 var (
 	signIn = wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: "/home?tab=1"}
-	link   = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: "session-1", UserID: 7, Redirect: "/settings"}
-	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"}
+	link   = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: "session-1", SessionDigest: []byte("digest-1"), UserID: 7, Redirect: "/settings"}
+	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", SessionDigest: []byte("digest-2"), UserID: 9, Redirect: "/keys?new=1"}
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 	// confirm re-proves the default IdP's subject.
 	confirm = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Confirm: []byte("bound"), Redirect: "/"}
@@ -170,7 +170,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 // returned.
 func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
-	if got.Intent != req.Intent || got.SessionID != req.SessionID || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || !bytes.Equal(got.Confirm, req.Confirm) || got.BeganAt.IsZero() {
+	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || !bytes.Equal(got.Confirm, req.Confirm) || got.BeganAt.IsZero() {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
 	}
 }
@@ -724,11 +724,14 @@ func flowBeginGuard(t *testing.T) {
 		for name, req := range map[string]wiring.OIDCBegin{
 			"unknown intent":       {Intent: "admin"},
 			"sign-in with a user":  {Intent: wiring.OIDCSignIn, UserID: 1},
-			"link without user":    {Intent: wiring.OIDCLink, SessionID: "s"},
-			"step-up no session":   {Intent: wiring.OIDCStepUp, UserID: 1},
-			"negative user":        {Intent: wiring.OIDCLink, SessionID: "s", UserID: -1},
+			"link without user":    {Intent: wiring.OIDCLink, SessionID: "s", SessionDigest: []byte("d")},
+			"step-up no session":   {Intent: wiring.OIDCStepUp, SessionDigest: []byte("d"), UserID: 1},
+			"link without digest":  {Intent: wiring.OIDCLink, SessionID: "s", UserID: 1},
+			"digest over 32":       {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: make([]byte, 33), UserID: 1},
+			"sign-in with digest":  {Intent: wiring.OIDCSignIn, SessionDigest: []byte("d")},
+			"negative user":        {Intent: wiring.OIDCLink, SessionID: "s", SessionDigest: []byte("d"), UserID: -1},
 			"sign-in with a hash":  {Intent: wiring.OIDCSignIn, InviteHash: invite.InviteHash},
-			"link with a hash":     {Intent: wiring.OIDCLink, SessionID: "s", UserID: 1, InviteHash: invite.InviteHash},
+			"link with a hash":     {Intent: wiring.OIDCLink, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, InviteHash: invite.InviteHash},
 			"invite with no hash":  {Intent: wiring.OIDCInvite},
 			"invite with a user":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, SessionID: "s", UserID: 1},
 			"invite hash too long": {Intent: wiring.OIDCInvite, InviteHash: make([]byte, oidc.MaxInviteHashBytes+1)},
@@ -1855,10 +1858,10 @@ func TestBeginConfirm(t *testing.T) {
 			"no binding":           {Intent: wiring.OIDCConfirm, Subject: "alice"},
 			"binding over 96":      {Intent: wiring.OIDCConfirm, Subject: "alice", Confirm: make([]byte, oidc.MaxConfirmBytes+1)},
 			"sign-in with subject": {Intent: wiring.OIDCSignIn, Subject: "alice"},
-			"step-up with subject": {Intent: wiring.OIDCStepUp, SessionID: "s", UserID: 1, Subject: "alice"},
+			"step-up with subject": {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Subject: "alice"},
 			"invite with subject":  {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
 			"sign-in with binding": {Intent: wiring.OIDCSignIn, Confirm: confirm.Confirm},
-			"link with binding":    {Intent: wiring.OIDCLink, SessionID: "s", UserID: 1, Confirm: confirm.Confirm},
+			"link with binding":    {Intent: wiring.OIDCLink, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Confirm: confirm.Confirm},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))

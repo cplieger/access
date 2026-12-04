@@ -118,14 +118,61 @@ func sessionFlowRequest(c *call) (RedirectRequest, error) {
 }
 
 // serveOIDCCallback answers every outcome with a redirect, so it returns
-// no error for fail to write.
+// no error for fail to write. The request's own session, when one
+// verifies, is the one a link or step-up may finish on.
 func serveOIDCCallback(h *Handler, c *call) error {
-	out, failure, err := h.acct.OIDCFinish(c.r.Context(), c.client, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+	p, err := h.requestSession(c)
+	var (
+		out     account.OIDCOutcome
+		failure string
+	)
+	if err == nil {
+		out, failure, err = h.acct.OIDCFinish(c.r.Context(), c.client, p, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+	}
 	if err == nil {
 		err = h.land(c, &out)
 	}
 	if err != nil {
 		h.redirectFailure(c, err, failure)
+	}
+	return nil
+}
+
+// requestSession is what c's credential verifies as, the zero Principal
+// when none does; only a store failure is an error, so a link or step-up
+// never finishes on a session it could not read.
+func (h *Handler) requestSession(c *call) (access.Principal, error) {
+	p, err := h.acct.Authenticator().Authenticate(c.r)
+	if errors.Is(err, access.ErrAuthBackend) {
+		return access.Principal{}, err
+	}
+	c.p = p
+	return p, nil
+}
+
+// serveOIDCContinue finishes a link or step-up whose callback landed on
+// the continuation, under the request's own session.
+func serveOIDCContinue(h *Handler, c *call) error {
+	if err := sameOriginFetch(c); err != nil {
+		return err
+	}
+	p, err := h.requestSession(c)
+	if err != nil {
+		return err
+	}
+	out, err := h.acct.OIDCContinue(c.r.Context(), c.client, p, c.w, c.r)
+	if err != nil {
+		return err
+	}
+	h.setIssued(c.w, c.client.Secure, out.Issued)
+	switch out.Kind {
+	case account.OutcomeLinked:
+		c.answer(OIDCContinueResponse{Outcome: ContinueLinked})
+	case account.OutcomeSteppedUp:
+		h.auditSuccess(c, nil, out.Issued.Session)
+		c.answer(OIDCContinueResponse{Outcome: ContinueSteppedUp})
+	default:
+		return fmt.Errorf("accesshttp: unknown OIDC continue outcome %d", out.Kind)
 	}
 	return nil
 }
@@ -148,6 +195,8 @@ func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcNotLinked))
 	case account.OutcomeConfirmed:
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcConfirmed))
+	case account.OutcomeContinue:
+		c.redirect(withMarker(out.Redirect, markerOIDC, oidcContinue))
 	default:
 		return fmt.Errorf("accesshttp: unknown OIDC outcome %d", out.Kind)
 	}

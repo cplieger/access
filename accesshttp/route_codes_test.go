@@ -56,7 +56,7 @@ func plainScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	anonymous := []string{
 		"authSetupPassword", "authSetupPasskeyBegin", "authSetupPasskeyFinish", "authLoginPassword", "authLoginPasskeyBegin",
-		"authLoginPasskeyFinish", "authLoginCode", "authLoginSetPassword", "authLoginSecondPasskeyBegin", "authLoginSecondPasskeyFinish", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartSignIn", "authOIDCStartConfirm", "authOIDCCallback", "authOIDCPending", "authOIDCCreatePending", "authOIDCLinkByAdmin",
+		"authLoginPasskeyFinish", "authLoginCode", "authLoginSetPassword", "authLoginSecondPasskeyBegin", "authLoginSecondPasskeyFinish", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartSignIn", "authOIDCStartConfirm", "authOIDCCallback", "authOIDCContinue", "authOIDCPending", "authOIDCCreatePending", "authOIDCLinkByAdmin",
 		"authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 	}
 	for _, route := range anonymous {

@@ -241,7 +241,7 @@ func stateVariants() []operation {
 			cb := w.signInFlow(t)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, _, err := w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
+					_, _, err := w.svc.OIDCFinish(ctx, w.client, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 					if errors.Is(err, account.ErrNotAdmitted) {
 						return nil
 					}
@@ -278,7 +278,7 @@ func oidcSignInCall(t *testing.T, w *opWorld, rig *oidcRig, sync account.Event) 
 	var out account.OIDCOutcome
 	return opCall{
 		run: func(ctx context.Context) (err error) {
-			out, _, err = w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
+			out, _, err = w.svc.OIDCFinish(ctx, w.client, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 			return err
 		},
 		want: func() []account.Event {
@@ -696,7 +696,7 @@ func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Princip
 
 // clientOperations take a Client, whose IP their entries record.
 var clientOperations = []string{
-	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
+	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish", "OIDCContinue",
 	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
 	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",

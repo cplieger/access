@@ -490,8 +490,12 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	if _, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); err != nil {
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+	if err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
+	}
+	if pr, err = f.authenticate(t.Context(), stepped.Token); err != nil {
+		t.Fatalf("Authenticate after the step-up: %v", err)
 	}
 	if _, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, pr)); err != nil {
 		t.Fatalf("OIDC step-up = %v", err)
