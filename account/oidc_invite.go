@@ -198,14 +198,14 @@ func inviteeIn(ctx context.Context, tx Tx, u *access.User) (free bool, err error
 	if err = identityFreeIn(ctx, tx, u.OIDC); err != nil || u.Username == "" {
 		return false, err
 	}
-	_, held, err := tx.UserByUsername(ctx, u.Username)
+	_, held, err := userByName(ctx, tx, u.Username)
 	return !held, err
 }
 
 // identityFreeIn refuses, inside tx, an identity a user is linked to:
 // ErrOIDCIdentityTaken.
 func identityFreeIn(ctx context.Context, tx Tx, id access.OIDCIdentity) error {
-	_, linked, err := tx.UserByOIDC(ctx, id)
+	_, linked, err := userByOIDC(ctx, tx, id)
 	switch {
 	case err != nil:
 		return err

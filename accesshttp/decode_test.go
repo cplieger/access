@@ -218,3 +218,23 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 		}
 	})
 }
+
+// RFC 8259 §2: a JSON text is any value, so a body that parses can still be
+// null, an array, a number, a string or a literal. A request body is an
+// object, so each is refused as the body before any member is read, on a
+// type with a required member and on one whose members are all optional.
+func TestDecodeRequiresObject(t *testing.T) {
+	for _, body := range []string{`null`, `[]`, `[{"code":"123456"}]`, `7`, `"code"`, `true`} {
+		if _, err := decodeBody[LoginRequest](t, "application/json", body); refusedKey(err) != ReasonBody {
+			t.Errorf("decode %s as a LoginRequest = %v, want auth_bad_request %q", body, err, ReasonBody)
+		}
+		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); refusedKey(err) != ReasonBody {
+			t.Errorf("decode %s as a SecondFactorProof = %v, want auth_bad_request %q", body, err, ReasonBody)
+		}
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		if _, err := decodeProof(httptest.NewRecorder(), r); refusedKey(err) != ReasonBody {
+			t.Errorf("decodeProof(%s) = %v, want auth_bad_request %q", body, err, ReasonBody)
+		}
+	}
+}

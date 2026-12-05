@@ -164,7 +164,7 @@ type OIDCOps struct {
 }
 
 // OIDCIntent is what a single sign-on flow is for. The flow cookie seals its
-// value, so a flow begun before an upgrade finishes after it.
+// value, so a changed value needs a new flow frame version.
 type OIDCIntent string
 
 // The five intents.

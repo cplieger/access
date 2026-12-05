@@ -780,3 +780,52 @@ func TestAdminRelinkOIDC(t *testing.T) {
 		}
 	})
 }
+
+// TestStaleAdminLinkSparesCounters: OpenID Connect Core 1.0 §2 and §3.1.2.1,
+// an admin link needs a forced provider sign-in confirmed for it, and one
+// refused for want of it is refused before the attempt counters or the hash
+// budget are touched (OWASP Authentication Cheat Sheet, "Login Throttling"),
+// so the identity's and the address's one attempt still link it.
+func TestStaleAdminLinkSparesCounters(t *testing.T) {
+	t.Parallel()
+	for name, stale := range map[string]func(t *testing.T, f *oidcFixture) *http.Cookie{
+		"a_sign_ins_proof": func(t *testing.T, f *oidcFixture) *http.Cookie {
+			return notLinked(t, f.svc, localClient, f.signInFlow(t))
+		},
+		"a_proof_confirmed_for_a_link": func(t *testing.T, f *oidcFixture) *http.Cookie {
+			return linkCookie(t, f.svc, f.rig.identity(), access.Principal{})
+		},
+		"an_admin_link_proof_past_its_window": func(t *testing.T, f *oidcFixture) *http.Cookie {
+			return account.PendingCookie(t, f.svc, account.PendingState{
+				Identity: f.rig.identity(), AuthTime: time.Now().Add(-time.Hour), Forced: true, Confirm: forAdminLink("alice"),
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, _, alice := adminLinkFixture(t, pwOptions{limiter: func(c *ratelimit.Config) {
+				c.IP = ratelimit.Rate{Limit: 1, Window: time.Hour}
+				c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+			}}, nil)
+			secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
+			cookie := stale(t, f)
+			for range 2 {
+				if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrConfirmRequired) {
+					t.Fatalf("LinkPendingOIDCByAdmin of %s = %v, want ErrConfirmRequired", name, err)
+				}
+			}
+			if n, v := f.counted.reserved.Load(), len(f.counted.verified()); n != 0 || v != 0 {
+				t.Errorf("%d hash permits reserved and %d derivations, want none", n, v)
+			}
+			if _, held := tempRecord(t, f.mem, alice.ID); !held {
+				t.Fatal("the refusals spent alice's temporary password")
+			}
+			if err := f.adminLink(t, localClient, adminLinkCookie(t, f.svc, f.rig.identity(), "alice"), "alice", secret); err != nil {
+				t.Fatalf("the admin link after the refusals = %v, want linked: they spent an attempt", err)
+			}
+			if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {
+				t.Errorf("alice's link = %+v, want %+v", got, f.rig.identity())
+			}
+		})
+	}
+}

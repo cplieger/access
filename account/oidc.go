@@ -279,7 +279,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 // provisionNamedIn creates, inside tx, the account provisioning gives claims
 // under name, ending the identity's pending attempt; nil when name is taken.
 func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, r *opRules, claims *wiring.OIDCClaims, name string, role access.Role) (*access.User, error) {
-	_, taken, err := tx.UserByUsername(ctx, name)
+	_, taken, err := userByName(ctx, tx, name)
 	if err != nil || taken {
 		return nil, err
 	}
@@ -483,7 +483,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if linkErr := identityFreeIn(ctx, tx, id); linkErr != nil {
 		return nil, linkErr
 	}
-	_, taken, err := tx.UserByUsername(ctx, name)
+	_, taken, err := userByName(ctx, tx, name)
 	switch {
 	case err != nil:
 		return nil, err
@@ -647,7 +647,7 @@ func (s *Service) linkIn(ctx context.Context, tx Tx, actor Actor, u *access.User
 	if !u.OIDC.IsZero() {
 		return refuse(ErrAlreadyLinked)
 	}
-	_, taken, err := tx.UserByOIDC(ctx, id)
+	_, taken, err := userByOIDC(ctx, tx, id)
 	switch {
 	case err != nil:
 		return err

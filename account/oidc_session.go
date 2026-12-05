@@ -228,7 +228,7 @@ func (s *Service) proofSession(ctx context.Context, tx Tx, proof *sessionProof, 
 	case !found || !u.Enabled:
 		return nil, nil, refuse(ErrSessionGone)
 	}
-	sess, found, err := tx.SessionByHash(ctx, hash)
+	sess, found, err := sessionByHash(ctx, tx, hash)
 	switch {
 	case err != nil:
 		return nil, nil, err

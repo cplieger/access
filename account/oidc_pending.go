@@ -367,11 +367,14 @@ func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error
 	if err := s.requireLive(r.Context(), &p); err != nil {
 		return PendingLinkView{}, err
 	}
-	return PendingLinkView{
+	v := PendingLinkView{
 		Issuer: p.Issuer, UsernameHint: p.UsernameHint, Email: p.Email,
-		SuggestedUsername: p.Suggested, CanCreate: p.canCreate(&rules.Rules),
-		Fresh: p.fresh(s.now(), rules.RecentAuth),
-	}, nil
+		CanCreate: p.canCreate(&rules.Rules), Fresh: p.fresh(s.now(), rules.RecentAuth),
+	}
+	if v.CanCreate {
+		v.SuggestedUsername = p.Suggested
+	}
+	return v, nil
 }
 
 // requireFresh refuses, with ErrConfirmRequired, a link of p whose proof

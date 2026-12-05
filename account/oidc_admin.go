@@ -210,7 +210,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
-	_, taken, err := tx.UserByOIDC(ctx, link.identity())
+	_, taken, err := userByOIDC(ctx, tx, link.identity())
 	switch {
 	case err != nil:
 		return nil, nil, err

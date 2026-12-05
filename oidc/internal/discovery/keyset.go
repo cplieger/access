@@ -199,9 +199,13 @@ func (k *KeySet) start(ctx context.Context, now time.Time) <-chan struct{} {
 // so its leaving fails no other waiter; the client's Timeout bounds it.
 func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	s, err := k.fetch(ctx)
-	if err != nil {
+	switch cur := k.cur.Load(); {
+	case err == nil:
+	case k.stale(cur):
+		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", "jwks", k.logURI, "fetched", cur.fetched, "err", err)
+	default:
 		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", "jwks", k.logURI, "err", err)
-		k.warnAged(k.cur.Load())
+		k.warnAged(cur)
 	}
 	k.mu.Lock()
 	defer k.mu.Unlock()

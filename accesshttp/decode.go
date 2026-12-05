@@ -49,6 +49,11 @@ func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) 
 		return v, badRequest(ReasonMalformedJSON)
 	}
 	value = value.Clone() // ReadValue's bytes last only until the next read
+	if value.Kind() != '{' {
+		// Unmarshal leaves v as it was for null, which would pass for a
+		// type whose members are all optional.
+		return v, badRequest(ReasonBody)
+	}
 	if err := json.Unmarshal(value, &v); err != nil {
 		return v, decodeRefusal(err)
 	}
@@ -89,8 +94,8 @@ func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
 }
 
 // decodeRefusal names what the decoder refused without its error text: the
-// body member holding a mistyped value, or body when the body itself is not
-// an object.
+// body member holding a mistyped value, or body for a refusal of the body
+// itself.
 func decodeRefusal(err error) error {
 	se, ok := errors.AsType[*json.SemanticError](err)
 	if !ok {

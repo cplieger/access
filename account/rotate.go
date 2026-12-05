@@ -38,7 +38,7 @@ func rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, step
 // p was verified, or of another user than userID, is a refused
 // ErrSessionGone.
 func principalSession(ctx context.Context, tx Tx, p access.Principal, userID int64) (*access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	sess, found, err := tx.SessionByHash(ctx, p.SessionTokenHash())
+	sess, found, err := sessionByHash(ctx, tx, p.SessionTokenHash())
 	switch {
 	case err != nil:
 		return nil, err

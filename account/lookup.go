@@ -17,6 +17,17 @@ func userByName(ctx context.Context, users UserStore, canonical string) (*access
 	return u, true, nil
 }
 
+// sessionByHash is the session sessions stores under hash; a store
+// answering a session of another token hash, as a loose or prefix lookup
+// can, has found none (rule 4).
+func sessionByHash(ctx context.Context, sessions SessionStore, hash access.Hash) (*access.Session, bool, error) {
+	sess, found, err := sessions.SessionByHash(ctx, hash)
+	if err != nil || !found || sess == nil || !sess.TokenHash.Equal(hash) {
+		return nil, false, err
+	}
+	return sess, true, nil
+}
+
 // userByOIDC is the user users links to id; a store answering a user
 // linked to another identity has found none (rule 4).
 func userByOIDC(ctx context.Context, users UserStore, id access.OIDCIdentity) (*access.User, bool, error) {

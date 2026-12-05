@@ -747,3 +747,26 @@ func TestKeySetStaleRefusesAfterSevenDays(t *testing.T) {
 		})
 	})
 }
+
+// OpenID Connect Core 1.0 §10.1.1: from 7 days after its last good fetch a
+// set verifies nothing, so a refresh that first fails then WARNs that the
+// provider's sign-ins are refused until a fetch succeeds, never that the
+// cached keys stay in use.
+func TestKeySetWarnPastMaxStale(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		a := ecSigner(t, "a")
+		f := newFixture(t, a)
+		f.idp.serve(reply{status: 500})
+		f.clock.advance(7 * 24 * time.Hour)
+		if got, err := f.keys.Verify(t.Context(), a.token(t)); !errors.Is(err, discovery.ErrKeysStale) || got != nil {
+			t.Fatalf("Verify = %q, %v; want ErrKeysStale", got, err)
+		}
+		synctest.Wait()
+		f.wantRequests(t, 2)
+		warns := f.log.warns()
+		if len(warns) != 1 || !strings.Contains(warns[0], "refused until a fetch succeeds") || strings.Contains(warns[0], "stays in use") || strings.Contains(warns[0], "verifying from") {
+			t.Errorf("WARNs = %q, want one saying sign-ins through the provider are refused until a fetch succeeds", warns)
+		}
+	})
+}

@@ -27,6 +27,14 @@ type looseStore struct {
 	mu        sync.Mutex
 }
 
+// withLoose puts ls in front of the Config's store.
+func withLoose(ls *looseStore) func(*account.Config) {
+	return func(c *account.Config) {
+		ls.Store = c.Store
+		c.Store = ls
+	}
+}
+
 func newLooseStore() *looseStore {
 	return &looseStore{
 		reads: map[access.HashKey]access.Hash{}, tx: map[access.HashKey]access.Hash{},
@@ -169,16 +177,10 @@ func noUser(t *testing.T, s account.Store, name string) {
 // is not the record asked for, and nothing is decided or written on it.
 func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Parallel()
-	loose := func(ls *looseStore) func(*account.Config) {
-		return func(c *account.Config) {
-			ls.Store = c.Store
-			c.Store = ls
-		}
-	}
 	t.Run("logout_answered_with_another_users_session", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f := newFixture(t, options{edit: loose(ls)})
+		f := newFixture(t, options{edit: withLoose(ls)})
 		bob := mustUser(t, f.mem, "bob", access.RoleUser)
 		sess := sessionOf(t, f.mem, bob, true, time.Minute)
 		presented := access.SessionHash("a-cookie-no-session-holds")
@@ -198,7 +200,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("sign_in_presenting_a_hash_no_session_holds", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		p := newPW(t, pwOptions{edit: loose(ls)})
+		p := newPW(t, pwOptions{edit: withLoose(ls)})
 		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		other := sessionOf(t, p.mem, alice, true, time.Minute)
 		presented := access.SessionHash("a-cookie-no-session-holds")
@@ -218,7 +220,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("setup_token_read_answered_with_another", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f := newFixture(t, options{edit: loose(ls)})
+		f := newFixture(t, options{edit: withLoose(ls)})
 		held := putToken(t, f.mem, access.NewSecret("the-issued-setup-token"), access.PurposeSetup, "")
 		wrong := access.NewSecret("a-guessed-setup-token")
 		ls.answerRead(tokenHashOf(wrong), held)
@@ -236,7 +238,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("setup_token_consume_answered_with_another", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f := newFixture(t, options{edit: loose(ls)})
+		f := newFixture(t, options{edit: withLoose(ls)})
 		presented := access.NewSecret("the-presented-setup-token")
 		own := putToken(t, f.mem, presented, access.PurposeSetup, "")
 		other := putToken(t, f.mem, access.NewSecret("another-setup-token"), access.PurposeSetup, "")
@@ -252,7 +254,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("invite_read_answered_with_another", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f := newFixture(t, options{edit: loose(ls)})
+		f := newFixture(t, options{edit: withLoose(ls)})
 		mustUser(t, f.mem, "root", access.RoleAdmin)
 		held := putToken(t, f.mem, access.NewSecret("the-issued-invite"), access.PurposeInvite, access.RoleUser)
 		wrong := access.NewSecret("a-guessed-invite")
@@ -271,7 +273,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("invite_consume_answered_with_an_admin_invite", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f := newFixture(t, options{edit: loose(ls)})
+		f := newFixture(t, options{edit: withLoose(ls)})
 		mustUser(t, f.mem, "root", access.RoleAdmin)
 		presented := access.NewSecret("the-presented-user-invite")
 		own := putToken(t, f.mem, presented, access.PurposeInvite, access.RoleUser)
@@ -288,7 +290,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("password_sign_in_answered_with_another_users_row", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		p := newPW(t, pwOptions{edit: loose(ls)})
+		p := newPW(t, pwOptions{edit: withLoose(ls)})
 		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		bob := passwordUser(t, p.mem, p.hasher, "bob", bobPassword)
 		ls.answerName("alice", "bob")
@@ -302,7 +304,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	t.Run("admin_link_answered_with_another_users_row", func(t *testing.T) {
 		t.Parallel()
 		ls := newLooseStore()
-		f, _, _ := adminLinkFixture(t, pwOptions{edit: loose(ls)}, nil)
+		f, _, _ := adminLinkFixture(t, pwOptions{edit: withLoose(ls)}, nil)
 		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
 		issued := issueFor(t, f, socket, bob, account.TemporaryPasswordOptions{})
 		ls.answerName("alice", "bob")
@@ -317,7 +319,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 	})
 	linkedBob := func(t *testing.T, ls *looseStore, rules func() account.Rules) (*oidcFixture, *access.User) {
 		t.Helper()
-		f := newOIDCFixture(t, rigFor(t, "carol-sub"), pwOptions{edit: loose(ls), rules: rules})
+		f := newOIDCFixture(t, rigFor(t, "carol-sub"), pwOptions{edit: withLoose(ls), rules: rules})
 		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
 		bobID := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob-sub"}
 		linkIdentity(t, f.mem, bob, bobID)
