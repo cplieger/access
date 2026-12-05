@@ -543,7 +543,7 @@ func TestSignInWithCode(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
-		u.PasswordHash = doubleCostHash(t, goodPassword)
+		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}

@@ -117,7 +117,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		a.res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored password hash exceeds the hash budget and can never verify", "user_id", a.user.ID, "err", err)
+		s.logger().Error("account: a stored password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with until its user signs in and it is rehashed", "user_id", a.user.ID, "err", err)
 		a.res.Fail()
 		return ErrInvalidCredentials
 	case !ok && lockedBefore:

@@ -153,7 +153,9 @@ ok, needsRehash, err := hasher.Verify(ctx, "my-secure-password", hash)
 
 A budget bounds one process. Apps that share a host each hold their own, so the host's peak Argon2 memory is the sum of their budgets: size each app's budget so that the sum fits the host's memory beside everything else it runs, or so that each fits its container's memory limit.
 
-When the budget has no room, `Hash`, `Verify` and `Reserve` wait for it. They return `ErrHashBusy` once the budget wait ends, 2 s by default, or once the context ends. A stored hash costlier than the hasher's parameters then waits for its own cost, and only the budget wait bounds that second wait. Once `Verify` holds its first share, it runs to completion even if the context ends. A stored hash costlier than the whole budget returns `ErrHashInvalid`.
+When the budget has no room, `Hash`, `Verify` and `Reserve` wait for it. They return `ErrHashBusy` once the budget wait ends, 2 s by default, or once the context ends. Every verification holds one share, `HashCost` of the hasher's parameters, whatever hash is stored, so a full budget answers every account and an unknown username alike. Once `Verify` holds its share, it runs to completion even if the context ends.
+
+A stored hash whose `HashCost` is above that of the hasher's parameters never verifies: `Verify` derives once at the hasher's parameters and returns `ErrHashInvalid`, and `account` answers the sign-in, admin link or recovery code as a wrong secret and logs an ERROR naming the fix. Raise the memory parameter, never lower it below that of hashes already stored. If you lowered it, restore the value the hashes were made with until their users sign in again. A stored hash of a lower or equal `HashCost`, made before you raised the parameters, verifies under the share, and a successful password sign-in rehashes it at the current parameters; until then its verification takes a different time than one at the current parameters.
 
 `Verify` against the zero `Hash`, a malformed hash or an out-of-bounds one still derives once at the hasher's parameters and reports `ok=false`. An unknown username therefore costs what a wrong password does.
 

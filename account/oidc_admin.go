@@ -114,7 +114,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 		res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored temporary password hash exceeds the hash budget and can never verify", "user_id", v.userID, "err", err)
+		s.logger().Error("account: a stored temporary password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with, or issue a new temporary password", "user_id", v.userID, "err", err)
 		res.Fail()
 		return ErrInvalidCredentials
 	case !ok:

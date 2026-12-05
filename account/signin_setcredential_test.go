@@ -232,15 +232,15 @@ func TestSetCredentialPassword(t *testing.T) {
 			t.Errorf("SetCredentialPassword with a live record = %v, want access.ErrTokenInvalid", err)
 		}
 	})
-	// Issued under old hasher parameters, entered after they are
-	// raised, then SetCredentialPassword: PasswordHash verifies the chosen
-	// password and the temporary password fails afterwards.
+	// Issued under other hasher parameters of the same memory, entered
+	// after they changed, then SetCredentialPassword: PasswordHash verifies
+	// the chosen password and the temporary password fails afterwards.
 	t.Run("old_hasher_parameters", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
-		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
+		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}

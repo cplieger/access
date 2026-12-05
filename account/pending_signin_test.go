@@ -664,7 +664,7 @@ func TestRehashAtStepOne(t *testing.T) {
 	seed := func(t *testing.T, f *sfFixture) *access.User {
 		t.Helper()
 		u := passwordUser(t, f.mem, nil, "alice", "")
-		u.PasswordHash = doubleCostHash(t, goodPassword)
+		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}

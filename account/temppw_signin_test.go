@@ -147,7 +147,7 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
-		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
+		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}

@@ -104,7 +104,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		res.Fail()
 		return recoveryMatch{}, nil, err
 	case err != nil:
-		s.logger().Error("account: a stored recovery code hash exceeds the hash budget and can never verify", "user_id", entry.user.ID, "err", err)
+		s.logger().Error("account: a stored recovery code hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with until the user replaces the code", "user_id", entry.user.ID, "err", err)
 		res.Fail()
 		return recoveryMatch{}, nil, &CodeError{Reason: ReasonCodeInvalid}
 	case !ok:
