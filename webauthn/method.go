@@ -36,15 +36,15 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 		ID: rp.id,
 		BeginRegistration: func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 			options, st, err := rp.registrationOptions(u, creds, origin, now)
-			return sealed(options, st, err)
+			return sealed(options, st, now, err)
 		},
 		BeginReauthentication: func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 			options, st, err := rp.assertionOptions(origin, ceremonyReauthentication, u, creds, now)
-			return sealed(options, st, err)
+			return sealed(options, st, now, err)
 		},
 		BeginLogin: func(origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 			options, st, err := rp.assertionOptions(origin, ceremonyLogin, nil, nil, now)
-			return sealed(options, st, err)
+			return sealed(options, st, now, err)
 		},
 		FinishRegistration: func(u *access.User, c wiring.Ceremony, response io.Reader, now time.Time) (cred access.PasskeyCredential, _ error) {
 			body, err := readResponse(response)
@@ -78,13 +78,13 @@ func opened(c wiring.Ceremony) *ceremonyState {
 	return st
 }
 
-// sealed answers a begin's options as JSON and its state sealed for the
-// caller, or the begin's refusal.
-func sealed(options any, st *ceremonyState, err error) (raw json.RawMessage, c wiring.Ceremony, _ error) {
+// sealed answers a begin's options as JSON and its state, issued at now,
+// sealed for the caller, or the begin's refusal.
+func sealed(options any, st *ceremonyState, now time.Time, err error) (raw json.RawMessage, c wiring.Ceremony, _ error) {
 	if err != nil {
 		return raw, c, err
 	}
-	return encodeJSON(options), wiring.SealCeremony(st), nil
+	return encodeJSON(options), wiring.SealCeremony(st, now), nil
 }
 
 // encodeJSON encodes one of the engine's own dictionaries. Their members are

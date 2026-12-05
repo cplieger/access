@@ -37,7 +37,7 @@ func ownsSession(p access.Principal, userID int64, sessionID string, digest []by
 
 // sessionProof is a verified link or step-up waiting for its commit: the
 // flow's intent, user and session, the proven identity and its sign-in
-// time (providerSignInTime of the verified auth_time); admits decides
+// time (proofTime of the verified auth_time); admits decides
 // OIDCAdmission under the Rules the commit reads.
 type sessionProof struct {
 	at        time.Time
@@ -85,7 +85,7 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, flow)
 	}
 	proof := sessionProof{
-		at: providerSignInTime(claims.AuthTime, s.now()), admits: admitsClaims(claims), identity: claims.Identity,
+		at: proofTime(claims.AuthTime, s.now()), admits: admitsClaims(claims), identity: claims.Identity,
 		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
 	}
 	session := s.authn.Cookie()

@@ -31,7 +31,7 @@ type draft struct {
 // writes for c: a 128-bit hex ID, a fresh token, c's transport, the sanitised
 // user agent, c's IP, the per-session caps from one Rules.SessionCaps call,
 // keeping only positive values, and AuthTime now, or for MethodOIDC
-// providerSignInTime of op.authTime.
+// proofTime of op.authTime; a passkey operation's fill sets its own.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
@@ -39,7 +39,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	now := s.now()
 	authTime := now
 	if op.method == access.MethodOIDC {
-		authTime = providerSignInTime(op.authTime, now)
+		authTime = proofTime(op.authTime, now)
 	}
 	d := draft{token: token, presented: c.Presented, session: access.Session{
 		ID:           hex.EncodeToString(id),
@@ -62,16 +62,17 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	return d
 }
 
-// providerSignInTime is the AuthTime of a session a provider proof signs
-// in or steps up: the verified auth_time, never later than now, or the zero
-// time when the provider stated none, which access.RequireRecentAuth reads
-// as not recent (OpenID Connect Core 1.0 §2: auth_time is when the End-User
-// authenticated, not when the token was issued).
-func providerSignInTime(authTime, now time.Time) time.Time {
-	if authTime.After(now) {
+// proofTime is the AuthTime of a session a proof signs in or steps up: at,
+// when the proof verified the user, never later than now. A provider's at
+// is its verified auth_time, zero when it stated none, which
+// access.RequireRecentAuth reads as not recent (OpenID Connect Core 1.0 §2:
+// auth_time is when the End-User authenticated, not when the token was
+// issued); a passkey's is its challenge's issuance (WebAuthn L3 §13.4.3).
+func proofTime(at, now time.Time) time.Time {
+	if at.After(now) {
 		return now
 	}
-	return authTime
+	return at
 }
 
 // store writes d's session for userID inside tx. It first deletes the
@@ -188,7 +189,8 @@ type sessionOp struct {
 	// what the sign-in binds to its user, sess being the session the Update
 	// then writes, nil for a user who waits for approval.
 	bind func(tx Tx, j *journal, u *access.User, sess *access.Session) error
-	// fill sets the session fields op.in decided, after each run of it.
+	// fill sets the session fields prepare or op.in decided, after each run
+	// of op.in.
 	fill func(sess *access.Session)
 	// announce adds the operation's own entries for the written session,
 	// between EventSessionRevoked and EventSignedIn, in the same run; sess

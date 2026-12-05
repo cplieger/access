@@ -65,7 +65,7 @@ func (s *Service) SetupPasskeyBegin(ctx context.Context, c Client, in SetupPassk
 // SetupPasskeyFinish verifies the attestation of the setup ceremonyID began,
 // then in one Update spends the token the begin peeked, asks the Policy
 // (OpCreateUser, ViaSetup), and creates the admin, its passkey and a full
-// session. A concurrent setup that won is ErrSetupComplete or
+// session whose AuthTime is the challenge's issuance. A concurrent setup that won is ErrSetupComplete or
 // access.ErrTokenInvalid, with nothing written. A plain c is
 // access.ErrHTTPSRequired, an unknown, spent, expired or other ceremony
 // access.ErrCeremonyInvalid, and ErrSetupTokenRequired, the ceremony spent,
@@ -111,6 +111,7 @@ func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID s
 			}
 			return &user, nil
 		},
+		fill:     func(sess *access.Session) { sess.AuthTime = proofTime(entry.ceremony.Issued(), sess.CreatedAt) },
 		announce: announceCreated,
 	})
 }

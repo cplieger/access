@@ -16,6 +16,9 @@ func (rp *RelyingParty) register(st *ceremonyState, u *access.User, body []byte,
 	if err := st.check(now, ceremonyRegistration); err != nil {
 		return nil, err
 	}
+	if err := st.under(rp); err != nil {
+		return nil, err
+	}
 	if err := st.heldBy(u.WebAuthnHandle); err != nil {
 		return nil, err
 	}
@@ -34,7 +37,7 @@ func (rp *RelyingParty) register(st *ceremonyState, u *access.User, body []byte,
 	if err != nil {
 		return nil, err
 	}
-	a, key, err := registrationAuthData(o.authData, rp.id, r.rawID)
+	a, key, err := registrationAuthData(o.authData, st.rpID, r.rawID)
 	if err != nil {
 		return nil, err
 	}
@@ -47,13 +50,13 @@ func (rp *RelyingParty) register(st *ceremonyState, u *access.User, body []byte,
 	if r.residentKey != nil && !*r.residentKey {
 		return nil, access.ErrNotDiscoverable
 	}
-	return credentialRecord(rp, u, r, a), nil
+	return credentialRecord(st, u, r, a), nil
 }
 
 // credentialRecord is WebAuthn §7.1's credentialRecord in access's names, the
 // flag booleans decoded from the octet. Name is left for the caller, which
 // derives it from the user's other passkeys.
-func credentialRecord(rp *RelyingParty, u *access.User, r *registrationResponse, a *authData) *access.PasskeyCredential {
+func credentialRecord(st *ceremonyState, u *access.User, r *registrationResponse, a *authData) *access.PasskeyCredential {
 	up, uv, be, bs := access.DecodePasskeyFlags(a.flags)
 	return &access.PasskeyCredential{
 		UserID: u.ID,
@@ -70,7 +73,7 @@ func credentialRecord(rp *RelyingParty, u *access.User, r *registrationResponse,
 		BackupState:    bs,
 		Transport:      strings.Join(r.transports, ","),
 		Attachment:     r.attachment,
-		RPID:           rp.id,
+		RPID:           st.rpID,
 		Discoverable:   r.residentKey,
 	}
 }

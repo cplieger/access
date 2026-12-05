@@ -64,11 +64,20 @@ func ResolveOIDC(o OIDC) (OIDCOps, bool) {
 // Ceremony is a begun passkey ceremony, opaque outside the engine that sealed
 // it.
 type Ceremony struct {
-	state any
+	issued time.Time
+	state  any
 }
 
-// SealCeremony wraps an engine's ceremony state.
-func SealCeremony(state any) Ceremony { return Ceremony{state: state} }
+// SealCeremony wraps an engine's ceremony state, its challenge issued at
+// issued.
+func SealCeremony(state any, issued time.Time) Ceremony {
+	return Ceremony{state: state, issued: issued}
+}
+
+// Issued is when c's challenge was issued, the earliest the user can have
+// been verified in answer to it (WebAuthn L3 §13.4.3); zero for the zero
+// Ceremony.
+func (c Ceremony) Issued() time.Time { return c.issued }
 
 // OpenCeremony answers c's state and true when it was sealed as an S, and
 // false for any other state and for the zero Ceremony.
@@ -124,6 +133,14 @@ type PasskeyAssertion struct {
 	CredentialID []byte
 	PublicKey    []byte
 	RecordID     int64
+}
+
+// SignCountRegressed is WebAuthn L3 §7.2's signCount step's clone signal:
+// either count nonzero and the asserted one not above the stored one. A
+// stored 0 meets asserted <= stored only when both are 0, which signals
+// nothing.
+func SignCountRegressed(stored, asserted uint32) bool {
+	return stored != 0 && asserted <= stored
 }
 
 // OIDCOps is one provider's single sign-on operations.

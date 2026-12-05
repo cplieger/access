@@ -17,13 +17,19 @@ type rotated struct {
 // the compare-and-swap, so a session rotated or ended since p was verified,
 // or one of another user than userID, is ErrSessionGone.
 func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	sess, err := principalSession(ctx, tx, p, userID)
-	if err != nil {
-		return rotated{}, err
-	}
 	var at time.Time
 	if stepUp != "" {
 		at = s.now()
+	}
+	return rotateAt(ctx, tx, p, userID, stepUp, at)
+}
+
+// rotateAt is rotate with AuthTime at for a non-empty stepUp: when its
+// proof verified the user.
+func rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	sess, err := principalSession(ctx, tx, p, userID)
+	if err != nil {
+		return rotated{}, err
 	}
 	return rotateSession(ctx, tx, sess, p.SessionTokenHash(), stepUp, at)
 }

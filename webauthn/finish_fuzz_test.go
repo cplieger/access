@@ -19,6 +19,7 @@ func fuzzCeremony(kind ceremonyKind, challenge []byte, origin access.Origin, use
 		kind:      kind,
 		challenge: challenge,
 		origin:    origin,
+		rpID:      vectorRPID,
 		expires:   now.Add(access.PasskeyCeremonyTimeout),
 	}
 	switch kind {

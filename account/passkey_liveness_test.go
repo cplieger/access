@@ -176,6 +176,7 @@ type factorUser struct {
 	pr       access.Principal
 	pk       access.PasskeyCredential
 	recovery access.Hash
+	totp     []byte // the enrolled TOTP secret
 }
 
 func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
@@ -183,6 +184,7 @@ func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 	fu := &factorUser{u: passwordUser(t, f.mem, f.hasher, "alice", goodPassword), dev: accesstest.NewPasskeyDevice(t)}
 	setup, _ := f.signedInVia(t, fu.u, access.MethodPassword)
 	secret := enrolTOTP(t, f, setup)
+	fu.totp = secret
 	fu.pr, _ = f.signedInVia(t, fu.u, access.MethodPassword)
 	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, account.ProofCode(codeAt(secret, f.nextStep())))
 	if err != nil {

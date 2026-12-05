@@ -339,11 +339,11 @@ func TestMethod_WebAuthn7_ceremonyArms(t *testing.T) {
 			return err
 		}},
 		{name: "another engine's state to FinishRegistration", run: func(t *testing.T, r *methodRig) error {
-			_, err := r.set.FinishRegistration(r.alice, wiring.SealCeremony("state"), strings.NewReader("{}"), r.begun)
+			_, err := r.set.FinishRegistration(r.alice, wiring.SealCeremony("state", r.begun), strings.NewReader("{}"), r.begun)
 			return err
 		}},
 		{name: "another engine's state to FinishAssertion", run: func(t *testing.T, r *methodRig) error {
-			_, err := r.set.FinishAssertion(t.Context(), wiring.SealCeremony("state"), strings.NewReader("{}"), failFinder(t), r.begun)
+			_, err := r.set.FinishAssertion(t.Context(), wiring.SealCeremony("state", r.begun), strings.NewReader("{}"), failFinder(t), r.begun)
 			return err
 		}},
 	} {

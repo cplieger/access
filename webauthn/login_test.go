@@ -111,6 +111,7 @@ func assertCase(t testing.TB, kind ceremonyKind, half vectorHalf, cred access.Pa
 		kind:      kind,
 		challenge: half.bytes(t, "challenge"),
 		origin:    mustParseOrigin(t, vectorOrigin),
+		rpID:      vectorRPID,
 		expires:   now.Add(access.PasskeyCeremonyTimeout),
 	}
 	if kind == ceremonyReauthentication {

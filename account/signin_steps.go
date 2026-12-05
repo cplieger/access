@@ -253,7 +253,8 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
 // ticket names with the passkey assertion in body, as a session of
-// MethodPassword. An unknown, spent or expired ceremony is
+// MethodPassword whose AuthTime is the challenge's issuance, CloneWarning
+// the passkey's warning as its custody update stored it. An unknown, spent or expired ceremony is
 // access.ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
 // access.ErrTokenInvalid, the limiter's, and the assertion's, which keep
 // the ticket, the first journalling EventSecondFactorFailed.
@@ -299,6 +300,8 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 			}
 			return u, nil
 		},
+		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 	})
+	out.SignedIn.CloneWarning = err == nil && asserted.Update.CloneWarning
 	return s.stepAnswered(ctx, c, ticket, &entry, access.MethodPasskey, out, err)
 }

@@ -29,6 +29,9 @@ func (rp *RelyingParty) assert(ctx context.Context, st *ceremonyState, body []by
 	if err := st.check(now, ceremonyLogin, ceremonyReauthentication); err != nil {
 		return wiring.PasskeyAssertion{}, err
 	}
+	if err := st.under(rp); err != nil {
+		return wiring.PasskeyAssertion{}, err
+	}
 	r, err := parseAssertionResponse(body)
 	if err != nil {
 		return wiring.PasskeyAssertion{}, err
@@ -54,7 +57,7 @@ func (rp *RelyingParty) assert(ctx context.Context, st *ceremonyState, body []by
 			At:           now,
 			SignCount:    a.signCount,
 			RawFlags:     a.flags,
-			CloneWarning: signCountRegressed(cred.SignCount, a.signCount),
+			CloneWarning: wiring.SignCountRegressed(cred.SignCount, a.signCount),
 		},
 	}, nil
 }
@@ -113,7 +116,7 @@ func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCr
 	if originErr := rp.expects(st.origin); originErr != nil {
 		return nil, originErr
 	}
-	a, err := assertionAuthData(r.authenticatorData, rp.id)
+	a, err := assertionAuthData(r.authenticatorData, st.rpID)
 	if err != nil {
 		return nil, err
 	}
@@ -131,11 +134,4 @@ func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCr
 		return nil, fmt.Errorf("%w: %w", errAssertionSignature, err)
 	}
 	return a, nil
-}
-
-// signCountRegressed is WebAuthn §7.2's signCount step's clone signal: either
-// count nonzero and the asserted one not above the stored one. A stored 0
-// meets asserted <= stored only when both are 0, which signals nothing.
-func signCountRegressed(stored, asserted uint32) bool {
-	return stored != 0 && asserted <= stored
 }

@@ -3,6 +3,7 @@ package wiring_test
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access/internal/wiring"
 )
@@ -98,11 +99,16 @@ type otherState struct{ n int }
 func TestCeremonySeal(t *testing.T) {
 	t.Parallel()
 	st := &engineState{n: 7}
-	got, ok := wiring.OpenCeremony[*engineState](wiring.SealCeremony(st))
+	issued := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	c := wiring.SealCeremony(st, issued)
+	got, ok := wiring.OpenCeremony[*engineState](c)
 	if !ok || got != st {
 		t.Errorf("OpenCeremony(SealCeremony(st)) = %p, %t; want %p, true", got, ok, st)
 	}
-	if got, ok := wiring.OpenCeremony[*engineState](wiring.SealCeremony(&otherState{n: 7})); ok || got != nil {
+	if !c.Issued().Equal(issued) || !(wiring.Ceremony{}).Issued().IsZero() {
+		t.Errorf("Issued() = %v and %v for the zero Ceremony, want %v and zero", c.Issued(), (wiring.Ceremony{}).Issued(), issued)
+	}
+	if got, ok := wiring.OpenCeremony[*engineState](wiring.SealCeremony(&otherState{n: 7}, issued)); ok || got != nil {
 		t.Errorf("a ceremony sealed as another type opened as %v, %t", got, ok)
 	}
 	if got, ok := wiring.OpenCeremony[*engineState](wiring.Ceremony{}); ok || got != nil {

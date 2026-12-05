@@ -33,8 +33,8 @@ func (p SecondFactorProof) IsZero() bool { return p.code == "" && p.ceremony == 
 // current second factor of u, p's own user. No proof is
 // ErrSecondFactorProofRequired before any count. A code is counted and
 // matched once, as StepUpCode's; under a TOTP that is not usable it is
-// ErrTOTPDisabled. An assertion needs a secure c and p, and spends its
-// ceremony. The caller's Update commits the result, an assertion's custody
+// ErrTOTPDisabled. An assertion needs a secure c and p and a challenge
+// freshCeremony accepts, and spends its ceremony. The caller's Update commits the result, an assertion's custody
 // update included, and settles it.
 func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	switch {
@@ -57,6 +57,9 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	entry, err := s.takeOwn(proof.ceremony, purposeStepUp, p, now)
 	if err != nil {
 		return proven{}, err
+	}
+	if staleErr := freshCeremony(r, entry.ceremony, now); staleErr != nil {
+		return proven{}, staleErr
 	}
 	a, err := s.assertFor(ctx, set, u, entry.ceremony, bytes.NewReader(proof.assertion), now)
 	if err != nil {

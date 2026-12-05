@@ -443,13 +443,13 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 }
 
 // PendingPasskeyFinish completes the pending sign-in ceremonyID's ticket
-// names by registering the passkey in body, as a session of MethodPassword
-// with the recovery code it issued (issueRecoveryIn), or as
-// PendingTOTPFinish's Waiting account. An unknown, spent or expired ceremony
-// is access.ErrCeremonyInvalid; then enrolTicket's, draftSetupHolds', the
-// limiter's, the registration's, the hasher's, ErrDuplicateCredential and
-// enrolAccountIn's, of which those enrolAnswered lists end the ticket. A
-// Recovered ticket's finish spends the recovery as PendingTOTPFinish does.
+// names by registering the passkey in body, as a MethodPassword session,
+// AuthTime the challenge's issuance, with the recovery code issueRecoveryIn
+// issued, or as PendingTOTPFinish's Waiting account. An unknown, spent or
+// expired ceremony is access.ErrCeremonyInvalid; then enrolTicket's,
+// draftSetupHolds', the limiter's, the registration's, the hasher's,
+// ErrDuplicateCredential and enrolAccountIn's, of which those enrolAnswered
+// lists end the ticket. A Recovered ticket spends its recovery as TOTP's does.
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	cer, ok := s.pending.take(ceremonyID, purposeEnrolPasskey, s.now())
 	if !ok {
@@ -490,7 +490,8 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			drawn, prepErr = s.prepareRecoveryCode(ctx)
 			return prepErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
+		in:   func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
+		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			actor := boundBy(u, sess)
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {

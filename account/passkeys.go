@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 	"time"
@@ -53,13 +54,13 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.O
 }
 
 // PasskeyLoginFinish completes the sign-in ceremonyID began and creates a full
-// session for the asserting user, with a device cookie that keeps the ID of
-// c.Device when that is valid for the user. A plain c is
+// session for the asserting user, AuthTime the challenge's issuance, with a
+// device cookie keeping c.Device's ID when valid for the user. A plain c is
 // access.ErrHTTPSRequired, an unknown, spent, expired or other ceremony
 // access.ErrCeremonyInvalid, a credential not held (assertedIn) when the
 // session is written access.ErrUnknownCredential, and a disabled or dormant
 // user ErrInvalidCredentials, after the custody update is stored.
-// CloneWarning reports a regressed sign counter.
+// CloneWarning is the passkey's warning as that update stored it.
 func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(plainRefused, c.Secure)
 	if err != nil {
@@ -68,6 +69,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 	var (
 		asserted wiring.PasskeyAssertion
 		rpID     string
+		issued   time.Time
 	)
 	out, err := s.createSession(ctx, r, c, &sessionOp{
 		method: access.MethodPasskey,
@@ -82,6 +84,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			if !ok {
 				return access.ErrCeremonyInvalid
 			}
+			issued = entry.ceremony.Issued()
 			var verifyErr error
 			if asserted, verifyErr = set.FinishAssertion(ctx, entry.ceremony, body, s.loginFinder(), now); verifyErr != nil {
 				return verifyErr
@@ -101,6 +104,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			}
 			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
+		fill: func(sess *access.Session) { sess.AuthTime = proofTime(issued, sess.CreatedAt) },
 	})
 	if err != nil {
 		return SignedIn{}, err
@@ -299,10 +303,10 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 }
 
 // StepUpPasskeyFinish completes the step-up ceremonyID began, against the
-// passkeys p's user holds now, and rotates p's session to AuthTime now and
-// AuthMethod MethodPasskey, returning in Issued a device cookie that keeps the
-// ID of c.Device when that is valid for the user. A plain c or p is
-// access.ErrHTTPSRequired, a ceremony another session began
+// passkeys p's user holds now, and rotates p's session to MethodPasskey and
+// AuthTime the challenge's issuance, with a device cookie keeping c.Device's
+// ID when valid for the user. A plain c or p is access.ErrHTTPSRequired, a
+// ceremony another session began or freshCeremony refuses
 // access.ErrCeremonyInvalid, a dormant user ErrSSOOnly, a passkey removed
 // since its assertion verified access.ErrUnknownCredential, and a session
 // rotated or ended meanwhile ErrSessionGone.
@@ -323,6 +327,9 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
+	if staleErr := freshCeremony(r, entry.ceremony, now); staleErr != nil {
+		return Issued{}, staleErr
+	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
 		return Issued{}, err
@@ -337,7 +344,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 			return heldErr
 		}
 		var rotErr error
-		if rot, rotErr = s.rotate(ctx, tx, p, u.ID, access.MethodPasskey); rotErr != nil {
+		if rot, rotErr = rotateAt(ctx, tx, p, u.ID, access.MethodPasskey, proofTime(entry.ceremony.Issued(), s.now())); rotErr != nil {
 			return rotErr
 		}
 		j.add(Event{Kind: EventSteppedUp, At: s.now(), UserID: u.ID, Method: access.MethodPasskey, SessionIDs: []string{rot.session.ID}, Actor: eventActor(As(p))})
@@ -565,6 +572,21 @@ func (s *Service) assertFor(ctx context.Context, set wiring.PasskeyOps, u *acces
 	return set.FinishAssertion(ctx, c, body, finder, now)
 }
 
+// errCeremonyStale is a passkey proof of recent authentication whose
+// challenge was issued outside Rules.RecentAuth.
+var errCeremonyStale = fmt.Errorf("%w: account: the passkey challenge was issued outside Rules.RecentAuth", access.ErrCeremonyInvalid)
+
+// freshCeremony refuses c, a ceremony that proves recent authentication,
+// unless its challenge was issued within r.RecentAuth before now: the user
+// verified no earlier than the issuance, so an older challenge may carry an
+// older verification (WebAuthn L3 §13.4.3).
+func freshCeremony(r opRules, c wiring.Ceremony, now time.Time) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	if issued := c.Issued(); issued.Before(now.Add(-r.RecentAuth)) || issued.After(now) {
+		return errCeremonyStale
+	}
+	return nil
+}
+
 // reauthenticate is assertFor with the assertion's custody update recorded.
 func (s *Service) reauthenticate(ctx context.Context, set wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
 	a, err := s.assertFor(ctx, set, u, c, body, now)
@@ -593,15 +615,22 @@ func (s *Service) heldCredential(ctx context.Context, u *access.User, credential
 }
 
 // recordAssertion writes a's custody update in one Update (custodyIn) over
-// the credential it verified against under rpID (assertedIn).
+// the credential it verified against under rpID (assertedIn), and sets
+// a.Update to the update it committed.
 func (s *Service) recordAssertion(ctx context.Context, a *wiring.PasskeyAssertion, rpID string) error {
-	return s.update(ctx, func(tx Tx) error {
+	var stored access.PasskeyLoginUpdate
+	err := s.update(ctx, func(tx Tx) error {
 		rec, err := assertedIn(ctx, tx, a, rpID)
 		if err != nil {
 			return err
 		}
-		return custodyIn(ctx, tx, a, &rec)
+		stored, err = custodyIn(ctx, tx, a, &rec)
+		return err
 	})
+	if err == nil {
+		a.Update = stored
+	}
+	return err
 }
 
 // assertedIn is the credential record a verified against, as tx reads it:
@@ -624,14 +653,15 @@ func assertedIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rpID str
 }
 
 // custodyIn writes a's custody update inside tx, merged with rec as tx read
-// it: the larger sign count and either clone warning, so two finishes of
-// one credential that read the same count never lower it or clear a
-// warning (WebAuthn L3 §7.2, the signCount step).
-func custodyIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rec *access.PasskeyCredential) error {
+// it, and answers what it wrote: the larger sign count, and a clone warning
+// when either holds one or the asserted count is not above rec's, so two
+// finishes of one credential that read the same count never lower it, clear
+// a warning or hide a repeated count (WebAuthn L3 §7.2, the signCount step).
+func custodyIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rec *access.PasskeyCredential) (access.PasskeyLoginUpdate, error) {
 	merged := a.Update
 	merged.SignCount = max(rec.SignCount, merged.SignCount)
-	merged.CloneWarning = rec.CloneWarning || merged.CloneWarning
-	return tx.UpdatePasskeyAfterLogin(ctx, a.User.ID, a.CredentialID, merged)
+	merged.CloneWarning = rec.CloneWarning || merged.CloneWarning || wiring.SignCountRegressed(rec.SignCount, a.Update.SignCount)
+	return merged, tx.UpdatePasskeyAfterLogin(ctx, a.User.ID, a.CredentialID, merged)
 }
 
 // addPasskey stores the registered cred for userID inside tx, named by set's

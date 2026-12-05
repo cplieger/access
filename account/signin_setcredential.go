@@ -203,12 +203,12 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 
 // SetCredentialPasskeyFinish completes the NextSetCredential pending
 // sign-in ceremonyID's ticket names by registering the passkey in body, as
-// a session of MethodPassword under either setting of
-// Rules.RequireSecondFactor, since a passkey meets it. An unknown, spent or
-// expired ceremony is access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's
-// ticket refusals, the limiter's, the registration's,
-// ErrDuplicateCredential, and a user the ticket no longer signs in, ending
-// it.
+// a MethodPassword session, AuthTime the challenge's issuance, under either
+// setting of Rules.RequireSecondFactor, since a passkey meets it. An unknown,
+// spent or expired ceremony is access.ErrCeremonyInvalid; then
+// SetCredentialPasskeyBegin's ticket refusals, the limiter's, the
+// registration's, ErrDuplicateCredential, and a user the ticket no longer
+// signs in, ending it.
 func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	cer, ok := s.pending.take(ceremonyID, purposeSetPasskey, s.now())
 	if !ok {
@@ -238,7 +238,8 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())
 			return regErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		in:   func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
 				return spendErr

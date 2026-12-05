@@ -252,15 +252,16 @@ var (
 // floor of 16 random bytes.
 const challengeBytes = 32
 
-// newCeremony starts a ceremony of kind at origin, expiring
+// newCeremony starts a ceremony of kind under rp at origin, expiring
 // access.PasskeyCeremonyTimeout after now. It copies userHandle and each
 // allowed ID, so the state never changes after the begin.
-func newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte, now time.Time) *ceremonyState {
+func (rp *RelyingParty) newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte, now time.Time) *ceremonyState {
 	challenge := make([]byte, challengeBytes)
 	rand.Read(challenge) // never returns an error (Go 1.24+); it crashes instead
 	st := &ceremonyState{
 		kind:       kind,
 		origin:     origin,
+		rpID:       rp.id,
 		challenge:  challenge,
 		userHandle: slices.Clone(userHandle),
 		expires:    now.Add(access.PasskeyCeremonyTimeout),
@@ -327,7 +328,7 @@ func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.Passk
 	if err := checkUserHandle(u.WebAuthnHandle); err != nil {
 		return nil, nil, err
 	}
-	st := newCeremony(ceremonyRegistration, origin, u.WebAuthnHandle, nil, now)
+	st := rp.newCeremony(ceremonyRegistration, origin, u.WebAuthnHandle, nil, now)
 	offered := cose.Offered()
 	params := make([]credentialParameter, len(offered))
 	for i, alg := range offered {
@@ -374,7 +375,7 @@ func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind
 			allowed = append(allowed, allow[i].CredentialID)
 		}
 	}
-	st := newCeremony(kind, origin, handle, allowed, now)
+	st := rp.newCeremony(kind, origin, handle, allowed, now)
 	return &credentialRequestOptions{
 		RelyingPartyID:   rp.id,
 		UserVerification: verificationRequired,

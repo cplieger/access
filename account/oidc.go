@@ -384,7 +384,7 @@ func (s *Service) provisionGate(ctx context.Context, tx Tx, role access.Role) (r
 }
 
 // pendingFor is claims' identity with the sign-in time its verified
-// auth_time gives at now (providerSignInTime), the claims r names and its
+// auth_time gives at now (proofTime), the claims r names and its
 // display hints: the preferred_username as sent, and the email only when
 // verified.
 func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink { //nolint:gocritic // hugeParam: the claims are plain data, passed as the caller holds them
@@ -393,7 +393,7 @@ func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink {
 		Claims: pendingClaimsOf(claims, r),
 	}
 	if claims.HasAuthTime {
-		at := providerSignInTime(claims.AuthTime, now).Unix()
+		at := proofTime(claims.AuthTime, now).Unix()
 		p.AuthTime = &at
 	}
 	if claims.EmailVerified {

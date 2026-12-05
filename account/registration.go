@@ -110,7 +110,8 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 // RegisterPasskeyFinish verifies the attestation of the registration ceremonyID
 // began, then in one Update re-checks the mode, the Policy, the stored SSO mode
 // and the cap (admitRegistrantIn) and creates the account with its passkey:
-// under RegistrationOpen signed in by passkey, under RegistrationApproval
+// under RegistrationOpen signed in by passkey, AuthTime the challenge's
+// issuance, under RegistrationApproval
 // Waiting. A plain c is access.ErrHTTPSRequired, an unknown, spent, expired or
 // other ceremony access.ErrCeremonyInvalid, and a taken name ErrUsernameTaken.
 func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
@@ -151,6 +152,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 			}
 			return &user, nil
 		},
+		fill:     func(sess *access.Session) { sess.AuthTime = proofTime(entry.ceremony.Issued(), sess.CreatedAt) },
 		announce: announceCreated,
 	})
 	switch {

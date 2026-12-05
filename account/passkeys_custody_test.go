@@ -129,22 +129,31 @@ func (r *custodyRun) stored(t *testing.T) access.PasskeyCredential {
 
 // TestRecordAssertion_WebAuthn7_2_signCount checks the custody write of
 // WebAuthn L3 §7.2's signCount step when two finishes of one credential
-// both compared against the count they read at the identification step.
+// both read the count before either writes: each is compared with the
+// count stored when it writes.
 func TestRecordAssertion_WebAuthn7_2_signCount(t *testing.T) {
 	t.Parallel()
-	for _, order := range [][2]string{{"asserts52", "asserts51"}, {"asserts51", "asserts52"}} {
-		t.Run("interleaved_advances_"+order[0]+"_first", func(t *testing.T) {
+	for _, tc := range []struct {
+		order [2]string
+		// warned is the finish whose count is not above the one stored
+		// when it writes; "" for none.
+		warned string
+	}{
+		{order: [2]string{"asserts51", "asserts52"}},
+		{order: [2]string{"asserts52", "asserts51"}, warned: "asserts51"},
+	} {
+		t.Run("interleaved_"+tc.order[0]+"_first", func(t *testing.T) {
 			t.Parallel()
 			r := newCustodyRun(t, "asserts52", "asserts51")
 			outs := map[string]<-chan finished{"asserts52": r.start(t, "asserts52", 52), "asserts51": r.start(t, "asserts51", 51)}
 			r.awaitReads(t, 2)
-			for _, tag := range order {
-				if f := r.finish(t, tag, outs[tag]); f.err != nil || f.in.CloneWarning {
-					t.Errorf("finish %s = %v, clone warning %t; want a clean sign-in, since both advance past 50", tag, f.err, f.in.CloneWarning)
+			for _, tag := range tc.order {
+				if f := r.finish(t, tag, outs[tag]); f.err != nil || f.in.CloneWarning != (tag == tc.warned) {
+					t.Errorf("finish %s = %v, clone warning %t; want a sign-in with clone warning %t", tag, f.err, f.in.CloneWarning, tag == tc.warned)
 				}
 			}
-			if got := r.stored(t); got.SignCount != 52 || got.CloneWarning {
-				t.Errorf("stored sign count %d, clone warning %t; want 52 and no warning", got.SignCount, got.CloneWarning)
+			if got := r.stored(t); got.SignCount != 52 || got.CloneWarning != (tc.warned != "") {
+				t.Errorf("stored sign count %d, clone warning %t; want 52 and warning %t", got.SignCount, got.CloneWarning, tc.warned != "")
 			}
 		})
 	}
@@ -154,9 +163,10 @@ func TestRecordAssertion_WebAuthn7_2_signCount(t *testing.T) {
 			r := newCustodyRun(t, "genuine", "clone")
 			outs := map[string]<-chan finished{"genuine": r.start(t, "genuine", 52), "clone": r.start(t, "clone", 40)}
 			r.awaitReads(t, 2)
-			for _, tag := range order {
+			for i, tag := range order {
 				f := r.finish(t, tag, outs[tag])
-				if want := tag == "clone"; f.err != nil || f.in.CloneWarning != want {
+				// A finish after the clone's reads the warning it stored.
+				if want := tag == "clone" || i == 1; f.err != nil || f.in.CloneWarning != want {
 					t.Errorf("%s finish = %v, clone warning %t; want a sign-in with clone warning %t", tag, f.err, f.in.CloneWarning, want)
 				}
 			}

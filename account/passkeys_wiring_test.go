@@ -218,9 +218,13 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 		cfg  webauthn.RPConfig
 		name string
 		ok   bool
+		// ceremony is a refusal of the ceremony itself, begun under
+		// another relying-party ID (WebAuthn L3 §7.1 step 13, §7.2 step
+		// 15), where the others refuse the response.
+		ceremony bool
 	}{
 		{name: "rebuilt_from_the_same_config", cfg: base, ok: true},
-		{name: "another_rp_id", cfg: webauthn.RPConfig{ID: "example.com", DisplayName: "Example", Origins: []string{"https://" + host}}},
+		{name: "another_rp_id", cfg: webauthn.RPConfig{ID: "example.com", DisplayName: "Example", Origins: []string{"https://" + host}}, ceremony: true},
 		{name: "origin_no_longer_expected", cfg: webauthn.RPConfig{ID: host, DisplayName: "Example", Origins: []string{"https://other." + host}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -238,7 +242,9 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 					t.Errorf("%s finish under %s = %v, want nil", ceremony, tc.name, err)
 				case !tc.ok && err == nil:
 					t.Errorf("%s finish under %s = nil, want a refusal", ceremony, tc.name)
-				case errors.As(err, &oe), errors.Is(err, access.ErrCeremonyInvalid):
+				case tc.ceremony && !errors.Is(err, access.ErrCeremonyInvalid):
+					t.Errorf("%s finish under %s = %v, want access.ErrCeremonyInvalid", ceremony, tc.name, err)
+				case !tc.ceremony && (errors.As(err, &oe) || errors.Is(err, access.ErrCeremonyInvalid)):
 					t.Errorf("%s finish under %s = %v, want the response's verification failure", ceremony, tc.name, err)
 				}
 			}

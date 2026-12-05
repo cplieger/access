@@ -36,7 +36,7 @@ type pendingLink struct {
 	// list, the whole claims not fitting the cookie: those Rules' prints.
 	// A narrowed claim decides only a rule of the same print.
 	Narrowed *narrowing `json:"narrowed,omitempty"`
-	// AuthTime is providerSignInTime of the callback's verified auth_time
+	// AuthTime is proofTime of the callback's verified auth_time
 	// in Unix seconds, nil when the provider stated none: the sign-in time
 	// of a session made from the link. The epoch is a stated 0.
 	AuthTime *int64 `json:"auth_time,omitempty"`

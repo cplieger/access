@@ -216,7 +216,8 @@ func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p a
 		if err != nil {
 			return err
 		}
-		return custodyIn(ctx, tx, pr.asserted, &rec)
+		_, err = custodyIn(ctx, tx, pr.asserted, &rec)
+		return err
 	}
 	if pr.check == nil {
 		return nil
