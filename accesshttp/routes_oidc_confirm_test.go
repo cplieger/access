@@ -159,8 +159,9 @@ func TestOIDCConfirmRoute(t *testing.T) {
 // TestPendingLinkSessionMounted: RFC 9700 §4.7 (a response bound to the
 // user agent session that made the request) through the mounted handler. A
 // pending identity belongs to the browser session its callback ran in: a
-// sign-out or a sign-in in that browser ends it, so the next person on a
-// shared browser cannot read, confirm or link it.
+// sign-out or a sign-in in that browser clears it, and a copy kept from
+// before is refused, so the next person on a shared browser cannot read,
+// confirm or link it.
 func TestPendingLinkSessionMounted(t *testing.T) {
 	// requireEnded fails unless w is auth_not_found with the pending
 	// cookie cleared.
@@ -171,41 +172,84 @@ func TestPendingLinkSessionMounted(t *testing.T) {
 			t.Errorf("%s left the pending cookie %v, want it cleared", what, pc)
 		}
 	}
+	// signIn signs name in from b and fails unless the response cleared
+	// the pending cookie.
+	signIn := func(t *testing.T, e *env, b *browser, name string) {
+		t.Helper()
+		login := e.route(t, "authLoginPassword")
+		w := b.send(login, request(login, jsonBody(t, LoginRequest{Username: name, Password: testPassword})))
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s's sign-in = %d %s, want 200", name, w.Code, w.Body.String())
+		}
+		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
+			t.Errorf("%s's sign-in left the pending cookie %v, want it cleared", name, pc)
+		}
+	}
+	// held is the pending cookie b sends, failing when it holds none.
+	held := func(t *testing.T, e *env, b *browser) *http.Cookie {
+		t.Helper()
+		for _, c := range b.jar.Cookies(b.app) {
+			if c.Name == e.pendingCookieName() {
+				return c
+			}
+		}
+		t.Fatal("the browser holds no pending cookie")
+		return nil
+	}
 	t.Run("shared_browser", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice")
 		e.linkConfirmedIn(t, b)
+		copied := held(t, e, b)
 		logout := e.route(t, "authLogout")
 		if w := b.send(logout, request(logout, "")); w.Code != http.StatusNoContent {
 			t.Fatalf("logout = %d %s, want 204", w.Code, w.Body.String())
 		}
 		e.createUser(t, "bob", access.RoleUser)
-		login := e.route(t, "authLoginPassword")
-		if w := b.send(login, request(login, jsonBody(t, LoginRequest{Username: "bob", Password: testPassword}))); w.Code != http.StatusOK {
-			t.Fatalf("bob's sign-in = %d %s, want 200", w.Code, w.Body.String())
-		}
+		signIn(t, e, b, "bob")
 		pending := e.route(t, "authOIDCPending")
-		if w := b.send(pending, get(pending, "")); w.Code != http.StatusNotFound {
+		r := get(pending, "")
+		r.AddCookie(copied)
+		if w := b.send(pending, r); w.Code != http.StatusNotFound {
 			t.Errorf("bob's pending read of alice's identity = %d %s, want 404", w.Code, w.Body.String())
 		}
 		link := e.route(t, "authOIDCLinkPending")
-		requireEnded(t, e, "bob's link of alice's confirmed identity", b.send(link, request(link, "")))
+		r = request(link, "")
+		r.AddCookie(copied)
+		requireEnded(t, e, "bob's link of alice's confirmed identity", b.send(link, r))
 		if !e.user(t, "bob").OIDC.IsZero() || !e.user(t, "alice").OIDC.IsZero() {
 			t.Error("a refused link linked an account")
 		}
+	})
+	t.Run("signed_in_and_out_after_a_signed_out_callback", func(t *testing.T) {
+		e := newEnv(t, envOptions{})
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.createUser(t, "bob", access.RoleUser)
+		b := newBrowser(t, e.notLinkedCookie(t))
+		signIn(t, e, b, "bob")
+		logout := e.route(t, "authLogout")
+		w := b.send(logout, request(logout, ""))
+		if w.Code != http.StatusNoContent {
+			t.Fatalf("logout = %d %s, want 204", w.Code, w.Body.String())
+		}
+		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
+			t.Errorf("bob's sign-out left the pending cookie %v, want it cleared", pc)
+		}
+		pending := e.route(t, "authOIDCPending")
+		e.requireRefused(t, b.send(pending, get(pending, "")), access.CodeNotFound)
 	})
 	t.Run("signed_in_after_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.createUser(t, "alice", access.RoleUser)
-		b := newBrowser(t, e.confirmedCookie(t))
-		login := e.route(t, "authLoginPassword")
-		if w := b.send(login, request(login, jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}))); w.Code != http.StatusOK {
-			t.Fatalf("alice's sign-in = %d %s, want 200", w.Code, w.Body.String())
-		}
+		copied := e.confirmedCookie(t)
+		b := newBrowser(t, copied)
+		signIn(t, e, b, "alice")
 		confirm := e.route(t, "authOIDCStartConfirm")
-		requireEnded(t, e, "a confirm after the sign-in", b.send(confirm, request(confirm, "")))
+		r := request(confirm, "")
+		r.AddCookie(copied)
+		requireEnded(t, e, "a confirm after the sign-in", b.send(confirm, r))
 		if !e.user(t, "alice").OIDC.IsZero() {
 			t.Error("alice was linked")
 		}

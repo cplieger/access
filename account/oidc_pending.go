@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -358,10 +359,24 @@ func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r 
 	return nil
 }
 
-// clearPending clears the pending cookie on w.
+// clearPending clears the pending cookie on w, in place of any Set-Cookie
+// of it w already holds, so a response that clears it twice (a submit, then
+// EndPendingOIDC) sets it once.
 func (s *Service) clearPending(w http.ResponseWriter) {
 	cfg := s.pendingCookie()
+	h, name := w.Header(), cfg.CookieName()+"="
+	h["Set-Cookie"] = slices.DeleteFunc(h["Set-Cookie"], func(line string) bool { return strings.HasPrefix(line, name) })
 	cfg.ClearCookie(w)
+}
+
+// EndPendingOIDC clears the pending cookie on w when single sign-on is
+// wired. An app that writes the session cookie itself calls it on every
+// response that sets or clears that cookie, as accesshttp does, so no
+// pending identity outlives a sign-in or a sign-out in its browser.
+func (s *Service) EndPendingOIDC(w http.ResponseWriter) {
+	if wiring.OIDCWired(s.oidc) {
+		s.clearPending(w)
+	}
 }
 
 // PendingOIDC answers the pending link r's cookie holds, admitted as

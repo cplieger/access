@@ -15,16 +15,21 @@ func deviceCookie(session access.CookieConfig) access.CookieConfig {
 	return session.Derive("device", http.SameSiteLaxMode)
 }
 
-// setSession sets the session cookie for Timeouts.Absolute.
+// setSession sets the session cookie for Timeouts.Absolute and ends any
+// pending single sign-on identity (account.Service.EndPendingOIDC).
 func (h *Handler) setSession(w http.ResponseWriter, token access.Secret) {
 	authn := h.acct.Authenticator()
 	cfg := authn.Cookie()
 	cfg.SetCookie(w, token.Reveal(), int(authn.Timeouts().Absolute/time.Second))
+	h.acct.EndPendingOIDC(w)
 }
 
+// clearSession clears the session cookie and ends any pending single
+// sign-on identity.
 func (h *Handler) clearSession(w http.ResponseWriter) {
 	cfg := h.acct.Authenticator().Cookie()
 	cfg.ClearCookie(w)
+	h.acct.EndPendingOIDC(w)
 }
 
 // setDevice sets the device cookie when account issued one.

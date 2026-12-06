@@ -3,7 +3,9 @@ package account_test
 import (
 	"errors"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -19,6 +21,60 @@ func requirePendingEnded(t *testing.T, what string, left *http.Cookie, err error
 	}
 	if left == nil || left.MaxAge >= 0 {
 		t.Errorf("%s left the pending cookie %v, want it cleared", what, left)
+	}
+}
+
+// pendingBrowser is one user agent's cookies for the app, as the responses
+// it gets set or clear them (RFC 6265bis §5.6).
+type pendingBrowser struct {
+	jar *cookiejar.Jar
+	app *url.URL
+}
+
+func newPendingBrowser(t *testing.T, cookies ...*http.Cookie) *pendingBrowser {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookiejar.New: %v", err)
+	}
+	b := &pendingBrowser{jar: jar, app: &url.URL{Scheme: "https", Host: rpID, Path: "/"}}
+	jar.SetCookies(b.app, cookies)
+	return b
+}
+
+// sessionCookieWritten is the response an app gives when it sets or clears
+// the session cookie, calling EndPendingOIDC as its contract says; it
+// fails unless that response clears the pending cookie, and b keeps what it
+// sets.
+func (b *pendingBrowser) sessionCookieWritten(t *testing.T, s *account.Service, what string) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	s.EndPendingOIDC(rec)
+	if c := pendingCookieOf(s, rec); c == nil || c.MaxAge >= 0 {
+		t.Errorf("%s left the pending cookie %v, want it cleared", what, c)
+	}
+	b.jar.SetCookies(b.app, rec.Result().Cookies())
+}
+
+// pending is the pending cookie b sends, nil for none.
+func (b *pendingBrowser) pending(s *account.Service) *http.Cookie {
+	for _, c := range b.jar.Cookies(b.app) {
+		if c.Name == pendingCookieName(s) {
+			return c
+		}
+	}
+	return nil
+}
+
+// TestEndPendingOIDCUnwired: an app without single sign-on has no pending
+// cookie, so EndPendingOIDC adds no Set-Cookie to its responses.
+func TestEndPendingOIDCUnwired(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	rec := httptest.NewRecorder()
+	f.svc.EndPendingOIDC(rec)
+	if got := rec.Header().Values("Set-Cookie"); len(got) != 0 {
+		t.Errorf("EndPendingOIDC without single sign-on set %q, want nothing", got)
 	}
 }
 
@@ -110,6 +166,34 @@ func TestPendingLinkSession(t *testing.T) {
 		requirePendingEnded(t, "a creation after the sign-out", left, err)
 		if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
 			t.Errorf("carol stored %t, %v; want no account", found, err)
+		}
+	})
+	t.Run("signed_in_and_out_after_a_signed_out_callback", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-o"), pwOptions{rules: provisioningOn()})
+		mustOwner(t, f.mem, "root")
+		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		b := newPendingBrowser(t, account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Offer: true}))
+		pr, _ := f.signedInVia(t, bob, access.MethodPassword)
+		b.sessionCookieWritten(t, f.svc, "bob's sign-in")
+		if _, err := f.svc.PendingOIDC(presenting(localClient, pr), pendingRequest(t.Context(), b.pending(f.svc))); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("the pending read after bob's sign-in = %v, want ErrNotFound", err)
+		}
+		if err := f.svc.Logout(t.Context(), pr.SessionTokenHash()); err != nil {
+			t.Fatalf("Logout: %v", err)
+		}
+		b.sessionCookieWritten(t, f.svc, "bob's sign-out")
+		if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), b.pending(f.svc))); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("the pending read after bob's sign-out = %v, want ErrNotFound", err)
+		}
+		if _, _, err := createPending(t, f.svc, localClient, b.pending(f.svc), "mallory"); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("a creation after bob's sign-out = %v, want ErrNotFound", err)
+		}
+		if _, found, err := f.mem.UserByUsername(t.Context(), "mallory"); err != nil || found {
+			t.Errorf("mallory stored %t, %v; want no account", found, err)
+		}
+		if _, found, err := f.mem.UserByOIDC(t.Context(), f.rig.identity()); err != nil || found {
+			t.Errorf("an account linked to the pending identity: %t, %v; want none", found, err)
 		}
 	})
 	t.Run("confirm_from_another_session", func(t *testing.T) {
