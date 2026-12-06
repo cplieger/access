@@ -1079,9 +1079,6 @@ func adminOperations() []operation {
 				return err
 			}, want: none, actor: actorOf(p)}
 		}},
-		{name: "CheckSSOReady", class: classRecentAuth, transport: plainRefused, ownerOnly: true, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { return w.svc.CheckSSOReady(ctx, account.As(p), account.SSOForLinked) }, want: none}
-		}},
 		{name: "ApplySSO", class: classRecentAuth, transport: plainRefused, ownerOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			storeMode(t, w.mem, account.SSOOnly)
 			u := w.user(t)

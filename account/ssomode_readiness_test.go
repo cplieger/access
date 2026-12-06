@@ -87,8 +87,11 @@ func TestSSOReadinessReaders(t *testing.T) {
 		if err := read(t, f, p); err != nil {
 			t.Errorf("SSOReadiness by a non-owner admin's full session = %v", err)
 		}
-		if err := f.svc.CheckSSOReady(t.Context(), account.As(p), account.SSOForLinked); !errors.Is(err, access.ErrRecentAuthRequired) {
-			t.Errorf("CheckSSOReady by the same session = %v, want ApplySSO's ErrRecentAuthRequired", err)
+		if err := f.svc.ApplySSO(t.Context(), account.As(p), account.SSOForLinked); !errors.Is(err, access.ErrRecentAuthRequired) {
+			t.Errorf("ApplySSO by the same session = %v, want ErrRecentAuthRequired", err)
+		}
+		if _, set := modeOf(t, f.mem); set {
+			t.Error("the refused ApplySSO set the mode")
 		}
 	})
 	t.Run("non_admin_session", func(t *testing.T) {

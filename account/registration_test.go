@@ -462,10 +462,9 @@ func TestCheckRulesRegistration(t *testing.T) {
 	}
 }
 
-// TestSSOOnlyRefusedWhileRegistrationOn: CheckSSOReady, and
-// so ApplySSO, refuses SSOOnly while Rules has either registration mode,
-// with ReasonRegistrationEnabled, and the other modes are not refused for
-// it.
+// TestSSOOnlyRefusedWhileRegistrationOn: SSOReadiness and ApplySSO refuse
+// SSOOnly while Rules has either registration mode, with
+// ReasonRegistrationEnabled, and the other modes are not refused for it.
 func TestSSOOnlyRefusedWhileRegistrationOn(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {

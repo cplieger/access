@@ -61,7 +61,6 @@ func TestOIDCUnavailable(t *testing.T) {
 					}
 					return rd.Refusal
 				}},
-				{name: "CheckSSOReady", call: func() error { return p.svc.CheckSSOReady(ctx, socket, account.SSOForLinked) }},
 				{name: "ApplySSO", call: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOForLinked) }},
 				{name: "MigrateSSO", call: func() error { return p.svc.MigrateSSO(ctx, account.SSOForLinked) }},
 			} {
@@ -196,7 +195,6 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
-		{name: "check_sso_ready", run: func() error { return p.svc.CheckSSOReady(ctx, socket, account.SSOForLinked) }},
 		{name: "apply_sso", run: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOAlongside) }},
 		{name: "migrate_sso", run: func() error { return p.svc.MigrateSSO(ctx, account.SSOAlongside) }},
 	} {
