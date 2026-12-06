@@ -104,14 +104,13 @@
 //  10. Durability. A write or an Update returns nil only when its new state
 //     is durable in the store's medium. On an error account treats the
 //     operation as not done: it answers [access.ErrAuthBackend] and fires no
-//     event. Every record it decides on lives in the store, except one it
-//     holds in memory: a temporary password verified over plain HTTP whose
-//     spend or cancellation never committed, refused until a later Update
-//     cancels it. A medium that can publish before it confirms durability
-//     (a file store whose directory sync fails after its rename) therefore
-//     returns an error there; how that store then stays consistent, for
-//     example by fencing writes until a durable rewrite, is its own
-//     business. bbolt's db.Update reports durability with its commit.
+//     event, and it holds no state that could diverge, because every record
+//     it decides on lives in the store. A medium that can publish before it
+//     confirms durability (a file store whose directory sync fails after its
+//     rename) therefore returns an error there; how that store then stays
+//     consistent, for example by fencing writes until a durable rewrite, is
+//     its own business. bbolt's db.Update reports durability with its
+//     commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
 //     precision, and a zero Session.AuthTime reads back zero.
 //  12. Errors. Caller faults use only the sentinels of this package.
@@ -257,11 +256,9 @@
 //     class's Evicted in the same Update; Evicted rolls back with that
 //     Update, survives a close and a reopen, and nothing else changes it.
 //     LogStats returns, per class that has ever held an entry, the committed
-//     Count and Evicted, and never waits on a write (rule 16).
-//     LogEntryByOperation returns the committed entry of lowest Seq whose
-//     Operation equals op exactly, none for an empty op, inside an Update
-//     too, and never waits on a write. No other SPI method removes or
-//     changes an entry: DeleteUser's cascade deletes none.
+//     Count and Evicted, and never waits on a write (rule 16). No other
+//     SPI method removes or changes an entry: DeleteUser's cascade deletes
+//     none.
 //     A store keeps the log with the durability of its users and keys: a
 //     store that resets derived data on a format change classifies its log
 //     records as durable, never derived.

@@ -3,11 +3,9 @@ package account
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"slices"
 	"testing"
 	"time"
 
@@ -352,7 +350,6 @@ type Ticket struct {
 	Methods   []access.Method
 	Digest    access.HashKey
 	UserID    int64
-	Secure    bool
 	Recovered bool
 	// Draft is the creation a draft's finish runs, with Username its
 	// account's name; "" for an existing user's ticket.
@@ -372,16 +369,12 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 		return Ticket{}, false
 	}
 	v := e.value
-	out := Ticket{Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID, Secure: v.ticket.secure, Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero()}
+	out := Ticket{Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID, Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero()}
 	if d := v.ticket.draft; d != nil {
 		out.Draft = d.via
 	}
 	return out, true
 }
-
-// OwedCancels is the IDs of the users whose cancellation of a temporary
-// password sent over plain HTTP is owed, in order.
-func OwedCancels(s *Service) []int64 { return slices.Sorted(maps.Keys(s.owed.entries())) }
 
 // CountedMethods is the methods with failure records.
 func CountedMethods() []access.Method { return countedMethods }

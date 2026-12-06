@@ -8,40 +8,6 @@ import (
 	"strings"
 )
 
-// CookiePosture decides how the cookie methods use the transport they are
-// given, [ClientAddr.Secure].
-type CookiePosture int
-
-const (
-	// PostureSecure is the default: every cookie is __Host-<base> with
-	// Secure, HttpOnly and SameSite, whatever the transport, and
-	// [Authenticator.Authenticate] refuses every plain request with
-	// [ErrHTTPSRequired]. Works on any HTTPS deployment, self-signed
-	// certificates included.
-	PostureSecure CookiePosture = iota
-
-	// PosturePerRequest names each cookie from the transport:
-	// __Host-<base> with Secure for a secure request, the bare <base>
-	// without Secure for a plain one. For one instance served both over
-	// plain HTTP on a LAN and over HTTPS.
-	PosturePerRequest
-)
-
-// String returns the posture's name so structured-log attributes render
-// "PostureSecure" rather than the bare iota integer.
-func (p CookiePosture) String() string {
-	switch p {
-	case PostureSecure:
-		return "PostureSecure"
-	case PosturePerRequest:
-		return "PosturePerRequest"
-	default:
-		return fmt.Sprintf("CookiePosture(%d)", int(p))
-	}
-}
-
-var _ fmt.Stringer = CookiePosture(0)
-
 // CookieConfig holds the session cookie's attributes. Each cookie method
 // takes the request's transport, the [ClientAddr.Secure] the app's
 // resolver answers for it. Every cookie is HttpOnly with Path "/" and no
@@ -55,10 +21,6 @@ type CookieConfig struct {
 	// SameSite is the cookie SameSite attribute: unset (Lax), Lax or Strict.
 	// Validate refuses every other value, None included.
 	SameSite http.SameSite
-
-	// Posture selects the deploy-time cookie security posture.
-	// Default: PostureSecure.
-	Posture CookiePosture
 }
 
 // defaultCookieName is the base cookie name used when CookieConfig.Name is unset.
@@ -68,7 +30,6 @@ const defaultCookieName = "auth_session"
 // default Name, which [New] warns about; set a Name of the app's own.
 func DefaultCookieConfig() CookieConfig {
 	return CookieConfig{
-		Posture:  PostureSecure,
 		Name:     defaultCookieName,
 		SameSite: http.SameSiteLaxMode,
 	}
@@ -80,30 +41,18 @@ func (c *CookieConfig) baseName() string {
 	return cmp.Or(c.Name, defaultCookieName)
 }
 
-// transport returns the cookie name and its Secure flag for a request
-// whose transport is secure. Under PostureSecure both are fixed, so a
-// deployment has one name and every cookie it sets is Secure.
-func (c *CookieConfig) transport(secure bool) (name string, secureFlag bool) {
-	if c.Posture == PosturePerRequest && !secure {
-		return c.baseName(), false
-	}
-	return "__Host-" + c.baseName(), true
-}
-
 // effectiveSameSite returns the resolved SameSite mode.
 func (c *CookieConfig) effectiveSameSite() http.SameSite {
 	return cmp.Or(c.SameSite, http.SameSiteLaxMode)
 }
 
-// CookieName returns the cookie name for a request whose transport is
-// secure: __Host-<base>, unless Posture is PosturePerRequest and secure is
-// false, which gives the bare <base>.
-func (c *CookieConfig) CookieName(secure bool) string {
-	name, _ := c.transport(secure)
-	return name
+// CookieName returns the cookie name, __Host-<base>, whatever the
+// request's transport.
+func (c *CookieConfig) CookieName(bool) string {
+	return "__Host-" + c.baseName()
 }
 
-// SetCookie sets the cookie for a request whose transport is secure, and
+// SetCookie sets the cookie, __Host- and Secure on either transport, and
 // sends Cache-Control: no-store. A plain request's cookie ends with the
 // browser: a positive maxAge is dropped, so it carries neither Max-Age nor
 // Expires. A negative maxAge (a clear) sends Max-Age=0.
@@ -111,17 +60,13 @@ func (c *CookieConfig) SetCookie(w http.ResponseWriter, secure bool, value strin
 	if !secure && maxAge > 0 {
 		maxAge = 0
 	}
-	name, secureFlag := c.transport(secure)
-	// A browser never sends a Secure cookie over plain HTTP, so Secure is
-	// omitted for a plain request under PosturePerRequest; CodeQL
-	// go/cookie-secure-not-set flags that as a false positive too.
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: Secure is conditional for a plain request under PosturePerRequest
-		Name:     name,
+	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: SameSite is effectiveSameSite's Lax or Strict, which gosec cannot read
+		Name:     c.CookieName(secure),
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,
 		HttpOnly: true,
-		Secure:   secureFlag,
+		Secure:   true,
 		SameSite: c.effectiveSameSite(),
 	})
 	// Cache-Control: no-store on any response with Set-Cookie (OWASP Session Mgmt CS)
@@ -148,8 +93,8 @@ func (c *CookieConfig) ReadCookie(r *http.Request, secure bool) string {
 
 const maxDeriveSuffix = 16
 
-// Derive returns the config for a companion cookie: the same Posture, the
-// name <base>_<suffix> and the given SameSite. The derived name always
+// Derive returns the config for a companion cookie: the name
+// <base>_<suffix> and the given SameSite. The derived name always
 // differs from the base name. Derive panics unless suffix matches
 // ^[a-z_]{1,16}$ and sameSite is one Validate accepts (unset, Lax or Strict),
 // because both are fixed by the calling code.
@@ -163,7 +108,6 @@ func (c CookieConfig) Derive(suffix string, sameSite http.SameSite) CookieConfig
 	return CookieConfig{
 		Name:     c.baseName() + "_" + suffix,
 		SameSite: sameSite,
-		Posture:  c.Posture,
 	}
 }
 
@@ -195,16 +139,13 @@ func validSameSite(s http.SameSite) bool {
 // value in a browser's 4096 bytes (RFC 6265 §6.1).
 const MaxCookieNameBytes = 64
 
-// Validate refuses a configuration browsers would drop: an undeclared
-// Posture; a Name [http.Cookie.Valid] refuses, one over
+// Validate refuses a configuration browsers would drop: a Name
+// [http.Cookie.Valid] refuses, one over
 // [MaxCookieNameBytes], or one with a __Secure-, __Host- or __Http- prefix
 // in any letter case; and a SameSite other than unset, Lax or Strict. The
 // 4096 bytes of name and value stay the caller's, since Validate never sees
 // the value.
 func (c *CookieConfig) Validate() error {
-	if c.Posture < PostureSecure || c.Posture > PosturePerRequest {
-		return fmt.Errorf("access: CookieConfig.Posture %v is not a declared posture", c.Posture)
-	}
 	probe := &http.Cookie{Name: c.CookieName(true), Value: "x", Path: "/"} //nolint:gosec // G124: a validation probe, never sent
 	if err := probe.Valid(); err != nil {
 		return fmt.Errorf("access: CookieConfig is not a valid cookie: %w", err)

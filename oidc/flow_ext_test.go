@@ -1092,8 +1092,8 @@ func configBounds(t *testing.T) {
 }
 
 // flowCookieName pins that Begin always sets the secure name with Secure,
-// under either posture and over either transport: a plain caller's flow
-// cookie is one the browser drops.
+// over either transport: a plain caller's flow cookie is one the browser
+// drops.
 func flowCookieName(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
@@ -1102,9 +1102,9 @@ func flowCookieName(t *testing.T) {
 		app     string
 		want    string
 	}{
-		"secure":            {access.DefaultCookieConfig(), "https://app.example/", "__Host-auth_session_oidc"},
-		"per_request_https": {access.CookieConfig{Name: "pr", Posture: access.PosturePerRequest}, "https://app.example/", "__Host-pr_oidc"},
-		"per_request_http":  {access.CookieConfig{Name: "pr", Posture: access.PosturePerRequest}, "http://app.example/", "__Host-pr_oidc"},
+		"secure":         {access.DefaultCookieConfig(), "https://app.example/", "__Host-auth_session_oidc"},
+		"own_name_https": {access.CookieConfig{Name: "pr"}, "https://app.example/", "__Host-pr_oidc"},
+		"own_name_http":  {access.CookieConfig{Name: "pr"}, "http://app.example/", "__Host-pr_oidc"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

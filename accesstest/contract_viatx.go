@@ -331,18 +331,6 @@ func (v viaTx) PruneLog(ctx context.Context, p account.LogPrune) (int, error) {
 	return via1(ctx, v.s, func(tx account.Tx) (int, error) { return tx.PruneLog(ctx, p) })
 }
 
-func (v viaTx) LogEntryByOperation(ctx context.Context, op string) (account.LogEntry, bool, error) {
-	var (
-		e     account.LogEntry
-		found bool
-	)
-	err := v.s.Update(ctx, func(tx account.Tx) (err error) {
-		e, found, err = tx.LogEntryByOperation(ctx, op)
-		return err
-	})
-	return e, found, err
-}
-
 func (v viaTx) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	return via1(ctx, v.s, func(tx account.Tx) ([]account.LogClassStats, error) { return tx.LogStats(ctx) })
 }

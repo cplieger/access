@@ -157,7 +157,7 @@ func loadKey(path string) []byte {
 }
 ```
 
-The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Authenticator configuration](docs/configuration.md#authenticator-configuration)): under the default `PostureSecure`, a request your resolver reads as plain HTTP is refused, and [Plain HTTP](docs/plain-http.md) explains the posture that serves one.
+The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Authenticator configuration](docs/configuration.md#authenticator-configuration)): a request your resolver reads as plain HTTP is refused, and [HTTPS only](docs/plain-http.md) explains what such a request still gets.
 
 The gate serves `/api/me` to a signed-in session only, and answers every other request under `/api/` itself. The handler reads the request's `Principal`, which names the user, the method that authenticated it, and the session or key behind it. The `Authenticator` reads the session cookie first, then a verifier you add as `Config.Verifier`, then an `Authorization: Bearer` API key. [Guarding your own routes](docs/gate.md) explains the route classes, the codes and how to mount the gate.
 
@@ -204,7 +204,7 @@ Report a vulnerability privately through the [security policy](https://github.co
 
 These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason for each and what to use instead.
 
-- Several processes over one store. Every read-check-write decision runs inside one store transaction, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process, so run one process per store. Within that process `account.New` admits one live Service per store value: mount that one Service on every listener, plain and HTTPS alike.
+- Several processes over one store. Every read-check-write decision runs inside one store transaction, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process, so run one process per store.
 - Page rendering. The browser client renders nothing.
 - A CSRF token, because Go's `http.CrossOriginProtection` refuses cross-origin state-changing requests without needing one.
 - OIDC token refresh, a registry of several providers, back-channel logout and the userinfo endpoint.
@@ -217,8 +217,8 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 
 - [Security standard for apps built on access](docs/app-security-standard.md) sets the rules every app built on access follows, with the standard each rests on and the API that implements it, and ends with a reviewer checklist.
 - [Guarding your own routes](docs/gate.md) explains the gate's route classes, matching, codes, challenge and audit events.
-- [Configuration](docs/configuration.md) lists every setting and default, the cookie postures, the rate limiter's limits, the key permissions and the HTTP handlers' error contract.
-- [Plain HTTP](docs/plain-http.md) lists what a request without TLS may do under each cookie posture, and what binding a session to its transport protects.
+- [Configuration](docs/configuration.md) lists every setting and default, the session cookie, the rate limiter's limits, the key permissions and the HTTP handlers' error contract.
+- [HTTPS only](docs/plain-http.md) says what a request without TLS still gets, how an admin keeps a way in while the proxy is down, and what a sign-in screen learns.
 - [Passwords, sessions and tokens](docs/primitives.md) covers each building block in detail.
 - [Implementing the store](docs/storage.md) explains the transaction boundary, the store contract and what each write costs.
 - [The security log](docs/security-log.md) lists what is logged, how long it is kept, and who can read it.

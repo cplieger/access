@@ -109,7 +109,7 @@ func TestRevokeTransportMismatch(t *testing.T) {
 	})
 	t.Run("through_authenticate", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, options{posture: access.PosturePerRequest})
+		f := newFixture(t, options{})
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		sess, token := f.plainSession(t, u)
 		if _, err := f.authenticate(t.Context(), token); !errors.Is(err, access.ErrSessionTransport) {
@@ -152,7 +152,7 @@ func TestNewRegistersRevoker(t *testing.T) {
 	}
 	// A fresh Authenticator takes a Service, which then revokes its
 	// mismatches.
-	authn, err := access.New(f.mem, access.Config{Cookie: access.CookieConfig{Posture: access.PosturePerRequest}})
+	authn, err := access.New(f.mem, access.Config{})
 	if err != nil {
 		t.Fatal(err)
 	}

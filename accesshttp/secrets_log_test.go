@@ -13,10 +13,10 @@ import (
 	"github.com/cplieger/access/internal/printcheck"
 )
 
-// TestNoSecretInLogsMounted runs the mounted routes over plain HTTP with
-// dummy secrets in their bodies, cookies and Authorization headers: setup
-// tokens, passwords right and wrong, a temporary password, a ticket,
-// session cookies and API keys, malformed bodies included. No log record,
+// TestNoSecretInLogsMounted runs the mounted routes with dummy secrets in
+// their bodies, cookies and Authorization headers: setup tokens, passwords
+// right and wrong, a temporary password, a ticket, session cookies and API
+// keys, malformed bodies and plain-HTTP refusals included. No log record,
 // Error the ErrorWriter gets or audit event may hold one (OWASP Logging
 // Cheat Sheet, "Data to exclude"). It swaps slog's default to catch the
 // loggers that fall back to it, so it does not run in parallel.
@@ -40,7 +40,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	}
 	post := func(name, body string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
 		t.Helper()
-		return send(plainOrigin, name, body, func(r *http.Request) {
+		return send(testOrigin, name, body, func(r *http.Request) {
 			for _, c := range cookies {
 				r.AddCookie(c)
 			}
@@ -56,12 +56,12 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 		t.Helper()
 		name := e.authn.Cookie()
 		for _, c := range w.Result().Cookies() {
-			if c.Name == name.CookieName(false) && c.Value != "" {
+			if c.Name == name.CookieName(true) && c.Value != "" {
 				scan.Add(what+"'s session cookie", c.Value)
 				return c
 			}
 		}
-		t.Fatalf("%s set no plain session cookie: %d %s", what, w.Code, w.Body.Bytes())
+		t.Fatalf("%s set no session cookie: %d %s", what, w.Code, w.Body.Bytes())
 		return nil
 	}
 
@@ -110,14 +110,16 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	keyed := func(k string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+k) }
 	}
-	refused("a forged key", send(plainOrigin, "authAdminKeys", "", keyed(string(forged))))
-	if w := send(plainOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())); w.Code != http.StatusOK {
+	refused("a forged key", send(testOrigin, "authAdminKeys", "", keyed(string(forged))))
+	if w := send(testOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())); w.Code != http.StatusOK {
 		t.Fatalf("the key = %d, want 200", w.Code)
 	}
+	refused("the key over plain HTTP", send(plainOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())))
+	refused("the chosen password over plain HTTP", send(plainOrigin, "authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: chosen}), nil))
 	if err := e.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("cli"), key.Key.ID); err != nil {
 		t.Fatalf("RevokeAnyAPIKey: %v", err)
 	}
-	refused("a revoked key", send(plainOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())))
+	refused("a revoked key", send(testOrigin, "authAdminKeys", "", keyed(key.Plaintext.Reveal())))
 	unknown, _ := access.GenerateSessionToken()
 	stale := &http.Cookie{Name: owner.Name, Value: unknown.Reveal()}
 	scan.Add("an unknown session cookie", stale.Value)

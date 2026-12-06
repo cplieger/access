@@ -16,7 +16,7 @@ const maxDisplayRunes = 128
 // ErrSessionGone. It returns p's Me view as committed, read inside the same
 // Update, so a failed read rolls the name back.
 func (s *Service) UpdateProfile(ctx context.Context, p access.Principal, displayName string) (Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, beginErr := s.begin()
+	r, beginErr := s.beginOver(p.Secure)
 	if beginErr != nil {
 		return Me{}, beginErr
 	}

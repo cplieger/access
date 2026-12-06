@@ -34,7 +34,7 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 	// the admin, and the secret then signs in nowhere.
 	t.Run("reenabled_owner", func(t *testing.T) {
 		t.Parallel()
-		f, root, _ := adminLinkFixture(t, pwOptions{posture: access.PosturePerRequest}, nil)
+		f, root, _ := adminLinkFixture(t, pwOptions{}, nil)
 		pk := secondOwner(t, f, "pk")
 		pk.Enabled = false
 		if err := f.mem.UpdateUser(t.Context(), pk); err != nil {
@@ -54,18 +54,15 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		if ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(ev) != 1 || ev[0].UserID != pk.ID || ev[0].Actor.UserID != root.ID || ev[0].IssuerUserID != 0 || ev[0].KeyID != 0 {
 			t.Errorf("withdrawn events = %+v, want one for pk by root, issued out of band", ev)
 		}
-		for _, c := range []account.Client{localClient, plain(localClient)} {
-			if _, err := f.step1(t.Context(), c, "pk", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Errorf("the withdrawn secret (secure %t) = %v, want ErrInvalidCredentials", c.Secure, err)
-			}
+		if _, err := f.step1(t.Context(), localClient, "pk", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("the withdrawn secret = %v, want ErrInvalidCredentials", err)
 		}
 	})
 	// A Dormant record an owner holds, as a store written before the
-	// withdrawal keeps it: over HTTPS a wrong password that spends nothing,
-	// over plain HTTP a wrong password that cancels it, journalled plain.
+	// withdrawal keeps it: a wrong password that spends nothing.
 	t.Run("dormant_record_of_an_owner", func(t *testing.T) {
 		t.Parallel()
-		f, _, _ := adminLinkFixture(t, pwOptions{posture: access.PosturePerRequest}, nil)
+		f, _, _ := adminLinkFixture(t, pwOptions{}, nil)
 		pk := secondOwner(t, f, "pk")
 		shown, canonical := account.NewTemporaryPassword()
 		hash, err := f.hasher.Hash(t.Context(), canonical)
@@ -82,14 +79,8 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		if _, found := tempRecord(t, f.mem, pk.ID); !found {
 			t.Error("the refusal over HTTPS spent the dormant record")
 		}
-		if _, err := f.step1(t.Context(), plain(localClient), "pk", shown.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("a dormant issue over plain HTTP = %v, want ErrInvalidCredentials", err)
-		}
-		if _, found := tempRecord(t, f.mem, pk.ID); found {
-			t.Error("the plain refusal kept the secret that crossed in clear")
-		}
-		if ev := eventsOf(f.events, account.EventTemporaryPasswordUsed); len(ev) != 1 || ev[0].UserID != pk.ID || !ev[0].Plain {
-			t.Errorf("temporary_password_used = %+v, want one for pk with Plain", ev)
+		if ev := eventsOf(f.events, account.EventTemporaryPasswordUsed); len(ev) != 0 {
+			t.Errorf("temporary_password_used = %+v, want none", ev)
 		}
 	})
 	// A change that leaves the account dormant keeps its issue for the

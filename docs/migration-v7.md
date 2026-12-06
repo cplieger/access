@@ -53,7 +53,7 @@ The refusal vocabulary is in the root package as well, so an app that guards its
 
 ## Plain HTTP and the request's transport
 
-Each request now carries its transport, and each session is bound to the transport that created it ([Plain HTTP](plain-http.md)). A service built on an earlier dev tag makes the changes below.
+Each request now carries its transport, and each session is bound to the transport that created it ([HTTPS only](plain-http.md)). A service built on an earlier dev tag makes the changes below.
 
 ### Before you upgrade
 
@@ -67,7 +67,7 @@ A store persists the new `Session.Secure` field, the transport of the request th
 
 ### Cookies
 
-The cookie methods take the request's transport, `ClientAddr(r).Secure`, in place of the request, as the cookie rows of [Tokens, cookies and checks](#tokens-cookies-and-checks) show, with the removal of `PostureInsecureLAN`, `CookieConfig.Path` and `CookieConfig.Domain`. `CookieConfig.HTTPS` and `RequestIsHTTPS` are removed too, since the argument replaces them, and `CookieConfig.Persistent` is removed, since a plain `SetCookie` drops a positive `maxAge` for every cookie. `CookieConfig.EffectiveName` is replaced by `CookieName(true)`. `PosturePerRequest` is now the second posture's value, 1. The single sign-on begins and `account`'s `OIDCFinish` always use the flow cookie's secure name.
+The cookie methods take the request's transport, `ClientAddr(r).Secure`, in place of the request, as the cookie rows of [Tokens, cookies and checks](#tokens-cookies-and-checks) show, with the removal of `PostureInsecureLAN`, `PostureForceSecure`, `CookieConfig.Path` and `CookieConfig.Domain`: every cookie is `__Host-<Name>` with Secure. `CookieConfig.HTTPS` and `RequestIsHTTPS` are removed too, since the argument replaces them, and `CookieConfig.Persistent` is removed, since a plain `SetCookie` drops a positive `maxAge` for every cookie. `CookieConfig.EffectiveName` is replaced by `CookieName(true)`. The single sign-on begins and `account`'s `OIDCFinish` always use the flow cookie's secure name.
 
 ### Sessions bound to their transport
 
@@ -75,17 +75,15 @@ A session presented on the other transport is refused with `ErrSessionTransport`
 
 ### HTTPS required
 
-Under `PostureSecure`, `Authenticate` refuses every plain request with the new `ErrHTTPSRequired`, before the bypass and every verifier, and revokes nothing ([Session cookie](configuration.md#session-cookie)). `ErrorFor` answers it with the new code 403 `auth_https_required`, which every authenticating route of the gate and of `accesshttp` lists. The gate's new `Route.HTTPS` refuses a plain request on its row with the same code ([Guarding your own routes](gate.md#the-classes)), and `gate.New` refuses it on a `Public` row.
-
-Under `PosturePerRequest`, a plain request may sign in and set up by password and use a password session, and `account` refuses the rest with `ErrHTTPSRequired`: passkeys, OIDC, step-up, invite acceptance, password removal, key creation and rotation, and invites ([Plain HTTP](plain-http.md)). Under `PostureSecure`, every operation that takes a `Client` refuses a plain one, except `State` and `Logout`. A `Client` or `Principal` built without `Secure` reads plain. `Service.OIDCProvider` is removed: the link and step-up starts are `Service.OIDCStartLink` and `OIDCStartStepUp`, and the pending-link read (`authOIDCPending`, `Service.PendingOIDC`) is admitted like the sign-in start, `OIDCStart`, so it now also answers `auth_https_required`, `auth_oidc_unavailable`, `auth_rate_limited` and `auth_unavailable`, and each read counts against the per-IP request limit.
+`Authenticate` refuses every plain request with the new `ErrHTTPSRequired`, before the bypass and every verifier, and revokes nothing ([Session cookie](configuration.md#session-cookie)). `ErrorFor` answers it with the new code 403 `auth_https_required`, which every authenticating route of the gate and every `accesshttp` route but `authState` and `authLogout` lists. Every `account` operation that takes a `Client`, a `Principal` or an `Actor` refuses a plain one, except `State` and `Logout` ([HTTPS only](plain-http.md)). A `Client` or `Principal` built without `Secure` reads plain. Serve your app's own port over HTTPS, with a self-signed certificate when it has no other, for an admin's way in while the proxy is down. `Service.OIDCProvider` is removed: the link and step-up starts are `Service.OIDCStartLink` and `OIDCStartStepUp`, and the pending-link read (`authOIDCPending`, `Service.PendingOIDC`) is admitted like the sign-in start, `OIDCStart`, so it now also answers `auth_https_required`, `auth_oidc_unavailable`, `auth_rate_limited` and `auth_unavailable`, and each read counts against the per-IP request limit.
 
 ### Recent auth and the fresh sign-in
 
-`RequireRecentAuth` keeps its signature, and its refusal of a full session over plain HTTP now carries the reason `sign_in_again` (`ReasonSignInAgain`), which a client answers with a fresh sign-in ([Plain HTTP](plain-http.md#recent-auth-and-the-fresh-sign-in)). `ErrorFor` now maps `ErrRecentAuthRequired` to 403 `auth_recent_auth_required` with the reason the refusal carries, so a handler that guards its own action renders it like the auth routes do; `ErrorReasons` lists `transport_changed` and `sign_in_again`. `account.Client` gains `Presented`, the hash of the session cookie the request carried: a full sign-in deletes that session when it is the same user's on the same transport, and journals a `session_revoked` whose `Detail` is `signed_in_again` (`account.LogDetailSignedInAgain`). An app that builds its own `Client` sets `Presented` from `CookieConfig.ReadCookie`, or every sign-in from a signed-in browser keeps the old session too.
+`RequireRecentAuth` keeps its signature, and refuses a principal whose `Secure` is false with `ErrHTTPSRequired` ([HTTPS only](plain-http.md#recent-auth-and-the-fresh-sign-in)). `ErrorFor` now maps `ErrRecentAuthRequired` to 403 `auth_recent_auth_required` with the reason the refusal carries, so a handler that guards its own action renders it like the auth routes do; `ErrorReasons` lists `transport_changed`. `account.Client` gains `Presented`, the hash of the session cookie the request carried: a full sign-in deletes that session when it is the same user's on the same transport, and journals a `session_revoked` whose `Detail` is `signed_in_again` (`account.LogDetailSignedInAgain`). An app that builds its own `Client` sets `Presented` from `CookieConfig.ReadCookie`, or every sign-in from a signed-in browser keeps the old session too.
 
 ### The state answer and the wire
 
-`account.Service.State` takes the request's `Client`, `State(ctx, c)`, and answers what the sign-in screen can offer over that transport ([Plain HTTP](plain-http.md#what-the-screens-learn)): `account.State` gains `Secure`, `PlainSession`, `HTTPSRequired` (a list of the new `account.HTTPSFeature`) and `HTTPSOrigin`, from the new `Rules.HTTPSOrigin`, which `Rules.Validate` refuses unless it is an `https` origin with no path, query or fragment. `account.CurrentSession` gains `Secure`. On the wire, `StateResponse` gains `secure`, `plain_session`, `https_required` and `https_origin`, and `CurrentSessionView` and `SessionView` gain `secure`. In `@cplieger/access` the same fields join `StateResponse`, `CurrentSessionView` and `SessionView`, `CODES` gains `auth_https_required`, `REASONS` gains `transport_changed` and `sign_in_again`, and `StepUpOptions` gains `signInAgain`, which `withStepUp` calls on a `sign_in_again` refusal in place of the step-up prompt.
+`account.Service.State` takes the request's `Client`, `State(ctx, c)`, and answers what the sign-in screen can offer over that transport ([HTTPS only](plain-http.md#what-the-screens-learn)): `account.State` gains `Secure`, `HTTPSRequired` (a list of the new `account.HTTPSFeature`) and `HTTPSOrigin`, from the new `Rules.HTTPSOrigin`, which `Rules.Validate` refuses unless it is an `https` origin with no path, query or fragment. `account.CurrentSession` gains `Secure`. On the wire, `StateResponse` gains `secure`, `https_required` and `https_origin`, and `CurrentSessionView` and `SessionView` gain `secure`. In `@cplieger/access` the same fields join `StateResponse`, `CurrentSessionView` and `SessionView`, `CODES` gains `auth_https_required` and `REASONS` gains `transport_changed`.
 
 ## Local clients
 
@@ -129,9 +127,9 @@ Every derivation now draws on a `HashBudget` (`NewHashBudget`, `HashCost`, `ErrH
 | `RotateSessionToken` | `account` rotates sessions through `SessionStore.RotateSession` |
 | `ValidateSession` | has no OIDC expiry arm, and applies the plain-session limits and a session's own caps through `SessionDeadlines` |
 | `CookieConfig.TrustForwardedHeaders` | the transport each cookie method takes, the `ClientAddr.Secure` your resolver answers |
-| `PostureInsecureLAN` | `PosturePerRequest`, whose plain request gets the bare name without Secure |
+| `PostureInsecureLAN` | none; access takes no credential over plain HTTP, and every cookie is `__Host-<Name>` with Secure |
 | `CookieConfig.Path`, `CookieConfig.Domain` | none; every cookie has `Path=/` and no `Domain`, as the `__Host-` prefix requires |
-| `PostureForceSecure` | `PostureSecure` |
+| `PostureForceSecure` | none; it is the one behaviour |
 | `CookieConfig.Validate`, `ReadCookie` | `Validate` applies `http.Cookie.Valid` and refuses `SameSite=None`; a duplicated cookie reads as no session |
 | `CookieName(r)`, `SetCookie(w, r, token, maxAge)`, `ReadCookie(r)`, `ClearCookie(w, r)` | `CookieName(secure)`, `SetCookie(w, secure, value, maxAge)`, `ReadCookie(r, secure)`, `ClearCookie(w, secure)`. A plain `SetCookie` drops a positive `maxAge`, so the cookie ends with the browser session |
 | `ValidateRedirectURI` | returns `/` for input over 2048 bytes or holding an ASCII control character, in the fragment too |

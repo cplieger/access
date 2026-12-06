@@ -1103,13 +1103,6 @@ func (t *faultTx) PruneLog(ctx context.Context, p account.LogPrune) (int, error)
 	return v1, t.kept(err, func(ctx context.Context, tx account.Tx) error { _, err := tx.PruneLog(ctx, p); return err })
 }
 
-func (t *faultTx) LogEntryByOperation(ctx context.Context, op string) (account.LogEntry, bool, error) {
-	if err := t.s.refusableRead(ctx, t.update, "LogEntryByOperation"); err != nil {
-		return account.LogEntry{}, false, err
-	}
-	return t.inner.LogEntryByOperation(ctx, op)
-}
-
 func (t *faultTx) LogStats(ctx context.Context) ([]account.LogClassStats, error) {
 	if err := t.s.refusableRead(ctx, t.update, "LogStats"); err != nil {
 		return nil, err

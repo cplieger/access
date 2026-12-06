@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/printcheck"
 )
 
@@ -195,7 +194,7 @@ func TestRequireRecentAuth(t *testing.T) {
 	if err != nil || key.KeyID == 0 {
 		t.Fatalf("Authenticate(key) = (%+v, %v), want a key principal", key, err)
 	}
-	custom := Principal{User: &User{Enabled: true}, Method: "custom", SessionID: "sess-1", AuthTime: now}
+	custom := Principal{User: &User{Enabled: true}, Method: "custom", SessionID: "sess-1", AuthTime: now, Secure: true}
 	stale := session
 	stale.AuthTime = now.Add(-2 * time.Minute)
 
@@ -211,7 +210,6 @@ func TestRequireRecentAuth(t *testing.T) {
 		{name: "session in the future", p: func() Principal { s := session; s.AuthTime = now.Add(24 * time.Hour); return s }()},
 		{name: "key", p: key},
 		{name: "custom filling SessionID and AuthTime", p: custom},
-		{name: "zero", p: Principal{}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -239,128 +237,95 @@ func TestRequestMarks(t *testing.T) {
 
 // TestPrincipalSecure pins Principal.Secure as the resolver's answer for the
 // request Authenticate verified, whichever verifier granted it, the bypass
-// included, and as Recheck's input's.
+// included, and as Recheck's input's; a plain request is granted nothing.
 func TestPrincipalSecure(t *testing.T) {
 	t.Parallel()
 	f := newChainFixture(t)
-	now := time.Now()
-	plain := f.addSession(t, &Session{ID: "plain", UserID: f.user.ID, AuthMethod: MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
-	perRequest := CookieConfig{Posture: PosturePerRequest}
 	// A custom verifier's own Secure is not the request's.
-	custom := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key", Secure: true}
+	custom := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key", Secure: false}
 	at := func(target string, r *http.Request) *http.Request {
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, target, nil)
 		req.Header = r.Header
 		return req
 	}
-	// session is the request carrying the session bound to the transport
-	// of target, under its cookie name.
-	session := func(target string) *http.Request {
-		if strings.HasPrefix(target, "https:") {
-			return withSession(bearerRequest(""), f.session)
-		}
-		r := bearerRequest("")
-		r.AddCookie(&http.Cookie{Name: perRequest.CookieName(false), Value: plain})
-		return r
-	}
-	targets := map[string]bool{"https://app.example/api": true, "http://app.example/api": false}
 	for _, tc := range []struct {
 		cfg  Config
-		req  func(target string) *http.Request
+		req  func() *http.Request
 		name string
 	}{
-		{name: "session", req: session},
-		{name: "key", req: func(string) *http.Request { return bearerRequest(f.key) }},
-		{name: "custom verifier", cfg: Config{Verifier: stubVerifier{p: custom, ok: true}}, req: func(string) *http.Request { return bearerRequest("") }},
-		{name: "bypass", cfg: Config{Bypass: func() bool { return true }}, req: func(string) *http.Request { return bearerRequest("") }},
+		{name: "session", req: func() *http.Request { return withSession(bearerRequest(""), f.session) }},
+		{name: "key", req: func() *http.Request { return bearerRequest(f.key) }},
+		{name: "custom verifier", cfg: Config{Verifier: stubVerifier{p: custom, ok: true}}, req: func() *http.Request { return bearerRequest("") }},
+		{name: "bypass", cfg: Config{Bypass: func() bool { return true }}, req: func() *http.Request { return bearerRequest("") }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tc.cfg.Cookie = perRequest
 			a := mustAuthenticator(t, f.store, tc.cfg)
-			for target, want := range targets {
-				if p := mustAuthenticate(t, a, at(target, tc.req(target))); p.Secure != want {
-					t.Errorf("Authenticate(%s).Secure = %v, want %v", target, p.Secure, want)
-				}
+			if p := mustAuthenticate(t, a, at("https://app.example/api", tc.req())); !p.Secure {
+				t.Error("Authenticate(https).Secure = false, want true")
+			}
+			if p, err := a.Authenticate(at("http://app.example/api", tc.req())); !errors.Is(err, ErrHTTPSRequired) || !isZeroPrincipal(p) {
+				t.Errorf("Authenticate(http) = %+v, %v; want ErrHTTPSRequired and no principal", p, err)
 			}
 		})
 	}
 	t.Run("recheck", func(t *testing.T) {
 		t.Parallel()
-		a := mustAuthenticator(t, f.store, Config{Cookie: perRequest})
-		for name, req := range map[string]func(string) *http.Request{
-			"session": session,
-			"key":     func(string) *http.Request { return bearerRequest(f.key) },
+		a := mustAuthenticator(t, f.store, Config{})
+		for name, p := range map[string]Principal{
+			"session": mustAuthenticate(t, a, withSession(bearerRequest(""), f.session)),
+			"key":     mustAuthenticate(t, a, bearerRequest(f.key)),
 		} {
-			for target, want := range targets {
-				p := mustAuthenticate(t, a, at(target, req(target)))
+			for _, secure := range []bool{true, false} {
+				p.Secure = secure
 				q, err := a.Recheck(t.Context(), p)
 				if err != nil {
-					t.Fatalf("Recheck(%s over %s) = %v", name, target, err)
+					t.Fatalf("Recheck(%s, Secure %t) = %v", name, secure, err)
 				}
-				if q.Secure != want {
-					t.Errorf("Recheck(%s over %s).Secure = %v, want the passed principal's %v", name, target, q.Secure, want)
+				if q.Secure != secure {
+					t.Errorf("Recheck(%s).Secure = %v, want the passed principal's %v", name, q.Secure, secure)
 				}
 			}
 		}
 	})
 }
 
-// TestRequireRecentAuthSignInAgain pins the reason RequireRecentAuth's
-// refusal carries: sign_in_again for a session over plain HTTP, whose
-// AuthTime nothing there refreshes, and none for a secure session or for any
-// principal a sign-in cannot help.
-func TestRequireRecentAuthSignInAgain(t *testing.T) {
+// TestRequireRecentAuthPlain pins that plain HTTP never satisfies a recent
+// sign-in: a principal whose Secure is false, one an app's own code built,
+// gets ErrHTTPSRequired however fresh its AuthTime, while a secure session
+// passes only within the window (NIST SP 800-63B-4 sec. 5.1: an
+// authenticator output only over an authenticated protected channel).
+func TestRequireRecentAuthPlain(t *testing.T) {
 	t.Parallel()
 	f := newChainFixture(t)
 	now := time.Now()
-	perRequest := CookieConfig{Posture: PosturePerRequest}
-	// plainAt is a plain request carrying a new plain session signed in at
-	// authTime.
-	plainAt := func(authTime time.Time) *http.Request {
-		tok := f.addSession(t, &Session{ID: "plain-" + authTime.Format(time.RFC3339Nano), UserID: f.user.ID, AuthMethod: MethodPassword, CreatedAt: now.Add(-3 * time.Hour), LastActivity: now, AuthTime: authTime})
-		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://app.example/api", nil)
-		r.AddCookie(&http.Cookie{Name: perRequest.CookieName(false), Value: tok})
-		return r
+	a := mustAuthenticator(t, f.store, Config{})
+	fresh := mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))
+	fresh.AuthTime = now
+	at := func(p Principal, secure bool, authTime time.Time) Principal {
+		p.Secure, p.AuthTime = secure, authTime
+		return p
 	}
-	// plain is r's headers on a plain request.
-	plain := func(r *http.Request) *http.Request {
-		q := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://app.example/api", nil)
-		q.Header = r.Header
-		return q
-	}
-	a := mustAuthenticator(t, f.store, Config{Cookie: perRequest})
-	staleSecure := mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))
-	staleSecure.AuthTime = now.Add(-2 * time.Hour)
-	custom := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key", SessionID: "s", AuthTime: now.Add(-2 * time.Hour)}
+	key := mustAuthenticate(t, a, bearerRequest(f.key))
 	for _, tc := range []struct {
-		p      Principal
-		name   string
-		reason string
-		ok     bool
+		want error
+		name string
+		p    Principal
 	}{
-		{name: "fresh_plain_session", p: mustAuthenticate(t, a, plainAt(now)), ok: true},
-		{name: "stale_plain_session", p: mustAuthenticate(t, a, plainAt(now.Add(-2*time.Hour))), reason: failreason.SignInAgain},
-		{name: "future_plain_session", p: mustAuthenticate(t, a, plainAt(now.Add(time.Hour))), reason: failreason.SignInAgain},
-		{name: "stale_secure_session", p: staleSecure},
-		{name: "plain_key", p: mustAuthenticate(t, a, plain(bearerRequest(f.key)))},
-		{name: "plain_custom_verifier", p: mustAuthenticate(t, mustAuthenticator(t, f.store, Config{Cookie: perRequest, Verifier: stubVerifier{p: custom, ok: true}}), plain(bearerRequest("")))},
-		{name: "plain_bypass", p: mustAuthenticate(t, mustAuthenticator(t, f.store, Config{Cookie: perRequest, Bypass: func() bool { return true }}), plain(bearerRequest("")))},
+		{name: "fresh_secure_session", p: fresh},
+		{name: "stale_secure_session", p: at(fresh, true, now.Add(-2*time.Hour)), want: ErrRecentAuthRequired},
+		{name: "future_secure_session", p: at(fresh, true, now.Add(time.Hour)), want: ErrRecentAuthRequired},
+		{name: "secure_key", p: key, want: ErrRecentAuthRequired},
+		{name: "fresh_plain_session", p: at(fresh, false, now), want: ErrHTTPSRequired},
+		{name: "stale_plain_session", p: at(fresh, false, now.Add(-2*time.Hour)), want: ErrHTTPSRequired},
+		{name: "plain_key", p: at(key, false, now), want: ErrHTTPSRequired},
+		{name: "zero_principal", want: ErrHTTPSRequired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := RequireRecentAuth(tc.p, time.Minute, now)
-			if tc.ok {
-				if err != nil {
-					t.Errorf("RequireRecentAuth = %v, want nil", err)
-				}
-				return
-			}
-			if !errors.Is(err, ErrRecentAuthRequired) || failreason.Of(err) != tc.reason {
-				t.Errorf("RequireRecentAuth(Secure %t) = %v, reason %q; want ErrRecentAuthRequired, reason %q", tc.p.Secure, err, failreason.Of(err), tc.reason)
-			}
-			if err != nil && err.Error() != ErrRecentAuthRequired.Error() {
-				t.Errorf("refusal text = %q, want the sentinel's", err)
+			if tc.want == nil && err != nil || tc.want != nil && (!errors.Is(err, tc.want) || err.Error() != tc.want.Error()) {
+				t.Errorf("RequireRecentAuth(Secure %t) = %v, want %v", tc.p.Secure, err, tc.want)
 			}
 		})
 	}

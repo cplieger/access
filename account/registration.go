@@ -115,7 +115,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 // Waiting. A plain c is access.ErrHTTPSRequired, an unknown, spent, expired or
 // other ceremony access.ErrCeremonyInvalid, and a taken name ErrUsernameTaken.
 func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, err := s.beginOver(plainRefused, c.Secure)
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return EnrolmentResult{}, err
 	}
@@ -170,7 +170,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 // reads and hashes. RegisterPasskeyFinish charges nothing: it completes
 // only the take-once ceremony a charged begin stored.
 func (s *Service) registrationBegin(c Client) (opRules, error) { //nolint:gocritic // hugeParam: the request's Client
-	r, err := s.beginOver(plainRefused, c.Secure)
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return opRules{}, err
 	}

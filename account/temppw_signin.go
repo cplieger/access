@@ -39,14 +39,12 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 }
 
 // pendTemporary is step 1's decision, in its success Update, for u whose
-// temporary password rec verified. full, the refusal of the ticket's place,
-// is answered on a secure c before the spend; over plain HTTP plainBurns
-// decides whether the secret is cancelled. A wrong-secret answer commits only
-// the deletion it makes, none on a secure request the mode refuses. Every
-// deletion on a plain c journals EventTemporaryPasswordUsed, and a refusal
-// that makes one is recorded on a (passwordAttempt.burned). reenabled is
-// resetFailures' answer.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, c Client, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+// temporary password rec verified: a dormant user's is refused as a wrong
+// secret, committing nothing; a refused issuer's is deleted and refused;
+// else the spend into a NextSetCredential ticket, which only a held place
+// allows: full is the refusal of that place's reservation, answered before
+// the spend. reenabled is resetFailures' answer.
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	if err != nil {
 		return nil, nil, false, err
@@ -55,31 +53,27 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	switch {
 	case err != nil:
 		return nil, nil, false, err
-	case modeRefused && c.Secure:
+	case modeRefused:
 		return nil, nil, false, refuse(ErrInvalidCredentials)
-	case !current && c.Secure:
+	case !current:
 		return nil, ErrInvalidCredentials, false, tx.DeleteTemporaryPassword(ctx, u.ID)
-	case !current, modeRefused:
-		return nil, a.burned(ErrInvalidCredentials, false), false, s.useTemporaryIn(ctx, tx, j, a, u, rec)
 	}
 	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
 		return nil, nil, false, err
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, NextSetCredential, ticketMint{secure: c.Secure})
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, NextSetCredential, false)
 	switch {
 	case err != nil:
 		return nil, nil, false, err
-	case !c.Secure && plainBurns(&r.Rules, refused, full):
-		return nil, a.burned(ErrTemporaryPasswordExposed, true), reenabled, s.useTemporaryIn(ctx, tx, j, a, u, rec)
 	case refused != nil:
 		return nil, refused, reenabled, nil
 	case full != nil:
 		return nil, full, reenabled, nil
 	}
-	if err := s.useTemporaryIn(ctx, tx, j, a, u, rec); err != nil {
+	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, secure: c.Secure}
+	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
 }
 
@@ -91,29 +85,13 @@ func refusedDormant(ctx context.Context, tx Tx, u *access.User, rec *access.Temp
 	return err == nil && (mode.dormantFor(u) || rec.Dormant), err
 }
 
-// plainBurns reports whether a plain step 1 whose temporary password
-// verified cancels it, since the secret crossed in clear and its next step
-// cannot follow there: temporaryStepNeedsHTTPS, a ticket refused over plain
-// HTTP (refused), or no pending place free for that ticket (full).
-func plainBurns(r *Rules, refused, full error) bool {
-	return refused != nil || full != nil || temporaryStepNeedsHTTPS(r)
-}
-
-// useTemporaryIn deletes u's temporary password rec, which a's step 1
-// spent or burned, and journals EventTemporaryPasswordUsed, over plain HTTP
-// as the entry of a's owed cancellation (journal.addOwed); its commit drops
-// that cancellation.
-func (s *Service) useTemporaryIn(ctx context.Context, tx Tx, j *journal, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword) error {
+// useTemporaryIn deletes u's temporary password, which a step spent, and
+// journals EventTemporaryPasswordUsed.
+func (s *Service) useTemporaryIn(ctx context.Context, tx Tx, j *journal, u *access.User) error {
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}
-	hash := rec.Hash
-	j.afterCommit(func() { s.owed.dropIf(u.ID, hash) })
-	if a.owing.hash.IsZero() {
-		j.add(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: u.ID})
-		return nil
-	}
-	j.addOwed(Event{Kind: EventTemporaryPasswordUsed, At: a.owing.at, UserID: u.ID, Plain: true}, &a.owing)
+	j.add(Event{Kind: EventTemporaryPasswordUsed, At: s.now(), UserID: u.ID})
 	return nil
 }
 

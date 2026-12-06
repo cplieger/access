@@ -530,9 +530,9 @@ func rowSingleUser(t *testing.T, ap appPolicy) {
 }
 
 // rowAnonymousBounds: a single-user app's anonymous state stays within the
-// bounds the declaration sets, registration off, sso alongside and no
-// temporary_password_https_only from SSOOnly, each a value a multi-user
-// app also gives; a multi-user app reaches the values past them.
+// bounds the declaration sets, registration off and sso alongside, each a
+// value a multi-user app also gives; a multi-user app reaches the values
+// past them.
 func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plain := plainClientOf()
@@ -551,10 +551,10 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 		t.Fatalf("State = %v", err)
 	}
 	switch {
-	case ap.single && (applied == nil || st.SSO != account.SSOAlongside || st.Registration != account.RegistrationOff || st.TemporaryPasswordHTTPSOnly):
-		t.Errorf("ApplySSO(only) = %v, then plain State %+v; want the change refused and alongside, off, no https_only", applied, st)
-	case !ap.single && (applied != nil || st.SSO != account.SSOOnly || !st.TemporaryPasswordHTTPSOnly):
-		t.Errorf("ApplySSO(only) = %v, then plain State %+v; want only and https_only", applied, st)
+	case ap.single && (applied == nil || st.SSO != account.SSOAlongside || st.Registration != account.RegistrationOff):
+		t.Errorf("ApplySSO(only) = %v, then plain State %+v; want the change refused and alongside, off", applied, st)
+	case !ap.single && (applied != nil || st.SSO != account.SSOOnly):
+		t.Errorf("ApplySSO(only) = %v, then plain State %+v; want only", applied, st)
 	}
 }
 

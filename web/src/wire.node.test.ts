@@ -538,30 +538,12 @@ describe("a session's auth_time", () => {
 describe("StateResponse", () => {
   const state = fixture("StateResponse");
 
-  it("reads a secure answer with no plain_session and no https_origin", () => {
-    const secure = without(without(state, "plain_session"), "https_origin");
+  it("reads a secure answer with no https_origin", () => {
+    const secure = without(state, "https_origin");
     expect(parseStateResponse({ ...secure, https_required: [] })).toEqual({
       ...secure,
       https_required: [],
     });
-  });
-
-  it("reads plain_session's limits", () => {
-    expect(parseStateResponse(state)?.plain_session).toEqual({
-      idle_seconds: 1800,
-      absolute_seconds: 43200,
-    });
-  });
-
-  it.each([
-    { idle_seconds: -1, absolute_seconds: 43200 },
-    { idle_seconds: 1.5, absolute_seconds: 43200 },
-    { idle_seconds: 1800 },
-    null,
-  ])("refuses the plain_session %j", (plainSession) => {
-    expect(
-      parseStateResponse({ ...without(state, "plain_session"), plain_session: plainSession }),
-    ).toBeUndefined();
   });
 
   // The password bounds are data, so a form words its own limit.

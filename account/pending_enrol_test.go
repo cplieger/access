@@ -311,24 +311,6 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 			t.Errorf("the right code on a locked method = %v, want method_locked", err)
 		}
 	})
-	// Refused over plain before the code is read.
-	t.Run("plain_refused", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		plain := clientAt(1)
-		plain.Secure = false
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		sealTOTP(t, f.mem, f.sealer, u)
-		storeKnownRecoveryCode(t, f, u)
-		out, err := f.step1(t.Context(), plain, "alice", goodPassword)
-		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
-		if _, err := f.svc.SignInWithRecoveryCode(t.Context(), plain, ticket, "not even a code"); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a plain recovery step = %v, want access.ErrHTTPSRequired", err)
-		}
-		if !live(f, ticket) {
-			t.Error("a plain ticket refused on its own transport was dropped")
-		}
-	})
 	t.Run("ticket_not_listing_it", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
@@ -653,21 +635,6 @@ func TestPendingEnrolment(t *testing.T) {
 		}
 		if _, err := pendingEnrolPasskey(t, f, clientAt(1), ticket, accesstest.NewPasskeyDevice(t)); err != nil {
 			t.Errorf("the ticket's passkey enrolment after the switch = %v", err)
-		}
-	})
-	// A ticket finishes only on its own transport, and a
-	// secure ticket sent in clear is dropped.
-	t.Run("plain_drops_the_ticket", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, rule, pwOptions{posture: access.PosturePerRequest})
-		_, ticket := enrolTicket(t, f)
-		plain := clientAt(1)
-		plain.Secure = false
-		if _, err := f.svc.PendingTOTPBegin(t.Context(), plain, ticket); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a plain enrolment = %v, want access.ErrHTTPSRequired", err)
-		}
-		if live(f, ticket) {
-			t.Error("the secure ticket that crossed in clear was kept")
 		}
 	})
 	t.Run("second_factor_ticket_refused", func(t *testing.T) {

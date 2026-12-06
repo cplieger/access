@@ -3,10 +3,8 @@ package account_test
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -121,7 +119,6 @@ func TestStepOnePends(t *testing.T) {
 		name    string
 		rules   account.Rules
 		has     user
-		plain   bool
 		known   bool
 		refuse  func(*account.Config) // MethodUsable
 		next    account.Next          // "" signs in
@@ -137,10 +134,6 @@ func TestStepOnePends(t *testing.T) {
 		{name: "passkey_and_recovery_rule_on", rules: rule, has: user{passkey: true, recovery: true}, next: account.NextSecondFactor, methods: []access.Method{access.MethodPasskey, access.MethodRecoveryCode}},
 		{name: "neither_rule_on_known_device", rules: rule, known: true, next: account.NextEnrol, methods: []access.Method{access.MethodTOTP, access.MethodPasskey}},
 		{name: "neither_rule_on_new_device", rules: rule, err: account.ErrEnrolNeedsKnownDevice},
-		// A ticket's Methods follow its transport.
-		{name: "plain_totp_lists_totp_only", has: user{totp: true, passkey: true, recovery: true}, plain: true, next: account.NextSecondFactor, methods: []access.Method{access.MethodTOTP}},
-		{name: "plain_passkey_rule_on", rules: rule, has: user{passkey: true}, plain: true, err: access.ErrHTTPSRequired},
-		{name: "plain_enrol", rules: rule, plain: true, known: true, err: access.ErrHTTPSRequired},
 		// One function decides a ticket's Methods.
 		{name: "hook_without_totp_keeps_totp", has: user{totp: true, recovery: true}, refuse: allowOnly(access.MethodPassword, access.MethodPasskey, access.MethodOIDC), next: account.NextSecondFactor, methods: []access.Method{access.MethodTOTP, access.MethodRecoveryCode}},
 		{name: "hook_refusing_passkeys", has: user{totp: true, passkey: true}, refuse: allowOnly(access.MethodPassword), next: account.NextSecondFactor, methods: []access.Method{access.MethodTOTP}},
@@ -154,7 +147,7 @@ func TestStepOnePends(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, tc.rules, pwOptions{posture: access.PosturePerRequest, edit: tc.refuse})
+			f := newSF(t, tc.rules, pwOptions{edit: tc.refuse})
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			if tc.has.totp {
 				storeTOTP(t, f.mem, u)
@@ -169,7 +162,6 @@ func TestStepOnePends(t *testing.T) {
 				storeRecoveryCode(t, f.mem, u)
 			}
 			c := clientAt(1)
-			c.Secure = !tc.plain
 			if tc.known {
 				c.Device = f.knownDevice("alice")
 			}
@@ -189,8 +181,8 @@ func TestStepOnePends(t *testing.T) {
 			default:
 				p := pending(t, out, err, tc.next, tc.methods...)
 				got, ok := account.TicketOf(f.svc, p.Ticket)
-				if !ok || got.UserID != u.ID || got.Next != tc.next || got.Secure != c.Secure || !slices.Equal(got.Methods, tc.methods) {
-					t.Errorf("cached ticket = %+v, %t, want user %d, %s, secure %t", got, ok, u.ID, tc.next, c.Secure)
+				if !ok || got.UserID != u.ID || got.Next != tc.next || !slices.Equal(got.Methods, tc.methods) {
+					t.Errorf("cached ticket = %+v, %t, want user %d, %s", got, ok, u.ID, tc.next)
 				}
 				if got.Digest != storedUser(t, f.mem, u.ID).PasswordHash.Key() {
 					t.Error("the ticket's digest is not the stored PasswordHash's")
@@ -399,26 +391,6 @@ func TestStepOneSettles(t *testing.T) {
 			t.Errorf("after ten wrong passwords = %v, want the IP budget full", err)
 		}
 	})
-	t.Run("plain_https_refusal_warns", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{posture: access.PosturePerRequest})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		addPasskey(t, f.mem, u, f.rp.ID())
-		c := clientAt(1)
-		c.Secure = false
-		if _, err := f.step1(t.Context(), c, "alice", goodPassword); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("PasswordLogin = %v, want ErrHTTPSRequired", err)
-		}
-		named := 0
-		for _, r := range f.logs.Records("") {
-			if r.Level == slog.LevelWarn && strings.Contains(r.Message, "RequireSecondFactor") {
-				named++
-			}
-		}
-		if n := warnings(f.logs); n != 1 || named != 1 {
-			t.Errorf("WARN lines = %d, %d naming RequireSecondFactor, want one", n, named)
-		}
-	})
 }
 
 // TestEveryFirstFactorUnderTheRule is the Keycloak CVE-2026-114438
@@ -453,27 +425,20 @@ func TestEveryFirstFactorUnderTheRule(t *testing.T) {
 }
 
 // TestKnownDeviceAtStepOne checks the known-device rule: only a cookie a
-// secure sign-in sealed lets an existing account enrol its first factor.
+// sign-in sealed lets an existing account enrol its first factor.
 func TestKnownDeviceAtStepOne(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
+	f := newSF(t, account.Rules{}, pwOptions{})
 	passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	secure := f.deviceCookie(t, clientAt(1), "alice", goodPassword)
-	plain := clientAt(2)
-	plain.Secure, plain.Device = false, secure
-	demoted := f.deviceCookie(t, plain, "alice", goodPassword)
-	plainOnly := clientAt(3)
-	plainOnly.Secure = false
-	fromPlain := f.deviceCookie(t, plainOnly, "alice", goodPassword)
+	sealed := f.deviceCookie(t, clientAt(1), "alice", goodPassword)
 
 	f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	for name, tc := range map[string]struct {
 		cookie access.Secret
 		known  bool
 	}{
-		"sealed_on_a_secure_sign_in":   {secure, true},
-		"re_sealed_on_a_plain_sign_in": {demoted, false},
-		"sealed_on_a_plain_sign_in":    {fromPlain, false},
+		"sealed_on_a_sign_in": {sealed, true},
+		"no_cookie":           {access.Secret{}, false},
 	} {
 		c := clientAt(4)
 		c.Device = tc.cookie

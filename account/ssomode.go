@@ -186,7 +186,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 // Service and its Rules, a secure request, single sign-on wired, a known
 // mode, and the reader as RequireKeyScope admits it under AdminScope.
 func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.beginOver(plainRefused, a.secure())
+	r, err := s.beginOver(a.secure())
 	switch {
 	case err != nil:
 		return opRules{}, err

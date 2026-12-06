@@ -1,7 +1,6 @@
 package access
 
 import (
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,36 +8,28 @@ import (
 )
 
 func FuzzCookieConfigValidate(f *testing.F) {
-	f.Add("session", uint8(http.SameSiteLaxMode), uint8(PostureSecure))
-	f.Add("session", uint8(http.SameSiteStrictMode), uint8(PosturePerRequest))
-	f.Add("sess", uint8(http.SameSiteNoneMode), uint8(PosturePerRequest))
-	f.Add("sess", uint8(http.SameSiteDefaultMode), uint8(PosturePerRequest))
-	f.Add("", uint8(0), uint8(PosturePerRequest))
-	f.Add("a\x00b", uint8(0), uint8(PosturePerRequest))
-	f.Add("spaces here", uint8(0), uint8(PosturePerRequest))
-	f.Add("a/b", uint8(0), uint8(PosturePerRequest))
-	f.Add("日本語クッキー", uint8(0), uint8(PosturePerRequest))
-	f.Add("__Secure-sess", uint8(0), uint8(PosturePerRequest))
-	f.Add("__hOsT-sess", uint8(0), uint8(PosturePerRequest))
-	f.Add("sess", uint8(0), uint8(PosturePerRequest+1))
-	f.Add("__HTTP-sess", uint8(0), uint8(PostureSecure))
-	f.Add(strings.Repeat("n", MaxCookieNameBytes+1), uint8(0), uint8(PostureSecure))
+	f.Add("session", uint8(http.SameSiteLaxMode))
+	f.Add("session", uint8(http.SameSiteStrictMode))
+	f.Add("sess", uint8(http.SameSiteNoneMode))
+	f.Add("sess", uint8(http.SameSiteDefaultMode))
+	f.Add("", uint8(0))
+	f.Add("a\x00b", uint8(0))
+	f.Add("spaces here", uint8(0))
+	f.Add("a/b", uint8(0))
+	f.Add("日本語クッキー", uint8(0))
+	f.Add("__Secure-sess", uint8(0))
+	f.Add("__hOsT-sess", uint8(0))
+	f.Add("__HTTP-sess", uint8(0))
+	f.Add(strings.Repeat("n", MaxCookieNameBytes+1), uint8(0))
 
-	f.Fuzz(func(t *testing.T, name string, sameSite, posture uint8) {
-		cfg := CookieConfig{
-			Name:     name,
-			SameSite: http.SameSite(sameSite),
-			Posture:  CookiePosture(posture),
-		}
+	f.Fuzz(func(t *testing.T, name string, sameSite uint8) {
+		cfg := CookieConfig{Name: name, SameSite: http.SameSite(sameSite)}
 		err := cfg.Validate()
 		if cfg.SameSite == http.SameSiteNoneMode && err == nil {
 			t.Fatal("Validate() = nil with SameSite=None")
 		}
 		if err != nil {
 			return
-		}
-		if cfg.Posture.String() == fmt.Sprintf("CookiePosture(%d)", posture) {
-			t.Fatalf("Validate() = nil with undeclared Posture %d", posture)
 		}
 		if l := strings.ToLower(cfg.baseName()); strings.HasPrefix(l, "__secure-") || strings.HasPrefix(l, "__host-") || strings.HasPrefix(l, "__http-") {
 			t.Fatalf("Validate() = nil with Name %q, which carries a cookie-name prefix", name)

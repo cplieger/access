@@ -87,7 +87,7 @@ func (ua *userAdmin) issue(tok *access.OneTimeToken) {
 // carries the KeyLineage of the user's most recent record the filter
 // matched. It writes nothing.
 func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +173,7 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // key and key-issued token; an enable restores none and approves a waiting
 // user. A user the change leaves usable loses any Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +373,7 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 // targets only (admin_target). EventUserDeleted names the deleted
 // sessions; one EventKeyRevoked per key follows.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}

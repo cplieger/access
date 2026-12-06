@@ -380,7 +380,7 @@ func TestOIDCStartConfirmRefusals(t *testing.T) {
 	})
 	t.Run("single_sign_on_off", func(t *testing.T) {
 		t.Parallel()
-		f, limiter := admitFixture(t, access.PosturePerRequest, nil)
+		f, limiter := admitFixture(t, nil)
 		rec, err := start(t, f.svc, localClient, nil)
 		if !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Fatalf("OIDCStartConfirm with single sign-on off = %v, want ErrOIDCUnavailable", err)

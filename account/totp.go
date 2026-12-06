@@ -39,7 +39,7 @@ type Enrolled struct {
 // ticket replaces the user's earlier one; while the enrolment list is full
 // a newcomer is a *ratelimit.RefusedError.
 func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolment, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(plainRefused, p.Secure, p)
+	r, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
@@ -77,7 +77,7 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 // current_code_invalid, the new code's code_invalid. BeginTOTP's refusals, a
 // plain c and storeEnrolment's ErrSessionGone are re-checked in one Update.
 func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, in TOTPFinish) (Enrolled, error) { //nolint:gocritic // hugeParam: the request's Client, Principal and input, read once
-	r, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Enrolled{}, err
 	}
@@ -213,7 +213,7 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 // only within RecentAuth (access.RequireRecentAuth's answers). The removal
 // commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginOver(plainAllowed, c.Secure && p.Secure)
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return err
 	}
@@ -338,7 +338,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 // stepUpCodeUser is StepUpCode's refusals before the limiter, in its godoc's
 // order, and p's user as stored.
 func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Principal) (*access.User, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginOver(plainRefused, c.Secure && p.Secure)
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return nil, err
 	}

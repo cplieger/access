@@ -11,9 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 )
@@ -38,13 +36,12 @@ func usedEvents(f *sfFixture) []account.Event {
 	return eventsOf(f.events, account.EventTemporaryPasswordUsed)
 }
 
-// requireUsed checks f journalled one temporary_password_used for userID
-// over the transport plain names.
-func requireUsed(t *testing.T, f *sfFixture, userID int64, plain bool) {
+// requireUsed checks f journalled one temporary_password_used for userID.
+func requireUsed(t *testing.T, f *sfFixture, userID int64) {
 	t.Helper()
 	evs := usedEvents(f)
-	if len(evs) != 1 || evs[0].UserID != userID || evs[0].Plain != plain {
-		t.Fatalf("temporary_password_used = %+v, want one for user %d with Plain %t", evs, userID, plain)
+	if len(evs) != 1 || evs[0].UserID != userID {
+		t.Fatalf("temporary_password_used = %+v, want one for user %d", evs, userID)
 	}
 }
 
@@ -66,13 +63,13 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 		f, alice, secret := setup(t, account.Rules{}, nil)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || !got.Temporary || got.UserID != alice.ID || !got.Secure {
-			t.Errorf("the ticket = %+v, %t; want alice's secure ticket from a temporary password", got, ok)
+		if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || !got.Temporary || got.UserID != alice.ID {
+			t.Errorf("the ticket = %+v, %t; want alice's ticket from a temporary password", got, ok)
 		}
 		if _, found := tempRecord(t, f.mem, alice.ID); found {
 			t.Error("the record survived the step that spent it")
 		}
-		requireUsed(t, f, alice.ID, false)
+		requireUsed(t, f, alice.ID)
 		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the same temporary password again = %v, want ErrInvalidCredentials", err)
 		}
@@ -241,84 +238,6 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	})
 }
 
-// TestTemporaryPasswordPlain checks the burn: a plain step 1 that
-// verifies a temporary password and answers no ticket deletes it and
-// answers temporary_password_exposed; one whose path finishes over plain
-// spends it.
-func TestTemporaryPasswordPlain(t *testing.T) {
-	t.Parallel()
-	setup := func(t *testing.T, r account.Rules, edit func(*account.Config), limit func(*ratelimit.Config)) (*sfFixture, *access.User, string) {
-		t.Helper()
-		f := newSF(t, r, pwOptions{posture: access.PosturePerRequest, edit: edit, limiter: limit})
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, nil, "alice", "")
-		return f, alice, issueTemp(t, f, account.OutOfBand("cli"), alice)
-	}
-	burned := func(t *testing.T, f *sfFixture, alice *access.User, secret string) {
-		t.Helper()
-		_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-		if !errors.Is(err, account.ErrTemporaryPasswordExposed) || !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("plain step 1 = %v, want ErrTemporaryPasswordExposed matching access.ErrHTTPSRequired", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the burn left the record")
-		}
-		requireUsed(t, f, alice.ID, true)
-		if _, err := f.step1(t.Context(), localClient, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("the burned secret over HTTPS = %v, want ErrInvalidCredentials", err)
-		}
-	}
-	// Over plain under the rule, a matched temporary password answers
-	// 403, and the same secret over HTTPS then fails as a wrong password.
-	t.Run("rule_on", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil, nil)
-		burned(t, f, alice, secret)
-	})
-	t.Run("password_login_off", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true}, nil, nil)
-		burned(t, f, alice, secret)
-	})
-	// Ticket-method function: a plain temporary password whose set is
-	// empty is burned, not answered no_usable_method.
-	t.Run("empty_set", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{DisablePasswordLogin: true}, func(c *account.Config) {
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil })
-		}, nil)
-		burned(t, f, alice, secret)
-	})
-	// With the rule off and password sign-in on, the path finishes over
-	// plain, so the secret is spent into a plain ticket listing password.
-	t.Run("rule_off_spends", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{}, nil, nil)
-		out, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
-		if got, _ := account.TicketOf(f.svc, p.Ticket); got.Secure {
-			t.Error("a plain step 1 minted a secure ticket")
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the spent record survived")
-		}
-		requireUsed(t, f, alice.ID, true)
-	})
-	// Limiter: the burn's 403 cancels the attempt, so it neither
-	// counts nor forgives.
-	t.Run("burn_cancels", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil, ipLimit(1))
-		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrTemporaryPasswordExposed) {
-			t.Fatalf("plain step 1 = %v, want ErrTemporaryPasswordExposed", err)
-		}
-		if _, err := f.step1(t.Context(), plain(localClient), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("the next attempt from the IP = %v, want ErrInvalidCredentials: the burn spent the IP's one attempt", err)
-		}
-		_ = alice
-	})
-}
-
 // TestTemporaryPasswordUnderMode checks the refused local sign-in for
 // a temporary password: it looks like a wrong password, writes nothing on a
 // secure request, and is burned on a plain one.
@@ -326,7 +245,7 @@ func TestTemporaryPasswordUnderMode(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T, limit func(*ratelimit.Config)) (*sfFixture, *access.User, *access.User) {
 		t.Helper()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest, limiter: limit})
+		f := newSF(t, account.Rules{}, pwOptions{limiter: limit})
 		root := passwordUser(t, f.mem, f.hasher, "root", goodPassword)
 		root.Role, root.Owner = access.RoleAdmin, true
 		if err := f.mem.UpdateUser(t.Context(), root); err != nil {
@@ -357,42 +276,6 @@ func TestTemporaryPasswordUnderMode(t *testing.T) {
 			t.Errorf("the next attempt from the IP = %v, want a RefusedError: the refusal settles as a wrong secret", err)
 		}
 	})
-	// On a plain request the secret has crossed in clear, so the burn
-	// wins over the write-nothing rule; the answer is still a wrong
-	// password, so no answer tells a non-owner from an owner.
-	t.Run("plain_sso_only", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := setup(t, nil)
-		setMode(t, f.mem, account.SSOOnly)
-		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
-		_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-		if !errors.Is(err, account.ErrInvalidCredentials) || errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a plain dormant temporary password = %v, want ErrInvalidCredentials", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("a plain mode-refused temporary password survived")
-		}
-		requireUsed(t, f, alice.ID, true)
-	})
-	// Over plain under SSOForLinked, a linked non-owner's matched
-	// temporary password is deleted and the answer is a wrong password.
-	t.Run("plain_sso_for_linked", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := setup(t, nil)
-		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
-		u := storedUser(t, f.mem, alice.ID)
-		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example.com", Subject: "alice"}
-		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-		setMode(t, f.mem, account.SSOForLinked)
-		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("a plain linked temporary password = %v, want ErrInvalidCredentials", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the matched record survived")
-		}
-	})
 	// Under SSOOnly an owner's temporary password finishes over HTTPS.
 	t.Run("owner_under_sso_only", func(t *testing.T) {
 		t.Parallel()
@@ -411,7 +294,7 @@ func TestTemporaryPasswordIssuerRecheck(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T, policy account.Policy) (*sfFixture, *access.User, *access.User) {
 		t.Helper()
-		f := issueFixture(t, account.Rules{}, 0, policy)
+		f := issueFixture(t, account.Rules{}, policy)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		return f, root, alice
@@ -513,28 +396,6 @@ func TestTemporaryPasswordIssuerRecheck(t *testing.T) {
 		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-	})
-	// Over plain HTTP the refused secret has crossed in clear, so its
-	// deletion journals temporary_password_used marked plain, as every
-	// plain cancellation does (NIST SP 800-63B-4 §4.6: the holder is told).
-	t.Run("plain_cancellation_journalled", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, access.PosturePerRequest, nil)
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, nil, "alice", "")
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		secret := issueTemp(t, f, account.As(f.sessionPrincipal(t, admin, time.Now())), alice)
-		admin.Role = access.RoleUser
-		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("a plain step 1 after the issuer lost its authority = %v, want ErrInvalidCredentials", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("a failed issuer re-check left the record")
-		}
-		requireUsed(t, f, alice.ID, true)
 	})
 	// A secure sign-in the SSO mode refuses writes nothing, the
 	// issuer re-check's deletion included.
@@ -703,7 +564,6 @@ func TestTemporaryPasswordFullList(t *testing.T) {
 	const other = 999 // a user whose live ticket fills the list
 	setup := func(t *testing.T, o pwOptions) (*sfFixture, *access.User, string) {
 		t.Helper()
-		o.posture = access.PosturePerRequest
 		f := newSF(t, account.Rules{}, o)
 		f.at.Store(&t0)
 		root := mustOwner(t, f.mem, "root")
@@ -732,17 +592,7 @@ func TestTemporaryPasswordFullList(t *testing.T) {
 		account.PendingOf(f.svc).DropUser(other)
 		out, err := f.step1(t.Context(), localClient, "alice", secret)
 		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		requireUsed(t, f, alice.ID, false)
-	})
-	// The plain burn needs no ticket, so it burns while the list is full.
-	t.Run("plain_burn_needs_no_place", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, pwOptions{})
-		f.rules.Store(&account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
-		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, account.ErrTemporaryPasswordExposed) {
-			t.Fatalf("a plain step 1 under the rule with the list full = %v, want ErrTemporaryPasswordExposed", err)
-		}
-		requireUsed(t, f, alice.ID, true)
+		requireUsed(t, f, alice.ID)
 	})
 	// A secure step 1 the SSO mode refuses answers as a wrong secret, full
 	// list or not, so no answer tells a correct temporary password apart.
@@ -804,146 +654,4 @@ func (d *downTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 		return nil, errors.New("test: the identity provider is down")
 	}
 	return d.inner.RoundTrip(r)
-}
-
-// NIST SP 800-63B-4 §3.1.1.2: a verifier forces a change on evidence that a
-// secret is compromised, and a temporary password sent over plain HTTP has
-// crossed in clear. When step 1 cannot hold a place for the step that would
-// follow, that secret is cancelled in the same write, never left live.
-func TestTemporaryPasswordPlainFullList(t *testing.T) {
-	t.Parallel()
-	t0 := time.Now().Truncate(time.Second)
-	const other = 999 // a user whose live ticket fills the list
-	setup := func(t *testing.T, o pwOptions) (*sfFixture, *access.User, string) {
-		t.Helper()
-		o.posture = access.PosturePerRequest
-		f := newSF(t, account.Rules{}, o)
-		f.at.Store(&t0)
-		root := mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
-		cache := account.PendingOf(f.svc)
-		cache.SetMax(account.PurposeSignIn, 1)
-		mustPut(t, cache, account.PurposeSignIn, access.User{ID: other, Username: root.Username}, t0)
-		return f, alice, secret
-	}
-	exposed := func(t *testing.T, err error) {
-		t.Helper()
-		if !errors.Is(err, account.ErrTemporaryPasswordExposed) || !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a correct plain entry with the list full = %v, want ErrTemporaryPasswordExposed matching access.ErrHTTPSRequired", err)
-		}
-	}
-	refusedAfter := func(t *testing.T, svc *account.Service, secret string) {
-		t.Helper()
-		for _, c := range []account.Client{localClient, plain(localClient)} {
-			if _, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(secret)}); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Errorf("the cancelled secret again (secure %t) = %v, want ErrInvalidCredentials", c.Secure, err)
-			}
-		}
-	}
-	// The deletion and its event commit in the step's own Update.
-	t.Run("burns_in_one_write", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		f, alice, secret := setup(t, pwOptions{store: fs})
-		fs.resetRecord()
-		_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-		exposed(t, err)
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the record survived its correct plain entry")
-		}
-		requireUsed(t, f, alice.ID, true)
-		var deleted, journalled []int
-		for _, c := range fs.recorded() {
-			switch {
-			case c.name == "DeleteTemporaryPassword":
-				deleted = append(deleted, c.update)
-			case c.name == "AppendLog" && c.arg == string(account.EventTemporaryPasswordUsed):
-				journalled = append(journalled, c.update)
-			}
-		}
-		if len(deleted) != 1 || len(journalled) != 1 || deleted[0] == 0 || deleted[0] != journalled[0] {
-			t.Errorf("DeleteTemporaryPassword in Updates %v, temporary_password_used in %v; want both once in one Update", deleted, journalled)
-		}
-		refusedAfter(t, f.svc, secret)
-	})
-	// The name lock lets one entry verify at a time: the first cancels the
-	// secret, and the one queued behind it then meets no temporary password.
-	t.Run("two_at_once", func(t *testing.T) {
-		t.Parallel()
-		type mark struct{}
-		fs, waits := newFaultStore(), newNameWaits()
-		f, alice, secret := setup(t, pwOptions{store: fs, hooks: waits.hooks()})
-		entered, release := make(chan struct{}), make(chan struct{})
-		var n atomic.Int64
-		fs.onUpdate(func(ctx context.Context, _ int) {
-			if ctx.Value(mark{}) != nil && n.Add(1) == 2 {
-				close(entered)
-				<-release
-			}
-		})
-		first := make(chan error, 1)
-		go func() {
-			_, err := f.step1(context.WithValue(t.Context(), mark{}, true), plain(localClient), "alice", secret)
-			first <- err
-		}()
-		select {
-		case <-entered:
-		case <-time.After(30 * time.Second):
-			t.Fatal("the first entry never reached its success Update")
-		}
-		second := make(chan error, 1)
-		go func() {
-			_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-			second <- err
-		}()
-		waits.wait(t, "alice", 2)
-		requireQueued(t, second, "the second entry")
-		close(release)
-		exposed(t, <-first)
-		if err := <-second; !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("the entry queued behind the cancellation = %v, want ErrInvalidCredentials", err)
-		}
-		requireUsed(t, f, alice.ID, true)
-	})
-	// The cancellation is the store's alone: a provider that cannot be
-	// reached is never asked.
-	t.Run("provider_down", func(t *testing.T) {
-		t.Parallel()
-		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: oidcIssuer})
-		tr := &downTransport{inner: idp.Client().Transport}
-		p, err := oidc.NewProvider(t.Context(), oidc.Config{
-			IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-			RedirectURL: oidcCallback, HTTPClient: &http.Client{Transport: tr}, Name: "Authelia",
-		})
-		if err != nil {
-			t.Fatalf("oidc.NewProvider: %v", err)
-		}
-		f, alice, secret := setup(t, pwOptions{edit: func(c *account.Config) {
-			c.OIDC = oidc.Method(func() *oidc.Provider { return p })
-		}})
-		tr.down.Store(true)
-		_, err = f.step1(t.Context(), plain(localClient), "alice", secret)
-		exposed(t, err)
-		requireUsed(t, f, alice.ID, true)
-		if n := tr.calls.Load(); n != 0 {
-			t.Errorf("the provider was asked %d times while down, want none", n)
-		}
-	})
-	// The cancellation is stored, so a new Service over the same store, as
-	// after a restart, refuses the secret too.
-	t.Run("restart", func(t *testing.T) {
-		t.Parallel()
-		f, alice, secret := setup(t, pwOptions{})
-		_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-		exposed(t, err)
-		svc, err := restart(t, f.fixture)
-		if err != nil {
-			t.Fatalf("restart = %v", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the record survived the restart")
-		}
-		refusedAfter(t, svc, secret)
-	})
 }

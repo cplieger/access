@@ -689,7 +689,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		}
 	})
 	t.Run("plain_refused", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		sealed := e.notLinkedCookie(t)
 		rt := e.route(t, "authOIDCPending")

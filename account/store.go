@@ -248,9 +248,6 @@ type LogStore interface {
 	// LogStats returns one LogClassStats per class that has ever held an
 	// entry, in [LogClasses] order (rule 22).
 	LogStats(ctx context.Context) ([]LogClassStats, error)
-	// LogEntryByOperation returns the committed entry of lowest Seq whose
-	// Operation is exactly op; none for an empty op (rule 22).
-	LogEntryByOperation(ctx context.Context, op string) (e LogEntry, found bool, err error)
 }
 
 // LogClassStats is one class's entry count and cap evictions.

@@ -27,8 +27,7 @@ import (
 // step: one enabled owner and an enabled admin, no spent or cancelled
 // temporary password that redeems, no session of a disabled, deleted or
 // re-roled user that verifies (OWASP ASVS 5.0 requirement 7.4.2), keys
-// inside their parent's scopes and expiry (RFC 6749 §6), and plain
-// sessions inside the plain limits.
+// inside their parent's scopes and expiry (RFC 6749 §6).
 func TestAccountModel(t *testing.T) {
 	t.Parallel()
 	rig := rigFor(t, "subject-y")
@@ -105,7 +104,6 @@ type modelUser struct {
 type modelSession struct {
 	token  access.Secret
 	userID int64
-	secure bool
 }
 
 type modelKey struct {
@@ -140,7 +138,7 @@ type accountModel struct {
 	n        int
 }
 
-// newAccountModel is a Service under PosturePerRequest with the key scopes,
+// newAccountModel is a Service with the key scopes,
 // single sign-on wired to rig and the model hasher, set up by its owner.
 func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 	l, err := ratelimit.New(t.Context(), permissiveLimits())
@@ -148,8 +146,7 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 		rt.Fatalf("ratelimit.New: %v", err)
 	}
 	o := keyOptions(options{
-		posture: access.PosturePerRequest,
-		cookie:  "model_session",
+		cookie: "model_session",
 		rules: func() account.Rules {
 			r := keyRules()
 			r.SetupTokenRequired = func(context.Context, account.Client) bool { return false }
@@ -168,7 +165,7 @@ func newAccountModel(t *testing.T, rt *rapid.T, rig *oidcRig) *accountModel {
 		rt.Fatalf("SetupWithPassword = %v", err)
 	}
 	m.users[in.User.ID] = &modelUser{name: "owner", password: pw, role: access.RoleAdmin, id: in.User.ID, enabled: true, owner: true}
-	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: in.User.ID, secure: true})
+	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: in.User.ID})
 	return m
 }
 
@@ -186,11 +183,7 @@ func (m *accountModel) newPassword() string {
 	return fmt.Sprintf("model-horse-%d-battery-staple", m.next())
 }
 
-func (m *accountModel) client(secure bool) account.Client {
-	c := clientAt(m.next())
-	c.Secure = secure
-	return c
-}
+func (m *accountModel) client() account.Client { return clientAt(m.next()) }
 
 // dormant is the stored mode keeping u's local methods dormant; the model
 // links no identity, so only SSOOnly does, and never for the owner.
@@ -248,10 +241,10 @@ func (m *accountModel) pickSession(rt *rapid.T, label string, ok func(modelSessi
 	return rapid.SampledFrom(live).Draw(rt, label)
 }
 
-// adminSession is a secure session of an enabled admin, the actor of the
+// adminSession is a session of an enabled admin, the actor of the
 // user-management steps.
-func adminSession(s modelSession, u *modelUser) bool {
-	return s.secure && u.enabled && u.role == access.RoleAdmin
+func adminSession(_ modelSession, u *modelUser) bool {
+	return u.enabled && u.role == access.RoleAdmin
 }
 
 func (m *accountModel) pickKey(rt *rapid.T) *modelKey {
@@ -262,13 +255,9 @@ func (m *accountModel) pickKey(rt *rapid.T) *modelKey {
 }
 
 func (m *accountModel) authenticate(s modelSession) (access.Principal, error) {
-	scheme := "http"
-	if s.secure {
-		scheme = "https"
-	}
-	req := httptest.NewRequestWithContext(m.t.Context(), http.MethodGet, scheme+"://example.com/", http.NoBody)
+	req := httptest.NewRequestWithContext(m.t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := m.f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(s.secure), Value: s.token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: s.token.Reveal()})
 	return m.f.authn.Authenticate(req)
 }
 
@@ -344,7 +333,7 @@ func (m *accountModel) createUser(rt *rapid.T) {
 	m.users[u.ID] = &modelUser{name: name, password: pw, role: role, id: u.ID, enabled: true}
 }
 
-// signIn is a password step 1, secure or plain, by a stored or a deleted
+// signIn is a password step 1 by a stored or a deleted
 // name with its password or a wrong one.
 func (m *accountModel) signIn(rt *rapid.T) {
 	var targets []credentialUse
@@ -353,7 +342,6 @@ func (m *accountModel) signIn(rt *rapid.T) {
 	}
 	targets = append(targets, m.gone...)
 	target := rapid.SampledFrom(targets).Draw(rt, "target")
-	secure := rapid.Bool().Draw(rt, "secure")
 	pw := target.secret.Reveal()
 	if pw == "" || !rapid.Bool().Draw(rt, "correct") {
 		pw = wrongPassword
@@ -364,16 +352,16 @@ func (m *accountModel) signIn(rt *rapid.T) {
 			u = mu
 		}
 	}
-	out, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(secure), account.Credentials{Username: target.name, Password: access.NewSecret(pw)})
+	out, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(), account.Credentials{Username: target.name, Password: access.NewSecret(pw)})
 	if u == nil || !u.enabled || u.password == "" || pw != u.password || !u.temp.IsZero() || m.dormant(u) {
 		requireErr(rt, "PasswordLogin("+target.name+")", err, account.ErrInvalidCredentials)
 		return
 	}
 	in, err := completed(out, err)
-	if err != nil || in.User.ID != u.id || in.Session.Secure != secure {
-		rt.Fatalf("PasswordLogin(%s, secure %v) = %+v, %v; want a session", u.name, secure, in.Session, err)
+	if err != nil || in.User.ID != u.id || !in.Session.Secure {
+		rt.Fatalf("PasswordLogin(%s) = %+v, %v; want a session", u.name, in.Session, err)
 	}
-	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id, secure: secure})
+	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id})
 }
 
 // issueTemp is an out-of-band temporary password for an enabled user.
@@ -398,21 +386,16 @@ func (m *accountModel) issueTemp(rt *rapid.T) {
 	}
 }
 
-// redeemTemp signs in with a live temporary password, secure or plain,
-// and chooses a new password when the step allows it.
+// redeemTemp signs in with a live temporary password, and chooses a new
+// password when the step allows it.
 func (m *accountModel) redeemTemp(rt *rapid.T) {
 	u := m.pickUser(rt, "holder", func(u *modelUser) bool { return !u.temp.IsZero() })
-	secure := rapid.Bool().Draw(rt, "secure")
-	c := m.client(secure)
+	c := m.client()
 	out, err := m.f.svc.PasswordLogin(m.t.Context(), c, account.Credentials{Username: u.name, Password: u.temp})
-	what := fmt.Sprintf("PasswordLogin(%s, its temporary password, secure %v)", u.name, secure)
+	what := fmt.Sprintf("PasswordLogin(%s, its temporary password)", u.name)
 	switch {
-	case !u.enabled, m.dormant(u) && secure:
+	case !u.enabled, m.dormant(u):
 		requireErr(rt, what, err, account.ErrInvalidCredentials)
-		return
-	case m.dormant(u):
-		requireErr(rt, what, err, account.ErrInvalidCredentials)
-		m.spend(u)
 		return
 	case err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential:
 		rt.Fatalf("%s = %+v, %v; want a set_credential ticket", what, out.Pending, err)
@@ -423,11 +406,11 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 	}
 	pw := m.newPassword()
 	in, err := completed(m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw)))
-	if err != nil || in.Session.Secure != secure {
-		rt.Fatalf("SetCredentialPassword(%s, secure %v) = %+v, %v; want a session", u.name, secure, in.Session, err)
+	if err != nil || !in.Session.Secure {
+		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want a session", u.name, in.Session, err)
 	}
 	u.password = pw
-	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id, secure: secure})
+	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id})
 }
 
 // replaySpent presents a temporary password already spent, burned,
@@ -437,8 +420,7 @@ func (m *accountModel) replaySpent(rt *rapid.T) {
 		rt.Skip("nothing spent")
 	}
 	use := rapid.SampledFrom(m.spent).Draw(rt, "spent")
-	secure := rapid.Bool().Draw(rt, "secure")
-	_, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(secure), account.Credentials{Username: use.name, Password: use.secret})
+	_, err := m.f.svc.PasswordLogin(m.t.Context(), m.client(), account.Credentials{Username: use.name, Password: use.secret})
 	requireErr(rt, "a spent temporary password of "+use.name, err, account.ErrInvalidCredentials)
 }
 
@@ -451,13 +433,13 @@ func (m *accountModel) setPassword(rt *rapid.T) {
 		current = wrongPassword
 	}
 	pw := m.newPassword()
-	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(s.secure), m.principal(rt, s), access.NewSecret(current), access.NewSecret(pw))
+	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(current), access.NewSecret(pw))
 	if !correct {
 		requireErr(rt, "SetPassword with a wrong current password", err, account.ErrInvalidCredentials)
 		return
 	}
 	if err != nil {
-		rt.Fatalf("SetPassword(%s, secure %v) = %v", u.name, s.secure, err)
+		rt.Fatalf("SetPassword(%s) = %v", u.name, err)
 	}
 	u.password = pw
 	next := m.rotate(s, set.Issued.Token)
@@ -472,10 +454,8 @@ func (m *accountModel) stepUp(rt *rapid.T) {
 	if !correct {
 		pw = wrongPassword
 	}
-	is, err := m.f.svc.StepUpPassword(m.t.Context(), m.client(s.secure), m.principal(rt, s), access.NewSecret(pw))
+	is, err := m.f.svc.StepUpPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(pw))
 	switch {
-	case !s.secure:
-		requireErr(rt, "a plain StepUpPassword", err, access.ErrHTTPSRequired)
 	case !correct:
 		requireErr(rt, "StepUpPassword with a wrong password", err, account.ErrInvalidCredentials)
 	case err != nil:
@@ -755,22 +735,16 @@ func (m *accountModel) checkRecords(rt *rapid.T, su *access.User, mu *modelUser)
 	}
 }
 
-// checkSessions verifies every live session on its own transport, a plain
-// one inside the plain limits, and refuses every ended one.
+// checkSessions verifies every live session and refuses every ended one.
 func (m *accountModel) checkSessions(rt *rapid.T) {
 	for _, s := range m.sessions {
-		p := m.principal(rt, s)
-		now := time.Now()
-		switch {
-		case p.User == nil || p.User.ID != s.userID || p.Secure != s.secure:
-			rt.Fatalf("session of user %d (secure %v) verified as %+v", s.userID, s.secure, p)
-		case !s.secure && (p.IdleDeadline.After(now.Add(access.PlainSessionIdle)) || p.AbsoluteDeadline.After(now.Add(access.PlainSessionAbsolute))):
-			rt.Fatalf("plain session of user %d lapses at %v and %v, past the plain limits", s.userID, p.IdleDeadline, p.AbsoluteDeadline)
+		if p := m.principal(rt, s); p.User == nil || p.User.ID != s.userID || !p.Secure {
+			rt.Fatalf("session of user %d verified as %+v", s.userID, p)
 		}
 	}
 	for _, s := range m.retired {
 		if _, err := m.authenticate(s); err == nil {
-			rt.Fatalf("an ended session of user %d (secure %v) still verifies", s.userID, s.secure)
+			rt.Fatalf("an ended session of user %d still verifies", s.userID)
 		}
 	}
 }

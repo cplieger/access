@@ -42,57 +42,50 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 	if account.LogDetailSignedInAgain != "signed_in_again" {
 		t.Fatalf("LogDetailSignedInAgain = %q, want signed_in_again", account.LogDetailSignedInAgain)
 	}
-	// world is a PosturePerRequest fixture under MaxSessionsPerUser max
-	// holding password users alice and bob.
+	// world is a fixture under MaxSessionsPerUser max holding password
+	// users alice and bob.
 	world := func(t *testing.T, maxSessions int) (*pwFixture, *access.User, *access.User) {
 		t.Helper()
 		p := newPW(t, pwOptions{
-			posture: access.PosturePerRequest,
-			rules:   rulesWith(func(r *account.Rules) { r.MaxSessionsPerUser = maxSessions }),
+			rules: rulesWith(func(r *account.Rules) { r.MaxSessionsPerUser = maxSessions }),
 		})
 		return p, passwordUser(t, p.mem, p.hasher, "alice", goodPassword), passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
 	}
-	signIn := func(t *testing.T, p *pwFixture, secure bool, presented access.Hash) account.SignedIn {
+	signIn := func(t *testing.T, p *pwFixture, presented access.Hash) account.SignedIn {
 		t.Helper()
 		c := clientAt(1)
-		c.Secure, c.Presented = secure, presented
+		c.Presented = presented
 		in, err := p.login(t.Context(), c, "alice", goodPassword)
 		if err != nil {
-			t.Fatalf("PasswordLogin(Secure %t) = %v", secure, err)
+			t.Fatalf("PasswordLogin = %v", err)
 		}
 		return in
 	}
-	for _, secure := range []bool{false, true} {
-		name := "plain"
-		if secure {
-			name = "secure"
+	t.Run("replaces_before_the_count", func(t *testing.T) {
+		t.Parallel()
+		p, alice, _ := world(t, 2)
+		other := sessionOf(t, p.mem, alice, true, 2*time.Minute)
+		presented := sessionOf(t, p.mem, alice, true, time.Minute)
+		in := signIn(t, p, presented.TokenHash)
+		got := sessionIDsOf(t, p.fixture, alice.ID)
+		want := []string{other.ID, in.Session.ID}
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("alice's sessions = %v, want the other device's %s and the new %s", got, other.ID, in.Session.ID)
 		}
-		t.Run(name+"_replaces_before_the_count", func(t *testing.T) {
-			t.Parallel()
-			p, alice, _ := world(t, 2)
-			other := sessionOf(t, p.mem, alice, secure, 2*time.Minute)
-			presented := sessionOf(t, p.mem, alice, secure, time.Minute)
-			in := signIn(t, p, secure, presented.TokenHash)
-			got := sessionIDsOf(t, p.fixture, alice.ID)
-			want := []string{other.ID, in.Session.ID}
-			slices.Sort(want)
-			if !slices.Equal(got, want) {
-				t.Errorf("alice's sessions = %v, want the other device's %s and the new %s", got, other.ID, in.Session.ID)
-			}
-			if again := signedInAgain(t, p.mem); !slices.EqualFunc(again, [][]string{{presented.ID}}, slices.Equal[[]string]) {
-				t.Errorf("signed_in_again entries = %v, want one naming %s", again, presented.ID)
-			}
-			if n := len(revokedEntries(t, p.mem)); n != 1 {
-				t.Errorf("session_revoked entries = %d, want only the replacement's", n)
-			}
-		})
-	}
+		if again := signedInAgain(t, p.mem); !slices.EqualFunc(again, [][]string{{presented.ID}}, slices.Equal[[]string]) {
+			t.Errorf("signed_in_again entries = %v, want one naming %s", again, presented.ID)
+		}
+		if n := len(revokedEntries(t, p.mem)); n != 1 {
+			t.Errorf("session_revoked entries = %d, want only the replacement's", n)
+		}
+	})
 	t.Run("replacement_before_eviction", func(t *testing.T) {
 		t.Parallel()
 		p, alice, _ := world(t, 1)
-		older := sessionOf(t, p.mem, alice, false, 2*time.Minute)
-		presented := sessionOf(t, p.mem, alice, false, time.Minute)
-		in := signIn(t, p, false, presented.TokenHash)
+		older := sessionOf(t, p.mem, alice, true, 2*time.Minute)
+		presented := sessionOf(t, p.mem, alice, true, time.Minute)
+		in := signIn(t, p, presented.TokenHash)
 		if got := sessionIDsOf(t, p.fixture, alice.ID); !slices.Equal(got, []string{in.Session.ID}) {
 			t.Errorf("alice's sessions = %v, want only the new %s", got, in.Session.ID)
 		}
@@ -107,10 +100,10 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 	})
 	for name, arrange := range map[string]func(t *testing.T, p *pwFixture, alice, bob *access.User) access.Hash{
 		"another_users": func(t *testing.T, p *pwFixture, _, bob *access.User) access.Hash {
-			return sessionOf(t, p.mem, bob, false, time.Minute).TokenHash
+			return sessionOf(t, p.mem, bob, true, time.Minute).TokenHash
 		},
 		"other_transport": func(t *testing.T, p *pwFixture, alice, _ *access.User) access.Hash {
-			return sessionOf(t, p.mem, alice, true, time.Minute).TokenHash
+			return sessionOf(t, p.mem, alice, false, time.Minute).TokenHash
 		},
 		"missing": func(*testing.T, *pwFixture, *access.User, *access.User) access.Hash {
 			_, hash := access.GenerateSessionToken()
@@ -121,7 +114,7 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 			t.Parallel()
 			p, alice, bob := world(t, 0)
 			presented := arrange(t, p, alice, bob)
-			signIn(t, p, false, presented)
+			signIn(t, p, presented)
 			if _, found, err := p.mem.SessionByHash(t.Context(), presented); err != nil || found != (name != "missing") {
 				t.Errorf("presented session after the sign-in: found %t, %v; want it untouched", found, err)
 			}

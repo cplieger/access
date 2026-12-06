@@ -69,7 +69,6 @@ type ticket struct {
 	// generation is the user's RecoveryGeneration a temporary password's
 	// ticket was minted under; the ticket goes on only while it is stored.
 	generation uint64
-	secure     bool // the minting request's transport
 	failed     bool // a second step on it was refused and journalled
 }
 
@@ -111,44 +110,22 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 	return r.MethodUsable == nil || r.MethodUsable(ctx, tx, u, m)
 }
 
-// ticketMint is what a mint knows besides the user: the request's
-// transport, and whether a NextEnrol of an existing account comes from a
-// device that is not known.
-type ticketMint struct {
-	secure, unknownDevice bool
-}
-
 // ticketMethods decides a ticket's Methods at every mint, reading through
 // tx: the app's set for next, then ErrNoUsableMethod for an empty set, then
-// ErrEnrolNeedsKnownDevice, then the transport filter, whose empty result is
-// access.ErrHTTPSRequired. refused is the mint's answer; err a store error.
-func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next, m ticketMint) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// ErrEnrolNeedsKnownDevice for a NextEnrol of an existing account from a
+// device that is not known (unknownDevice). refused is the mint's answer;
+// err a store error.
+func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	set, err := s.appMethods(ctx, tx, r, u, next)
 	switch {
 	case err != nil:
 		return nil, nil, err
 	case len(set) == 0:
 		return nil, ErrNoUsableMethod, nil
-	case next == NextEnrol && m.unknownDevice:
+	case next == NextEnrol && unknownDevice:
 		return nil, ErrEnrolNeedsKnownDevice, nil
-	case m.secure:
-		return set, nil, nil
-	}
-	set = slices.DeleteFunc(set, func(x access.Method) bool { return !plainStep(next, x) })
-	if len(set) == 0 {
-		if r.RequireSecondFactor {
-			s.logger().Warn("account: a plain sign-in was refused because Rules.RequireSecondFactor needs HTTPS for its next step", "user_id", u.ID)
-		}
-		return nil, access.ErrHTTPSRequired, nil
 	}
 	return set, nil, nil
-}
-
-// plainStep reports whether a ticket's step next may take method m over
-// plain HTTP: the code as a second factor, and a password to set. The others
-// need HTTPS (docs/plain-http.md).
-func plainStep(next Next, m access.Method) bool {
-	return next == NextSecondFactor && m == access.MethodTOTP || next == NextSetCredential && m == access.MethodPassword
 }
 
 // appMethods is next's methods under the app's switches, one per method:
@@ -219,7 +196,7 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // verified: nil and nil sign in; else the pending sign-in to
 // mint, or the refusal that answers instead. known is whether step 1
 // presented a known device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
 		return nil, nil, err
@@ -232,11 +209,11 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, c Client, u *acc
 	default:
 		return nil, nil, nil
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, next, ticketMint{secure: c.Secure, unknownDevice: !known})
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, next, !known)
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
-	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), secure: c.Secure}}, nil, nil
+	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key()}}, nil, nil
 }
 
 // mintTicket puts entry, a pending sign-in, in the cache and answers it, or

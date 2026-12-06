@@ -42,7 +42,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, NextEnrol, ticketMint{secure: c.Secure}); err != nil {
+			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, NextEnrol, false); err != nil {
 				return storeErr(err)
 			}
 			return refused
@@ -59,7 +59,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 		return LoginResult{}, err
 	}
 	u.PasswordHash = hash
-	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), secure: c.Secure, draft: &d}}
+	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d}}
 	minted, err := s.mintTicket(&entry)
 	if err != nil {
 		return LoginResult{}, err

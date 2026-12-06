@@ -207,7 +207,7 @@ func TestRouteAuthAdminOIDCRelink(t *testing.T) {
 	// Refused over plain HTTP, since it answers a new secret; the link
 	// stays.
 	t.Run("plain_refused", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, envOptions{})
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, "alice", access.RoleUser)
 		e.linkUser(t, "alice", idpIdentity(testIssuer))

@@ -27,7 +27,7 @@ type AcceptInvite struct {
 // expires no later than the key. A ttl of 0 means 7 days; one above 7 × 7 days
 // is ErrTTLTooLong.
 func (s *Service) CreateInvite(ctx context.Context, p access.Principal, role access.Role, ttl time.Duration) (IssuedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginOver(plainRefused, p.Secure)
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return IssuedToken{}, err
 	}
@@ -80,7 +80,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, role acc
 // session; a key-issued invite's refused issuer deletes it and answers
 // access.ErrTokenInvalid, an accepted one appends an invite_accepted record.
 func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
-	r, err := s.beginOver(plainRefused, c.Secure)
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
 	}

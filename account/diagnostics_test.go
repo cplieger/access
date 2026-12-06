@@ -201,54 +201,6 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 		requireNoForeignText(t, p.logs)
 		requirePanicNamed(t, &logRecords(t, p.logs, slog.LevelError, "OnEvent panicked")[0], driverClass, "account.(*Service).deliver")
 	})
-	t.Run("settlement_errors", func(t *testing.T) {
-		fs := &foreignStore{}
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest, edit: func(c *account.Config) {
-			fs.Store = c.Store
-			c.Store = fs
-		}})
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)
-		// Before the fixture's Shutdown, which settles what stays owed.
-		t.Cleanup(func() { fs.failUpdates.Store(false); fs.failDeletes.Store(false); fs.failSweeps.Store(false) })
-		fs.failDeletes.Store(true)
-		if _, err := f.step1(t.Context(), plain(localClient), "alice", secret); !errors.Is(err, access.ErrAuthBackend) {
-			t.Fatalf("a plain entry whose spend and settlement fail = %v, want access.ErrAuthBackend", err)
-		}
-		waiting := mustUser(t, f.mem, "waiting", access.RoleUser)
-		waiting.CreatedAt, waiting.Enabled, waiting.WaitingApproval = time.Now().Add(-31*24*time.Hour), false, true
-		if err := f.mem.UpdateUser(t.Context(), waiting); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-		fs.failUpdates.Store(true)
-		fs.failSweeps.Store(true)
-		account.SweepOnce(t.Context(), f.svc)
-		// The waiting registration's own Update fails once its read succeeds.
-		fs.failSweeps.Store(false)
-		account.SweepOnce(t.Context(), f.svc)
-		if _, err := f.step1(t.Context(), localClient, "alice", wrongPassword); err == nil {
-			t.Error("a sign-in while every Update fails = nil, want an error")
-		}
-		requireNoForeignText(t, f.logs)
-		requireClassed(t, f.logs, slog.LevelError, "could not be cancelled", alice.ID)
-		requireClassed(t, f.logs, slog.LevelWarn, "settling an owed temporary-password cancellation failed", 0)
-		requireClassed(t, f.logs, slog.LevelWarn, "settling a temporary password's owed cancellation failed", alice.ID)
-		requireClassed(t, f.logs, slog.LevelWarn, "security-log age prune failed", 0)
-		requireClassed(t, f.logs, slog.LevelError, "failure-record sweep failed", 0)
-		for _, leg := range []string{"expired-session", "expired-token", "retired key-secret", "waiting-registration"} {
-			requireClassed(t, f.logs, slog.LevelWarn, "account: "+leg+" sweep failed", 0)
-		}
-		named := 0
-		for _, r := range logRecords(t, f.logs, slog.LevelWarn, "waiting-registration sweep failed") {
-			if userIDOf(attrsOf(&r)) == waiting.ID {
-				named++
-			}
-		}
-		if named != 1 {
-			t.Errorf("waiting-registration WARNs naming user %d = %d, want 1 for its failed Update", waiting.ID, named)
-		}
-	})
 	t.Run("rules_origin", func(t *testing.T) {
 		err := account.Rules{HTTPSOrigin: "https://access:hunter2@app.example.com"}.Validate() // gitleaks:allow (test fixture)
 		var re *account.RulesError

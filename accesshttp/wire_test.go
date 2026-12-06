@@ -173,14 +173,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	state := account.State{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
-		PlainSession:  &access.SessionTimeouts{Idle: 15*time.Minute + 999*time.Millisecond, Absolute: 12 * time.Hour},
-		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true, TemporaryPasswordHTTPSOnly: true,
+		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSOOnly, TOTP: true,
 		Registration: account.RegistrationApproval,
 	}
 	wantState := StateResponse{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
-		PlainSession:  &PlainSessionView{IdleSeconds: 900, AbsoluteSeconds: 43200},
-		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true, TemporaryPasswordHTTPSOnly: true,
+		HTTPSRequired: []account.HTTPSFeature{account.HTTPSSetup, account.HTTPSOIDC}, SSO: account.SSONameOnly, TOTP: true,
 		Registration: account.RegistrationNameApproval, PasswordLength: passwordBounds,
 	}
 	key := access.Key{
@@ -209,7 +207,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			ActorLabel: "laptop", ActorUserAgent: "Firefox", ActorKeySuffix: "wxyz", Detail: "d",
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Role: access.RoleUser,
-				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true, Plain: true,
+				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
 				IssuerUserID: 6, SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
@@ -221,7 +219,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
 			IssuerUserID: 6, SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Role: access.RoleUser, Detail: "d",
-			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true, Plain: true,
+			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},
 		}},
 		Classes: []LogClassView{{Class: account.LogClassChange, Count: 6, Evicted: 8}},
@@ -302,8 +300,8 @@ func TestViewsCarryEveryField(t *testing.T) {
 	})
 	t.Run("state_secure_encodes_empty_list", func(t *testing.T) {
 		b, err := json.Marshal(stateResponse(&account.State{Secure: true}))
-		if err != nil || !strings.Contains(string(b), `"https_required":[]`) || strings.Contains(string(b), "plain_session") || strings.Contains(string(b), "https_origin") {
-			t.Errorf("secure state encodes %s (%v), want \"https_required\":[] and neither plain_session nor https_origin", b, err)
+		if err != nil || !strings.Contains(string(b), `"https_required":[]`) || strings.Contains(string(b), "https_origin") {
+			t.Errorf("secure state encodes %s (%v), want \"https_required\":[] and no https_origin", b, err)
 		}
 	})
 	t.Run("session_plain", func(t *testing.T) {

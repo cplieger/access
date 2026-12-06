@@ -419,6 +419,18 @@ describe.each(jsonRoutes)("$name", (route) => {
     });
   }
 
+  // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
+  // any credential; the client hands that refusal back as it came, sending the request once.
+  if (route.name !== "authState" && route.name !== "authLogout") {
+    it(`${b.method} returns a plain request's auth_https_required refusal, sent once`, async () => {
+      const body = { code: "auth_https_required", error: "auth_https_required" };
+      const { client, sent } = stub(403, body);
+      const result = await b.call(client, request as never);
+      expect(sent).toHaveLength(1);
+      expect(result).toMatchObject({ ok: false, status: 403, code: "auth_https_required", body });
+    });
+  }
+
   it(`${b.method} returns a server refusal with its code and body`, async () => {
     const body = { code: "auth_recent_auth_required", error: "x", reason: "r" };
     const { client } = stub(403, body);

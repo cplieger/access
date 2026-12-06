@@ -197,22 +197,17 @@ const (
 	// ReasonTransportChanged is a session presented on the other transport,
 	// answered with [CodeSessionExpired] once the session is revoked.
 	ReasonTransportChanged = failreason.TransportChanged
-	// ReasonSignInAgain is [RequireRecentAuth] refusing a plain session,
-	// answered with [CodeRecentAuthRequired]: a step-up cannot run over
-	// plain HTTP, so the client asks for a fresh sign-in.
-	ReasonSignInAgain = failreason.SignInAgain
 )
 
 // ErrorReasons returns every Reason access assigns, in a stable order.
-func ErrorReasons() []string { return []string{ReasonTransportChanged, ReasonSignInAgain} }
+func ErrorReasons() []string { return []string{ReasonTransportChanged} }
 
 // ErrorFor maps an error [Authenticator.Authenticate] or [RequireRecentAuth]
 // returned to its refusal. Its Reason is empty, so the answer names no
 // stored state, except [ReasonTransportChanged] for a session presented on
 // the other transport, which the verifier revokes when a [SessionRevoker] is
-// registered, and for [ErrRecentAuthRequired] and [ErrHTTPSRequired] the
-// reason the refusal carries, such as [ReasonSignInAgain]. It reports false
-// for any other error.
+// registered, and for [ErrRecentAuthRequired] the reason the refusal
+// carries. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
@@ -224,7 +219,7 @@ func ErrorFor(err error) (Error, bool) {
 		if errors.Is(err, ErrSessionTransport) {
 			reason = ReasonTransportChanged
 		}
-	case CodeRecentAuthRequired, CodeHTTPSRequired:
+	case CodeRecentAuthRequired:
 		reason = failreason.Of(err)
 	default:
 	}

@@ -354,42 +354,18 @@ func TestSignInWithCode(t *testing.T) {
 			t.Errorf("log entry = %+v, want a session entry with the reason, the user agent and the IP", entry)
 		}
 	})
-	// Every ticket is bound to its transport.
-	t.Run("plain_ticket_on_https", func(t *testing.T) {
+	// A plain request is refused before the ticket is read.
+	t.Run("plain", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		plain := clientAt(1)
-		plain.Secure = false
-		_, ticket, secret := codeTicket(t, f, plain)
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Fatalf("a plain ticket over HTTPS = %v, want access.ErrTokenInvalid", err)
-		}
-		if live(f, ticket) {
-			t.Error("the plain ticket presented over HTTPS was kept")
-		}
-	})
-	t.Run("secure_ticket_on_plain", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
+		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, secret := codeTicket(t, f, clientAt(1))
 		plain := clientAt(1)
 		plain.Secure = false
 		if _, err := f.svc.SignInWithCode(t.Context(), plain, ticket, codeNow(secret)); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a secure ticket over plain HTTP = %v, want access.ErrHTTPSRequired", err)
+			t.Fatalf("a code step over plain HTTP = %v, want access.ErrHTTPSRequired", err)
 		}
-		if live(f, ticket) {
-			t.Error("the secure ticket that crossed in clear was kept")
-		}
-	})
-	t.Run("plain_ticket_on_plain", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		plain := clientAt(1)
-		plain.Secure = false
-		_, ticket, secret := codeTicket(t, f, plain)
-		out, err := f.svc.SignInWithCode(t.Context(), plain, ticket, codeNow(secret))
-		if err != nil || out.SignedIn.Session.Secure {
-			t.Errorf("a plain code step = %v, secure %t; want a plain session (the code step is allowed over plain)", err, out.SignedIn.Session.Secure)
+		if !live(f, ticket) {
+			t.Error("the plain refusal read and dropped the ticket")
 		}
 	})
 	// snipe-it GHSA-mr8g-2mj4-pcq2 and runtipi GHSA-v6gf-frxm-567w: the code
@@ -681,9 +657,8 @@ func TestSecondFactorPasskey(t *testing.T) {
 			t.Errorf("sessions of alice and bob = %d after the refusal, want the %d before it", after, before)
 		}
 	})
-	// The passkey step needs HTTPS, and a secure ticket sent in
-	// clear is dropped.
-	t.Run("plain_drops_the_ticket", func(t *testing.T) {
+	// A plain request is refused before the ticket is read.
+	t.Run("plain_refused", func(t *testing.T) {
 		t.Parallel()
 		f, _, _, ticket := setup(t)
 		plain := clientAt(1)
@@ -691,8 +666,8 @@ func TestSecondFactorPasskey(t *testing.T) {
 		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), plain, ticket, f.origin); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Fatalf("a plain passkey step = %v, want access.ErrHTTPSRequired", err)
 		}
-		if live(f, ticket) {
-			t.Error("the secure ticket that crossed in clear was kept")
+		if !live(f, ticket) {
+			t.Error("the plain refusal read and dropped the ticket")
 		}
 	})
 	t.Run("ticket_not_listing_passkey", func(t *testing.T) {

@@ -270,7 +270,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 	// The admin link is refused over plain HTTP, before any work.
 	t.Run("plain", func(t *testing.T) {
 		t.Parallel()
-		f, _, alice := adminLinkFixture(t, pwOptions{posture: access.PosturePerRequest}, nil)
+		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
 		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 		if err := f.adminLink(t, plain(localClient), f.pendingFor(t, "alice-sub", "alice"), "alice", secret); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("a plain admin link = %v, want access.ErrHTTPSRequired", err)
@@ -424,62 +424,20 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 }
 
 // TestLinkPendingOIDCByAdminLock: one verifier of a name's temporary
-// password at a time, at the admin link: the lock is the step-1
-// lock on the canonical name, so a burn and a link of one secret are
-// ordered.
+// password at a time, at the admin link: the lock is the step-1 lock on
+// the canonical name.
 func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 	t.Parallel()
 	type mark struct{}
 	setup := func(t *testing.T) (*oidcFixture, *faultStore, *nameWaits, *access.User, string) {
 		t.Helper()
 		fs, waits := newFaultStore(), newNameWaits()
-		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, posture: access.PosturePerRequest, hooks: waits.hooks()}, nil)
+		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, hooks: waits.hooks()}, nil)
 		return f, fs, waits, alice, issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 	}
-	burnedAndUnlinked := func(t *testing.T, f *oidcFixture, alice *access.User, step, link error) {
-		t.Helper()
-		if !errors.Is(step, account.ErrInvalidCredentials) {
-			t.Errorf("the plain step 1 = %v, want ErrInvalidCredentials", step)
-		}
-		if !errors.Is(link, account.ErrInvalidCredentials) {
-			t.Errorf("the admin link admitted during it = %v, want ErrInvalidCredentials", link)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the burned record survived")
-		}
-		requireUnlinked(t, f, alice)
-		requireNameFree(t, f.svc, "alice")
-	}
-	// A plain step 1 under SSOOnly mid-verification and an
-	// admin link of the same secret for "ALICE" admitted during it.
-	t.Run("burn_then_link", func(t *testing.T) {
-		t.Parallel()
-		f, fs, waits, alice, secret := setup(t)
-		entered, release := holdUpdate(fs, mark{}, 2)
-		step := make(chan error, 1)
-		go func() {
-			_, err := f.step1(context.WithValue(t.Context(), mark{}, true), plain(localClient), "alice", secret)
-			step <- err
-		}()
-		select {
-		case <-entered:
-		case <-time.After(30 * time.Second):
-			t.Fatal("the plain step 1 never reached its success Update")
-		}
-		link := make(chan error, 1)
-		cookie := f.pendingFor(t, "alice-sub", "alice")
-		go func() {
-			err := f.adminLink(t, localClient, cookie, "ALICE", secret)
-			link <- err
-		}()
-		waits.wait(t, "alice", 2)
-		requireQueued(t, link, "the admin link")
-		close(release)
-		burnedAndUnlinked(t, f, alice, <-step, <-link)
-	})
-	// Including when another step 1 for the name holds the lock
-	// first.
-	t.Run("another_step_holds_first", func(t *testing.T) {
+	// An admin link of the secret for "ALICE" waits for a step 1 of
+	// alice's that holds the name's lock, and links once it ends.
+	t.Run("waits_for_a_step_1", func(t *testing.T) {
 		t.Parallel()
 		f, fs, waits, alice, secret := setup(t)
 		entered, release := holdUpdate(fs, mark{}, 1)
@@ -491,28 +449,26 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		select {
 		case <-entered:
 		case <-time.After(30 * time.Second):
-			t.Fatal("the first step 1 never reached its count")
+			t.Fatal("the step 1 never reached its count")
 		}
-		step := make(chan error, 1)
-		go func() {
-			_, err := f.step1(t.Context(), plain(localClient), "alice", secret)
-			step <- err
-		}()
-		waits.wait(t, "alice", 2)
-		requireQueued(t, step, "the plain step 1")
 		link := make(chan error, 1)
 		cookie := f.pendingFor(t, "alice-sub", "alice")
 		go func() {
-			err := f.adminLink(t, localClient, cookie, "alice", secret)
+			err := f.adminLink(t, localClient, cookie, "ALICE", secret)
 			link <- err
 		}()
-		waits.wait(t, "alice", 3)
+		waits.wait(t, "alice", 2)
 		requireQueued(t, link, "the admin link")
 		close(release)
 		if err := <-first; !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("the first step 1 = %v, want ErrInvalidCredentials", err)
+			t.Errorf("the step 1 = %v, want ErrInvalidCredentials", err)
 		}
-		burnedAndUnlinked(t, f, alice, <-step, <-link)
+		if err := <-link; err != nil {
+			t.Errorf("the admin link after the step 1 = %v, want linked", err)
+		}
+		if u := storedUser(t, f.mem, alice.ID); u.OIDC.IsZero() {
+			t.Error("the admin link did not link alice")
+		}
 	})
 	// Two parallel admin-link posts of one secret link once.
 	t.Run("two_posts_link_once", func(t *testing.T) {

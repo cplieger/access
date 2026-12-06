@@ -223,7 +223,7 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 // dormant temporary password is withdrawn, and an ex-owner now a dormant
 // user loses its sessions of a local method and its pending sign-ins.
 func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner bool) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.begin()
+	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return nil, err
 	}

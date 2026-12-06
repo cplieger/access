@@ -25,7 +25,7 @@ type SetupPasskey struct {
 // limit and replaces its token's (or no token's) earlier ceremony, peeking
 // the token; over the limit or a full list it is a *ratelimit.RefusedError.
 func (s *Service) SetupPasskeyBegin(ctx context.Context, c Client, in SetupPasskey) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
-	r, err := s.beginOver(plainRefused, c.Secure)
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -71,7 +71,7 @@ func (s *Service) SetupPasskeyBegin(ctx context.Context, c Client, in SetupPassk
 // access.ErrCeremonyInvalid, and ErrSetupTokenRequired, the ceremony spent,
 // when the begin carried no token and the setup rule now asks c for one.
 func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, err := s.beginOver(plainRefused, c.Secure)
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return SignedIn{}, err
 	}

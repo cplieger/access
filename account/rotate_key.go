@@ -73,7 +73,7 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 // Rules().RecentAuth, which it returns; an out-of-band actor gets the zero
 // Principal.
 func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.beginOver(plainRefused, a.secure())
+	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return opRules{}, access.Principal{}, err
 	}

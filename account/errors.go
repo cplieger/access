@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/failreason"
 )
 
 // Errors a store returns for caller faults. An operation answers one only
@@ -52,9 +51,6 @@ var (
 	// ErrServiceClosed is every operation called after Shutdown began; it
 	// matches access.ErrAuthBackend.
 	ErrServiceClosed = fmt.Errorf("account: service closed: %w", access.ErrAuthBackend)
-	// ErrStoreInUse is New over a Store value another Service runs over
-	// until its Shutdown returns.
-	ErrStoreInUse = errors.New("account: Config.Store already backs a live Service; mount that one Service on every listener, or Shutdown it before New")
 	// ErrTTLTooLong is a token lifetime above 7 times its kind's default.
 	ErrTTLTooLong = errors.New("account: token lifetime too long")
 	// ErrTTLNegative is a negative token lifetime given to CreateInvite or
@@ -141,11 +137,6 @@ var (
 	// ErrSSOOnly is a local-method operation the stored SSO mode forbids
 	// for the user.
 	ErrSSOOnly = errors.New("account: the identity provider is this account's only sign-in")
-	// ErrTemporaryPasswordExposed is a password sign-in that matched a
-	// temporary password over plain HTTP where its path cannot finish; the
-	// secret crossed in clear, so the sign-in deleted it. It matches
-	// access.ErrHTTPSRequired.
-	ErrTemporaryPasswordExposed = failreason.Wrap(fmt.Errorf("account: a temporary password sent over plain HTTP is cancelled: %w", access.ErrHTTPSRequired), failreason.TemporaryPasswordExposed)
 	// ErrSSOLinked is a temporary password for a linked user whose local
 	// methods the stored mode keeps dormant, which could neither sign in nor
 	// link; it matches ErrSSOOnly.

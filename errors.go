@@ -28,10 +28,9 @@ var (
 	// other transport than the one it was created on (see
 	// [Session.Secure]); the session verifier revokes it.
 	ErrSessionTransport = errors.New("access: session bound to the other transport")
-	// ErrHTTPSRequired refuses a plain request ([ClientAddr.Secure] false)
-	// where only a secure one is served: [Authenticator.Authenticate]'s
-	// answer under [PostureSecure]. It wraps no other error, so it stops
-	// the chain.
+	// ErrHTTPSRequired refuses a plain request ([ClientAddr.Secure] false):
+	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
+	// error, so it stops the chain.
 	ErrHTTPSRequired = errors.New("access: HTTPS required")
 )
 

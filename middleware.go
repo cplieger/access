@@ -108,11 +108,11 @@ var syntheticAdminUser = User{
 // any other verifier error at once. A granted principal whose User is nil or
 // disabled, or whose Method is empty, is refused with an
 // [*InvalidCredentialError]. A plain request claiming https logs a
-// rate-limited WARN, and under [PostureSecure] gets [ErrHTTPSRequired] first.
+// rate-limited WARN, and every plain request gets [ErrHTTPSRequired] first.
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
-	if !ca.Secure && a.cfg.Cookie.Posture == PostureSecure {
+	if !ca.Secure {
 		return Principal{}, ErrHTTPSRequired
 	}
 	if a.bypassed() {

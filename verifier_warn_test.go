@@ -251,8 +251,8 @@ const proxyWarnMsg = "claims HTTPS but is not secure"
 // TestUnlistedProxyWarn pins the WARN for a request that reads plain but
 // says a proxy took it over HTTPS: once per interval with the latest peer
 // and the suppressed count, only when the first X-Forwarded-Proto token is
-// https, and with no effect on the request's answer. Serial: it asserts on
-// captured logs (C18).
+// https, before the plain request's refusal. Serial: it asserts on captured
+// logs (C18).
 func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on captured logs
 	peer := netip.MustParseAddr("192.0.2.1")
 	// unlisted models an app that lists no proxy: the peer is the client,
@@ -260,10 +260,10 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 	unlisted := func(r *http.Request) ClientAddr {
 		return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Via: ViaDirect, Secure: r.TLS != nil}
 	}
-	setup := func(t *testing.T, posture CookiePosture) (*Authenticator, *capture.Recorder, *testClock) {
+	setup := func(t *testing.T) (*Authenticator, *capture.Recorder, *testClock) {
 		t.Helper()
 		logger, h := capture.New()
-		a := mustAuthenticator(t, newFakeSessionStore(), Config{Logger: logger, ClientAddr: unlisted, Bypass: func() bool { return true }, Cookie: CookieConfig{Posture: posture}})
+		a := mustAuthenticator(t, newFakeSessionStore(), Config{Logger: logger, ClientAddr: unlisted, Bypass: func() bool { return true }})
 		clock := &testClock{at: sessionT0}
 		setProxyWarnClock(a, clock)
 		return a, h, clock
@@ -302,23 +302,22 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 			}
 		}
 	}
+	refused := func(t *testing.T, a *Authenticator, r *http.Request) {
+		t.Helper()
+		if _, err := a.Authenticate(r); !errors.Is(err, ErrHTTPSRequired) {
+			t.Fatalf("Authenticate(plain) = %v, want ErrHTTPSRequired", err)
+		}
+	}
 	t.Run("once per interval", func(t *testing.T) {
-		a, h, clock := setup(t, PosturePerRequest)
-		mustAuthenticate(t, a, request("http://app.example/", "https"))
+		a, h, clock := setup(t)
+		refused(t, a, request("http://app.example/", "https"))
 		check(t, h, 0)
 		clock.Set(sessionT0.Add(30 * time.Second))
-		mustAuthenticate(t, a, request("http://app.example/", "https"))
+		refused(t, a, request("http://app.example/", "https"))
 		check(t, h, 0)
 		clock.Set(sessionT0.Add(warnlimit.Interval))
-		mustAuthenticate(t, a, request("http://app.example/", "https"))
+		refused(t, a, request("http://app.example/", "https"))
 		check(t, h, 0, 1)
-	})
-	t.Run("logs before a PostureSecure refusal", func(t *testing.T) {
-		a, h, _ := setup(t, PostureSecure)
-		if _, err := a.Authenticate(request("http://app.example/", "https")); !errors.Is(err, ErrHTTPSRequired) {
-			t.Fatalf("Authenticate = %v, want ErrHTTPSRequired", err)
-		}
-		check(t, h, 0)
 	})
 	for _, tc := range []struct {
 		name   string
@@ -334,10 +333,13 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 		{name: "a secure request", target: "https://app.example/", proto: "https"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a, h, _ := setup(t, PosturePerRequest)
+			a, h, _ := setup(t)
 			r := request(tc.target, tc.proto)
 			want := unlisted(r)
-			p := mustAuthenticate(t, a, r)
+			p, err := a.Authenticate(r)
+			if want.Secure != (err == nil) {
+				t.Errorf("Authenticate(secure %t) = %v, want a grant only for a secure request", want.Secure, err)
+			}
 			if tc.warns {
 				check(t, h, 0)
 			} else {
@@ -346,8 +348,8 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 			if got := a.ClientAddr(r); got != want {
 				t.Errorf("ClientAddr = %+v, want the resolver's %+v", got, want)
 			}
-			if p.Secure != want.Secure || p.IP != want.IP() {
-				t.Errorf("Principal (Secure, IP) = (%v, %v), want the resolver's (%v, %v)", p.Secure, p.IP, want.Secure, want.IP())
+			if want.Secure && (!p.Secure || p.IP != want.IP()) {
+				t.Errorf("Principal (Secure, IP) = (%v, %v), want the resolver's (true, %v)", p.Secure, p.IP, want.IP())
 			}
 		})
 	}

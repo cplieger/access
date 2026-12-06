@@ -55,9 +55,6 @@ type Issued struct {
 // State is what an anonymous caller may learn: whether setup is needed, which
 // sign-in methods the request's transport admits, and what HTTPS would add.
 type State struct {
-	// PlainSession is the longest a session signed in by this request may
-	// last; set only on a plain request under access.PosturePerRequest.
-	PlainSession *access.SessionTimeouts
 	// HTTPSOrigin is Rules.HTTPSOrigin on a plain request, else empty.
 	HTTPSOrigin string
 	// OIDCProvider is the provider's display name, the enforced
@@ -81,11 +78,6 @@ type State struct {
 	Secure bool
 	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.
 	TOTP bool
-	// TemporaryPasswordHTTPSOnly is set on a plain request under
-	// RequireSecondFactor, DisablePasswordLogin or the stored mode SSOOnly,
-	// so the plain form sends no temporary password. It is one answer for
-	// the install: under SSOOnly alone an owner's still redeems over plain.
-	TemporaryPasswordHTTPSOnly bool
 }
 
 // HTTPSFeature is a sign-in feature a plain request is refused.

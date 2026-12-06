@@ -124,7 +124,7 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, u *access.User, 
 // code ErrNotFound, both before any count; a session ended, expired or of a
 // disabled user when it commits is ErrSessionGone.
 func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return access.Secret{}, err
 	}

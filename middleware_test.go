@@ -483,7 +483,7 @@ func TestAuthenticator_injectedVerifierError_failsClosed(t *testing.T) {
 
 func TestAuthenticatorAccessors(t *testing.T) {
 	t.Parallel()
-	cookie := CookieConfig{Posture: PosturePerRequest, Name: "s"}
+	cookie := CookieConfig{Name: "s", SameSite: http.SameSiteStrictMode}
 	var src SessionTimeouts
 	a := mustAuthenticator(t, newFakeSessionStore(), Config{
 		Cookie:        cookie,
@@ -491,7 +491,7 @@ func TestAuthenticatorAccessors(t *testing.T) {
 		AbsTimeout:    48 * time.Hour,
 		TimeoutSource: func() SessionTimeouts { return src },
 	})
-	if got := a.Cookie(); got.Name != "s" || got.Posture != PosturePerRequest {
+	if got := a.Cookie(); got != cookie {
 		t.Errorf("Cookie() = %+v, want the configured cookie", got)
 	}
 	if got, want := a.Timeouts(), (SessionTimeouts{Idle: 2 * time.Hour, Absolute: 48 * time.Hour}); got != want {
@@ -693,11 +693,11 @@ func TestAuthenticateSetsPrincipalIP(t *testing.T) {
 	})
 }
 
-// TestPostureSecureRefusesPlain pins that under PostureSecure Authenticate
-// refuses a plain request with ErrHTTPSRequired before the bypass and any
-// verifier: no store read, no activity write, no revoke, and the custom
-// verifier never runs.
-func TestPostureSecureRefusesPlain(t *testing.T) {
+// TestAuthenticateRefusesPlain pins that Authenticate refuses every plain
+// request with ErrHTTPSRequired before the bypass and any verifier: no
+// store read, no activity write, no revoke, and the custom verifier never
+// runs (RFC 6750 sec. 5.2: a bearer token only over TLS).
+func TestAuthenticateRefusesPlain(t *testing.T) {
 	t.Parallel()
 	custom := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key"}
 	for _, tc := range []struct {
@@ -744,10 +744,10 @@ func TestPostureSecureRefusesPlain(t *testing.T) {
 			}
 			p, err := a.Authenticate(r)
 			if !errors.Is(err, ErrHTTPSRequired) || errors.Is(err, ErrUnauthenticated) {
-				t.Fatalf("Authenticate(plain, PostureSecure) = %+v, %v; want ErrHTTPSRequired alone", p, err)
+				t.Fatalf("Authenticate(plain) = %+v, %v; want ErrHTTPSRequired alone", p, err)
 			}
 			if !isZeroPrincipal(p) {
-				t.Errorf("Authenticate(plain, PostureSecure) principal = %+v, want zero", p)
+				t.Errorf("Authenticate(plain) principal = %+v, want zero", p)
 			}
 			if n := calls.Load(); n != 0 {
 				t.Errorf("custom verifier calls = %d, want 0", n)
@@ -773,19 +773,19 @@ func TestPostureSecureRefusesPlain(t *testing.T) {
 // stamped Secure from the first.
 func TestAuthenticateResolvesOnce(t *testing.T) {
 	t.Parallel()
-	perRequest := CookieConfig{Posture: PosturePerRequest}
+	var cookie CookieConfig
 	var calls atomic.Int32
 	flipping := func(r *http.Request) ClientAddr {
 		first := calls.Add(1) == 1
 		return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Via: ViaDirect, Secure: first}
 	}
 	s := &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}
-	a, _, _, token := clockedSession(t, s, Config{Cookie: perRequest, ClientAddr: flipping})
-	p, err := a.Authenticate(transportRequest(t.Context(), perRequest, "http://app.example/", false, token))
+	a, _, _, token := clockedSession(t, s, Config{ClientAddr: flipping})
+	p, err := a.Authenticate(transportRequest(t.Context(), cookie, "http://app.example/", false, token))
 	if n := calls.Load(); n != 1 {
 		t.Errorf("resolver calls = %d, want 1", n)
 	}
-	if !errors.Is(err, ErrUnauthenticated) || errors.Is(err, ErrInvalidCredential) {
-		t.Errorf("Authenticate = (%+v, %v), want bare ErrUnauthenticated: the one secure answer names the __Host- cookie, which is absent", p, err)
+	if !errors.Is(err, ErrSessionTransport) {
+		t.Errorf("Authenticate = (%+v, %v), want ErrSessionTransport: the plain session meets the one secure answer", p, err)
 	}
 }

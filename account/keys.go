@@ -43,7 +43,7 @@ func (m *minter) principal() access.Principal {
 // Update, needs its current secret (key_retiring), and bounds the child's
 // scopes, expiry and depth.
 func (s *Service) CreateAPIKey(ctx context.Context, a Actor, userID int64, in NewKey) (CreatedKey, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.beginOver(plainRefused, a.secure())
+	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return CreatedKey{}, err
 	}
@@ -238,7 +238,7 @@ func (s *Service) APIKeys(ctx context.Context, p access.Principal) ([]access.Key
 // built-in key carrying Config.CreateKeysScope when that is set; else
 // ErrSessionRequired with the scope unset, and ErrScopeRequired.
 func (s *Service) admitOwnKeys(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
 	if err := s.admitKey(p, s.keysScope, func() error { return requireSession(p) }); err != nil {
@@ -431,7 +431,7 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 // RequireKeyScope's answer under AdminScope for a principal. An out-of-band actor passes;
 // the zero Actor is ErrSessionRequired.
 func (s *Service) admitAllKeys(a Actor) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(a.secure()); err != nil {
 		return err
 	}
 	if a.isOutOfBand() {
@@ -499,11 +499,11 @@ func (s *Service) addKeysRevoked(j *journal, userID int64, ids []int64, actor Ev
 	}
 }
 
-// admitAdminScope is RequireKeyScope under AdminScope as an operation's
-// first check,
-// reading Rules() once like every operation.
+// admitAdminScope is an operation's first check: beginOver, which reads
+// Rules() once and refuses a plain principal, then RequireKeyScope under
+// AdminScope.
 func (s *Service) admitAdminScope(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
 	return s.admitKey(p, s.adminScope, func() error { return nil })

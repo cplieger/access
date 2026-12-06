@@ -33,8 +33,6 @@ var wantOwnReasons = []string{
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",
 	"linked",
-	// The burn of a temporary password sent over plain HTTP.
-	"temporary_password_exposed",
 }
 
 // wireReasons is every Reason classify gives for the fixed-reason
@@ -48,8 +46,6 @@ func wireReasons(t *testing.T) []string {
 	errs := []error{
 		failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod),
 		&access.InvalidCredentialError{Method: access.MethodPassword, Err: access.ErrSessionTransport},
-		failreason.Wrap(access.ErrRecentAuthRequired, failreason.SignInAgain),
-		account.ErrTemporaryPasswordExposed,
 	}
 	errs = append(errs, requestReasonErrors(t)...)
 	for _, row := range sentinelCodes {
@@ -135,7 +131,7 @@ func TestReasonTable(t *testing.T) {
 	t.Run("composition", func(t *testing.T) {
 		t.Parallel()
 		want := slices.Clone(wantOwnReasons)
-		want = append(want, "transport_changed", "sign_in_again")
+		want = append(want, "transport_changed")
 		for _, r := range access.PasswordRejections() {
 			want = append(want, string(r))
 		}

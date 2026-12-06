@@ -1042,22 +1042,6 @@ func (t *memTx) PruneLog(_ context.Context, p account.LogPrune) (int, error) {
 	return t.pruneLog(p)
 }
 
-func (t *memTx) LogEntryByOperation(_ context.Context, op string) (account.LogEntry, bool, error) {
-	var found *account.LogEntry
-	for _, class := range account.LogClasses() {
-		for i := range t.s.log[class].entries {
-			e := &t.s.log[class].entries[i]
-			if op != "" && e.Operation == op && (found == nil || e.Event.Seq < found.Event.Seq) {
-				found = e
-			}
-		}
-	}
-	if found == nil {
-		return account.LogEntry{}, false, nil
-	}
-	return cloneEntry(found), true, nil
-}
-
 func (t *memTx) LogStats(context.Context) ([]account.LogClassStats, error) {
 	out := []account.LogClassStats{}
 	for _, class := range account.LogClasses() {
@@ -1544,12 +1528,6 @@ func (m *MemStore) PruneLog(_ context.Context, p account.LogPrune) (int, error) 
 		return n > 0, err
 	})
 	return n, err
-}
-
-// LogEntryByOperation implements [account.LogStore] on the published
-// snapshot.
-func (m *MemStore) LogEntryByOperation(ctx context.Context, op string) (account.LogEntry, bool, error) {
-	return m.view().LogEntryByOperation(ctx, op)
 }
 
 // LogStats implements [account.LogStore] on the published snapshot.

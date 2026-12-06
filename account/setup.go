@@ -45,9 +45,8 @@ func tokenHash(token access.Secret) access.Hash {
 // State reports whether setup is needed, the stored SSO mode, the
 // registration mode a registration would meet, the single sign-on
 // provider's name, which sign-in methods c's transport admits, and what
-// HTTPS would add (docs/plain-http.md owns the table). It checks no
-// transport, so it answers a plain c under both postures, and it writes
-// nothing.
+// HTTPS would add: a plain c is admitted none. It checks no transport, so
+// it answers a plain c, and it writes nothing.
 func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.begin()
 	if err != nil {
@@ -65,29 +64,22 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	if mode == SSOOnly || st.SetupRequired {
 		st.Registration = RegistrationOff
 	}
-	// Each feature answers its sign-in operations' own plainRule, so the
-	// screen and the operations read one table.
-	admit := func(offered bool, f HTTPSFeature, rule plainRule) bool {
-		if offered && s.transport(rule, c.Secure) != nil {
+	admit := func(offered bool, f HTTPSFeature) bool {
+		if offered && !c.Secure {
 			st.HTTPSRequired = append(st.HTTPSRequired, f)
 			return false
 		}
 		return offered
 	}
-	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword, plainPerRequest)
-	admit(st.SetupRequired, HTTPSSetup, setupRule(r))
-	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys, plainRefused)
+	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
+	admit(st.SetupRequired, HTTPSSetup)
+	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys)
 	if set, on := r.oidcOps(); on {
 		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
 	}
-	admit(r.oidcOn, HTTPSOIDC, plainRefused)
+	admit(r.oidcOn, HTTPSOIDC)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
-		st.TemporaryPasswordHTTPSOnly = temporaryHTTPSOnly(&r.Rules, mode)
-		if s.transport(plainPerRequest, false) == nil { // a plain password sign-in is admitted
-			t := s.authn.Timeouts()
-			st.PlainSession = &access.SessionTimeouts{Idle: min(access.PlainSessionIdle, t.Idle), Absolute: min(access.PlainSessionAbsolute, t.Absolute)}
-		}
 	}
 	return st, nil
 }
@@ -136,16 +128,13 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 // signs it in, or under Rules.RequireSecondFactor answers a Pending
 // NextEnrol whose finish creates it. Every refusal but the Policy's
 // (OpCreateUser, ViaSetup) runs before the hash: access.ErrHTTPSRequired
-// where setupRule refuses c, the user count, the token SetupTokenRequired
+// for a plain c, the user count, the token SetupTokenRequired
 // asks for (nil: always), the username and password rules, the IP limiter.
 // A concurrent setup that won is ErrSetupComplete or access.ErrTokenInvalid,
 // and a backend error leaves the token usable.
 func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
-	r, err := s.begin()
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
-		return LoginResult{}, err
-	}
-	if err := s.transport(setupRule(r), c.Secure); err != nil {
 		return LoginResult{}, err
 	}
 	var (
@@ -186,16 +175,6 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		},
 		announce: announceCreated,
 	})
-}
-
-// setupRule is password setup's plain rule under r: per request, but
-// refused under Rules.RequireSecondFactor, where setup enrols a second
-// factor, which needs HTTPS.
-func setupRule(r opRules) plainRule { //nolint:gocritic // hugeParam: the operation's one Rules value
-	if r.RequireSecondFactor {
-		return plainRefused
-	}
-	return plainPerRequest
 }
 
 // firstAccount is the account setup creates for username: an admin and an

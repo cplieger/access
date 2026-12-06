@@ -51,7 +51,7 @@ func TestResetSecondFactor(t *testing.T) {
 	t.Parallel()
 	t.Run("deletes_the_second_factor", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		l := loadUser(t, f, "alice")
 		putFailure(t, f, l.user, access.MethodTOTP, true)
@@ -93,7 +93,7 @@ func TestResetSecondFactor(t *testing.T) {
 	})
 	t.Run("password_signs_in_after", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
@@ -109,7 +109,7 @@ func TestResetSecondFactor(t *testing.T) {
 	// a known device.
 	t.Run("rule_reaches_enrol", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
@@ -129,7 +129,7 @@ func TestResetSecondFactor(t *testing.T) {
 	// ErrNotFound and nothing is written.
 	t.Run("nothing_held", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sess := putSession(t, f.mem, liveSession(t, u))
@@ -159,7 +159,7 @@ func TestResetSecondFactor(t *testing.T) {
 	// answer, so a refusal never tells a held factor from none.
 	t.Run("refusal_before_existence", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		bob := mustUser(t, f.mem, "bob", access.RoleUser)
 		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
@@ -197,7 +197,7 @@ func TestResetSecondFactorWho(t *testing.T) {
 	}
 	t.Run("self", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		storeTOTP(t, f.mem, root)
 		for name, p := range map[string]access.Principal{
@@ -214,7 +214,7 @@ func TestResetSecondFactorWho(t *testing.T) {
 	})
 	t.Run("roles", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		admin := enrolled(t, f, "admin", access.RoleAdmin)
 		bob := enrolled(t, f, "bob", access.RoleUser)
@@ -242,7 +242,7 @@ func TestResetSecondFactorWho(t *testing.T) {
 	// Only another owner or OutOfBand resets an owner.
 	t.Run("owner_target", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		storeTOTP(t, f.mem, root)
 		second := mustOwner(t, f.mem, "second")
@@ -264,7 +264,7 @@ func TestResetSecondFactorWho(t *testing.T) {
 	// A manage_users key resets a regular user only (admin_target).
 	t.Run("key", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		admin := enrolled(t, f, "admin", access.RoleAdmin)
 		alice := enrolled(t, f, "alice", access.RoleUser)
@@ -285,7 +285,7 @@ func TestResetSecondFactorWho(t *testing.T) {
 	// SingleOwnerPolicy allows OutOfBand only.
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, account.SingleOwnerPolicy{})
+		f := issueFixture(t, account.Rules{}, account.SingleOwnerPolicy{})
 		owner := mustOwner(t, f.mem, "owner")
 		storeTOTP(t, f.mem, owner)
 		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), owner.ID); reason(err) != account.ReasonSelfRecovery {
@@ -298,19 +298,19 @@ func TestResetSecondFactorWho(t *testing.T) {
 			t.Error("the out-of-band reset left the owner's TOTP record")
 		}
 	})
-	// The reset is allowed over plain HTTP; it answers no secret.
+	// A plain principal is refused before anything is written.
 	t.Run("plain", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, access.PosturePerRequest, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := enrolled(t, f, "alice", access.RoleUser)
 		sess := liveSession(t, root)
 		sess.Secure = false
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.plainPrincipalOf(t, &sess)), alice.ID); err != nil {
-			t.Errorf("a plain reset = %v, want nil", err)
+		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.plainPrincipalOf(t, &sess)), alice.ID); !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Errorf("a plain reset = %v, want access.ErrHTTPSRequired", err)
 		}
-		if !secondFactorGone(t, f.mem, alice) {
-			t.Error("the plain reset left alice's records")
+		if secondFactorGone(t, f.mem, alice) {
+			t.Error("the plain reset deleted alice's records")
 		}
 	})
 }
@@ -334,7 +334,7 @@ func TestResetSecondFactorDormant(t *testing.T) {
 	})
 	t.Run("totp_disabled", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{DisableTOTP: true}, 0, nil)
+		f := issueFixture(t, account.Rules{DisableTOTP: true}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)
@@ -347,7 +347,7 @@ func TestResetSecondFactorDormant(t *testing.T) {
 	})
 	t.Run("sso_only", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, 0, nil)
+		f := issueFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, u)

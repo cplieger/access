@@ -2,8 +2,6 @@ package account_test
 
 import (
 	"errors"
-	"log/slog"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -20,10 +18,9 @@ func TestNewReadsRulesOnce(t *testing.T) {
 	off := account.Rules{DisablePasswordLogin: true}
 	for name, tc := range map[string]struct {
 		first, later account.Rules
-		wantWarn     int
 		wantDetail   string
 	}{
-		"first_turns_password_off": {first: off, wantWarn: 1, wantDetail: account.LogDetailOwnerNeedsLocalMethod},
+		"first_turns_password_off": {first: off, wantDetail: account.LogDetailOwnerNeedsLocalMethod},
 		"later_turns_password_off": {later: off},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -37,16 +34,7 @@ func TestNewReadsRulesOnce(t *testing.T) {
 			}
 			store := newFaultStore()
 			storeUser(t, store.mem, access.User{Username: "admin", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0})
-			f := newFixture(t, options{store: store, rules: rules, posture: access.PosturePerRequest})
-			warned := 0
-			for _, r := range f.logs.Records("") {
-				if r.Level == slog.LevelWarn && strings.Contains(recordText(r), "Rules.HTTPSOrigin") {
-					warned++
-				}
-			}
-			if warned != tc.wantWarn {
-				t.Errorf("New logged %d WARN lines naming Rules.HTTPSOrigin, want %d", warned, tc.wantWarn)
-			}
+			f := newFixture(t, options{store: store, rules: rules})
 			entries := ownerEntries(t, f.mem)
 			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Detail != tc.wantDetail {
 				t.Errorf("owner entries = %+v, want one owner_set with detail %q", entries, tc.wantDetail)

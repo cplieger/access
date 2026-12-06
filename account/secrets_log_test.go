@@ -21,11 +21,10 @@ import (
 // to it, so it does not run in parallel.
 func TestNoSecretInLogs(t *testing.T) {
 	defaults := capture.Default(t)
-	f := issueFixture(t, account.Rules{}, access.PosturePerRequest, nil)
+	f := issueFixture(t, account.Rules{}, nil)
 	ctx := t.Context()
 	var scan secretScan
-	plain := clientAt(2)
-	plain.Secure = false
+	other := clientAt(2)
 	creds := func(name, pw string) account.Credentials {
 		return account.Credentials{Username: name, Password: access.NewSecret(pw)}
 	}
@@ -137,17 +136,17 @@ func TestNoSecretInLogs(t *testing.T) {
 	}
 	scan.secret("the temporary password", issued.Password)
 	scan.add("the temporary password's canonical form", strings.ReplaceAll(issued.Password.Reveal(), "-", ""))
-	set := ticket(plain, "alice", issued.Password.Reveal())
-	_, err = f.svc.SetCredentialPassword(ctx, plain, set, issued.Password)
+	set := ticket(other, "alice", issued.Password.Reveal())
+	_, err = f.svc.SetCredentialPassword(ctx, other, set, issued.Password)
 	scan.refused(t, "the temporary password as the new one", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.add("alice's chosen password", chosen)
-	bySet, err := completed(f.svc.SetCredentialPassword(ctx, plain, set, access.NewSecret(chosen)))
+	bySet, err := completed(f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen)))
 	if err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
-	scan.signedIn("a plain set-credential", bySet)
-	_, err = f.svc.PasswordLogin(ctx, plain, creds("alice", issued.Password.Reveal()))
+	scan.signedIn("a set-credential", bySet)
+	_, err = f.svc.PasswordLogin(ctx, other, creds("alice", issued.Password.Reveal()))
 	scan.refused(t, "a spent temporary password", err)
 
 	created, err := f.svc.CreateAPIKey(ctx, socket, setup.User.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})

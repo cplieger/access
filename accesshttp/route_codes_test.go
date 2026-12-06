@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -47,36 +46,22 @@ func operationScenarios() map[scenarioKey]scenario {
 	return out
 }
 
-// plainScenarios reach auth_https_required from each operation that
-// refuses a plain request: an anonymous route's census request without TLS
-// under the env's PostureSecure, and every other refused route's census
-// request from a plain session under PosturePerRequest, which the guard
-// admits.
+// plainScenarios reach auth_https_required on every route but authState
+// and authLogout: the census request over plain HTTP with a session of
+// root's.
 func plainScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
-	anonymous := []string{
-		"authSetupPassword", "authSetupPasskeyBegin", "authSetupPasskeyFinish", "authLoginPassword", "authLoginPasskeyBegin",
-		"authLoginPasskeyFinish", "authLoginCode", "authLoginSetPassword", "authLoginSecondPasskeyBegin", "authLoginSecondPasskeyFinish", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartSignIn", "authOIDCStartConfirm", "authOIDCCallback", "authOIDCContinue", "authOIDCPending", "authOIDCCreatePending", "authOIDCLinkByAdmin",
-		"authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
-	}
-	for _, route := range anonymous {
-		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-			rt := e.route(t, route)
-			r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
-			r.TLS = nil
-			return r
-		}}
-	}
-	for route := range plainRefusedRoutes {
-		if slices.Contains(anonymous, route) {
+	for i := range specs {
+		if specs[i].plainOK {
 			continue
 		}
-		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{opts: perRequest, arrange: func(t *testing.T, e *env) *http.Request {
+		route := specs[i].name
+		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "root", access.RoleAdmin)
 			e.createUser(t, "alice", access.RoleUser)
 			rt := e.route(t, route)
 			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
-			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.transportSession(t, "root", false))
+			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.transportSession(t, "root", true))
 		}}
 	}
 	return out

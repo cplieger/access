@@ -1035,10 +1035,6 @@
         {
           "name": "trusted",
           "optional": true
-        },
-        {
-          "name": "plain",
-          "optional": true
         }
       ]
     },
@@ -1352,18 +1348,6 @@
   ],
   "StateResponse": [
     {
-      "name": "plain_session",
-      "fields": [
-        {
-          "name": "idle_seconds"
-        },
-        {
-          "name": "absolute_seconds"
-        }
-      ],
-      "optional": true
-    },
-    {
       "name": "https_origin",
       "optional": true
     },
@@ -1421,10 +1405,6 @@
     },
     {
       "name": "totp"
-    },
-    {
-      "name": "temporary_password_https_only",
-      "optional": true
     }
   ],
   "StepUpCodeRequest": [
@@ -1479,9 +1459,6 @@
     {
       "name": "https_origin",
       "optional": true
-    },
-    {
-      "name": "https_only"
     },
     {
       "name": "dormant"

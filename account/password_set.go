@@ -8,7 +8,7 @@ import (
 )
 
 // SetPassword sets p's own password, for a full session within RecentAuth
-// (plain c or p under PostureSecure: access.ErrHTTPSRequired); a dormant
+// (plain c or p: access.ErrHTTPSRequired); a dormant
 // user is ErrSSOOnly. A user holding a password gives it as current (zero:
 // ErrCurrentPasswordRequired before any limiter call), counted like
 // StepUpPassword's attempt; for one holding none current is ignored. One
@@ -16,7 +16,7 @@ import (
 // sessions and, under RevokeKeysOnCredentialChange, the user's keys and
 // tokens; a first password's Update runs issueRecoveryIn.
 func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(plainPerRequest, c.Secure && p.Secure, p)
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PasswordSet{}, err
 	}
@@ -124,7 +124,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 // record of c's trust context, deletes the TOTP record and recovery code it
 // protected, and rotates p's session into Issued with the device cookie.
 func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -205,8 +205,8 @@ func (s *Service) dropSecondFactors(ctx context.Context, tx Tx, j *journal, u *a
 
 // beginRecentSession is the head of a change to p's own credential:
 // beginOver, then recentSession.
-func (s *Service) beginRecentSession(rule plainRule, secure bool, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginOver(rule, secure)
+func (s *Service) beginRecentSession(secure bool, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	r, err := s.beginOver(secure)
 	if err != nil {
 		return opRules{}, err
 	}

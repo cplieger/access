@@ -38,7 +38,6 @@ type Route struct {
 	Scope   string // required on Scoped, optional on Key, refused on Public and Session; one RFC 6750 scope-token
 	Class   Class
 	Passive bool // authenticate under access.Passive; refused on Public
-	HTTPS   bool // admit only a secure request (access.ClientAddr.Secure); refused on Public
 }
 
 // Config configures a [Gate].
@@ -85,7 +84,6 @@ var (
 	errMethodNotAllowed = errors.New("gate: method not allowed")
 	errCrossOrigin      = errors.New("gate: cross-origin request refused")
 	errClass            = errors.New("gate: the route's class refuses this principal")
-	errHTTPS            = errors.New("gate: the route needs a secure request")
 )
 
 // New builds the gate over the app's endpoint table and one handler per
@@ -93,7 +91,7 @@ var (
 // Authenticator or Errors; a duplicate Name; a Method or Path outside
 // Route's rules; two rows with one method and path; paths net/http.ServeMux
 // would refuse to register together; a Scope on the wrong class or outside
-// the scope-token charset; Passive or HTTPS on Public; a row with no
+// the scope-token charset; Passive on Public; a row with no
 // handler; and a handler with no row.
 func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, error) {
 	if err := checkTable(&cfg, routes, handlers); err != nil {
@@ -189,7 +187,7 @@ func (g *Gate) allowed(r *http.Request) string {
 }
 
 // admit authenticates r for an authenticating row and serves it when the
-// row's class admits the principal and, on an HTTPS row, r is secure.
+// row's class admits the principal.
 func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 	g, rt := rw.g, &rw.route
 	if rt.Passive {
@@ -203,10 +201,6 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 	if code := g.decide(rt, p); code != "" {
 		g.auditForbidden(r, code, &p)
 		g.refuse(w, r, rt.Scope, access.NewError(code, "", errClass))
-		return
-	}
-	if rt.HTTPS && !p.Secure {
-		g.refuse(w, r, rt.Scope, access.NewError(access.CodeHTTPSRequired, "", errHTTPS))
 		return
 	}
 	rw.next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))

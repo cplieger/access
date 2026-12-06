@@ -46,7 +46,6 @@ type options struct {
 	hooks    account.Hooks
 	store    *faultStore // the Store when set, over its own MemStore
 	cookie   string      // the session cookie's base name; empty is the default
-	posture  access.CookiePosture
 }
 
 // newFixture builds a Service and shuts it down at cleanup. Built inside a
@@ -62,7 +61,7 @@ func newFixture(t testing.TB, o options) *fixture {
 	if f.events == nil {
 		f.events = &eventLog{}
 	}
-	authn, err := access.New(f.mem, access.Config{TimeoutSource: o.timeouts, Cookie: access.CookieConfig{Name: o.cookie, Posture: o.posture}})
+	authn, err := access.New(f.mem, access.Config{TimeoutSource: o.timeouts, Cookie: access.CookieConfig{Name: o.cookie}})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}
@@ -252,22 +251,23 @@ func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access
 }
 
 // plainPrincipalOf stores sess and returns the principal the Authenticator
-// grants for it over plain HTTP, under the plain cookie name; the fixture
-// runs PosturePerRequest.
+// grants for it, marked plain as an app's own Principal without Secure is:
+// Authenticate refuses every plain request itself.
 func (f *fixture) plainPrincipalOf(t testing.TB, sess *access.Session) access.Principal {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
-	sess.TokenHash = hash
+	sess.TokenHash, sess.Secure = hash, true
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/", http.NoBody)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(false), Value: token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: token.Reveal()})
 	p, err := f.authn.Authenticate(req)
 	if err != nil {
-		t.Fatalf("Authenticate(plain session): %v", err)
+		t.Fatalf("Authenticate(session): %v", err)
 	}
+	p.Secure = false
 	return p
 }
 

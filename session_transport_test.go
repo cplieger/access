@@ -50,36 +50,27 @@ func transportRequest(ctx context.Context, cfg CookieConfig, target string, secu
 }
 
 // TestTransportBinding pins that a session is honoured only on the
-// transport it was created on: the one cookie the request's transport
-// names is read, and a session bound to the other transport is refused
-// with ErrSessionTransport, revoked, and writes no activity.
+// transport it was created on: a stored plain session presented over HTTPS
+// is refused with ErrSessionTransport, revoked, and writes no activity.
 func TestTransportBinding(t *testing.T) {
 	t.Parallel()
-	perRequest := CookieConfig{Posture: PosturePerRequest}
-	secureCfg := CookieConfig{Posture: PostureSecure}
 	for _, tc := range []struct {
-		name       string
-		cookie     CookieConfig
-		target     string
-		nameSecure bool // the transport whose cookie name carries the token
-		session    bool // the session's Secure
-		refused    bool
+		name    string
+		session bool // the session's Secure
+		refused bool
 	}{
-		{name: "secure_session_plain_name_plain_request", cookie: perRequest, target: "http://app.example/", session: true, refused: true},
-		{name: "plain_session_host_name_secure_request", cookie: perRequest, target: "https://app.example/", nameSecure: true, refused: true},
-		{name: "plain_session_secure_posture_secure_request", cookie: secureCfg, target: "https://app.example/", nameSecure: true, refused: true},
-		{name: "plain_session_plain_request", cookie: perRequest, target: "http://app.example/"},
-		{name: "secure_session_secure_request", cookie: perRequest, target: "https://app.example/", nameSecure: true, session: true},
+		{name: "plain_session_secure_request", refused: true},
+		{name: "secure_session_secure_request", session: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0.Add(-time.Hour / 2), Secure: tc.session}
-			a, store, _, token := clockedSession(t, s, Config{Cookie: tc.cookie})
+			a, store, _, token := clockedSession(t, s, Config{})
 			rev := &fakeRevoker{}
 			if err := a.UseSessionRevoker(rev); err != nil {
 				t.Fatalf("UseSessionRevoker = %v", err)
 			}
-			p, err := a.Authenticate(transportRequest(t.Context(), tc.cookie, tc.target, tc.nameSecure, token))
+			p, err := a.Authenticate(transportRequest(t.Context(), CookieConfig{}, "https://app.example/", true, token))
 			if !tc.refused {
 				if err != nil || p.SessionID != "s" {
 					t.Fatalf("Authenticate = (%q, %v), want the session", p.SessionID, err)
@@ -103,28 +94,6 @@ func TestTransportBinding(t *testing.T) {
 			}
 		})
 	}
-	t.Run("plain_cookie_on_secure_request_unread", func(t *testing.T) {
-		t.Parallel()
-		s := &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}
-		a, store, _, token := clockedSession(t, s, Config{Cookie: perRequest})
-		rev := &fakeRevoker{}
-		if err := a.UseSessionRevoker(rev); err != nil {
-			t.Fatalf("UseSessionRevoker = %v", err)
-		}
-		_, err := a.Authenticate(transportRequest(t.Context(), perRequest, "https://app.example/", false, token))
-		if !errors.Is(err, ErrUnauthenticated) || errors.Is(err, ErrInvalidCredential) {
-			t.Errorf("Authenticate error = %v, want bare ErrUnauthenticated", err)
-		}
-		if got := rev.revoked(); len(got) != 0 {
-			t.Errorf("revoked %v, want none", got)
-		}
-		if _, found, _ := store.SessionByHash(t.Context(), SessionHash(token)); !found {
-			t.Error("the plain session is gone, want it kept")
-		}
-		if _, err := a.Authenticate(transportRequest(t.Context(), perRequest, "http://app.example/", false, token)); err != nil {
-			t.Errorf("Authenticate(plain request) = %v, want the session", err)
-		}
-	})
 }
 
 // TestUseSessionRevoker pins its two refusals: a nil revoker and a second
@@ -147,13 +116,13 @@ func TestUseSessionRevoker(t *testing.T) {
 	}
 }
 
-// mismatchFixture is a plain session presented on a secure request under
-// PosturePerRequest's __Host- name, on a test clock, logging to h.
+// mismatchFixture is a plain session presented on a secure request, on a
+// test clock, logging to h.
 func mismatchFixture(t *testing.T) (a *Authenticator, clock *testClock, h *capture.Recorder, refuse func(ctx context.Context)) {
 	t.Helper()
 	logger, h := capture.New()
-	cfg := CookieConfig{Posture: PosturePerRequest}
-	a, _, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}, Config{Cookie: cfg, Logger: logger})
+	var cfg CookieConfig
+	a, _, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}, Config{Logger: logger})
 	refuse = func(ctx context.Context) {
 		t.Helper()
 		if _, err := a.Authenticate(transportRequest(ctx, cfg, "https://app.example/", true, token)); !errors.Is(err, ErrSessionTransport) {

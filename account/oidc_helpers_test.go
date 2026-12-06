@@ -354,9 +354,9 @@ func putSession(t testing.TB, s account.Store, sess access.Session) access.Sessi
 	return sess
 }
 
-// admitFixture is a Service under posture whose limiter admits one request
-// per IP an hour, with OIDC resolving to provider (nil: OIDC off).
-func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
+// admitFixture is a Service whose limiter admits one request per IP an
+// hour, with OIDC resolving to provider (nil: OIDC off).
+func admitFixture(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
 	t.Helper()
 	lcfg := ratelimit.DefaultConfig()
 	lcfg.Devices = access.NewEphemeralSealer()
@@ -366,7 +366,7 @@ func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Pro
 		t.Fatalf("ratelimit.New: %v", err)
 	}
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
-	f := newFixture(t, options{posture: posture, edit: func(c *account.Config) {
+	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.Limiter = limiter
 		c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
 	}})

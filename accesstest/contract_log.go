@@ -7,7 +7,6 @@ import (
 	"net/netip"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -49,8 +48,7 @@ func (c *contract) logClauses() []logClause {
 		{c.statsEvicted, "stats_evicted", "a Keep prune adds its count to Evicted in the same Update; nothing else changes Evicted"},
 		{c.statsReopen, "stats_reopen", "Evicted and Count survive a close and a reopen"},
 		{c.deleteUserKeeps, "delete_user_keeps", "no other SPI method removes or changes an entry: DeleteUser's cascade deletes none"},
-		{c.listNeverWaits, "list_never_waits", "ListLog, LogStats and LogEntryByOperation never wait on a write (rule 16)"},
-		{c.entryByOperation, "entry_by_operation", "LogEntryByOperation returns the committed entry of lowest Seq whose Operation is exactly op, none for an empty op, inside an Update too"},
+		{c.listNeverWaits, "list_never_waits", "ListLog and LogStats never wait on a write (rule 16)"},
 	}
 }
 
@@ -630,41 +628,6 @@ func (c *contract) listNeverWaits(t *testing.T) {
 	}
 }
 
-// entryByOperation appends two entries of one operation, one of an operation
-// that extends it and one of none, and looks the operation up directly and
-// inside an Update, then every near miss.
-func (c *contract) entryByOperation(t *testing.T) {
-	s, ctx := c.store(t), t.Context()
-	op := fresh("op")
-	withOp := func(class account.LogClass, op string) *account.LogEntry {
-		e := logEntry(class, epoch)
-		e.Operation = op
-		return e
-	}
-	want := mustAppend(t, s, withOp(account.LogClassSession, op))
-	mustAppend(t, s, withOp(account.LogClassChange, op))
-	mustAppend(t, s, withOp(account.LogClassSession, op+"0"))
-	mustAppend(t, s, logEntry(account.LogClassChange, epoch))
-	found := func(where string, e account.LogEntry, ok bool, err error) {
-		t.Helper()
-		if err != nil || !ok || e.Event.Seq != want || e.Operation != op || e.Class != account.LogClassSession {
-			t.Errorf("%s LogEntryByOperation(%q) = (Seq %d, %q, %s, %t, %v), want the first entry, Seq %d", where, op, e.Event.Seq, e.Operation, e.Class, ok, err, want)
-		}
-	}
-	e, ok, err := s.LogEntryByOperation(ctx, op)
-	found("direct", e, ok, err)
-	err = s.Update(ctx, func(tx account.Tx) (err error) {
-		e, ok, err = tx.LogEntryByOperation(ctx, op)
-		return err
-	})
-	found("in an Update", e, ok, err)
-	for _, miss := range []string{"", strings.ToUpper(op), op[:len(op)-1], " " + op, op + " ", fresh("op")} {
-		if e, ok, err := s.LogEntryByOperation(ctx, miss); err != nil || ok {
-			t.Errorf("LogEntryByOperation(%q) = (Seq %d, %q, %t, %v), want none", miss, e.Event.Seq, e.Operation, ok, err)
-		}
-	}
-}
-
 // logReadsBeforeCommit requires ListLog and LogStats to return, within
 // 1 s, the log holding only committed while an Update is in progress.
 func logReadsBeforeCommit(t *testing.T, s account.Store, committed uint64) {
@@ -680,12 +643,6 @@ func logReadsBeforeCommit(t *testing.T, s account.Store, committed uint64) {
 		"LogStats": func() error {
 			if got, err := s.LogStats(ctx); err != nil || len(got) != 1 || got[0].Count != 1 {
 				return fmt.Errorf("= (%+v, %v), want the committed change class with Count 1", got, err)
-			}
-			return nil
-		},
-		"LogEntryByOperation": func() error {
-			if _, found, err := s.LogEntryByOperation(ctx, fresh("op")); err != nil || found {
-				return fmt.Errorf("of an operation no entry carries = (%t, %v), want none", found, err)
 			}
 			return nil
 		},
@@ -708,7 +665,6 @@ func logCalls(tx account.Tx) []namedCall {
 		{func(ctx context.Context) error { return tx.AppendLog(ctx, logEntry(account.LogClassChange, epoch)) }, "AppendLog"},
 		{func(ctx context.Context) error { _, err := tx.ListLog(ctx, account.LogRange{Limit: 10}); return err }, "ListLog"},
 		{func(ctx context.Context) error { _, err := tx.LogStats(ctx); return err }, "LogStats"},
-		{func(ctx context.Context) error { _, _, err := tx.LogEntryByOperation(ctx, fresh("op")); return err }, "LogEntryByOperation"},
 		{func(ctx context.Context) error {
 			_, err := tx.PruneLog(ctx, account.LogPrune{Class: account.LogClassChange, Keep: 1, Limit: 10})
 			return err

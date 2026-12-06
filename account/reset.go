@@ -16,7 +16,7 @@ import (
 // before existence, and a missing user or one holding neither record is
 // ErrNotFound, writing nothing.
 func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.begin()
+	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return err
 	}

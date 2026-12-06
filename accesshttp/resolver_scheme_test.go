@@ -99,20 +99,20 @@ func TestProxySchemeDecidesSecure(t *testing.T) {
 	}
 }
 
-// NIST SP 800-63B-4 §3.1.1.2: a secret sent over an unprotected channel is
-// not reused. A temporary password from an HTTP client, through a trusted
-// proxy that reaches the app over TLS and says X-Forwarded-Proto: http, is
-// read plain under the documented mapping, so a sign-in whose next step
-// needs HTTPS cancels it instead of redeeming it.
-func TestProxySchemeBurnsPlainSecret(t *testing.T) {
+// RFC 9110 sec. 4.2.2: a request the client sent over "http" crossed the
+// network in clear. Through a trusted proxy that reaches the app over TLS
+// and says X-Forwarded-Proto: http, the documented mapping reads it plain,
+// so a sign-in is refused before its body is read and the temporary
+// password it carried is neither verified nor spent.
+func TestProxySchemeRefusesPlainSignIn(t *testing.T) {
 	t.Parallel()
 	resolver := func(_ *env, c *access.Config) {
-		c.Cookie = access.CookieConfig{Name: "app_session", Posture: access.PosturePerRequest}
+		c.Cookie = access.CookieConfig{Name: "app_session"}
 		c.ClientAddr = func(r *http.Request) access.ClientAddr {
 			return clientAddr(r, clientResolution{IP: clientIP, Peer: proxyPeer, PeerTrusted: true, Forwarded: true})
 		}
 	}
-	e := newEnv(t, with(requireRule, envOptions{authn: resolver}))
+	e := newEnv(t, envOptions{authn: resolver})
 	e.createUser(t, "root", access.RoleAdmin)
 	e.createUser(t, "alice", access.RoleUser)
 	alice := e.user(t, "alice")
@@ -126,14 +126,18 @@ func TestProxySchemeBurnsPlainSecret(t *testing.T) {
 	if r.TLS == nil {
 		t.Fatal("the request reached the app without TLS, want the proxy's TLS hop")
 	}
+	held, _, err := e.mem.TemporaryPasswordByUserID(t.Context(), alice.ID)
+	if err != nil {
+		t.Fatalf("TemporaryPasswordByUserID: %v", err)
+	}
 	before := len(e.errs.all())
 	w := do(rt, r)
 	e.requireStatus(t, w, http.StatusForbidden)
-	if errs := e.errs.all()[before:]; len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired || errs[0].Reason != ReasonTemporaryPasswordExposed {
-		t.Errorf("errors = %+v, want one auth_https_required with reason %s", errs, ReasonTemporaryPasswordExposed)
+	if errs := e.errs.all()[before:]; len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired || errs[0].Reason != "" {
+		t.Errorf("errors = %+v, want one auth_https_required with no reason", errs)
 	}
-	if _, found, err := e.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || found {
-		t.Errorf("alice's temporary password after a plain entry: found %t, %v; want it cancelled", found, err)
+	if rec, found, err := e.mem.TemporaryPasswordByUserID(t.Context(), alice.ID); err != nil || !found || !rec.Hash.Equal(held.Hash) {
+		t.Errorf("alice's temporary password after a plain entry: found %t, %v; want it untouched", found, err)
 	}
 }
 

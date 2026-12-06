@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -473,13 +472,6 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return removeWith(t, e, "{}")
 	}}
-	out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{opts: with(totpOn, passkeys, perRequest), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice", access.RoleUser)
-		e.giveTOTP(t, "alice", e.sealer)
-		rt := e.route(t, route)
-		body := proofBody(t, SecondFactorProof{Ceremony: "c", Assertion: json.RawMessage(`{}`)})
-		return requestAt(plainOrigin, rt.Path, rt, body, e.transportSession(t, "alice", false))
-	}}
 }
 
 // addRecoveryCodeScenarios reach authRecoveryCodeRegenerate's own codes;
@@ -639,13 +631,4 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			}}
 		}
 	}
-	out[scenarioKey{"authPasskeyRemove", access.CodeHTTPSRequired}] = scenario{opts: with(base, perRequest), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice", access.RoleUser)
-		e.addPasskeyFor(t, "alice")
-		e.giveTOTP(t, "alice", e.sealer)
-		rt := e.route(t, "authPasskeyRemove")
-		path := strings.Replace(rt.Path, "{id}", strconv.FormatInt(e.passkeyID(t, "alice"), 10), 1)
-		body := proofBody(t, SecondFactorProof{Ceremony: "c", Assertion: json.RawMessage(`{}`)})
-		return requestAt(plainOrigin, path, rt, body, e.transportSession(t, "alice", false))
-	}}
 }

@@ -127,21 +127,6 @@ func TestLoginSetPassword(t *testing.T) {
 			t.Errorf("set-passkey on the kept ticket answers %s, want {signed_in}", w.Body.Bytes())
 		}
 	})
-	// A plain ticket's set-password is a password
-	// set, allowed with the rule off, and its session is a plain one.
-	t.Run("plain", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t, perRequest)
-		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice", false)
-		w := do(e.route(t, "authLoginSetPassword"), e.setPassword(t, plainOrigin, ticket, chosenPassword))
-		if out := signInOutcome(t, e, w); out.SignedIn == nil {
-			t.Fatalf("answer %s, want {signed_in}", w.Body.Bytes())
-		}
-		if !sessionCookieSet(e, w, false) {
-			t.Errorf("Set-Cookie %v, want the plain session cookie", w.Result().Cookies())
-		}
-	})
 }
 
 // TestLoginSetPasskey checks authLoginSetPasskeyBegin and Finish, where a

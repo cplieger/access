@@ -45,23 +45,12 @@ const untrustedRetry = time.Second
 // carries the durable count's result into the comparison and the success
 // Update.
 type passwordAttempt struct {
-	// burnAnswer is the refusal of a plain step whose success Update deletes
-	// the verified temporary password (passwordAttempt.burned); oweCancel
-	// answers it once a settlement commits in place of that Update, which
-	// clears a's failure record too when burnResets.
-	burnAnswer error
 	// user is the name's user as the count Update read it; nil when no user
 	// has the name.
 	user     *access.User
 	res      *ratelimit.Reservation
 	verified access.Hash // the stored hash the comparison verified
 	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
-	// owing is the cancellation of the temporary password a plain compare
-	// verified, owed from then on (Service.oweVerified); zero over HTTPS.
-	owing owedCancel
-	// prior is the user's cancellation owed before this step, when
-	// priorOwed, which the success Update settles first (owedHeadIn).
-	prior owedCancel
 	// lockedAt is the LockedAt this attempt's own count set; zero when its
 	// count set no lock.
 	lockedAt time.Time
@@ -80,7 +69,6 @@ type passwordAttempt struct {
 	// it; no other check reads the record.
 	signIn, passwordOff    bool
 	liveTemp, viaTemporary bool
-	priorOwed, burnResets  bool
 }
 
 // newAttempt names res's record for canonical: the password's record in

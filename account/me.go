@@ -12,7 +12,7 @@ import (
 // call it (ErrSessionRequired); a user deleted since p was verified is
 // ErrSessionGone. It writes nothing.
 func (s *Service) Me(ctx context.Context, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return Me{}, err
 	}

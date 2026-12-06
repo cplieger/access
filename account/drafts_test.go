@@ -185,7 +185,7 @@ func TestSetupDraft(t *testing.T) {
 	})
 	t.Run("plain_refused_before_anything", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, ruleOn, pwOptions{posture: access.PosturePerRequest})
+		f := newSF(t, ruleOn, pwOptions{})
 		c := localClient
 		c.Secure = false
 		if _, err := f.svc.SetupWithPassword(t.Context(), c, setupIn("owner")); !errors.Is(err, access.ErrHTTPSRequired) {
@@ -414,6 +414,9 @@ func TestCheckSecondFactorReady(t *testing.T) {
 			c.Secure = !tc.plain
 			err := f.svc.CheckSecondFactorReady(t.Context(), c, p)
 			switch {
+			case tc.plain && !errors.Is(err, access.ErrHTTPSRequired):
+				t.Fatalf("CheckSecondFactorReady over plain HTTP = %v, want access.ErrHTTPSRequired", err)
+			case tc.plain:
 			case tc.ok && err != nil:
 				t.Fatalf("CheckSecondFactorReady = %v, want nil", err)
 			case !tc.ok && (!errors.Is(err, account.ErrEnableWithoutSecondFactor) || !errors.Is(err, account.ErrSecondFactorRequired)):

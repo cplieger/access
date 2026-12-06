@@ -14,19 +14,15 @@ type Credentials struct {
 }
 
 // PasswordLogin is a password sign-in's step 1. It refuses before any store
-// call a plain c under PostureSecure, a bad name, a *ratelimit.RefusedError
+// call a plain c, a bad name, a *ratelimit.RefusedError
 // and access.ErrHashBusy (ctx ending a wait for the name's lock included).
 // It compares one hash, counted, locking at FailureCap: the user's live
 // temporary password, else PasswordHash unless Rules.DisablePasswordLogin;
 // every other arm is one ErrInvalidCredentials after the same work. A
-// temporary password answers a ticket or refusal (pendTemporary, owedCancels),
-// a password a session or pendAt's ticket; each ticket replaces the last one.
+// temporary password answers a ticket or refusal (pendTemporary), a password
+// a session or pendAt's ticket; each ticket replaces the last one.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
-	if !s.flight.enter() {
-		return LoginResult{}, ErrServiceClosed
-	}
-	defer s.flight.leave()
-	r, err := s.beginOver(plainPerRequest, c.Secure)
+	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -42,7 +38,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			unlock()
 		}
 	}()
-	out, loginErr := s.signIn(ctx, r, c, &sessionOp{
+	return s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
@@ -61,7 +57,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			}
 			a = s.newAttempt(res, canonical)
 			a.signIn, a.passwordOff = true, r.DisablePasswordLogin
-			return s.verifyStep1(ctx, c, a, canonical, in.Password)
+			return s.verifyCounted(ctx, a, canonical, in.Password, !a.res.Trusted())
 		},
 		reserve: func() (*pendingSlot, error) {
 			if !a.viaTemporary {
@@ -71,7 +67,6 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		},
 		in: func(tx Tx) (*access.User, error) {
 			reenabled = false
-			a.burnAnswer, a.burnResets = nil, false
 			if a.viaTemporary {
 				u, rec, err := s.liveTemporaryIn(ctx, tx, a.user.ID, a.verified)
 				temporary = rec
@@ -86,9 +81,9 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
 			if !a.viaTemporary {
-				return s.pendAt(ctx, tx, r, c, u, a.res.KnownDevice())
+				return s.pendAt(ctx, tx, r, u, a.res.KnownDevice())
 			}
-			entry, refused, cleared, err := s.pendStep1Temporary(ctx, tx, j, r, c, a, u, &temporary, full)
+			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, a, u, &temporary, full)
 			reenabled = cleared
 			return entry, refused, err
 		},
@@ -97,5 +92,4 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			j.addReenabled(reenabled, a.ref, at, actor)
 		},
 	})
-	return out, s.owedAfterStep1(ctx, c, canonical, a, loginErr)
 }

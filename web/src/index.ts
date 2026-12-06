@@ -152,7 +152,6 @@ export type {
   PendingLinkByAdminRequest,
   PendingLinkResponse,
   PendingMethod,
-  PlainSessionView,
   ProfileRequest,
   Readiness,
   ReadinessRefusal,

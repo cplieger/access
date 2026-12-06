@@ -21,8 +21,7 @@ import (
 )
 
 // Service runs the account operations over one Store. Build it with New and
-// stop it with Shutdown. A Store value backs one live Service, so an app
-// serving several listeners mounts that one Service on each.
+// stop it with Shutdown.
 type Service struct {
 	store   Store
 	policy  Policy
@@ -46,9 +45,6 @@ type Service struct {
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
 	names *keylock.Set[string]
-	// owed holds the cancellations of temporary passwords verified over
-	// plain HTTP that no write committed.
-	owed owedCancels
 	// allowance bounds the untrusted counted password attempts between two
 	// failure-record prunes.
 	allowance *allowance
@@ -57,14 +53,11 @@ type Service struct {
 	hooks     testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
-	failureKey access.Secret
-	adminScope string
-	usersScope string
-	keysScope  string
-	totp       TOTPConfig
-	// flight counts the operations that can owe or settle one, so Shutdown
-	// settles only after they return.
-	flight      inFlight
+	failureKey  access.Secret
+	adminScope  string
+	usersScope  string
+	keysScope   string
+	totp        TOTPConfig
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
@@ -98,14 +91,13 @@ type testHooks struct {
 	codeCounted func(ctx context.Context)
 }
 
-// New refuses a nil collaborator, a Store value that is not comparable, a
-// FailureKey that is not 32 bytes, a half-set TOTP, a keyless
-// PendingSealer, a key scope that is not one RFC 6750 scope-token or equals
-// another, a negative CleanupInterval, MaxPending or Log* field and a Rules()
-// value checkRules refuses, each naming its field; then ErrStoreInUse while
-// another Service holds Config.Store. It trims the security log and sweeps
-// the failure records, returning either's store error, then registers the
-// Service as the Authenticator's one session revoker, sweeping until Shutdown.
+// New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
+// half-set TOTP, a keyless PendingSealer, a key scope that is not one RFC
+// 6750 scope-token or equals another, a negative CleanupInterval,
+// MaxPending or Log* field and a Rules() value checkRules refuses, each
+// naming its field. It trims the security log and sweeps the failure
+// records, returning either's store error, then registers the Service as
+// the Authenticator's one session revoker, sweeping until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -161,16 +153,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkRules(rules); err != nil {
 		return nil, err
 	}
-	if err := claimStore(s); err != nil {
-		return nil, err
-	}
-	started := false
-	defer func() {
-		if !started {
-			releaseStore(s)
-		}
-	}()
-	s.warnNoHTTPSOrigin(rules)
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
@@ -188,7 +170,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	}
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
-	started = true
 	go s.run(sweepCtx)
 	return s, nil
 }
@@ -232,9 +213,6 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 			return fmt.Errorf("account: Config.%s is nil", f.name)
 		}
 	}
-	if err := checkComparable(cfg.Store); err != nil {
-		return err
-	}
 	if len(cfg.FailureKey) != failureKeySize {
 		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
 	}
@@ -267,44 +245,20 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	return nil
 }
 
-// warnNoHTTPSOrigin logs one WARN when an app serving plain HTTP has no
-// HTTPSOrigin while r or the wiring can make temporaryHTTPSOnly hold:
-// password sign-in off, or single sign-on wired under a Policy that admits
-// SSOOnly. RequireSecondFactor needs no WARN, since Validate refuses it
-// with no HTTPSOrigin.
-func (s *Service) warnNoHTTPSOrigin(r Rules) { //nolint:gocritic // hugeParam: as Rules.Validate
-	if s.authn.Cookie().Posture != access.PosturePerRequest || r.HTTPSOrigin != "" {
-		return
-	}
-	sso := wiring.OIDCWired(s.oidc) && !s.singleUser
-	if r.DisablePasswordLogin || sso {
-		s.logger().Warn("account: Rules.HTTPSOrigin is empty, so a plain sign-in screen that keeps a temporary password off plain HTTP has no HTTPS address to link to; set it to the app's https address",
-			"password_login_disabled", r.DisablePasswordLogin, "sso_only_possible", sso)
-	}
-}
-
-// Shutdown refuses every operation called after it begins with
-// ErrServiceClosed, waits for the password sign-ins and admin links in
-// flight and a sweep in progress, then writes every owed cancellation
-// (owedCancels), retrying until each commits; one account's failure stops
-// no other. When ctx ends first it returns ctx's error, logging one ERROR
-// per account still owed; the sweep then still dispatches the events of a
-// cleanup call that returned and stops before the next. A second Shutdown
-// waits the same way. Every return frees Config.Store for a New.
+// Shutdown stops the sweep and waits for a sweep in progress, or returns
+// ctx's error when ctx ends first; the sweep then still dispatches the
+// events of a cleanup call that returned and stops before the next. Every
+// operation called after Shutdown begins returns ErrServiceClosed. A second
+// Shutdown waits the same way.
 func (s *Service) Shutdown(ctx context.Context) error {
-	defer releaseStore(s)
 	s.closed.Store(true)
-	idle := s.flight.close()
 	s.cancel()
-	for _, done := range []<-chan struct{}{idle, s.done} {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			s.logOwedLeft()
-			return ctx.Err()
-		}
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	return s.settleOwedAtShutdown(ctx)
 }
 
 // Authenticator returns Config.Authenticator.

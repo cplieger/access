@@ -11,29 +11,16 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// stepTicket is the head of every second step: the Rules, then ticket's
-// pending sign-in read without removing it, then its transport binding,
-// then rule for c. A ticket presented on the other transport than its own
-// is dropped, having crossed in clear or come from a plain response: a
-// plain c is access.ErrHTTPSRequired and a secure one access.ErrTokenInvalid.
-// So is a password's ticket under Rules.DisablePasswordLogin, as
-// access.ErrTokenInvalid. found is false for no live ticket, which each step
-// answers itself.
-func (s *Service) stepTicket(ticket access.Secret, c Client, rule plainRule) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
-	if r, err = s.begin(); err != nil {
+// stepTicket is the head of every second step: the Rules, then
+// access.ErrHTTPSRequired for a plain c, then ticket's pending sign-in read
+// without removing it. A password's ticket under Rules.DisablePasswordLogin
+// is dropped, as access.ErrTokenInvalid. found is false for no live ticket,
+// which each step answers itself.
+func (s *Service) stepTicket(ticket access.Secret, c Client) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
+	if r, err = s.beginOver(c.Secure); err != nil {
 		return opRules{}, pending{}, false, err
 	}
 	entry, found = s.pending.peekTicket(ticket.Reveal(), s.now())
-	if found && entry.ticket.secure != c.Secure {
-		s.pending.drop(ticket.Reveal())
-		if c.Secure {
-			return opRules{}, pending{}, false, access.ErrTokenInvalid
-		}
-		return opRules{}, pending{}, false, access.ErrHTTPSRequired
-	}
-	if err := s.transport(rule, c.Secure); err != nil {
-		return opRules{}, pending{}, false, err
-	}
 	if found && r.DisablePasswordLogin && entry.byPassword() {
 		s.pending.drop(ticket.Reveal())
 		return opRules{}, pending{}, false, access.ErrTokenInvalid
@@ -114,7 +101,7 @@ func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reser
 // access.ErrTokenInvalid. A wrong code keeps the ticket, and the first one
 // journals EventSecondFactorFailed.
 func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c, plainPerRequest)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return LoginResult{}, err
@@ -208,13 +195,13 @@ func refusedProof(err error, m access.Method) bool {
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
 // sign-in ticket names, at origin, limited to the user's passkeys under the
-// relying party's ID. Its refusals: stepTicket's under a secure-only rule;
-// no live ticket listing passkey, access.ErrTokenInvalid; passkeys off
+// relying party's ID. Its refusals: stepTicket's; no live ticket listing
+// passkey, access.ErrTokenInvalid; passkeys off
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
 // the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
 func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -261,13 +248,13 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	cer, ok := s.pending.take(ceremonyID, purposeSecondFactor, s.now())
 	if !ok {
-		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
+		if _, err := s.beginOver(c.Secure); err != nil {
 			return LoginResult{}, err
 		}
 		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return LoginResult{}, err

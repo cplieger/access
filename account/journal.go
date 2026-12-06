@@ -44,13 +44,9 @@ type journal struct {
 	s        *Service
 	sessions map[string]shown
 	keys     map[int64]shown
-	// agents is the user agent addOwed gave an entry, by index, which
-	// append keeps in place of the snapshot's.
-	agents  map[int]string
-	made    *shown // the session the run created; nil for none
-	ua      string // the origin's userAgent
-	entries []LogEntry
-	commits []func() // run once the change committed, in add order
+	made     *shown // the session the run created; nil for none
+	ua       string // the origin's userAgent
+	entries  []LogEntry
 }
 
 // change runs fn in one Store.Update as a logged change made by o. Each run
@@ -59,8 +55,8 @@ type journal struct {
 // then, and trims their classes to their caps, so a delete in fn never
 // blanks an actor and the order of add and created inside fn does not
 // matter. After the commit it dispatches each entry's Event, Seq set, in Seq
-// order, then runs the run's afterCommit functions. An append or trim error
-// rolls the change back and is answered like any store error.
+// order. An append or trim error rolls the change back and is answered like
+// any store error.
 func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journal) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	j := &journal{s: s}
 	err := s.update(ctx, func(tx Tx) error {
@@ -78,20 +74,13 @@ func (s *Service) change(ctx context.Context, o origin, fn func(tx Tx, j *journa
 		return err
 	}
 	s.dispatch(j.entries)
-	for _, f := range j.commits {
-		f()
-	}
 	return nil
 }
 
 func (j *journal) reset(ip netip.Addr) {
 	j.sessions, j.keys = map[string]shown{}, map[int64]shown{}
-	j.made, j.entries, j.commits, j.agents, j.ip = nil, nil, nil, nil, ip
+	j.made, j.entries, j.ip = nil, nil, ip
 }
-
-// afterCommit runs f once this run's change committed, never for a run the
-// store rolled back or an Update that failed.
-func (j *journal) afterCommit(f func()) { j.commits = append(j.commits, f) }
 
 // cacheActor caches a session actor's record before fn runs, as empty when
 // the session is already gone; a key actor's is cached by currentKeyActor.
@@ -128,19 +117,6 @@ func (j *journal) record(ev Event, class LogClass, detail string, at time.Time) 
 	j.entries = append(j.entries, LogEntry{At: at, IP: j.ip, Class: class, Detail: detail, Event: ev})
 }
 
-// addOwed is add for an entry recording e, an owed cancellation: it carries
-// e's operation, and the address and user agent of the request that sent
-// the secret, whichever request's change settles it.
-func (j *journal) addOwed(ev Event, e *owedCancel) { //nolint:gocritic // hugeParam: as add
-	j.add(ev)
-	i := len(j.entries) - 1
-	j.entries[i].IP, j.entries[i].Operation = e.ip, e.op
-	if j.agents == nil {
-		j.agents = map[int]string{}
-	}
-	j.agents[i] = e.userAgent
-}
-
 // created caches the session fn just wrote as the run's created session,
 // whose data every entry with the zero actor takes.
 func (j *journal) created(sess *access.Session) {
@@ -170,9 +146,6 @@ func (j *journal) append(ctx context.Context, tx Tx) error {
 			return fmt.Errorf("%w: %s", errUnlogged, e.Event.Kind)
 		}
 		e.ActorLabel, e.ActorUserAgent, e.ActorKeySuffix = sh.label, sh.userAgent, sh.keySuffix
-		if ua, ok := j.agents[i]; ok {
-			e.ActorUserAgent = ua
-		}
 	}
 	for i := range j.entries {
 		if err := tx.AppendLog(ctx, &j.entries[i]); err != nil {

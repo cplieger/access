@@ -20,7 +20,7 @@ type SessionLabel struct{ ID, Label string }
 // accepts under Authenticator.Timeouts, oldest first. p must be a full
 // session (ErrSessionRequired).
 func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return nil, err
 	}
 	if err := requireSession(p); err != nil {
@@ -45,7 +45,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 // (*TextError); a label that maps to empty clears it. A session of another
 // user, or none, is ErrNotFound.
 func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
 	if err := requireSession(p); err != nil {
@@ -65,7 +65,7 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 // with its EventSessionRevoked. A session of another
 // user, or none, is ErrNotFound.
 func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
 	if err := requireSession(p); err != nil {
@@ -85,7 +85,7 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 // a full session within Rules().RecentAuth. Its EventUserSessionsRevoked
 // names the ended IDs, when there were any.
 func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}

@@ -2,23 +2,10 @@ package account
 
 import "github.com/cplieger/access"
 
-// plainRule is an operation's answer to a plain request; docs/plain-http.md
-// owns which operation answers which.
-type plainRule int
-
-const (
-	plainAllowed    plainRule = iota // neither posture refuses it
-	plainPerRequest                  // only access.PostureSecure refuses it
-	plainRefused                     // both postures refuse it
-)
-
-// transport is access.ErrHTTPSRequired for a plain request (secure false)
-// that rule refuses under the Authenticator's posture.
-func (s *Service) transport(rule plainRule, secure bool) error {
-	switch {
-	case secure, rule == plainAllowed:
-		return nil
-	case rule == plainPerRequest && s.authn.Cookie().Posture == access.PosturePerRequest:
+// transport is access.ErrHTTPSRequired for a plain request (secure false):
+// no operation that takes, presents or issues a credential serves one.
+func transport(secure bool) error {
+	if secure {
 		return nil
 	}
 	return access.ErrHTTPSRequired
@@ -27,12 +14,12 @@ func (s *Service) transport(rule plainRule, secure bool) error {
 // beginOver is begin, then transport: an operation's head, ahead of every
 // other check, limiter charge and store read, so a refused plain request
 // costs nothing and its answer never depends on its input.
-func (s *Service) beginOver(rule plainRule, secure bool) (opRules, error) {
+func (s *Service) beginOver(secure bool) (opRules, error) {
 	r, err := s.begin()
 	if err != nil {
 		return opRules{}, err
 	}
-	if err := s.transport(rule, secure); err != nil {
+	if err := transport(secure); err != nil {
 		return opRules{}, err
 	}
 	return r, nil
