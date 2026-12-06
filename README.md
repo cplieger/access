@@ -214,6 +214,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 
 ## Documentation
 
+- [Security standard for apps built on access](docs/app-security-standard.md) sets the rules every app built on access follows, with the standard each rests on and the API that implements it, and ends with a reviewer checklist.
 - [Guarding your own routes](docs/gate.md) explains the gate's route classes, matching, codes, challenge and audit events.
 - [Configuration](docs/configuration.md) lists every setting and default, the cookie postures, the rate limiter's limits, the key permissions and the HTTP handlers' error contract.
 - [Plain HTTP](docs/plain-http.md) lists what a request without TLS may do under each cookie posture, and what binding a session to its transport protects.
