@@ -462,7 +462,7 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeRecentAuthRequired}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.DisableTOTP = true }}), arrange: func(t *testing.T, e *env) *http.Request {
 		e.createUser(t, "alice", access.RoleUser)
 		e.giveTOTP(t, "alice", e.sealer)
-		return e.post(t, route, "", e.staleSession(t, "alice", true))
+		return e.post(t, route, "", e.staleSession(t, "alice"))
 	}}
 	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}

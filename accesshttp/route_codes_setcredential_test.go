@@ -44,7 +44,7 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 	own := func(password string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice", true)
+			ticket, _ := e.temporaryTicket(t, "alice")
 			return e.setPassword(t, testOrigin, ticket, password)
 		}
 	}
@@ -82,7 +82,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 	}
 	ownTicket := func(t *testing.T, e *env) string {
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice", true)
+		ticket, _ := e.temporaryTicket(t, "alice")
 		return ticket
 	}
 	beginOwn := func(t *testing.T, e *env) *http.Request { return beginOf(t, e, ownTicket(t, e)) }

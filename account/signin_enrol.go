@@ -270,7 +270,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
-			refusals: func() error { return s.draftSetupHolds(ctx, r, c, &entry) },
+			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),
 		},
 		prepare: func(*ratelimit.Reservation) error {
@@ -479,7 +479,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
-			refusals: func() error { return s.draftSetupHolds(ctx, r, c, &entry) },
+			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),
 		},
 		prepare: func(*ratelimit.Reservation) error {

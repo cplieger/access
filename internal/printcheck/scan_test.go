@@ -1,6 +1,8 @@
 package printcheck
 
 import (
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -26,6 +28,11 @@ type resolved struct{}
 
 func (resolved) LogValue() slog.Value { return slog.StringValue("pa\"ss<&>") }
 
+// TestScan: a report names the sink and the secret's label and never
+// prints the secret (OWASP Logging Cheat Sheet, "Data to exclude", applied
+// to the test's own output), and a code matches in clear, hex (RFC 4648
+// §8), base64 at any offset (RFC 4648 §4 and §5) and percent-encoded
+// (RFC 3986 §2.1), never as its HMAC pad form.
 func TestScan(t *testing.T) {
 	t.Parallel()
 	t.Run("check", func(t *testing.T) {
@@ -33,20 +40,36 @@ func TestScan(t *testing.T) {
 		var s Scan
 		s.Add("a password", `pa"ss<&>`)
 		s.Add("an empty secret", "")
-		s.Code("123456")
+		s.Code("the code", "123456")
 		s.Read("a record", `msg=x password="pa\"ss<&>"`, `{"password":"pa\"ss\u003c\u0026\u003e"}`)
-		s.Read("a timestamp", "time=2026-12-02T12:34:56.1234567 id=1123456")
+		s.Read("a timestamp", "time=2026-12-02T12:34:56.1234567 id=1123456 pad=mnohij")
 		s.Read("an error", "code 123456 refused", "code=123456")
+		s.Read("an encoded code",
+			base64.StdEncoding.EncodeToString([]byte("123456")),
+			"t="+base64.RawURLEncoding.EncodeToString([]byte("x123456")),
+			base64.StdEncoding.EncodeToString([]byte("code:123456!")),
+			"hex="+hex.EncodeToString([]byte("123456")),
+			"q=%31%32%33%34%35%36")
 		r := &reports{TB: t}
 		s.Check(r)
 		want := []string{
-			`a record holds a password: msg=x password="pa\"ss<&>"`,
-			`a record holds a password: {"password":"pa\"ss\u003c\u0026\u003e"}`,
-			"an error holds the code 123456: code 123456 refused",
-			"an error holds the code 123456: code=123456",
+			"a record 0 holds a password",
+			"a record 1 holds a password",
+			"an error 0 holds the code",
+			"an error 1 holds the code",
+			"an encoded code 0 holds the code",
+			"an encoded code 1 holds the code",
+			"an encoded code 2 holds the code",
+			"an encoded code 3 holds the code",
+			"an encoded code 4 holds the code",
 		}
 		if !slices.Equal(r.got, want) {
 			t.Errorf("Check reported\n%q\nwant\n%q", r.got, want)
+		}
+		for _, line := range r.got {
+			if Leak(line, `pa"ss<&>`) || strings.Contains(line, "123456") {
+				t.Errorf("report %q prints the secret it found", line)
+			}
 		}
 	})
 	t.Run("records", func(t *testing.T) {

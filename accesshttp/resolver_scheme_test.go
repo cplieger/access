@@ -18,14 +18,13 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// clientResolution stands in for httpserver.ClientResolution, whose fields
-// it copies: core imports no fleet library.
+// clientResolution stands in for httpserver.ClientResolution, with the
+// fields of it the mapping reads: core imports no fleet library.
 type clientResolution struct {
 	IP, Peer            netip.Addr
 	PeerTrusted         bool
 	Forwarded           bool
 	UntrustedForwarding bool
-	IgnoredPublic       bool
 	ForwardedHTTPS      bool
 }
 

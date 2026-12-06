@@ -215,14 +215,14 @@ func (e *env) confirmedCookie(t testing.TB) *http.Cookie {
 	return e.confirmIn(t, newBrowser(t, e.notLinkedCookie(t)))
 }
 
-// notLinkedIn is notLinkedCookie run in b, so the pending cookie, which b
-// keeps, belongs to the session b holds.
-func (e *env) notLinkedIn(t testing.TB, b *browser) *http.Cookie {
+// notLinkedIn runs notLinkedCookie's flow in b, which keeps the pending
+// cookie, so it belongs to the session b holds.
+func (e *env) notLinkedIn(t testing.TB, b *browser) {
 	t.Helper()
 	rt := e.route(t, "authOIDCStartSignIn")
 	r := get(rt, "")
 	r.RemoteAddr = pendingStartRemote
-	return e.followToPending(t, b, location(t, b.send(rt, r)))
+	e.followToPending(t, b, location(t, b.send(rt, r)))
 }
 
 // linkConfirmedIn gives b, which holds a session, notLinkedIn confirmed in
@@ -297,12 +297,8 @@ func (e *env) flowCookieName() string {
 	return cfg.CookieName()
 }
 
-// pendingCookieName is the pending-link cookie's name on testOrigin.
-func (e *env) pendingCookieName() string { return e.pendingCookieNameOn(true) }
-
-// pendingCookieNameOn is the pending-link cookie's name on a request
-// secure as secure.
-func (e *env) pendingCookieNameOn(secure bool) string {
+// pendingCookieName is the pending-link cookie's name.
+func (e *env) pendingCookieName() string {
 	cfg := e.authn.Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
 	return cfg.CookieName()
 }

@@ -24,18 +24,16 @@ const (
 	pendingSeconds = 10 * 60
 )
 
-// jarNames are the four cookie names a request to an origin uses. The
-// flow cookie always takes the secure name.
+// jarNames are the four cookie names a request to the app uses.
 type jarNames struct{ session, device, flow, pending string }
 
-func (e *env) jarNames(origin string) jarNames {
-	secure := strings.HasPrefix(origin, "https://")
+func (e *env) jarNames() jarNames {
 	cfg := e.authn.Cookie()
-	name := func(suffix string, secure bool) string {
+	name := func(suffix string) string {
 		d := cfg.Derive(suffix, http.SameSiteLaxMode)
 		return d.CookieName()
 	}
-	return jarNames{session: cfg.CookieName(), device: name("device", secure), flow: name("oidc", true), pending: name("oidc_pending", secure)}
+	return jarNames{session: cfg.CookieName(), device: name("device"), flow: name("oidc"), pending: name("oidc_pending")}
 }
 
 // setCookies parses every Set-Cookie line of w, by cookie name.
@@ -55,15 +53,6 @@ func setCookies(t testing.TB, w *httptest.ResponseRecorder) map[string]*http.Coo
 	return out
 }
 
-// requireBrowserSession checks that c ends with the browser session: its
-// line carries neither Max-Age nor Expires.
-func requireBrowserSession(t testing.TB, c *http.Cookie) {
-	t.Helper()
-	if c.MaxAge != 0 || !c.Expires.IsZero() || strings.Contains(c.Raw, "Max-Age") || strings.Contains(c.Raw, "Expires") {
-		t.Errorf("session cookie %q, want neither Max-Age nor Expires", c.Raw)
-	}
-}
-
 // walked is what cookieWalk's browser was sent: the last cookie set under
 // each name, a clear excluded.
 type walked struct {
@@ -78,7 +67,7 @@ type walked struct {
 // holding four, its session still alice's.
 func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walked {
 	t.Helper()
-	n := e.jarNames(origin)
+	n := e.jarNames()
 	wk := walked{b: newBrowserAt(t, origin), set: map[string]*http.Cookie{}}
 	step := func(what string, rt Route, r *http.Request, status int, names ...string) (*httptest.ResponseRecorder, map[string]*http.Cookie) {
 		t.Helper()
@@ -138,7 +127,7 @@ func (e *env) meOf(t *testing.T, b *browser) MeResponse {
 // jarSession is b's session cookie.
 func (e *env) jarSession(t *testing.T, b *browser) *http.Cookie {
 	t.Helper()
-	name := e.jarNames(b.origin).session
+	name := e.jarNames().session
 	for _, c := range b.jar.Cookies(b.app) {
 		if c.Name == name {
 			return c
@@ -307,7 +296,7 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.createUser(t, "alice", access.RoleUser)
 		wk := e.cookieWalk(t, idp, testOrigin)
-		n := e.jarNames(testOrigin)
+		n := e.jarNames()
 		for name, seconds := range map[string]int{n.session: int(e.authn.Timeouts().Absolute / time.Second), n.device: deviceSeconds, n.flow: flowSeconds, n.pending: pendingSeconds} {
 			if c := wk.set[name]; c.MaxAge != seconds {
 				t.Errorf("%q, want Max-Age %d", c.Raw, seconds)

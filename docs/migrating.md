@@ -28,18 +28,24 @@ No session is made over plain HTTP any more, so a session no longer records its 
 - `CookieConfig.CookieName()`, `SetCookie(w, value, maxAge)`, `ReadCookie(r)` and `ClearCookie(w)` take no transport, since every cookie already took the one `__Host-` name with Secure. A positive `maxAge` is always kept.
 - `ratelimit.Limiter.DeviceCookie(acct, presented)` takes no transport, and `Reservation.KnownDevice` is removed: a device is known when `Reservation.Trusted` reports its valid cookie. A device cookie sealed by an earlier release no longer opens, so each browser is new to the limiter once, at its next sign-in. Under `RequireSecondFactor`, a person who holds no second factor yet then answers `enrol_needs_known_device` until a browser of theirs completes a sign-in; issue a temporary password to let them in.
 
-### 3. Set both route prefixes
+### 3. Delete the single sign-on sessions an earlier release signed in
+
+An earlier release stored a single sign-on session's sign-in time (`Session.AuthTime`) as the time of its callback, where this release stores the provider's `auth_time` ([step 6](#6-read-a-sessions-sign-in-time-as-optional)). A session that a silent provider sign-in made just before the upgrade, from a provider session hours old, would still pass `access.RequireRecentAuth` for the rest of `Rules.RecentAuth` after it, so its holder could change a password, a second factor or a key without a recent sign-in.
+
+- Before the first start on this release, delete every stored session whose `AuthMethod` is `oidc`: an earlier release set it on every single sign-on sign-in, link and step-up, and it stamped the callback time on each of them. Each person signs in through the provider once more. An app that never wired single sign-on holds none.
+
+### 4. Set both route prefixes
 
 `accesshttp.New` refuses a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under: `/` followed by one or more segments, such as `/api/auth` and `/api/auth/oidc`. An empty prefix, `/`, a trailing slash, an empty or dot segment, and any character outside RFC 3986's path characters or a `%` are refused, naming the field. An app that left `OIDCPrefix` empty, because it wires no single sign-on, sets it too: the single sign-on routes are among `Routes()` either way. Pass the same values to `accesshttp.Descriptors`, which lists the routes `New` mounts for them.
 
-### 4. Point single sign-on at the final token endpoint
+### 5. Point single sign-on at the final token endpoint
 
 The token exchange follows no redirect and no longer calls `oidc.Config.HTTPClient`'s `CheckRedirect`, as discovery and the key-set fetch already did not. A token endpoint that redirects is asked once more at the same address with the client's credentials in the body, as `golang.org/x/oauth2` does after any failed answer, and one that redirects again fails the callback with `access.ErrOIDCExchange`: `OIDCFinish` answers it, and the browser lands on `auth_error=auth_oidc_failed` (a link or step-up on its own page), a redirect that carries no reason. A 307 or 308 would send the code, the PKCE verifier and the client secret again to wherever it points.
 
 - If your provider's token endpoint redirects, configure the provider so its discovery document names the final address.
 - Delete any `CheckRedirect` you set only to refuse redirects on the token call; it is no longer asked.
 
-### 5. Read a session's sign-in time as optional
+### 6. Read a session's sign-in time as optional
 
 A single sign-on session's sign-in time is now the provider's `auth_time`, and a provider that states none leaves it unknown.
 
@@ -47,25 +53,25 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - `access.Principal.AuthTime` and `account.CurrentSession.AuthTime` may be zero for such a session, and `access.RequireRecentAuth` refuses it.
 - On the wire, `auth_time` in a session view and in `me`'s `session` is absent for such a session (`omitzero` on `accesshttp.SessionView.AuthTime` and `accesshttp.CurrentSessionView.AuthTime`). In `@cplieger/access`, `SessionView.auth_time` and `CurrentSessionView.auth_time` are optional: a screen that shows the time shows it as unknown when it is absent.
 
-### 6. Handle `confirm_required` on your own pending screen
+### 7. Handle `confirm_required` on your own pending screen
 
 `CreatePendingOIDC`, `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` now decide on the rules as they stand when they run, from the claims the callback verified ([The pending link](oidc.md#the-pending-link)). An app that mounts `accesshttp`'s pending routes and uses `@cplieger/ui`'s pending screen needs nothing here.
 
-- When the rules name a claim the pending cookie does not carry, the three answer `account.ErrConfirmRequired`, served as 401 `auth_oidc_failed` with reason `confirm_required`, and keep the cookie. Confirm the identity with the provider (step 7) and submit again; the confirm's callback seals a pending cookie carrying what the rules read now.
+- When the rules name a claim the pending cookie does not carry, the three answer `account.ErrConfirmRequired`, served as 401 `auth_oidc_failed` with reason `confirm_required`, and keep the cookie. Confirm the identity with the provider (step 8) and submit again; the confirm's callback seals a pending cookie carrying what the rules read now.
 - Carried claims the admission rule no longer admits answer `account.ErrNotAdmitted`, 403 `auth_forbidden` with reason `not_admitted`, from all three, where only the callback answered it before.
 - A pending cookie whose issuer is not the configured provider's answers `account.ErrNotFound`. A submit clears it; the pending read (`PendingOIDC`) writes no response, so it leaves the cookie.
 - `authOIDCCreatePending`, `authOIDCLinkByAdmin` and `authOIDCLinkPending` list `auth_oidc_failed` in their `Codes`, and the two links list `auth_forbidden` too; `accesshttp.Reasons()` gains `confirm_required` (`accesshttp.ReasonConfirmRequired`). A client that labels each code and reason adds them.
 
-### 7. Confirm a pending identity before linking it
+### 8. Confirm a pending identity before linking it
 
 `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` now link only a pending identity whose provider proof is fresh: its flow made the provider sign the person in again, within `Rules.RecentAuth` ([Confirming a pending identity](oidc.md#confirming-a-pending-identity)). A sign-in's pending identity never is, so both answer `account.ErrConfirmRequired` (401 `auth_oidc_failed`, reason `confirm_required`) for it, before any attempt is counted or hashed, and keep the cookie. `CreatePendingOIDC` is unchanged in this. An app that mounts `accesshttp` and uses `@cplieger/ui`'s pending screen at the matching release needs nothing here.
 
-- The new route `authOIDCStartConfirm` (`POST {OIDCPrefix}/start/confirm`, no body, `OIDCStartResponse`) runs `account.OIDCStartConfirm(c, w, r)`. Its callback lands on `Config.SignInPath` with `oidc=confirmed` and signs no one in. An app that serves the single sign-on routes itself mounts the start, and its callback handles the new `account.OutcomeConfirmed` the way it handles `account.OutcomeNotLinked`: the pending cookie is already set.
+- The new route `authOIDCStartConfirm` (`POST {OIDCPrefix}/start/confirm`, no body, `OIDCStartResponse`) runs `account.Service.OIDCStartConfirm(c, w, r)`. Its callback lands on `Config.SignInPath` with `oidc=confirmed` and signs no one in. An app that serves the single sign-on routes itself mounts the start, and its callback handles the new `account.OutcomeConfirmed` the way it handles `account.OutcomeNotLinked`: the pending cookie is already set.
 - `account.PendingLinkView.Fresh` and the always-present `fresh` field of `PendingLinkResponse` say whether the proof is within the recent sign-in window.
 - In `@cplieger/access`: `oidcStartConfirm()` on the client, the helper `confirmPendingLink(c)`, `readOIDCReturn`'s new `{ kind: "confirmed" }`, and the required `PendingLinkResponse.fresh`. A pending screen confirms before it submits a link whenever `fresh` is false, and after a `confirm_required` from any submit.
 - The flow cookie's format changed to carry the confirm's subject and a link's or step-up's session digest, so a single sign-on flow begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
 
-### 8. Link an existing account through the session's own link flow
+### 9. Link an existing account through the session's own link flow
 
 A pending identity now belongs to the browser session its callback ran in ([The browser session a pending link belongs to](oidc.md#the-browser-session-a-pending-link-belongs-to)), so a sign-out or any sign-in in that browser ends it: the pending read, the confirm and every submit answer `auth_not_found`, and the confirm and the submits clear the cookie. On a shared browser, the next person can no longer read, confirm, link or create from it.
 
@@ -73,14 +79,14 @@ A pending identity now belongs to the browser session its callback ran in ([The 
 - `LinkPendingOIDC` still links the pending identity for a browser that was signed in to the account before it went to the provider, once confirmed. Its proof must have been set or confirmed under that same session.
 - `LinkPendingOIDCByAdmin` and `CreatePendingOIDC` take the cookie only in the browser session it was set under, which on the pending screen is the signed-out one.
 
-### 9. Store the user's recovery generation
+### 10. Store the user's recovery generation
 
 `access.User` gains `RecoveryGeneration`, which `account` raises in the transaction of a temporary-password issue, `SetPassword`, a role, owner or enabled-state change, and the finish of a temporary password's pending sign-in. That pending sign-in finishes only while the value it was minted under is stored, so a copy of its ticket finishes nothing after any of them.
 
 - Store: `User.RecoveryGeneration` is stored and read back as written, by `CreateUser` and by `UpdateUser`. `accesstest.StoreContract` checks it under rule 20 (`rule_20_fidelity/write_read` and the new `rule_20_fidelity/update_read`).
 - A store of your own adds the field's column; a user stored before the upgrade reads zero, which needs no backfill.
 
-### 10. Finish a link or step-up on the session that began it
+### 11. Finish a link or step-up on the session that began it
 
 A single sign-on link or step-up commits only under the session it began on, with the token that session held at the begin ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)). An app that mounts `accesshttp` needs only the cookie step below.
 
@@ -93,7 +99,7 @@ A single sign-on link or step-up commits only under the session it began on, wit
 
 - A pending account creation takes the role the rules give when it runs, or the invite's role as stored then, never the role mapped at the callback.
 - A pending-link cookie set before the upgrade carries no provider binding, so it reads as absent, an invite's and a provisioning offer's alike: the pending read and every submit answer `auth_not_found`, and a submit clears it. The person signs in at the provider again, or, for an invite whose name was taken, follows the invite link again, since the invite was not used.
-- The pending read's `can_create` follows provisioning as it stands: an offer made at the callback reads false once provisioning is off, as the creation would refuse it, and then carries no `suggested_username`. An invite still offers it.
+- The pending read's `can_create` follows provisioning as it stands: an offer made at the callback reads false once provisioning is off, as the creation would refuse it, and then carries no `suggested_username`. An invite still offers it. In Go, `account.PendingLinkView.SuggestedUsername` is empty whenever `CanCreate` is false.
 - The confirm's callback refuses, with `auth_forbidden`, an identity the admission rule no longer admits, and clears the pending cookie.
 - A pending-link cookie is bound to the provider client that set it, a SHA-256 over the issuer, client ID and redirect URL (`wiring` carries it to `account`). After a change of client ID or redirect URL at the same issuer, the pending read and every submit answer `auth_not_found` and the submits clear the cookie, where the cookie of the old client still created or linked an account.
 - A creation, a link or an admin link refused with `auth_forbidden` and reason `not_admitted` now clears the pending cookie, where it kept the cookie. The person signs in at the provider again once admitted.
@@ -130,7 +136,7 @@ A single sign-on link or step-up commits only under the session it began on, wit
 - The refusals of an invalid `Rules.HTTPSOrigin`, `accesshttp.Config.Prefix` and `accesshttp.Config.OIDCPrefix` name the field and no longer quote the value, which can hold credentials or a query.
 - A single sign-on identity the admission rule (`Rules.OIDCAdmission`) refuses answers `auth_forbidden` (`account.ErrNotAdmitted`) at every callback, whether it is linked to an account, to a disabled one or to none, in a single-user app too. Before, a single-user app answered an unlinked or disabled identity `auth_invalid_credentials` and logged nothing; it now logs one `oidc_not_admitted` entry, naming the account only when the identity is linked to one. A refusal at a confirm, an invite or a pending submit also names the linked account now.
 - `account.Service.CheckSSOReady` is removed. Preview a mode change with `SSOReadiness`, whose `Readiness.Refusal` is the state refusal `ApplySSO` would give the reader, an owner session's own, and take `ApplySSO`'s answer for the rest: it refuses a principal that is no owner with `not_owner`, and an owner whose sign-in is older than `Rules.RecentAuth` with `auth_recent_auth_required`, writing nothing.
-- A single sign-on write reads `Config.Rules` and `Config.OIDC` again inside the transaction that writes, and decides admission, provisioning, the role mapping and a pending proof's freshness on that value: a sign-in that signs in or provisions, an invite acceptance, a link or step-up at its callback or continue, and the pending screen's create and both links. A reload published while the write waited on its store decides it. A provider switched or turned off in that window refuses the write, `auth_not_found` or `auth_oidc_unavailable`, and invalid rules refuse it as at any begin. Your `Rules` source is called once more for each of these writes.
+- A single sign-on write reads `Config.Rules` and `Config.OIDC` again inside the transaction that writes, and decides admission, provisioning, the role mapping and a pending proof's freshness on that value: a sign-in that signs in or provisions, an invite acceptance, a link or step-up at its callback, and the pending screen's create and both links. A reload published while the write waited on its store decides it. A provider switched or turned off in that window refuses the write, `auth_not_found` or `auth_oidc_unavailable`, and invalid rules refuse it as at any begin. Your `Rules` source is called once more for each of these writes.
 - An invite's account is created only when your `Policy` allows `OpCreateUser` (`ViaInvite`) for the role the invite holds when the transaction consumes it, for a password, a passkey and a single sign-on acceptance alike; a refusal spends nothing. Before, the Policy was asked for the role read before the write.
 - A pending proof is fresh only while its provider sign-in time lies between `Rules.RecentAuth` before now and now, so a clock stepped back behind a confirm answers `confirm_required`; both links check it again in the transaction that writes the link, and `LinkPendingOIDC` checks the session's own sign-in time there too (`auth_recent_auth_required`).
 - Every verification of a password, a temporary password or a recovery code holds one share of the hash budget, `HashCost` of the hasher's parameters, whatever hash is stored. A stored hash of a higher `HashCost`, made before the memory parameter was lowered, no longer verifies: `Verify` returns `ErrHashInvalid`, and the sign-in, admin link or recovery code answers as a wrong secret and logs an ERROR naming the fix. Before, its verification waited for its own cost, so a full budget answered `auth_busy` for that account alone. Raise `Argon2Params.Memory`, never lower it below that of stored hashes; if you lowered it, restore the old value until those users have signed in again.

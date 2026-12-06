@@ -17,13 +17,13 @@ import (
 // unconfirmed is an oidcFixture whose rig signs in subject-y, alice holding
 // a password, and the pending cookie a sign-in for subject-y left, not
 // confirmed.
-func unconfirmed(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcFixture, *access.User, *http.Cookie) {
+func unconfirmed(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcFixture, *http.Cookie) {
 	t.Helper()
 	subject := "subject-y"
 	idp.Subject = &subject
 	f := newOIDCFixture(t, newOIDCRig(t, idp), o)
-	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	return f, u, notLinked(t, f.svc, localClient, f.signInFlow(t))
+	passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	return f, notLinked(t, f.svc, localClient, f.signInFlow(t))
 }
 
 // unconfirmedIn is unconfirmed with alice signed in as pr and the sign-in
@@ -130,7 +130,7 @@ func TestOIDCConfirm(t *testing.T) {
 	})
 	t.Run("other_provider_account", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
+		f, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
 		*f.rig = *rigFor(t, "subject-z")
 		out, renewed, err := finishPending(t, f.svc, localClient, f.rig.confirmFlow(t, f.svc, cookie))
 		if !errors.Is(err, account.ErrInvalidCredentials) || renewed != nil {
@@ -140,7 +140,7 @@ func TestOIDCConfirm(t *testing.T) {
 	})
 	t.Run("pending_cookie_changed_since_the_start", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
+		f, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
 		other := account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-w"}})
 		cb := f.rig.confirmCallback(t, f.svc, cookie)
 		cb.r.AddCookie(other)
@@ -154,7 +154,7 @@ func TestOIDCConfirm(t *testing.T) {
 	// refused, not confirmed in its place.
 	t.Run("pending_identity_swapped_and_proved", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
+		f, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
 		*f.rig = *rigFor(t, "subject-w")
 		swapped := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity()})
 		cb := f.rig.confirmCallback(t, f.svc, cookie)
@@ -184,7 +184,7 @@ func TestOIDCConfirm(t *testing.T) {
 	})
 	t.Run("pending_cookie_gone_at_the_callback", func(t *testing.T) {
 		t.Parallel()
-		f, _, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
+		f, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
 		cb := f.rig.confirmCallback(t, f.svc, cookie)
 		if _, renewed, err := finishPending(t, f.svc, localClient, cb); !errors.Is(err, account.ErrNotFound) || renewed != nil {
 			t.Fatalf("a confirm returning with no pending cookie = %v, pending cookie %v; want ErrNotFound and none set", err, renewed)
@@ -197,7 +197,7 @@ func TestOIDCConfirm(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, _, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
+			f, cookie := unconfirmed(t, pwOptions{}, accesstest.IdPOptions{})
 			subject := "subject-y"
 			idp.Subject = &subject
 			*f.rig = *newOIDCRig(t, idp)
@@ -285,7 +285,7 @@ func TestOIDCConfirm(t *testing.T) {
 	t.Run("confirm_not_admitted", func(t *testing.T) {
 		t.Parallel()
 		live := newLiveRules(account.Rules{OIDCAdmission: staff})
-		f, _, cookie := unconfirmed(t, pwOptions{rules: live.get}, accesstest.IdPOptions{Groups: []string{"staff"}})
+		f, cookie := unconfirmed(t, pwOptions{rules: live.get}, accesstest.IdPOptions{Groups: []string{"staff"}})
 		live.edit(func(r *account.Rules) { r.OIDCAdmission = ops })
 		_, cleared, err := finishPending(t, f.svc, localClient, f.rig.confirmFlow(t, f.svc, cookie))
 		if !errors.Is(err, account.ErrNotAdmitted) || cleared == nil || cleared.MaxAge >= 0 {

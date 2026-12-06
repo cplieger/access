@@ -693,7 +693,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		sealed := e.notLinkedCookie(t)
 		rt := e.route(t, "authOIDCPending")
-		r := requestAt(plainOrigin, rt.Path, rt, "", &http.Cookie{Name: e.pendingCookieNameOn(false), Value: sealed.Value})
+		r := requestAt(plainOrigin, rt.Path, rt, "", &http.Cookie{Name: e.pendingCookieName(), Value: sealed.Value})
 		w := do(rt, r)
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired {
 			t.Errorf("plain pending read: status %d errors %+v body %q, want 403 auth_https_required", w.Code, errs, w.Body.String())

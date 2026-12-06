@@ -81,7 +81,7 @@ func (e *OIDCExchangeError) Error() string {
 }
 
 // Unwrap answers [ErrOIDCExchange].
-func (e *OIDCExchangeError) Unwrap() error { return ErrOIDCExchange }
+func (*OIDCExchangeError) Unwrap() error { return ErrOIDCExchange }
 
 // OIDCCallback is what the provider sent on its redirect to the callback
 // (RFC 6749 sections 4.1.2 and 4.1.2.1), decoded once by the caller.

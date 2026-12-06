@@ -50,7 +50,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 			t.Fatalf("RegisterPasskeyBegin beside an owner = %v", err)
 		}
 		removeUser(t, f.mem, root.ID)
-		if _, err := finishPasskeyRegistration(t, f, pc); !errors.Is(err, account.ErrRegistrationClosed) {
+		if err := finishPasskeyRegistration(t, f, pc); !errors.Is(err, account.ErrRegistrationClosed) {
 			t.Errorf("RegisterPasskeyFinish on an empty store = %v, want ErrRegistrationClosed", err)
 		}
 		requireNoUsers(t, f.mem)
@@ -99,8 +99,9 @@ func removeUser(t *testing.T, s *accesstest.MemStore, id int64) {
 
 // finishPasskeyRegistration answers pc's finish with a fresh device's
 // registration.
-func finishPasskeyRegistration(t *testing.T, f *sfFixture, pc account.PendingCeremony) (account.EnrolmentResult, error) {
+func finishPasskeyRegistration(t *testing.T, f *sfFixture, pc account.PendingCeremony) error {
 	t.Helper()
 	body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
-	return f.svc.RegisterPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
+	_, err := f.svc.RegisterPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
+	return err
 }

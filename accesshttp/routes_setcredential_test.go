@@ -15,15 +15,14 @@ import (
 const chosenPassword = "lantern orbit maple quiet 42" // gitleaks:allow (test fixture password)
 
 // temporaryTicket issues name a temporary password out of band and answers
-// it with the set_credential ticket its step 1 over the transport secure
-// names mints.
-func (e *env) temporaryTicket(t testing.TB, name string, secure bool) (ticket string, issued access.Secret) {
+// it with the set_credential ticket its step 1 mints.
+func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued access.Secret) {
 	t.Helper()
 	got, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, name).ID, account.TemporaryPasswordOptions{})
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword: %v", err)
 	}
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: secure}, account.Credentials{Username: name, Password: got.Password})
+	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: got.Password})
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
 		t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a set_credential ticket", out.Pending, err)
 	}
@@ -38,9 +37,8 @@ func (e *env) setPassword(t *testing.T, origin, ticket, password string) *http.R
 	return requestAt(origin, rt.Path, rt, jsonBody(t, SetPasswordRequest{Ticket: ticket, Password: password}))
 }
 
-// sessionCookieSet reports whether w set e's session cookie for the
-// transport secure names.
-func sessionCookieSet(e *env, w *httptest.ResponseRecorder, secure bool) bool {
+// sessionCookieSet reports whether w set e's session cookie.
+func sessionCookieSet(e *env, w *httptest.ResponseRecorder) bool {
 	cfg := e.authn.Cookie()
 	return slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == cfg.CookieName() && c.Value != "" })
 }
@@ -65,13 +63,13 @@ func TestLoginSetPassword(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice", true)
+		ticket, _ := e.temporaryTicket(t, "alice")
 		w := do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword))
 		out := signInOutcome(t, e, w)
 		if out.Pending != nil || out.SignedIn == nil || out.SignedIn.User.Username != "alice" || out.SignedIn.SessionID == "" {
 			t.Fatalf("answer %s, want {signed_in} for alice", w.Body.Bytes())
 		}
-		if !sessionCookieSet(e, w, true) {
+		if !sessionCookieSet(e, w) {
 			t.Errorf("Set-Cookie %v, want the secure session cookie", w.Result().Cookies())
 		}
 		login := do(e.route(t, "authLoginPassword"), e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: "alice", Password: chosenPassword})))
@@ -85,7 +83,7 @@ func TestLoginSetPassword(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, requireRule)
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice", true)
+		ticket, _ := e.temporaryTicket(t, "alice")
 		w := do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword))
 		out := signInOutcome(t, e, w)
 		if out.SignedIn != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol || !slices.Equal(out.Pending.Methods, []PendingMethod{PendingPasskey}) || out.Pending.Ticket == ticket {
@@ -103,7 +101,7 @@ func TestLoginSetPassword(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, issued := e.temporaryTicket(t, "alice", true)
+		ticket, issued := e.temporaryTicket(t, "alice")
 		got := e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, issued.Reveal())), access.CodePasswordRejected)
 		if got.Reason != string(access.PasswordIsTemporary) {
 			t.Errorf("reason %q, want %q", got.Reason, access.PasswordIsTemporary)
@@ -119,7 +117,7 @@ func TestLoginSetPassword(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, with(passkeys, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}))
 		e.createUser(t, "alice", access.RoleUser)
-		ticket, _ := e.temporaryTicket(t, "alice", true)
+		ticket, _ := e.temporaryTicket(t, "alice")
 		e.requireRefused(t, do(e.route(t, "authLoginSetPassword"), e.setPassword(t, testOrigin, ticket, chosenPassword)), access.CodePasswordLoginDisabled)
 		id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
 		w := do(e.route(t, "authLoginSetPasskeyFinish"), finish(e.route(t, "authLoginSetPasskeyFinish"), id, accesstest.NewPasskeyDevice(t).Register(options)))
@@ -140,7 +138,7 @@ func TestLoginSetPasskey(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, opts)
 			e.createUser(t, "alice", access.RoleUser)
-			ticket, _ := e.temporaryTicket(t, "alice", true)
+			ticket, _ := e.temporaryTicket(t, "alice")
 			id, options := e.begin(t, "authLoginSetPasskeyBegin", "", jsonBody(t, TicketRequest{Ticket: ticket}))
 			rt := e.route(t, "authLoginSetPasskeyFinish")
 			w := do(rt, finish(rt, id, accesstest.NewPasskeyDevice(t).Register(options)))
@@ -148,7 +146,7 @@ func TestLoginSetPasskey(t *testing.T) {
 			if out.Pending != nil || out.SignedIn == nil || out.SignedIn.User.Username != "alice" {
 				t.Fatalf("answer %s, want {signed_in} for alice", w.Body.Bytes())
 			}
-			if !sessionCookieSet(e, w, true) {
+			if !sessionCookieSet(e, w) {
 				t.Errorf("Set-Cookie %v, want the secure session cookie", w.Result().Cookies())
 			}
 			if pks, err := e.mem.PasskeysByUserID(t.Context(), e.user(t, "alice").ID); err != nil || len(pks) != 1 {

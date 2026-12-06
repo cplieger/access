@@ -3,7 +3,6 @@ package account_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -639,19 +638,4 @@ func TestTemporaryPasswordFullList(t *testing.T) {
 			t.Errorf("a newcomer once the ticket ended = %v, want admitted: the re-run held one place", err)
 		}
 	})
-}
-
-// downTransport fails every request while down is set, counting each.
-type downTransport struct {
-	inner http.RoundTripper
-	down  atomic.Bool
-	calls atomic.Int64
-}
-
-func (d *downTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if d.down.Load() {
-		d.calls.Add(1)
-		return nil, errors.New("test: the identity provider is down")
-	}
-	return d.inner.RoundTrip(r)
 }

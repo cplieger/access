@@ -236,7 +236,7 @@ func tokenAsked(ctx context.Context, r opRules, c Client) bool { //nolint:gocrit
 // ErrSetupTokenRequired once the rule asks c, the finish's client, for one.
 // A finish carrying the hash of the token its begin verified spends that
 // token instead.
-func (s *Service) tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.Hash) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.Hash) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
 	if spend.IsZero() && tokenAsked(ctx, r, c) {
 		return ErrSetupTokenRequired
 	}
@@ -245,9 +245,9 @@ func (s *Service) tokenlessSetupHolds(ctx context.Context, r opRules, c Client, 
 
 // draftSetupHolds is tokenlessSetupHolds for the enrolment finish of
 // entry, a setup draft's ticket; nil for every other ticket.
-func (s *Service) draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
+func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
 	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
-		return s.tokenlessSetupHolds(ctx, r, c, d.token)
+		return tokenlessSetupHolds(ctx, r, c, d.token)
 	}
 	return nil
 }

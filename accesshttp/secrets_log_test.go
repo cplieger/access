@@ -4,22 +4,24 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/printcheck"
+	"github.com/cplieger/access/oidc"
 )
 
 // TestNoSecretInLogsMounted runs the mounted routes with dummy secrets in
-// their bodies, cookies and Authorization headers: setup tokens, passwords
-// right and wrong, a temporary password, a ticket, session cookies and API
-// keys, malformed bodies and plain-HTTP refusals included. No log record,
-// Error the ErrorWriter gets or audit event may hold one (OWASP Logging
-// Cheat Sheet, "Data to exclude"). It swaps slog's default to catch the
-// loggers that fall back to it, so it does not run in parallel.
+// bodies, cookies and Authorization headers, tampered and malformed ones
+// included, and the single sign-on routes as ssoScan runs them. No log
+// record, ErrorWriter Error, audit event or stored security-log entry may
+// hold one (OWASP Logging Cheat Sheet, "Data to exclude"). It swaps slog's
+// default to catch the loggers that fall back to it, so it is serial.
 func TestNoSecretInLogsMounted(t *testing.T) {
 	defaults := capture.Default(t)
 	e := newEnv(t, with(strictCookie, envOptions{
@@ -97,7 +99,10 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	refused("the temporary password as the new one", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: issued.Password.Reveal()})))
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.Add("the chosen password", chosen)
-	session("set-password", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
+	set := session("set-password", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
+	tampered := &http.Cookie{Name: set.Name, Value: printcheck.Tampered(set.Value)}
+	scan.Add("a tampered session cookie", tampered.Value)
+	refused("a tampered session cookie", post("authMe", "", tampered))
 	refused("a spent temporary password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: issued.Password.Reveal()})))
 	refused("a spent ticket", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
 	refused("the session the issue ended", post("authMe", "", owner))
@@ -125,10 +130,12 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	scan.Add("an unknown session cookie", stale.Value)
 	refused("an unknown session cookie", post("authMe", "", stale))
 
-	records := printcheck.Records(t, defaults, e.logs)
-	errs, audits := e.errs.all(), e.audits.all()
-	if len(records) == 0 || len(errs) == 0 || len(audits) == 0 {
-		t.Fatalf("log records %d, errors %d, audit events %d; the scan would read nothing", len(records), len(errs), len(audits))
+	sso := ssoScan(t, &scan)
+	records := printcheck.Records(t, defaults, e.logs, sso.logs)
+	errs, audits := slices.Concat(e.errs.all(), sso.errs.all()), slices.Concat(e.audits.all(), sso.audits.all())
+	stored := slices.Concat(storedLog(t, e), storedLog(t, sso))
+	if len(records) == 0 || len(errs) == 0 || len(audits) == 0 || len(stored) == 0 {
+		t.Fatalf("log records %d, errors %d, audit events %d, stored entries %d; the scan would miss a sink", len(records), len(errs), len(audits), len(stored))
 	}
 	scan.Read("a log record", records...)
 	for _, er := range errs {
@@ -141,5 +148,101 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	for _, ev := range audits {
 		scan.Read("an audit event", fmt.Sprintf("%+v", ev), printcheck.JSON(t, ev))
 	}
+	for i := range stored {
+		scan.Read("a stored security-log entry", fmt.Sprintf("%+v", stored[i]), printcheck.JSON(t, stored[i]))
+	}
 	scan.Check(t)
+}
+
+// ssoScan runs the single sign-on routes on an env of its own, adding each
+// secret they carry to scan: a tampered pending and flow cookie, a sign-in,
+// and a token endpoint repeating the request's credentials in its error
+// (RFC 6749 §5.2).
+func ssoScan(t *testing.T, scan *printcheck.Scan) *env {
+	t.Helper()
+	e := newEnv(t, envOptions{})
+	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	scan.Add("the client secret", idp.ClientSecret())
+	flowSecrets := func(what string, cb *http.Request, b *browser) {
+		q := cb.URL.Query()
+		scan.Add(what+"'s code", q.Get("code"))
+		scan.Add(what+"'s state", q.Get("state"))
+		for _, c := range b.jar.Cookies(b.app) {
+			scan.Add(what+"'s cookie "+c.Name, c.Value)
+		}
+	}
+
+	b := newBrowser(t)
+	cb := authorize(t, idp, e.startSignIn(t, b, ""))
+	flowSecrets("a sign-in no account is linked to", cb, b)
+	w := e.callback(t, b, cb)
+	pending := cookieNamed(w, e.pendingCookieName())
+	if pending == nil || pending.Value == "" {
+		t.Fatalf("callback cookies %v, want the pending cookie", w.Result().Cookies())
+	}
+	scan.Add("the pending cookie", pending.Value)
+	forged := &http.Cookie{Name: pending.Name, Value: printcheck.Tampered(pending.Value)}
+	scan.Add("a tampered pending cookie", forged.Value)
+	rt := e.route(t, "authOIDCPending")
+	if w := do(rt, request(rt, "", forged)); w.Code != http.StatusNotFound {
+		t.Fatalf("the tampered pending cookie's read = %d %s, want 404", w.Code, w.Body.String())
+	}
+
+	e.createUser(t, "alice", access.RoleUser)
+	e.linkUser(t, "alice", idpIdentity(testIssuer))
+	b = newBrowser(t)
+	cb = authorize(t, idp, e.startSignIn(t, b, ""))
+	flowSecrets("a tampered flow", cb, b)
+	for _, c := range b.jar.Cookies(b.app) {
+		c.Value = printcheck.Tampered(c.Value)
+		scan.Add("a tampered flow cookie", c.Value)
+		b.jar.SetCookies(b.app, []*http.Cookie{c})
+	}
+	if loc := location(t, e.callback(t, b, cb)); !strings.Contains(loc, "auth_error=") {
+		t.Fatalf("the tampered flow's callback landed on %q, want an auth_error", loc)
+	}
+	b = newBrowser(t)
+	cb = authorize(t, idp, e.startSignIn(t, b, ""))
+	flowSecrets("a sign-in", cb, b)
+	w = e.callback(t, b, cb)
+	cfg := e.authn.Cookie()
+	if c := cookieNamed(w, cfg.CookieName()); c == nil || c.Value == "" {
+		t.Fatalf("the sign-in's callback = %d %v, want a session cookie", w.Code, w.Result().Cookies())
+	} else {
+		scan.Add("a single sign-on's session cookie", c.Value)
+	}
+
+	echo := &printcheck.EchoTokens{Base: idp.Client().Transport}
+	p, err := oidc.NewProvider(t.Context(), oidc.Config{
+		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
+		RedirectURL: testCallback, HTTPClient: &http.Client{Transport: echo}, Name: "Authelia",
+	})
+	if err != nil {
+		t.Fatalf("oidc.NewProvider: %v", err)
+	}
+	e.provider.Store(p)
+	b = newBrowser(t)
+	cb = authorize(t, idp, e.startSignIn(t, b, ""))
+	flowSecrets("an echoed exchange", cb, b)
+	if loc := location(t, e.callback(t, b, cb)); !strings.Contains(loc, "auth_error=auth_oidc_failed") {
+		t.Fatalf("the echoed exchange's callback landed on %q, want auth_error=auth_oidc_failed", loc)
+	}
+	sent := echo.Sent()
+	if len(sent) == 0 {
+		t.Fatal("the token exchange sent the echoing provider nothing")
+	}
+	for _, v := range sent {
+		scan.Add("a credential the token request sent", v)
+	}
+	return e
+}
+
+// storedLog is every security-log entry e's store holds.
+func storedLog(t *testing.T, e *env) []account.LogEntry {
+	t.Helper()
+	stored, err := e.mem.ListLog(t.Context(), account.LogRange{Limit: account.MaxLogPage})
+	if err != nil {
+		t.Fatalf("ListLog: %v", err)
+	}
+	return stored
 }

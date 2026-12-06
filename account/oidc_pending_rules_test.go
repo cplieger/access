@@ -4,11 +4,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +14,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/printcheck"
 	"github.com/cplieger/access/oidc"
 )
 
@@ -548,8 +547,10 @@ func TestPendingLinkRechecks(t *testing.T) {
 
 // TestPendingClaimsNeverLogged: OWASP Logging Cheat Sheet, "Data to
 // exclude": the claims the pending cookie carries are a person's directory
-// memberships, so no log record, error text or event of the pending paths
-// holds one of their values.
+// memberships, so no log record, error text, event or stored security-log
+// entry of the pending paths holds one of their values, and the cookie
+// holds none in any form printcheck.Leak names. Each link runs on a
+// confirmed cookie, so it reaches the carried claims and refuses on them.
 func TestPendingClaimsNeverLogged(t *testing.T) {
 	t.Parallel()
 	const secretGroup = "zq-confidential-group-4c1e"
@@ -560,55 +561,62 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 	mustOwner(t, f.mem, "root")
 	alice := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
 	var errs []error
-	cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
-	_, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie))
-	errs = append(errs, err)
+	refused := func(what string, err, want error) {
+		t.Helper()
+		if !errors.Is(err, want) {
+			t.Errorf("%s = %v, want %v", what, err, want)
+		}
+		errs = append(errs, err)
+	}
+	signedOut := notLinked(t, f.svc, localClient, f.signInFlow(t))
+	_, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), signedOut))
+	if err != nil {
+		t.Fatalf("PendingOIDC = %v", err)
+	}
 	pr, _ := f.signedInVia(t, alice, access.MethodPassword)
-	for _, change := range []func(*account.Rules){
-		func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} },
-		func(r *account.Rules) { r.OIDCAdmission.Claim = "roles" },
-		func(r *account.Rules) { r.Provisioning.RoleClaim = "roles" },
+	cookies := map[string]*http.Cookie{
+		"created": signedOut,
+		"linked":  f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr),
+		"admin":   f.confirmed(t, signedOut),
+	}
+	for _, tc := range []struct {
+		change func(*account.Rules)
+		name   string
+		want   error
+	}{
+		{name: "values_no_longer_admitted", change: func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} }, want: account.ErrNotAdmitted},
+		{name: "admission_claim_not_carried", change: func(r *account.Rules) { r.OIDCAdmission.Claim = "roles" }, want: account.ErrConfirmRequired},
 	} {
 		live.set(at)
-		live.edit(change)
-		_, _, err := createPending(t, f.svc, localClient, cookie, "picked")
-		errs = append(errs, err)
-		_, _, _, err = (&pendingFixture{oidcFixture: f, u: alice}).linkPending(t, pr, cookie)
-		errs = append(errs, err)
-		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "alice", access.NewSecret("not-a-temporary-password"))
-		errs = append(errs, err)
+		live.edit(tc.change)
+		_, _, err := createPending(t, f.svc, localClient, cookies["created"], "picked")
+		refused(tc.name+": CreatePendingOIDC", err, tc.want)
+		_, _, _, err = (&pendingFixture{oidcFixture: f, u: alice}).linkPending(t, pr, cookies["linked"])
+		refused(tc.name+": LinkPendingOIDC", err, tc.want)
+		_, err = f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookies["admin"]), "alice", access.NewSecret("not-a-temporary-password"))
+		refused(tc.name+": LinkPendingOIDCByAdmin", err, tc.want)
 	}
 	live.set(at)
+	live.edit(func(r *account.Rules) { r.Provisioning.RoleClaim = "roles" })
+	_, _, err = createPending(t, f.svc, localClient, cookies["created"], "picked")
+	refused("role claim not carried: CreatePendingOIDC", err, account.ErrConfirmRequired)
+	live.set(at)
+	requireUnlinked(t, f, alice)
 	wide := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: manyGroups(secretGroup, "staff")}), pwOptions{rules: live.get})
 	notLinked(t, wide.svc, localClient, wide.signInFlow(t))
-	for _, fx := range []*oidcFixture{f, wide} {
-		for _, rec := range fx.logs.Records("") {
-			line := rec.Message
-			rec.Attrs(func(a slog.Attr) bool {
-				line += " " + a.String()
-				return true
-			})
-			if strings.Contains(line, secretGroup) {
-				t.Errorf("log record %q holds a carried claim value", line)
-			}
-		}
-		for _, ev := range fx.events.all() {
-			if s := fmt.Sprintf("%+v", ev); strings.Contains(s, secretGroup) {
-				t.Errorf("event %s holds a carried claim value", s)
-			}
-		}
+	if len(notAdmittedEvents(f)) != 3 {
+		t.Errorf("oidc_not_admitted events %d, want one per refused submit", len(notAdmittedEvents(f)))
 	}
+	var scan secretScan
+	scan.add("a carried claim value", secretGroup)
+	scan.sinks(t, printcheck.Records(t, f.logs, wide.logs), slices.Concat(f.events.all(), wide.events.all()), slices.Concat(logOf(t, f.mem), logOf(t, wide.mem)))
 	for _, err := range errs {
-		if err != nil && strings.Contains(err.Error(), secretGroup) {
-			t.Errorf("error %q holds a carried claim value", err)
-		}
+		scan.refused(t, "a pending submit", err)
 	}
-	if len(notAdmittedEvents(f)) == 0 {
-		t.Error("no pending refusal was journalled: the paths above did not run")
+	for name, c := range cookies {
+		scan.Read("the "+name+" pending cookie", c.Value)
 	}
-	if strings.Contains(cookie.Value, secretGroup) {
-		t.Error("the pending cookie holds a carried claim value in the clear")
-	}
+	scan.Check(t)
 }
 
 // TestPendingViewOffersWhatCreateDoes: the pending view's CanCreate holds

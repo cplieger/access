@@ -9,10 +9,9 @@ import (
 	"github.com/cplieger/access"
 )
 
-// staleSession stores a full password session of name on the transport
-// secure names, signed in two hours ago and active now, and returns its
-// cookie under that transport's name.
-func (e *env) staleSession(t *testing.T, name string, secure bool) *http.Cookie {
+// staleSession stores a full password session of name, signed in two
+// hours ago and active now, and returns its cookie.
+func (e *env) staleSession(t *testing.T, name string) *http.Cookie {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	now := time.Now()
@@ -51,7 +50,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 	t.Run("stale_no_reason", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
 		e.createUser(t, "alice", access.RoleUser)
-		code, errs := set(t, e, testOrigin, e.staleSession(t, "alice", true))
+		code, errs := set(t, e, testOrigin, e.staleSession(t, "alice"))
 		if code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRecentAuthRequired || errs[0].Reason != "" {
 			t.Errorf("stale secure authPasswordSet: status %d, errors %+v; want 403 auth_recent_auth_required with no reason", code, errs)
 		}
@@ -59,7 +58,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 	t.Run("sign_in_replaces_presented", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
 		e.createUser(t, "alice", access.RoleUser)
-		stale := e.staleSession(t, "alice", true)
+		stale := e.staleSession(t, "alice")
 		rt := e.route(t, "authLoginPassword")
 		w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), stale))
 		if w.Code != http.StatusOK {

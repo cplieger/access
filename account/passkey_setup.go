@@ -92,7 +92,7 @@ func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID s
 			if entry, ok = s.pending.take(ceremonyID, purposeSetup, now); !ok {
 				return access.ErrCeremonyInvalid
 			}
-			if err := s.tokenlessSetupHolds(ctx, r, c, entry.setupToken); err != nil {
+			if err := tokenlessSetupHolds(ctx, r, c, entry.setupToken); err != nil {
 				return err
 			}
 			var verifyErr error

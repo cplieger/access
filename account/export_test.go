@@ -49,9 +49,6 @@ func SweepRegistrations(ctx context.Context, s *Service) int {
 	return s.sweepRegistrations(ctx, s.now())
 }
 
-// SweepOnce runs one sweep pass, as each tick does.
-func SweepOnce(ctx context.Context, s *Service) { s.sweep(ctx) }
-
 // SweepLog runs the log leg once at Config.Now, as the sweep does.
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
 
@@ -117,19 +114,6 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		t.Fatalf("setPending set %d cookies, want 1", len(cookies))
 	}
 	return cookies[0]
-}
-
-// UnboundPendingCookie is a fresh pending cookie for id sealed with no
-// provider binding, as one set before the binding was sealed.
-func UnboundPendingCookie(t testing.TB, s *Service, id access.OIDCIdentity) *http.Cookie {
-	t.Helper()
-	at := s.now().Unix()
-	cfg := s.pendingCookie()
-	sealed, _, err := s.sealPending(cfg, &pendingLink{Issuer: id.Issuer, Subject: id.Subject, Forced: true, AuthTime: &at}, s.now().Add(pendingLinkLifetime))
-	if err != nil {
-		t.Fatalf("sealPending: %v", err)
-	}
-	return &http.Cookie{Name: cfg.CookieName(), Value: sealed}
 }
 
 // PendingMembers is the JSON object cookie, a pending cookie of s, seals,

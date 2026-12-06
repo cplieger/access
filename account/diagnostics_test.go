@@ -101,14 +101,6 @@ func attrsOf(r *slog.Record) map[string]slog.Value {
 	return m
 }
 
-// userIDOf is attrs' user_id, or 0 when it holds none.
-func userIDOf(attrs map[string]slog.Value) int64 {
-	if v, ok := attrs["user_id"]; ok && v.Kind() == slog.KindInt64 {
-		return v.Int64()
-	}
-	return 0
-}
-
 // requireNoForeignText fails for each record of rec holding foreignText,
 // naming the record by its message alone.
 func requireNoForeignText(t *testing.T, rec *capture.Recorder) {
@@ -134,18 +126,6 @@ func logRecords(t *testing.T, rec *capture.Recorder, level slog.Level, msg strin
 		t.Fatalf("no %s record holds %q", level, msg)
 	}
 	return got
-}
-
-// requireClassed checks every record of rec at level holding msg carries
-// err_class driverClass and, when userID is not 0, user_id.
-func requireClassed(t *testing.T, rec *capture.Recorder, level slog.Level, msg string, userID int64) {
-	t.Helper()
-	for _, r := range logRecords(t, rec, level, msg) {
-		attrs := attrsOf(&r)
-		if attrs["err_class"].String() != driverClass || userID != 0 && userIDOf(attrs) != userID {
-			t.Errorf("the %s %q carries %v, want err_class %s and user_id %d", level, msg, attrs, driverClass, userID)
-		}
-	}
 }
 
 // requirePanicNamed checks r names the panic by its type, typ, and the stack
