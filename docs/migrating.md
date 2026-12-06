@@ -13,24 +13,33 @@ access takes no credential over plain HTTP ([HTTPS only](plain-http.md)). `Cooki
 - Delete `Posture` from your `CookieConfig`.
 - Serve your app's own port over HTTPS too, with a self-signed certificate when it has no other, so an admin can still sign in at `https://<address>:<port>` while the reverse proxy is down. A LAN client, a Prometheus scraper with an API key included, that reached the app over plain HTTP moves to an HTTPS address.
 - Delete `HTTPS` from your `gate.Route` rows: the field is removed, since every authenticating row already refuses a plain request.
-- A session signed in over plain HTTP under `PosturePerRequest` is refused over plain HTTP, and over HTTPS answers 401 `auth_session_expired` with reason `transport_changed` and is revoked: the person signs in again over HTTPS.
 - Removed with the plain-HTTP rules: `account.State.PlainSession` and `TemporaryPasswordHTTPSOnly`, `Service.TemporaryPasswordHTTPSOnly`, `account.ErrTemporaryPasswordExposed`, `account.Event.Plain`, and in `accesshttp` `PlainSessionView`, `StateResponse.PlainSession` and `TemporaryPasswordHTTPSOnly`, `TemporaryPasswordResponse.HTTPSOnly`, `LogEntryView.Plain` and `ReasonTemporaryPasswordExposed`. On the wire, `plain_session` and `temporary_password_https_only` leave `StateResponse`, `https_only` leaves `TemporaryPasswordResponse`, `plain` leaves a security-log entry, and the reason `temporary_password_exposed` is gone. In `@cplieger/access`, `PlainSessionView` and those fields go from the types and their strict decoders; `looksLikeTemporaryPassword` stays.
-- `access.RequireRecentAuth` refuses a principal whose `Secure` is false with `ErrHTTPSRequired`, however fresh its sign-in, so the reason `sign_in_again` is gone: `access.ReasonSignInAgain` is removed, `ErrorReasons` lists `transport_changed` alone, and in `@cplieger/access` `StepUpOptions.signInAgain` is removed and `withStepUp` returns any refusal with a reason as `done`.
+- `access.RequireRecentAuth` refuses a principal whose `Secure` is false with `ErrHTTPSRequired`, however fresh its sign-in, so the reason `sign_in_again` is gone: `access.ReasonSignInAgain` is removed, and in `@cplieger/access` `StepUpOptions.signInAgain` is removed and `withStepUp` returns any refusal with a reason as `done`.
 - `Rules.Validate` no longer refuses `RequireSecondFactor` without `Rules.HTTPSOrigin`: no step of the rule can run over plain HTTP, so the address has nothing to gate.
 - `account.New` no longer logs a WARN about a missing `Rules.HTTPSOrigin`. `Rules.HTTPSOrigin` stays the address `State` answers a plain request with, so its screen can link there.
 
-### 2. Set both route prefixes
+### 2. Delete the sessions signed in over plain HTTP
+
+No session is made over plain HTTP any more, so a session no longer records its transport. `access.Session.Secure` is removed, with the plain-session limits `access.PlainSessionIdle` and `access.PlainSessionAbsolute` and the refusal of a session presented on the other transport. A session an earlier release signed in over plain HTTP, under `PosturePerRequest`, sent its token across the network in clear, and nothing now tells it apart: presented over HTTPS it would live under your idle and absolute timeouts.
+
+- Before the first start on this release, delete every stored session whose `Secure` is false, then drop the field from your store. An app that never set `PosturePerRequest` holds none, and `accesstest.MemStore` keeps nothing across a restart. A store that cannot tell its sessions apart deletes them all instead, and each person signs in once more.
+- A custom store stops writing and reading `Session.Secure`; the store contract no longer checks it.
+- Removed with it: `access.ErrSessionTransport`, `access.ReasonTransportChanged` and `access.ErrorReasons`, which listed only that reason; `access.SessionRevoker`, `Authenticator.UseSessionRevoker`, `account.Service.RevokeTransportMismatch` and `account.LogDetailTransportChanged`; `account.CurrentSession.Secure`, `accesshttp.SessionView.Secure` and `accesshttp.CurrentSessionView.Secure`. On the wire, `secure` leaves every session view and the session in `me`'s answer, and the reason `transport_changed` is gone. In `@cplieger/access`, `SessionView.secure` and `CurrentSessionView.secure` go from the types and their strict decoders, and `REASONS` loses `transport_changed`. `StateResponse.secure` stays: the state route still answers a plain request.
+- `CookieConfig.CookieName()`, `SetCookie(w, value, maxAge)`, `ReadCookie(r)` and `ClearCookie(w)` take no transport, since every cookie already took the one `__Host-` name with Secure. A positive `maxAge` is always kept.
+- `ratelimit.Limiter.DeviceCookie(acct, presented)` takes no transport, and `Reservation.KnownDevice` is removed: a device is known when `Reservation.Trusted` reports its valid cookie. A device cookie sealed by an earlier release no longer opens, so each browser is new to the limiter once, at its next sign-in. Under `RequireSecondFactor`, a person who holds no second factor yet then answers `enrol_needs_known_device` until a browser of theirs completes a sign-in; issue a temporary password to let them in.
+
+### 3. Set both route prefixes
 
 `accesshttp.New` refuses a `Prefix` or `OIDCPrefix` that is not a path to mount the routes under: `/` followed by one or more segments, such as `/api/auth` and `/api/auth/oidc`. An empty prefix, `/`, a trailing slash, an empty or dot segment, and any character outside RFC 3986's path characters or a `%` are refused, naming the field. An app that left `OIDCPrefix` empty, because it wires no single sign-on, sets it too: the single sign-on routes are among `Routes()` either way. Pass the same values to `accesshttp.Descriptors`, which lists the routes `New` mounts for them.
 
-### 3. Point single sign-on at the final token endpoint
+### 4. Point single sign-on at the final token endpoint
 
 The token exchange follows no redirect and no longer calls `oidc.Config.HTTPClient`'s `CheckRedirect`, as discovery and the key-set fetch already did not. A token endpoint that redirects is asked once more at the same address with the client's credentials in the body, as `golang.org/x/oauth2` does after any failed answer, and one that redirects again fails the callback with `access.ErrOIDCExchange`: `OIDCFinish` answers it, and the browser lands on `auth_error=auth_oidc_failed` (a link or step-up on its own page), a redirect that carries no reason. A 307 or 308 would send the code, the PKCE verifier and the client secret again to wherever it points.
 
 - If your provider's token endpoint redirects, configure the provider so its discovery document names the final address.
 - Delete any `CheckRedirect` you set only to refuse redirects on the token call; it is no longer asked.
 
-### 4. Read a session's sign-in time as optional
+### 5. Read a session's sign-in time as optional
 
 A single sign-on session's sign-in time is now the provider's `auth_time`, and a provider that states none leaves it unknown.
 
@@ -38,7 +47,7 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - `access.Principal.AuthTime` and `account.CurrentSession.AuthTime` may be zero for such a session, and `access.RequireRecentAuth` refuses it.
 - On the wire, `auth_time` in a session view and in `me`'s `session` is absent for such a session (`omitzero` on `accesshttp.SessionView.AuthTime` and `accesshttp.CurrentSessionView.AuthTime`). In `@cplieger/access`, `SessionView.auth_time` and `CurrentSessionView.auth_time` are optional: a screen that shows the time shows it as unknown when it is absent.
 
-### 5. Handle `confirm_required` on your own pending screen
+### 6. Handle `confirm_required` on your own pending screen
 
 `CreatePendingOIDC`, `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` now decide on the rules as they stand when they run, from the claims the callback verified ([The pending link](oidc.md#the-pending-link)). An app that mounts `accesshttp`'s pending routes and uses `@cplieger/ui`'s pending screen needs nothing here.
 
@@ -47,7 +56,7 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - A pending cookie whose issuer is not the configured provider's answers `account.ErrNotFound`. A submit clears it; the pending read (`PendingOIDC`) writes no response, so it leaves the cookie.
 - `authOIDCCreatePending`, `authOIDCLinkByAdmin` and `authOIDCLinkPending` list `auth_oidc_failed` in their `Codes`, and the two links list `auth_forbidden` too; `accesshttp.Reasons()` gains `confirm_required` (`accesshttp.ReasonConfirmRequired`). A client that labels each code and reason adds them.
 
-### 6. Confirm a pending identity before linking it
+### 7. Confirm a pending identity before linking it
 
 `LinkPendingOIDC` and `LinkPendingOIDCByAdmin` now link only a pending identity whose provider proof is fresh: its flow made the provider sign the person in again, within `Rules.RecentAuth` ([Confirming a pending identity](oidc.md#confirming-a-pending-identity)). A sign-in's pending identity never is, so both answer `account.ErrConfirmRequired` (401 `auth_oidc_failed`, reason `confirm_required`) for it, before any attempt is counted or hashed, and keep the cookie. `CreatePendingOIDC` is unchanged in this. An app that mounts `accesshttp` and uses `@cplieger/ui`'s pending screen at the matching release needs nothing here.
 
@@ -57,14 +66,14 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 - In `@cplieger/access`: `oidcStartConfirm(r: PendingConfirmRequest)` on the client, the helper `confirmPendingLink(c, intent, username?)`, the types `PendingConfirmRequest` and `ConfirmIntent` with `parsePendingConfirmRequest`, `readOIDCReturn`'s new `{ kind: "confirmed" }`, and the required `PendingLinkResponse.fresh`. A pending screen confirms with the intent it is about to submit before it submits a link whenever `fresh` is false, and after a `confirm_required` from any submit.
 - The flow cookie's format changed to carry the confirm's subject and binding, and a link's or step-up's session digest, so a single sign-on flow begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
 
-### 7. Store the user's recovery generation
+### 8. Store the user's recovery generation
 
 `access.User` gains `RecoveryGeneration`, which `account` raises in the transaction of a temporary-password issue, `SetPassword`, a role, owner or enabled-state change, and the finish of a temporary password's pending sign-in. That pending sign-in finishes only while the value it was minted under is stored, so a copy of its ticket finishes nothing after any of them.
 
 - Store: `User.RecoveryGeneration` is stored and read back as written, by `CreateUser` and by `UpdateUser`. `accesstest.StoreContract` checks it under rule 20 (`rule_20_fidelity/write_read` and the new `rule_20_fidelity/update_read`).
 - A store of your own adds the field's column; a user stored before the upgrade reads zero, which needs no backfill.
 
-### 8. Store pending single sign-on attempts
+### 9. Store pending single sign-on attempts
 
 Each pending-link cookie now belongs to one attempt, and the store keeps which attempt of an identity is live ([The pending attempt](oidc.md#the-pending-attempt)): a newer not-linked callback or confirm supersedes it, an admission refusal ends it, and a link or creation consumes it, so a copy of an older cookie answers `auth_not_found` on every submit and is cleared.
 
@@ -72,7 +81,7 @@ Each pending-link cookie now belongs to one attempt, and the store keeps which a
 - Store: `Sweeper.CleanupExpiredPendingAttempts(ctx, now)` deletes every record whose `ExpiresAt` is not after `now` and returns how many it deleted; the sweep calls it once a tick and logs the count as `attempts` on `account: sweep finished`. `accesstest.StoreContract` checks it under `rule_27_pending_attempts/cleanup`.
 - A store of your own adds the table, keyed by `Key`. A pending-link cookie set before the upgrade carries no attempt and answers `auth_not_found`, so the person signs in at the provider again; nothing needs a backfill.
 
-### 9. Finish a link or step-up on the session that began it
+### 10. Finish a link or step-up on the session that began it
 
 A single sign-on link or step-up commits only under the session it began on, with the token that session held at the begin ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)). An app that mounts `accesshttp` and uses `@cplieger/ui` at the matching release needs nothing beyond the client step below.
 

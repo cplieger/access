@@ -164,7 +164,7 @@ func serveOIDCContinue(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, out.Issued)
+	h.setIssued(c.w, out.Issued)
 	switch out.Kind {
 	case account.OutcomeLinked:
 		c.answer(OIDCContinueResponse{Outcome: ContinueLinked})
@@ -181,14 +181,14 @@ func serveOIDCContinue(h *Handler, c *call) error {
 func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 	switch out.Kind {
 	case account.OutcomeSignedIn:
-		h.setSignedIn(c.w, c.client.Secure, out.SignedIn)
+		h.setSignedIn(c.w, out.SignedIn)
 		h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 		c.redirect(out.Redirect)
 	case account.OutcomeLinked:
-		h.setIssued(c.w, c.client.Secure, out.Issued)
+		h.setIssued(c.w, out.Issued)
 		c.redirect(withMarker(out.Redirect, markerOIDC, oidcLinked))
 	case account.OutcomeSteppedUp:
-		h.setIssued(c.w, c.client.Secure, out.Issued)
+		h.setIssued(c.w, out.Issued)
 		h.auditSuccess(c, nil, out.Issued.Session)
 		c.redirect(withMarker(out.Redirect, markerOIDC, oidcSteppedUp))
 	case account.OutcomeNotLinked:
@@ -263,7 +263,7 @@ func serveOIDCLinkPending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, is)
+	h.setIssued(c.w, is)
 	c.answer(meResponse(&me))
 	return nil
 }

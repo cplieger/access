@@ -56,7 +56,7 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 		t.Helper()
 		name := e.authn.Cookie()
 		for _, c := range w.Result().Cookies() {
-			if c.Name == name.CookieName(true) && c.Value != "" {
+			if c.Name == name.CookieName() && c.Value != "" {
 				scan.Add(what+"'s session cookie", c.Value)
 				return c
 			}

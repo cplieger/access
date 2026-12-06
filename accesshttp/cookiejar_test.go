@@ -33,9 +33,9 @@ func (e *env) jarNames(origin string) jarNames {
 	cfg := e.authn.Cookie()
 	name := func(suffix string, secure bool) string {
 		d := cfg.Derive(suffix, http.SameSiteLaxMode)
-		return d.CookieName(secure)
+		return d.CookieName()
 	}
-	return jarNames{session: cfg.CookieName(secure), device: name("device", secure), flow: name("oidc", true), pending: name("oidc_pending", secure)}
+	return jarNames{session: cfg.CookieName(), device: name("device", secure), flow: name("oidc", true), pending: name("oidc_pending", secure)}
 }
 
 // setCookies parses every Set-Cookie line of w, by cookie name.

@@ -469,7 +469,6 @@ type CurrentSessionView struct {
 	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
 	ID               string        `json:"id"`
 	Method           access.Method `json:"method"`
-	Secure           bool          `json:"secure"`
 }
 
 // MeResponse is the signed-in user's own view.
@@ -526,7 +525,6 @@ type SessionView struct {
 	LastIP           string        `json:"last_ip,omitempty"`
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
-	Secure           bool          `json:"secure"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -718,7 +716,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	return SessionView{
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime,
-		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, Secure: s.Secure,
+		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
 	}
 }
 
@@ -803,7 +801,7 @@ func meResponse(m *account.Me) MeResponse {
 		Methods: methodsView(m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime,
-			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline, Secure: m.Current.Secure,
+			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,
 		SSOOnly:     m.SSOOnly,

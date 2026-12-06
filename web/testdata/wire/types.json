@@ -273,9 +273,6 @@
             "bypass"
           ],
           "open": true
-        },
-        {
-          "name": "secure"
         }
       ]
     },
@@ -1104,9 +1101,6 @@
     },
     {
       "name": "current"
-    },
-    {
-      "name": "secure"
     }
   ],
   "SetPasswordRequest": [

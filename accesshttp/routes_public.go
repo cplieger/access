@@ -17,7 +17,7 @@ func canonical(username string) string {
 
 // signedIn sets the new session's cookies and answers SignedInResponse.
 func (h *Handler) signedIn(c *call, s account.SignedIn) { //nolint:gocritic // hugeParam: account's own result, read once
-	h.setSignedIn(c.w, c.client.Secure, s)
+	h.setSignedIn(c.w, s)
 	h.auditSuccess(c, s.User, s.Session)
 	c.answer(signedInResponse(s))
 }
@@ -114,7 +114,7 @@ func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInRespons
 		h.emit(c, access.AuditEvent{Kind: "pending", Username: c.username, Method: access.MethodPassword})
 		return nil, pendingView(p)
 	}
-	h.setSignedIn(c.w, c.client.Secure, out.SignedIn)
+	h.setSignedIn(c.w, out.SignedIn)
 	h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 	signed := signedInResponse(out.SignedIn)
 	return &signed, nil
@@ -153,7 +153,7 @@ func serveLogout(h *Handler, c *call) error {
 	if err := h.acct.Logout(c.r.Context(), c.client.Presented); err != nil {
 		return err
 	}
-	h.clearSession(c.w, c.client.Secure)
+	h.clearSession(c.w)
 	c.done()
 	return nil
 }

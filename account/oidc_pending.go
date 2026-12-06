@@ -235,19 +235,18 @@ func (s *Service) pendingCookie() access.CookieConfig {
 }
 
 // issuePending gives done's pending link a new attempt at binding and
-// seals it into the pending cookie on w for a request secure as secure,
-// under r, the Rules of the callback that named its claims. A link too
-// large for the cookie carries its claims narrowed for r; one that still
-// does not fit is ErrPendingTooLarge. The cookie is set only once
+// seals it into the pending cookie on w, under r, the Rules of the callback
+// that named its claims. A link too large for the cookie carries its claims
+// narrowed for r; one that still does not fit is ErrPendingTooLarge. The cookie is set only once
 // writeAttempt commits, so a refusal leaves the browser's cookie as it was.
-func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, secure bool, binding []byte, done *oidcResult, r *Rules) error {
+func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, binding []byte, done *oidcResult, r *Rules) error {
 	p := &done.pending
 	p.Binding, p.Attempt = binding, rand.Text()
 	cfg, exp := s.pendingCookie(), s.now().Add(pendingLinkLifetime)
-	sealed, size, err := s.sealPending(cfg, secure, p, exp)
+	sealed, size, err := s.sealPending(cfg, p, exp)
 	if errors.Is(err, ErrPendingTooLarge) && p.Claims != nil && p.Narrowed == nil {
 		p.narrow(r)
-		sealed, size, err = s.sealPending(cfg, secure, p, exp)
+		sealed, size, err = s.sealPending(cfg, p, exp)
 	}
 	switch {
 	case errors.Is(err, ErrPendingTooLarge):
@@ -259,21 +258,21 @@ func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, secur
 	if err := s.writeAttempt(ctx, p, done.held, exp); err != nil {
 		return err
 	}
-	cfg.SetCookie(w, secure, sealed, int(pendingLinkLifetime/time.Second))
+	cfg.SetCookie(w, sealed, int(pendingLinkLifetime/time.Second))
 	return nil
 }
 
 // sealPending is p sealed for cfg's cookie until exp and the payload's
 // size. A link Seal refuses as too large, or whose cookie name and value
 // pass maxCookieBytes, is ErrPendingTooLarge.
-func (s *Service) sealPending(cfg access.CookieConfig, secure bool, p *pendingLink, exp time.Time) (sealed string, size int, err error) {
+func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink, exp time.Time) (sealed string, size int, err error) {
 	payload, err := json.Marshal(p)
 	if err != nil {
 		return "", 0, err
 	}
 	sealed, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, exp)
 	switch {
-	case errors.Is(err, access.ErrSealTooLarge), err == nil && len(cfg.CookieName(secure))+len(sealed) > maxCookieBytes:
+	case errors.Is(err, access.ErrSealTooLarge), err == nil && len(cfg.CookieName())+len(sealed) > maxCookieBytes:
 		return "", len(payload), ErrPendingTooLarge
 	case err != nil:
 		return "", len(payload), err
@@ -283,9 +282,9 @@ func (s *Service) sealPending(cfg access.CookieConfig, secure bool, p *pendingLi
 
 // openPending is the pending link r's cookie seals, with its digest; false
 // when there is none, it does not open, or it names no identity.
-func (s *Service) openPending(r *http.Request, secure bool) (pendingLink, bool) {
+func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 	cfg := s.pendingCookie()
-	sealed := cfg.ReadCookie(r, secure)
+	sealed := cfg.ReadCookie(r)
 	if sealed == "" {
 		return pendingLink{}, false
 	}
@@ -306,14 +305,14 @@ func (s *Service) openPending(r *http.Request, secure bool) (pendingLink, bool) 
 // configured provider. None that opens is ErrNotFound; so is a link of
 // another issuer or another binding, whose cookie is cleared on w when w is
 // not nil.
-func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, secure bool, set *wiring.OIDCOps) (pendingLink, error) {
-	p, ok := s.openPending(r, secure)
+func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, set *wiring.OIDCOps) (pendingLink, error) {
+	p, ok := s.openPending(r)
 	switch {
 	case !ok:
 		return pendingLink{}, ErrNotFound
 	case p.Issuer != set.Issuer || !bytes.Equal(p.Binding, set.Binding):
 		if w != nil {
-			s.clearPending(w, secure)
+			s.clearPending(w)
 		}
 		return pendingLink{}, ErrNotFound
 	}
@@ -323,9 +322,9 @@ func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, secure 
 // endedPending is a submit's err, clearing the pending cookie on w first
 // when err says its attempt ended: errAttemptEnded, or ErrNotAdmitted,
 // whose refusal ended it.
-func (s *Service) endedPending(w http.ResponseWriter, secure bool, err error) error {
+func (s *Service) endedPending(w http.ResponseWriter, err error) error {
 	if errors.Is(err, errAttemptEnded) || errors.Is(err, ErrNotAdmitted) {
-		s.clearPending(w, secure)
+		s.clearPending(w)
 	}
 	return err
 }
@@ -346,9 +345,9 @@ func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r 
 }
 
 // clearPending clears the pending cookie on w.
-func (s *Service) clearPending(w http.ResponseWriter, secure bool) {
+func (s *Service) clearPending(w http.ResponseWriter) {
 	cfg := s.pendingCookie()
-	cfg.ClearCookie(w, secure)
+	cfg.ClearCookie(w)
 }
 
 // PendingOIDC answers the pending link r's cookie holds, admitted as
@@ -360,7 +359,7 @@ func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error
 	if err != nil {
 		return PendingLinkView{}, err
 	}
-	p, err := s.currentPending(nil, r, c.Secure, &set)
+	p, err := s.currentPending(nil, r, &set)
 	if err != nil {
 		return PendingLinkView{}, err
 	}
@@ -414,12 +413,12 @@ func (s *Service) OIDCStartConfirm(ctx context.Context, c Client, p access.Princ
 	if checkErr := in.check(); checkErr != nil {
 		return "", checkErr
 	}
-	held, err := s.currentPending(w, r, c.Secure, &set)
+	held, err := s.currentPending(w, r, &set)
 	if err != nil {
 		return "", err
 	}
 	if liveErr := s.requireLive(ctx, &held); liveErr != nil {
-		return "", s.endedPending(w, c.Secure, liveErr)
+		return "", s.endedPending(w, liveErr)
 	}
 	frame := confirmFrame{intent: in.Intent, cookie: held.digest}
 	switch in.Intent {
@@ -467,14 +466,14 @@ func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.
 	if !ok {
 		return oidcResult{}, fmt.Errorf("%w: a confirm flow with no binding", access.ErrOIDCFlowInvalid)
 	}
-	held, err := s.currentPending(w, req, c.Secure, &r.oidc)
+	held, err := s.currentPending(w, req, &r.oidc)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
 	case !bytes.Equal(held.digest, frame.cookie), held.Subject != flow.Subject || held.identity() != claims.Identity:
 		return oidcResult{}, ErrInvalidCredentials
 	case !admitted:
-		s.clearPending(w, c.Secure)
+		s.clearPending(w)
 		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity(), &attemptRef{key: held.attempt().key})
 	}
 	p := pendingFor(*claims, &r.Rules, s.now())

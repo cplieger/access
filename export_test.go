@@ -29,7 +29,6 @@ func setVerifierClock(a *Authenticator, c *testClock) {
 	a.sessions.now = c.Now
 	a.keys.now = c.Now
 	a.sessions.warn.Now = c.Now
-	a.sessions.mismatchWarn.Now = c.Now
 	a.keys.warn.Now = c.Now
 }
 

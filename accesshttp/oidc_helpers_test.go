@@ -302,7 +302,7 @@ func (e *env) followToPending(t testing.TB, b *browser, authURL string) *http.Co
 // flowCookieName is the flow cookie's name on testOrigin.
 func (e *env) flowCookieName() string {
 	cfg := e.authn.Cookie().Derive("oidc", http.SameSiteLaxMode)
-	return cfg.CookieName(true)
+	return cfg.CookieName()
 }
 
 // pendingCookieName is the pending-link cookie's name on testOrigin.
@@ -312,7 +312,7 @@ func (e *env) pendingCookieName() string { return e.pendingCookieNameOn(true) }
 // secure as secure.
 func (e *env) pendingCookieNameOn(secure bool) string {
 	cfg := e.authn.Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
-	return cfg.CookieName(secure)
+	return cfg.CookieName()
 }
 
 // location is w's redirect target, failing unless w is a 302.

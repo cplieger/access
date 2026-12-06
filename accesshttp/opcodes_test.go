@@ -460,7 +460,6 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrInvalidAPIKey":                     access.ErrInvalidAPIKey,
 	modulePath + ".ErrSessionExpired":                    access.ErrSessionExpired,
 	modulePath + ".ErrSessionNotFound":                   access.ErrSessionNotFound,
-	modulePath + ".ErrSessionTransport":                  access.ErrSessionTransport,
 	modulePath + ".InvalidCredentialError":               &access.InvalidCredentialError{Err: access.ErrAccountDisabled},
 	modulePath + ".ErrHashBusy":                          access.ErrHashBusy,
 	modulePath + ".ErrHTTPSRequired":                     access.ErrHTTPSRequired,

@@ -37,15 +37,12 @@ var wantOwnReasons = []string{
 
 // wireReasons is every Reason classify gives for the fixed-reason
 // producers: each sentinel row, each typed error built from its owner's
-// list, account's re-enable refusal, the
-// session verifier's transport refusal, the recent-auth refusal of a plain
-// session, a temporary password's plain burn and each fixed refusal of the body,
+// list, account's re-enable refusal and each fixed refusal of the body,
 // path and query decoders.
 func wireReasons(t *testing.T) []string {
 	t.Helper()
 	errs := []error{
 		failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod),
-		&access.InvalidCredentialError{Method: access.MethodPassword, Err: access.ErrSessionTransport},
 	}
 	errs = append(errs, requestReasonErrors(t)...)
 	for _, row := range sentinelCodes {
@@ -131,7 +128,6 @@ func TestReasonTable(t *testing.T) {
 	t.Run("composition", func(t *testing.T) {
 		t.Parallel()
 		want := slices.Clone(wantOwnReasons)
-		want = append(want, "transport_changed")
 		for _, r := range access.PasswordRejections() {
 			want = append(want, string(r))
 		}

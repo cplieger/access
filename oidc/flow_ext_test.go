@@ -96,7 +96,7 @@ func newBrowser(t *testing.T) *browser {
 
 func (b *browser) flowCookie() string {
 	flow := b.session.Derive("oidc", http.SameSiteLaxMode)
-	return flow.CookieName(true)
+	return flow.CookieName()
 }
 
 // begin calls Begin on a request from this browser and keeps what it set.

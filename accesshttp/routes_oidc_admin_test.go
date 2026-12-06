@@ -59,7 +59,7 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 			t.Errorf("answer user %+v, stored link %+v; want alice linked to the pending identity", got.User, alice.OIDC)
 		}
 		session := e.authn.Cookie()
-		if sc := cookieNamed(w, session.CookieName(true)); sc == nil || sc.Value == "" {
+		if sc := cookieNamed(w, session.CookieName()); sc == nil || sc.Value == "" {
 			t.Errorf("session cookie %v, want one set", sc)
 		}
 		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
@@ -211,7 +211,7 @@ func TestRouteAuthAdminOIDCRelink(t *testing.T) {
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, "alice", access.RoleUser)
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
-		e.requireRefused(t, do(e.route(t, "authAdminOIDCRelink"), e.relink(t, plainOrigin, "alice", `{}`, e.transportSession(t, "root", false))), access.CodeHTTPSRequired)
+		e.requireRefused(t, do(e.route(t, "authAdminOIDCRelink"), e.relink(t, plainOrigin, "alice", `{}`, e.signedInNow(t, "root"))), access.CodeHTTPSRequired)
 		if got := e.user(t, "alice").OIDC; got != idpIdentity(testIssuer) {
 			t.Errorf("alice linked to %+v, want the link kept", got)
 		}

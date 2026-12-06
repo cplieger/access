@@ -49,7 +49,6 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		CreatedAt:    now,
 		LastActivity: now,
 		AuthTime:     authTime,
-		Secure:       c.Secure,
 	}}
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
@@ -107,14 +106,14 @@ func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (repl
 }
 
 // replace deletes the session d.presented names when it is a session of d's
-// user on its transport, and returns its ID: a fresh sign-in ends the
-// session it was made from, so a sniffed token dies with it.
+// user, and returns its ID: a fresh sign-in ends the session it was made
+// from, so a sniffed token dies with it.
 func (d *draft) replace(ctx context.Context, tx Tx) (string, error) {
 	if d.presented.IsZero() {
 		return "", nil
 	}
 	old, found, err := sessionByHash(ctx, tx, d.presented)
-	if err != nil || !found || old.UserID != d.session.UserID || old.Secure != d.session.Secure {
+	if err != nil || !found || old.UserID != d.session.UserID {
 		return "", err
 	}
 	if err := tx.DeleteSession(ctx, access.SessionRef{ID: old.ID, UserID: old.UserID}); err != nil {
@@ -296,9 +295,9 @@ func (s *Service) heldBack(op *sessionOp, slot *pendingSlot, user *access.User, 
 }
 
 // deviceCookie is the device cookie a completed sign-in or step-up of
-// username from c answers, sealed with c's transport.
+// username from c answers.
 func (s *Service) deviceCookie(username string, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
-	return s.limiter.DeviceCookie(ratelimit.AccountKey(username), c.Device, c.Secure)
+	return s.limiter.DeviceCookie(ratelimit.AccountKey(username), c.Device)
 }
 
 // admitAndPrepare runs op's admission, then its prepare, cancelling the

@@ -42,7 +42,7 @@ func (e *env) setPassword(t *testing.T, origin, ticket, password string) *http.R
 // transport secure names.
 func sessionCookieSet(e *env, w *httptest.ResponseRecorder, secure bool) bool {
 	cfg := e.authn.Cookie()
-	return slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == cfg.CookieName(secure) && c.Value != "" })
+	return slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == cfg.CookieName() && c.Value != "" })
 }
 
 // signInOutcome decodes w's 200 SignInOutcome strictly.

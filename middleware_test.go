@@ -143,7 +143,7 @@ func TestAuthenticate_session_cookie_valid(t *testing.T) {
 	now := time.Now()
 	if err := db.CreateSession(ctx, &Session{
 		TokenHash: hash, UserID: user.ID, AuthMethod: "password",
-		LastIP: "127.0.0.1", CreatedAt: now, LastActivity: now, Secure: true,
+		LastIP: "127.0.0.1", CreatedAt: now, LastActivity: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestAuthenticate_expired_session_falls_through(t *testing.T) {
 	old := time.Now().Add(-25 * time.Hour)
 	if err := db.CreateSession(ctx, &Session{
 		TokenHash: hash, UserID: user.ID, AuthMethod: "password",
-		LastIP: "127.0.0.1", CreatedAt: old, LastActivity: old.Add(23 * time.Hour), Secure: true,
+		LastIP: "127.0.0.1", CreatedAt: old, LastActivity: old.Add(23 * time.Hour),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func TestAuthenticate_disabled_user_session(t *testing.T) {
 	now := time.Now()
 	if err := db.CreateSession(ctx, &Session{
 		TokenHash: hash, UserID: user.ID, AuthMethod: "password",
-		LastIP: "127.0.0.1", CreatedAt: now, LastActivity: now, Secure: true,
+		LastIP: "127.0.0.1", CreatedAt: now, LastActivity: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestAuthenticator_Logger_used(t *testing.T) {
 	now := time.Now()
 	if err := db.CreateSession(ctx, &Session{
 		TokenHash: hash, UserID: user.ID, AuthMethod: "password",
-		LastIP: "127.0.0.1", CreatedAt: now, LastActivity: now, Secure: true,
+		LastIP: "127.0.0.1", CreatedAt: now, LastActivity: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -621,7 +621,7 @@ func TestAuthenticatorPrinting(t *testing.T) {
 		"access.Authenticator.chain",
 		"access.sessionVerifier.store", "access.apiKeyVerifier.store",
 		"access.Config.Logger", "access.Config.Verifier", "access.Config.Realm",
-		"access.CookieConfig.Name", "access.sessionVerifier.revoker",
+		"access.CookieConfig.Name",
 	}, Types: []string{"time.Time"}}, reflect.TypeFor[*Authenticator]())
 }
 
@@ -695,7 +695,7 @@ func TestAuthenticateSetsPrincipalIP(t *testing.T) {
 
 // TestAuthenticateRefusesPlain pins that Authenticate refuses every plain
 // request with ErrHTTPSRequired before the bypass and any verifier: no
-// store read, no activity write, no revoke, and the custom verifier never
+// store read, no activity write, and the custom verifier never
 // runs (RFC 6750 sec. 5.2: a bearer token only over TLS).
 func TestAuthenticateRefusesPlain(t *testing.T) {
 	t.Parallel()
@@ -724,16 +724,12 @@ func TestAuthenticateRefusesPlain(t *testing.T) {
 				cfg.Bypass = func() bool { return true }
 			}
 			a := mustAuthenticator(t, f.store, cfg)
-			rev := &fakeRevoker{}
-			if err := a.UseSessionRevoker(rev); err != nil {
-				t.Fatalf("UseSessionRevoker = %v", err)
-			}
 			r := httptest.NewRequest(http.MethodGet, "http://app.example/api", nil)
 			var token string
 			if tc.session != nil {
 				token = tc.session(f, t)
 				c := a.Cookie()
-				r.AddCookie(&http.Cookie{Name: c.CookieName(false), Value: token})
+				r.AddCookie(&http.Cookie{Name: c.CookieName(), Value: token})
 			}
 			if tc.key {
 				r.Header.Set("Authorization", "Bearer "+f.key)
@@ -755,9 +751,6 @@ func TestAuthenticateRefusesPlain(t *testing.T) {
 			if s, k, w := f.store.sessReads.Load(), f.store.keyReads.Load(), f.store.activities.Load()+f.store.touches.Load(); s+k+w != 0 {
 				t.Errorf("store session reads %d, key reads %d, writes %d; want none", s, k, w)
 			}
-			if n := len(rev.revoked()); n != 0 {
-				t.Errorf("revokes = %d, want 0", n)
-			}
 			if before != nil {
 				if after := f.storedSession(t, token); !after.LastActivity.Equal(before.LastActivity) {
 					t.Errorf("session LastActivity = %v, want unchanged %v", after.LastActivity, before.LastActivity)
@@ -768,24 +761,28 @@ func TestAuthenticateRefusesPlain(t *testing.T) {
 }
 
 // TestAuthenticateResolvesOnce pins that Authenticate asks the resolver
-// once and every verifier reads that answer: a resolver whose second answer
-// differs cannot make a plain session pass the binding check and be
-// stamped Secure from the first.
+// once and the principal carries that answer: a resolver whose second
+// answer differs cannot stamp a plain request's principal Secure, nor
+// refuse a secure one.
 func TestAuthenticateResolvesOnce(t *testing.T) {
 	t.Parallel()
-	var cookie CookieConfig
-	var calls atomic.Int32
-	flipping := func(r *http.Request) ClientAddr {
-		first := calls.Add(1) == 1
-		return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Via: ViaDirect, Secure: first}
-	}
-	s := &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}
-	a, _, _, token := clockedSession(t, s, Config{ClientAddr: flipping})
-	p, err := a.Authenticate(transportRequest(t.Context(), cookie, "http://app.example/", false, token))
-	if n := calls.Load(); n != 1 {
-		t.Errorf("resolver calls = %d, want 1", n)
-	}
-	if !errors.Is(err, ErrSessionTransport) {
-		t.Errorf("Authenticate = (%+v, %v), want ErrSessionTransport: the plain session meets the one secure answer", p, err)
+	for _, first := range []bool{true, false} {
+		var calls atomic.Int32
+		flipping := func(r *http.Request) ClientAddr {
+			secure := first == (calls.Add(1) == 1)
+			return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Via: ViaDirect, Secure: secure}
+		}
+		s := &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}
+		a, _, _, token := clockedSession(t, s, Config{ClientAddr: flipping})
+		p, err := a.Authenticate(sessionRequest(t.Context(), token))
+		if n := calls.Load(); n != 1 {
+			t.Errorf("first answer secure %t: resolver calls = %d, want 1", first, n)
+		}
+		switch {
+		case first && (err != nil || !p.Secure || p.SessionID != "s"):
+			t.Errorf("first answer secure: Authenticate = (%q, secure %t, %v), want the secure session", p.SessionID, p.Secure, err)
+		case !first && !errors.Is(err, ErrHTTPSRequired):
+			t.Errorf("first answer plain: Authenticate = (%+v, %v), want ErrHTTPSRequired", p, err)
+		}
 	}
 }

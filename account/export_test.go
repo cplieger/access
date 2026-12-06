@@ -125,7 +125,7 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	}
 	set, _ := wiring.ResolveOIDC(s.oidc)
 	rec := httptest.NewRecorder()
-	if err := s.issuePending(t.Context(), rec, true, set.Binding, &oidcResult{pending: p}, &Rules{}); err != nil {
+	if err := s.issuePending(t.Context(), rec, set.Binding, &oidcResult{pending: p}, &Rules{}); err != nil {
 		t.Fatalf("issuePending: %v", err)
 	}
 	cookies := rec.Result().Cookies()
@@ -141,11 +141,11 @@ func UnboundPendingCookie(t testing.TB, s *Service, id access.OIDCIdentity) *htt
 	t.Helper()
 	at := s.now().Unix()
 	cfg := s.pendingCookie()
-	sealed, _, err := s.sealPending(cfg, true, &pendingLink{Issuer: id.Issuer, Subject: id.Subject, Forced: true, AuthTime: &at}, s.now().Add(pendingLinkLifetime))
+	sealed, _, err := s.sealPending(cfg, &pendingLink{Issuer: id.Issuer, Subject: id.Subject, Forced: true, AuthTime: &at}, s.now().Add(pendingLinkLifetime))
 	if err != nil {
 		t.Fatalf("sealPending: %v", err)
 	}
-	return &http.Cookie{Name: cfg.CookieName(true), Value: sealed}
+	return &http.Cookie{Name: cfg.CookieName(), Value: sealed}
 }
 
 // PendingMembers is the JSON object cookie, a pending cookie of s, seals,

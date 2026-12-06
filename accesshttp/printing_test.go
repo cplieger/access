@@ -222,7 +222,7 @@ func inventory(t *testing.T) []inventoryRow {
 		t.Fatalf("Hasher.Hash: %v", err)
 	}
 	nextPlain, nextHash := access.GenerateSessionToken()
-	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash, Secure: true}, UserID: alice.ID}
+	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
 	origin, err := access.ParseOrigin(testOrigin)
@@ -231,7 +231,7 @@ func inventory(t *testing.T) []inventoryRow {
 	}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.AccountKey("alice")}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{}, true)
+	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{})
 	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{

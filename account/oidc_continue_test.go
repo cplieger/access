@@ -16,7 +16,7 @@ import (
 func continueCookieIn(s *account.Service, rec *httptest.ResponseRecorder) *http.Cookie {
 	cfg := s.Authenticator().Cookie().Derive("oidc_continue", http.SameSiteLaxMode)
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == cfg.CookieName(true) && c.Value != "" {
+		if c.Name == cfg.CookieName() && c.Value != "" {
 			return c
 		}
 	}
@@ -67,7 +67,7 @@ func TestOIDCContinueArms(t *testing.T) {
 		f, u, p, _ := continueFixture(t)
 		cb := f.sessionFlow(t, startStepUp, p)
 		cfg := f.svc.Authenticator().Cookie()
-		cb.r.AddCookie(&http.Cookie{Name: cfg.CookieName(true), Value: "not-a-session"})
+		cb.r.AddCookie(&http.Cookie{Name: cfg.CookieName(), Value: "not-a-session"})
 		rec := httptest.NewRecorder()
 		_, _, err := f.svc.OIDCFinish(t.Context(), localClient, access.Principal{}, rec, cb.r, cb.query)
 		if !errors.Is(err, account.ErrSessionGone) || continueCookieIn(f.svc, rec) != nil {

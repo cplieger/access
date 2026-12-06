@@ -120,10 +120,9 @@
 //     outlives a call.
 //  14. Cleanup. CleanupExpiredSessions deletes exactly the sessions for
 //     which access.ValidateSession(s, timeouts, now) fails: past idle or
-//     absolute, a plain session (Secure false) past min(timeouts,
-//     access.PlainSessionIdle and access.PlainSessionAbsolute), and a
-//     session past its own IdleCap or AbsoluteCap. A store calls [access.ValidateSession] (or
-//     [access.SessionDeadlines]) rather than restating the rule. account
+//     absolute, or past its own IdleCap or AbsoluteCap. A store calls
+//     [access.ValidateSession] (or [access.SessionDeadlines]) rather than
+//     restating the rule. account
 //     passes the timeouts the verifier enforces, and never a zero
 //     SessionTimeouts; a store may refuse one. A call deletes at most limit
 //     such sessions, in one atomic step (rule 5), and returns exactly the

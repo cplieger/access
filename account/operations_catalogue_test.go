@@ -12,21 +12,20 @@ import (
 // is in no test that ranges over operations(), so its reason must be true
 // and its behaviour tested on its own.
 var notOperations = map[string]string{
-	"AdminScope":              "accessor of Config.AdminScope",
-	"ManageUsersScope":        "accessor of Config.ManageUsersScope",
-	"CreateKeysScope":         "accessor of Config.CreateKeysScope",
-	"Authenticator":           "accessor of Config.Authenticator",
-	"RequireKeyScope":         "principal guard for accesshttp's key_scope class; reads no store",
-	"RequireKeyPermission":    "principal guard for accesshttp's key_permission class; reads no store",
-	"RequireRecentAuth":       "principal guard for accesshttp's recent_auth class; reads no store",
-	"Shutdown":                "lifecycle: the call every operation's ErrServiceClosed answers to",
-	"RevokeTransportMismatch": "the Authenticator's revoke callback; takes no Actor (TestRevokeTransportMismatch)",
-	"AppendLog":               "appends through the caller's Tx inside the app's own transaction, asks no Policy and reads no Rules (TestAppendLog)",
-	"Owner":                   "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",
-	"CheckRules":              "validates a Rules value; reads no store and asks no Policy (TestCheckRules)",
-	"ResealTOTP":              "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
-	"CheckSecondFactorReady":  "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
-	"UsableMethods":           "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
+	"AdminScope":             "accessor of Config.AdminScope",
+	"ManageUsersScope":       "accessor of Config.ManageUsersScope",
+	"CreateKeysScope":        "accessor of Config.CreateKeysScope",
+	"Authenticator":          "accessor of Config.Authenticator",
+	"RequireKeyScope":        "principal guard for accesshttp's key_scope class; reads no store",
+	"RequireKeyPermission":   "principal guard for accesshttp's key_permission class; reads no store",
+	"RequireRecentAuth":      "principal guard for accesshttp's recent_auth class; reads no store",
+	"Shutdown":               "lifecycle: the call every operation's ErrServiceClosed answers to",
+	"AppendLog":              "appends through the caller's Tx inside the app's own transaction, asks no Policy and reads no Rules (TestAppendLog)",
+	"Owner":                  "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",
+	"CheckRules":             "validates a Rules value; reads no store and asks no Policy (TestCheckRules)",
+	"ResealTOTP":             "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
+	"CheckSecondFactorReady": "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
+	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
 }
 
 func TestOperationsCatalogueCoversService(t *testing.T) {

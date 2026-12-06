@@ -15,13 +15,13 @@ func (h *Handler) client(r *http.Request) account.Client {
 	device := deviceCookie(session)
 	ca := authn.ClientAddr(r)
 	var presented access.Hash
-	if token := session.ReadCookie(r, ca.Secure); token != "" {
+	if token := session.ReadCookie(r); token != "" {
 		presented = access.SessionHash(token)
 	}
 	return account.Client{
 		Host:       r.Host,
 		UserAgent:  r.UserAgent(),
-		Device:     access.NewSecret(device.ReadCookie(r, ca.Secure)),
+		Device:     access.NewSecret(device.ReadCookie(r)),
 		Presented:  presented,
 		ClientAddr: ca,
 	}

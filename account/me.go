@@ -52,7 +52,7 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p 
 		SSOOnly:     mode.dormantFor(u),
 		Current: CurrentSession{
 			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime,
-			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline, Secure: p.Secure,
+			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline,
 		},
 	}, nil
 }

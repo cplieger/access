@@ -76,8 +76,8 @@ func TestSetCredentialPassword(t *testing.T) {
 		alice, secret, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		in := requireSignedIn(t, out, err, alice.ID)
-		if in.Session.AuthMethod != access.MethodPassword || !in.Session.Secure {
-			t.Errorf("the session = %s secure %t, want a secure password session", in.Session.AuthMethod, in.Session.Secure)
+		if in.Session.AuthMethod != access.MethodPassword {
+			t.Errorf("the session = %s, want a password session", in.Session.AuthMethod)
 		}
 		requireBy(t, f, account.EventPasswordSet, alice.ID, in.Session.ID)
 		if !in.RecoveryCode.IsZero() {

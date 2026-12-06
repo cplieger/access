@@ -416,7 +416,7 @@ func labeledPrincipal(t *testing.T, f *fixture, u *access.User, method access.Me
 	id := newSessionID(t)
 	sess := &access.Session{
 		ID: id, UserID: u.ID, AuthMethod: method, CreatedAt: now, LastActivity: now, AuthTime: now,
-		Label: "label-" + id[:8], UserAgent: "agent-" + id[:8], Secure: true,
+		Label: "label-" + id[:8], UserAgent: "agent-" + id[:8],
 	}
 	p, _ := f.principalOf(t, sess)
 	return p

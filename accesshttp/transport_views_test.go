@@ -7,7 +7,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
@@ -83,32 +82,5 @@ func TestStateRoute(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// TestSessionViewsSecure: authMe and authSessions carry each session's
-// transport, a session stored as plain listed as such.
-func TestSessionViewsSecure(t *testing.T) {
-	e := newEnv(t, envOptions{})
-	e.createUser(t, "root", access.RoleAdmin)
-	session := e.transportSession(t, "root", true)
-	e.transportSession(t, "root", false)
-	me := do(e.route(t, "authMe"), request(e.route(t, "authMe"), "", session))
-	var got MeResponse
-	if me.Code != http.StatusOK || json.Unmarshal(me.Body.Bytes(), &got) != nil || !got.Session.Secure {
-		t.Errorf("authMe status %d session %+v, want 200 with secure true", me.Code, got.Session)
-	}
-	rt := e.route(t, "authSessions")
-	list := do(rt, request(rt, "", session))
-	var views []SessionView
-	if list.Code != http.StatusOK || json.Unmarshal(list.Body.Bytes(), &views) != nil || len(views) != 2 {
-		t.Fatalf("authSessions status %d views %+v, want two", list.Code, views)
-	}
-	secure := map[bool]int{}
-	for _, v := range views {
-		secure[v.Secure]++
-	}
-	if secure[true] != 1 || secure[false] != 1 {
-		t.Errorf("authSessions views %+v, want one secure and one plain", views)
 	}
 }

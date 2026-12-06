@@ -182,7 +182,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		ls := newLooseStore()
 		f := newFixture(t, options{edit: withLoose(ls)})
 		bob := mustUser(t, f.mem, "bob", access.RoleUser)
-		sess := sessionOf(t, f.mem, bob, true, time.Minute)
+		sess := sessionOf(t, f.mem, bob, time.Minute)
 		presented := access.SessionHash("a-cookie-no-session-holds")
 		ls.answerInTx(presented, sess.TokenHash)
 		if err := f.svc.Logout(t.Context(), presented); err != nil {
@@ -202,7 +202,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		ls := newLooseStore()
 		p := newPW(t, pwOptions{edit: withLoose(ls)})
 		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		other := sessionOf(t, p.mem, alice, true, time.Minute)
+		other := sessionOf(t, p.mem, alice, time.Minute)
 		presented := access.SessionHash("a-cookie-no-session-holds")
 		ls.answerInTx(presented, other.TokenHash)
 		c := clientAt(1)

@@ -449,7 +449,6 @@ func TestSetTemporaryPasswordWho(t *testing.T) {
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sess := liveSession(t, root)
-		sess.Secure = false
 		p := f.plainPrincipalOf(t, &sess)
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), alice.ID, opts); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("a plain issue = %v, want ErrHTTPSRequired", err)

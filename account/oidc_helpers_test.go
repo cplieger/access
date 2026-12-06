@@ -158,7 +158,7 @@ func continuationOf(t testing.TB, s *account.Service, g *oidcRig, p access.Princ
 	}
 	cfg := s.Authenticator().Cookie().Derive("oidc_continue", http.SameSiteLaxMode)
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == cfg.CookieName(true) && c.Value != "" {
+		if c.Name == cfg.CookieName() && c.Value != "" {
 			return &http.Cookie{Name: c.Name, Value: c.Value}
 		}
 	}
@@ -183,7 +183,7 @@ func complete(t testing.TB, s *account.Service, c account.Client, cb callback) (
 // pendingCookieName is the pending cookie's name on a secure request to s.
 func pendingCookieName(s *account.Service) string {
 	cfg := s.Authenticator().Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
-	return cfg.CookieName(true)
+	return cfg.CookieName()
 }
 
 // pendingCookieOf is the pending cookie rec holds from s, nil for none.

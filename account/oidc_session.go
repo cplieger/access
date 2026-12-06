@@ -92,10 +92,10 @@ func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p a
 	switch {
 	case own:
 		return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
-	case session.ReadCookie(req, c.Secure) != "":
+	case session.ReadCookie(req) != "":
 		return OIDCOutcome{}, ErrSessionGone
 	}
-	if err := s.sealContinue(w, c.Secure, r, &proof, flow.SessionDigest); err != nil {
+	if err := s.sealContinue(w, r, &proof, flow.SessionDigest); err != nil {
 		return OIDCOutcome{}, err
 	}
 	return OIDCOutcome{Kind: OutcomeContinue}, nil
@@ -121,8 +121,8 @@ func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.
 }
 
 // sealContinue sets the continuation cookie for proof, of the session
-// whose sessionDigest is digest, on w for a request secure as secure.
-func (s *Service) sealContinue(w http.ResponseWriter, secure bool, r *opRules, proof *sessionProof, digest []byte) error {
+// whose sessionDigest is digest, on w.
+func (s *Service) sealContinue(w http.ResponseWriter, r *opRules, proof *sessionProof, digest []byte) error {
 	payload, err := json.Marshal(continuation{
 		At: proof.at, Intent: proof.intent, Subject: proof.identity.Subject, SessionID: proof.sessionID,
 		Digest: digest, Binding: r.oidc.Binding, Admit: admitPrint(&r.OIDCAdmission), UserID: proof.userID,
@@ -135,15 +135,15 @@ func (s *Service) sealContinue(w http.ResponseWriter, secure bool, r *opRules, p
 		return err
 	}
 	cfg := s.continueCookie()
-	cfg.SetCookie(w, secure, sealed, int(continueLifetime/time.Second))
+	cfg.SetCookie(w, sealed, int(continueLifetime/time.Second))
 	return nil
 }
 
 // openContinue is the continuation r's cookie seals, false when there is
 // none, it does not open or it lapsed.
-func (s *Service) openContinue(r *http.Request, secure bool) (continuation, bool) {
+func (s *Service) openContinue(r *http.Request) (continuation, bool) {
 	cfg := s.continueCookie()
-	sealed := cfg.ReadCookie(r, secure)
+	sealed := cfg.ReadCookie(r)
 	if sealed == "" {
 		return continuation{}, false
 	}
@@ -172,9 +172,9 @@ func (s *Service) OIDCContinue(ctx context.Context, c Client, p access.Principal
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	cont, ok := s.openContinue(r, c.Secure)
+	cont, ok := s.openContinue(r)
 	cfg := s.continueCookie()
-	cfg.ClearCookie(w, c.Secure)
+	cfg.ClearCookie(w)
 	switch {
 	case !ok, !bytes.Equal(cont.Binding, set.Binding), !bytes.Equal(cont.Admit, admitPrint(&rules.OIDCAdmission)):
 		return OIDCOutcome{}, ErrNotFound

@@ -98,7 +98,7 @@ func TestRouteAuthAdminTemporaryPassword(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, "alice", access.RoleUser)
-		w := do(e.route(t, "authAdminTemporaryPassword"), e.issueTemporary(t, plainOrigin, "alice", `{}`, e.transportSession(t, "root", false)))
+		w := do(e.route(t, "authAdminTemporaryPassword"), e.issueTemporary(t, plainOrigin, "alice", `{}`, e.signedInNow(t, "root")))
 		e.requireRefused(t, w, access.CodeHTTPSRequired)
 		if _, found, err := e.mem.TemporaryPasswordByUserID(t.Context(), e.user(t, "alice").ID); err != nil || found {
 			t.Errorf("record stored (%t, %v), want none", found, err)

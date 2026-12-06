@@ -165,7 +165,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 // cookie is the session cookie carrying token.
 func (e *env) cookie(token access.Secret) *http.Cookie {
 	cfg := e.authn.Cookie()
-	return &http.Cookie{Name: cfg.CookieName(true), Value: token.Reveal()}
+	return &http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()}
 }
 
 // invite is an invite link for a RoleUser, issued by admin root, which it
@@ -381,7 +381,7 @@ func cookieNamed(w *httptest.ResponseRecorder, name string) *http.Cookie {
 func (e *env) names() (session, device string) {
 	cfg := e.authn.Cookie()
 	dcfg := cfg.Derive("device", http.SameSiteLaxMode)
-	return cfg.CookieName(true), dcfg.CookieName(true)
+	return cfg.CookieName(), dcfg.CookieName()
 }
 
 // requireSignedIn checks a SignedInResponse for name with a session and a

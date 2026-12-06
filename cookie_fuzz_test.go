@@ -37,27 +37,25 @@ func FuzzCookieConfigValidate(f *testing.F) {
 		if len(cfg.baseName()) > MaxCookieNameBytes {
 			t.Fatalf("Validate() = nil with a %d-byte Name", len(cfg.baseName()))
 		}
-		// A nil error promises http.SetCookie emits the cookie as configured
-		// for either transport, rather than dropping or sanitizing it.
-		for _, secure := range []bool{true, false} {
-			w := httptest.NewRecorder()
-			cfg.SetCookie(w, secure, "tok", 60)
-			lines := w.Header().Values("Set-Cookie")
-			if len(lines) != 1 {
-				t.Fatalf("Validate() = nil but SetCookie(%t) wrote %d Set-Cookie lines", secure, len(lines))
+		// A nil error promises http.SetCookie emits the cookie as configured,
+		// rather than dropping or sanitizing it.
+		w := httptest.NewRecorder()
+		cfg.SetCookie(w, "tok", 60)
+		lines := w.Header().Values("Set-Cookie")
+		if len(lines) != 1 {
+			t.Fatalf("Validate() = nil but SetCookie wrote %d Set-Cookie lines", len(lines))
+		}
+		line := lines[0]
+		if !strings.HasPrefix(line, cfg.CookieName()+"=tok;") {
+			t.Errorf("Set-Cookie %q does not start with %s=tok", line, cfg.CookieName())
+		}
+		for _, attr := range []string{"; Path=/", "; HttpOnly"} {
+			if !strings.Contains(line, attr) {
+				t.Errorf("Set-Cookie %q lacks %q", line, attr)
 			}
-			line := lines[0]
-			if !strings.HasPrefix(line, cfg.CookieName(secure)+"=tok;") {
-				t.Errorf("Set-Cookie %q does not start with %s=tok", line, cfg.CookieName(secure))
-			}
-			for _, attr := range []string{"; Path=/", "; HttpOnly"} {
-				if !strings.Contains(line, attr) {
-					t.Errorf("Set-Cookie %q lacks %q", line, attr)
-				}
-			}
-			if !strings.Contains(line, "; SameSite=Lax") && !strings.Contains(line, "; SameSite=Strict") {
-				t.Errorf("Set-Cookie %q carries no SameSite=Lax or Strict", line)
-			}
+		}
+		if !strings.Contains(line, "; SameSite=Lax") && !strings.Contains(line, "; SameSite=Strict") {
+			t.Errorf("Set-Cookie %q carries no SameSite=Lax or Strict", line)
 		}
 	})
 }
@@ -78,7 +76,7 @@ func FuzzReadCookie(f *testing.F) {
 		cfg := CookieConfig{Name: "sess"}
 		r := httptest.NewRequest(http.MethodGet, "/", nil)
 		r.Header.Set("Cookie", prefix+"; "+name+"="+first+"; "+middle+"; "+name+"="+second+"; "+suffix)
-		if got := cfg.ReadCookie(r, true); got != "" {
+		if got := cfg.ReadCookie(r); got != "" {
 			t.Fatalf("ReadCookie(%q) = %q with two %s cookies, want \"\"", r.Header.Get("Cookie"), got, name)
 		}
 	})

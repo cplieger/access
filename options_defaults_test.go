@@ -58,8 +58,8 @@ func TestConfigZeroValueDefaults(t *testing.T) {
 		a := mustAuthenticator(t, newFakeSessionStore(), Config{})
 		got, want := httptest.NewRecorder(), httptest.NewRecorder()
 		cookie, def := a.Cookie(), DefaultCookieConfig()
-		cookie.SetCookie(got, true, "token", 60)
-		def.SetCookie(want, true, "token", 60)
+		cookie.SetCookie(got, "token", 60)
+		def.SetCookie(want, "token", 60)
 		if g, w := got.Header().Values("Set-Cookie"), want.Header().Values("Set-Cookie"); len(g) != 1 || len(w) != 1 || g[0] != w[0] {
 			t.Errorf("Cookie() sets %q, want the default session cookie's %q", g, w)
 		}
@@ -108,7 +108,7 @@ func TestZeroConfigGrantsSession(t *testing.T) {
 	now := time.Now()
 	if err := db.CreateSession(ctx, &Session{
 		ID: "s", TokenHash: hash, UserID: user.ID, AuthMethod: "password",
-		LastIP: "127.0.0.1", CreatedAt: now.Add(-30 * time.Minute), LastActivity: now.Add(-10 * time.Minute), Secure: true,
+		LastIP: "127.0.0.1", CreatedAt: now.Add(-30 * time.Minute), LastActivity: now.Add(-10 * time.Minute),
 	}); err != nil {
 		t.Fatal(err)
 	}

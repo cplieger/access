@@ -61,7 +61,7 @@ func plainScenarios() map[scenarioKey]scenario {
 			e.createUser(t, "alice", access.RoleUser)
 			rt := e.route(t, route)
 			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
-			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.transportSession(t, "root", true))
+			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.signedInNow(t, "root"))
 		}}
 	}
 	return out

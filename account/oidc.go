@@ -126,7 +126,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 		done, err = s.oidcComplete(ctx, rules, c, p, w, r, flow, claims)
 	}
 	if err == nil && (done.out.Kind == OutcomeNotLinked || done.out.Kind == OutcomeConfirmed) {
-		err = s.issuePending(ctx, w, c.Secure, set.Binding, &done, &rules.Rules)
+		err = s.issuePending(ctx, w, set.Binding, &done, &rules.Rules)
 	}
 	if err != nil {
 		return OIDCOutcome{}, failureTarget(flow), err
@@ -415,7 +415,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, err := s.currentPending(w, r, c.Secure, &set)
+	link, err := s.currentPending(w, r, &set)
 	switch {
 	case err != nil:
 		return SignedIn{}, err
@@ -423,7 +423,7 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 		return SignedIn{}, ErrProvisioningDisabled
 	}
 	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
-		return SignedIn{}, s.endedPending(w, c.Secure, admitErr)
+		return SignedIn{}, s.endedPending(w, admitErr)
 	}
 	if link.Invite == "" {
 		if _, roleErr := link.roleUnder(&rules.Rules); roleErr != nil {
@@ -448,9 +448,9 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 		})
 	}
 	if err = s.deniedAtCommit(ctx, c, link.identity(), link.attempt(), err); err != nil {
-		return SignedIn{}, s.endedPending(w, c.Secure, err)
+		return SignedIn{}, s.endedPending(w, err)
 	}
-	s.clearPending(w, c.Secure)
+	s.clearPending(w)
 	return in, nil
 }
 
@@ -543,7 +543,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	if !rules.oidcOn {
 		return Issued{}, Me{}, ErrOIDCUnavailable
 	}
-	link, err := s.currentPending(w, r, p.Secure, &rules.oidc)
+	link, err := s.currentPending(w, r, &rules.oidc)
 	if err != nil {
 		return Issued{}, Me{}, err
 	}
@@ -562,11 +562,11 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	})
 	switch {
 	case err != nil:
-		return Issued{}, Me{}, s.endedPending(w, p.Secure, err)
+		return Issued{}, Me{}, s.endedPending(w, err)
 	case !admitted:
-		return Issued{}, Me{}, s.endedPending(w, p.Secure, ErrNotAdmitted)
+		return Issued{}, Me{}, s.endedPending(w, ErrNotAdmitted)
 	}
-	s.clearPending(w, p.Secure)
+	s.clearPending(w)
 	s.dropDormant(&l)
 	return Issued{Token: l.rot.token, Session: l.rot.session}, me, nil
 }

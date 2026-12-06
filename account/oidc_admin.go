@@ -23,7 +23,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, err := s.currentPending(w, r, c.Secure, &set)
+	link, err := s.currentPending(w, r, &set)
 	if err != nil {
 		return SignedIn{}, err
 	}
@@ -34,7 +34,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		return SignedIn{}, ErrConfirmRequired
 	}
 	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
-		return SignedIn{}, s.endedPending(w, c.Secure, admitErr)
+		return SignedIn{}, s.endedPending(w, admitErr)
 	}
 	id := link.identity()
 	var (
@@ -73,9 +73,9 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		},
 	})
 	if err != nil {
-		return SignedIn{}, s.endedPending(w, c.Secure, err)
+		return SignedIn{}, s.endedPending(w, err)
 	}
-	s.clearPending(w, c.Secure)
+	s.clearPending(w)
 	return in, nil
 }
 

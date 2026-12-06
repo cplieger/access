@@ -35,7 +35,7 @@ func TestContinuationFits(t *testing.T) {
 	}
 	session := access.CookieConfig{Name: strings.Repeat("n", access.MaxCookieNameBytes)}
 	cfg := session.Derive("oidc_continue", http.SameSiteLaxMode)
-	if n := len(cfg.CookieName(true)) + len(sealed); n > maxCookieBytes {
+	if n := len(cfg.CookieName()) + len(sealed); n > maxCookieBytes {
 		t.Errorf("the largest continuation cookie's name and value are %d bytes, want at most %d", n, maxCookieBytes)
 	}
 }

@@ -19,22 +19,21 @@ import (
 // without its TLS listener.
 const plainOrigin = "http://192.168.1.77:9847"
 
-// transportSession stores a password session for name, signed in now over
-// the transport secure names, and returns its cookie under that
-// transport's name.
-func (e *env) transportSession(t testing.TB, name string, secure bool) *http.Cookie {
+// signedInNow stores a password session for name, signed in now, and
+// returns its cookie.
+func (e *env) signedInNow(t testing.TB, name string) *http.Cookie {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	now := time.Now()
 	s := &access.Session{
 		ID: hex.EncodeToString(randomBytes(16)), UserID: e.user(t, name).ID, TokenHash: hash, AuthMethod: access.MethodPassword,
-		CreatedAt: now, LastActivity: now, AuthTime: now, Secure: secure,
+		CreatedAt: now, LastActivity: now, AuthTime: now,
 	}
 	if err := e.mem.CreateSession(t.Context(), s); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	cfg := e.authn.Cookie()
-	return &http.Cookie{Name: cfg.CookieName(secure), Value: token.Reveal()}
+	return &http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()}
 }
 
 // useCountingIdP is useIdP whose Provider counts each call it makes to the

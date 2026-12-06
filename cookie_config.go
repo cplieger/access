@@ -8,10 +8,9 @@ import (
 	"strings"
 )
 
-// CookieConfig holds the session cookie's attributes. Each cookie method
-// takes the request's transport, the [ClientAddr.Secure] the app's
-// resolver answers for it. Every cookie is HttpOnly with Path "/" and no
-// Domain, as the __Host- prefix requires.
+// CookieConfig holds the session cookie's attributes. Every cookie is
+// __Host-, Secure and HttpOnly with Path "/" and no Domain, as the prefix
+// requires.
 type CookieConfig struct {
 	// Name is the base cookie name (without __Host- prefix).
 	// Default: "auth_session", which [New] warns about: two apps on one
@@ -46,22 +45,16 @@ func (c *CookieConfig) effectiveSameSite() http.SameSite {
 	return cmp.Or(c.SameSite, http.SameSiteLaxMode)
 }
 
-// CookieName returns the cookie name, __Host-<base>, whatever the
-// request's transport.
-func (c *CookieConfig) CookieName(bool) string {
+// CookieName returns the cookie name, __Host-<base>.
+func (c *CookieConfig) CookieName() string {
 	return "__Host-" + c.baseName()
 }
 
-// SetCookie sets the cookie, __Host- and Secure on either transport, and
-// sends Cache-Control: no-store. A plain request's cookie ends with the
-// browser: a positive maxAge is dropped, so it carries neither Max-Age nor
-// Expires. A negative maxAge (a clear) sends Max-Age=0.
-func (c *CookieConfig) SetCookie(w http.ResponseWriter, secure bool, value string, maxAge int) {
-	if !secure && maxAge > 0 {
-		maxAge = 0
-	}
+// SetCookie sets the cookie and sends Cache-Control: no-store. A negative
+// maxAge (a clear) sends Max-Age=0.
+func (c *CookieConfig) SetCookie(w http.ResponseWriter, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: SameSite is effectiveSameSite's Lax or Strict, which gosec cannot read
-		Name:     c.CookieName(secure),
+		Name:     c.CookieName(),
 		Value:    value,
 		Path:     "/",
 		MaxAge:   maxAge,
@@ -73,18 +66,15 @@ func (c *CookieConfig) SetCookie(w http.ResponseWriter, secure bool, value strin
 	w.Header().Set("Cache-Control", "no-store")
 }
 
-// ClearCookie clears the cookie named for a request whose transport is
-// secure.
-func (c *CookieConfig) ClearCookie(w http.ResponseWriter, secure bool) {
-	c.SetCookie(w, secure, "", -1)
+// ClearCookie clears the cookie.
+func (c *CookieConfig) ClearCookie(w http.ResponseWriter) {
+	c.SetCookie(w, "", -1)
 }
 
-// ReadCookie reads the cookie named for a request whose transport is
-// secure, never the other transport's name. It returns "" unless r carries
-// exactly one cookie of that name, so a planted second cookie cannot choose
-// the session.
-func (c *CookieConfig) ReadCookie(r *http.Request, secure bool) string {
-	cookies := r.CookiesNamed(c.CookieName(secure))
+// ReadCookie reads the cookie. It returns "" unless r carries exactly one
+// cookie of that name, so a planted second cookie cannot choose the session.
+func (c *CookieConfig) ReadCookie(r *http.Request) string {
+	cookies := r.CookiesNamed(c.CookieName())
 	if len(cookies) != 1 {
 		return ""
 	}
@@ -146,7 +136,7 @@ const MaxCookieNameBytes = 64
 // 4096 bytes of name and value stay the caller's, since Validate never sees
 // the value.
 func (c *CookieConfig) Validate() error {
-	probe := &http.Cookie{Name: c.CookieName(true), Value: "x", Path: "/"} //nolint:gosec // G124: a validation probe, never sent
+	probe := &http.Cookie{Name: c.CookieName(), Value: "x", Path: "/"} //nolint:gosec // G124: a validation probe, never sent
 	if err := probe.Valid(); err != nil {
 		return fmt.Errorf("access: CookieConfig is not a valid cookie: %w", err)
 	}

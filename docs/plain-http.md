@@ -36,6 +36,6 @@ An action that needs recent auth, such as `authPasswordSet`, answers 403 `auth_r
 
 A fresh sign-in replaces the session its request presented. `accesshttp` puts the hash of the session cookie it read in `Client.Presented`, and a full sign-in deletes that session before it counts the user's sessions against `Rules.MaxSessionsPerUser`, when the session is the signing-in user's. Its `session_revoked` entry carries `signed_in_again` ([The security log](security-log.md)). The user then holds one session for that browser, and a session on another device survives the limit. An app that calls `account` directly sets `Client.Presented` the same way, from `CookieConfig.ReadCookie`.
 
-## Sessions stored as plain
+## Sessions signed in over plain HTTP
 
-A session records the transport that created it in `Session.Secure`. Every session access creates now is secure. One stored as plain, by an earlier release, is refused when presented over HTTPS with 401 `auth_session_expired` and `Reason` `transport_changed`, and revoked, so its holder signs in again over HTTPS ([Sessions](primitives.md#sessions)).
+No session is made over plain HTTP, so a session records no transport. An earlier release could sign one in over plain HTTP; the upgrade to this release deletes those sessions before the app serves it ([Upgrading](migrating.md#2-delete-the-sessions-signed-in-over-plain-http)).

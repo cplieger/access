@@ -16,7 +16,7 @@ import (
 // continueCookieName is the continuation cookie's name on testOrigin.
 func (e *env) continueCookieName() string {
 	cfg := e.authn.Cookie().Derive("oidc_continue", http.SameSiteLaxMode)
-	return cfg.CookieName(true)
+	return cfg.CookieName()
 }
 
 // callbackWithoutSession serves the callback request r with b's cookies

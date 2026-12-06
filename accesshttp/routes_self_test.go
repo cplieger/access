@@ -527,17 +527,17 @@ func TestRouteAuthSessions(t *testing.T) {
 }
 
 // TestSessionViewDeadlines: each listed session's deadlines are
-// access.SessionDeadlines under Timeouts, a capped and a plain session's
-// included, and the current one's equal authMe's.
+// access.SessionDeadlines under Timeouts, a capped session's included, and
+// the current one's equal authMe's.
 func TestSessionViewDeadlines(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.aliceSession(t)
-	e.transportSession(t, "alice", false)
+	e.signedInNow(t, "alice")
 	_, hash := access.GenerateSessionToken()
 	now := time.Now().Truncate(time.Millisecond)
 	capped := &access.Session{
 		ID: "c0ffee00c0ffee00c0ffee00c0ffee00", UserID: e.user(t, "alice").ID, TokenHash: hash, AuthMethod: access.MethodPassword,
-		CreatedAt: now, LastActivity: now, AuthTime: now, IdleCap: 10 * time.Minute, AbsoluteCap: time.Hour, Secure: true,
+		CreatedAt: now, LastActivity: now, AuthTime: now, IdleCap: 10 * time.Minute, AbsoluteCap: time.Hour,
 	}
 	if err := e.mem.CreateSession(t.Context(), capped); err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -551,18 +551,13 @@ func TestSessionViewDeadlines(t *testing.T) {
 	for _, v := range views {
 		byID[v.ID] = v
 	}
-	plain := false
 	for i := range stored {
 		s := &stored[i]
-		plain = plain || !s.Secure
 		idle, absolute := access.SessionDeadlines(s, e.authn.Timeouts())
 		v, ok := byID[s.ID]
 		if !ok || !v.IdleDeadline.Equal(idle) || !v.AbsoluteDeadline.Equal(absolute) {
-			t.Errorf("session %s (secure %t, caps %v/%v): view %+v, want deadlines %v and %v", s.ID, s.Secure, s.IdleCap, s.AbsoluteCap, v, idle, absolute)
+			t.Errorf("session %s (caps %v/%v): view %+v, want deadlines %v and %v", s.ID, s.IdleCap, s.AbsoluteCap, v, idle, absolute)
 		}
-	}
-	if !plain {
-		t.Fatal("fixture: no plain session listed")
 	}
 	me := decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", cookie)), http.StatusOK)
 	cur := byID[me.Session.ID]

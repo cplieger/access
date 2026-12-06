@@ -30,7 +30,6 @@
   "totp_needs_password",
   "enable_without_second_factor",
   "linked",
-  "transport_changed",
   "too_short",
   "too_long",
   "contains_username",

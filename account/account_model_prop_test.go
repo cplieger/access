@@ -257,7 +257,7 @@ func (m *accountModel) pickKey(rt *rapid.T) *modelKey {
 func (m *accountModel) authenticate(s modelSession) (access.Principal, error) {
 	req := httptest.NewRequestWithContext(m.t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := m.f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: s.token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: s.token.Reveal()})
 	return m.f.authn.Authenticate(req)
 }
 
@@ -358,7 +358,7 @@ func (m *accountModel) signIn(rt *rapid.T) {
 		return
 	}
 	in, err := completed(out, err)
-	if err != nil || in.User.ID != u.id || !in.Session.Secure {
+	if err != nil || in.User.ID != u.id {
 		rt.Fatalf("PasswordLogin(%s) = %+v, %v; want a session", u.name, in.Session, err)
 	}
 	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id})
@@ -406,7 +406,7 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 	}
 	pw := m.newPassword()
 	in, err := completed(m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw)))
-	if err != nil || !in.Session.Secure {
+	if err != nil {
 		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want a session", u.name, in.Session, err)
 	}
 	u.password = pw

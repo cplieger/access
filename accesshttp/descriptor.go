@@ -510,8 +510,7 @@ func guardAnswers(c Class) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired).
-		with(access.CodeSessionExpired, "", access.ReasonTransportChanged)
+	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
 	switch c {
 	case ClassSession:
 		as = append(as, none(access.CodeSessionRequired)...)

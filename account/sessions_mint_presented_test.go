@@ -9,14 +9,14 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// sessionOf stores a full password session of u on the transport secure
-// names, last active ago before now.
-func sessionOf(t *testing.T, s account.Store, u *access.User, secure bool, ago time.Duration) access.Session {
+// sessionOf stores a full password session of u, last active ago before
+// now.
+func sessionOf(t *testing.T, s account.Store, u *access.User, ago time.Duration) access.Session {
 	t.Helper()
 	now := time.Now()
 	return putSession(t, s, access.Session{
 		ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword,
-		CreatedAt: now.Add(-time.Hour), LastActivity: now.Add(-ago), AuthTime: now.Add(-time.Hour), Secure: secure,
+		CreatedAt: now.Add(-time.Hour), LastActivity: now.Add(-ago), AuthTime: now.Add(-time.Hour),
 	})
 }
 
@@ -34,9 +34,9 @@ func signedInAgain(t *testing.T, s account.Store) [][]string {
 }
 
 // TestFreshSignInReplacesPresented pins the fresh sign-in: the session the
-// request presented, when it is the signing-in user's on the request's
-// transport, is deleted before the MaxSessionsPerUser count and journalled
-// as signed_in_again; any other presented session is left alone.
+// request presented, when it is the signing-in user's, is deleted before the
+// MaxSessionsPerUser count and journalled as signed_in_again; any other
+// presented session is left alone.
 func TestFreshSignInReplacesPresented(t *testing.T) {
 	t.Parallel()
 	if account.LogDetailSignedInAgain != "signed_in_again" {
@@ -64,8 +64,8 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 	t.Run("replaces_before_the_count", func(t *testing.T) {
 		t.Parallel()
 		p, alice, _ := world(t, 2)
-		other := sessionOf(t, p.mem, alice, true, 2*time.Minute)
-		presented := sessionOf(t, p.mem, alice, true, time.Minute)
+		other := sessionOf(t, p.mem, alice, 2*time.Minute)
+		presented := sessionOf(t, p.mem, alice, time.Minute)
 		in := signIn(t, p, presented.TokenHash)
 		got := sessionIDsOf(t, p.fixture, alice.ID)
 		want := []string{other.ID, in.Session.ID}
@@ -83,8 +83,8 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 	t.Run("replacement_before_eviction", func(t *testing.T) {
 		t.Parallel()
 		p, alice, _ := world(t, 1)
-		older := sessionOf(t, p.mem, alice, true, 2*time.Minute)
-		presented := sessionOf(t, p.mem, alice, true, time.Minute)
+		older := sessionOf(t, p.mem, alice, 2*time.Minute)
+		presented := sessionOf(t, p.mem, alice, time.Minute)
 		in := signIn(t, p, presented.TokenHash)
 		if got := sessionIDsOf(t, p.fixture, alice.ID); !slices.Equal(got, []string{in.Session.ID}) {
 			t.Errorf("alice's sessions = %v, want only the new %s", got, in.Session.ID)
@@ -100,10 +100,7 @@ func TestFreshSignInReplacesPresented(t *testing.T) {
 	})
 	for name, arrange := range map[string]func(t *testing.T, p *pwFixture, alice, bob *access.User) access.Hash{
 		"another_users": func(t *testing.T, p *pwFixture, _, bob *access.User) access.Hash {
-			return sessionOf(t, p.mem, bob, true, time.Minute).TokenHash
-		},
-		"other_transport": func(t *testing.T, p *pwFixture, alice, _ *access.User) access.Hash {
-			return sessionOf(t, p.mem, alice, false, time.Minute).TokenHash
+			return sessionOf(t, p.mem, bob, time.Minute).TokenHash
 		},
 		"missing": func(*testing.T, *pwFixture, *access.User, *access.User) access.Hash {
 			_, hash := access.GenerateSessionToken()

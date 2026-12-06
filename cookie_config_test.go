@@ -26,12 +26,12 @@ func TestCookieConfig_Defaults(t *testing.T) {
 	}
 }
 
-// setCookie runs SetCookie for one transport and returns its one cookie
-// and its Set-Cookie line.
-func setCookie(t *testing.T, cfg CookieConfig, secure bool, maxAge int) (*http.Cookie, string) {
+// setCookie runs SetCookie and returns its one cookie and its Set-Cookie
+// line.
+func setCookie(t *testing.T, cfg CookieConfig, maxAge int) (*http.Cookie, string) {
 	t.Helper()
 	w := httptest.NewRecorder()
-	cfg.SetCookie(w, secure, "tok", maxAge)
+	cfg.SetCookie(w, "tok", maxAge)
 	lines := w.Header().Values("Set-Cookie")
 	if len(lines) != 1 {
 		t.Fatalf("SetCookie wrote %d Set-Cookie lines, want 1: %q", len(lines), lines)
@@ -43,41 +43,34 @@ func setCookie(t *testing.T, cfg CookieConfig, secure bool, maxAge int) (*http.C
 	return c, lines[0]
 }
 
-// TestCookieNameTransport pins one name and the Secure flag for both
-// transports: every cookie is __Host-<base> with Secure (RFC 6265bis
+// TestCookieName pins one name and the Secure flag: every cookie is
+// __Host-<base> with Secure, HttpOnly, Path=/ and no Domain (RFC 6265bis
 // sec. 4.1.3.2), so a cookie set over plain HTTP can never shadow it.
-func TestCookieNameTransport(t *testing.T) {
+func TestCookieName(t *testing.T) {
 	t.Parallel()
-	for _, secure := range []bool{true, false} {
-		t.Run(fmt.Sprintf("secure_%t", secure), func(t *testing.T) {
-			t.Parallel()
-			cfg := CookieConfig{Name: "sess"}
-			if got := cfg.CookieName(secure); got != "__Host-sess" {
-				t.Errorf("CookieName(%t) = %q, want __Host-sess", secure, got)
-			}
-			c, line := setCookie(t, cfg, secure, 60)
-			if c.Name != "__Host-sess" || !c.Secure {
-				t.Errorf("SetCookie(%t) = %q, want name __Host-sess with Secure", secure, line)
-			}
-			if c.Path != "/" || c.Domain != "" || !c.HttpOnly {
-				t.Errorf("SetCookie(%t) = %q, want HttpOnly, Path=/ and no Domain", secure, line)
-			}
-		})
+	cfg := CookieConfig{Name: "sess"}
+	if got := cfg.CookieName(); got != "__Host-sess" {
+		t.Errorf("CookieName() = %q, want __Host-sess", got)
+	}
+	c, line := setCookie(t, cfg, 60)
+	if c.Name != "__Host-sess" || !c.Secure {
+		t.Errorf("SetCookie = %q, want name __Host-sess with Secure", line)
+	}
+	if c.Path != "/" || c.Domain != "" || !c.HttpOnly {
+		t.Errorf("SetCookie = %q, want HttpOnly, Path=/ and no Domain", line)
 	}
 	t.Run("unset_base_name", func(t *testing.T) {
 		t.Parallel()
 		cfg := CookieConfig{}
-		if got := cfg.CookieName(true); got != defaultSecureCookieName {
-			t.Errorf("zero config CookieName(true) = %q, want %q", got, defaultSecureCookieName)
+		if got := cfg.CookieName(); got != defaultSecureCookieName {
+			t.Errorf("zero config CookieName() = %q, want %q", got, defaultSecureCookieName)
 		}
 	})
 }
 
-// TestSetCookiePlainDropsMaxAge pins that no cookie set for a plain
-// request outlives the browser, for every companion, while a secure
-// request's keeps its lifetime and a clear sends Max-Age=0 on either
-// transport.
-func TestSetCookiePlainDropsMaxAge(t *testing.T) {
+// TestSetCookieMaxAge pins that every companion cookie keeps the lifetime
+// it is set for, and a clear sends Max-Age=0 (RFC 6265bis sec. 5.6.2).
+func TestSetCookieMaxAge(t *testing.T) {
 	t.Parallel()
 	session := CookieConfig{Name: "sess", SameSite: http.SameSiteStrictMode}
 	configs := map[string]CookieConfig{
@@ -89,18 +82,13 @@ func TestSetCookiePlainDropsMaxAge(t *testing.T) {
 	for name, cfg := range configs {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			if c, line := setCookie(t, cfg, true, 3600); c.MaxAge != 3600 || !strings.Contains(line, "Max-Age=3600") {
-				t.Errorf("secure Set-Cookie = %q, want Max-Age=3600", line)
+			if c, line := setCookie(t, cfg, 3600); c.MaxAge != 3600 || !strings.Contains(line, "Max-Age=3600") {
+				t.Errorf("Set-Cookie = %q, want Max-Age=3600", line)
 			}
-			if _, line := setCookie(t, cfg, false, 3600); strings.Contains(line, "Max-Age") || strings.Contains(line, "Expires") {
-				t.Errorf("plain Set-Cookie = %q, want neither Max-Age nor Expires", line)
-			}
-			for _, secure := range []bool{true, false} {
-				w := httptest.NewRecorder()
-				cfg.ClearCookie(w, secure)
-				if line := w.Header().Get("Set-Cookie"); !strings.Contains(line, "Max-Age=0") {
-					t.Errorf("ClearCookie(%t) Set-Cookie = %q, want Max-Age=0", secure, line)
-				}
+			w := httptest.NewRecorder()
+			cfg.ClearCookie(w)
+			if line := w.Header().Get("Set-Cookie"); !strings.Contains(line, "Max-Age=0") {
+				t.Errorf("ClearCookie Set-Cookie = %q, want Max-Age=0", line)
 			}
 		})
 	}
@@ -108,17 +96,12 @@ func TestSetCookiePlainDropsMaxAge(t *testing.T) {
 
 func TestCookieConfig_SetAndRead(t *testing.T) {
 	t.Parallel()
-	for _, secure := range []bool{true, false} {
-		t.Run(fmt.Sprintf("secure_%t", secure), func(t *testing.T) {
-			t.Parallel()
-			cfg := CookieConfig{Name: "test_sess"}
-			c, _ := setCookie(t, cfg, secure, 3600)
-			r := httptest.NewRequest(http.MethodGet, "/", nil)
-			r.AddCookie(c)
-			if got := cfg.ReadCookie(r, secure); got != "tok" {
-				t.Errorf("ReadCookie(%t) = %q, want the cookie SetCookie(%t) set", secure, got, secure)
-			}
-		})
+	cfg := CookieConfig{Name: "test_sess"}
+	c, _ := setCookie(t, cfg, 3600)
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.AddCookie(c)
+	if got := cfg.ReadCookie(r); got != "tok" {
+		t.Errorf("ReadCookie = %q, want the cookie SetCookie set", got)
 	}
 }
 
@@ -129,7 +112,7 @@ func TestCookieConfig_SameSite(t *testing.T) {
 		want http.SameSite
 	}{{0, http.SameSiteLaxMode}, {http.SameSiteLaxMode, http.SameSiteLaxMode}, {http.SameSiteStrictMode, http.SameSiteStrictMode}} {
 		cfg := CookieConfig{Name: "s", SameSite: tc.set}
-		if c, line := setCookie(t, cfg, true, 100); c.SameSite != tc.want {
+		if c, line := setCookie(t, cfg, 100); c.SameSite != tc.want {
 			t.Errorf("SameSite %d: Set-Cookie = %q, want SameSite %d", tc.set, line, tc.want)
 		}
 	}
@@ -139,25 +122,22 @@ func TestCookieConfig_CacheControl(t *testing.T) {
 	t.Parallel()
 	cfg := DefaultCookieConfig()
 	w := httptest.NewRecorder()
-	cfg.SetCookie(w, true, "tok", 3600)
+	cfg.SetCookie(w, "tok", 3600)
 	if got := w.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("expected Cache-Control: no-store, got %q", got)
 	}
 }
 
-// TestCookieConfig_Secure_ReadCookie_ignoresUnprefixedCookie pins the
-// session-fixation defense: a bare (unprefixed) cookie an attacker can
-// set over plain HTTP is never read as the session token, whatever the
-// transport.
-func TestCookieConfig_Secure_ReadCookie_ignoresUnprefixedCookie(t *testing.T) {
+// TestCookieConfig_ReadCookie_ignoresUnprefixedCookie pins the
+// session-fixation defense: a bare (unprefixed) cookie an attacker can set
+// over plain HTTP is never read as the session token.
+func TestCookieConfig_ReadCookie_ignoresUnprefixedCookie(t *testing.T) {
 	t.Parallel()
 	cfg := CookieConfig{Name: "sess"}
-	for _, secure := range []bool{true, false} {
-		r := httptest.NewRequest(http.MethodGet, "/", nil)
-		r.AddCookie(&http.Cookie{Name: "sess", Value: "attacker-token"})
-		if got := cfg.ReadCookie(r, secure); got != "" {
-			t.Errorf("ReadCookie(%t) read an unprefixed cookie %q, want \"\" (session fixation)", secure, got)
-		}
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.AddCookie(&http.Cookie{Name: "sess", Value: "attacker-token"})
+	if got := cfg.ReadCookie(r); got != "" {
+		t.Errorf("ReadCookie read an unprefixed cookie %q, want \"\" (session fixation)", got)
 	}
 }
 
@@ -174,10 +154,8 @@ func TestDeriveSuffix(t *testing.T) {
 			if want := "sess_" + suffix; d.Name != want {
 				t.Errorf("Derive(%q).Name = %q, want %q", suffix, d.Name, want)
 			}
-			for _, secure := range []bool{true, false} {
-				if d.CookieName(secure) == base.CookieName(secure) {
-					t.Errorf("Derive(%q) name %q equals the base name", suffix, d.CookieName(secure))
-				}
+			if d.CookieName() == base.CookieName() {
+				t.Errorf("Derive(%q) name %q equals the base name", suffix, d.CookieName())
 			}
 			if d.SameSite != http.SameSiteLaxMode {
 				t.Errorf("Derive(%q).SameSite = %v, want Lax", suffix, d.SameSite)
@@ -187,14 +165,14 @@ func TestDeriveSuffix(t *testing.T) {
 	t.Run("unset_samesite", func(t *testing.T) {
 		t.Parallel()
 		d := base.Derive("device", 0)
-		if _, line := setCookie(t, d, true, 60); !strings.Contains(line, "; SameSite=Lax") {
+		if _, line := setCookie(t, d, 60); !strings.Contains(line, "; SameSite=Lax") {
 			t.Errorf("Derive(device, unset) Set-Cookie %q lacks SameSite=Lax", line)
 		}
 	})
 	t.Run("unset_base_name", func(t *testing.T) {
 		t.Parallel()
 		d := CookieConfig{}.Derive("device", http.SameSiteLaxMode)
-		if got := d.CookieName(true); got != "__Host-auth_session_device" {
+		if got := d.CookieName(); got != "__Host-auth_session_device" {
 			t.Errorf("zero config Derive(device) name = %q, want %q", got, "__Host-auth_session_device")
 		}
 	})
@@ -244,7 +222,7 @@ func TestCookieConfig_ReadCookie_exactlyOne(t *testing.T) {
 			for _, h := range tc.header {
 				r.Header.Add("Cookie", h)
 			}
-			if got := cfg.ReadCookie(r, true); got != tc.want {
+			if got := cfg.ReadCookie(r); got != tc.want {
 				t.Errorf("ReadCookie(Cookie: %q) = %q, want %q", tc.header, got, tc.want)
 			}
 		})

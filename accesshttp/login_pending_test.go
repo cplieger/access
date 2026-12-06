@@ -127,7 +127,7 @@ func TestTicketIsNoCredential(t *testing.T) {
 		}
 		for name, present := range map[string]func(*http.Request){
 			"cookie": func(r *http.Request) {
-				r.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: ticket})
+				r.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: ticket})
 			},
 			"bearer": func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+ticket) },
 		} {

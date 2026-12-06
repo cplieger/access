@@ -18,13 +18,13 @@ func (e *env) staleSession(t *testing.T, name string, secure bool) *http.Cookie 
 	now := time.Now()
 	s := &access.Session{
 		ID: hex.EncodeToString(randomBytes(16)), UserID: e.user(t, name).ID, TokenHash: hash, AuthMethod: access.MethodPassword,
-		CreatedAt: now.Add(-2 * time.Hour), LastActivity: now, AuthTime: now.Add(-2 * time.Hour), Secure: secure,
+		CreatedAt: now.Add(-2 * time.Hour), LastActivity: now, AuthTime: now.Add(-2 * time.Hour),
 	}
 	if err := e.mem.CreateSession(t.Context(), s); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	cfg := e.authn.Cookie()
-	return &http.Cookie{Name: cfg.CookieName(secure), Value: token.Reveal()}
+	return &http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()}
 }
 
 // TestRecentAuthRoutes pins recent auth on the routes: a stale session is
@@ -79,7 +79,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 	t.Run("logout_ends_presented", func(t *testing.T) {
 		e := newEnv(t, perRequest)
 		e.createUser(t, "alice", access.RoleUser)
-		cookie := e.transportSession(t, "alice", true)
+		cookie := e.signedInNow(t, "alice")
 		rt := e.route(t, "authLogout")
 		if w := do(rt, requestAt(plainOrigin, rt.Path, rt, "", cookie)); w.Code != http.StatusNoContent {
 			t.Fatalf("plain logout: status %d, errors %+v; want 204", w.Code, e.errs.all())

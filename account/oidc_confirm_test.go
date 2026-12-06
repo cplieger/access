@@ -254,7 +254,7 @@ func TestOIDCConfirm(t *testing.T) {
 		at := clock.now()
 		pr, _ := f.principalOf(t, &access.Session{
 			ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword,
-			CreatedAt: at, LastActivity: at, AuthTime: at, Secure: true,
+			CreatedAt: at, LastActivity: at, AuthTime: at,
 		})
 		rec := httptest.NewRecorder()
 		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), renewed)); !errors.Is(err, account.ErrConfirmRequired) {

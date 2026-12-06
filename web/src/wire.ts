@@ -888,7 +888,6 @@ export interface CurrentSessionView {
   readonly auth_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
-  readonly secure: boolean;
 }
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   id: req(str),
@@ -896,7 +895,6 @@ export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   auth_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
-  secure: req(bool),
 });
 
 export interface MeResponse {
@@ -969,7 +967,6 @@ export interface SessionView {
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
   readonly current: boolean;
-  readonly secure: boolean;
 }
 export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
@@ -983,7 +980,6 @@ export const parseSessionView: Validator<SessionView> = object({
   idle_deadline: req(time),
   absolute_deadline: req(time),
   current: req(bool),
-  secure: req(bool),
 });
 
 /**
@@ -1285,7 +1281,6 @@ export const REASONS = [
   "totp_needs_password",
   "enable_without_second_factor",
   "linked",
-  "transport_changed",
   "too_short",
   "too_long",
   "contains_username",

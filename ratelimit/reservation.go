@@ -13,7 +13,6 @@ type Reservation struct {
 	device    deviceKey // set for an attempt with an account; its id is valid only when trusted
 	id        uint64
 	trusted   bool
-	known     bool // trusted, through a cookie a secure sign-in sealed
 	settled   bool
 	ipOmitted bool // the Attempt's OmitIP: r added no IP entry
 }
@@ -65,12 +64,6 @@ func (r *Reservation) removeIP() {
 // Trusted reports whether the attempt carried a valid device cookie for its
 // account.
 func (r *Reservation) Trusted() bool { return r.trusted }
-
-// KnownDevice reports whether the attempt's valid device cookie was sealed by
-// a sign-in on a secure request: a cookie a plain response carried serves
-// the limiter, and a reader of that response cannot replay it to pass as
-// known.
-func (r *Reservation) KnownDevice() bool { return r.known }
 
 // settle runs f under the limiter's lock unless r is already settled.
 func (r *Reservation) settle(f func()) {

@@ -241,7 +241,7 @@ func TestRegistrationRoutes(t *testing.T) {
 	}
 	signedInCookie := func(e *env, w *httptest.ResponseRecorder) bool {
 		cfg := e.authn.Cookie()
-		return cookieNamed(w, cfg.CookieName(true)) != nil
+		return cookieNamed(w, cfg.CookieName()) != nil
 	}
 	t.Run("password_open_signs_in", func(t *testing.T) {
 		t.Parallel()

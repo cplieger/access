@@ -165,9 +165,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
-	if err := cfg.Authenticator.UseSessionRevoker(s); err != nil {
-		return nil, fmt.Errorf("account: Config.Authenticator: %w", err)
-	}
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)

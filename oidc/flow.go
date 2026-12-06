@@ -153,7 +153,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	cfg := p.oauth2Config()
 	authURL = cfg.AuthCodeURL(st.state, opts...)
-	cookie.SetCookie(w, true, sealed, int(flowLifetime/time.Second))
+	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
 }
 
@@ -165,8 +165,8 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 // the flow is zero.
 func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
 	cookie := session.Derive(flowCookieSuffix, http.SameSiteLaxMode)
-	sealed := cookie.ReadCookie(r, true)
-	cookie.ClearCookie(w, true)
+	sealed := cookie.ReadCookie(r)
+	cookie.ClearCookie(w)
 	st, err := p.openFlow(sealed)
 	if err != nil {
 		return wiring.OIDCFlow{}, wiring.OIDCClaims{}, err

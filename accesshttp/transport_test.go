@@ -7,20 +7,19 @@ import (
 	"github.com/cplieger/access"
 )
 
-// TestTransportChangedRoute pins the answer to a session stored as plain,
-// presented over HTTPS: 401 auth_session_expired with reason
-// transport_changed, and the session is gone.
-func TestTransportChangedRoute(t *testing.T) {
+// TestStoredSessionGrantedMounted pins that a stored session presented over
+// HTTPS is the caller's, whatever an earlier release recorded of its
+// transport: authMe answers 200 and the session stays (RFC 6265bis sec.
+// 4.1.3.2, a __Host- cookie only ever reaches a secure origin).
+func TestStoredSessionGrantedMounted(t *testing.T) {
 	e := newEnv(t, perRequest)
 	e.createUser(t, "alice", access.RoleUser)
-	plain := e.transportSession(t, "alice", false)
+	cookie := e.signedInNow(t, "alice")
 	me := e.route(t, "authMe")
-	w := do(me, request(me, "", plain))
-	errs := e.errs.all()
-	if w.Code != http.StatusUnauthorized || len(errs) != 1 || errs[0].Code != access.CodeSessionExpired || errs[0].Reason != "transport_changed" {
-		t.Fatalf("authMe with a plain session: status %d, errors %+v; want 401 auth_session_expired transport_changed", w.Code, errs)
+	if w := do(me, request(me, "", cookie)); w.Code != http.StatusOK {
+		t.Fatalf("authMe with a stored session: status %d, errors %+v; want 200", w.Code, e.errs.all())
 	}
-	if _, found, _ := e.mem.SessionByHash(t.Context(), access.SessionHash(plain.Value)); found {
-		t.Error("the session survived the refusal, want it revoked")
+	if _, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value)); err != nil || !found {
+		t.Errorf("SessionByHash after authMe = (%t, %v), want the session kept", found, err)
 	}
 }

@@ -235,7 +235,6 @@ type CurrentSession struct {
 	AuthTime, IdleDeadline, AbsoluteDeadline time.Time
 	ID                                       string
 	Method                                   access.Method
-	Secure                                   bool // the session's transport, access.Principal.Secure
 }
 
 // Me is the signed-in user's own view.

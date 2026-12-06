@@ -68,7 +68,7 @@ func (f *sfFixture) nextStep() time.Time {
 
 // knownDevice is a device cookie for name sealed by a secure sign-in.
 func (f *sfFixture) knownDevice(name string) access.Secret {
-	return f.limiter.DeviceCookie(ratelimit.AccountKey(name), access.Secret{}, true)
+	return f.limiter.DeviceCookie(ratelimit.AccountKey(name), access.Secret{})
 }
 
 // storeTOTP gives u a TOTP record; nothing here opens it.

@@ -219,7 +219,7 @@ func (f *fixture) sessionPrincipal(t *testing.T, u *access.User, authTime time.T
 	now := time.Now()
 	sess := &access.Session{
 		ID: newSessionID(t), UserID: u.ID,
-		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: authTime, Secure: true,
+		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: authTime,
 	}
 	p, _ := f.principalOf(t, sess)
 	return p
@@ -246,7 +246,7 @@ func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Princi
 func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access.Principal, error) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
 	return f.authn.Authenticate(req)
 }
 
@@ -256,13 +256,13 @@ func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access
 func (f *fixture) plainPrincipalOf(t testing.TB, sess *access.Session) access.Principal {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
-	sess.TokenHash, sess.Secure = hash, true
+	sess.TokenHash = hash
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
 	p, err := f.authn.Authenticate(req)
 	if err != nil {
 		t.Fatalf("Authenticate(session): %v", err)
@@ -363,4 +363,16 @@ func sessionIDFor(n int) string {
 		n /= 16
 	}
 	return string(b)
+}
+
+// revokedEntries is every session_revoked entry s holds.
+func revokedEntries(t *testing.T, s account.Store) []account.LogEntry {
+	t.Helper()
+	var out []account.LogEntry
+	for _, e := range logOf(t, s) {
+		if e.Event.Kind == account.EventSessionRevoked {
+			out = append(out, e)
+		}
+	}
+	return out
 }

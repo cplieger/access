@@ -305,7 +305,6 @@ func TestResetSecondFactorWho(t *testing.T) {
 		root := mustOwner(t, f.mem, "root")
 		alice := enrolled(t, f, "alice", access.RoleUser)
 		sess := liveSession(t, root)
-		sess.Secure = false
 		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.plainPrincipalOf(t, &sess)), alice.ID); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("a plain reset = %v, want access.ErrHTTPSRequired", err)
 		}

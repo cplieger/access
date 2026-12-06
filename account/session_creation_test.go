@@ -538,32 +538,6 @@ func TestSessionUserAgentStored(t *testing.T) {
 	}
 }
 
-// TestSessionSecureAtCreation: a session records the transport of the
-// request that created it, and a step-up rotation keeps it.
-func TestSessionSecureAtCreation(t *testing.T) {
-	p := newPW(t, pwOptions{})
-	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	c := clientAt(1)
-	in, err := p.login(t.Context(), c, "alice", goodPassword)
-	if err != nil {
-		t.Fatalf("PasswordLogin = %v", err)
-	}
-	if !storedSession(t, p.mem, u.ID, in.Session.ID).Secure {
-		t.Error("stored Session.Secure after a secure sign-in = false, want true")
-	}
-	pr, err := p.authenticate(t.Context(), in.Token)
-	if err != nil {
-		t.Fatalf("Authenticate = %v", err)
-	}
-	up, err := p.stepUp(t.Context(), c, pr, goodPassword)
-	if err != nil {
-		t.Fatalf("StepUpPassword = %v", err)
-	}
-	if got := storedSession(t, p.mem, u.ID, up.Session.ID); !got.Secure || got.TokenHash.Equal(in.Session.TokenHash) {
-		t.Errorf("stored session after the step-up: Secure %t, rotated %t; want Secure true, rotated", got.Secure, !got.TokenHash.Equal(in.Session.TokenHash))
-	}
-}
-
 // OWASP Session Management Cheat Sheet, "Session Expiration": Rules.SessionCaps
 // may cap a session's idle limit above its absolute one. The sign-in keeps
 // both caps as given, and the absolute deadline is the one that ends it.

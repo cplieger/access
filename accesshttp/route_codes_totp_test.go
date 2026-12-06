@@ -55,7 +55,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 			}
 			var tokenHash access.Hash
 			tokens[i], tokenHash = access.GenerateSessionToken()
-			sess := &access.Session{ID: fmt.Sprintf("%032x", i+1), TokenHash: tokenHash, UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now, Secure: true}
+			sess := &access.Session{ID: fmt.Sprintf("%032x", i+1), TokenHash: tokenHash, UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now}
 			if err := tx.CreateSession(t.Context(), sess); err != nil {
 				return err
 			}
@@ -70,7 +70,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 		// A passive read writes no session activity, each write being a
 		// copy of the whole MemStore.
 		r := httptest.NewRequestWithContext(access.Passive(t.Context()), http.MethodGet, testOrigin+"/", http.NoBody)
-		r.AddCookie(&http.Cookie{Name: cfg.CookieName(true), Value: token.Reveal()})
+		r.AddCookie(&http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()})
 		p, err := e.authn.Authenticate(r)
 		if err != nil {
 			t.Fatalf("Authenticate %d: %v", i, err)

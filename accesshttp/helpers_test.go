@@ -320,7 +320,7 @@ func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
 	cfg := e.authn.Cookie()
-	return &http.Cookie{Name: cfg.CookieName(true), Value: out.Token.Reveal()}
+	return &http.Cookie{Name: cfg.CookieName(), Value: out.Token.Reveal()}
 }
 
 // specNamed returns the spec named name.
