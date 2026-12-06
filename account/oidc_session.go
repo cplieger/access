@@ -1,24 +1,15 @@
 package account
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
-)
-
-// The continuation cookie's seal purpose and lifetime: long enough for the
-// page the callback lands on to call OIDCContinue, no longer.
-const (
-	continuePurpose  = "oidc-continue"
-	continueLifetime = 2 * time.Minute
 )
 
 // sessionDigest is what a link or step-up flow seals of the session it
@@ -48,57 +39,28 @@ type sessionProof struct {
 	userID    int64
 }
 
-// continuation is the continuation cookie's sealed payload: a sessionProof
-// with the provider binding and the admission print its callback decided
-// under. The identity's issuer is the binding's.
-type continuation struct {
-	At        time.Time         `json:"at"`
-	Intent    wiring.OIDCIntent `json:"intent"`
-	Subject   string            `json:"sub"`
-	SessionID string            `json:"sid"`
-	Digest    []byte            `json:"digest"`
-	Binding   []byte            `json:"binding"`
-	Admit     []byte            `json:"admit"`
-	UserID    int64             `json:"uid"`
-}
-
-// continueCookie is the continuation cookie's config, derived from the
-// session cookie's.
-func (s *Service) continueCookie() access.CookieConfig {
-	return s.authn.Cookie().Derive("oidc_continue", http.SameSiteLaxMode)
-}
-
-// sessionCallback answers a link or step-up callback for claims under r. A
-// request presenting another session than the flow's is ErrSessionRequired,
-// then a token OIDCAdmission refuses is journalled and ErrNotAdmitted.
-// Under the flow's own session the link or step-up commits here. With no
-// session cookie (a SameSite=Strict one stays behind on the provider's
-// cross-site return) the proof is sealed into the continuation cookie on w
-// and the outcome is OutcomeContinue; with one that does not verify,
-// ErrSessionGone. Only the commit writes a link or a session.
-func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and Principal
+// sessionCallback answers a link or step-up callback for claims under r,
+// committing only under p, the flow's own session. A request with no
+// session cookie or another session is ErrSessionRequired, before
+// admission is read; then a token OIDCAdmission refuses is journalled and
+// ErrNotAdmitted, and a session cookie that does not verify is
+// ErrSessionGone.
+func (s *Service) sessionCallback(ctx context.Context, r *opRules, c Client, p access.Principal, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the callback's Client and Principal
 	own := ownsSession(p, flow.UserID, flow.SessionID, flow.SessionDigest)
+	session := s.authn.Cookie()
 	switch {
-	case p.IsSession() && !own:
+	case !own && (p.IsSession() || session.ReadCookie(req) == ""):
 		return OIDCOutcome{}, ErrSessionRequired
 	case !admitted:
 		return OIDCOutcome{}, s.refuseSessionFlow(ctx, c, flow)
+	case !own:
+		return OIDCOutcome{}, ErrSessionGone
 	}
 	proof := sessionProof{
 		at: proofTime(claims.AuthTime, s.now()), admits: admitsClaims(claims), identity: claims.Identity,
 		sessionID: flow.SessionID, intent: flow.Intent, userID: flow.UserID,
 	}
-	session := s.authn.Cookie()
-	switch {
-	case own:
-		return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
-	case session.ReadCookie(req) != "":
-		return OIDCOutcome{}, ErrSessionGone
-	}
-	if err := s.sealContinue(w, r, &proof, flow.SessionDigest); err != nil {
-		return OIDCOutcome{}, err
-	}
-	return OIDCOutcome{Kind: OutcomeContinue}, nil
+	return s.commitSessionProof(ctx, r, c, p.SessionTokenHash(), &proof)
 }
 
 // refuseSessionFlow journals the refused token of flow, a link or step-up,
@@ -118,83 +80,6 @@ func (s *Service) refuseSessionFlow(ctx context.Context, c Client, flow *wiring.
 		return err
 	}
 	return ErrNotAdmitted
-}
-
-// sealContinue sets the continuation cookie for proof, of the session
-// whose sessionDigest is digest, on w.
-func (s *Service) sealContinue(w http.ResponseWriter, r *opRules, proof *sessionProof, digest []byte) error {
-	payload, err := json.Marshal(continuation{
-		At: proof.at, Intent: proof.intent, Subject: proof.identity.Subject, SessionID: proof.sessionID,
-		Digest: digest, Binding: r.oidc.Binding, Admit: admitPrint(&r.OIDCAdmission), UserID: proof.userID,
-	})
-	if err != nil {
-		return err
-	}
-	sealed, err := s.pendingSealer.Seal(continuePurpose, payload, s.now().Add(continueLifetime))
-	if err != nil {
-		return err
-	}
-	cfg := s.continueCookie()
-	cfg.SetCookie(w, sealed, int(continueLifetime/time.Second))
-	return nil
-}
-
-// openContinue is the continuation r's cookie seals, false when there is
-// none, it does not open or it lapsed.
-func (s *Service) openContinue(r *http.Request) (continuation, bool) {
-	cfg := s.continueCookie()
-	sealed := cfg.ReadCookie(r)
-	if sealed == "" {
-		return continuation{}, false
-	}
-	payload, err := s.pendingSealer.Open(continuePurpose, sealed, s.now())
-	if err != nil {
-		return continuation{}, false
-	}
-	var cont continuation
-	if err := json.Unmarshal(payload, &cont); err != nil || cont.Subject == "" {
-		return continuation{}, false
-	}
-	return cont, true
-}
-
-// OIDCContinue finishes the link or step-up whose callback OIDCFinish
-// answered OutcomeContinue, from the continuation cookie in r, admitted as
-// OIDCStart is; past admission the cookie is cleared on w. No cookie that
-// opens within its 2 minutes, one sealed for another provider binding, or
-// one whose admission rule changed since its callback is ErrNotFound. p
-// must be the session the flow began on, with the token it began with,
-// else ErrSessionRequired. The commit answers as the callback's would:
-// OutcomeLinked or OutcomeSteppedUp with the rotated session, or the
-// link's and the step-up's refusals.
-func (s *Service) OIDCContinue(ctx context.Context, c Client, p access.Principal, w http.ResponseWriter, r *http.Request) (OIDCOutcome, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	rules, set, err := s.admitOIDC(c)
-	if err != nil {
-		return OIDCOutcome{}, err
-	}
-	cont, ok := s.openContinue(r)
-	cfg := s.continueCookie()
-	cfg.ClearCookie(w)
-	switch {
-	case !ok, !bytes.Equal(cont.Binding, set.Binding), !bytes.Equal(cont.Admit, admitPrint(&rules.OIDCAdmission)):
-		return OIDCOutcome{}, ErrNotFound
-	case !ownsSession(p, cont.UserID, cont.SessionID, cont.Digest):
-		return OIDCOutcome{}, ErrSessionRequired
-	}
-	proof := sessionProof{
-		at: cont.At, admits: cont.admits, identity: access.OIDCIdentity{Issuer: set.Issuer, Subject: cont.Subject},
-		sessionID: cont.SessionID, intent: cont.Intent, userID: cont.UserID,
-	}
-	return s.commitSessionProof(ctx, &rules, c, p.SessionTokenHash(), &proof)
-}
-
-// admits is a continuation's admission at its commit: the rule its callback
-// decided under, else ErrNotFound.
-func (cont *continuation) admits(r *Rules) (bool, error) {
-	if !bytes.Equal(cont.Admit, admitPrint(&r.OIDCAdmission)) {
-		return false, ErrNotFound
-	}
-	return true, nil
 }
 
 // commitSessionProof commits proof under r on the session stored under

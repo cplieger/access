@@ -89,13 +89,13 @@ When a request is not `Secure` but the first token of its `X-Forwarded-Proto` is
 | Field | What it sets | Default |
 | --- | --- | --- |
 | `Name` | The base cookie name, without the `__Host-` prefix | `auth_session` |
-| `SameSite` | The cookie's SameSite attribute: Lax or Strict | `http.SameSiteLaxMode` |
+| `SameSite` | The cookie's SameSite attribute: Lax, or Strict while single sign-on is not wired | `http.SameSiteLaxMode` |
 
 Every cookie is `__Host-<Name>` with Secure and HttpOnly, with `Path=/` and no `Domain`, as the `__Host-` prefix requires ([RFC 6265bis §4.1.3.2](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-4.1.3.2)), whatever the request's transport. A browser never sends it over plain HTTP, and a cookie set over plain HTTP cannot shadow it. [Cookies](migration-v7.md#cookies) lists the fields an earlier release had and what replaces each.
 
 Give the cookie a name of your app's own. Browsers do not keep cookies apart by port ([RFC 6265 §8.5](https://www.rfc-editor.org/rfc/rfc6265#section-8.5)), so two apps on one host, such as `https://192.168.1.10:8080` and `https://192.168.1.10:8081`, receive each other's cookies, and under one name they overwrite each other's session. `New` logs one warning while the name is `auth_session`, set or left empty. Separate hostnames, one per app behind your proxy, keep the cookies apart for good.
 
-A `SameSite=Strict` session cookie stays behind on the single sign-on provider's return, so a link or step-up finishes through a same-origin continuation the page calls ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)); with Lax it finishes at the callback.
+While `account.Config.OIDC` is wired, `account.New` refuses a `SameSite=Strict` session cookie: the single sign-on provider's return is a cross-site navigation, which carries no Strict cookie, so a link or step-up callback would never see the session that began it ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)). Keep Lax, the default, with single sign-on.
 
 ```go
 cfg := access.CookieConfig{
@@ -201,7 +201,7 @@ Past those keys, the limiter bounds no spray of new keys. What bounds one depend
 - Attempts with no account (`SetupWithPassword` and `AcceptInvitePassword`). Nothing beyond the IP limit bounds their rate. Those that hash a password draw on the `access.HashBudget`.
 - Registration (`RegisterPassword` and `RegisterPasskeyBegin`). Nothing beyond the `Request` limit bounds their rate, so a bound across many addresses (a CAPTCHA, a proof of work) is the app's, in front of the routes. `RegisterPassword` draws on the `access.HashBudget`.
 - Begin routes that hold a passkey ceremony (`SetupPasskeyBegin`, `PasskeyLoginBegin` and `RegisterPasskeyBegin`). Their ceremonies are in-memory entries ([In-flight entries](#in-flight-entries)), whose bounds limit memory, not the request rate.
-- The OIDC sign-in, invite and confirm starts, the callback, the continue (`authOIDCContinue`), and the pending-link read and create (`authOIDCPending`, `authOIDCCreatePending`). `OIDCStart`, `AcceptInviteOIDCBegin`, `OIDCStartConfirm` and `OIDCFinish` charge the IP request limit before the provider's begin or finish runs, `OIDCContinue` before it reads the continuation cookie, and `PendingOIDC` and `CreatePendingOIDC` before they read the pending-link cookie, and nothing beyond that limit bounds their rate. A callback without a flow cookie that a start sealed fails when the cookie is opened, before any call to the identity provider. The admin link (`LinkPendingOIDCByAdmin`, `authOIDCLinkByAdmin`) is charged the same way, then counts an attempt under the IP and the pending identity, never the account, and its one hash draws on the `access.HashBudget`.
+- The OIDC sign-in, invite and confirm starts, the callback, and the pending-link read and create (`authOIDCPending`, `authOIDCCreatePending`). `OIDCStart`, `AcceptInviteOIDCBegin`, `OIDCStartConfirm` and `OIDCFinish` charge the IP request limit before the provider's begin or finish runs, and `PendingOIDC` and `CreatePendingOIDC` before they read the pending-link cookie, and nothing beyond that limit bounds their rate. A callback without a flow cookie that a start sealed fails when the cookie is opened, before any call to the identity provider. The admin link (`LinkPendingOIDCByAdmin`, `authOIDCLinkByAdmin`) is charged the same way, then counts an attempt under the IP and the pending identity, never the account, and its one hash draws on the `access.HashBudget`.
 
 Once per `Prune` interval, each dimension that evicted keys at their limit logs one warning with their count, after the limiter's locks are released. The prune goroutine stops when the context given to `New` ends, after logging the warnings its last interval had not yet logged. `Shutdown` stops it and blocks until it has exited, or until the context given to `Shutdown` ends.
 

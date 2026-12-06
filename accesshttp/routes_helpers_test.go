@@ -199,11 +199,6 @@ func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w ht
 	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r)
 }
 
-func (v vanishing) OIDCContinue(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request) (account.OIDCOutcome, error) {
-	v.drop(ctx, p)
-	return v.accountAPI.OIDCContinue(ctx, c, p, w, r)
-}
-
 func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {
 	v.drop(ctx, p)
 	return v.accountAPI.UnlinkOIDC(ctx, p)

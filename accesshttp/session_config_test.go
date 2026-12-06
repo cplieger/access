@@ -119,7 +119,7 @@ func TestOneSessionConfiguration(t *testing.T) {
 		origin string
 	}{
 		{name: "default_cookie", origin: testOrigin},
-		{name: "own_strict_cookie", opts: perRequest, origin: testOrigin},
+		{name: "own_strict_cookie", opts: strictCookie, origin: testOrigin},
 	} {
 		t.Run("sign_in_cookie_"+tc.name, func(t *testing.T) {
 			e := newEnv(t, tc.opts)

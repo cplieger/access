@@ -49,7 +49,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 		return !found
 	}
 	t.Run("stale_no_reason", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, strictCookie)
 		e.createUser(t, "alice", access.RoleUser)
 		code, errs := set(t, e, testOrigin, e.staleSession(t, "alice", true))
 		if code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRecentAuthRequired || errs[0].Reason != "" {
@@ -57,7 +57,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 		}
 	})
 	t.Run("sign_in_replaces_presented", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, strictCookie)
 		e.createUser(t, "alice", access.RoleUser)
 		stale := e.staleSession(t, "alice", true)
 		rt := e.route(t, "authLoginPassword")
@@ -77,7 +77,7 @@ func TestRecentAuthRoutes(t *testing.T) {
 		}
 	})
 	t.Run("logout_ends_presented", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, strictCookie)
 		e.createUser(t, "alice", access.RoleUser)
 		cookie := e.signedInNow(t, "alice")
 		rt := e.route(t, "authLogout")

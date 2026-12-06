@@ -695,7 +695,7 @@ func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Princip
 
 // clientOperations take a Client, whose IP their entries record.
 var clientOperations = []string{
-	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish", "OIDCContinue",
+	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
 	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
 	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",

@@ -12,7 +12,7 @@ import (
 // transport: authMe answers 200 and the session stays (RFC 6265bis sec.
 // 4.1.3.2, a __Host- cookie only ever reaches a secure origin).
 func TestStoredSessionGrantedMounted(t *testing.T) {
-	e := newEnv(t, perRequest)
+	e := newEnv(t, strictCookie)
 	e.createUser(t, "alice", access.RoleUser)
 	cookie := e.signedInNow(t, "alice")
 	me := e.route(t, "authMe")

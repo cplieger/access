@@ -119,8 +119,7 @@ func newFixture(t testing.TB, o options) *fixture {
 type storeHandle struct{ account.Store }
 
 // otherProcess is cfg as another process over cfg.Store's records builds
-// it, a restart included: a Store value of its own, since New admits one
-// live Service per value, and an Authenticator of its own.
+// it, a restart included: a Store value and an Authenticator of its own.
 func otherProcess(t testing.TB, cfg account.Config) account.Config {
 	t.Helper()
 	cfg.Store = &storeHandle{Store: cfg.Store}
@@ -128,8 +127,7 @@ func otherProcess(t testing.TB, cfg account.Config) account.Config {
 }
 
 // ownAuthenticator is cfg with an Authenticator of its own over cfg.Store,
-// with cfg's cookie and timeouts: New registers each Service as its
-// Authenticator's one session revoker.
+// with cfg's cookie and timeouts.
 func ownAuthenticator(t testing.TB, cfg account.Config) account.Config {
 	t.Helper()
 	authn, err := access.New(cfg.Store, access.Config{Cookie: cfg.Authenticator.Cookie(), TimeoutSource: cfg.Authenticator.Timeouts})

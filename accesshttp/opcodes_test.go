@@ -436,8 +436,6 @@ var refuted = []struct {
 	{route: "authOIDCStartStepUp", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authInviteAcceptOIDC", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authOIDCStartConfirm", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
-	{route: "authOIDCContinue", code: access.CodeForbidden, invariant: "OIDCContinue's admission at the commit is the continuation's admits, which answers ErrNotFound for an admission rule other than the one its callback admitted under and true for that one, so commitSessionProof's errDeniedAtCommit arm cannot run for it"},
-	{route: "authOIDCCallback", leaf: modulePath + ".ErrSealTooLarge", invariant: "sealContinue seals a continuation whose fields checkBegin and the ID token's sub check bound, and TestContinuationFits seals the largest one under access.MaxSealPayload and a cookie of at most 4096 bytes, so its Seal cannot refuse it as too large"},
 }
 
 const modulePath = "github.com/cplieger/access"

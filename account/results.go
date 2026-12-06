@@ -133,12 +133,11 @@ const (
 	OutcomeLinked
 	OutcomeSteppedUp
 	OutcomeConfirmed
-	OutcomeContinue
 )
 
-// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked,
-// OutcomeConfirmed and OutcomeContinue carry no more than their kind and
-// redirect: the pending or continuation cookie holds the rest.
+// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked and
+// OutcomeConfirmed carry no more than their kind and redirect: the pending
+// cookie holds the rest.
 type OIDCOutcome struct {
 	Redirect string   // the sealed redirect, already validated
 	Issued   Issued   // OutcomeLinked, OutcomeSteppedUp: the rotated session

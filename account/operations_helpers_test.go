@@ -647,19 +647,6 @@ func publicOperations() []operation {
 				want: func() []account.Event { return []account.Event{signedIn(out.SignedIn, access.MethodOIDC)} },
 			}
 		}},
-		{name: "OIDCContinue", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), w.rig.identity())
-			p := w.recent(t, w.alice)
-			cont := continuationOf(t, w.svc, w.rig, p)
-			actor := account.EventActor{UserID: w.alice.ID, SessionID: p.SessionID}
-			return opCall{
-				run: func(ctx context.Context) error {
-					_, err := w.svc.OIDCContinue(ctx, w.client, p, httptest.NewRecorder(), pendingRequest(ctx, cont))
-					return err
-				},
-				want: events(account.Event{Kind: account.EventSteppedUp, UserID: w.alice.ID, Method: access.MethodOIDC, SessionIDs: []string{p.SessionID}, Actor: actor}),
-			}
-		}},
 		// The invite's role is asked before the limiter, then the consumed
 		// invite's inside the Update.
 		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {

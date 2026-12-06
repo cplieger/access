@@ -92,10 +92,6 @@ func (s stubAccount) OIDCFinish(ctx context.Context, c account.Client, p access.
 	return s.accountAPI.OIDCFinish(ctx, c, p, w, r, cb)
 }
 
-func (s stubAccount) OIDCContinue(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request) (account.OIDCOutcome, error) {
-	return stubbed(s, "OIDCContinue", func() (account.OIDCOutcome, error) { return s.accountAPI.OIDCContinue(ctx, c, p, w, r) })
-}
-
 func (s stubAccount) PendingOIDC(c account.Client, r *http.Request) (account.PendingLinkView, error) {
 	return stubbed(s, "PendingOIDC", func() (account.PendingLinkView, error) { return s.accountAPI.PendingOIDC(c, r) })
 }

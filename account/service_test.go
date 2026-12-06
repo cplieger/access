@@ -23,6 +23,48 @@ import (
 	"github.com/cplieger/access/webauthn"
 )
 
+// RFC 6265bis §5.2: a SameSite=Strict cookie is not sent on a cross-site
+// top-level navigation such as the provider's return to the callback, so a
+// link or step-up would find no session there; New refuses the pairing.
+func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
+	t.Parallel()
+	base := newFixture(t, options{}).cfg
+	for _, tc := range []struct {
+		name     string
+		sameSite http.SameSite
+		oidc     bool
+		refused  bool
+	}{
+		{name: "strict_with_oidc", sameSite: http.SameSiteStrictMode, oidc: true, refused: true},
+		{name: "strict_without_oidc", sameSite: http.SameSiteStrictMode},
+		{name: "lax_with_oidc", sameSite: http.SameSiteLaxMode, oidc: true},
+		{name: "unset_with_oidc", oidc: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := otherProcess(t, base)
+			authn, err := access.New(cfg.Store, access.Config{Cookie: access.CookieConfig{SameSite: tc.sameSite}})
+			if err != nil {
+				t.Fatalf("access.New: %v", err)
+			}
+			cfg.Authenticator = authn
+			if tc.oidc {
+				cfg.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+			}
+			svc, err := account.New(t.Context(), cfg)
+			if err == nil {
+				_ = svc.Shutdown(t.Context())
+			}
+			switch {
+			case tc.refused && (err == nil || !strings.Contains(err.Error(), "SameSite") || !strings.Contains(err.Error(), "Lax")):
+				t.Errorf("New() error = %v, want a refusal naming SameSite and Lax", err)
+			case !tc.refused && err != nil:
+				t.Errorf("New() error = %v, want nil", err)
+			}
+		})
+	}
+}
+
 func TestNewRefuses(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t, options{}).cfg

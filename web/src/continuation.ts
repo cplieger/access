@@ -69,9 +69,9 @@ export const continuation: {
   put(value: unknown, maxAgeMs: number): string;
   /**
    * Reads search (location.search). Returns the stored value once, only when the oidc marker
-   * is stepped_up, or continue once oidcContinue answered stepped_up, and continue names a
-   * known, unspent, unexpired nonce; otherwise undefined. Every call that names a nonce spends
-   * it, whatever it returns, and drops every expired entry.
+   * is stepped_up and continue names a known, unspent, unexpired nonce; otherwise undefined.
+   * Every call that names a nonce spends it, whatever it returns, and drops every expired
+   * entry.
    */
   take(search: string): unknown;
 } = {
@@ -114,7 +114,7 @@ export const continuation: {
       !NONCE.test(only) ||
       e === undefined ||
       now > e.exp ||
-      !["stepped_up", "continue"].includes(readOIDCReturn(search).kind)
+      readOIDCReturn(search).kind !== "stepped_up"
     ) {
       return undefined;
     }

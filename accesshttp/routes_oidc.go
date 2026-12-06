@@ -130,33 +130,6 @@ func (h *Handler) requestSession(c *call) (access.Principal, error) {
 	return p, nil
 }
 
-// serveOIDCContinue finishes a link or step-up whose callback landed on
-// the continuation, under the request's own session.
-func serveOIDCContinue(h *Handler, c *call) error {
-	if err := sameOriginFetch(c); err != nil {
-		return err
-	}
-	p, err := h.requestSession(c)
-	if err != nil {
-		return err
-	}
-	out, err := h.acct.OIDCContinue(c.r.Context(), c.client, p, c.w, c.r)
-	if err != nil {
-		return err
-	}
-	h.setIssued(c.w, out.Issued)
-	switch out.Kind {
-	case account.OutcomeLinked:
-		c.answer(OIDCContinueResponse{Outcome: ContinueLinked})
-	case account.OutcomeSteppedUp:
-		h.auditSuccess(c, nil, out.Issued.Session)
-		c.answer(OIDCContinueResponse{Outcome: ContinueSteppedUp})
-	default:
-		return fmt.Errorf("accesshttp: unknown OIDC continue outcome %d", out.Kind)
-	}
-	return nil
-}
-
 // land sets the cookies out carries and redirects.
 func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 	switch out.Kind {
@@ -175,8 +148,6 @@ func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcNotLinked))
 	case account.OutcomeConfirmed:
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcConfirmed))
-	case account.OutcomeContinue:
-		c.redirect(withMarker(out.Redirect, markerOIDC, oidcContinue))
 	default:
 		return fmt.Errorf("accesshttp: unknown OIDC outcome %d", out.Kind)
 	}

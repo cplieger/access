@@ -82,12 +82,11 @@ A pending identity now belongs to the browser session its callback ran in ([The 
 
 ### 10. Finish a link or step-up on the session that began it
 
-A single sign-on link or step-up commits only under the session it began on, with the token that session held at the begin ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)). An app that mounts `accesshttp` and uses `@cplieger/ui` at the matching release needs nothing beyond the client step below.
+A single sign-on link or step-up commits only under the session it began on, with the token that session held at the begin ([The session a link or step-up finishes on](oidc.md#the-session-a-link-or-step-up-finishes-on)). An app that mounts `accesshttp` needs only the cookie step below.
 
 - `OIDCFinish(ctx, c, p, w, r, cb)` takes `p`, the principal the callback request's own credential verifies as, or the zero `access.Principal` when none does. A callback route of your own authenticates the request first and passes what `Authenticate` answered; it fails the callback only on `access.ErrAuthBackend`.
-- A callback that presents another session than the flow's answers `account.ErrSessionRequired` (`auth_session_required`) and links or rotates nothing. A session cookie that does not verify answers `account.ErrSessionGone`. A callback with no session cookie, as under `SameSite=Strict`, answers the new `account.OutcomeContinue`, sets the continuation cookie and links nothing; your callback redirects it to the outcome's `Redirect` with `oidc=continue`.
-- The new route `authOIDCContinue` (`POST {OIDCPrefix}/continue`, no body, `OIDCContinueResponse`) runs `account.OIDCContinue(ctx, c, p, w, r)` with the request's own session and answers `{"outcome": "linked" | "stepped_up"}` with the rotated session cookie. A route of your own refuses a `Sec-Fetch-Site` other than `same-origin` first and sets the `Issued` cookies of the outcome.
-- In `@cplieger/access`: `client.oidcContinue()`, the types `OIDCContinueResponse` and `OIDCContinueOutcome` with `parseOIDCContinueResponse`, and `readOIDCReturn`'s new `{ kind: "continue" }`. A page that reads `continue` calls `oidcContinue()` at once and handles its outcome as the `linked` or `stepped_up` return; `continuation.take` accepts the `continue` return too.
+- A callback that presents another session than the flow's, or none, answers `account.ErrSessionRequired` (`auth_session_required`) and links or rotates nothing. A session cookie that does not verify answers `account.ErrSessionGone`.
+- With `account.Config.OIDC` wired, `account.New` refuses a session cookie set `SameSite=Strict`, which the provider's cross-site return never carries: set `access.CookieConfig.SameSite` to `http.SameSiteLaxMode`, or leave it unset.
 - A direct link checks the session's own sign-in time against `Rules.RecentAuth` when it commits, where it checked the time the flow began: a session whose sign-in left the window during the provider round trip answers `auth_recent_auth_required` and links nothing.
 
 ### What else changes

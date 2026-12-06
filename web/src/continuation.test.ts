@@ -42,12 +42,6 @@ describe("continuation", () => {
     expect(stored()).toEqual([]);
   });
 
-  it("hands a value back once after a continue return", () => {
-    const n = continuation.put("x", 60_000);
-    expect(continuation.take(`?continue=${n}&oidc=continue`)).toBe("x");
-    expect(continuation.take(`?continue=${n}&oidc=continue`)).toBeUndefined();
-  });
-
   it("reads the nonce wherever it sits in the query", () => {
     const n = continuation.put("x", 60_000);
     expect(continuation.take(`?oidc=stepped_up&tab=security&continue=${n}`)).toBe("x");

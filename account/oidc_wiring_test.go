@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"errors"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"sync/atomic"
@@ -113,10 +112,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}
 		return err
 	}
-	var (
-		flow      callback
-		continued []*http.Cookie
-	)
+	var flow callback
 	begun := func(start func(rec *httptest.ResponseRecorder) (string, error)) error {
 		rec := httptest.NewRecorder()
 		authURL, err := start(rec)
@@ -141,7 +137,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 	// atCommit are the steps whose Update reads the Rules and the provider
 	// again.
-	atCommit := []string{"sign_in_finish", "link_finish", "step_up_finish", "continue", "link_pending", "create_pending"}
+	atCommit := []string{"sign_in_finish", "link_finish", "step_up_finish", "link_pending", "create_pending"}
 	for _, step := range []struct {
 		run  func() error
 		name string
@@ -174,31 +170,6 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}},
 		{name: "step_up_finish", run: func() error {
 			out, err := finished(account.OutcomeSteppedUp)
-			if err != nil {
-				return err
-			}
-			return signedIn(out.Issued.Token)
-		}},
-		{name: "continue_begin", run: func() error {
-			return begun(func(rec *httptest.ResponseRecorder) (string, error) {
-				return p.svc.OIDCStartStepUp(startClient, pr, rec, startRequest(t), "/settings")
-			})
-		}},
-		{name: "continue_callback", run: func() error {
-			rec := httptest.NewRecorder()
-			out, _, err := p.svc.OIDCFinish(ctx, startClient, access.Principal{}, rec, flow.r, flow.query)
-			if err == nil && out.Kind != account.OutcomeContinue {
-				t.Errorf("OIDCFinish without the session = %+v, want OutcomeContinue", out)
-			}
-			continued = rec.Result().Cookies()
-			return err
-		}},
-		{name: "continue", run: func() error {
-			r := pendingRequest(ctx, nil)
-			for _, c := range continued {
-				r.AddCookie(c)
-			}
-			out, err := p.svc.OIDCContinue(ctx, startClient, pr, httptest.NewRecorder(), r)
 			if err != nil {
 				return err
 			}

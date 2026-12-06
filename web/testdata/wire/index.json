@@ -11,7 +11,6 @@
   "NameRequest",
   "NewKeyRequest",
   "NewUserRequest",
-  "OIDCContinueResponse",
   "OIDCStartResponse",
   "OwnerRequest",
   "PasskeyRegisteredResponse",

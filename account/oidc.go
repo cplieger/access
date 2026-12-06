@@ -47,8 +47,8 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 // OIDCStartLink begins linking a single sign-on identity to p's user from
 // p's session, admitted as OIDCStartStepUp is and with p's session also
 // signed in within RecentAuth (else access.ErrRecentAuthRequired) before
-// ErrOIDCUnavailable. The callback, or OIDCContinue, links the identity the
-// provider proves to that user under that session, and returns to redirect.
+// ErrOIDCUnavailable. The callback links the identity the provider proves to
+// that user under that session, and returns to redirect.
 func (s *Service) OIDCStartLink(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	rules, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
@@ -112,9 +112,9 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 // linked or a provisioned user (disabled, or unlinked in a single-user app:
 // ErrInvalidCredentials), else answers OutcomeNotLinked, setting the pending
 // cookie on w (ErrPendingTooLarge); a link or step-up commits only on p, the
-// session it began on (another: ErrSessionRequired; none: OutcomeContinue,
-// finished by OIDCContinue); a refused token is ErrNotAdmitted. A failed link
-// or step-up whose flow opened answers its redirect, any other failure "".
+// session it began on (another or none: ErrSessionRequired); a refused token
+// is ErrNotAdmitted. A failed link or step-up whose flow opened answers its
+// redirect, any other failure "".
 func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
@@ -155,7 +155,7 @@ type oidcResult struct {
 
 // oidcComplete runs flow's intent for claims under r, the outcome carrying
 // flow.Redirect; p, w and req are the callback's, for the session a link or
-// step-up finishes on and the cookies a confirm or a continuation uses.
+// step-up finishes on and the cookies a confirm uses.
 func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p access.Principal, w http.ResponseWriter, req *http.Request, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the callback's Client, Principal, flow and claims
 	admitted := r.OIDCAdmission.admit(claims) == nil
 	var (
@@ -166,7 +166,7 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 	case wiring.OIDCSignIn:
 		done, err = s.oidcSignIn(ctx, r, c, claims, admitted)
 	case wiring.OIDCLink, wiring.OIDCStepUp:
-		done.out, err = s.sessionCallback(ctx, &r, c, p, w, req, &flow, &claims, admitted)
+		done.out, err = s.sessionCallback(ctx, &r, c, p, req, &flow, &claims, admitted)
 	case wiring.OIDCInvite:
 		done, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
 	case wiring.OIDCConfirm:

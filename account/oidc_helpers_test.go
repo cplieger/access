@@ -145,27 +145,6 @@ func (g *oidcRig) sessionFlow(t testing.TB, s *account.Service, start sessionSta
 	return cb
 }
 
-// continuationOf is the continuation cookie of a step-up s began from p's
-// session that g's IdP answered, its callback reaching OIDCFinish without
-// the session, as a SameSite=Strict session cookie stays behind.
-func continuationOf(t testing.TB, s *account.Service, g *oidcRig, p access.Principal) *http.Cookie {
-	t.Helper()
-	cb := g.sessionFlow(t, s, startStepUp, p)
-	rec := httptest.NewRecorder()
-	out, _, err := s.OIDCFinish(t.Context(), startClient, access.Principal{}, rec, cb.r, cb.query)
-	if err != nil || out.Kind != account.OutcomeContinue {
-		t.Fatalf("OIDCFinish without the session = %+v, %v; want OutcomeContinue", out, err)
-	}
-	cfg := s.Authenticator().Cookie().Derive("oidc_continue", http.SameSiteLaxMode)
-	for _, c := range rec.Result().Cookies() {
-		if c.Name == cfg.CookieName() && c.Value != "" {
-			return &http.Cookie{Name: c.Name, Value: c.Value}
-		}
-	}
-	t.Fatalf("OIDCFinish without the session set %v, want the continuation cookie", rec.Result().Cookies())
-	return nil
-}
-
 // finish is OIDCFinish of cb on s from c.
 func finish(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, string, error) {
 	t.Helper()

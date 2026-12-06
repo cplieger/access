@@ -116,11 +116,6 @@ func passthroughCases() []passthroughCase {
 		{name: "oidc_sign_in", route: "authOIDCCallback", run: oidcFlow("", true)},
 		{name: "oidc_link", route: "authOIDCCallback", run: oidcFlow("authOIDCStartLink", false)},
 		{name: "oidc_step_up", route: "authOIDCCallback", run: oidcFlow("authOIDCStartStepUp", true)},
-		{name: "oidc_continue", route: "authOIDCContinue", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			b := e.strictReturn(t, "authOIDCStartStepUp")
-			rt := e.route(t, "authOIDCContinue")
-			return b.send(rt, b.request(rt, ""))
-		}},
 		{name: "oidc_link_pending", route: "authOIDCLinkPending", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 			b := e.signedInBrowser(t, "alice")

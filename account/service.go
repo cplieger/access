@@ -93,11 +93,11 @@ type testHooks struct {
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
 // half-set TOTP, a keyless PendingSealer, a key scope that is not one RFC
-// 6750 scope-token or equals another, a negative CleanupInterval,
-// MaxPending or Log* field and a Rules() value checkRules refuses, each
-// naming its field. It trims the security log and sweeps the failure
-// records, returning either's store error, then registers the Service as
-// the Authenticator's one session revoker, sweeping until Shutdown.
+// 6750 scope-token or equals another, a SameSite=Strict session cookie
+// beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
+// and a Rules() value checkRules refuses, each naming its field. It trims
+// the security log and sweeps the failure records, returning either's store
+// error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -194,6 +194,17 @@ func validateScopes(admin, users, keys string) error {
 	return nil
 }
 
+// checkSessionCookie refuses a SameSite=Strict session cookie while
+// cfg.OIDC is wired. RFC 6265bis section 5.2: the provider's return is a
+// cross-site navigation, which carries no Strict cookie, so a link or
+// step-up callback would never see the session that began it.
+func checkSessionCookie(cfg *Config) error {
+	if wiring.OIDCWired(cfg.OIDC) && cfg.Authenticator.Cookie().SameSite == http.SameSiteStrictMode {
+		return errors.New("account: Config.Authenticator's session cookie is SameSite=Strict, which a single sign-on callback never receives; set SameSite to Lax while Config.OIDC is wired")
+	}
+	return nil
+}
+
 func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	for _, f := range []struct {
 		v    any
@@ -212,6 +223,9 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	}
 	if len(cfg.FailureKey) != failureKeySize {
 		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
+	}
+	if err := checkSessionCookie(&cfg); err != nil {
+		return err
 	}
 	if err := validateScopes(cfg.AdminScope, cfg.ManageUsersScope, cfg.CreateKeysScope); err != nil {
 		return err

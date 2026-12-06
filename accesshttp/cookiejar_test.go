@@ -218,9 +218,18 @@ func TestCookieJarCoexistence(t *testing.T) {
 // loopback and a LAN address.
 var plainOrigins = []string{"http://localhost", "http://192.168.1.77:9847"}
 
-// perRequest is a marotte-shaped session cookie: its own name, Strict.
-var perRequest = envOptions{authn: func(_ *env, c *access.Config) {
-	c.Cookie = access.CookieConfig{Name: "marotte_session", SameSite: http.SameSiteStrictMode}
+// strictCookie is a session cookie of the app's own name set Strict, with
+// single sign-on unwired, as account.New requires of a Strict cookie.
+var strictCookie = envOptions{
+	authn: func(_ *env, c *access.Config) {
+		c.Cookie = access.CookieConfig{Name: "app_session", SameSite: http.SameSiteStrictMode}
+	},
+	edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} },
+}
+
+// ownCookie is a session cookie of the app's own name, Lax.
+var ownCookie = envOptions{authn: func(_ *env, c *access.Config) {
+	c.Cookie = access.CookieConfig{Name: "app_session"}
 }}
 
 // TestCookiesHTTPSOnly walks the HTTPS origin's four cookies, each
@@ -228,14 +237,14 @@ var perRequest = envOptions{authn: func(_ *env, c *access.Config) {
 // sign-in at each plain origin with 403 auth_https_required and no cookie;
 // the HTTPS session presented there is refused the same way.
 func TestCookiesHTTPSOnly(t *testing.T) {
-	e := newEnv(t, perRequest)
+	e := newEnv(t, ownCookie)
 	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 	e.createUser(t, "alice", access.RoleUser)
 	want := map[string]http.SameSite{
-		"__Host-marotte_session":              http.SameSiteStrictMode,
-		"__Host-marotte_session_device":       http.SameSiteLaxMode,
-		"__Host-marotte_session_oidc":         http.SameSiteLaxMode,
-		"__Host-marotte_session_oidc_pending": http.SameSiteLaxMode,
+		"__Host-app_session":              http.SameSiteLaxMode,
+		"__Host-app_session_device":       http.SameSiteLaxMode,
+		"__Host-app_session_oidc":         http.SameSiteLaxMode,
+		"__Host-app_session_oidc_pending": http.SameSiteLaxMode,
 	}
 	set := e.cookieWalk(t, idp, testOrigin).set
 	if got := slices.Sorted(maps.Keys(set)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {
@@ -246,7 +255,7 @@ func TestCookiesHTTPSOnly(t *testing.T) {
 			t.Errorf("%q, want Secure and SameSite %v", c.Raw, want[name])
 		}
 	}
-	session := set["__Host-marotte_session"]
+	session := set["__Host-app_session"]
 	me := e.route(t, "authMe")
 	login := e.route(t, "authLoginPassword")
 	for _, origin := range plainOrigins {

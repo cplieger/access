@@ -469,15 +469,6 @@
       "open": true
     }
   ],
-  "OIDCContinueResponse": [
-    {
-      "name": "outcome",
-      "values": [
-        "linked",
-        "stepped_up"
-      ]
-    }
-  ],
   "OIDCStartResponse": [
     {
       "name": "url"

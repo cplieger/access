@@ -22,7 +22,7 @@ import (
 // loggers that fall back to it, so it does not run in parallel.
 func TestNoSecretInLogsMounted(t *testing.T) {
 	defaults := capture.Default(t)
-	e := newEnv(t, with(perRequest, envOptions{
+	e := newEnv(t, with(strictCookie, envOptions{
 		edit: func(c *account.Config) { c.AdminScope = scopeAdminName },
 		rules: func(r *account.Rules) {
 			r.SetupTokenRequired, r.Scopes = nil, []string{scopeAdminName}
