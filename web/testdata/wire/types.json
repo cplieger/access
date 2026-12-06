@@ -578,20 +578,6 @@
       "name": "password"
     }
   ],
-  "PendingConfirmRequest": [
-    {
-      "name": "intent",
-      "values": [
-        "link",
-        "admin_link",
-        "create"
-      ]
-    },
-    {
-      "name": "username",
-      "optional": true
-    }
-  ],
   "PendingCreateRequest": [
     {
       "name": "username"

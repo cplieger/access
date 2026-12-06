@@ -54,10 +54,10 @@ func (f *oidcFixture) confirmed(t testing.TB, cookie *http.Cookie) *http.Cookie 
 	return f.rig.confirmed(t, f.svc, cookie)
 }
 
-// confirmedAs is confirmed for in, begun from p.
-func (f *oidcFixture) confirmedAs(t testing.TB, cookie *http.Cookie, in account.PendingConfirm, p access.Principal) *http.Cookie {
+// confirmedAs is confirmed from a browser holding p's session.
+func (f *oidcFixture) confirmedAs(t testing.TB, cookie *http.Cookie, p access.Principal) *http.Cookie {
 	t.Helper()
-	return f.rig.confirmedAs(t, f.svc, cookie, in, p)
+	return f.rig.confirmedAs(t, f.svc, cookie, p)
 }
 
 // sessionFlow is a link or step-up f's Service began from p's session that
@@ -356,24 +356,24 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 }
 
 // pendingFixture is an oidcFixture over an IdP for subject-y, with alice
-// holding a password and the pending cookie a callback for subject-y set.
+// holding a password.
 type pendingFixture struct {
 	*oidcFixture
-	u         *access.User
-	notLinked *http.Cookie
+	u *access.User
 }
 
 func newPendingFixture(t *testing.T, o pwOptions) *pendingFixture {
 	t.Helper()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), o)
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	return &pendingFixture{oidcFixture: f, u: u, notLinked: notLinked(t, f.svc, localClient, f.signInFlow(t))}
+	return &pendingFixture{oidcFixture: f, u: u}
 }
 
-// linkable is f's pending cookie confirmed for a link from p's session.
+// linkable is f's identity's pending cookie, set in a browser holding p's
+// session, confirmed there through f's rig.
 func (f *pendingFixture) linkable(t *testing.T, p access.Principal) *http.Cookie {
 	t.Helper()
-	return f.confirmedAs(t, f.notLinked, forLink, p)
+	return f.confirmedAs(t, account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Session: p.SessionTokenHash()}), p)
 }
 
 // linkPending is LinkPendingOIDC of cookie for p on f, and the cookie it

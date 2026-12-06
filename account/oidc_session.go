@@ -262,9 +262,6 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 		if err := s.linkIn(ctx, tx, sessionActor(u, sess), u, ls, proof.identity, &l); err != nil {
 			return err
 		}
-		if err := tx.DeletePendingAttempt(ctx, attemptKey(r.oidc.Binding, proof.identity.Subject)); err != nil {
-			return err
-		}
 		s.addLinked(j, &l)
 		return nil
 	})

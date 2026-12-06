@@ -31,14 +31,6 @@ type TokenRequest struct {
 	Token string `json:"token"`
 }
 
-// PendingConfirmRequest is authOIDCStartConfirm's body: the submit the
-// confirmed proof is for, and for account.ConfirmAdminLink alone the typed
-// account name.
-type PendingConfirmRequest struct {
-	Intent   account.ConfirmIntent `json:"intent"`
-	Username string                `json:"username,omitempty"`
-}
-
 // PendingCreateRequest is authOIDCCreatePending's body.
 type PendingCreateRequest struct {
 	Username string `json:"username"`

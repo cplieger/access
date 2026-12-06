@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
-	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -27,12 +25,12 @@ func (e *env) readPending(t *testing.T, b *browser) PendingLinkResponse {
 	return got
 }
 
-// confirmLanding runs the confirm start for in from b through idp back to
-// the callback and answers the callback's response.
-func (e *env) confirmLanding(t *testing.T, b *browser, idp *accesstest.IdP, in PendingConfirmRequest) *httptest.ResponseRecorder {
+// confirmLanding runs the confirm start from b through idp back to the
+// callback and answers the callback's response.
+func (e *env) confirmLanding(t *testing.T, b *browser, idp *accesstest.IdP) *httptest.ResponseRecorder {
 	t.Helper()
 	rt := e.route(t, "authOIDCStartConfirm")
-	w := b.send(rt, request(rt, jsonBody(t, in)))
+	w := b.send(rt, request(rt, ""))
 	var out OIDCStartResponse
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
 		t.Fatalf("confirm start = %d %s, want 200 OIDCStartResponse", w.Code, w.Body.String())
@@ -68,7 +66,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 			t.Fatalf("a link before the confirm: %s/%s, want confirm_required with the pending cookie kept", got.Code, got.Reason)
 		}
 		sessionName, _ := e.names()
-		w = e.confirmLanding(t, b, idp, confirmLink)
+		w = e.confirmLanding(t, b, idp)
 		if loc := location(t, w); loc != "/signin?oidc=confirmed" {
 			t.Fatalf("confirm callback Location %q, want /signin?oidc=confirmed", loc)
 		}
@@ -100,7 +98,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		if got := e.requireRefused(t, w, access.CodeOIDCFailed); got.Reason != ReasonConfirmRequired {
 			t.Fatalf("an admin link before the confirm: %s/%s, want confirm_required", got.Code, got.Reason)
 		}
-		if loc := location(t, e.confirmLanding(t, b, e.idp, confirmAdminLink("alice"))); loc != "/signin?oidc=confirmed" {
+		if loc := location(t, e.confirmLanding(t, b, e.idp)); loc != "/signin?oidc=confirmed" {
 			t.Fatalf("confirm callback Location %q, want /signin?oidc=confirmed", loc)
 		}
 		if w := b.send(rt, request(rt, body)); w.Code != http.StatusOK || e.user(t, "alice").OIDC != idpIdentity(testIssuer) {
@@ -111,7 +109,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		e, b, _ := notLinked(t, envOptions{})
 		subject := "other-subject"
 		other := e.useIdP(t, accesstest.IdPOptions{Subject: &subject}, nil)
-		w := e.confirmLanding(t, b, other, confirmLink)
+		w := e.confirmLanding(t, b, other)
 		if loc := location(t, w); loc != "/signin?auth_error=auth_invalid_credentials" {
 			t.Errorf("confirm callback Location %q, want /signin?auth_error=auth_invalid_credentials", loc)
 		}
@@ -127,7 +125,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 			}
 		}})
 		narrowed.Store(true)
-		w := e.confirmLanding(t, b, idp, confirmLink)
+		w := e.confirmLanding(t, b, idp)
 		if loc := location(t, w); loc != "/signin?auth_error=auth_forbidden" {
 			t.Errorf("confirm callback Location %q, want /signin?auth_error=auth_forbidden", loc)
 		}
@@ -138,7 +136,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 	t.Run("silent_answer", func(t *testing.T) {
 		e, b, _ := notLinked(t, envOptions{})
 		stale := e.useIdP(t, accesstest.IdPOptions{AuthTimeOffset: -2 * time.Minute}, nil)
-		w := e.confirmLanding(t, b, stale, confirmLink)
+		w := e.confirmLanding(t, b, stale)
 		if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
 			t.Errorf("confirm callback Location %q, want /signin?auth_error=auth_oidc_failed", loc)
 		}
@@ -150,7 +148,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		rt := e.route(t, "authOIDCStartConfirm")
-		w := do(rt, requestAt(plainOrigin, rt.Path, rt, jsonBody(t, confirmCreate)))
+		w := do(rt, requestAt(plainOrigin, rt.Path, rt, ""))
 		e.requireRefused(t, w, access.CodeHTTPSRequired)
 		if len(w.Result().Cookies()) != 0 || len(e.idp.Authorizations()) != 0 {
 			t.Errorf("a plain confirm start set %v and reached the IdP %d times, want neither", w.Result().Cookies(), len(e.idp.Authorizations()))
@@ -158,91 +156,58 @@ func TestOIDCConfirmRoute(t *testing.T) {
 	})
 }
 
-// TestOIDCConfirmIntent: the confirm start's body names the submit the
-// renewed proof serves (OpenID Connect Core 1.0 §3.1.2.1 for the forced
-// sign-in it starts). The body is refused field by field, a link's confirm
-// needs a session, a link's proof serves only the session that started it,
-// and an admin link's start answers every name alike (OWASP Authentication
-// Cheat Sheet, "Authentication and Error Messages").
-func TestOIDCConfirmIntent(t *testing.T) {
-	rt := func(t *testing.T, e *env) Route { return e.route(t, "authOIDCStartConfirm") }
-	noFlow := func(t *testing.T, e *env, w *httptest.ResponseRecorder) {
+// TestPendingLinkSessionMounted: RFC 9700 §4.7 (a response bound to the
+// user agent session that made the request) through the mounted handler. A
+// pending identity belongs to the browser session its callback ran in: a
+// sign-out or a sign-in in that browser ends it, so the next person on a
+// shared browser cannot read, confirm or link it.
+func TestPendingLinkSessionMounted(t *testing.T) {
+	// requireEnded fails unless w is auth_not_found with the pending
+	// cookie cleared.
+	requireEnded := func(t *testing.T, e *env, what string, w *httptest.ResponseRecorder) {
 		t.Helper()
-		if c := cookieNamed(w, e.flowCookieName()); c != nil {
-			t.Errorf("a refused start set the flow cookie %v", c)
+		e.requireRefused(t, w, access.CodeNotFound)
+		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
+			t.Errorf("%s left the pending cookie %v, want it cleared", what, pc)
 		}
 	}
-	t.Run("body_refusals", func(t *testing.T) {
+	t.Run("shared_browser", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		for name, tc := range map[string]struct{ body, reason string }{
-			"no_intent":              {`{}`, "intent"},
-			"unknown_intent":         {`{"intent":"admin"}`, "intent"},
-			"admin_link_no_username": {`{"intent":"admin_link"}`, "username"},
-			"link_with_username":     {`{"intent":"link","username":"alice"}`, "username"},
-			"create_with_username":   {`{"intent":"create","username":"alice"}`, "username"},
-		} {
-			t.Run(name, func(t *testing.T) {
-				r := request(rt(t, e), tc.body)
-				r.AddCookie(e.notLinkedCookie(t))
-				w := do(rt(t, e), r)
-				if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != tc.reason {
-					t.Errorf("reason %q, want %q", got.Reason, tc.reason)
-				}
-				noFlow(t, e, w)
-			})
-		}
-	})
-	t.Run("link_needs_a_session", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		r := request(rt(t, e), jsonBody(t, confirmLink))
-		r.AddCookie(e.notLinkedCookie(t))
-		w := do(rt(t, e), r)
-		e.requireRefused(t, w, access.CodeSessionRequired)
-		noFlow(t, e, w)
-	})
-	t.Run("link_from_another_session", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice")
-		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
-			t.Fatalf("Location %q, want not_linked", loc)
+		e.linkConfirmedIn(t, b)
+		logout := e.route(t, "authLogout")
+		if w := b.send(logout, request(logout, "")); w.Code != http.StatusNoContent {
+			t.Fatalf("logout = %d %s, want 204", w.Code, w.Body.String())
 		}
-		e.confirmInAs(t, b, confirmLink)
 		e.createUser(t, "bob", access.RoleUser)
-		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
-		link := e.route(t, "authOIDCLinkPending")
-		w := b.send(link, request(link, ""))
-		if got := e.requireRefused(t, w, access.CodeOIDCFailed); got.Reason != ReasonConfirmRequired || cookieNamed(w, e.pendingCookieName()) != nil {
-			t.Fatalf("bob's link of the proof alice confirmed: %s/%s, want confirm_required with the pending cookie kept", got.Code, got.Reason)
+		login := e.route(t, "authLoginPassword")
+		if w := b.send(login, request(login, jsonBody(t, LoginRequest{Username: "bob", Password: testPassword}))); w.Code != http.StatusOK {
+			t.Fatalf("bob's sign-in = %d %s, want 200", w.Code, w.Body.String())
 		}
+		pending := e.route(t, "authOIDCPending")
+		if w := b.send(pending, get(pending, "")); w.Code != http.StatusNotFound {
+			t.Errorf("bob's pending read of alice's identity = %d %s, want 404", w.Code, w.Body.String())
+		}
+		link := e.route(t, "authOIDCLinkPending")
+		requireEnded(t, e, "bob's link of alice's confirmed identity", b.send(link, request(link, "")))
 		if !e.user(t, "bob").OIDC.IsZero() || !e.user(t, "alice").OIDC.IsZero() {
 			t.Error("a refused link linked an account")
 		}
 	})
-	t.Run("admin_link_start_names_nothing", func(t *testing.T) {
+	t.Run("signed_in_after_the_callback", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.issueForAdminLink(t, true)
-		e.createUser(t, "bob", access.RoleUser)
-		start := func(name string) (int, []string) {
-			r := request(rt(t, e), jsonBody(t, confirmAdminLink(name)))
-			r.AddCookie(e.notLinkedCookie(t))
-			w := do(rt(t, e), r)
-			var cookies []string
-			for _, c := range w.Result().Cookies() {
-				cookies = append(cookies, c.Name+" "+strconv.Itoa(len(c.Value)))
-			}
-			return w.Code, cookies
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.createUser(t, "alice", access.RoleUser)
+		b := newBrowser(t, e.confirmedCookie(t))
+		login := e.route(t, "authLoginPassword")
+		if w := b.send(login, request(login, jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}))); w.Code != http.StatusOK {
+			t.Fatalf("alice's sign-in = %d %s, want 200", w.Code, w.Body.String())
 		}
-		wantCode, want := start("alice")
-		if wantCode != http.StatusOK {
-			t.Fatalf("the start for a name with a temporary password = %d, want 200", wantCode)
-		}
-		for _, name := range []string{"bob", "nobody"} {
-			if code, got := start(name); code != wantCode || !slices.Equal(got, want) {
-				t.Errorf("the start for %s = %d with cookies %v, want %d with %v", name, code, got, wantCode, want)
-			}
+		confirm := e.route(t, "authOIDCStartConfirm")
+		requireEnded(t, e, "a confirm after the sign-in", b.send(confirm, request(confirm, "")))
+		if !e.user(t, "alice").OIDC.IsZero() {
+			t.Error("alice was linked")
 		}
 	})
 }

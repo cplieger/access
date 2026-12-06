@@ -146,7 +146,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		e, b, shift := pendingUnder(t, func(*account.Rules) {}, admitStaff, admitContractors)
 		e.createUser(t, "alice", access.RoleUser)
 		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "alice")})
-		e.confirmInAs(t, b, confirmLink)
+		e.linkConfirmedIn(t, b)
 		shift()
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, ""))

@@ -66,8 +66,8 @@ func TestPendingSealer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSealer: %v", err)
 	}
-	// One store across the restarts, as a deployment keeps its store: the
-	// pending attempt lives there, and one Service runs over it at a time.
+	// One store across the restarts, as a deployment keeps its store, with
+	// one Service over it at a time.
 	fs := newFaultStore()
 	var live *oidcFixture
 	service := func(sealer *access.Sealer) *oidcFixture {
@@ -192,8 +192,8 @@ func TestLinkPendingChargesNothing(t *testing.T) {
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	pr, _ := f.signedInVia(t, u, access.MethodPassword)
 	pending := linkCookie(t, f.svc, f.rig.identity(), pr)
-	pendingView(t, f.svc, localClient, pending)
-	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), pending)); !errors.Is(err, ratelimit.ErrRefused) {
+	pendingView(t, f.svc, presenting(localClient, pr), pending)
+	if _, err := f.svc.PendingOIDC(presenting(localClient, pr), pendingRequest(t.Context(), pending)); !errors.Is(err, ratelimit.ErrRefused) {
 		t.Fatalf("a second PendingOIDC from the address = %v, want refused: the fixture needs the window spent", err)
 	}
 	r := pendingRequest(t.Context(), pending)

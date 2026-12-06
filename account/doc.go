@@ -295,12 +295,4 @@
 //     commits. The set bit is stored beside the mode, never derived from
 //     it, so an SSOAlongside written reads set. Both commit and roll back
 //     with their Update (rule 5) and survive a close and a reopen (rule 20).
-//  27. Pending attempts. A Key holds at most one PendingAttempt.
-//     SetPendingAttempt writes the whole record over any the Key holds, and
-//     a write or delete for one Key touches no other Key's.
-//     PendingAttemptByKey answers the record as stored, a lapsed one
-//     included, and reports absence through found (rule 1).
-//     DeletePendingAttempt returns nil when there is none.
-//     CleanupExpiredPendingAttempts deletes exactly the records whose
-//     ExpiresAt is not after now and counts them.
 package account

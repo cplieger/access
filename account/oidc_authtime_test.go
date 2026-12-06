@@ -260,7 +260,7 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 		pending := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		signedIn := clock.now()
 		issued := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{})
-		cb := f.rig.confirmFlowAs(t, f.svc, pending, forAdminLink("alice"), access.Principal{})
+		cb := f.rig.confirmFlowAs(t, f.svc, pending, access.Principal{})
 		clock.add(callbackDelay)
 		out, cookie, err := finishPending(t, f.svc, localClient, cb)
 		if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {

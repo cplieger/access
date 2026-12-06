@@ -373,7 +373,7 @@ func (s *Service) loadRules() (opRules, error) {
 // its Update so a reload published while the write waited is the one it
 // commits under: invalid Rules, single sign-on now off (ErrOIDCUnavailable)
 // and a provider binding other than binding, the one the operation began on
-// (errAttemptEnded), refuse. A Rules source outside the store can still
+// (errPendingEnded), refuse. A Rules source outside the store can still
 // change between this read and the commit.
 func (s *Service) commitRules(binding []byte) (opRules, error) {
 	r, err := s.loadRules()
@@ -383,7 +383,7 @@ func (s *Service) commitRules(binding []byte) (opRules, error) {
 	case !r.oidcOn:
 		return opRules{}, ErrOIDCUnavailable
 	case !bytes.Equal(r.oidc.Binding, binding):
-		return opRules{}, errAttemptEnded
+		return opRules{}, errPendingEnded
 	}
 	return r, nil
 }

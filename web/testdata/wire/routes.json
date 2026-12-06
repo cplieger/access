@@ -220,7 +220,7 @@
     "doc": "Answers the identity provider URL that steps up the current session."
   },
   {
-    "request": "PendingConfirmRequest",
+    "request": null,
     "response": "OIDCStartResponse",
     "name": "authOIDCStartConfirm",
     "method": "POST",

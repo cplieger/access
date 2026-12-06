@@ -16,9 +16,9 @@ import (
 // when the person authenticated, so it never lies ahead) and
 // RFC 6265bis §5.6 (a cookie's expiry ends it): a pending proof links only
 // while its sign-in time lies in [now - RecentAuth, now], so a clock stepped
-// back behind the confirm refuses it, and only while its attempt has not
-// lapsed with its cookie, both decided in the write's own Update, after a
-// wait past the checks at the operation's head.
+// back behind the confirm refuses it, and only while its cookie has not
+// lapsed, both decided in the write's own Update, after a wait past the
+// checks at the operation's head.
 func TestPendingProofBothBounds(t *testing.T) {
 	t.Parallel()
 	id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-b"}
@@ -39,7 +39,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		p, _ := f.principalOf(t, &sess)
 		cookie := linkCookie(t, f.svc, id, p)
 		clock.set(start.Add(-2 * time.Minute))
-		if v := pendingView(t, f.svc, localClient, cookie); v.Fresh {
+		if v := pendingView(t, f.svc, presenting(localClient, p), cookie); v.Fresh {
 			t.Error("PendingOIDC reads a proof signed in after now as fresh")
 		}
 		rec := httptest.NewRecorder()
@@ -58,7 +58,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		mustOwner(t, f.mem, "root")
 		secret := issueFor(t, f, socket, storedUser(t, f.mem, alice.ID), account.TemporaryPasswordOptions{}).Password
 		start := clock.now()
-		cookie := adminLinkCookie(t, f.svc, id, "alice")
+		cookie := pendingOf(t, f.svc, id)
 		clock.set(start.Add(-2 * time.Minute))
 		_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "alice", secret)
 		if !errors.Is(err, account.ErrConfirmRequired) {

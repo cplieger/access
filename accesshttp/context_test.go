@@ -125,7 +125,7 @@ func passthroughCases() []passthroughCase {
 			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 			b := e.signedInBrowser(t, "alice")
 			e.signInFlow(t, b, idp, "")
-			e.confirmInAs(t, b, confirmLink)
+			e.confirmIn(t, b)
 			rt := e.route(t, "authOIDCLinkPending")
 			return b.send(rt, request(rt, ""))
 		}},

@@ -296,7 +296,7 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		f, _, cookie := offerUnder(t, o, at)
 		members := account.PendingMembers(t, f.svc, cookie)
 		for name := range members {
-			if !slices.Contains([]string{"claims", "iss", "sub", "hint", "email", "suggested", "auth_time", "offer", "attempt", "binding"}, name) {
+			if !slices.Contains([]string{"claims", "iss", "sub", "hint", "email", "suggested", "auth_time", "offer", "binding", "session", "exp"}, name) {
 				t.Errorf("the pending cookie seals %q: %s", name, members[name])
 			}
 		}
@@ -399,7 +399,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		subject := "subject-y"
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}), pwOptions{rules: live.get})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		return &pendingFixture{oidcFixture: f, u: u, notLinked: notLinked(t, f.svc, localClient, f.signInFlow(t))}, live
+		return &pendingFixture{oidcFixture: f, u: u}, live
 	}
 	// linkRefused links f's pending cookie, confirmed for the link before
 	// shift changes the Rules, and requires want with nothing linked.
@@ -459,7 +459,6 @@ func TestPendingLinkRechecks(t *testing.T) {
 		cookie := account.PendingCookie(t, f.svc, account.PendingState{
 			Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"},
 			Claims:   map[string][]string{"groups": {"staff"}}, Fresh: true,
-			Confirm: account.PendingConfirm{Intent: account.ConfirmAdminLink, Username: "alice"},
 		})
 		return f, live, alice, issued.Password, cookie
 	}

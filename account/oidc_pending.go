@@ -3,8 +3,8 @@ package account
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,18 +50,15 @@ type pendingLink struct {
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
-	// Attempt is the attempt's ID, live while the store holds its hash
-	// under the identity's key (rule 27).
-	Attempt string `json:"attempt"`
 	// Binding is the provider binding (wiring.OIDCOps.Binding) of the
 	// callback that set the cookie.
 	Binding []byte `json:"binding"`
-	// Intent is what the confirm that renewed the proof was for, empty for
-	// a proof no confirm renewed; Bound is its boundDigest.
-	Intent ConfirmIntent `json:"intent,omitempty"`
-	Bound  []byte        `json:"bound,omitempty"`
-	// digest is the SHA-256 of the sealed cookie openPending read.
-	digest []byte
+	// Session is pendingSession of the session cookie the callback's
+	// request presented: the browser session the link belongs to.
+	Session []byte `json:"session,omitempty"`
+	// Expires is when the cookie lapses, in Unix seconds, for a write that
+	// waited past it.
+	Expires int64 `json:"exp"`
 	// Offer is set when provisioning admitted the identity at the callback
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
@@ -228,21 +225,29 @@ func (p *pendingLink) roleUnder(r *Rules) (access.Role, error) {
 	return role, nil
 }
 
+// pendingSession is what a pending link seals of presented, the hash of
+// the session cookie a request carried: a digest of it, nil for none.
+func pendingSession(presented access.Hash) []byte {
+	if presented.IsZero() {
+		return nil
+	}
+	return sessionDigest(presented)
+}
+
 // pendingCookie is the pending cookie's config, derived from the session
 // cookie's.
 func (s *Service) pendingCookie() access.CookieConfig {
 	return s.authn.Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
 }
 
-// issuePending gives done's pending link a new attempt at binding and
-// seals it into the pending cookie on w, under r, the Rules of the callback
-// that named its claims. A link too large for the cookie carries its claims
-// narrowed for r; one that still does not fit is ErrPendingTooLarge. The cookie is set only once
-// writeAttempt commits, so a refusal leaves the browser's cookie as it was.
-func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, binding []byte, done *oidcResult, r *Rules) error {
-	p := &done.pending
-	p.Binding, p.Attempt = binding, rand.Text()
+// issuePending seals p into the pending cookie on w, bound to binding and
+// to presented, the session cookie the callback's request carried, under r,
+// the Rules of the callback that named its claims. A link too large for the
+// cookie carries its claims narrowed for r; one that still does not fit
+// sets no cookie and is ErrPendingTooLarge.
+func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, binding []byte, presented access.Hash, p *pendingLink, r *Rules) error {
 	cfg, exp := s.pendingCookie(), s.now().Add(pendingLinkLifetime)
+	p.Binding, p.Session, p.Expires = binding, pendingSession(presented), exp.Unix()
 	sealed, size, err := s.sealPending(cfg, p, exp)
 	if errors.Is(err, ErrPendingTooLarge) && p.Claims != nil && p.Narrowed == nil {
 		p.narrow(r)
@@ -253,9 +258,6 @@ func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, bindi
 		s.logger().WarnContext(ctx, "account: the OIDC pending link does not fit its cookie; none set", "payload_bytes", size)
 		return err
 	case err != nil:
-		return err
-	}
-	if err := s.writeAttempt(ctx, p, done.held, exp); err != nil {
 		return err
 	}
 	cfg.SetCookie(w, sealed, int(pendingLinkLifetime/time.Second))
@@ -280,8 +282,8 @@ func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink, exp time.
 	return sealed, len(payload), nil
 }
 
-// openPending is the pending link r's cookie seals, with its digest; false
-// when there is none, it does not open, or it names no identity.
+// openPending is the pending link r's cookie seals; false when there is
+// none, it does not open, or it names no identity.
 func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 	cfg := s.pendingCookie()
 	sealed := cfg.ReadCookie(r)
@@ -296,21 +298,21 @@ func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 	if err := json.Unmarshal(payload, &p); err != nil || p.Issuer == "" || p.Subject == "" {
 		return pendingLink{}, false
 	}
-	digest := sha256.Sum256([]byte(sealed))
-	p.digest = digest[:]
 	return p, true
 }
 
 // currentPending is the pending link r's cookie seals for set, the
-// configured provider. None that opens is ErrNotFound; so is a link of
-// another issuer or another binding, whose cookie is cleared on w when w is
-// not nil.
-func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, set *wiring.OIDCOps) (pendingLink, error) {
+// configured provider, and for presented, the session cookie r carries.
+// None that opens is ErrNotFound; so is a link of another issuer or binding,
+// or of another browser session (one signed out or in since), whose cookie
+// is cleared on w when w is not nil.
+func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, set *wiring.OIDCOps, presented access.Hash) (pendingLink, error) {
 	p, ok := s.openPending(r)
 	switch {
 	case !ok:
 		return pendingLink{}, ErrNotFound
-	case p.Issuer != set.Issuer || !bytes.Equal(p.Binding, set.Binding):
+	case p.Issuer != set.Issuer || !bytes.Equal(p.Binding, set.Binding),
+		subtle.ConstantTimeCompare(p.Session, pendingSession(presented)) != 1:
 		if w != nil {
 			s.clearPending(w)
 		}
@@ -319,11 +321,23 @@ func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, set *wi
 	return p, nil
 }
 
+// errPendingEnded is a pending link that can no longer commit: its cookie
+// lapsed, or the provider binding changed, while the write waited.
+var errPendingEnded = fmt.Errorf("%w: the pending link ended", ErrNotFound)
+
+// pendingLiveIn is errPendingEnded, inside a write, for a pending link p
+// whose cookie has lapsed by now; a nil p, a callback's, is live.
+func (s *Service) pendingLiveIn(p *pendingLink) error {
+	if p != nil && !time.Unix(p.Expires, 0).After(s.now()) {
+		return errPendingEnded
+	}
+	return nil
+}
+
 // endedPending is a submit's err, clearing the pending cookie on w first
-// when err says its attempt ended: errAttemptEnded, or ErrNotAdmitted,
-// whose refusal ended it.
+// when err says the link ended: errPendingEnded, or ErrNotAdmitted.
 func (s *Service) endedPending(w http.ResponseWriter, err error) error {
-	if errors.Is(err, errAttemptEnded) || errors.Is(err, ErrNotAdmitted) {
+	if errors.Is(err, errPendingEnded) || errors.Is(err, ErrNotAdmitted) {
 		s.clearPending(w)
 	}
 	return err
@@ -331,7 +345,7 @@ func (s *Service) endedPending(w http.ResponseWriter, err error) error {
 
 // admitPending decides p's admission under r before a commit, which
 // decides it again (admittedIn): claims that cannot decide it are
-// ErrConfirmRequired, and refused ones end p's attempt as refuseIdentity
+// ErrConfirmRequired, and refused ones are journalled as refuseIdentity
 // says and answer ErrNotAdmitted.
 func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r *Rules) error { //nolint:gocritic // hugeParam: the request's Client, read once
 	admitted, err := p.admittedUnder(r)
@@ -339,7 +353,7 @@ func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r 
 	case err != nil:
 		return err
 	case !admitted:
-		return s.refuseIdentity(ctx, c, p.identity(), p.attempt())
+		return s.refuseIdentity(ctx, c, p.identity())
 	}
 	return nil
 }
@@ -352,18 +366,15 @@ func (s *Service) clearPending(w http.ResponseWriter) {
 
 // PendingOIDC answers the pending link r's cookie holds, admitted as
 // OIDCStart is before the cookie is read; a cookie that is absent, lapsed,
-// does not open, names another provider's identity or holds an attempt that
-// ended is ErrNotFound. It writes nothing.
+// does not open, or names another provider's identity or browser session is
+// ErrNotFound. It writes nothing.
 func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return PendingLinkView{}, err
 	}
-	p, err := s.currentPending(nil, r, &set)
+	p, err := s.currentPending(nil, r, &set, c.Presented)
 	if err != nil {
-		return PendingLinkView{}, err
-	}
-	if err := s.requireLive(r.Context(), &p); err != nil {
 		return PendingLinkView{}, err
 	}
 	v := PendingLinkView{
@@ -385,99 +396,41 @@ func (s *Service) requireFresh(p *pendingLink, r *Rules) error {
 	return nil
 }
 
-// requireLive refuses p, with errAttemptEnded, once the store no longer
-// holds its attempt live.
-func (s *Service) requireLive(ctx context.Context, p *pendingLink) error {
-	live, err := p.attempt().live(ctx, s.store, s.now())
-	switch {
-	case err != nil:
-		return storeErr(err)
-	case !live:
-		return errAttemptEnded
-	}
-	return nil
-}
-
 // OIDCStartConfirm begins renewing the proof of the identity in r's pending
-// cookie for in, admitted as OIDCStart is; an in that check refuses is
-// ErrConfirmIntentInvalid, and no cookie that opens, another provider's or
-// one whose attempt ended (cleared on w) is ErrNotFound. ConfirmLink needs
-// p's session (ErrSessionRequired) and binds its user and session ID;
-// ConfirmAdminLink binds what adminLinkBound reads. The provider is asked to
-// sign the person in again, and oidcConfirm answers the callback.
-func (s *Service) OIDCStartConfirm(ctx context.Context, c Client, p access.Principal, w http.ResponseWriter, r *http.Request, in PendingConfirm) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+// cookie, admitted as OIDCStart is; no cookie that opens, or another
+// provider's or browser session's (cleared on w), is ErrNotFound. The
+// provider is asked to sign the person in again, and oidcConfirm answers the
+// callback. It signs no one in.
+func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
-	if checkErr := in.check(); checkErr != nil {
-		return "", checkErr
-	}
-	held, err := s.currentPending(w, r, &set)
+	held, err := s.currentPending(w, r, &set, c.Presented)
 	if err != nil {
 		return "", err
 	}
-	if liveErr := s.requireLive(ctx, &held); liveErr != nil {
-		return "", s.endedPending(w, liveErr)
-	}
-	frame := confirmFrame{intent: in.Intent, cookie: held.digest}
-	switch in.Intent {
-	case ConfirmLink:
-		if sessErr := requireSession(p); sessErr != nil {
-			return "", sessErr
-		}
-		frame.bound = boundDigest(ConfirmLink, p.User.ID, p.SessionID)
-	case ConfirmAdminLink:
-		if frame.bound, err = s.adminLinkBound(ctx, in.Username); err != nil {
-			return "", err
-		}
-	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Confirm: frame.encode()})
-}
-
-// adminLinkBound is the digest a ConfirmAdminLink of username binds: its
-// user and the stored hash of its temporary password, from adminLinkHash's
-// two reads. A name that cannot link binds a random value of the same
-// form, which no record matches.
-func (s *Service) adminLinkBound(ctx context.Context, username string) ([]byte, error) {
-	canonical, _ := canonicalUsername(username)
-	var v adminLinkVerify
-	hash, err := s.adminLinkHash(ctx, canonical, &v)
-	if err != nil {
-		return nil, err
-	}
-	value := rand.Text()
-	if !hash.IsZero() {
-		value = hash.Reveal()
-	}
-	return boundDigest(ConfirmAdminLink, v.userID, value), nil
+	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject})
 }
 
 // oidcConfirm is a confirm callback for claims under r. The pending cookie
-// must be the one the confirm began from, of flow.Subject and claims'
-// identity, else ErrInvalidCredentials with the cookie kept; an identity
-// OIDCAdmission no longer admits ends its attempt and is ErrNotAdmitted with
-// the cookie cleared. Else the link is sealed again with claims' proof, hints
-// and the claims r names, the confirm's intent and bound digest, and its
-// invite, offer and suggested name; issuePending writes its new attempt while
-// the held one is live.
+// must hold flow.Subject and claims' identity, else ErrInvalidCredentials
+// with the cookie kept; an identity OIDCAdmission no longer admits is
+// ErrNotAdmitted with the cookie cleared. Else the link is sealed again with
+// claims' proof, hints and the claims r names, keeping its invite, offer and
+// suggested name.
 func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
-	frame, ok := decodeConfirmFrame(flow.Confirm)
-	if !ok {
-		return oidcResult{}, fmt.Errorf("%w: a confirm flow with no binding", access.ErrOIDCFlowInvalid)
-	}
-	held, err := s.currentPending(w, req, &r.oidc)
+	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
-	case !bytes.Equal(held.digest, frame.cookie), held.Subject != flow.Subject || held.identity() != claims.Identity:
+	case held.Subject != flow.Subject || held.identity() != claims.Identity:
 		return oidcResult{}, ErrInvalidCredentials
 	case !admitted:
 		s.clearPending(w)
-		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity(), &attemptRef{key: held.attempt().key})
+		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity())
 	}
 	p := pendingFor(*claims, &r.Rules, s.now())
 	p.Invite, p.Offer, p.Suggested, p.Forced = held.Invite, held.Offer, held.Suggested, true
-	p.Intent, p.Bound = frame.intent, frame.bound
-	return oidcResult{out: OIDCOutcome{Kind: OutcomeConfirmed}, pending: p, held: held.attempt()}, nil
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeConfirmed}, pending: p}, nil
 }

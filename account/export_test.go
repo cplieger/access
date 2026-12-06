@@ -84,10 +84,9 @@ type PendingState struct {
 	Email             string
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
-	// Confirm, when its Intent is set, seals the proof as a confirm for it
-	// binds it, For being the principal a ConfirmLink began from.
-	Confirm PendingConfirm
-	For     access.Principal
+	// Session is the token hash of the session cookie the callback's
+	// request presented, zero for none.
+	Session access.Hash
 	Offer   bool
 	Forced  bool
 	Fresh   bool
@@ -108,24 +107,9 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 		at := st.AuthTime.Unix()
 		p.AuthTime = &at
 	}
-	p.Intent = st.Confirm.Intent
-	switch st.Confirm.Intent {
-	case ConfirmLink:
-		var userID int64
-		if st.For.User != nil {
-			userID = st.For.User.ID
-		}
-		p.Bound = boundDigest(ConfirmLink, userID, st.For.SessionID)
-	case ConfirmAdminLink:
-		bound, err := s.adminLinkBound(t.Context(), st.Confirm.Username)
-		if err != nil {
-			t.Fatalf("adminLinkBound: %v", err)
-		}
-		p.Bound = bound
-	}
 	set, _ := wiring.ResolveOIDC(s.oidc)
 	rec := httptest.NewRecorder()
-	if err := s.issuePending(t.Context(), rec, set.Binding, &oidcResult{pending: p}, &Rules{}); err != nil {
+	if err := s.issuePending(t.Context(), rec, set.Binding, st.Session, &p, &Rules{}); err != nil {
 		t.Fatalf("issuePending: %v", err)
 	}
 	cookies := rec.Result().Cookies()
@@ -136,7 +120,7 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 }
 
 // UnboundPendingCookie is a fresh pending cookie for id sealed with no
-// attempt and no provider binding, as one set before either was sealed.
+// provider binding, as one set before the binding was sealed.
 func UnboundPendingCookie(t testing.TB, s *Service, id access.OIDCIdentity) *http.Cookie {
 	t.Helper()
 	at := s.now().Unix()

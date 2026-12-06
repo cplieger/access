@@ -21,15 +21,14 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return oidcResult{}, err
 	}
-	ended := &attemptRef{key: attemptKey(r.oidc.Binding, claims.Identity.Subject)}
 	if !admitted {
-		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity, ended)
+		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
 	}
 	name, named := provisionName(claims)
 	in, err := s.acceptOIDC(ctx, r, c, &oidcAcceptance{
-		hash: hash, id: claims.Identity, authTime: claims.AuthTime, name: name, a: ended, admits: admitsClaims(&claims),
+		hash: hash, id: claims.Identity, authTime: claims.AuthTime, name: name, admits: admitsClaims(&claims),
 	})
-	err = s.deniedAtCommit(ctx, c, claims.Identity, ended, err)
+	err = s.deniedAtCommit(ctx, c, claims.Identity, err)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
@@ -45,15 +44,15 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 }
 
 // createPendingInvite is CreatePendingOIDC's invite arm: the invite read
-// (access.ErrTokenInvalid) and the Policy, then acceptOIDC under name, a
-// taken one ErrUsernameTaken.
+// (access.ErrTokenInvalid) and the Policy, then acceptOIDC of link under
+// name, a taken one ErrUsernameTaken.
 func (s *Service) createPendingInvite(ctx context.Context, r opRules, c Client, link *pendingLink, name string) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	hash := link.invite()
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return SignedIn{}, err
 	}
 	return s.acceptOIDC(ctx, r, c, &oidcAcceptance{
-		hash: hash, id: link.identity(), authTime: link.authTime(), name: name, taken: ErrUsernameTaken, a: link.attempt(), admits: link.admittedUnder,
+		hash: hash, id: link.identity(), authTime: link.authTime(), name: name, taken: ErrUsernameTaken, pending: link, admits: link.admittedUnder,
 	})
 }
 
@@ -67,12 +66,12 @@ func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error 
 	return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role})
 }
 
-// refuseIdentity ends the attempt a of id, an identity OIDCAdmission
-// refused, in one change (refuseIdentityIn) and answers ErrNotAdmitted: the
-// one answer of every denial, whatever the store holds for id.
-func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCIdentity, a *attemptRef) error { //nolint:gocritic // hugeParam: the callback's Client
+// refuseIdentity journals id, an identity OIDCAdmission refused, in one
+// change (refuseIdentityIn) and answers ErrNotAdmitted: the one answer of
+// every denial, whatever the store holds for id.
+func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCIdentity) error { //nolint:gocritic // hugeParam: the callback's Client
 	err := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
-		return s.refuseIdentityIn(ctx, tx, j, id, a)
+		return s.refuseIdentityIn(ctx, tx, j, id)
 	})
 	if err != nil {
 		return err
@@ -81,9 +80,8 @@ func (s *Service) refuseIdentity(ctx context.Context, c Client, id access.OIDCId
 }
 
 // refuseIdentityIn journals, inside tx, one EventOIDCNotAdmitted for id,
-// naming the user id is linked to and no account when none is, then ends
-// a, refusing one that is not live with errAttemptEnded.
-func (s *Service) refuseIdentityIn(ctx context.Context, tx Tx, j *journal, id access.OIDCIdentity, a *attemptRef) error {
+// naming the user id is linked to and no account when none is.
+func (s *Service) refuseIdentityIn(ctx context.Context, tx Tx, j *journal, id access.OIDCIdentity) error {
 	u, linked, err := userByOIDC(ctx, tx, id)
 	if err != nil {
 		return err
@@ -93,21 +91,21 @@ func (s *Service) refuseIdentityIn(ctx context.Context, tx Tx, j *journal, id ac
 		userID = u.ID
 	}
 	s.notAdmitted(j, userID, EventActor{})
-	return a.consumeIn(ctx, tx, s.now())
+	return nil
 }
 
 // errDeniedAtCommit is OIDCAdmission refusing, inside a write's Update, an
 // identity the operation admitted before it; the write rolls back and
-// deniedAtCommit ends the attempt.
+// deniedAtCommit journals the refusal.
 var errDeniedAtCommit = fmt.Errorf("%w: at the commit", ErrNotAdmitted)
 
 // deniedAtCommit is err, or for errDeniedAtCommit refuseIdentity's answer
-// for id's attempt a.
-func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCIdentity, a *attemptRef, err error) error { //nolint:gocritic // hugeParam: the request's Client
+// for id.
+func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCIdentity, err error) error { //nolint:gocritic // hugeParam: the request's Client
 	if !errors.Is(err, errDeniedAtCommit) {
 		return err
 	}
-	return s.refuseIdentity(ctx, c, id, a)
+	return s.refuseIdentity(ctx, c, id)
 }
 
 // admitsClaims is OIDCAdmission's decision on claims under the Rules a
@@ -137,13 +135,14 @@ func (s *Service) admittedIn(binding []byte, admits func(*Rules) (bool, error)) 
 // oidcAcceptance is one invite acceptance by single sign-on: the invite
 // stored under hash, for id under name, signed in by OIDC with authTime,
 // the verified auth_time. taken answers a taken or empty name, nil to
-// commit nothing; a is the attempt that must be live, and admits decides
-// OIDCAdmission under the Rules at the commit.
+// commit nothing; pending is the pending link whose cookie must not have
+// lapsed, nil at a callback, and admits decides OIDCAdmission under the
+// Rules at the commit.
 type oidcAcceptance struct {
 	authTime time.Time
 	taken    error
 	admits   func(*Rules) (bool, error)
-	a        *attemptRef
+	pending  *pendingLink
 	hash     access.Hash
 	id       access.OIDCIdentity
 	name     string
@@ -151,10 +150,10 @@ type oidcAcceptance struct {
 
 // acceptOIDC is one Update that accepts in's invite under the Rules read
 // inside it (admittedIn, errDeniedAtCommit for a refused identity): a
-// lapsed attempt is errAttemptEnded, an identity already linked
+// lapsed pending cookie is errPendingEnded, an identity already linked
 // ErrOIDCIdentityTaken, a taken name in.taken or, when that is nil, nothing
 // committed and the zero SignedIn; else acceptIn creates the account with
-// the invite's role and ends the attempt. A spent invite or a refused
+// the invite's role. A spent invite or a refused
 // issuer is access.ErrTokenInvalid.
 func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var acc accepted
@@ -166,8 +165,8 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 			if _, admitErr := s.admittedIn(r.oidc.Binding, in.admits); admitErr != nil {
 				return nil, admitErr
 			}
-			if liveErr := in.a.liveIn(ctx, tx, s.now()); liveErr != nil {
-				return nil, liveErr
+			if liveErr := s.pendingLiveIn(in.pending); liveErr != nil {
+				return nil, refuse(liveErr)
 			}
 			free, checkErr := inviteeIn(ctx, tx, &acc.user)
 			switch {
@@ -181,7 +180,7 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 			if acceptErr := s.acceptIn(ctx, tx, in.hash, &acc); acceptErr != nil || acc.spent {
 				return nil, acceptErr
 			}
-			return &acc.user, in.a.endIn(ctx, tx)
+			return &acc.user, nil
 		},
 		announce: acc.announce,
 	})

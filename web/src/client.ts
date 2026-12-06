@@ -54,7 +54,6 @@ import type {
   PasswordChangeRequest,
   PasswordRemoveRequest,
   PasswordRequest,
-  PendingConfirmRequest,
   PendingCreateRequest,
   PendingLinkByAdminRequest,
   PendingLinkResponse,
@@ -192,8 +191,8 @@ export interface AuthClient {
   logout(): Promise<ApiResult<void>>;
   oidcStartLink(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcStartStepUp(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
-  /** Renew the pending identity's proof for r's submit: go to the answer's URL, which returns with oidc=confirmed. */
-  oidcStartConfirm(r: PendingConfirmRequest): Promise<ApiResult<OIDCStartResponse>>;
+  /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
+  oidcStartConfirm(): Promise<ApiResult<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
   inviteAcceptOIDC(r: TokenRequest): Promise<ApiResult<OIDCStartResponse>>;
   /** Finish the link or step-up a callback returned with oidc=continue, under this session. */
@@ -418,7 +417,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     logout: () => empty("POST", p("/logout")),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
-    oidcStartConfirm: (r) => json("POST", o("/start/confirm"), parseOIDCStartResponse, { body: r }),
+    oidcStartConfirm: () => json("POST", o("/start/confirm"), parseOIDCStartResponse),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcContinue: () => json("POST", o("/continue"), parseOIDCContinueResponse),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),

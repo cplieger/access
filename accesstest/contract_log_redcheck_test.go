@@ -177,9 +177,8 @@ func redCheckVariants() map[string]variant {
 	all := maps.Clone(variants)
 	maps.Copy(all, logVariants)
 	maps.Copy(all, recordVariants)
-	maps.Copy(all, attemptVariants)
-	if len(all) != len(variants)+len(logVariants)+len(recordVariants)+len(attemptVariants) {
-		panic("accesstest: a log, record or attempt variant reuses another variant's name")
+	if len(all) != len(variants)+len(logVariants)+len(recordVariants) {
+		panic("accesstest: a log or record variant reuses another variant's name")
 	}
 	return all
 }

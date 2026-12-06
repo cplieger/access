@@ -242,15 +242,6 @@ func (f *faultStore) CleanupExpiredSessions(_ context.Context, now time.Time, ti
 	return refs, err
 }
 
-func (f *faultStore) CleanupExpiredPendingAttempts(_ context.Context, now time.Time) (int64, error) {
-	var n int64
-	err := f.commit(func(tx *memTx) error {
-		n = tx.deleteAttempts(now)
-		return nil
-	})
-	return n, err
-}
-
 func (f *faultStore) CleanupExpiredOneTimeTokens(_ context.Context, now time.Time) (int64, error) {
 	var n int
 	err := f.commit(func(tx *memTx) error {
@@ -352,18 +343,6 @@ func (f *faultStore) SetTemporaryPassword(ctx context.Context, rec access.Tempor
 
 func (f *faultStore) DeleteTemporaryPassword(ctx context.Context, id int64) error {
 	return f.commit(func(tx *memTx) error { return tx.DeleteTemporaryPassword(ctx, id) })
-}
-
-func (f *faultStore) PendingAttemptByKey(ctx context.Context, key access.Hash) (account.PendingAttempt, bool, error) {
-	return f.view().PendingAttemptByKey(ctx, key)
-}
-
-func (f *faultStore) SetPendingAttempt(ctx context.Context, a account.PendingAttempt) error {
-	return f.commit(func(tx *memTx) error { return tx.SetPendingAttempt(ctx, a) })
-}
-
-func (f *faultStore) DeletePendingAttempt(ctx context.Context, key access.Hash) error {
-	return f.commit(func(tx *memTx) error { return tx.DeletePendingAttempt(ctx, key) })
 }
 
 func (f *faultStore) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {

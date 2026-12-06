@@ -133,9 +133,11 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		return out, err
 	}
 	// The pending cookies are sealed before the count: sealing one resolves
-	// the provider for its binding. Every rotation below keeps pr's session ID.
+	// the provider for its binding. The link's is sealed under a session of
+	// its own, which no rotation below touches.
 	readCookie := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})
-	linkPending := linkCookie(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}, pr)
+	linker := p.sessionPrincipal(t, alice, time.Now())
+	linkPending := linkCookie(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}, linker)
 	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
 	// atCommit are the steps whose Update reads the Rules and the provider
 	// again.
@@ -212,7 +214,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "link_pending", run: func() error {
-			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, linkPending))
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, linker, httptest.NewRecorder(), pendingRequest(ctx, linkPending))
 			if err != nil {
 				return err
 			}

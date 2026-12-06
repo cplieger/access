@@ -556,15 +556,6 @@ func (s *faultStore) CleanupExpiredOneTimeTokens(ctx context.Context, now time.T
 	})
 }
 
-func (s *faultStore) CleanupExpiredPendingAttempts(ctx context.Context, now time.Time) (int64, error) {
-	s.record(storeCall{ctx: ctx, name: "CleanupExpiredPendingAttempts"})
-	n, err := s.mem.CleanupExpiredPendingAttempts(ctx, now)
-	return n, s.keptCall(err, func(ctx context.Context, d *accesstest.MemStore) error {
-		_, err := d.CleanupExpiredPendingAttempts(ctx, now)
-		return err
-	})
-}
-
 func (s *faultStore) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Time, limit int) (int, error) {
 	s.record(storeCall{ctx: ctx, name: "ClearRetiredAPIKeySecrets"})
 	n, err := s.mem.ClearRetiredAPIKeySecrets(ctx, now, limit)
@@ -975,25 +966,6 @@ func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) err
 		return errFault
 	}
 	return t.kept(t.inner.DeleteTemporaryPassword(ctx, userID), func(ctx context.Context, tx account.Tx) error { return tx.DeleteTemporaryPassword(ctx, userID) })
-}
-
-func (t *faultTx) PendingAttemptByKey(ctx context.Context, key access.Hash) (account.PendingAttempt, bool, error) {
-	t.s.read(ctx, t.update, "PendingAttemptByKey", "")
-	return t.inner.PendingAttemptByKey(ctx, key)
-}
-
-func (t *faultTx) SetPendingAttempt(ctx context.Context, a account.PendingAttempt) error {
-	if err := t.s.write(ctx, t.update, "SetPendingAttempt", ""); err != nil {
-		return err
-	}
-	return t.kept(t.inner.SetPendingAttempt(ctx, a), func(ctx context.Context, tx account.Tx) error { return tx.SetPendingAttempt(ctx, a) })
-}
-
-func (t *faultTx) DeletePendingAttempt(ctx context.Context, key access.Hash) error {
-	if err := t.s.write(ctx, t.update, "DeletePendingAttempt", ""); err != nil {
-		return err
-	}
-	return t.kept(t.inner.DeletePendingAttempt(ctx, key), func(ctx context.Context, tx account.Tx) error { return tx.DeletePendingAttempt(ctx, key) })
 }
 
 func (t *faultTx) SSOMode(ctx context.Context) (mode account.SSOMode, found bool, err error) {

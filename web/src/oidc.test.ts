@@ -162,24 +162,20 @@ describe("pendingLink and completePendingLink", () => {
 });
 
 describe("confirmPendingLink", () => {
-  it("posts the intent it confirms for and returns the IdP URL", async () => {
+  it("posts no body to the confirm start and returns the IdP URL", async () => {
     const s = fakeServer({ "POST /api/auth/oidc/start/confirm": ok("OIDCStartResponse") });
-    expect(await confirmPendingLink(s.client, "link")).toMatchObject({
+    expect(await confirmPendingLink(s.client)).toMatchObject({
       ok: true,
       data: fixture("OIDCStartResponse"),
     });
-    await confirmPendingLink(s.client, "create");
-    await confirmPendingLink(s.client, "admin_link", "alice");
     expect(s.sent.map((x) => [x.route, x.body])).toEqual([
-      ["POST /api/auth/oidc/start/confirm", { intent: "link" }],
-      ["POST /api/auth/oidc/start/confirm", { intent: "create" }],
-      ["POST /api/auth/oidc/start/confirm", { intent: "admin_link", username: "alice" }],
+      ["POST /api/auth/oidc/start/confirm", undefined],
     ]);
   });
 
   it("returns the not-found refusal of a pending identity that is gone", async () => {
     const s = fakeServer({ "POST /api/auth/oidc/start/confirm": refusal(404, "auth_not_found") });
-    expect(await confirmPendingLink(s.client, "create")).toMatchObject({
+    expect(await confirmPendingLink(s.client)).toMatchObject({
       ok: false,
       status: 404,
       code: "auth_not_found",

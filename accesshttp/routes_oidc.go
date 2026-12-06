@@ -44,31 +44,11 @@ func serveOIDCStartStepUp(h *Handler, c *call) error {
 	return nil
 }
 
-// serveOIDCStartConfirm reads the session a "link" confirm binds; a request
-// with no session that verifies starts none, so account refuses it.
 func serveOIDCStartConfirm(h *Handler, c *call) error {
 	if err := sameOriginFetch(c); err != nil {
 		return err
 	}
-	req, err := decodeJSON[PendingConfirmRequest](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	in := account.PendingConfirm{Intent: req.Intent, Username: req.Username}
-	switch {
-	case in.Intent != account.ConfirmLink && in.Intent != account.ConfirmAdminLink && in.Intent != account.ConfirmCreate:
-		return fieldRefused("intent")
-	case (in.Intent == account.ConfirmAdminLink) != (in.Username != ""):
-		return fieldRefused("username")
-	}
-	var p access.Principal
-	if in.Intent == account.ConfirmLink {
-		var authErr error
-		if p, authErr = h.acct.Authenticator().Authenticate(c.r); errors.Is(authErr, access.ErrAuthBackend) {
-			return authErr
-		}
-	}
-	authURL, err := h.acct.OIDCStartConfirm(c.r.Context(), c.client, p, c.w, c.r, in)
+	authURL, err := h.acct.OIDCStartConfirm(c.client, c.w, c.r)
 	if err != nil {
 		return err
 	}

@@ -19,7 +19,6 @@
   "PasswordChangeRequest",
   "PasswordRemoveRequest",
   "PasswordRequest",
-  "PendingConfirmRequest",
   "PendingCreateRequest",
   "PendingLinkByAdminRequest",
   "PendingLinkResponse",

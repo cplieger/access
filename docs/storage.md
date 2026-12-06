@@ -4,7 +4,7 @@ access stores nothing itself. This page is for the developer writing the storage
 
 ## The interfaces
 
-A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `PendingAttemptStore`, `SSOModeStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
+A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
 
 `access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
@@ -27,7 +27,7 @@ What your store must give that callback:
 
 ## The contract rules
 
-Each rule below is one line of the package documentation's numbered list. `accesstest.StoreContract` runs a case per rule against your store, then runs the rules again with every `Tx` method called inside its own `Update`, because `account` calls most of them inside an `Update`. The second run, the `via_tx` subtests, leaves out the cases whose subject is `Update` itself or a `Sweeper` method: rule 5's `Update` cases, rule 13, rule 14, rule 16, rule 22's never-waits case, rule 23's clear cases and rule 27's cleanup case.
+Each rule below is one line of the package documentation's numbered list. `accesstest.StoreContract` runs a case per rule against your store, then runs the rules again with every `Tx` method called inside its own `Update`, because `account` calls most of them inside an `Update`. The second run, the `via_tx` subtests, leaves out the cases whose subject is `Update` itself or a `Sweeper` method: rule 5's `Update` cases, rule 13, rule 14, rule 16, rule 22's never-waits case and rule 23's clear cases.
 
 1. **Absence.** A lookup by key returns `(value, found, err)`. Absence is `found == false` with a nil error, never a nil value with a nil error and never an error. A list is a search, and an empty slice with a nil error is its correct empty answer.
 2. **Ownership.** A lookup returns values the caller owns, deep copies of every slice and pointer field included, and a write never keeps a pointer or slice it was given. The library reads a returned session while another request may update the same one, and a shared pointer there is a data race no lock inside the store can fix. A store that scans each query into a fresh value meets this already. An in-memory or caching store must copy.
@@ -55,7 +55,6 @@ Each rule below is one line of the package documentation's numbered list. `acces
 24. **Per-user records.** A user holds at most one TOTP record, one recovery code and one temporary password, each keyed by user ID. A set writes the whole record over the last, a delete is idempotent, and neither touches another user's. `ListTOTP(ctx, afterUserID, limit)` pages in ascending user ID strictly above `afterUserID`, so a walk that passes each page's last user ID meets every record once.
 25. **Waiting users.** `UsersWaiting(ctx, limit)` returns at most `limit` users whose `WaitingApproval` is set, oldest `CreatedAt` first and equal times by ascending ID.
 26. **The SSO mode.** `SSOMode` returns the stored mode and whether `SetSSOMode` ever committed, which a new store answers as `SSOAlongside`, unset. Store the bit beside the mode, a separate field or a nullable column, never derived from it: an owner who chose `SSOAlongside` reads set. Both survive a close and a reopen.
-27. **Pending attempts.** A `Key` holds at most one `PendingAttempt`. `SetPendingAttempt` writes the whole record over any the key holds, `DeletePendingAttempt` is idempotent, and neither touches another key's. `PendingAttemptByKey` answers the record as stored, a lapsed one included. `Sweeper.CleanupExpiredPendingAttempts(ctx, now)` deletes exactly the records whose `ExpiresAt` is not after `now` and counts them.
 
 ## The security log
 
@@ -84,7 +83,6 @@ Three records belong to one user each, under rule 24, and `DeleteUser` removes a
 - Keep the temporary password apart from `User.PasswordHash`. A store that drops the record fails closed: the person gets no sign-in, never a permanent password.
 - `User` carries two flags the store keeps like any other field (rule 20). `Owner` marks a break-glass account ([Identity and single sign-on](identity.md#owners)), and `WaitingApproval` marks a registration an admin has not approved. `RecoveryGeneration` is a counter `account` raises to end a temporary password's pending sign-ins; store it as written by `CreateUser` and by `UpdateUser`, never one of your own. `UsersWaiting` lists the waiting accounts, oldest first (rule 25), for the cap on waiting registrations and for the sweep that deletes them after 30 days.
 - `SSOMode` and `SetSSOMode` hold the one stored SSO mode and whether it was ever set (rule 26). No setting of your app carries it.
-- `PendingAttempt` is the live attempt of a single sign-on identity no account is linked to yet (rule 27): `Key`, a hash over the provider client and the subject, `Attempt`, a hash of the live attempt's ID, and `ExpiresAt`, 10 minutes after it was written. Both hashes are `access.Hash` values; store their text as given. The pending-link cookie carries the claims and the attempt's ID, so the store holds only which attempt is live ([The pending attempt](oidc.md#the-pending-attempt)).
 
 ## How the store changes between versions
 

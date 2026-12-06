@@ -208,45 +208,37 @@ func (e *env) notLinkedCookie(t testing.TB) *http.Cookie {
 	return e.followToPending(t, b, location(t, b.send(rt, r)))
 }
 
-// adminConfirmedCookie is notLinkedCookie confirmed at the same IdP for an
-// admin link to username, whose temporary password the confirm binds as it
-// stands.
-func (e *env) adminConfirmedCookie(t testing.TB, username string) *http.Cookie {
+// confirmedCookie is notLinkedCookie confirmed at the same IdP, in a
+// browser signed out, so a link from no session may use its proof.
+func (e *env) confirmedCookie(t testing.TB) *http.Cookie {
 	t.Helper()
-	return e.confirmInAs(t, newBrowser(t, e.notLinkedCookie(t)), confirmAdminLink(username))
+	return e.confirmIn(t, newBrowser(t, e.notLinkedCookie(t)))
 }
 
-// linkConfirmedIn gives b, which holds a session, notLinkedCookie confirmed
-// at the same IdP for a link from that session.
+// notLinkedIn is notLinkedCookie run in b, so the pending cookie, which b
+// keeps, belongs to the session b holds.
+func (e *env) notLinkedIn(t testing.TB, b *browser) *http.Cookie {
+	t.Helper()
+	rt := e.route(t, "authOIDCStartSignIn")
+	r := get(rt, "")
+	r.RemoteAddr = pendingStartRemote
+	return e.followToPending(t, b, location(t, b.send(rt, r)))
+}
+
+// linkConfirmedIn gives b, which holds a session, notLinkedIn confirmed in
+// b, so a link from that session may use its proof.
 func (e *env) linkConfirmedIn(t testing.TB, b *browser) {
 	t.Helper()
-	b.jar.SetCookies(b.app, []*http.Cookie{e.notLinkedCookie(t)})
-	e.confirmInAs(t, b, confirmLink)
+	e.notLinkedIn(t, b)
+	e.confirmIn(t, b)
 }
 
-// The confirm bodies: a creation's, a link's from the browser's session,
-// and an admin link's to a name.
-var (
-	confirmCreate = PendingConfirmRequest{Intent: "create"}
-	confirmLink   = PendingConfirmRequest{Intent: "link"}
-)
-
-func confirmAdminLink(username string) PendingConfirmRequest {
-	return PendingConfirmRequest{Intent: "admin_link", Username: username}
-}
-
-// confirmIn is a creation's confirm of the pending cookie b holds, which b
-// keeps renewed.
+// confirmIn is the confirm of the pending cookie b holds, which b keeps
+// renewed.
 func (e *env) confirmIn(t testing.TB, b *browser) *http.Cookie {
 	t.Helper()
-	return e.confirmInAs(t, b, confirmCreate)
-}
-
-// confirmInAs is confirmIn for in.
-func (e *env) confirmInAs(t testing.TB, b *browser, in PendingConfirmRequest) *http.Cookie {
-	t.Helper()
 	rt := e.route(t, "authOIDCStartConfirm")
-	r := request(rt, jsonBody(t, in))
+	r := request(rt, "")
 	r.RemoteAddr = confirmStartRemote
 	w := b.send(rt, r)
 	var out OIDCStartResponse

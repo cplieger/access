@@ -103,8 +103,8 @@ func (c *contract) throughUpdate() *contract {
 // throughUpdate every call is its own Update, so a read waits behind a held
 // writer by construction (rule 16, rule 22's list_never_waits), rule 5's
 // Update cases and rule 13's concurrent calls would test Update twice, and
-// the Sweeper methods of rule 14, rule 23's clear cases and rule 27's
-// cleanup pass through untouched.
+// the Sweeper methods of rule 14 and rule 23's clear cases pass through
+// untouched.
 var storeOnly = map[string]bool{
 	"rule_05_update":                    true,
 	"rule_13_concurrency":               true,
@@ -113,7 +113,6 @@ var storeOnly = map[string]bool{
 	"rule_22_log/list_never_waits":      true,
 	"rule_23_key_secrets/clear_retired": true,
 	"rule_23_key_secrets/clear_bound":   true,
-	"rule_27_pending_attempts/cleanup":  true,
 }
 
 func (c *contract) rules(t *testing.T) {
@@ -149,7 +148,6 @@ func (c *contract) rules(t *testing.T) {
 		{c.userRecords, "rule_24_user_records"},
 		{c.waitingUsers, "rule_25_waiting_users"},
 		{c.ssoMode, "rule_26_sso_mode"},
-		{c.pendingAttempts, "rule_27_pending_attempts"},
 	} {
 		if !c.viaTx || !storeOnly[r.name] {
 			t.Run(r.name, r.run)

@@ -1,0 +1,150 @@
+package account_test
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+)
+
+// requirePendingEnded fails unless err is the refusal of a pending cookie that no
+// longer belongs to the browser's session, with the cookie cleared on left.
+func requirePendingEnded(t *testing.T, what string, left *http.Cookie, err error) {
+	t.Helper()
+	if !errors.Is(err, account.ErrNotFound) {
+		t.Errorf("%s = %v, want ErrNotFound", what, err)
+	}
+	if left == nil || left.MaxAge >= 0 {
+		t.Errorf("%s left the pending cookie %v, want it cleared", what, left)
+	}
+}
+
+// TestPendingLinkSession: RFC 9700 §4.7 (a response bound to the user
+// agent session that made the request) and OWASP Session Management Cheat
+// Sheet, "Renew the Session ID After Any Privilege Level Change". A pending
+// identity belongs to the browser session its callback ran in: a sign-out
+// or a sign-in in that browser ends it, and only that session links it.
+func TestPendingLinkSession(t *testing.T) {
+	t.Parallel()
+	t.Run("shared_browser", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-a"), pwOptions{})
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		prAlice, _ := f.signedInVia(t, alice, access.MethodPassword)
+		confirmed := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, prAlice), f.signInFlow(t)), prAlice)
+		if err := f.svc.Logout(t.Context(), prAlice.SessionTokenHash()); err != nil {
+			t.Fatalf("Logout: %v", err)
+		}
+		prBob, _ := f.signedInVia(t, bob, access.MethodPassword)
+		if _, err := f.svc.PendingOIDC(presenting(localClient, prBob), pendingRequest(t.Context(), confirmed)); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("bob's pending read of alice's identity = %v, want ErrNotFound", err)
+		}
+		left, err := linkFrom(t, f, prBob, confirmed)
+		requirePendingEnded(t, "bob's link of alice's confirmed identity", left, err)
+		requireUnlinked(t, f, bob)
+		requireUnlinked(t, f, alice)
+	})
+	t.Run("another_session_of_the_user", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-a"), pwOptions{})
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		first, _ := f.signedInVia(t, alice, access.MethodPassword)
+		second, _ := f.signedInVia(t, alice, access.MethodPassword)
+		confirmed := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, first), f.signInFlow(t)), first)
+		left, err := linkFrom(t, f, second, confirmed)
+		requirePendingEnded(t, "a link from another session of the user", left, err)
+		requireUnlinked(t, f, alice)
+	})
+	t.Run("the_session_links", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-a"), pwOptions{})
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		pr, _ := f.signedInVia(t, alice, access.MethodPassword)
+		confirmed := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
+		if left, err := linkFrom(t, f, pr, confirmed); err != nil || left == nil || left.MaxAge >= 0 {
+			t.Fatalf("the link from the session the identity was pending in = %v, pending cookie %v; want linked and the cookie cleared", err, left)
+		}
+		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {
+			t.Errorf("alice's link = %+v, want %+v", got, f.rig.identity())
+		}
+	})
+	t.Run("signed_in_after_the_callback", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-o"), pwOptions{rules: provisioningOn()})
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		pending := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Offer: true, Fresh: true})
+		pr, _ := f.signedInVia(t, alice, access.MethodPassword)
+		in := presenting(localClient, pr)
+		if _, err := f.svc.PendingOIDC(in, pendingRequest(t.Context(), pending)); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("the pending read after a sign-in = %v, want ErrNotFound", err)
+		}
+		_, left, err := createPending(t, f.svc, in, pending, "carol")
+		requirePendingEnded(t, "a creation after a sign-in", left, err)
+		rec := httptest.NewRecorder()
+		_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), pending))
+		requirePendingEnded(t, "a link after a sign-in", pendingCookieOf(f.svc, rec), err)
+		requireUnlinked(t, f, alice)
+		if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
+			t.Errorf("carol stored %t, %v; want no account", found, err)
+		}
+	})
+	t.Run("signed_out_after_the_callback", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-o"), pwOptions{rules: provisioningOn()})
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		pr, _ := f.signedInVia(t, alice, access.MethodPassword)
+		pending := account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Offer: true, Session: pr.SessionTokenHash()})
+		if err := f.svc.Logout(t.Context(), pr.SessionTokenHash()); err != nil {
+			t.Fatalf("Logout: %v", err)
+		}
+		if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), pending)); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("the pending read after the sign-out = %v, want ErrNotFound", err)
+		}
+		_, left, err := createPending(t, f.svc, localClient, pending, "carol")
+		requirePendingEnded(t, "a creation after the sign-out", left, err)
+		if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
+			t.Errorf("carol stored %t, %v; want no account", found, err)
+		}
+	})
+	t.Run("confirm_from_another_session", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, rigFor(t, "subject-a"), pwOptions{})
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		bob := passwordUser(t, f.mem, f.hasher, "bob", bobPassword)
+		prAlice, _ := f.signedInVia(t, alice, access.MethodPassword)
+		prBob, _ := f.signedInVia(t, bob, access.MethodPassword)
+		pending := notLinked(t, f.svc, presenting(localClient, prAlice), f.signInFlow(t))
+		rec := httptest.NewRecorder()
+		r := startRequest(t)
+		r.AddCookie(pending)
+		_, err := f.svc.OIDCStartConfirm(presenting(startClient, prBob), rec, r)
+		requirePendingEnded(t, "a confirm started from bob's session", pendingCookieOf(f.svc, rec), err)
+		cb := f.rig.confirmFlowAs(t, f.svc, pending, prAlice)
+		_, renewed, err := finishPending(t, f.svc, presenting(localClient, prBob), cb)
+		requirePendingEnded(t, "a confirm alice began whose callback carries bob's session", renewed, err)
+	})
+	t.Run("admin_link_after_a_sign_in", func(t *testing.T) {
+		t.Parallel()
+		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
+		secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
+		pending := f.confirmed(t, notLinked(t, f.svc, localClient, f.signInFlow(t)))
+		pr, _ := f.signedInVia(t, root, access.MethodPassword)
+		hashes := len(f.counted.verified())
+		if err := f.adminLink(t, presenting(localClient, pr), pending, "alice", secret); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("an admin link after a sign-in in the browser = %v, want ErrNotFound", err)
+		}
+		if n := len(f.counted.verified()) - hashes; n != 0 {
+			t.Errorf("the refusal computed %d hashes, want none", n)
+		}
+		requireUnlinked(t, f, alice)
+		if _, held := tempRecord(t, f.mem, alice.ID); !held {
+			t.Error("the refused admin link spent alice's temporary password")
+		}
+	})
+}

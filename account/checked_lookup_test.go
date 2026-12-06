@@ -103,7 +103,7 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		withBob(t, f)
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-sub"}
 		ls.answerLink(id, bobIdentity)
-		if err := f.adminLink(t, localClient, adminLinkCookie(t, f.svc, id, "alice"), "alice", issued.Password.Reveal()); err != nil {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); err != nil {
 			t.Fatalf("an admin link of a free identity the store answers with bob's = %v, want it linked", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != id {

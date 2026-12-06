@@ -13,7 +13,7 @@ import (
 // LinkPendingOIDCByAdmin links the identity in r's pending cookie, under
 // SSOOnly, to the account username names by an admin-issued temporary
 // password and signs it in by OIDC. Before any count or hash it needs the
-// cookie, a fresh proof confirmed for ConfirmAdminLink (else
+// cookie, as CreatePendingOIDC reads it, a fresh proof (else
 // ErrConfirmRequired) and admission. A name, secret, account, issuer or mode
 // that cannot link is one ErrInvalidCredentials after one hash, counted on
 // c's IP and the identity; a verified secret then meets adminLinkPend's
@@ -23,15 +23,12 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, err := s.currentPending(w, r, &set)
+	link, err := s.currentPending(w, r, &set, c.Presented)
 	if err != nil {
 		return SignedIn{}, err
 	}
 	if freshErr := s.requireFresh(&link, &rules.Rules); freshErr != nil {
 		return SignedIn{}, freshErr
-	}
-	if link.Intent != ConfirmAdminLink {
-		return SignedIn{}, ErrConfirmRequired
 	}
 	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
 		return SignedIn{}, s.endedPending(w, admitErr)
@@ -165,8 +162,8 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // adminLinkPend decides, after the record re-read, whether the admin link
 // of link's identity to u goes on: the issuer re-check, whose failure deletes rec
 // and answers as a wrong secret; then, under the Rules at binding read in tx,
-// link's attempt live (errAttemptEnded), its proof fresh and confirmed for u
-// and rec (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
+// link's cookie unlapsed (errPendingEnded), its proof fresh
+// (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
 // ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
 	current, err := s.temporaryIssuerCurrent(ctx, tx, rec, u)
@@ -180,13 +177,10 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	if err != nil {
 		return nil, err, nil
 	}
-	live, err := link.attempt().live(ctx, tx, s.now())
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case !live:
-		return nil, errAttemptEnded, nil
-	case !link.fresh(s.now(), rules.RecentAuth), !link.boundTo(ConfirmAdminLink, boundDigest(ConfirmAdminLink, u.ID, rec.Hash.Reveal())):
+	if liveErr := s.pendingLiveIn(link); liveErr != nil {
+		return nil, liveErr, nil
+	}
+	if !link.fresh(s.now(), rules.RecentAuth) {
 		return nil, ErrConfirmRequired, nil
 	}
 	admitted, err := link.admittedUnder(&rules.Rules)
@@ -194,7 +188,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case err != nil:
 		return nil, err, nil
 	case !admitted:
-		return nil, ErrNotAdmitted, s.refuseIdentityIn(ctx, tx, j, link.identity(), link.attempt())
+		return nil, ErrNotAdmitted, s.refuseIdentityIn(ctx, tx, j, link.identity())
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
@@ -209,8 +203,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 }
 
 // adminLinkIn is the admin link's write for u: the link to link's
-// identity, rec spent, link's attempt ended, and EventOIDCLinked naming
-// rec's issuer. The account's other local methods stay as the mode keeps
+// identity, rec spent, and EventOIDCLinked naming rec's issuer. The account's other local methods stay as the mode keeps
 // them, dormant.
 func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink) error {
 	u.OIDC, u.UpdatedAt = link.identity(), s.now()
@@ -218,9 +211,6 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
-		return err
-	}
-	if err := link.attempt().endIn(ctx, tx); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: u.ID, IssuerUserID: rec.IssuedByUser, KeyID: rec.IssuedByKey})

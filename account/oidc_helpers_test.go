@@ -247,53 +247,41 @@ func createPending(t testing.TB, s *account.Service, c account.Client, cookie *h
 }
 
 // pendingOf is the pending cookie s sets for id at a confirm's callback
-// for a creation, whose proof is fresh and bound to no link.
+// from a browser signed out, whose proof is fresh.
 func pendingOf(t testing.TB, s *account.Service, id access.OIDCIdentity) *http.Cookie {
 	t.Helper()
 	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true})
 }
 
-// linkCookie is the pending cookie s sets for id at a confirm's callback for
-// a link from p's session.
+// linkCookie is the pending cookie s sets for id at a confirm's callback
+// from a browser holding p's session.
 func linkCookie(t testing.TB, s *account.Service, id access.OIDCIdentity, p access.Principal) *http.Cookie {
 	t.Helper()
-	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Confirm: account.PendingConfirm{Intent: account.ConfirmLink}, For: p})
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Session: p.SessionTokenHash()})
 }
 
-// adminLinkCookie is the pending cookie s sets for id at a confirm's
-// callback for an admin link to username, bound to its temporary password
-// as it stands.
-func adminLinkCookie(t testing.TB, s *account.Service, id access.OIDCIdentity, username string) *http.Cookie {
-	t.Helper()
-	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Confirm: account.PendingConfirm{Intent: account.ConfirmAdminLink, Username: username}})
+// presenting is c from a browser holding p's session cookie, none for the
+// zero Principal.
+func presenting(c account.Client, p access.Principal) account.Client {
+	c.Presented = p.SessionTokenHash()
+	return c
 }
 
-// forCreate is the confirm a creation submits after.
-var forCreate = account.PendingConfirm{Intent: account.ConfirmCreate}
-
-// forLink is the confirm a link from a session submits after.
-var forLink = account.PendingConfirm{Intent: account.ConfirmLink}
-
-// forAdminLink is the confirm an admin link to username submits after.
-func forAdminLink(username string) account.PendingConfirm {
-	return account.PendingConfirm{Intent: account.ConfirmAdminLink, Username: username}
-}
-
-// confirmCallback is a creation's confirm s began for the pending cookie
-// pending, that g's IdP answered; the callback carries the flow cookie
-// alone.
+// confirmCallback is a confirm s began for the pending cookie pending from
+// a browser signed out, that g's IdP answered; the callback carries the
+// flow cookie alone.
 func (g *oidcRig) confirmCallback(t testing.TB, s *account.Service, pending *http.Cookie) callback {
 	t.Helper()
-	return g.confirmCallbackAs(t, s, pending, forCreate, access.Principal{})
+	return g.confirmCallbackAs(t, s, pending, access.Principal{})
 }
 
-// confirmCallbackAs is confirmCallback for in, begun from p.
-func (g *oidcRig) confirmCallbackAs(t testing.TB, s *account.Service, pending *http.Cookie, in account.PendingConfirm, p access.Principal) callback {
+// confirmCallbackAs is confirmCallback from a browser holding p's session.
+func (g *oidcRig) confirmCallbackAs(t testing.TB, s *account.Service, pending *http.Cookie, p access.Principal) callback {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	r := startRequest(t)
 	r.AddCookie(pending)
-	authURL, err := s.OIDCStartConfirm(t.Context(), startClient, p, rec, r, in)
+	authURL, err := s.OIDCStartConfirm(presenting(startClient, p), rec, r)
 	if err != nil {
 		t.Fatalf("OIDCStartConfirm: %v", err)
 	}
@@ -304,29 +292,29 @@ func (g *oidcRig) confirmCallbackAs(t testing.TB, s *account.Service, pending *h
 // browser that began the confirm returns.
 func (g *oidcRig) confirmFlow(t testing.TB, s *account.Service, pending *http.Cookie) callback {
 	t.Helper()
-	return g.confirmFlowAs(t, s, pending, forCreate, access.Principal{})
+	return g.confirmFlowAs(t, s, pending, access.Principal{})
 }
 
-// confirmFlowAs is confirmFlow for in, begun from p.
-func (g *oidcRig) confirmFlowAs(t testing.TB, s *account.Service, pending *http.Cookie, in account.PendingConfirm, p access.Principal) callback {
+// confirmFlowAs is confirmFlow from a browser holding p's session.
+func (g *oidcRig) confirmFlowAs(t testing.TB, s *account.Service, pending *http.Cookie, p access.Principal) callback {
 	t.Helper()
-	cb := g.confirmCallbackAs(t, s, pending, in, p)
+	cb := g.confirmCallbackAs(t, s, pending, p)
 	cb.r.AddCookie(pending)
 	return cb
 }
 
-// confirmed is the pending cookie a creation's confirm of pending on s
-// through g's IdP sealed again, failing unless its callback answered
-// OutcomeConfirmed.
+// confirmed is the pending cookie a confirm of pending on s from a browser
+// signed out, through g's IdP, sealed again, failing unless its callback
+// answered OutcomeConfirmed.
 func (g *oidcRig) confirmed(t testing.TB, s *account.Service, pending *http.Cookie) *http.Cookie {
 	t.Helper()
-	return g.confirmedAs(t, s, pending, forCreate, access.Principal{})
+	return g.confirmedAs(t, s, pending, access.Principal{})
 }
 
-// confirmedAs is confirmed for in, begun from p.
-func (g *oidcRig) confirmedAs(t testing.TB, s *account.Service, pending *http.Cookie, in account.PendingConfirm, p access.Principal) *http.Cookie {
+// confirmedAs is confirmed from a browser holding p's session.
+func (g *oidcRig) confirmedAs(t testing.TB, s *account.Service, pending *http.Cookie, p access.Principal) *http.Cookie {
 	t.Helper()
-	out, cookie, err := finishPending(t, s, localClient, g.confirmFlowAs(t, s, pending, in, p))
+	out, cookie, err := finishPending(t, s, presenting(localClient, p), g.confirmFlowAs(t, s, pending, p))
 	if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {
 		t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed with the cookie", out, err, cookie)
 	}

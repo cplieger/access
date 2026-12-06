@@ -1005,7 +1005,7 @@ func TestLinkUnderMode(t *testing.T) {
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
 			pr, _ := f.principalOf(t, &sess)
-			cookie := f.confirmedAs(t, notLinked(t, f.svc, localClient, f.signInFlow(t)), forLink, pr)
+			cookie := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
 			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie))
 			return err
 		},

@@ -126,7 +126,7 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 		done, err = s.oidcComplete(ctx, rules, c, p, w, r, flow, claims)
 	}
 	if err == nil && (done.out.Kind == OutcomeNotLinked || done.out.Kind == OutcomeConfirmed) {
-		err = s.issuePending(ctx, w, set.Binding, &done, &rules.Rules)
+		err = s.issuePending(ctx, w, set.Binding, c.Presented, &done.pending, &rules.Rules)
 	}
 	if err != nil {
 		return OIDCOutcome{}, failureTarget(flow), err
@@ -147,9 +147,8 @@ func failureTarget(flow wiring.OIDCFlow) string { //nolint:gocritic // hugeParam
 
 // oidcResult is what a callback's completion did: the outcome, and for
 // OutcomeNotLinked and OutcomeConfirmed the pending link OIDCFinish seals
-// into its cookie; held is the attempt a confirm renews.
+// into its cookie.
 type oidcResult struct {
-	held    *attemptRef
 	pending pendingLink
 	out     OIDCOutcome
 }
@@ -201,9 +200,8 @@ type signInResult struct {
 // identity's pending link, offering a creation only when provisioning admits
 // the identity but its name is taken.
 func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
-	ended := &attemptRef{key: attemptKey(r.oidc.Binding, claims.Identity.Subject)}
 	if !admitted {
-		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity, ended)
+		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
 	}
 	var res signInResult
 	in, err := s.createSession(ctx, r, c, &sessionOp{
@@ -224,7 +222,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 	})
 	switch {
 	case err != nil:
-		return oidcResult{}, s.deniedAtCommit(ctx, c, claims.Identity, ended, err)
+		return oidcResult{}, s.deniedAtCommit(ctx, c, claims.Identity, err)
 	case in.User == nil:
 		return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: res.pending}, nil
 	}
@@ -262,7 +260,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	}
 	name, named := provisionName(claims)
 	if named {
-		fresh, createErr := s.provisionNamedIn(ctx, tx, &r, &claims, name, role)
+		fresh, createErr := s.provisionNamedIn(ctx, tx, &claims, name, role)
 		switch {
 		case createErr != nil:
 			return nil, createErr
@@ -277,8 +275,8 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 }
 
 // provisionNamedIn creates, inside tx, the account provisioning gives claims
-// under name, ending the identity's pending attempt; nil when name is taken.
-func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, r *opRules, claims *wiring.OIDCClaims, name string, role access.Role) (*access.User, error) {
+// under name; nil when name is taken.
+func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OIDCClaims, name string, role access.Role) (*access.User, error) {
 	_, taken, err := userByName(ctx, tx, name)
 	if err != nil || taken {
 		return nil, err
@@ -287,7 +285,7 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, r *opRules, claim
 	if createErr := s.createUser(ctx, tx, fresh, tx.CreateUser); createErr != nil {
 		return nil, createErr
 	}
-	return fresh, tx.DeletePendingAttempt(ctx, attemptKey(r.oidc.Binding, claims.Identity.Subject))
+	return fresh, nil
 }
 
 // syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
@@ -403,19 +401,19 @@ func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink {
 }
 
 // CreatePendingOIDC creates an account named username for the identity in
-// r's pending cookie and signs it in, admitted as OIDCStart is, under the
-// Rules as they stand at its commit; only a creation clears the cookie on w.
-// No cookie, another provider's (cleared) or a lapsed attempt is ErrNotFound.
-// OIDCAdmission and the role mapping read the carried claims (ErrNotAdmitted,
-// or ErrConfirmRequired when they cannot decide). An invite needs its record
-// (access.ErrTokenInvalid) and gives its role; an offer needs Provisioning
-// and a stored user (ErrProvisioningDisabled). Each asks the Policy.
+// r's pending cookie, signs it in and clears the cookie on w, admitted as
+// OIDCStart is, under the Rules at its commit. No cookie, one of another
+// provider or browser session, or one lapsed by the commit is ErrNotFound,
+// and claims OIDCAdmission refuses ErrNotAdmitted, both clearing it; claims
+// that cannot decide it or the role are ErrConfirmRequired. An invite needs
+// its record (access.ErrTokenInvalid) and gives its role, an offer
+// Provisioning and a stored user (ErrProvisioningDisabled); each asks the Policy.
 func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, err := s.currentPending(w, r, &set)
+	link, err := s.currentPending(w, r, &set, c.Presented)
 	switch {
 	case err != nil:
 		return SignedIn{}, err
@@ -447,15 +445,15 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 			announce: announceCreated,
 		})
 	}
-	if err = s.deniedAtCommit(ctx, c, link.identity(), link.attempt(), err); err != nil {
+	if err = s.deniedAtCommit(ctx, c, link.identity(), err); err != nil {
 		return SignedIn{}, s.endedPending(w, err)
 	}
 	s.clearPending(w)
 	return in, nil
 }
 
-// createPendingIn is CreatePendingOIDC's offer inside tx, which consumes
-// link's attempt: the Rules at binding read there (admittedIn) decide
+// createPendingIn is CreatePendingOIDC's offer inside tx: link's cookie
+// unlapsed, the Rules at binding read there (admittedIn) deciding
 // Provisioning, admission and the role, then the gates and the creation.
 func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, error) {
 	r, err := s.admittedIn(binding, link.admittedUnder)
@@ -469,10 +467,10 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if err != nil {
 		return nil, refuse(err)
 	}
-	a, id := link.attempt(), link.identity()
-	if liveErr := a.liveIn(ctx, tx, s.now()); liveErr != nil {
-		return nil, liveErr
+	if liveErr := s.pendingLiveIn(link); liveErr != nil {
+		return nil, refuse(liveErr)
 	}
+	id := link.identity()
 	refusal, err := s.provisionGate(ctx, tx, role)
 	switch {
 	case err != nil:
@@ -494,7 +492,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if err := s.createUser(ctx, tx, fresh, tx.CreateUser, ErrUsernameTaken); err != nil {
 		return nil, err
 	}
-	return fresh, a.endIn(ctx, tx)
+	return fresh, nil
 }
 
 // flowSession is the session a refused link or step-up token is journalled
@@ -531,8 +529,8 @@ func sessionActor(u *access.User, sess *access.Session) Actor {
 // (a secure full session within RecentAuth, no limiter) in one Update that
 // decides on the Rules read there (linkPendingIn) and rotates p's session
 // into Issued; only a commit clears the cookie on w. It answers ErrNotFound
-// as CreatePendingOIDC does, ErrConfirmRequired for a proof not confirmed for
-// this session, then linkPendingIn's refusals. A dormant link moves p's
+// as CreatePendingOIDC does, a cookie set under another session than p's
+// included, then linkPendingIn's refusals. A dormant link moves p's
 // session onto MethodOIDC, AuthTime kept, and ends the user's other local
 // sessions and pending sign-ins.
 func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
@@ -543,12 +541,9 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	if !rules.oidcOn {
 		return Issued{}, Me{}, ErrOIDCUnavailable
 	}
-	link, err := s.currentPending(w, r, &rules.oidc)
+	link, err := s.currentPending(w, r, &rules.oidc, p.SessionTokenHash())
 	if err != nil {
 		return Issued{}, Me{}, err
-	}
-	if !link.boundTo(ConfirmLink, boundDigest(ConfirmLink, p.User.ID, p.SessionID)) {
-		return Issued{}, Me{}, ErrConfirmRequired
 	}
 	var (
 		l        linked
@@ -572,10 +567,10 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 }
 
 // linkPendingIn is LinkPendingOIDC's Update under the Rules at binding read
-// there: link's proof fresh and its claims deciding admission (else
-// ErrConfirmRequired), p's session (ErrSessionGone) signed in within
-// RecentAuth (access.ErrRecentAuthRequired), link's attempt consumed, then,
-// when admitted, the link into l (ErrAlreadyLinked, ErrOIDCIdentityTaken)
+// there: link's proof fresh (else ErrConfirmRequired), its cookie unlapsed
+// (errPendingEnded) and its claims deciding admission (ErrConfirmRequired),
+// p's session (ErrSessionGone) signed in within RecentAuth
+// (access.ErrRecentAuthRequired), then, when admitted, the link into l (ErrAlreadyLinked, ErrOIDCIdentityTaken)
 // and the view it answers; a refused identity is journalled instead and
 // admitted is false.
 func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding []byte, p access.Principal, link *pendingLink, l *linked) (_ Me, admitted bool, _ error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
@@ -586,6 +581,9 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 	if freshErr := s.requireFresh(link, &rules.Rules); freshErr != nil {
 		return Me{}, false, refuse(freshErr)
 	}
+	if liveErr := s.pendingLiveIn(link); liveErr != nil {
+		return Me{}, false, refuse(liveErr)
+	}
 	if admitted, err = link.admittedUnder(&rules.Rules); err != nil {
 		return Me{}, false, refuse(err)
 	}
@@ -595,9 +593,6 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 	}
 	if now := s.now(); sess.AuthTime.Before(now.Add(-rules.RecentAuth)) || sess.AuthTime.After(now) {
 		return Me{}, false, refuse(access.ErrRecentAuthRequired)
-	}
-	if consumeErr := link.attempt().consumeIn(ctx, tx, s.now()); consumeErr != nil {
-		return Me{}, false, consumeErr
 	}
 	if !admitted {
 		s.notAdmitted(j, u.ID, eventActor(As(p)))

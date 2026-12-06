@@ -178,8 +178,7 @@ const (
 
 // OIDCBegin is what a flow is begun for. SessionID, SessionDigest and
 // UserID belong to OIDCLink and OIDCStepUp, InviteHash to OIDCInvite,
-// Subject and Confirm to OIDCConfirm: the pending identity's subject and
-// what account seals about the confirm. SessionDigest and Confirm are
+// Subject to OIDCConfirm: the pending identity's subject. SessionDigest is
 // opaque to the provider.
 type OIDCBegin struct {
 	Intent        OIDCIntent
@@ -188,7 +187,6 @@ type OIDCBegin struct {
 	Subject       string
 	SessionDigest []byte
 	InviteHash    []byte
-	Confirm       []byte
 	UserID        int64
 }
 
@@ -201,7 +199,6 @@ type OIDCFlow struct {
 	Subject       string
 	SessionDigest []byte
 	InviteHash    []byte
-	Confirm       []byte
 	UserID        int64
 }
 

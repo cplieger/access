@@ -56,11 +56,6 @@ func (s *countingStore) CleanupExpiredOneTimeTokens(ctx context.Context, a1 time
 	return s.store.CleanupExpiredOneTimeTokens(ctx, a1)
 }
 
-func (s *countingStore) CleanupExpiredPendingAttempts(ctx context.Context, a1 time.Time) (int64, error) {
-	s.count(ctx, "CleanupExpiredPendingAttempts")
-	return s.store.CleanupExpiredPendingAttempts(ctx, a1)
-}
-
 func (s *countingStore) CleanupExpiredSessions(ctx context.Context, a1 time.Time, a2 access.SessionTimeouts, a3 int) ([]access.SessionRef, error) {
 	s.count(ctx, "CleanupExpiredSessions")
 	return s.store.CleanupExpiredSessions(ctx, a1, a2, a3)
@@ -169,21 +164,6 @@ func (s *countingStore) DeleteTOTP(ctx context.Context, a1 int64) error {
 func (s *countingStore) DeleteTemporaryPassword(ctx context.Context, a1 int64) error {
 	s.count(ctx, "DeleteTemporaryPassword")
 	return s.next.DeleteTemporaryPassword(ctx, a1)
-}
-
-func (s *countingStore) DeletePendingAttempt(ctx context.Context, a1 access.Hash) error {
-	s.count(ctx, "DeletePendingAttempt")
-	return s.next.DeletePendingAttempt(ctx, a1)
-}
-
-func (s *countingStore) PendingAttemptByKey(ctx context.Context, a1 access.Hash) (account.PendingAttempt, bool, error) {
-	s.count(ctx, "PendingAttemptByKey")
-	return s.next.PendingAttemptByKey(ctx, a1)
-}
-
-func (s *countingStore) SetPendingAttempt(ctx context.Context, a1 account.PendingAttempt) error {
-	s.count(ctx, "SetPendingAttempt")
-	return s.next.SetPendingAttempt(ctx, a1)
 }
 
 func (s *countingStore) DeleteUser(ctx context.Context, a1 int64) error {

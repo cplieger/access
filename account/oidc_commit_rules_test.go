@@ -315,7 +315,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		w := newCommitWorld(t, account.Rules{OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 			accesstest.IdPOptions{Subject: &subject, Groups: []string{"staff"}}, nil)
 		alice := passwordUser(t, w.mem, w.hasher, "alice", goodPassword)
-		pf := &pendingFixture{oidcFixture: w.oidcFixture, u: alice, notLinked: notLinked(t, w.svc, localClient, w.signInFlow(t))}
+		pf := &pendingFixture{oidcFixture: w.oidcFixture, u: alice}
 		p, _ := pf.signedInVia(t, alice, access.MethodPassword)
 		cookie := pf.linkable(t, p)
 		rec := httptest.NewRecorder()
@@ -360,7 +360,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		f, fs, alice, secret := adminLinkWorld(t, live.get, nil)
 		cookie := account.PendingCookie(t, f.svc, account.PendingState{
 			Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}, Fresh: true,
-			Claims: map[string][]string{"groups": {"staff"}}, Confirm: forAdminLink("alice"),
+			Claims: map[string][]string{"groups": {"staff"}},
 		})
 		err, cleared := adminLinkHeld(t, f, fs, cookie, secret, func() { live.edit(withdraw) })
 		if !errors.Is(err, account.ErrNotAdmitted) || !cleared {
@@ -376,7 +376,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		clock := newTestClock(time.Now())
 		rules := func() account.Rules { r := keyRules(); r.RecentAuth = 2 * time.Minute; return r }
 		f, fs, alice, secret := adminLinkWorld(t, rules, func(c *account.Config) { c.Now = clock.now })
-		cookie := adminLinkCookie(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}, "alice")
+		cookie := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"})
 		err, _ := adminLinkHeld(t, f, fs, cookie, secret, func() { clock.add(3 * time.Minute) })
 		if !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("an admin link whose proof aged past RecentAuth while it waited = %v, want ErrConfirmRequired", err)

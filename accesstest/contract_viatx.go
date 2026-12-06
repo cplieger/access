@@ -51,10 +51,6 @@ func (v viaTx) CleanupExpiredOneTimeTokens(ctx context.Context, now time.Time) (
 	return v.s.CleanupExpiredOneTimeTokens(ctx, now)
 }
 
-func (v viaTx) CleanupExpiredPendingAttempts(ctx context.Context, now time.Time) (int64, error) {
-	return v.s.CleanupExpiredPendingAttempts(ctx, now)
-}
-
 func (v viaTx) ClearRetiredAPIKeySecrets(ctx context.Context, now time.Time, limit int) (int, error) {
 	return v.s.ClearRetiredAPIKeySecrets(ctx, now, limit)
 }
@@ -263,20 +259,6 @@ func (v viaTx) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPas
 
 func (v viaTx) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.DeleteTemporaryPassword(ctx, userID) })
-}
-
-func (v viaTx) PendingAttemptByKey(ctx context.Context, key access.Hash) (account.PendingAttempt, bool, error) {
-	return via2(ctx, v.s, func(tx account.Tx) (account.PendingAttempt, bool, error) {
-		return tx.PendingAttemptByKey(ctx, key)
-	})
-}
-
-func (v viaTx) SetPendingAttempt(ctx context.Context, a account.PendingAttempt) error {
-	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetPendingAttempt(ctx, a) })
-}
-
-func (v viaTx) DeletePendingAttempt(ctx context.Context, key access.Hash) error {
-	return v.s.Update(ctx, func(tx account.Tx) error { return tx.DeletePendingAttempt(ctx, key) })
 }
 
 func (v viaTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {

@@ -65,7 +65,6 @@ func NewMemStore() *MemStore {
 		totp:       map[int64]access.TOTP{},
 		recovery:   map[int64]access.RecoveryCode{},
 		temporary:  map[int64]access.TemporaryPassword{},
-		attempts:   map[access.HashKey]account.PendingAttempt{},
 		failures:   map[account.FailureRef]account.FailureCount{},
 		log:        map[account.LogClass]classLog{},
 	})
@@ -90,7 +89,6 @@ type state struct {
 	totp         map[int64]access.TOTP // by UserID, as are recovery and temporary
 	recovery     map[int64]access.RecoveryCode
 	temporary    map[int64]access.TemporaryPassword
-	attempts     map[access.HashKey]account.PendingAttempt
 	failures     map[account.FailureRef]account.FailureCount
 	log          map[account.LogClass]classLog
 	attributions []access.KeyAttribution // ascending ID
@@ -125,7 +123,6 @@ func (s *state) clone() *state {
 	c.totp = maps.Clone(s.totp)
 	c.recovery = maps.Clone(s.recovery)
 	c.temporary = maps.Clone(s.temporary)
-	c.attempts = maps.Clone(s.attempts)
 	c.failures = maps.Clone(s.failures)
 	c.attributions = slices.Clone(s.attributions)
 	c.log = make(map[account.LogClass]classLog, len(s.log))
@@ -860,24 +857,6 @@ func (t *memTx) DeleteTemporaryPassword(_ context.Context, userID int64) error {
 	return nil
 }
 
-func (t *memTx) PendingAttemptByKey(_ context.Context, key access.Hash) (account.PendingAttempt, bool, error) {
-	a, ok := t.s.attempts[key.Key()]
-	return a, ok, nil
-}
-
-func (t *memTx) SetPendingAttempt(_ context.Context, a account.PendingAttempt) error {
-	if a.Key.IsZero() {
-		return errNoHash
-	}
-	t.s.attempts[a.Key.Key()] = a
-	return nil
-}
-
-func (t *memTx) DeletePendingAttempt(_ context.Context, key access.Hash) error {
-	delete(t.s.attempts, key.Key())
-	return nil
-}
-
 func (t *memTx) SSOMode(context.Context) (account.SSOMode, bool, error) {
 	return t.s.ssoMode, t.s.ssoSet, nil
 }
@@ -1100,30 +1079,6 @@ func (m *MemStore) CleanupExpiredOneTimeTokens(_ context.Context, now time.Time)
 	return int64(n), err
 }
 
-// CleanupExpiredPendingAttempts deletes every pending attempt whose
-// ExpiresAt is not after now.
-func (m *MemStore) CleanupExpiredPendingAttempts(_ context.Context, now time.Time) (int64, error) {
-	var n int64
-	err := m.write(func(tx *memTx) (bool, error) {
-		n = tx.deleteAttempts(now)
-		return n > 0, nil
-	})
-	return n, err
-}
-
-// deleteAttempts deletes every pending attempt whose ExpiresAt is not after
-// now and returns how many it deleted.
-func (t *memTx) deleteAttempts(now time.Time) int64 {
-	var n int64
-	for key, a := range t.s.attempts {
-		if !a.ExpiresAt.After(now) {
-			delete(t.s.attempts, key)
-			n++
-		}
-	}
-	return n
-}
-
 // clearRetired zeroes the previous secret of up to limit keys, in key ID
 // order, whose previous secret no longer verifies at now, and returns how
 // many it cleared.
@@ -1262,21 +1217,6 @@ func (m *MemStore) SetTemporaryPassword(ctx context.Context, rec access.Temporar
 // DeleteTemporaryPassword implements [account.TemporaryPasswordStore].
 func (m *MemStore) DeleteTemporaryPassword(ctx context.Context, userID int64) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeleteTemporaryPassword(ctx, userID) })
-}
-
-// PendingAttemptByKey implements [account.PendingAttemptStore].
-func (m *MemStore) PendingAttemptByKey(ctx context.Context, key access.Hash) (account.PendingAttempt, bool, error) {
-	return m.view().PendingAttemptByKey(ctx, key)
-}
-
-// SetPendingAttempt implements [account.PendingAttemptStore].
-func (m *MemStore) SetPendingAttempt(ctx context.Context, a account.PendingAttempt) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetPendingAttempt(ctx, a) })
-}
-
-// DeletePendingAttempt implements [account.PendingAttemptStore].
-func (m *MemStore) DeletePendingAttempt(ctx context.Context, key access.Hash) error {
-	return m.write(func(tx *memTx) (bool, error) { return true, tx.DeletePendingAttempt(ctx, key) })
 }
 
 // SSOMode implements [account.SSOModeStore].

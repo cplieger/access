@@ -147,7 +147,7 @@ func TestUniformHashPermit(t *testing.T) {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
-		if err := f.adminLink(t, localClient, adminLinkCookie(t, f.svc, id, "alice"), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
+		if err := f.adminLink(t, localClient, pendingOf(t, f.svc, id), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("an admin link with the right temporary password under a costlier stored hash = %v, want ErrInvalidCredentials", err)
 		}
 		if ss := sessionsOf(t, f.mem, alice.ID); len(ss) != 0 {
