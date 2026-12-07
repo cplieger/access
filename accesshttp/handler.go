@@ -79,7 +79,7 @@ func (h *Handler) serve(c *call) {
 	}
 }
 
-// prepare refuses a plain request on every route but State and Logout,
+// prepare refuses a plain request on every route but State,
 // before anything is read, then runs the class guard, then parses the path
 // value and the query.
 func (h *Handler) prepare(c *call) error {

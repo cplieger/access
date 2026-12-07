@@ -239,6 +239,27 @@ func TestRouteAuthStepUpPasskeyFinish(t *testing.T) {
 	})
 }
 
+// TestStepUpCeremonyBoundMounted: a passkey step-up begun on one session
+// cannot be finished on another session of the same user, so the
+// challenge is bound to the operation that requested it (WebAuthn Level 3
+// sec. 13.4.3). The other session is refused auth_ceremony_invalid and is
+// not rotated.
+func TestStepUpCeremonyBoundMounted(t *testing.T) {
+	e := newEnv(t, passkeys)
+	begun := e.aliceSession(t)
+	other := e.sessionCookie(t, "alice")
+	dev := e.enrol(t, "alice")
+	id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", begun)
+	w := do(e.route(t, "authStepUpPasskeyFinish"), finish(e.route(t, "authStepUpPasskeyFinish"), id, dev.Assert(options), other))
+	e.requireRefused(t, w, access.CodeCeremonyInvalid)
+	if cookies := w.Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("Set-Cookie %v, want none", cookies)
+	}
+	if !e.authenticates(t, other) {
+		t.Error("the other session no longer authenticates, want it untouched")
+	}
+}
+
 // signsIn reports whether name signs in with password.
 func (e *env) signsIn(t testing.TB, name, password string) bool {
 	t.Helper()

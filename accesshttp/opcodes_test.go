@@ -32,7 +32,8 @@ import (
 )
 
 // TestOpCodesFromProducers holds opAnswers against each route's serve
-// function: every error chain it can return or hand (*Handler).refusal,
+// function, with prepare's plain refusal on every route not plainOK:
+// every error chain it can return or hand (*Handler).refusal,
 // followed through the module up to the app's Policy and mapped through
 // classify, answers a listed code and Reason, or one in its code's open
 // family, or is refuted; every listed code, reason and open
@@ -72,6 +73,9 @@ func TestOpCodesFromProducers(t *testing.T) {
 				t.Errorf("%s can return %s, which the error table does not name", s.name, chainString(c))
 			}
 		})
+		if !s.plainOK {
+			addProduced(produced, access.CodeHTTPSRequired, "", "prepare")
+		}
 		listed := listedAnswers(s)
 		for code, reasons := range produced {
 			rs, ok := listed[code]

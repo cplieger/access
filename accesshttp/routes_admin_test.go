@@ -781,6 +781,12 @@ func TestAdminSecurityLog(t *testing.T) {
 		read := scopedEnv.mintKey(t, "root", account.NewKey{Label: "read", Scopes: []string{"read"}})
 		decoded[SecurityLogView](t, scopedEnv, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, ""), admin.Plaintext)), http.StatusOK)
 		scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, ""), read.Plaintext)), access.CodeScopeRequired)
+		// Standard rule 3.11: a key reads no feed of its own user's or its
+		// own entries without the admin scope.
+		own := scopedEnv.mintKey(t, "alice", account.NewKey{Label: "own", Scopes: []string{"read"}})
+		for _, q := range []string{"user=" + strconv.FormatInt(scopedEnv.user(t, "alice").ID, 10), "actor_key=" + strconv.FormatInt(own.Key.ID, 10)} {
+			scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, q), own.Plaintext)), access.CodeScopeRequired)
+		}
 
 		open := newEnv(t, envOptions{})
 		open.rootSession(t)

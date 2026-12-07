@@ -786,3 +786,67 @@ func TestAuthenticateResolvesOnce(t *testing.T) {
 		}
 	}
 }
+
+// TestRecheckEndsEveryLapse: once a session or key stops verifying,
+// Recheck refuses it, so a stream holding it ends (standard rule 2.10;
+// ASVS 5.0 V7.4.1: no use after termination). A session lapses when it is
+// revoked, past its limits or its user is deleted or disabled; a key when
+// it is revoked, expired or its user is deleted or disabled. A rotated
+// secret past its overlap is TestPreviousSecretDeadline's.
+func TestRecheckEndsEveryLapse(t *testing.T) {
+	t.Parallel()
+	old := time.Now().Add(-1000 * time.Hour)
+	editSession := func(f chainFixture, edit func(*Session)) {
+		f.store.mu.Lock()
+		defer f.store.mu.Unlock()
+		edit(f.store.sessions[SessionHash(f.session).Key()])
+	}
+	editKey := func(f chainFixture, edit func(map[HashKey]*Key, HashKey)) {
+		f.store.mu.Lock()
+		defer f.store.mu.Unlock()
+		edit(f.store.apiKeys, APIKeyHash(f.key).Key())
+	}
+	userGone := func(f chainFixture) { f.store.users = map[int64]userAnswer{f.user.ID: {}} }
+	userDisabled := func(f chainFixture) {
+		f.store.users = map[int64]userAnswer{f.user.ID: {user: &User{ID: f.user.ID, Username: f.user.Username}, found: true}}
+	}
+	for name, tc := range map[string]struct {
+		lapse func(f chainFixture)
+		key   bool
+	}{
+		"session_revoked": {lapse: func(f chainFixture) { f.store.deleteUserSessions(f.user.ID) }},
+		"session_idle": {lapse: func(f chainFixture) {
+			editSession(f, func(s *Session) { s.LastActivity = time.Now().Add(-DefaultIdleTimeout - time.Minute) })
+		}},
+		"session_absolute": {lapse: func(f chainFixture) {
+			editSession(f, func(s *Session) { s.CreatedAt, s.AuthTime = old, old })
+		}},
+		"session_user_deleted":  {lapse: userGone},
+		"session_user_disabled": {lapse: userDisabled},
+		"key_revoked":           {key: true, lapse: func(f chainFixture) { editKey(f, func(m map[HashKey]*Key, k HashKey) { delete(m, k) }) }},
+		"key_expired": {key: true, lapse: func(f chainFixture) {
+			editKey(f, func(m map[HashKey]*Key, k HashKey) { m[k].ExpiresAt = time.Now().Add(-time.Minute) })
+		}},
+		"key_user_deleted":  {key: true, lapse: userGone},
+		"key_user_disabled": {key: true, lapse: userDisabled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newChainFixture(t)
+			a := mustAuthenticator(t, f.store, Config{})
+			r := withSession(bearerRequest(""), f.session)
+			if tc.key {
+				r = bearerRequest(f.key)
+			}
+			p := mustAuthenticate(t, a, r)
+			if _, err := a.Recheck(t.Context(), p); err != nil {
+				t.Fatalf("Recheck before the lapse = %v, want the principal", err)
+			}
+			tc.lapse(f)
+			q, err := a.Recheck(t.Context(), p)
+			if !errors.Is(err, ErrUnauthenticated) && !errors.Is(err, ErrInvalidCredential) || q.User != nil {
+				t.Errorf("Recheck after the lapse = (%+v, %v), want a refusal", q, err)
+			}
+		})
+	}
+}

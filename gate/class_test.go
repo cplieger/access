@@ -2,10 +2,12 @@ package gate_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -310,5 +312,51 @@ func TestPrincipal(t *testing.T) {
 	}
 	if p, ok := gate.Principal(t.Context()); ok || p.User != nil {
 		t.Errorf("Principal(a context the gate never saw) = %+v, %t, want none", p, ok)
+	}
+}
+
+// countedBody counts the Read calls made on it.
+type countedBody struct{ reads *atomic.Int64 }
+
+func (b countedBody) Read([]byte) (int, error) {
+	b.reads.Add(1)
+	return 0, io.EOF
+}
+
+func (countedBody) Close() error { return nil }
+
+// TestPlainRefusedEveryClass: every authenticating row answers a plain
+// request 403 auth_https_required whatever credential it carries, before
+// the app's handler runs and without one Read of the body, so no
+// credential is taken over plain HTTP. Standard rule 5.1; ASVS 5.0
+// V12.2.1; RFC 6750 sec. 5.2.
+func TestPlainRefusedEveryClass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn}, classRoutes, s)
+	creds := map[string]cred{"none": noCred, "session": sessionCred, "key_read": keyReadCred, "agent": agentCred}
+	for _, rt := range classRoutes {
+		if rt.Class == gate.Public {
+			continue
+		}
+		for who, c := range creds {
+			t.Run(rt.Name+"_"+who, func(t *testing.T) {
+				t.Parallel()
+				reads := &atomic.Int64{}
+				r := httptest.NewRequestWithContext(t.Context(), rt.Method, "http://example.com"+rt.Path, countedBody{reads})
+				c(f, r)
+				a := serve(t, g, r)
+				if a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired {
+					t.Errorf("plain %s %s as %s = %d %q, want 403 auth_https_required", rt.Method, rt.Path, who, a.status, a.code)
+				}
+				if n := reads.Load(); n != 0 {
+					t.Errorf("%d reads of the body, want none", n)
+				}
+				if _, ran := s.principal(rt.Name); ran {
+					t.Errorf("%s's handler ran for a plain request", rt.Name)
+				}
+			})
+		}
 	}
 }

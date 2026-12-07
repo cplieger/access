@@ -1,7 +1,9 @@
 package accesshttp
 
 import (
+	"context"
 	"encoding/hex"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -100,12 +102,25 @@ func requireHTTPSRequired(t *testing.T, out outcome) {
 	}
 }
 
+// readCounter counts the Read calls made on its body.
+type readCounter struct {
+	r     io.Reader
+	reads *atomic.Int64
+}
+
+func (b readCounter) Read(p []byte) (int, error) {
+	b.reads.Add(1)
+	return b.r.Read(p)
+}
+
+func (readCounter) Close() error { return nil }
+
 // TestNoCredentialOverPlainHTTPMounted is the mounted handler's half of the
-// one plain rule: every route but authState and authLogout answers a plain
-// request 403 auth_https_required before it reads its body, its session or
-// its key, setting no cookie, calling no IdP and writing no activity, and a
-// malformed body changes nothing. ASVS 5.0 V12.2.1, NIST SP 800-63B-4
-// sec. 5.1, RFC 6750 sec. 5.2.
+// one plain rule: every route but authState answers a plain request 403
+// auth_https_required without one Read of its body and before it reads its
+// session or its key, setting no cookie, calling no IdP and writing no
+// activity, and a malformed body changes nothing. ASVS 5.0 V12.2.1, NIST
+// SP 800-63B-4 sec. 5.1, RFC 6750 sec. 5.2.
 func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 	e := newEnv(t, envOptions{
 		edit:  func(c *account.Config) { c.AdminScope = scopeAdminName },
@@ -129,14 +144,20 @@ func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 		t.Helper()
 		path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
 		r := requestAt(plainOrigin, path, rt, body, cookie)
+		reads := &atomic.Int64{}
+		r.Body = readCounter{r: strings.NewReader(body), reads: reads}
 		if edit != nil {
 			edit(r)
 		}
-		return e.observe(t, rt, r)
+		out := e.observe(t, rt, r)
+		if n := reads.Load(); n != 0 && rt.Name != "authState" {
+			t.Errorf("%d reads of the body, want none before the refusal", n)
+		}
+		return out
 	}
 	refused := 0
 	for _, rt := range e.h.Routes() {
-		if rt.Name == "authState" || rt.Name == "authLogout" {
+		if rt.Name == "authState" {
 			continue
 		}
 		refused++
@@ -153,7 +174,7 @@ func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 		})
 	}
 	if refused < 70 {
-		t.Errorf("%d routes refused, want every route but two", refused)
+		t.Errorf("%d routes refused, want every route but authState", refused)
 	}
 	if n := calls.Load(); n != 0 || len(idp.Authorizations()) != 0 {
 		t.Errorf("%d calls to the IdP and %d authorizations, want none", n, len(idp.Authorizations()))
@@ -163,9 +184,81 @@ func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 			t.Errorf("plain authState: status %d code %q, want 200", out.status, out.code)
 		}
 	})
-	t.Run("authLogout", func(t *testing.T) {
-		if out := send(t, e.route(t, "authLogout"), "", nil); out.status != http.StatusNoContent || out.code != "" {
-			t.Errorf("plain authLogout: status %d code %q, want 204", out.status, out.code)
-		}
+}
+
+// presentedSpy records the Client each State call gets and the name of
+// every account operation the handler calls.
+type presentedSpy struct {
+	accountAPI
+	states *recorded[account.Client]
+	ops    *recorded[string]
+}
+
+func (s presentedSpy) State(ctx context.Context, c account.Client) (account.State, error) {
+	s.states.add(c)
+	return s.accountAPI.State(ctx, c)
+}
+
+// plainCall marks the context of a request the store spy counts.
+type plainCall struct{}
+
+// TestPlainRequestPresentsNoCookie pins standard rule 5.1's "a plain
+// request reads no session" on every route: a plain request carrying a
+// live session cookie and a device cookie reads no session from the store
+// and hands account neither cookie. authState gets a Client with no
+// Presented and no Device, every other route answers 403
+// auth_https_required and calls no account operation, Logout included, and
+// the session survives. ASVS 5.0 V12.2.1, RFC 6750 sec. 5.2.
+func TestPlainRequestPresentsNoCookie(t *testing.T) {
+	var sessionReads atomic.Int64
+	cs := &countingStore{mark: plainCall{}}
+	spy := presentedSpy{states: &recorded[account.Client]{}, ops: &recorded[string]{}}
+	e := newEnv(t, envOptions{
+		store: func(m *accesstest.MemStore) account.Store {
+			cs.wrap(m)
+			cs.seen = func(ctx context.Context, call string, _ bool) {
+				if ctx.Value(plainCall{}) != nil && strings.Contains(call, "Session") {
+					sessionReads.Add(1)
+				}
+			}
+			return cs
+		},
+		wrap: func(_ *env, s *account.Service) accountAPI {
+			spy.accountAPI = stubAccount{accountAPI: s, answer: func(op string) (bool, error) {
+				spy.ops.add(op)
+				return false, nil
+			}}
+			return spy
+		},
 	})
+	e.createUser(t, "alice", access.RoleUser)
+	session := e.signedInNow(t, "alice")
+	dc := deviceCookie(e.authn.Cookie())
+	device := &http.Cookie{Name: dc.CookieName(), Value: "test-device"}
+	for _, rt := range e.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
+			r := requestAt(plainOrigin, path, rt, censusBody(t, rt), session, device)
+			r = r.WithContext(context.WithValue(r.Context(), plainCall{}, true))
+			ops, states := len(spy.ops.all()), len(spy.states.all())
+			out := e.observe(t, rt, r)
+			if rt.Name == "authState" {
+				got := spy.states.all()[states:]
+				if len(got) != 1 || !got[0].Presented.IsZero() || got[0].Device.Reveal() != "" {
+					t.Errorf("State got %+v, want one Client with no Presented and no Device", got)
+				}
+				return
+			}
+			requireHTTPSRequired(t, out)
+			if called := spy.ops.all()[ops:]; len(called) != 0 {
+				t.Errorf("account operations %v ran, want none", called)
+			}
+		})
+	}
+	if n := sessionReads.Load(); n != 0 {
+		t.Errorf("%d session store calls on plain requests, want none", n)
+	}
+	if !e.authenticates(t, session) {
+		t.Error("the presented session ended over plain HTTP, want it kept")
+	}
 }

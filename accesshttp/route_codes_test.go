@@ -46,9 +46,8 @@ func operationScenarios() map[scenarioKey]scenario {
 	return out
 }
 
-// plainScenarios reach auth_https_required on every route but authState
-// and authLogout: the census request over plain HTTP with a session of
-// root's.
+// plainScenarios reach auth_https_required on every route but authState:
+// the census request over plain HTTP with a session of root's.
 func plainScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
 	for i := range specs {

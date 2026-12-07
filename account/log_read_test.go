@@ -627,3 +627,36 @@ func TestSecurityLogNeverWaits(t *testing.T) {
 		<-done
 	}
 }
+
+// TestSecurityLogRefusesOwnKey: a key reads the security log only as an
+// admin-scope key, never its own user's or its own entries through a
+// filter, since a stream and the API are one surface (standard rule 3.11;
+// ASVS 5.0 V8.2.2).
+func TestSecurityLogRefusesOwnKey(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, keyOptions(options{}, nil))
+	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	for _, tc := range []struct {
+		want   error
+		name   string
+		scopes []string
+	}{
+		{name: "no_scope", want: account.ErrScopeRequired},
+		{name: "users_scope", want: account.ErrScopeRequired, scopes: []string{scopeUsers}},
+		{name: "admin_scope_of_a_user", want: account.ErrPolicyRefused, scopes: []string{scopeAdmin}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := f.keyPrincipal(t, alice, tc.scopes...)
+			appendEvents(t, f.mem, account.Event{Kind: account.EventKeyMinted, UserID: alice.ID, Actor: account.EventActor{UserID: alice.ID, KeyID: p.KeyID}})
+			for name, filter := range map[string]account.LogFilter{
+				"own_user": {UserID: alice.ID},
+				"own_key":  {ActorKeyID: p.KeyID},
+			} {
+				if page, err := f.svc.SecurityLog(t.Context(), p, filter); !errors.Is(err, tc.want) || len(page.Entries) != 0 {
+					t.Errorf("%s: SecurityLog = %d entries, %v; want none and %v", name, len(page.Entries), err, tc.want)
+				}
+			}
+		})
+	}
+}

@@ -420,7 +420,7 @@ describe.each(jsonRoutes)("$name", (route) => {
 
   // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
   // any credential; the client hands that refusal back as it came, sending the request once.
-  if (route.name !== "authState" && route.name !== "authLogout") {
+  if (route.name !== "authState") {
     it(`${b.method} returns a plain request's auth_https_required refusal, sent once`, async () => {
       const body = { code: "auth_https_required", error: "auth_https_required" };
       const { client, sent } = stub(403, body);

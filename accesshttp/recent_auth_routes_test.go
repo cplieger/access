@@ -28,9 +28,10 @@ func (e *env) staleSession(t *testing.T, name string) *http.Cookie {
 
 // TestRecentAuthRoutes pins recent auth on the routes: a stale session is
 // refused with no reason, a password sign-in presenting it replaces it,
-// and the logout ends the session the request presented, over plain HTTP
-// too, since it takes no credential (RFC 6265bis sec. 4.1.3.2: the
-// browser sends no __Host- cookie there, so only another client can).
+// and a plain logout is refused with the presented session kept, since a
+// plain request reads no cookie (standard rule 5.1; RFC 6265bis
+// sec. 4.1.3.2: the browser sends no __Host- cookie there, so only another
+// client can).
 func TestRecentAuthRoutes(t *testing.T) {
 	set := func(t *testing.T, e *env, origin string, cookie *http.Cookie) (int, []access.Error) {
 		t.Helper()
@@ -75,16 +76,18 @@ func TestRecentAuthRoutes(t *testing.T) {
 			t.Errorf("authPasswordSet after the fresh sign-in: status %d, errors %+v; want it admitted", code, errs)
 		}
 	})
-	t.Run("logout_ends_presented", func(t *testing.T) {
+	t.Run("plain_logout_refused", func(t *testing.T) {
 		e := newEnv(t, strictCookie)
 		e.createUser(t, "alice", access.RoleUser)
 		cookie := e.signedInNow(t, "alice")
 		rt := e.route(t, "authLogout")
-		if w := do(rt, requestAt(plainOrigin, rt.Path, rt, "", cookie)); w.Code != http.StatusNoContent {
-			t.Fatalf("plain logout: status %d, errors %+v; want 204", w.Code, e.errs.all())
+		w := do(rt, requestAt(plainOrigin, rt.Path, rt, "", cookie))
+		e.requireRefused(t, w, access.CodeHTTPSRequired)
+		if len(w.Result().Cookies()) != 0 {
+			t.Errorf("Set-Cookie %v, want none", w.Result().Cookies())
 		}
-		if !gone(t, e, cookie) {
-			t.Error("the presented session survived the logout, want it ended")
+		if gone(t, e, cookie) {
+			t.Error("the presented session ended over plain HTTP, want it kept")
 		}
 	})
 }
