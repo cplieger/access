@@ -160,8 +160,8 @@ func TestOIDCConfirmRoute(t *testing.T) {
 // user agent session that made the request) through the mounted handler. A
 // pending identity belongs to the browser session its callback ran in: a
 // sign-out or a sign-in in that browser clears it, and a copy kept from
-// before is refused, so the next person on a shared browser cannot read,
-// confirm or link it.
+// before is refused beside another session, so the next person on a shared
+// browser cannot read, confirm or link it.
 func TestPendingLinkSessionMounted(t *testing.T) {
 	// requireEnded fails unless w is auth_not_found with the pending
 	// cookie cleared.

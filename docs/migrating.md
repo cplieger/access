@@ -73,7 +73,7 @@ A single sign-on session's sign-in time is now the provider's `auth_time`, and a
 
 ### 9. Link an existing account through the session's own link flow
 
-A pending identity now belongs to the browser session its callback ran in ([The browser session a pending link belongs to](oidc.md#the-browser-session-a-pending-link-belongs-to)), so a sign-out or any sign-in in that browser ends it: every `accesshttp` response that sets or clears the session cookie clears the pending cookie, and a copy kept from before answers `auth_not_found` at the pending read, the confirm and every submit, which clear it. On a shared browser, the next person can no longer read, confirm, link or create from it.
+A pending identity now belongs to the browser session its callback ran in ([The browser session a pending link belongs to](oidc.md#the-browser-session-a-pending-link-belongs-to)), so a sign-out or any sign-in in that browser ends it: every `accesshttp` response that sets or clears the session cookie clears the pending cookie, and a copy kept from before, presented beside another session cookie, answers `auth_not_found` at the pending read, the confirm and every submit, which clear it. On a shared browser, the next person can no longer read, confirm, link or create from it.
 
 - An app that sets or clears the session cookie itself, rather than through `accesshttp`'s routes, calls the new `account.Service.EndPendingOIDC(w)` on every such response: each sign-in, rotation and sign-out. Without it, a pending identity set while the browser was signed out comes back after a later sign-in and sign-out in that browser, until its 10 minutes lapse.
 
