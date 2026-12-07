@@ -212,7 +212,7 @@ func (g *Gate) decide(rt *Route, p access.Principal) access.Code { //nolint:gocr
 	switch rt.Class {
 	case Session:
 		if !p.IsSession() {
-			return access.CodeSessionRequired
+			return access.CodePersonRequired
 		}
 	case Key:
 		if !p.IsAPIKey() {

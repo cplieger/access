@@ -17,6 +17,16 @@ A request carrying both a cookie of the session's name and an `Authorization` he
 - `gate.Codes` of every row but `Public`, and the `Descriptor.Codes` of every `accesshttp` route that authenticates, now list `auth_bad_request`, so an error union built from them gains it where it lacked it; `accesshttp.Reasons()` gains `mixed_credentials`.
 - `Authenticator.Challenge` takes the refusal, an `access.Error`, in place of its code, since the challenge for `auth_bad_request` depends on its reason. A handler of yours that calls it passes the `Error` it answers: `authn.Challenge(w.Header(), e, scope)`.
 
+### 3. Read `person_required` where you read `auth_session_required`
+
+A key, a bypass principal or a custom verifier's principal on a person-only row, a `gate.Session` row or an `accesshttp` route that needs a session, now gets 403 `person_required`, the code the security standard names, in place of `auth_session_required`, which is gone. `access.CodeSessionRequired` is renamed `access.CodePersonRequired`; `account.ErrSessionRequired` keeps its name and maps to the new code. The gate's `gate.forbidden` audit event carries the reason `person_required`, and a single sign-on link or step-up that returns on another session lands with `auth_error=person_required`.
+
+- A client, a test or an error union that names `auth_session_required` or `CodeSessionRequired` names `person_required` or `CodePersonRequired`; in `@cplieger/access`, `CODES` and `AuthCode` carry the new code.
+
+### 4. Expect an admin key to revoke only its own user's and regular users' keys
+
+`Service.RevokeAnyAPIKey`, served as `authAdminKeyRevoke`, now refuses a key actor revoking a key of another admin or of an owner with a `*PolicyError` reason `admin_target`, writing nothing, as the user-management writes already refuse a key acting on an admin. A key revokes its own user's keys and any `RoleUser`'s. An admin's session and an `account.OutOfBand` actor revoke any key, as before. A tool that offboards an admin with a key moves to the admin socket or a session.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refused request on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.

@@ -757,7 +757,7 @@
     "path": "{prefix}/admin/apikeys/{id}",
     "kind": "json",
     "array": false,
-    "doc": "Revokes any account's API key."
+    "doc": "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys."
   },
   {
     "request": null,

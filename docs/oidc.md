@@ -68,7 +68,7 @@ An invite's flow seals the invite's stored hash in the flow cookie and never sen
 A link or step-up commits only under the session that began it: the same user, the same session and the token the session held at the begin, whose digest the flow seals. The callback decides by the session the browser sends with it.
 
 - The flow's own session: the link or step-up commits at the callback, rotating that session's token by compare-and-swap on the token the request presented.
-- Another session (someone signed in on the browser in between): `account.ErrSessionRequired` (`auth_session_required`, landing on the flow's redirect), with nothing linked, rotated or sealed. A session rotated since the begin, by a password step-up for example, counts as another.
+- Another session (someone signed in on the browser in between): `account.ErrSessionRequired` (`person_required`, landing on the flow's redirect), with nothing linked, rotated or sealed. A session rotated since the begin, by a password step-up for example, counts as another.
 - A session cookie that does not verify: `account.ErrSessionGone`, with nothing written.
 - No session cookie: `account.ErrSessionRequired` the same way. The provider's return is a cross-site top-level navigation, which carries a `SameSite=Lax` cookie and never a `SameSite=Strict` one ([RFC 6265bis section 5.2](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis#section-5.2)), so `account.New` refuses a Strict session cookie while `Config.OIDC` is wired.
 

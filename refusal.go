@@ -34,7 +34,7 @@ const (
 	CodeInvalidCredentials      Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
 	CodeKeyInvalid              Code = "auth_key_invalid"
 	CodeRecentAuthRequired      Code = "auth_recent_auth_required"
-	CodeSessionRequired         Code = "auth_session_required"
+	CodePersonRequired          Code = "person_required"
 	CodeScopeRequired           Code = "auth_scope_required"
 	CodeKeyRequired             Code = "auth_key_required"
 	CodeHTTPSRequired           Code = "auth_https_required"
@@ -93,7 +93,7 @@ var codeTable = [...]codeRow{
 	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized},
 	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized},
 	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden},
-	{CodeSessionRequired, "A signed-in session is required.", http.StatusForbidden},
+	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden},
 	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden},
 	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden},
 	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden},

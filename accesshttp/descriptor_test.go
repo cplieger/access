@@ -132,8 +132,8 @@ func TestDescriptorQueryTable(t *testing.T) {
 func TestCodesOrder(t *testing.T) {
 	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable}
 	refusals := map[Class][]access.Code{
-		ClassSession:       {access.CodeSessionRequired},
-		ClassRecentAuth:    {access.CodeSessionRequired, access.CodeRecentAuthRequired},
+		ClassSession:       {access.CodePersonRequired},
+		ClassRecentAuth:    {access.CodePersonRequired, access.CodeRecentAuthRequired},
 		ClassKeyScope:      {access.CodeScopeRequired},
 		ClassKeyPermission: {access.CodeRecentAuthRequired, access.CodeScopeRequired},
 	}

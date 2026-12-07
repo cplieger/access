@@ -38,7 +38,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required"},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required"},
 		{name: "reenable_needs_other_method", err: failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod), code: "auth_recent_auth_required", reason: "reenable_needs_other_method"},
-		{name: "session_required", err: account.ErrSessionRequired, code: "auth_session_required"},
+		{name: "person_required", err: account.ErrSessionRequired, code: "person_required"},
 		{name: "scope_required", err: account.ErrScopeRequired, code: "auth_scope_required"},
 		{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: "admin_target"}, code: "auth_forbidden", reason: "admin_target"},
 		{name: "wrapped_policy", err: wrapped(&account.PolicyError{Reason: "other_user"}), code: "auth_forbidden", reason: "other_user"},

@@ -70,7 +70,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		challenge(t, rt, bearer(request(rt, ""), key.Plaintext), http.StatusForbidden,
 			`Bearer realm="access", error="insufficient_scope", scope="`+scopeAdminName+`"`)
 	})
-	t.Run("session_required_has_none", func(t *testing.T) {
+	t.Run("person_required_has_none", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.createUser(t, "alice", access.RoleUser)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "k"})

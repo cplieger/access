@@ -58,8 +58,8 @@ func TestClasses(t *testing.T) {
 	}{
 		{"/pub", map[string]access.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok}},
 		{"/sess", map[string]access.Code{
-			"session": ok, "key_read": access.CodeSessionRequired, "key_none": access.CodeSessionRequired,
-			"bypass": access.CodeSessionRequired, "agent": access.CodeSessionRequired,
+			"session": ok, "key_read": access.CodePersonRequired, "key_none": access.CodePersonRequired,
+			"bypass": access.CodePersonRequired, "agent": access.CodePersonRequired,
 		}},
 		{"/key", map[string]access.Code{
 			"session": access.CodeKeyRequired, "key_read": ok, "key_none": ok,
@@ -406,6 +406,39 @@ func TestMixedCredentialsEveryRow(t *testing.T) {
 					t.Errorf("Codes(%s) = %v, want auth_bad_request listed", rt.Name, gate.Codes(rt))
 				}
 			})
+		}
+	}
+}
+
+// TestKeyOnSessionRowPersonRequired: a key on a Session row is refused with
+// 403 person_required before its handler runs (the standard's rule 4.3;
+// RFC 9110 sec. 15.5.4), the row's Codes list it, and the audit records
+// gate.forbidden with that reason.
+func TestKeyOnSessionRowPersonRequired(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	l := &auditLog{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn, Audit: l.record}, classRoutes, s)
+	for _, rt := range classRoutes {
+		if rt.Class != gate.Session {
+			continue
+		}
+		for who, c := range map[string]cred{"key_read": keyReadCred, "key_none": keyNoneCred} {
+			before := len(l.all())
+			a := do(t, f, g, rt.Method, rt.Path, c)
+			if a.status != http.StatusForbidden || a.code != "person_required" {
+				t.Errorf("%s %s as %s = %d %q, want 403 person_required", rt.Method, rt.Path, who, a.status, a.code)
+			}
+			if _, ran := s.principal(rt.Name); ran {
+				t.Errorf("%s's handler ran for a key", rt.Name)
+			}
+			if ev := l.all()[before:]; len(ev) != 1 || ev[0].Kind != "gate.forbidden" || ev[0].Reason != "person_required" {
+				t.Errorf("%s as %s: audit %+v, want one gate.forbidden with reason person_required", rt.Name, who, ev)
+			}
+		}
+		if !slices.Contains(gate.Codes(rt), access.Code("person_required")) {
+			t.Errorf("Codes(%s) = %v, want person_required listed", rt.Name, gate.Codes(rt))
 		}
 	}
 }

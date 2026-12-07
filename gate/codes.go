@@ -21,7 +21,7 @@ func Codes(r Route) []access.Code { //nolint:gocritic // hugeParam: a Route is t
 	}
 	switch r.Class {
 	case Session:
-		can = append(can, access.CodeSessionRequired)
+		can = append(can, access.CodePersonRequired)
 	case Key:
 		can = append(can, access.CodeKeyRequired)
 		if r.Scope != "" {

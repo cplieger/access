@@ -256,7 +256,7 @@ var specs = []routeSpec{
 	{name: "authAdminSecondFactorReset", method: http.MethodDelete, path: "/users/{id}/second-factor", doc: "Deletes an account's authenticator app and recovery code and ends its sessions.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "ResetSecondFactor", serve: serveAdminSecondFactorReset},
 	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
 	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
-	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes any account's API key.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke},
+	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
 	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
 }
@@ -377,7 +377,7 @@ var opAnswers = map[string]answers{
 	"OIDCStartLink":    oidcSessionStartAnswers,
 	"OIDCStartStepUp":  oidcSessionStartAnswers,
 	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeCrossOrigin, access.CodeOIDCUnavailable, access.CodeNotFound),
-	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound, access.CodeSessionRequired).
+	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound, access.CodePersonRequired).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
@@ -490,7 +490,7 @@ var opAnswers = map[string]answers{
 	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent),
 	"Tokens": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden),
 	"SecurityLog": none(access.CodeHTTPSRequired, access.CodeUnavailable).
@@ -510,9 +510,9 @@ func guardAnswers(c Class) answers {
 		with(access.CodeBadRequest, ReasonMixedCredentials)
 	switch c {
 	case ClassSession:
-		as = append(as, none(access.CodeSessionRequired)...)
+		as = append(as, none(access.CodePersonRequired)...)
 	case ClassRecentAuth:
-		as = append(as, none(access.CodeSessionRequired, access.CodeRecentAuthRequired)...)
+		as = append(as, none(access.CodePersonRequired, access.CodeRecentAuthRequired)...)
 	case ClassKeyScope:
 		as = append(as, none(access.CodeScopeRequired)...)
 	case ClassKeyPermission:

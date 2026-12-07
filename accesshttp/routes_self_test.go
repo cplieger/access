@@ -797,7 +797,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		e.aliceSession(t)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
 		r := bearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
-		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodeSessionRequired)
+		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
 }
 

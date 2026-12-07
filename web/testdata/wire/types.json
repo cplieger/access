@@ -630,7 +630,7 @@
             "auth_invalid_credentials",
             "auth_key_invalid",
             "auth_recent_auth_required",
-            "auth_session_required",
+            "person_required",
             "auth_scope_required",
             "auth_key_required",
             "auth_https_required",

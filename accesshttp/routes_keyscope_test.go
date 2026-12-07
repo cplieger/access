@@ -1,7 +1,9 @@
 package accesshttp
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strconv"
 	"strings"
@@ -116,4 +118,90 @@ func TestMixedCredentialsMounted(t *testing.T) {
 	if checked < 40 {
 		t.Errorf("%d authenticating routes checked, want every one", checked)
 	}
+}
+
+// TestKeyOnPersonOnlyRoutePersonRequired: a key on a person-only route is
+// refused with 403 person_required before any effect (the standard's rule
+// 4.3; RFC 9110 sec. 15.5.4), even one holding every scope.
+func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
+	e := newEnv(t, allScopes)
+	e.createUser(t, "root", access.RoleAdmin)
+	e.sessionCookie(t, "root")
+	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+	state := func(t *testing.T) string {
+		t.Helper()
+		users, uErr := e.mem.ListUsers(t.Context())
+		keys, kErr := e.mem.ListAPIKeys(t.Context())
+		if uErr != nil || kErr != nil {
+			t.Fatalf("reading the store: %v, %v", uErr, kErr)
+		}
+		for i := range keys {
+			keys[i].LastUsedAt = time.Time{} // the key verifier's own touch
+		}
+		out := fmt.Sprintf("%+v %+v", users, keys)
+		for i := range users {
+			sessions, err := e.mem.SessionsByUserID(t.Context(), users[i].ID)
+			if err != nil {
+				t.Fatalf("SessionsByUserID: %v", err)
+			}
+			out += fmt.Sprintf(" %+v", sessions)
+		}
+		return out
+	}
+	before := state(t)
+	checked := 0
+	for _, rt := range e.h.Routes() {
+		if rt.Class != ClassSession && rt.Class != ClassRecentAuth {
+			continue
+		}
+		checked++
+		t.Run(rt.Name, func(t *testing.T) {
+			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
+			errs := len(e.errs.all())
+			w := do(rt, bearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), key.Plaintext))
+			got := e.errs.all()[errs:]
+			if w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != "person_required" {
+				t.Fatalf("status %d, refusals %+v; want one 403 person_required", w.Code, got)
+			}
+			if !slices.Contains(rt.Codes, access.Code("person_required")) {
+				t.Errorf("Codes %v, want person_required listed", rt.Codes)
+			}
+			if after := state(t); after != before {
+				t.Errorf("the store changed:\n%s\nwant\n%s", after, before)
+			}
+		})
+	}
+	if checked < 20 {
+		t.Errorf("%d person-only routes checked, want every one", checked)
+	}
+}
+
+// TestAdminKeyRevokeGuardsTarget: an admin key MUST NOT revoke an owner's
+// or another admin's key (the standard's rule 3.12; ASVS 5.0 V8.2.2). The
+// mounted authAdminKeyRevoke answers such a key 403 auth_forbidden with
+// reason admin_target and keeps the key; a regular user's key is revoked.
+func TestAdminKeyRevokeGuardsTarget(t *testing.T) {
+	e := newEnv(t, allScopes)
+	cookie := e.rootSession(t)
+	e.createUser(t, "kim", access.RoleAdmin)
+	actor := e.mintKey(t, "kim", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName}})
+	revoke := func(t *testing.T, id int64, r ...*http.Cookie) *httptest.ResponseRecorder {
+		t.Helper()
+		req := e.at(t, "authAdminKeyRevoke", strconv.FormatInt(id, 10), "", r...)
+		if len(r) == 0 {
+			req = bearer(req, actor.Plaintext)
+		}
+		return do(e.route(t, "authAdminKeyRevoke"), req)
+	}
+	ownerKey := e.mintKey(t, "root", account.NewKey{Label: "ci"})
+	got := e.requireRefused(t, revoke(t, ownerKey.Key.ID), access.CodeForbidden)
+	if got.Reason != account.ReasonAdminTarget {
+		t.Errorf("reason %q, want admin_target", got.Reason)
+	}
+	if !slices.Contains(e.route(t, "authAdminKeyRevoke").Codes, access.CodeForbidden) {
+		t.Errorf("authAdminKeyRevoke's Codes lack auth_forbidden")
+	}
+	aliceKey := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+	e.requireStatus(t, revoke(t, aliceKey.Key.ID), http.StatusNoContent)
+	e.requireStatus(t, revoke(t, ownerKey.Key.ID, cookie), http.StatusNoContent)
 }

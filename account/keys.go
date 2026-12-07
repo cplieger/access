@@ -392,7 +392,8 @@ func listKeys(ctx context.Context, tx Tx) ([]ListedKey, error) {
 // authority is re-read inside the Update with AdminScope (key_not_current),
 // and the actor meets Policy (OpManageAllKeys) before the key is looked up,
 // so a refusal says nothing of which keys exist; an unknown key is
-// ErrNotFound. Each EventKeyRevoked names a.
+// ErrNotFound. A key actor then revokes only its own user's keys and a
+// stored RoleUser's (admin_target). Each EventKeyRevoked names a.
 func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	if err := s.admitAllKeys(a); err != nil {
 		return err
@@ -408,15 +409,10 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 		if polErr := s.authorize(ctx, Decision{Op: OpManageAllKeys, Actor: actor}); polErr != nil {
 			return refuse(polErr)
 		}
-		keys, err := tx.ListAPIKeys(ctx)
+		holder, err := keyHolderIn(ctx, tx, a, id)
 		if err != nil {
 			return err
 		}
-		i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
-		if i < 0 {
-			return refuse(ErrNotFound)
-		}
-		holder := keys[i].UserID
 		revoked, err := revokeSubtree(ctx, tx, holder, id)
 		if err != nil {
 			return err
@@ -424,6 +420,34 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 		s.addKeysRevoked(j, holder, revoked, eventActor(a))
 		return nil
 	})
+}
+
+// keyHolderIn is the user holding key id, read from tx, under the
+// admin-target rule for a key actor: its own user's keys and a stored
+// RoleUser's pass, any other holder is a refused admin_target. An unknown
+// key is a refused ErrNotFound.
+func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	keys, err := tx.ListAPIKeys(ctx)
+	if err != nil {
+		return 0, err
+	}
+	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
+	if i < 0 {
+		return 0, refuse(ErrNotFound)
+	}
+	holder := keys[i].UserID
+	p, ok := a.Principal()
+	if !ok || !p.IsAPIKey() || holder == p.User.ID {
+		return holder, nil
+	}
+	u, found, err := tx.UserByID(ctx, holder)
+	if err != nil {
+		return 0, err
+	}
+	if !found {
+		return 0, refuse(&PolicyError{Op: OpManageAllKeys, Reason: ReasonAdminTarget})
+	}
+	return holder, requireUserTarget(OpManageAllKeys, u.Role)
 }
 
 // admitAllKeys is the head of AllAPIKeys and RevokeAnyAPIKey, before any

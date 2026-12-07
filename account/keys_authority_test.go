@@ -273,3 +273,51 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 		}
 	})
 }
+
+// TestRevokeAnyKeyGuardsTarget: an admin key MUST NOT revoke an owner's or
+// another admin's key (the standard's rule 3.12; ASVS 5.0 V8.2.2,
+// data-level authorization). A key admitted under AdminScope revokes its
+// own user's keys and a regular user's; an admin session and an
+// out-of-band actor revoke any.
+func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, keyOptions(options{}, nil))
+	owner := mustOwner(t, f.mem, "olga")
+	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	other := mustUser(t, f.mem, "bea", access.RoleAdmin)
+	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	socket := account.OutOfBand("admin-socket")
+	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
+	keyOf := func(u *access.User) minted {
+		return f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+	}
+	held := func(u *access.User, id int64) bool {
+		return slices.Contains(keyIDs(keysOf(t, f.mem, u.ID)), id)
+	}
+	for _, u := range []*access.User{owner, other} {
+		k := keyOf(u)
+		before := len(eventsOf(f.events, account.EventKeyRevoked))
+		err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID)
+		if !errors.Is(err, account.ErrPolicyRefused) || reason(err) != account.ReasonAdminTarget {
+			t.Errorf("an admin key revoking %s's key = %v, want admin_target", u.Username, err)
+		}
+		if !held(u, k.key.ID) || len(eventsOf(f.events, account.EventKeyRevoked)) != before {
+			t.Errorf("the refused revocation of %s's key wrote", u.Username)
+		}
+	}
+	for _, u := range []*access.User{alice, admin} {
+		k := keyOf(u)
+		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID); err != nil || held(u, k.key.ID) {
+			t.Errorf("an admin key revoking %s's key = %v, held %v; want revoked", u.Username, err, held(u, k.key.ID))
+		}
+	}
+	session := f.sessionPrincipal(t, admin, time.Now())
+	for name, a := range map[string]account.Actor{"admin_session": account.As(session), "out_of_band": socket} {
+		for _, u := range []*access.User{owner, other} {
+			k := keyOf(u)
+			if err := f.svc.RevokeAnyAPIKey(t.Context(), a, k.key.ID); err != nil || held(u, k.key.ID) {
+				t.Errorf("%s revoking %s's key = %v, held %v; want revoked", name, u.Username, err, held(u, k.key.ID))
+			}
+		}
+	}
+}

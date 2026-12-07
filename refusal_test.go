@@ -28,7 +28,7 @@ var specCodes = []struct {
 	{"auth_invalid_credentials", "The credentials are not valid.", 401},
 	{"auth_key_invalid", "The API key is not valid.", 401},
 	{"auth_recent_auth_required", "Confirm it is you to continue.", 403},
-	{"auth_session_required", "A signed-in session is required.", 403},
+	{"person_required", "This needs a person's signed-in session.", 403},
 	{"auth_scope_required", "The key lacks the required scope.", 403},
 	{"auth_key_required", "This route needs an API key.", 403},
 	{"auth_https_required", "This needs HTTPS.", 403},

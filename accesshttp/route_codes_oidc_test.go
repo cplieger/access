@@ -239,7 +239,7 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 			}
 		})
 	}}
-	out[scenarioKey{route, access.CodeSessionRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodePersonRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice")
 		cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))

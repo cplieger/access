@@ -29,7 +29,7 @@ Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passiv
 | Class | Admits | Refuses |
 | --- | --- | --- |
 | `Public` | every request, with nothing read | nothing. A revoked or unknown credential reaches it as no credential does |
-| `Session` | a full session | anything else: 403 `auth_session_required` |
+| `Session` | a full session | anything else: 403 `person_required` |
 | `Key` | an API key, and when the row has a `Scope`, one `Allow` admits | a principal that is not an API key, a custom verifier's included: 403 `auth_key_required`, before `Allow` runs. A key `Allow` refuses: 403 `auth_scope_required` |
 | `Scoped` | a principal `Allow` admits | an API key: 403 `auth_scope_required`. Any other principal: 403 `auth_forbidden` |
 
@@ -79,7 +79,7 @@ The gate never serves the auth routes, so nothing authenticates an auth route tw
 
 - Every row: `auth_method_not_allowed`.
 - Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_https_required`, `auth_unavailable` and `auth_bad_request`.
-- `Session`: `auth_session_required`, and `auth_cross_origin` when its method is not GET.
+- `Session`: `person_required`, and `auth_cross_origin` when its method is not GET.
 - `Key`: `auth_key_required`, and `auth_scope_required` with a `Scope`.
 - `Scoped`: `auth_scope_required` and `auth_forbidden`, and `auth_cross_origin` when its method is not GET.
 
@@ -113,7 +113,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
-`gate.forbidden` is a 403. Its `Reason` is `session_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses, and `cross_origin` for a cross-site request.
+`gate.forbidden` is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses, and `cross_origin` for a cross-site request.
 
 On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, and `IP` is the client address `Authenticator.ClientAddr` resolves.
 

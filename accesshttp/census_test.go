@@ -87,7 +87,7 @@ func (p *censusPrincipal) guardAnswer(d *Descriptor) access.Code {
 			return access.CodeScopeRequired
 		}
 	}
-	return access.CodeSessionRequired
+	return access.CodePersonRequired
 }
 
 // census is a handler whose operations it counts and, while stub is set,

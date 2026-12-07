@@ -342,7 +342,7 @@ func TestKeyNeverMints(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := do(e.route(t, name), bearer(e.post(t, name, body), key.Plaintext))
-			e.requireRefused(t, w, access.CodeSessionRequired)
+			e.requireRefused(t, w, access.CodePersonRequired)
 		})
 	}
 	keys, err := e.mem.ListAPIKeys(t.Context())
@@ -791,6 +791,6 @@ func TestAdminSecurityLog(t *testing.T) {
 		open := newEnv(t, envOptions{})
 		open.rootSession(t)
 		k := open.mintKey(t, "root", account.NewKey{Label: "ci"})
-		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), bearer(open.securityLog(t, ""), k.Plaintext)), access.CodeSessionRequired)
+		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), bearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
 	})
 }

@@ -45,8 +45,9 @@ type Config struct {
 	Logger *slog.Logger     // nil: slog.Default() at each log call
 	Now    func() time.Time // nil: time.Now
 	// AdminScope, when set, lets a key carrying it list users, every user's
-	// keys and the live invite tokens, read the security log and
-	// revoke any key, where Policy allows. Empty: session only.
+	// keys and the live invite tokens, read the security log and revoke its
+	// own user's keys and any RoleUser's, where Policy allows. Empty:
+	// session only.
 	AdminScope string
 	// ManageUsersScope, when set, lets a key carrying this scope create,
 	// update and delete RoleUser accounts and invite RoleUser accounts;
