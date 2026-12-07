@@ -448,3 +448,71 @@ func TestLoopbackHost(t *testing.T) {
 		}
 	}
 }
+
+// RFC 6749 §3.1 and OpenID Connect Core 1.0 §3.1.2.1: the authorization
+// request's parameters are access's, and x/oauth2's AuthCodeURL appends them
+// to the endpoint's own query, so an endpoint whose query already holds one
+// would change the request (a max_age that is never checked, a prompt that
+// skips the sign-in). Parse refuses such an endpoint, naming the parameter
+// and never its value, whatever its case or escaping, and refuses a query it
+// cannot read; any other parameter is kept as given.
+func TestDiscoveryRefusesReservedParameters(t *testing.T) {
+	t.Parallel()
+	const issuer, secret = "https://idp.example", "query-secret"
+	parse := func(endpoint string) (discovery.Document, error) {
+		return discovery.Parse(issuer, docFor(t, issuer, map[string]any{"authorization_endpoint": endpoint}))
+	}
+	for _, name := range []string{"max_age", "prompt", "nonce", "state", "response_type", "client_id", "redirect_uri", "scope", "code_challenge", "code_challenge_method"} {
+		for what, endpoint := range map[string]string{
+			"alone":         issuer + "/authorize?" + name + "=" + secret,
+			"after another": issuer + "/authorize?p=b2c_1_signin&" + name + "=" + secret,
+			"empty":         issuer + "/authorize?" + name + "=",
+			"upper case":    issuer + "/authorize?" + strings.ToUpper(name) + "=" + secret,
+			"escaped":       issuer + "/authorize?" + strings.ReplaceAll(name, "_", "%5F") + "=" + secret,
+		} {
+			t.Run(name+" "+what, func(t *testing.T) {
+				t.Parallel()
+				_, err := parse(endpoint)
+				refusedDocument(t, endpoint, err)
+				if msg := fmt.Sprint(err); !strings.Contains(msg, "authorization_endpoint") || !strings.Contains(msg, name) || strings.Contains(msg, secret) {
+					t.Errorf("err = %q, want it to name authorization_endpoint and %s, and not the value", msg, name)
+				}
+			})
+		}
+	}
+	for what, endpoint := range map[string]string{
+		"semicolon":  issuer + "/authorize?a=1;max_age=0",
+		"bad escape": issuer + "/authorize?max_age%ZZ=0",
+	} {
+		t.Run("unreadable "+what, func(t *testing.T) {
+			t.Parallel()
+			_, err := parse(endpoint)
+			refusedDocument(t, endpoint, err)
+			if msg := fmt.Sprint(err); !strings.Contains(msg, "authorization_endpoint") {
+				t.Errorf("err = %q, want it to name authorization_endpoint", msg)
+			}
+		})
+	}
+	for what, endpoint := range map[string]string{
+		"no query":      issuer + "/authorize",
+		"a policy":      issuer + "/authorize?p=b2c_1_signin",
+		"similar names": issuer + "/authorize?max_agex=1&xprompt=2&login_hint=",
+		"empty query":   issuer + "/authorize?",
+	} {
+		t.Run("kept "+what, func(t *testing.T) {
+			t.Parallel()
+			doc, err := parse(endpoint)
+			if err != nil || doc.AuthorizationEndpoint != endpoint {
+				t.Errorf("Parse = %q, %v; want %q, nil", doc.AuthorizationEndpoint, err, endpoint)
+			}
+		})
+	}
+	t.Run("guard: token_endpoint", func(t *testing.T) {
+		t.Parallel()
+		endpoint := issuer + "/token?state=1"
+		doc, err := discovery.Parse(issuer, docFor(t, issuer, map[string]any{"token_endpoint": endpoint}))
+		if err != nil || doc.TokenEndpoint != endpoint {
+			t.Errorf("Parse = %q, %v; want %q, nil: the token request is a form body, not this query", doc.TokenEndpoint, err, endpoint)
+		}
+	})
+}

@@ -132,10 +132,6 @@ var variants = map[string]variant{
 		make:  mediumVariant(func(m *medium) { m.reload = dropIdleCaps }),
 		fails: []string{"rule_20_fidelity/reopen", "via_tx/rule_20_fidelity/reopen"}, mention: []string{"Session.IdleCap"}, only: true,
 	},
-	"secure-lost-on-reopen": {
-		make:  mediumVariant(func(m *medium) { m.reload = dropSecure }),
-		fails: []string{"rule_20_fidelity/reopen", "rule_14_cleanup/plain_limits", "via_tx/rule_20_fidelity/reopen"}, mention: []string{"Session.Secure"}, only: true,
-	},
 	"live-lists-expired": {
 		make:  memVariant(func(m *MemStore) account.Store { return &liveListsExpiredStore{m} }),
 		fails: []string{"rule_07_expiry/live_tokens"},
@@ -265,6 +261,10 @@ var variants = map[string]variant{
 	"rotate-overwrites-activity": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rotationOverwritesStore{m} }),
 		fails: []string{"rule_21_activity/rotation"},
+	},
+	"fills-zero-auth-time": {
+		make:  memVariant(func(m *MemStore) account.Store { return &fillAuthTimeStore{m} }),
+		fails: []string{"rule_11_time/zero_auth_time"}, mention: []string{"Session.AuthTime after CreateSession", "Session.AuthTime after RotateSession"},
 	},
 }
 
@@ -597,6 +597,25 @@ func (s *dropLabelStore) CreateSession(ctx context.Context, sess *access.Session
 	return s.MemStore.CreateSession(ctx, &cp)
 }
 
+// fillAuthTimeStore writes a session whose AuthTime is zero with its
+// CreatedAt instead, as a store that maps the zero time to a default does.
+type fillAuthTimeStore struct{ *MemStore }
+
+func (s *fillAuthTimeStore) CreateSession(ctx context.Context, sess *access.Session) error {
+	cp := *sess
+	if cp.AuthTime.IsZero() {
+		cp.AuthTime = cp.CreatedAt
+	}
+	return s.MemStore.CreateSession(ctx, &cp)
+}
+
+func (s *fillAuthTimeStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	if rot.Next.AuthTime.IsZero() {
+		rot.Next.AuthTime = rot.Next.CreatedAt
+	}
+	return s.MemStore.RotateSession(ctx, rot)
+}
+
 // dropRPIDStore writes every passkey without its RPID.
 type dropRPIDStore struct{ *MemStore }
 
@@ -613,16 +632,6 @@ func dropIdleCaps(committed *state) *state {
 	s := committed.clone()
 	for k, sess := range s.sessions {
 		sess.IdleCap = 0
-		s.sessions[k] = sess
-	}
-	return s
-}
-
-// dropSecure is a medium that never wrote Session.Secure to disk.
-func dropSecure(committed *state) *state {
-	s := committed.clone()
-	for k, sess := range s.sessions {
-		sess.Secure = false
 		s.sessions[k] = sess
 	}
 	return s

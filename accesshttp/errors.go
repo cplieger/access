@@ -44,8 +44,8 @@ var sentinelCodes = []struct {
 	{access.ErrHashBusy, access.CodeBusy, ""},
 	{access.ErrBreachCheckUnavailable, access.CodeBreachCheckUnavailable, ""},
 	{account.ErrRulesInvalid, access.CodeUnavailable, ""},
-	// Service.Owner's answers reach no route; an app handler mapping one
-	// answers a store the operator must repair, or a misconfigured Policy.
+	// New's and Service.Owner's answers reach no route; an app handler
+	// mapping one answers a store or a wiring the operator must repair.
 	{account.ErrNoOwner, access.CodeUnavailable, ""},
 	{account.ErrNotSingleUser, access.CodeUnavailable, ""},
 	{account.ErrTTLTooLong, access.CodeBadRequest, ReasonTTLTooLong},
@@ -73,8 +73,10 @@ var sentinelCodes = []struct {
 	{access.ErrNotDiscoverable, access.CodeNotDiscoverable, ""},
 	{access.ErrUnknownCredential, access.CodeUnknownCredential, ""},
 	{account.ErrOIDCUnavailable, access.CodeOIDCUnavailable, ""},
+	{access.ErrOIDCKeysStale, access.CodeOIDCUnavailable, ""},
 	{account.ErrSessionGone, access.CodeSessionExpired, ReasonSessionGone},
 	{account.ErrPendingTooLarge, access.CodeOIDCFailed, ReasonPendingTooLarge},
+	{account.ErrConfirmRequired, access.CodeOIDCFailed, ReasonConfirmRequired},
 	{access.ErrOIDCStaleAuthentication, access.CodeOIDCFailed, ReasonStaleAuthentication},
 	{access.ErrOIDCFlowInvalid, access.CodeOIDCFailed, ReasonFlowInvalid},
 	{access.ErrOIDCExchange, access.CodeOIDCFailed, ReasonExchangeFailed},

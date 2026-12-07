@@ -3,7 +3,6 @@ package account
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -20,7 +19,7 @@ type SessionLabel struct{ ID, Label string }
 // accepts under Authenticator.Timeouts, oldest first. p must be a full
 // session (ErrSessionRequired).
 func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Session, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return nil, err
 	}
 	if err := requireSession(p); err != nil {
@@ -45,7 +44,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 // (*TextError); a label that maps to empty clears it. A session of another
 // user, or none, is ErrNotFound.
 func (s *Service) RenameSession(ctx context.Context, p access.Principal, in SessionLabel) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
 	if err := requireSession(p); err != nil {
@@ -65,7 +64,7 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 // with its EventSessionRevoked. A session of another
 // user, or none, is ErrNotFound.
 func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if _, err := s.begin(); err != nil {
+	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
 	if err := requireSession(p); err != nil {
@@ -85,7 +84,7 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 // a full session within Rules().RecentAuth. Its EventUserSessionsRevoked
 // names the ended IDs, when there were any.
 func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}
@@ -117,7 +116,7 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 		return nil
 	}
 	return s.change(ctx, origin{}, func(tx Tx, j *journal) error {
-		sess, found, err := tx.SessionByHash(ctx, tokenHash)
+		sess, found, err := sessionByHash(ctx, tx, tokenHash)
 		if err != nil || !found {
 			return err
 		}
@@ -129,27 +128,6 @@ func (s *Service) Logout(ctx context.Context, tokenHash access.Hash) error {
 			Kind: EventSessionRevoked, At: s.now(), UserID: sess.UserID, SessionIDs: []string{sess.ID},
 			Actor: EventActor{SessionID: sess.ID, UserID: sess.UserID},
 		})
-		return nil
-	})
-}
-
-// RevokeTransportMismatch ends the session ref names, which the
-// Authenticator's session verifier refused for its transport; New registers
-// the Service for it with [access.Authenticator.UseSessionRevoker]. A
-// session already gone is nil with no event; otherwise one Update deletes
-// it and journals its EventSessionRevoked with LogDetailTransportChanged.
-func (s *Service) RevokeTransportMismatch(ctx context.Context, ref access.SessionRef) error {
-	if _, err := s.begin(); err != nil {
-		return err
-	}
-	return s.change(ctx, origin{}, func(tx Tx, j *journal) error {
-		if err := tx.DeleteSession(ctx, ref); err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return nil
-			}
-			return err
-		}
-		j.addDetail(Event{Kind: EventSessionRevoked, At: s.now(), UserID: ref.UserID, SessionIDs: []string{ref.ID}}, LogDetailTransportChanged)
 		return nil
 	})
 }

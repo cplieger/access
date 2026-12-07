@@ -75,10 +75,12 @@ func (g *oidcRig) withOIDC(c *account.Config) {
 var startClient = clientAt(0x5157)
 
 // callback is the browser's return from the IdP for a flow a begin opened:
-// the callback request, carrying the flow cookie, and its query.
+// the callback request, carrying the flow cookie, its query, and the
+// principal the request's session cookie verifies as, zero for none.
 type callback struct {
 	r     *http.Request
 	query access.OIDCCallback
+	p     access.Principal
 }
 
 // startRequest is the request a begin answers.
@@ -130,7 +132,7 @@ var (
 )
 
 // sessionFlow is a link or step-up s began from p's session, returning to
-// /settings, that g's IdP answered.
+// /settings, that g's IdP answered, its callback presenting p's session.
 func (g *oidcRig) sessionFlow(t testing.TB, s *account.Service, start sessionStart, p access.Principal) callback {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -138,13 +140,15 @@ func (g *oidcRig) sessionFlow(t testing.TB, s *account.Service, start sessionSta
 	if err != nil {
 		t.Fatalf("session begin: %v", err)
 	}
-	return g.follow(t, rec, authURL)
+	cb := g.follow(t, rec, authURL)
+	cb.p = p
+	return cb
 }
 
 // finish is OIDCFinish of cb on s from c.
 func finish(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, string, error) {
 	t.Helper()
-	return s.OIDCFinish(t.Context(), c, httptest.NewRecorder(), cb.r, cb.query)
+	return s.OIDCFinish(t.Context(), c, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 }
 
 // complete is finish's outcome and error, for a test that reads no failure
@@ -158,7 +162,7 @@ func complete(t testing.TB, s *account.Service, c account.Client, cb callback) (
 // pendingCookieName is the pending cookie's name on a secure request to s.
 func pendingCookieName(s *account.Service) string {
 	cfg := s.Authenticator().Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
-	return cfg.CookieName(true)
+	return cfg.CookieName()
 }
 
 // pendingCookieOf is the pending cookie rec holds from s, nil for none.
@@ -176,7 +180,7 @@ func pendingCookieOf(s *account.Service, rec *httptest.ResponseRecorder) *http.C
 func finishPending(t testing.TB, s *account.Service, c account.Client, cb callback) (account.OIDCOutcome, *http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	out, _, err := s.OIDCFinish(t.Context(), c, rec, cb.r, cb.query)
+	out, _, err := s.OIDCFinish(t.Context(), c, cb.p, rec, cb.r, cb.query)
 	return out, pendingCookieOf(s, rec), err
 }
 
@@ -221,10 +225,79 @@ func createPending(t testing.TB, s *account.Service, c account.Client, cookie *h
 	return in, pendingCookieOf(s, rec), err
 }
 
-// pendingOf is the pending cookie s sets for a not-linked callback of id.
+// pendingOf is the pending cookie s sets for id at a confirm's callback
+// from a browser signed out, whose proof is fresh.
 func pendingOf(t testing.TB, s *account.Service, id access.OIDCIdentity) *http.Cookie {
 	t.Helper()
-	return account.PendingCookie(t, s, account.PendingState{Identity: id})
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true})
+}
+
+// linkCookie is the pending cookie s sets for id at a confirm's callback
+// from a browser holding p's session.
+func linkCookie(t testing.TB, s *account.Service, id access.OIDCIdentity, p access.Principal) *http.Cookie {
+	t.Helper()
+	return account.PendingCookie(t, s, account.PendingState{Identity: id, Fresh: true, Session: p.SessionTokenHash()})
+}
+
+// presenting is c from a browser holding p's session cookie, none for the
+// zero Principal.
+func presenting(c account.Client, p access.Principal) account.Client {
+	c.Presented = p.SessionTokenHash()
+	return c
+}
+
+// confirmCallback is a confirm s began for the pending cookie pending from
+// a browser signed out, that g's IdP answered; the callback carries the
+// flow cookie alone.
+func (g *oidcRig) confirmCallback(t testing.TB, s *account.Service, pending *http.Cookie) callback {
+	t.Helper()
+	return g.confirmCallbackAs(t, s, pending, access.Principal{})
+}
+
+// confirmCallbackAs is confirmCallback from a browser holding p's session.
+func (g *oidcRig) confirmCallbackAs(t testing.TB, s *account.Service, pending *http.Cookie, p access.Principal) callback {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	r := startRequest(t)
+	r.AddCookie(pending)
+	authURL, err := s.OIDCStartConfirm(presenting(startClient, p), rec, r)
+	if err != nil {
+		t.Fatalf("OIDCStartConfirm: %v", err)
+	}
+	return g.follow(t, rec, authURL)
+}
+
+// confirmFlow is confirmCallback with pending on the callback too, as the
+// browser that began the confirm returns.
+func (g *oidcRig) confirmFlow(t testing.TB, s *account.Service, pending *http.Cookie) callback {
+	t.Helper()
+	return g.confirmFlowAs(t, s, pending, access.Principal{})
+}
+
+// confirmFlowAs is confirmFlow from a browser holding p's session.
+func (g *oidcRig) confirmFlowAs(t testing.TB, s *account.Service, pending *http.Cookie, p access.Principal) callback {
+	t.Helper()
+	cb := g.confirmCallbackAs(t, s, pending, p)
+	cb.r.AddCookie(pending)
+	return cb
+}
+
+// confirmed is the pending cookie a confirm of pending on s from a browser
+// signed out, through g's IdP, sealed again, failing unless its callback
+// answered OutcomeConfirmed.
+func (g *oidcRig) confirmed(t testing.TB, s *account.Service, pending *http.Cookie) *http.Cookie {
+	t.Helper()
+	return g.confirmedAs(t, s, pending, access.Principal{})
+}
+
+// confirmedAs is confirmed from a browser holding p's session.
+func (g *oidcRig) confirmedAs(t testing.TB, s *account.Service, pending *http.Cookie, p access.Principal) *http.Cookie {
+	t.Helper()
+	out, cookie, err := finishPending(t, s, presenting(localClient, p), g.confirmFlowAs(t, s, pending, p))
+	if err != nil || out.Kind != account.OutcomeConfirmed || cookie == nil {
+		t.Fatalf("the confirm's OIDCFinish = %+v, %v, pending cookie %v; want Confirmed with the cookie", out, err, cookie)
+	}
+	return cookie
 }
 
 // linkIdentity stores id as u's OIDC link.
@@ -248,9 +321,9 @@ func putSession(t testing.TB, s account.Store, sess access.Session) access.Sessi
 	return sess
 }
 
-// admitFixture is a Service under posture whose limiter admits one request
-// per IP an hour, with OIDC resolving to provider (nil: OIDC off).
-func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
+// admitFixture is a Service whose limiter admits one request per IP an
+// hour, with OIDC resolving to provider (nil: OIDC off).
+func admitFixture(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter) {
 	t.Helper()
 	lcfg := ratelimit.DefaultConfig()
 	lcfg.Devices = access.NewEphemeralSealer()
@@ -260,7 +333,7 @@ func admitFixture(t *testing.T, posture access.CookiePosture, provider *oidc.Pro
 		t.Fatalf("ratelimit.New: %v", err)
 	}
 	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
-	f := newFixture(t, options{posture: posture, edit: func(c *account.Config) {
+	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.Limiter = limiter
 		c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
 	}})

@@ -60,8 +60,13 @@ type User struct {
 	// field, because an authenticator may reveal it without verifying the user.
 	WebAuthnHandle []byte `json:"-"`
 
-	ID      int64 `json:"id"`
-	Enabled bool  `json:"-"`
+	ID int64 `json:"id"`
+	// RecoveryGeneration is raised by every change that ends the user's
+	// temporary-password sign-ins in progress: an issue, SetPassword, a
+	// role, owner or enabled-state change, and each finish of one. A store
+	// keeps it as written.
+	RecoveryGeneration uint64 `json:"-"`
+	Enabled            bool   `json:"-"`
 	// Owner marks a break-glass account; an owner always has RoleAdmin.
 	Owner bool `json:"-"`
 	// WaitingApproval marks a registration an admin has not approved yet;
@@ -100,7 +105,8 @@ func (u User) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value re
 type Session struct {
 	CreatedAt    time.Time
 	LastActivity time.Time
-	// AuthTime is the last primary sign-in or step-up.
+	// AuthTime is the last primary sign-in or step-up: for single sign-on
+	// the provider's auth_time, zero when it stated none.
 	AuthTime   time.Time
 	ID         string // 128-bit random hex; stable across a token rotation
 	TokenHash  Hash   `json:"-"`
@@ -113,20 +119,14 @@ type Session struct {
 	// limits; a zero or negative cap is none. [SessionDeadlines] applies them.
 	IdleCap     time.Duration
 	AbsoluteCap time.Duration
-	// Secure is the transport of the request that created the session, set at
-	// creation from [ClientAddr.Secure]. The zero value is plain, the weakest
-	// binding, so a store that drops the field fails closed.
-	Secure bool
 }
 
-// LogValue emits the session's identity, transport and times, never the
-// hash.
+// LogValue emits the session's identity and times, never the hash.
 func (s Session) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a Session value too
 	return slog.GroupValue(
 		slog.String("id", s.ID),
 		slog.Int64("user_id", s.UserID),
 		slog.String("auth_method", string(s.AuthMethod)),
-		slog.Bool("secure", s.Secure),
 		slog.Time("created_at", s.CreatedAt),
 		slog.Time("last_activity", s.LastActivity),
 		slog.Time("auth_time", s.AuthTime),

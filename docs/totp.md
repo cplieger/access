@@ -43,6 +43,8 @@ A correct password from a user who holds a usable TOTP answers a pending sign-in
 - `passkey`: `SecondFactorPasskeyBegin` and `SecondFactorPasskeyFinish` (`authLoginSecondPasskeyBegin` and `authLoginSecondPasskeyFinish`) take a passkey assertion.
 - `recovery_code`: `SignInWithRecoveryCode` (`authLoginRecoveryCode`) takes the recovery code, described below.
 
+Turning `Rules.DisablePasswordLogin` on ends such a pending sign-in: its next step answers 401 `auth_token_invalid`, and the person signs in another way.
+
 Each wrong code counts against the account in the code's own failure record, before the code is compared. After 100 consecutive failures the authenticator app is locked for that account in that trust context, as a password is. A correct code clears the count of its own trust context only. The person signed in another way re-enables it with `ReenableMethod`. The first refused second step of a ticket appends `second_factor_failed` to the [security log](security-log.md), because someone holding the right password failed it.
 
 A record whose sealer key is gone cannot check any code. It answers 503 `auth_second_factor_unavailable`, is logged at ERROR and counts as no failure. The user's way back is the recovery code or an admin's reset.
@@ -61,18 +63,12 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 ## Requiring a second factor
 
-`Rules.RequireSecondFactor` makes every password sign-in prove a second factor, or bind one first. It needs `Config.TOTP` or `Config.Passkeys` set, and `account.New`, every operation and `Service.CheckRules` refuse it otherwise.
+`Rules.RequireSecondFactor` makes every password sign-in prove a second factor, or bind one first. It needs `Config.TOTP` or `Config.Passkeys` set: `account.New`, every operation and `Service.CheckRules` refuse it with neither factor wired, as a `*RulesError` for `RequireSecondFactor` whose reason names what is missing.
 
-- A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a secure sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
+- A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
 - Setup, invite acceptance and registration by password create the account only when the second factor is bound, so an abandoned enrolment leaves nothing behind.
 - Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
 - Sessions that exist when the rule turns on keep their life.
-
-A deployment reached only over plain HTTP cannot use the rule, because enrolment needs HTTPS. Every way back, a reset or a temporary password included, ends at an enrolment that plain HTTP refuses, so turn the rule off there. Each `auth_https_required` the rule causes logs a WARN that names it.
-
-## Over plain HTTP
-
-Under `PosturePerRequest`, the code step is allowed over plain HTTP, so a TOTP user on a plain-only network can still sign in. There the code stops a password reused from elsewhere or stuffed from a breach. It does not stop a reader on the network, who sees the session token in the very response the code earns. It is not the protected channel NIST SP 800-63B-4 section 3.1.4.2 requires, so treat a plain network as one whose observers you trust. Enrolment, the passkey step and the recovery-code step need HTTPS ([Plain HTTP](plain-http.md)).
 
 ## The admin's reset
 
@@ -94,32 +90,31 @@ The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX
 
 - An admin, an API key with `ManageUsersScope` on a regular user, or an out-of-band caller may issue one. Owners are issued one only by another owner or an out-of-band caller, and `SingleOwnerPolicy` allows the out-of-band caller only.
 - Nobody issues one for themselves. The refusal's reason is `self_recovery`.
-- Issuing is refused over plain HTTP, because the answer is a new secret. A plain-only network's way is the admin socket, as an out-of-band caller.
+- Issuing is refused over plain HTTP, as every credential operation is ([HTTPS only](plain-http.md)). The admin socket issues as an out-of-band caller, with no transport.
 - Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, and ends their sessions, pending sign-ins and locks. `KeepKeys` keeps the keys, and `RevokePasskeys` also deletes the passkeys.
-- Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant. Its temporary password's one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)).
+- Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant. So does a disabled owner, which the mode does not count as an owner. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling the account, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.
 - Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with 403 `auth_sso_only` and reason `linked`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
 
-The answer's `https_only` is true when the app also serves plain HTTP and the secret works only on the HTTPS address: `RequireSecondFactor` is on, password sign-in is off, or the SSO mode is `SSOOnly`. Show the HTTPS address with the secret when it is. An app's admin socket reads the same fact from `Service.TemporaryPasswordHTTPSOnly`.
+The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it with the secret, so the holder signs in on the HTTPS address.
 
 ### Using it
 
 - The sign-in form checks a live temporary password first, normalised as a recovery code is. A correct one is spent when it opens the pending step that follows, so it opens that step only once.
-- The pending step that follows offers `password` and `passkey`. `SetCredentialPassword` (`authLoginSetPassword`) checks the chosen password as every password write does, and refuses the temporary password itself with reason `is_temporary_password`. `SetCredentialPasskeyBegin` and `SetCredentialPasskeyFinish` register a passkey instead.
+- The pending step that follows offers `password` and `passkey`. `SetCredentialPassword` (`authLoginSetPassword`) checks the chosen password as every password write does, and refuses the temporary password itself with reason `is_temporary_password`. Every check reads the chosen password NFC-normalised, as it is hashed, so a spelling with other code points for the same characters, such as U+212A KELVIN SIGN for `K`, is refused as the temporary password too. `SetCredentialPasskeyBegin` and `SetCredentialPasskeyFinish` register a passkey instead.
+- The pending step is one grant. Its finish, a new issue, `SetPassword`, and a role, owner or enabled-state change each end every copy of its ticket, a request already under way included: such a copy answers 401 `auth_token_invalid` and sets nothing. A user promoted after the issue therefore finishes no recovery under the new role.
 - Under `RequireSecondFactor`, the chosen password is written only with the second factor the next step enrols. An abandoned enrolment leaves the account with no password, and the person needs a new temporary password.
 - Under `Rules.DisablePasswordLogin`, the form still accepts a live temporary password, and the next step offers only `passkey`. An app whose recovery verb issues a temporary password while password sign-in is off turns it back on with the issue, so the secret leads to a password.
 - An issuer that is gone, disabled or no longer allowed to issue makes the secret fail as a wrong password, and the record is deleted. One issued out of band has no issuer to check.
 
-### Over plain HTTP
+### Keeping it off plain HTTP
 
-A plain sign-in that verifies a temporary password and cannot finish deletes it, because the secret has just crossed the network in clear. That happens under `RequireSecondFactor`, under `DisablePasswordLogin`, under an SSO mode that keeps the user's local methods dormant, and when your rules leave the next step no method. The answer is 403 `auth_https_required` with reason `temporary_password_exposed`, or a wrong-password answer for an account the SSO mode refuses. The log entry `temporary_password_used` carries `plain`, so an app with a notification channel can tell the account's holder.
-
-`StateResponse.temporary_password_https_only` tells a plain sign-in screen to keep the secret off the network. The screen then offers no temporary-password entry, says the temporary password works only on the HTTPS address, and refuses to send a value `looksLikeTemporaryPassword` recognises. Its copy says "If this is your password, sign in on `https://<host>`." and offers no way to send it anyway, because the HTTPS address always exists there.
+A temporary password sent over plain HTTP is refused before it is read, as every credential is, so it is neither verified nor spent; but it has crossed the network in clear. A sign-in screen served over plain HTTP, such as the one an app's state route answers with `secure` false, offers no password entry and links to `https_origin`. `looksLikeTemporaryPassword` lets a screen refuse to send a value it recognises as a temporary password from any page, with copy such as "If this is your password, sign in on `https://<host>`." and no way to send it anyway.
 
 The recogniser catches the displayed form anywhere in the value, a 16-character run whose check passes, and any value one edit from a temporary password. Measured on random passwords, it also takes about one 15- or 16-character password in 200 for a temporary one, and about one in 1,000 at 128 characters. It takes one diceware passphrase in 500 at four words and one in 150 at seven. Those hold two four-letter words in a row between two words of four letters or more, such as "tree bird fish wolf".
 
 It does not catch a value two or more edits away, such as a dashed secret with two characters dropped from different groups, or one typo in the undashed secret inside other text. A client that is not a browser can also send the secret anyway. Type a temporary password only on the HTTPS address.
 
-One request at a time verifies a name's temporary password, so two correct entries get one sign-in. A reader who replays a plain request at once on another connection can still win that race. If someone else redeemed a temporary password, issue a new one with `RevokePasskeys` set.
+One request at a time verifies a name's temporary password, so two correct entries get one sign-in. If someone else redeemed a temporary password, issue a new one with `RevokePasskeys` set.
 
 ## Rotating the TOTP sealer key
 
@@ -140,4 +135,4 @@ NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an auth
 - `second_factor_reset`
 - `temporary_password_set`, `temporary_password_used`, `temporary_password_withdrawn`
 
-A `temporary_password_used` with `plain` set is the exposure notice. An app with no channel does not meet NIST SP 800-63B-4 section 4.6.
+An app with no channel does not meet NIST SP 800-63B-4 section 4.6.

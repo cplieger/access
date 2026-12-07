@@ -28,11 +28,10 @@ func (c *testClock) Set(at time.Time) {
 func setVerifierClock(a *Authenticator, c *testClock) {
 	a.sessions.now = c.Now
 	a.keys.now = c.Now
-	a.sessions.warn.now = c.Now
-	a.sessions.mismatchWarn.now = c.Now
-	a.keys.warn.now = c.Now
+	a.sessions.warn.Now = c.Now
+	a.keys.warn.Now = c.Now
 }
 
 // setProxyWarnClock makes a's unlisted-proxy WARN limiter read c instead of
 // time.Now.
-func setProxyWarnClock(a *Authenticator, c *testClock) { a.proxyWarn.now = c.Now }
+func setProxyWarnClock(a *Authenticator, c *testClock) { a.proxyWarn.Now = c.Now }

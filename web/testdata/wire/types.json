@@ -249,7 +249,8 @@
       "name": "session",
       "fields": [
         {
-          "name": "auth_time"
+          "name": "auth_time",
+          "optional": true
         },
         {
           "name": "idle_deadline"
@@ -272,9 +273,6 @@
             "bypass"
           ],
           "open": true
-        },
-        {
-          "name": "secure"
         }
       ]
     },
@@ -602,6 +600,9 @@
     },
     {
       "name": "can_create"
+    },
+    {
+      "name": "fresh"
     }
   ],
   "PendingTOTPBeginResponse": [
@@ -1008,10 +1009,6 @@
         {
           "name": "trusted",
           "optional": true
-        },
-        {
-          "name": "plain",
-          "optional": true
         }
       ]
     },
@@ -1042,7 +1039,8 @@
       "name": "last_activity"
     },
     {
-      "name": "auth_time"
+      "name": "auth_time",
+      "optional": true
     },
     {
       "name": "idle_deadline"
@@ -1080,9 +1078,6 @@
     },
     {
       "name": "current"
-    },
-    {
-      "name": "secure"
     }
   ],
   "SetPasswordRequest": [
@@ -1324,18 +1319,6 @@
   ],
   "StateResponse": [
     {
-      "name": "plain_session",
-      "fields": [
-        {
-          "name": "idle_seconds"
-        },
-        {
-          "name": "absolute_seconds"
-        }
-      ],
-      "optional": true
-    },
-    {
       "name": "https_origin",
       "optional": true
     },
@@ -1393,10 +1376,6 @@
     },
     {
       "name": "totp"
-    },
-    {
-      "name": "temporary_password_https_only",
-      "optional": true
     }
   ],
   "StepUpCodeRequest": [
@@ -1451,9 +1430,6 @@
     {
       "name": "https_origin",
       "optional": true
-    },
-    {
-      "name": "https_only"
     },
     {
       "name": "dormant"

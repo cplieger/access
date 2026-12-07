@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/nilcheck"
+	"github.com/cplieger/access/internal/warnlimit"
 )
 
 // AuthenticatorStore is the store [New] takes: the session, user and API-key
@@ -27,7 +29,7 @@ type AuthenticatorStore interface {
 // Create with [New].
 type Authenticator struct {
 	// proxyWarn limits the unlisted-proxy WARN Authenticate logs.
-	proxyWarn warnLimiter
+	proxyWarn warnlimit.Limiter
 	sessions  *sessionVerifier
 	keys      *apiKeyVerifier
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
@@ -43,27 +45,31 @@ type Authenticator struct {
 // New builds the one session configuration (cookie, timeouts, throttle) and
 // the chain: the session verifier, cfg.Verifier if set, then the API-key
 // verifier. Every zero field of cfg means its default (see [Config]). It
-// refuses, before building any verifier, a nil store, a store or
-// cfg.Verifier holding a nil pointer, map, slice, func or chan, a
-// negative timeout or throttle, a throttle not below the idle timeout, a
-// Realm holding '"', '\' or a control character, and a Cookie
-// [CookieConfig.Validate] refuses, so a miswired app fails at startup.
+// refuses, before building any verifier, a nil store, a store or cfg.Verifier
+// holding a nil pointer, map, slice, func or chan, a negative timeout or
+// throttle, a throttle not below the idle timeout, a Realm holding '"', '\'
+// or a control character, and a Cookie [CookieConfig.Validate] refuses, so a
+// miswired app fails at startup. It WARNs once on the default cookie name.
 func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolint:gocritic // hugeParam: by-value Config is the public signature, so a caller builds it inline
-	if isNilInterface(store) {
+	if nilcheck.Is(store) {
 		return nil, errors.New("access: New: nil AuthenticatorStore")
 	}
 	cfg, err := cfg.resolve()
 	if err != nil {
 		return nil, err
 	}
-	a := &Authenticator{cfg: cfg, proxyWarn: warnLimiter{now: time.Now}}
-	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now, warn: warnLimiter{now: time.Now}, mismatchWarn: warnLimiter{now: time.Now}}
-	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now, warn: warnLimiter{now: time.Now}}
+	a := &Authenticator{cfg: cfg}
+	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now}
+	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.chain = []verifyStep{a.sessions.verify}
 	if cfg.Verifier != nil {
 		a.chain = append(a.chain, addrless(cfg.Verifier))
 	}
 	a.chain = append(a.chain, addrless(a.keys))
+	if cfg.Cookie.baseName() == defaultCookieName {
+		// RFC 6265 §8.5: browsers send a host's cookies to every port on it.
+		a.cfg.log().Warn("access: the session cookie keeps the default name; give it a name of this app's own, or two apps on one host overwrite each other's session", "cookie", defaultCookieName)
+	}
 	if cfg.Bypass != nil {
 		a.cfg.log().Info("access: authentication bypass hook installed; requests are bypassed only while it reports true")
 	}
@@ -96,17 +102,17 @@ var syntheticAdminUser = User{
 }
 
 // Authenticate runs the chain on r and returns the first [Principal] a
-// verifier grants, with IP and Secure from Config.ClientAddr's answer and
-// copies of User and Scopes; else the first error matching
+// verifier grants, with IP and Secure from [Authenticator.ClientAddr]'s
+// answer and copies of User and Scopes; else the first error matching
 // [ErrUnauthenticated] a verifier returned, or bare ErrUnauthenticated, and
 // any other verifier error at once. A granted principal whose User is nil or
 // disabled, or whose Method is empty, is refused with an
 // [*InvalidCredentialError]. A plain request claiming https logs a
-// rate-limited WARN, and under [PostureSecure] gets [ErrHTTPSRequired] first.
+// rate-limited WARN, and every plain request gets [ErrHTTPSRequired] first.
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
-	if !ca.Secure && a.cfg.Cookie.Posture == PostureSecure {
+	if !ca.Secure {
 		return Principal{}, ErrHTTPSRequired
 	}
 	if a.bypassed() {
@@ -192,7 +198,7 @@ func (a *Authenticator) warnUnlistedProxy(r *http.Request, ca ClientAddr) {
 	if !strings.EqualFold(strings.TrimSpace(first), "https") {
 		return
 	}
-	a.proxyWarn.log(a.cfg.log(), "access: a request claims HTTPS but is not secure; if its peer is your TLS proxy, add it to the trusted proxies", "peer", ca.Peer)
+	a.proxyWarn.Log(a.cfg.log(), "access: a request claims HTTPS but is not secure; if its peer is your TLS proxy, add it to the trusted proxies", "peer", ca.Peer)
 }
 
 // grant refuses p if no request may act as it, and otherwise returns it

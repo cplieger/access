@@ -17,7 +17,7 @@ import (
 // restart is a second New over f's store and Policy, as an app restart is.
 func restart(t *testing.T, f *fixture) (*account.Service, error) {
 	t.Helper()
-	svc, err := account.New(t.Context(), ownAuthenticator(t, f.cfg))
+	svc, err := account.New(t.Context(), otherProcess(t, f.cfg))
 	if err == nil {
 		t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 	}

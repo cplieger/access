@@ -42,7 +42,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, NextEnrol, ticketMint{secure: c.Secure}); err != nil {
+			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, NextEnrol, false); err != nil {
 				return storeErr(err)
 			}
 			return refused
@@ -59,7 +59,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 		return LoginResult{}, err
 	}
 	u.PasswordHash = hash
-	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), secure: c.Secure, draft: &d}}
+	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d}}
 	minted, err := s.mintTicket(&entry)
 	if err != nil {
 		return LoginResult{}, err
@@ -81,7 +81,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 // running the draft's admission again: a setup's
 // createFirstUser (no user yet, the token spent, the Policy), a
 // registration's admitRegistrantIn under the finish's r, or an
-// invite's stored mode, Policy and acceptIn. An invite spent or whose
+// invite's stored mode and acceptIn. An invite spent or whose
 // issuer is refused since step 1 sets acc.spent and creates no one.
 func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	now := s.now()
@@ -96,9 +96,6 @@ func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 	}
 	if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
 		return nil, err
-	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: acc.user.Role}); err != nil {
-		return nil, refuse(err)
 	}
 	if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {
 		return nil, err

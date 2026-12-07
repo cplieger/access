@@ -30,7 +30,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 			t.Errorf("Location %q, want /", loc)
 		}
 		session := e.authn.Cookie()
-		if c := cookieNamed(w, session.CookieName(true)); c == nil || c.Value == "" {
+		if c := cookieNamed(w, session.CookieName()); c == nil || c.Value == "" {
 			t.Errorf("cookies %v, want a session cookie", w.Result().Cookies())
 		}
 		u := e.user(t, accesstest.DefaultIdPUsername)

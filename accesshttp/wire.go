@@ -203,14 +203,13 @@ type InviteRequest struct {
 // StateResponse is authState's answer: account.State on the wire, and the
 // password length bounds.
 type StateResponse struct {
-	PlainSession *PlainSessionView `json:"plain_session,omitempty"`
-	HTTPSOrigin  string            `json:"https_origin,omitempty"`
+	HTTPSOrigin string `json:"https_origin,omitempty"`
 	// OIDCProvider is account.State's; absent while single sign-on is
 	// unwired or its provider is not built.
 	OIDCProvider string              `json:"oidc_provider,omitempty"`
 	SSO          account.SSOModeName `json:"sso"` // the stored SSO mode
-	// Registration is account.State's: "off" in a single-user app and
-	// under the stored mode SSOOnly.
+	// Registration is account.State's: "off" in a single-user app, before
+	// owner setup and under the stored mode SSOOnly.
 	Registration  account.RegistrationModeName `json:"registration"`
 	HTTPSRequired []account.HTTPSFeature       `json:"https_required"`
 	// PasswordLength is the bounds [access.ValidatePasswordLength] enforces.
@@ -220,15 +219,6 @@ type StateResponse struct {
 	Passkeys       bool               `json:"passkeys"`
 	Secure         bool               `json:"secure"`
 	TOTP           bool               `json:"totp"` // the app offers TOTP
-	// TemporaryPasswordHTTPSOnly is account.State's; absent when false, as
-	// on every secure request.
-	TemporaryPasswordHTTPSOnly bool `json:"temporary_password_https_only,omitempty"`
-}
-
-// PlainSessionView is account.State.PlainSession in whole seconds.
-type PlainSessionView struct {
-	IdleSeconds     int64 `json:"idle_seconds"`
-	AbsoluteSeconds int64 `json:"absolute_seconds"`
 }
 
 // PasswordLengthView is a password's least and greatest length in Unicode
@@ -285,14 +275,11 @@ type TemporaryPasswordOptions struct {
 
 // TemporaryPasswordResponse is account.IssuedTemporaryPassword on the wire.
 type TemporaryPasswordResponse struct {
-	ExpiresAt   time.Time `json:"expires_at"`
-	Password    string    `json:"password"` // XXXX-XXXX-XXXX-XXXX, shown once
-	HTTPSOrigin string    `json:"https_origin,omitempty"`
-	// HTTPSOnly is account.Service.TemporaryPasswordHTTPSOnly, read after
-	// the issue committed.
-	HTTPSOnly    bool `json:"https_only"`
-	Dormant      bool `json:"dormant"`
-	PasswordKept bool `json:"password_kept"`
+	ExpiresAt    time.Time `json:"expires_at"`
+	Password     string    `json:"password"` // XXXX-XXXX-XXXX-XXXX, shown once
+	HTTPSOrigin  string    `json:"https_origin,omitempty"`
+	Dormant      bool      `json:"dormant"`
+	PasswordKept bool      `json:"password_kept"`
 }
 
 // SignInOutcome is a sign-in step's answer, in which exactly one arm is set.
@@ -414,6 +401,9 @@ type PendingLinkResponse struct {
 	// SuggestedUsername is set only with CanCreate, and may be absent then.
 	SuggestedUsername string `json:"suggested_username,omitempty"`
 	CanCreate         bool   `json:"can_create"`
+	// Fresh is set while a link may use the identity's proof; when it is
+	// not, authOIDCStartConfirm renews it first.
+	Fresh bool `json:"fresh"`
 }
 
 // MethodLockView is one locked method, per trust context.
@@ -450,12 +440,13 @@ type TOTPView struct {
 
 // CurrentSessionView is the caller's own session.
 type CurrentSessionView struct {
-	AuthTime         time.Time     `json:"auth_time"`
+	// AuthTime is absent for a single sign-on session whose provider stated
+	// no sign-in time, which counts as not recent.
+	AuthTime         time.Time     `json:"auth_time,omitzero"`
 	IdleDeadline     time.Time     `json:"idle_deadline"`
 	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
 	ID               string        `json:"id"`
 	Method           access.Method `json:"method"`
-	Secure           bool          `json:"secure"`
 }
 
 // MeResponse is the signed-in user's own view.
@@ -499,7 +490,9 @@ func (s Signals) MarshalJSON() ([]byte, error) { return json.RawMessage(s).Marsh
 type SessionView struct {
 	CreatedAt    time.Time `json:"created_at"`
 	LastActivity time.Time `json:"last_activity"`
-	AuthTime     time.Time `json:"auth_time"`
+	// AuthTime is absent for a single sign-on session whose provider stated
+	// no sign-in time, which counts as not recent.
+	AuthTime time.Time `json:"auth_time,omitzero"`
 	// IdleDeadline and AbsoluteDeadline are access.SessionDeadlines of the
 	// session under the Authenticator's timeouts.
 	IdleDeadline     time.Time     `json:"idle_deadline"`
@@ -510,7 +503,6 @@ type SessionView struct {
 	LastIP           string        `json:"last_ip,omitempty"`
 	Method           access.Method `json:"method"`
 	Current          bool          `json:"current"`
-	Secure           bool          `json:"secure"`
 }
 
 // KeyView is one API key, never its secret or hash.
@@ -593,9 +585,6 @@ type LogEntryView struct {
 	// of one an admin link spent.
 	IssuerUserID int64 `json:"issuer_user_id,omitempty"`
 	Trusted      bool  `json:"trusted,omitempty"`
-	// Plain is a temporary_password_used entry whose secret crossed plain
-	// HTTP.
-	Plain bool `json:"plain,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -691,16 +680,12 @@ func passkeyView(pk *account.Passkey) PasskeyView {
 
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
 func stateResponse(st *account.State) StateResponse {
-	v := StateResponse{
+	return StateResponse{
 		SetupRequired: st.SetupRequired, PasswordLogin: st.PasswordLogin, Passkeys: st.Passkeys, Secure: st.Secure,
 		HTTPSRequired: append([]account.HTTPSFeature{}, st.HTTPSRequired...), HTTPSOrigin: st.HTTPSOrigin, OIDCProvider: st.OIDCProvider, SSO: st.SSO.Name(),
-		TOTP: st.TOTP, TemporaryPasswordHTTPSOnly: st.TemporaryPasswordHTTPSOnly, Registration: st.Registration.Name(),
+		TOTP: st.TOTP, Registration: st.Registration.Name(),
 		PasswordLength: PasswordLengthView{Min: access.PasswordMinLength, Max: access.PasswordMaxLength},
 	}
-	if p := st.PlainSession; p != nil {
-		v.PlainSession = &PlainSessionView{IdleSeconds: int64(p.Idle / time.Second), AbsoluteSeconds: int64(p.Absolute / time.Second)}
-	}
-	return v
 }
 
 // sessionView is s under t, Current when s is the caller's session.
@@ -709,7 +694,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	return SessionView{
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
 		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime,
-		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current, Secure: s.Secure,
+		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
 	}
 }
 
@@ -753,7 +738,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: int64(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: ev.UserID, SessionIDs: ev.SessionIDs, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
-		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail, IssuerUserID: ev.IssuerUserID, Plain: ev.Plain,
+		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail, IssuerUserID: ev.IssuerUserID,
 		Actor: LogActorView{
 			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
@@ -794,7 +779,7 @@ func meResponse(m *account.Me) MeResponse {
 		Methods: methodsView(m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime,
-			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline, Secure: m.Current.Secure,
+			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,
 		SSOOnly:     m.SSOOnly,

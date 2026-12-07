@@ -3,8 +3,6 @@ package account
 import (
 	"net/netip"
 	"time"
-
-	"github.com/cplieger/access"
 )
 
 // LogClass separates the entries retention counts apart, so session churn
@@ -17,12 +15,9 @@ const (
 	LogClassSession LogClass = "session" // sign-ins, step-ups, session revocations, refused second steps and admissions, spent temporary passwords
 )
 
-// The library's LogEntry.Detail values: two on a session_revoked entry, one
+// The library's LogEntry.Detail values: one on a session_revoked entry, one
 // on an owner_set entry.
 const (
-	// LogDetailTransportChanged is a session revoked for being presented on
-	// the other transport (see [access.Session.Secure]).
-	LogDetailTransportChanged = access.ReasonTransportChanged
 	// LogDetailSignedInAgain is the session a fresh sign-in replaced: the
 	// one its request presented (Client.Presented).
 	LogDetailSignedInAgain = "signed_in_again"

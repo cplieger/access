@@ -24,6 +24,7 @@ var (
 	errCeremonyKind    = fmt.Errorf("%w: access/webauthn: the ceremony was begun for another kind of finish", access.ErrCeremonyInvalid)
 	errCeremonyExpired = fmt.Errorf("%w: access/webauthn: the ceremony has expired", access.ErrCeremonyInvalid)
 	errCeremonyUser    = fmt.Errorf("%w: access/webauthn: the ceremony was begun for another user", access.ErrCeremonyInvalid)
+	errCeremonyRP      = fmt.Errorf("%w: access/webauthn: the ceremony was begun under another relying-party ID", access.ErrCeremonyInvalid)
 )
 
 // ceremonyState is one ceremony's server-side state, set at the begin and never
@@ -32,7 +33,10 @@ type ceremonyState struct {
 	expires time.Time
 	// origin is the one the ceremony began at, which passed CheckOrigin; the
 	// response's client data must name it.
-	origin    access.Origin
+	origin access.Origin
+	// rpID is the relying-party ID the begin offered, which the finishing
+	// party must still hold and the authenticator data must hash.
+	rpID      string
 	challenge []byte
 	// userHandle is the user's WebAuthn ID, for registration and
 	// reauthentication.
@@ -54,6 +58,16 @@ func (st *ceremonyState) check(now time.Time, kinds ...ceremonyKind) error {
 		return errCeremonyKind
 	case !now.Before(st.expires):
 		return errCeremonyExpired
+	}
+	return nil
+}
+
+// under refuses st unless rp holds the relying-party ID st was begun under,
+// so a response hashing a later ID cannot answer an earlier ceremony's
+// challenge (WebAuthn §7.1 step 13, §7.2 step 15).
+func (st *ceremonyState) under(rp *RelyingParty) error {
+	if st.rpID != rp.id {
+		return errCeremonyRP
 	}
 	return nil
 }

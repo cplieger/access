@@ -7,21 +7,21 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// client is what the request tells account about its caller, built once per
-// request from the app's one resolver.
+// client is what the request tells account about its caller, from the
+// answer mount resolved for it.
 func (h *Handler) client(r *http.Request) account.Client {
 	authn := h.acct.Authenticator()
 	session := authn.Cookie()
 	device := deviceCookie(session)
 	ca := authn.ClientAddr(r)
 	var presented access.Hash
-	if token := session.ReadCookie(r, ca.Secure); token != "" {
+	if token := session.ReadCookie(r); token != "" {
 		presented = access.SessionHash(token)
 	}
 	return account.Client{
 		Host:       r.Host,
 		UserAgent:  r.UserAgent(),
-		Device:     access.NewSecret(device.ReadCookie(r, ca.Secure)),
+		Device:     access.NewSecret(device.ReadCookie(r)),
 		Presented:  presented,
 		ClientAddr: ca,
 	}

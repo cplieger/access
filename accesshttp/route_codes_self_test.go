@@ -469,7 +469,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	// recovery code, whose hash a full budget refuses. The rule goes on once
 	// alice is signed in, which it would hold at enrol_needs_known_device.
 	rule := &atomic.Bool{}
-	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.RequireSecondFactor = true })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
+	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
 		rule.Store(true)
 		e.holdBudget(t)
 	})}

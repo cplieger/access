@@ -512,11 +512,8 @@ func TestCallbackPassesDecodedQuery(t *testing.T) {
 		want  string
 	}{
 		{"iss_ignored", func(v url.Values) string { return v.Encode() }, "/home"},
-		{"first_state_used", func(v url.Values) string {
-			return "state=" + v.Get("state") + "&state=other&code=" + v.Get("code")
-		}, "/home"},
-		{"first_state_wrong", func(v url.Values) string {
-			return "state=other&state=" + v.Get("state") + "&code=" + v.Get("code")
+		{"state_wrong", func(v url.Values) string {
+			return "state=other&code=" + v.Get("code")
 		}, "/signin?auth_error=auth_oidc_failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -596,6 +593,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	})
 	t.Run("link_consumes", func(t *testing.T) {
 		e, b := notLinked(t)
+		e.confirmIn(t, b)
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, ""))
 		var me MeResponse
@@ -643,6 +641,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		if loc := location(t, e.signInFlow(t, b, idp, "")); loc != "/signin?oidc=not_linked" {
 			t.Fatalf("Location %q, want not_linked", loc)
 		}
+		e.confirmIn(t, b)
 		rt := e.route(t, "authOIDCLinkPending")
 		inUpdate.Store(true)
 		w := b.send(rt, request(rt, ""))
@@ -665,6 +664,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 	})
 	t.Run("refused_link_keeps_cookie", func(t *testing.T) {
 		e, b := notLinked(t)
+		e.confirmIn(t, b)
 		e.linkUser(t, "alice", otherIdentity)
 		rt := e.route(t, "authOIDCLinkPending")
 		w := b.send(rt, request(rt, ""))
@@ -689,11 +689,11 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		}
 	})
 	t.Run("plain_refused", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		sealed := e.notLinkedCookie(t)
 		rt := e.route(t, "authOIDCPending")
-		r := requestAt(plainOrigin, rt.Path, rt, "", &http.Cookie{Name: e.pendingCookieNameOn(false), Value: sealed.Value})
+		r := requestAt(plainOrigin, rt.Path, rt, "", &http.Cookie{Name: e.pendingCookieName(), Value: sealed.Value})
 		w := do(rt, r)
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired {
 			t.Errorf("plain pending read: status %d errors %+v body %q, want 403 auth_https_required", w.Code, errs, w.Body.String())

@@ -151,7 +151,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		t.Fatalf("PasswordLogin = %+v, %v, want a session", out.Pending, err)
 	}
 	in := out.SignedIn
-	session := &http.Cookie{Name: cfg.CookieName(true), Value: in.Token.Reveal()}
+	session := &http.Cookie{Name: cfg.CookieName(), Value: in.Token.Reveal()}
 
 	fake := &recordingAccount{AccountAPI: svc, got: map[string][]string{}}
 	h, err := accesshttp.NewWithAccount(accesshttp.Config{
@@ -159,7 +159,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 			errs(e)
 			w.WriteHeader(e.Status)
 		},
-		Prefix: "/api/auth",
+		Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc",
 	}, fake)
 	if err != nil {
 		t.Fatal(err)

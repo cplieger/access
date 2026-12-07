@@ -3,6 +3,7 @@ package account_test
 import (
 	"errors"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,7 +61,6 @@ func TestOIDCUnavailable(t *testing.T) {
 					}
 					return rd.Refusal
 				}},
-				{name: "CheckSSOReady", call: func() error { return p.svc.CheckSSOReady(ctx, socket, account.SSOForLinked) }},
 				{name: "ApplySSO", call: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOForLinked) }},
 				{name: "MigrateSSO", call: func() error { return p.svc.MigrateSSO(ctx, account.SSOForLinked) }},
 			} {
@@ -91,7 +91,9 @@ func TestOIDCUnavailable(t *testing.T) {
 }
 
 // TestOIDCResolvedOncePerOperation: every operation reads Config.OIDC once,
-// so none mixes two providers, whatever guards and views it runs.
+// so none mixes two providers, whatever guards and views it runs; a write
+// that decides on the Rules at its commit reads it once more there, and
+// commits only on the provider it began on.
 func TestOIDCResolvedOncePerOperation(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
@@ -119,12 +121,22 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		return err
 	}
 	finished := func(want account.OIDCOutcomeKind) (account.OIDCOutcome, error) {
-		out, _, err := p.svc.OIDCFinish(ctx, startClient, httptest.NewRecorder(), flow.r, flow.query)
+		out, _, err := p.svc.OIDCFinish(ctx, startClient, pr, httptest.NewRecorder(), flow.r, flow.query)
 		if err == nil && out.Kind != want {
 			t.Errorf("OIDCFinish = %+v, want kind %d", out, want)
 		}
 		return out, err
 	}
+	// The pending cookies are sealed before the count: sealing one resolves
+	// the provider for its binding. The link's is sealed under a session of
+	// its own, which no rotation below touches.
+	readCookie := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})
+	linker := p.sessionPrincipal(t, alice, time.Now())
+	linkPending := linkCookie(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"}, linker)
+	createPendingCookie := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Offer: true})
+	// atCommit are the steps whose Update reads the Rules and the provider
+	// again.
+	atCommit := []string{"sign_in_finish", "link_finish", "step_up_finish", "link_pending", "create_pending"}
 	for _, step := range []struct {
 		run  func() error
 		name string
@@ -168,25 +180,21 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		}},
 		{name: "unlink", run: func() error { return p.svc.UnlinkOIDC(ctx, pr) }},
 		{name: "pending_read", run: func() error {
-			_, err := p.svc.PendingOIDC(localClient, pendingRequest(ctx, pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "read-subject"})))
+			_, err := p.svc.PendingOIDC(localClient, pendingRequest(ctx, readCookie))
 			return err
 		}},
 		{name: "link_pending", run: func() error {
-			pending := pendingOf(t, p.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "second-subject"})
-			issued, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, linker, httptest.NewRecorder(), pendingRequest(ctx, linkPending))
 			if err != nil {
 				return err
 			}
 			return signedIn(issued.Token)
 		}},
 		{name: "create_pending", run: func() error {
-			role := access.RoleUser
-			pending := account.PendingCookie(t, p.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "third-subject"}, Provision: &role})
-			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, pending), "newcomer")
+			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, createPendingCookie), "newcomer")
 			return err
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
-		{name: "check_sso_ready", run: func() error { return p.svc.CheckSSOReady(ctx, socket, account.SSOForLinked) }},
 		{name: "apply_sso", run: func() error { return p.svc.ApplySSO(ctx, socket, account.SSOAlongside) }},
 		{name: "migrate_sso", run: func() error { return p.svc.MigrateSSO(ctx, account.SSOAlongside) }},
 	} {
@@ -194,8 +202,12 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		if err := step.run(); err != nil {
 			t.Fatalf("%s = %v", step.name, err)
 		}
-		if got := calls.Load(); got != 1 {
-			t.Errorf("%s resolved Config.OIDC %d times, want once", step.name, got)
+		want := int64(1)
+		if slices.Contains(atCommit, step.name) {
+			want = 2
+		}
+		if got := calls.Load(); got != want {
+			t.Errorf("%s resolved Config.OIDC %d times, want %d", step.name, got, want)
 		}
 	}
 }

@@ -33,7 +33,7 @@ func TestDirectSessionDelete(t *testing.T) {
 		{name: "oidc_link", begin: func(t *testing.T, w *opWorld, p access.Principal) func(context.Context) error {
 			cb := w.sessionFlow(t, startLink, p)
 			return func(ctx context.Context) error {
-				_, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
+				_, _, err := w.svc.OIDCFinish(ctx, localClient, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 				return err
 			}
 		}},
@@ -41,7 +41,7 @@ func TestDirectSessionDelete(t *testing.T) {
 			linkIdentity(t, w.mem, storedUser(t, w.mem, w.alice.ID), w.rig.identity())
 			cb := w.sessionFlow(t, startStepUp, p)
 			return func(ctx context.Context) error {
-				_, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
+				_, _, err := w.svc.OIDCFinish(ctx, localClient, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 				return err
 			}
 		}},

@@ -23,6 +23,48 @@ import (
 	"github.com/cplieger/access/webauthn"
 )
 
+// RFC 6265bis §5.2: a SameSite=Strict cookie is not sent on a cross-site
+// top-level navigation such as the provider's return to the callback, so a
+// link or step-up would find no session there; New refuses the pairing.
+func TestNewSessionCookieWithSingleSignOn(t *testing.T) {
+	t.Parallel()
+	base := newFixture(t, options{}).cfg
+	for _, tc := range []struct {
+		name     string
+		sameSite http.SameSite
+		oidc     bool
+		refused  bool
+	}{
+		{name: "strict_with_oidc", sameSite: http.SameSiteStrictMode, oidc: true, refused: true},
+		{name: "strict_without_oidc", sameSite: http.SameSiteStrictMode},
+		{name: "lax_with_oidc", sameSite: http.SameSiteLaxMode, oidc: true},
+		{name: "unset_with_oidc", oidc: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := otherProcess(t, base)
+			authn, err := access.New(cfg.Store, access.Config{Cookie: access.CookieConfig{SameSite: tc.sameSite}})
+			if err != nil {
+				t.Fatalf("access.New: %v", err)
+			}
+			cfg.Authenticator = authn
+			if tc.oidc {
+				cfg.OIDC = oidc.Method(func() *oidc.Provider { return nil })
+			}
+			svc, err := account.New(t.Context(), cfg)
+			if err == nil {
+				_ = svc.Shutdown(t.Context())
+			}
+			switch {
+			case tc.refused && (err == nil || !strings.Contains(err.Error(), "SameSite") || !strings.Contains(err.Error(), "Lax")):
+				t.Errorf("New() error = %v, want a refusal naming SameSite and Lax", err)
+			case !tc.refused && err != nil:
+				t.Errorf("New() error = %v, want nil", err)
+			}
+		})
+	}
+}
+
 func TestNewRefuses(t *testing.T) {
 	t.Parallel()
 	base := newFixture(t, options{}).cfg
@@ -83,7 +125,7 @@ func TestNewRefuses(t *testing.T) {
 		}},
 		// RequireSecondFactor with no wired second factor.
 		{name: "require_second_factor_unwired", field: "RequireSecondFactor", edit: func(c *account.Config) {
-			c.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
+			c.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 		}},
 	}
 	for _, tc := range cases {
@@ -110,7 +152,7 @@ func TestNewRefuses(t *testing.T) {
 	}
 	t.Run("breach_mode_with_client", func(t *testing.T) {
 		t.Parallel()
-		cfg := ownAuthenticator(t, base)
+		cfg := otherProcess(t, base)
 		cfg.Rules = func() account.Rules { return account.Rules{Breach: account.BreachFailOpen} }
 		cfg.Breach = &http.Client{}
 		svc, err := account.New(t.Context(), cfg)
@@ -127,8 +169,8 @@ func TestNewRefuses(t *testing.T) {
 			},
 			"passkeys": func(c *account.Config) { c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return nil }) },
 		} {
-			cfg := ownAuthenticator(t, base)
-			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
+			cfg := otherProcess(t, base)
+			cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 			edit(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err != nil {
@@ -141,11 +183,11 @@ func TestNewRefuses(t *testing.T) {
 	t.Run("require_second_factor_error_matches", func(t *testing.T) {
 		t.Parallel()
 		cfg := base
-		cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true} }
+		cfg.Rules = func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }
 		_, err := account.New(t.Context(), cfg)
 		var re *account.RulesError
-		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" {
-			t.Errorf("New(RequireSecondFactor, nothing wired) = %v, want a *RulesError for RequireSecondFactor", err)
+		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" || !strings.Contains(re.Reason, "no second factor is wired") {
+			t.Errorf("New(RequireSecondFactor, nothing wired) = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", err)
 		}
 	})
 	t.Run("rules_error_matches", func(t *testing.T) {
@@ -160,7 +202,7 @@ func TestNewRefuses(t *testing.T) {
 	})
 	t.Run("caller_key_slice_not_kept", func(t *testing.T) {
 		t.Parallel()
-		cfg := ownAuthenticator(t, base)
+		cfg := otherProcess(t, base)
 		cfg.FailureKey = bytes.Clone(testFailureKey)
 		svc, err := account.New(t.Context(), cfg)
 		if err != nil {
@@ -178,7 +220,7 @@ func TestNewRefuses(t *testing.T) {
 				t.Errorf("FailureName(%q) after zeroing the caller's key = %s, want %s", n, got, before[i])
 			}
 		}
-		other, err := account.New(t.Context(), ownAuthenticator(t, cfg))
+		other, err := account.New(t.Context(), otherProcess(t, cfg))
 		if err != nil {
 			t.Fatalf("New(zeroed key): %v", err)
 		}
@@ -252,7 +294,7 @@ func TestServicePrinting(t *testing.T) {
 				"account.draftOf.via",
 				// A session ID names a session, as Principal.SessionID does;
 				// only its token, which the store holds as a hash, signs in.
-				"account.enrolment.sessionID",
+				"account.pending.sessionID",
 				// The name lock's keys: canonical usernames, as access.User
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",

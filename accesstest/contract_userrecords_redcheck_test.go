@@ -50,6 +50,14 @@ var recordVariants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropOwnerStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"User.Owner"}, only: true,
 	},
+	"drops-user-recovery-generation": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropGenerationStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"User.RecoveryGeneration"}, only: true,
+	},
+	"update-drops-recovery-generation": {
+		make:  memVariant(func(m *MemStore) account.Store { return &updateDropsGenerationStore{m} }),
+		fails: []string{"rule_20_fidelity/update_read"}, mention: []string{"User.RecoveryGeneration"}, only: true,
+	},
 	"drops-waiting-approval": {
 		make:  memVariant(func(m *MemStore) account.Store { return &dropWaitingStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read", "rule_25_waiting_users"}, mention: []string{"User.WaitingApproval"},
@@ -96,7 +104,7 @@ var recordVariants = map[string]variant{
 	},
 	"tx-user-by-id-not-found": {
 		make:  txBlindVariant(blindUserByID),
-		fails: []string{"via_tx/rule_02_ownership/user", "via_tx/rule_03_canonical_usernames", "via_tx/rule_11_time", "via_tx/rule_20_fidelity/write_read"}, only: true,
+		fails: []string{"via_tx/rule_02_ownership/user", "via_tx/rule_03_canonical_usernames", "via_tx/rule_11_time", "via_tx/rule_20_fidelity/write_read", "via_tx/rule_20_fidelity/update_read"}, only: true,
 	},
 	"tx-sso-mode-not-committed": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txSSOModeUncommittedStore{m} }),
@@ -230,6 +238,29 @@ func (s *dropOwnerStore) CreateUser(ctx context.Context, u *access.User) error {
 	err := s.MemStore.CreateUser(ctx, cp)
 	u.ID = cp.ID
 	return err
+}
+
+// dropGenerationStore creates every user without RecoveryGeneration.
+type dropGenerationStore struct{ *MemStore }
+
+func (s *dropGenerationStore) CreateUser(ctx context.Context, u *access.User) error {
+	cp := u.Clone()
+	cp.RecoveryGeneration = 0
+	err := s.MemStore.CreateUser(ctx, cp)
+	u.ID = cp.ID
+	return err
+}
+
+// updateDropsGenerationStore updates every user keeping its stored
+// RecoveryGeneration.
+type updateDropsGenerationStore struct{ *MemStore }
+
+func (s *updateDropsGenerationStore) UpdateUser(ctx context.Context, u *access.User) error {
+	cp := u.Clone()
+	if stored, found, err := s.UserByID(ctx, u.ID); err == nil && found {
+		cp.RecoveryGeneration = stored.RecoveryGeneration
+	}
+	return s.MemStore.UpdateUser(ctx, cp)
 }
 
 // dropWaitingStore writes every user without WaitingApproval.

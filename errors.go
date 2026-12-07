@@ -24,23 +24,17 @@ var (
 	// ErrAccountDisabled is the detail for a credential whose user is
 	// missing or disabled.
 	ErrAccountDisabled = errors.New("access: account disabled")
-	// ErrSessionTransport is the detail for a session presented on the
-	// other transport than the one it was created on (see
-	// [Session.Secure]); the session verifier revokes it.
-	ErrSessionTransport = errors.New("access: session bound to the other transport")
-	// ErrHTTPSRequired refuses a plain request ([ClientAddr.Secure] false)
-	// where only a secure one is served: [Authenticator.Authenticate]'s
-	// answer under [PostureSecure]. It wraps no other error, so it stops
-	// the chain.
+	// ErrHTTPSRequired refuses a plain request ([ClientAddr.Secure] false):
+	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
+	// error, so it stops the chain.
 	ErrHTTPSRequired = errors.New("access: HTTPS required")
 )
 
 // InvalidCredentialError is the detail of [ErrInvalidCredential]; the error
 // matches both ErrInvalidCredential and Err.
 type InvalidCredentialError struct {
-	// Err is [ErrInvalidAPIKey], [ErrAccountDisabled] or
-	// [ErrSessionTransport], or nil for a granted principal refused only for
-	// an empty Method.
+	// Err is [ErrInvalidAPIKey] or [ErrAccountDisabled], or nil for a
+	// granted principal refused only for an empty Method.
 	Err error
 	// Method is the refused credential's: [MethodAPIKey] for an API key, a
 	// session's AuthMethod, the granted principal's own Method for a refused

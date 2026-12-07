@@ -6,8 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"time"
+
+	"github.com/cplieger/access/internal/nilcheck"
 )
 
 // DefaultIdleTimeout and DefaultAbsTimeout are what a zero Config.IdleTimeout
@@ -36,8 +37,8 @@ type Config struct {
 	Realm string
 	// Bypass reports whether authentication is bypassed. While it returns
 	// true, [Authenticator.Authenticate] grants [MethodBypass] to every
-	// request, a plain one under [PostureSecure] excepted, with its own copy
-	// of a synthetic admin user whose ID is 0, which names no stored user.
+	// secure request, with its own copy of a synthetic admin user whose ID
+	// is 0, which names no stored user.
 	// [New] logs one Info line when it is set; each request that finds it on
 	// after one that found it off, the first included, logs a WARN.
 	Bypass func() bool
@@ -48,8 +49,9 @@ type Config struct {
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
 	// [Authenticator.ClientAddr]. Its answer's Via says how the request
-	// arrived. Authenticate calls it once per request and accesshttp and gate
-	// call it again, so it must answer the same for one request. Nil treats
+	// arrived. It is asked once per request [Authenticator.ResolveClient]
+	// returned, as every gate and accesshttp request is; on any other
+	// request each Authenticate and ClientAddr asks it again. Nil treats
 	// no peer as a proxy: Peer is r.RemoteAddr's address, unmapped, Secure is
 	// r.TLS != nil, and Via is [ViaDirect], or [ViaUntrustedForwarding] when
 	// Forwarded, X-Forwarded-For, X-Real-IP or X-Forwarded-Proto is present.
@@ -81,7 +83,7 @@ type Config struct {
 // resolve returns cfg with its defaults filled in, or the reason [New]
 // refuses it.
 func (cfg Config) resolve() (Config, error) { //nolint:gocritic // hugeParam: the value receiver is the copy resolve fills and returns
-	if cfg.Verifier != nil && isNilInterface(cfg.Verifier) {
+	if cfg.Verifier != nil && nilcheck.Is(cfg.Verifier) {
 		return Config{}, errors.New("access: New: nil Verifier")
 	}
 	if err := cfg.Cookie.Validate(); err != nil {
@@ -151,20 +153,4 @@ func quotable(s string) bool {
 		}
 	}
 	return true
-}
-
-// isNilInterface reports a nil v, or one holding a nil pointer, map, slice,
-// func or chan: the one nil rule [New] applies to its store and to
-// Config.Verifier.
-func isNilInterface(v any) bool {
-	if v == nil {
-		return true
-	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		return rv.IsNil()
-	default:
-		return false
-	}
 }

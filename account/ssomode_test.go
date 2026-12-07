@@ -361,7 +361,7 @@ func TestApplySSOEndsForbiddenSessions(t *testing.T) {
 	}
 }
 
-// CheckSSOReady: who may change the mode, in either direction.
+// ApplySSO: who may change the mode, in either direction.
 func TestApplySSOActor(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -392,14 +392,9 @@ func TestApplySSOActor(t *testing.T) {
 			t.Parallel()
 			f, root := modeFixture(t, pwOptions{})
 			storeMode(t, f.mem, tc.from)
-			a := tc.actor(t, f, root)
-			for name, err := range map[string]error{
-				"CheckSSOReady": f.svc.CheckSSOReady(t.Context(), a, tc.to),
-				"ApplySSO":      f.svc.ApplySSO(t.Context(), a, tc.to),
-			} {
-				if !errors.Is(err, tc.want) && (tc.want != nil || err != nil) || reasonOf(err) != tc.reason {
-					t.Errorf("%s = %v, want %v (%q)", name, err, tc.want, tc.reason)
-				}
+			err := f.svc.ApplySSO(t.Context(), tc.actor(t, f, root), tc.to)
+			if !errors.Is(err, tc.want) && (tc.want != nil || err != nil) || reasonOf(err) != tc.reason {
+				t.Errorf("ApplySSO = %v, want %v (%q)", err, tc.want, tc.reason)
 			}
 			want := tc.to
 			if tc.want != nil {
@@ -470,9 +465,6 @@ func checkStateRefusal(t *testing.T, f *oidcFixture, a account.Actor, mode accou
 	if err != nil || !errors.Is(rd.Refusal, want) || reasonOf(rd.Refusal) != reason {
 		t.Errorf("SSOReadiness = %+v, %v; want refusal %v (%q)", rd, err, want, reason)
 	}
-	if err := f.svc.CheckSSOReady(t.Context(), a, mode); !errors.Is(err, want) || reasonOf(err) != reason {
-		t.Errorf("CheckSSOReady = %v, want %v (%q)", err, want, reason)
-	}
 	mark := len(f.events.all())
 	if err := f.svc.ApplySSO(t.Context(), a, mode); !errors.Is(err, want) || reasonOf(err) != reason || err.Error() != rd.Refusal.Error() {
 		t.Errorf("ApplySSO = %v, want exactly the readiness refusal %v", err, rd.Refusal)
@@ -490,9 +482,6 @@ func TestSSOModeUnwired(t *testing.T) {
 	passwordOwner(t, p, "root")
 	if _, err := p.svc.SSOReadiness(t.Context(), socket, account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
 		t.Errorf("SSOReadiness = %v", err)
-	}
-	if err := p.svc.CheckSSOReady(t.Context(), socket, account.SSOForLinked); !errors.Is(err, account.ErrOIDCUnavailable) {
-		t.Errorf("CheckSSOReady = %v", err)
 	}
 	if err := p.svc.ApplySSO(t.Context(), socket, account.SSOAlongside); !errors.Is(err, account.ErrOIDCUnavailable) {
 		t.Errorf("ApplySSO = %v", err)
@@ -716,7 +705,7 @@ func TestNewStoredMode(t *testing.T) {
 			storeMode(t, f.mem, tc.mode)
 			cfg := f.cfg
 			tc.edit(&cfg)
-			svc, err := account.New(t.Context(), ownAuthenticator(t, cfg))
+			svc, err := account.New(t.Context(), otherProcess(t, cfg))
 			if err == nil {
 				t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 			}
@@ -1004,8 +993,8 @@ func TestLinkUnderMode(t *testing.T) {
 			return err
 		},
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
-			cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 			pr, _ := f.principalOf(t, &sess)
+			cookie := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
 			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie))
 			return err
 		},
@@ -1056,7 +1045,8 @@ func TestLinkUnderMode(t *testing.T) {
 				if got.AuthMethod != wantMethod {
 					t.Errorf("current session's method = %q, want %q", got.AuthMethod, wantMethod)
 				}
-				stamped := !got.AuthTime.Before(before)
+				// The provider's auth_time is whole seconds (a NumericDate).
+				stamped := !got.AuthTime.Before(before.Truncate(time.Second))
 				if want := dormant && path == "intent_link"; stamped != want {
 					t.Errorf("current session's AuthTime %v moved %t, want %t", got.AuthTime, stamped, want)
 				}

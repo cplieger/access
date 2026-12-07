@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   completePendingLink,
+  confirmPendingLink,
   oidcSignInURL,
   pendingLink,
   readOIDCReturn,
@@ -74,6 +75,11 @@ describe("readOIDCReturn", () => {
     ["?oidc=not_linked", { kind: "not_linked" }],
     ["?a=1&oidc=linked", { kind: "linked" }],
     ["?oidc=stepped_up&continue=n", { kind: "stepped_up" }],
+    ["?oidc=confirmed", { kind: "confirmed" }],
+    [
+      "?oidc=confirmed&auth_error=auth_invalid_credentials",
+      { kind: "error", code: "auth_invalid_credentials" },
+    ],
     ["oidc=stepped_up", { kind: "stepped_up" }],
     ["?oidc=signed_in", { kind: "none" }],
     ["?oidc=linked&oidc=stepped_up", { kind: "none" }],
@@ -109,5 +115,43 @@ describe("pendingLink and completePendingLink", () => {
       "GET /api/auth/oidc/pending",
       "POST /api/auth/oidc/link",
     ]);
+  });
+});
+
+describe("confirmPendingLink", () => {
+  it("posts no body to the confirm start and returns the IdP URL", async () => {
+    const s = fakeServer({ "POST /api/auth/oidc/start/confirm": ok("OIDCStartResponse") });
+    expect(await confirmPendingLink(s.client)).toMatchObject({
+      ok: true,
+      data: fixture("OIDCStartResponse"),
+    });
+    expect(s.sent.map((x) => [x.route, x.body])).toEqual([
+      ["POST /api/auth/oidc/start/confirm", undefined],
+    ]);
+  });
+
+  it("returns the not-found refusal of a pending identity that is gone", async () => {
+    const s = fakeServer({ "POST /api/auth/oidc/start/confirm": refusal(404, "auth_not_found") });
+    expect(await confirmPendingLink(s.client)).toMatchObject({
+      ok: false,
+      status: 404,
+      code: "auth_not_found",
+    });
+  });
+});
+
+describe("PendingLinkResponse", () => {
+  it("requires fresh", async () => {
+    const { fresh: _fresh, ...withoutFresh } = fixture("PendingLinkResponse") as Record<
+      string,
+      unknown
+    >;
+    const s = fakeServer({ "GET /api/auth/oidc/pending": { status: 200, body: withoutFresh } });
+    expect(await pendingLink(s.client)).toMatchObject({ ok: false });
+  });
+
+  it("reads fresh false from the fixture of an identity a sign-in left", async () => {
+    const s = fakeServer({ "GET /api/auth/oidc/pending": ok("PendingLinkResponse.noCreate") });
+    expect(await pendingLink(s.client)).toMatchObject({ ok: true, data: { fresh: false } });
   });
 });

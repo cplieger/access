@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/access/totp"
 )
 
 // knownRecoveryCode is a recovery code's 16 Crockford symbols
@@ -310,24 +311,6 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 			t.Errorf("the right code on a locked method = %v, want method_locked", err)
 		}
 	})
-	// Refused over plain before the code is read.
-	t.Run("plain_refused", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		plain := clientAt(1)
-		plain.Secure = false
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		sealTOTP(t, f.mem, f.sealer, u)
-		storeKnownRecoveryCode(t, f, u)
-		out, err := f.step1(t.Context(), plain, "alice", goodPassword)
-		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
-		if _, err := f.svc.SignInWithRecoveryCode(t.Context(), plain, ticket, "not even a code"); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a plain recovery step = %v, want access.ErrHTTPSRequired", err)
-		}
-		if !live(f, ticket) {
-			t.Error("a plain ticket refused on its own transport was dropped")
-		}
-	})
 	t.Run("ticket_not_listing_it", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
@@ -356,7 +339,7 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 	// the recovery code, and the recovery step answers NextEnrol [passkey].
 	t.Run("disable_totp_enrols_a_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, DisableTOTP: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		f.enrol(t, u, accesstest.NewPasskeyDevice(t))
 		storeKnownRecoveryCode(t, f, u)
@@ -439,7 +422,7 @@ func TestRecoveryCompletes(t *testing.T) {
 	})
 	t.Run("by_passkey_under_the_rule", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u, ticket, _ := recoveryTicket(t, f, clientAt(1))
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
@@ -535,7 +518,7 @@ func TestPendingEnrolment(t *testing.T) {
 		}
 		return u, p.Ticket
 	}
-	rule := account.Rules{RequireSecondFactor: true}
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	t.Run("totp", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
@@ -554,7 +537,7 @@ func TestPendingEnrolment(t *testing.T) {
 		}
 		// RFC 6238 §5.2: the confirming code is spent.
 		ticket = again(t, f, clientAt(1))
-		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, codeNow(secret)); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, totp.Code(secret, rec.LastStep)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the confirming code replayed at sign-in = %v, want code_reused (LastStep %d)", err, rec.LastStep)
 		}
 		if n := len(eventsOf(f.events, account.EventRecoveryCodeUsed)); n != 0 {
@@ -640,7 +623,7 @@ func TestPendingEnrolment(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, ticket := enrolTicket(t, f)
-		f.set(account.Rules{RequireSecondFactor: true, DisableTOTP: true})
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})
 		if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, account.ErrTOTPDisabled) {
 			t.Errorf("PendingTOTPBegin = %v, want ErrTOTPDisabled", err)
 		}
@@ -652,21 +635,6 @@ func TestPendingEnrolment(t *testing.T) {
 		}
 		if _, err := pendingEnrolPasskey(t, f, clientAt(1), ticket, accesstest.NewPasskeyDevice(t)); err != nil {
 			t.Errorf("the ticket's passkey enrolment after the switch = %v", err)
-		}
-	})
-	// A ticket finishes only on its own transport, and a
-	// secure ticket sent in clear is dropped.
-	t.Run("plain_drops_the_ticket", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, rule, pwOptions{posture: access.PosturePerRequest})
-		_, ticket := enrolTicket(t, f)
-		plain := clientAt(1)
-		plain.Secure = false
-		if _, err := f.svc.PendingTOTPBegin(t.Context(), plain, ticket); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Fatalf("a plain enrolment = %v, want access.ErrHTTPSRequired", err)
-		}
-		if live(f, ticket) {
-			t.Error("the secure ticket that crossed in clear was kept")
 		}
 	})
 	t.Run("second_factor_ticket_refused", func(t *testing.T) {

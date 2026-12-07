@@ -1,0 +1,248 @@
+package account_test
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+)
+
+// heldHasher holds the first Hash after arm until its gate is released, so
+// a test changes the store while a request sits between its ticket read and
+// its Update.
+type heldHasher struct {
+	inner account.Hashing
+	gate  atomic.Pointer[hashGate]
+}
+
+type hashGate struct {
+	entered, release chan struct{}
+	once             sync.Once
+}
+
+func (g *hashGate) open() { g.once.Do(func() { close(g.release) }) }
+
+func (h *heldHasher) Hash(ctx context.Context, password string) (access.Hash, error) {
+	if g := h.gate.Swap(nil); g != nil {
+		close(g.entered)
+		<-g.release
+	}
+	return h.inner.Hash(ctx, password)
+}
+
+func (h *heldHasher) Reserve(ctx context.Context) (account.HashPermit, error) {
+	return h.inner.Reserve(ctx)
+}
+
+// heldFixture is newSF over a heldHasher, with edit applied to the Config.
+func heldFixture(t *testing.T, r account.Rules, edit func(*account.Config)) (*sfFixture, *heldHasher) {
+	t.Helper()
+	h := &heldHasher{}
+	wrap := func(inner account.Hashing) account.Hashing { h.inner = inner; return h }
+	return newSF(t, r, pwOptions{edit: edit, hooks: account.Hooks{WrapHasher: wrap}}), h
+}
+
+// copied runs SetCredentialPassword on ticket from a copy taken before its
+// hash and holds it there; resume lets it reach its Update and answers it.
+func copied(t *testing.T, f *sfFixture, h *heldHasher, ticket access.Secret) (resume func() error) {
+	t.Helper()
+	g := &hashGate{entered: make(chan struct{}), release: make(chan struct{})}
+	h.gate.Store(g)
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.svc.SetCredentialPassword(context.Background(), localClient, ticket, access.NewSecret(chosenPassword))
+		done <- err
+	}()
+	t.Cleanup(g.open)
+	select {
+	case <-g.entered:
+	case <-time.After(time.Minute):
+		t.Fatal("SetCredentialPassword never reached its hash")
+	}
+	return func() error {
+		g.open()
+		return <-done
+	}
+}
+
+// recoveryOf issues u a temporary password out of band and answers u's
+// NextSetCredential ticket over HTTPS, listing password and passkey.
+func recoveryOf(t *testing.T, f *sfFixture, u *access.User) access.Secret {
+	t.Helper()
+	out, err := f.step1(t.Context(), localClient, u.Username, issueTemp(t, f, account.OutOfBand("cli"), u))
+	return pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+}
+
+// requireEnded requires the copied finish to be refused as a ticket gone,
+// having written no password: u holds none, and password_set was journalled
+// sets times, by the test's own steps.
+func requireEnded(t *testing.T, f *sfFixture, err error, u *access.User, sets int) {
+	t.Helper()
+	if !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the copied ticket's finish = %v, want ErrTokenInvalid", err)
+	}
+	if got := storedUser(t, f.mem, u.ID); !got.PasswordHash.IsZero() {
+		t.Error("the copied ticket's finish wrote a password")
+	}
+	if got := eventsOf(f.events, account.EventPasswordSet); len(got) != sets {
+		t.Errorf("password_set events = %d, want %d", len(got), sets)
+	}
+}
+
+// TestTicketRecoveryGeneration: a recovery grant is single use
+// (RFC 6749 §10.5; OWASP Forgot Password Cheat Sheet), and a recovery or a
+// change to the account voids every outstanding one (OWASP, "Account
+// Recovery After Suspected Compromise"). A copy of its ticket taken before a
+// reissue, SetPassword, a role, owner or enabled-state change, or another
+// finish of the same ticket completes nothing.
+func TestTicketRecoveryGeneration(t *testing.T) {
+	t.Parallel()
+	// The reissue's own ticket still finishes after the copy is refused.
+	t.Run("reissue", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{}, nil)
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		resume := copied(t, f, h, recoveryOf(t, f, alice))
+		next := recoveryOf(t, f, alice)
+		requireEnded(t, f, resume(), alice, 0)
+		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, access.NewSecret(chosenPassword))
+		requireSignedIn(t, out, err, alice.ID)
+	})
+	// SetPassword revokes the temporary password; removing that password
+	// again leaves the account as the copy found it.
+	t.Run("credential_change", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{}, nil)
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		dev := accesstest.NewPasskeyDevice(t)
+		f.enrol(t, alice, dev)
+		resume := copied(t, f, h, recoveryOf(t, f, alice))
+		in, err := f.signIn(t.Context(), t, localClient, dev)
+		if err != nil {
+			t.Fatalf("passkey sign-in = %v", err)
+		}
+		set, err := f.svc.SetPassword(t.Context(), localClient, f.principal(t, in.Token), access.Secret{}, access.NewSecret(goodPassword))
+		if err != nil {
+			t.Fatalf("SetPassword = %v", err)
+		}
+		if _, err := f.svc.RemovePassword(t.Context(), localClient, f.principal(t, set.Issued.Token), access.NewSecret(goodPassword)); err != nil {
+			t.Fatalf("RemovePassword = %v", err)
+		}
+		requireEnded(t, f, resume(), alice, 1)
+	})
+	// A manage_users key's issue to a user, finished after the user became
+	// an admin.
+	t.Run("promotion", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{Scopes: []string{scopeUsers}}, func(c *account.Config) { c.ManageUsersScope = scopeUsers })
+		root := mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		key, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
+		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.As(key), alice.ID, account.TemporaryPasswordOptions{})
+		if err != nil {
+			t.Fatalf("the key's SetTemporaryPassword = %v", err)
+		}
+		out, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal())
+		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket)
+		admin := access.RoleAdmin
+		if _, err := f.svc.UpdateUser(t.Context(), f.sessionPrincipal(t, root, time.Now()), alice.ID, account.UserChange{Role: &admin}); err != nil {
+			t.Fatalf("UpdateUser(role) = %v", err)
+		}
+		requireEnded(t, f, resume(), alice, 0)
+	})
+	t.Run("owner", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{}, nil)
+		mustOwner(t, f.mem, "root")
+		alice := mustUser(t, f.mem, "alice", access.RoleAdmin)
+		addPasskey(t, f.mem, alice, rpID)
+		resume := copied(t, f, h, recoveryOf(t, f, alice))
+		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, true); err != nil {
+			t.Fatalf("SetOwner = %v", err)
+		}
+		requireEnded(t, f, resume(), alice, 0)
+	})
+	t.Run("disable_then_enable", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{}, nil)
+		root := mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		resume := copied(t, f, h, recoveryOf(t, f, alice))
+		pr := f.sessionPrincipal(t, root, time.Now())
+		for _, on := range []bool{false, true} {
+			if _, err := f.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Enabled: &on}); err != nil {
+				t.Fatalf("UpdateUser(enabled %t) = %v", on, err)
+			}
+		}
+		requireEnded(t, f, resume(), alice, 0)
+	})
+	// A passkey set on the ticket signs in and writes no password, so only
+	// the finish's own spend refuses the copy.
+	t.Run("finished_once", func(t *testing.T) {
+		t.Parallel()
+		f, h := heldFixture(t, account.Rules{}, nil)
+		mustOwner(t, f.mem, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		ticket := recoveryOf(t, f, alice)
+		resume := copied(t, f, h, ticket)
+		if _, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t)); err != nil {
+			t.Fatalf("SetCredentialPasskeyFinish = %v", err)
+		}
+		requireEnded(t, f, resume(), alice, 0)
+	})
+	// Every finish that signs a temporary password's ticket in stores the
+	// user's generation raised, the password-setting ones included.
+	t.Run("finish_spends", func(t *testing.T) {
+		t.Parallel()
+		on := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+		for _, tc := range []struct {
+			name   string
+			rules  account.Rules
+			finish func(t *testing.T, f *sfFixture, ticket access.Secret) error
+		}{
+			{"set_password", account.Rules{}, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+				_, err := completed(f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)))
+				return err
+			}},
+			{"staged_totp", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+				_, _, err := pendingEnrolTOTP(t, f, localClient, staged(t, f, ticket))
+				return err
+			}},
+			{"staged_passkey", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
+				_, err := pendingEnrolPasskey(t, f, localClient, staged(t, f, ticket), accesstest.NewPasskeyDevice(t))
+				return err
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newSF(t, tc.rules, pwOptions{})
+				mustOwner(t, f.mem, "root")
+				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				ticket := recoveryOf(t, f, alice)
+				minted := storedUser(t, f.mem, alice.ID).RecoveryGeneration
+				if err := tc.finish(t, f, ticket); err != nil {
+					t.Fatalf("the finish = %v, want a session", err)
+				}
+				if got := storedUser(t, f.mem, alice.ID).RecoveryGeneration; got <= minted {
+					t.Errorf("RecoveryGeneration after the finish = %d, want above %d", got, minted)
+				}
+			})
+		}
+	})
+}
+
+// staged answers SetCredentialPassword's NextEnrol ticket for ticket under
+// Rules.RequireSecondFactor.
+func staged(t *testing.T, f *sfFixture, ticket access.Secret) access.Secret {
+	t.Helper()
+	out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+	return pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
+}

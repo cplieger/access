@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -403,76 +404,91 @@ func TestReservePermitLifecycle(t *testing.T) {
 	})
 }
 
+// TestPermitCostlierStoredHash: every verification derives under the one
+// share Reserve took (RFC 9106 §3.2 step 2: a derivation allocates its m KiB),
+// so a stored hash costlier than the hasher's parameters derives once at them
+// and is refused, whatever the rest of the budget holds.
 func TestPermitCostlierStoredHash(t *testing.T) {
 	t.Parallel()
 	costly := DefaultArgon2Params()
 	costly.Memory *= 2
-	stored := mustHash(t, mustHasher(t, HasherConfig{Params: costly}), "pw")
-	budget := mustBudget(t, 4*defaultCost)
-
-	t.Run("four concurrent Verifies stay within the capacity", func(t *testing.T) {
-		h := mustHasher(t, HasherConfig{Budget: budget, Wait: time.Minute})
-		var c deriveCounter
-		c.install(h)
-		var wg sync.WaitGroup
-		for range 4 {
-			wg.Go(func() {
-				if ok, needsRehash, err := h.Verify(t.Context(), "pw", stored); err != nil || !ok || !needsRehash {
-					t.Errorf("Verify = (%v, %v, %v), want (true, true, nil)", ok, needsRehash, err)
-				}
-			})
-		}
-		wg.Wait()
-		calls, _, peakKiB := c.snapshot()
-		if len(calls) != 4 {
-			t.Errorf("derivations = %d, want 4", len(calls))
-		}
-		if peakKiB*1024 > budget.Capacity() {
-			t.Errorf("peak KiB in flight = %d, want at most %d", peakKiB, budget.Capacity()/1024)
-		}
-		for _, p := range calls {
-			if p.Memory != costly.Memory {
-				t.Errorf("derived at m=%d, want the stored m=%d", p.Memory, costly.Memory)
-			}
-		}
-	})
-	t.Run("with the rest held the grow times out without deriving", func(t *testing.T) {
-		h := mustHasher(t, HasherConfig{Budget: budget, Wait: busyWait})
-		var c deriveCounter
-		c.install(h)
-		permit := reserveN(t, h, 1)[0]
-		rest := reserveN(t, h, 3)
-		ok, _, err := permit.Verify("pw", stored)
-		if ok || !errors.Is(err, ErrHashBusy) {
-			t.Errorf("Verify = (%v, %v), want (false, ErrHashBusy)", ok, err)
-		}
-		if calls, _, _ := c.snapshot(); len(calls) != 0 {
-			t.Errorf("derivations = %d, want 0", len(calls))
-		}
-		releaseAll(rest)
-		releaseAll(reserveN(t, h, 4))
-	})
-}
-
-func TestPermitOverCapacityHash(t *testing.T) {
-	t.Parallel()
-	over := phcParams{
+	overCapacity := phcParams{
 		params: Argon2Params{Memory: 131072, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32},
 		salt:   make([]byte, 16),
 		key:    make([]byte, 32),
 	}
-	h := mustHasher(t, HasherConfig{Wait: busyWait})
-	var c deriveCounter
-	c.install(h)
-	ok, _, err := h.Verify(t.Context(), "pw", NewHash(over.format()))
-	if ok || !errors.Is(err, ErrHashInvalid) {
-		t.Errorf("Verify(128 MiB hash on a 76 MiB budget) = (%v, %v), want (false, ErrHashInvalid)", ok, err)
+	for _, tc := range []struct {
+		stored Hash
+		name   string
+	}{
+		{name: "twice_the_memory", stored: mustHash(t, mustHasher(t, HasherConfig{Params: costly}), "pw")},
+		{name: "above_the_whole_budget", stored: NewHash(overCapacity.format())},
+	} {
+		for _, held := range []int{0, 3} {
+			t.Run(fmt.Sprintf("%s_%d_of_4_shares_held", tc.name, held), func(t *testing.T) {
+				t.Parallel()
+				h := mustHasher(t, HasherConfig{Budget: mustBudget(t, 4*defaultCost), Wait: busyWait})
+				var c deriveCounter
+				c.install(h)
+				rest := reserveN(t, h, held)
+				ok, needsRehash, err := h.Verify(t.Context(), "pw", tc.stored)
+				if ok || needsRehash || !errors.Is(err, ErrHashInvalid) {
+					t.Errorf("Verify = (%v, %v, %v), want (false, false, ErrHashInvalid)", ok, needsRehash, err)
+				}
+				if calls, _, _ := c.snapshot(); len(calls) != 1 || calls[0] != DefaultArgon2Params() {
+					t.Errorf("derivations = %+v, want exactly one at the hasher's parameters", calls)
+				}
+				releaseAll(rest)
+				releaseAll(reserveN(t, h, 4))
+			})
+		}
 	}
-	calls, _, _ := c.snapshot()
-	if len(calls) != 1 || calls[0] != DefaultArgon2Params() {
-		t.Errorf("derivations = %+v, want exactly one at the hasher's parameters", calls)
+}
+
+// TestPermitHoldsItsShare: while a permit's Verify derives, the budget holds
+// exactly HashCost of the hasher's parameters, for every kind of stored hash.
+func TestPermitHoldsItsShare(t *testing.T) {
+	t.Parallel()
+	base := DefaultArgon2Params()
+	cheaper := Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+	slower := base
+	slower.Iterations = 3
+	costly := base
+	costly.Memory *= 2
+	for _, tc := range []struct {
+		stored Hash
+		name   string
+	}{
+		{name: "zero", stored: Hash{}},
+		{name: "malformed", stored: NewHash("not-a-hash")},
+		{name: "own parameters", stored: mustHash(t, mustHasher(t, HasherConfig{}), "pw")},
+		{name: "less memory", stored: mustHash(t, mustHasher(t, HasherConfig{Params: cheaper}), "pw")},
+		{name: "same memory, more iterations", stored: mustHash(t, mustHasher(t, HasherConfig{Params: slower}), "pw")},
+		{name: "more memory", stored: mustHash(t, mustHasher(t, HasherConfig{Params: costly}), "pw")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := mustHasher(t, HasherConfig{Budget: mustBudget(t, 4*defaultCost), Wait: busyWait})
+			b := h.budget
+			var free, more bool
+			next := h.derive
+			h.derive = func(pw, salt []byte, iterations, memory uint32, threads uint8, keyLen uint32) []byte {
+				if free = b.sem.TryAcquire(b.capacity - defaultCost); free {
+					more = b.sem.TryAcquire(1)
+					b.sem.Release(b.capacity - defaultCost)
+				}
+				if more {
+					b.sem.Release(1)
+				}
+				return next(pw, salt, iterations, memory, threads, keyLen)
+			}
+			_, _, _ = h.Verify(t.Context(), "pw", tc.stored)
+			if !free || more {
+				t.Errorf("while deriving, the rest of the budget was free = %v and more was free = %v, want true and false: the permit holds exactly HashCost(params)", free, more)
+			}
+			releaseAll(reserveN(t, h, 4))
+		})
 	}
-	releaseAll(reserveN(t, h, 4))
 }
 
 func TestVerifyEqualWork(t *testing.T) {

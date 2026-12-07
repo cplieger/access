@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -36,6 +37,18 @@ func serveOIDCStartStepUp(h *Handler, c *call) error {
 		return err
 	}
 	authURL, err := h.acct.OIDCStartStepUp(c.client, c.p, c.w, c.r, req.Redirect)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
+	return nil
+}
+
+func serveOIDCStartConfirm(h *Handler, c *call) error {
+	if err := sameOriginFetch(c); err != nil {
+		return err
+	}
+	authURL, err := h.acct.OIDCStartConfirm(c.client, c.w, c.r)
 	if err != nil {
 		return err
 	}
@@ -85,9 +98,17 @@ func sessionFlowRequest(c *call) (RedirectRequest, error) {
 }
 
 // serveOIDCCallback answers every outcome with a redirect, so it returns
-// no error for fail to write.
+// no error for fail to write. The request's own session, when one
+// verifies, is the one a link or step-up may finish on.
 func serveOIDCCallback(h *Handler, c *call) error {
-	out, failure, err := h.acct.OIDCFinish(c.r.Context(), c.client, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+	p, err := h.requestSession(c)
+	var (
+		out     account.OIDCOutcome
+		failure string
+	)
+	if err == nil {
+		out, failure, err = h.acct.OIDCFinish(c.r.Context(), c.client, p, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+	}
 	if err == nil {
 		err = h.land(c, &out)
 	}
@@ -97,22 +118,36 @@ func serveOIDCCallback(h *Handler, c *call) error {
 	return nil
 }
 
+// requestSession is what c's credential verifies as, the zero Principal
+// when none does; only a store failure is an error, so a link or step-up
+// never finishes on a session it could not read.
+func (h *Handler) requestSession(c *call) (access.Principal, error) {
+	p, err := h.acct.Authenticator().Authenticate(c.r)
+	if errors.Is(err, access.ErrAuthBackend) {
+		return access.Principal{}, err
+	}
+	c.p = p
+	return p, nil
+}
+
 // land sets the cookies out carries and redirects.
 func (h *Handler) land(c *call, out *account.OIDCOutcome) error {
 	switch out.Kind {
 	case account.OutcomeSignedIn:
-		h.setSignedIn(c.w, c.client.Secure, out.SignedIn)
+		h.setSignedIn(c.w, out.SignedIn)
 		h.auditSuccess(c, out.SignedIn.User, out.SignedIn.Session)
 		c.redirect(out.Redirect)
 	case account.OutcomeLinked:
-		h.setIssued(c.w, c.client.Secure, out.Issued)
+		h.setIssued(c.w, out.Issued)
 		c.redirect(withMarker(out.Redirect, markerOIDC, oidcLinked))
 	case account.OutcomeSteppedUp:
-		h.setIssued(c.w, c.client.Secure, out.Issued)
+		h.setIssued(c.w, out.Issued)
 		h.auditSuccess(c, nil, out.Issued.Session)
 		c.redirect(withMarker(out.Redirect, markerOIDC, oidcSteppedUp))
 	case account.OutcomeNotLinked:
 		c.redirect(withMarker(h.signIn, markerOIDC, oidcNotLinked))
+	case account.OutcomeConfirmed:
+		c.redirect(withMarker(h.signIn, markerOIDC, oidcConfirmed))
 	default:
 		return fmt.Errorf("accesshttp: unknown OIDC outcome %d", out.Kind)
 	}
@@ -136,7 +171,7 @@ func serveOIDCPending(h *Handler, c *call) error {
 	}
 	c.answer(PendingLinkResponse{
 		Issuer: v.Issuer, UsernameHint: v.UsernameHint, Email: v.Email,
-		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername,
+		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername, Fresh: v.Fresh,
 	})
 	return nil
 }
@@ -179,7 +214,7 @@ func serveOIDCLinkPending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, is)
+	h.setIssued(c.w, is)
 	c.answer(meResponse(&me))
 	return nil
 }

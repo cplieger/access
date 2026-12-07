@@ -66,14 +66,22 @@ func TestPendingSealer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSealer: %v", err)
 	}
+	// One store across the restarts, as a deployment keeps its store, with
+	// one Service over it at a time.
+	fs := newFaultStore()
+	var live *oidcFixture
 	service := func(sealer *access.Sealer) *oidcFixture {
-		return newOIDCFixture(t, rig, pwOptions{edit: func(c *account.Config) { c.PendingSealer = sealer }})
+		t.Helper()
+		if live != nil {
+			if err := live.svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown: %v", err)
+			}
+		}
+		live = newOIDCFixture(t, rig, pwOptions{store: fs, edit: func(c *account.Config) { c.PendingSealer = sealer }})
+		return live
 	}
 	before := service(key)
 	cookie := notLinked(t, before.svc, localClient, before.signInFlow(t))
-	if err := before.svc.Shutdown(t.Context()); err != nil {
-		t.Fatalf("Shutdown: %v", err)
-	}
 	if v, err := service(key).svc.PendingOIDC(localClient, pendingRequest(t.Context(), cookie)); err != nil || v.Issuer != oidcIssuer {
 		t.Errorf("PendingOIDC after a restart under the same PendingSealer = %+v, %v; want the link", v, err)
 	}
@@ -111,7 +119,7 @@ func TestPendingTooLarge(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{PreferredUsername: &hint}), pwOptions{cookie: "ab"})
 		cb := f.signInFlow(t)
 		rec := httptest.NewRecorder()
-		_, target, err := f.svc.OIDCFinish(t.Context(), localClient, rec, cb.r, cb.query)
+		_, target, err := f.svc.OIDCFinish(t.Context(), localClient, cb.p, rec, cb.r, cb.query)
 		a := answer{err: err, cookie: pendingCookieOf(f.svc, rec), target: target, payload: -1, name: pendingCookieName(f.svc)}
 		recs := f.logs.Records("does not fit its cookie")
 		if len(recs) > 1 || len(recs) == 1 && recs[0].Level != slog.LevelWarn {
@@ -177,15 +185,18 @@ func TestPendingTooLarge(t *testing.T) {
 
 // TestLinkPendingChargesNothing: the link from a session charges no
 // request window, so a signed-in user on an address whose anonymous budget
-// the callback spent still links the identity it left.
+// the pending reads spent still links the identity they showed.
 func TestLinkPendingChargesNothing(t *testing.T) {
 	t.Parallel()
-	f := newPendingFixture(t, pwOptions{limiter: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }})
-	if _, err := f.svc.PendingOIDC(localClient, pendingRequest(t.Context(), f.pending)); !errors.Is(err, ratelimit.ErrRefused) {
-		t.Fatalf("PendingOIDC from the callback's address = %v, want refused: the fixture needs the window spent", err)
+	f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{limiter: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }})
+	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	pr, _ := f.signedInVia(t, u, access.MethodPassword)
+	pending := linkCookie(t, f.svc, f.rig.identity(), pr)
+	pendingView(t, f.svc, presenting(localClient, pr), pending)
+	if _, err := f.svc.PendingOIDC(presenting(localClient, pr), pendingRequest(t.Context(), pending)); !errors.Is(err, ratelimit.ErrRefused) {
+		t.Fatalf("a second PendingOIDC from the address = %v, want refused: the fixture needs the window spent", err)
 	}
-	pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-	r := pendingRequest(t.Context(), f.pending)
+	r := pendingRequest(t.Context(), pending)
 	r.RemoteAddr = netip.AddrPortFrom(localClient.IP(), 4000).String()
 	if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), r); err != nil {
 		t.Errorf("LinkPendingOIDC from an address whose window is spent = %v, want linked", err)
@@ -251,4 +262,29 @@ func textsIn(v reflect.Value) []string {
 		return out
 	}
 	return nil
+}
+
+// TestPendingInviteVersusOffer: with provisioning off, an invite's pending
+// link still offers its creation and a name for it, and a provisioning offer
+// offers neither, since CreatePendingOIDC would refuse it.
+func TestPendingInviteVersusOffer(t *testing.T) {
+	t.Parallel()
+	t.Run("offer", func(t *testing.T) {
+		t.Parallel()
+		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
+		live.set(account.Rules{})
+		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || v.SuggestedUsername != "" {
+			t.Errorf("pending link %+v of an offer with provisioning off, want no creation and no suggested name", v)
+		}
+	})
+	t.Run("invite", func(t *testing.T) {
+		t.Parallel()
+		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
+		mustOwner(t, f.mem, "root")
+		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
+		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
+		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate || v.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" {
+			t.Errorf("pending link %+v of an invite with provisioning off, want the creation and the name %s_2", v, accesstest.DefaultIdPUsername)
+		}
+	})
 }

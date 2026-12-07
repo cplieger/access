@@ -31,15 +31,13 @@ const (
 	classOutOfBand   // takes an Actor, and admits only an out-of-band one
 )
 
-// opTransport is an operation's answer to a plain request, from the table
-// docs/plain-http.md owns.
+// opTransport is an operation's answer to a plain request.
 type opTransport int
 
 const (
-	transportUnset  opTransport = iota
-	plainAllowed                // neither posture refuses it
-	plainPerRequest             // PosturePerRequest admits it, PostureSecure refuses it
-	plainRefused                // both postures refuse it
+	transportUnset opTransport = iota
+	plainAllowed               // State, Logout and the operations with no transport
+	plainRefused               // access.ErrHTTPSRequired before anything else
 )
 
 // opWorld is one Service over a faultStore, with an IdP, an admin root and
@@ -65,9 +63,8 @@ type worldOptions struct {
 	policy  account.Policy          // the Service's Policy; RolePolicy when nil
 	rules   func(*account.Rules)    // edits the world's rules
 	limiter func(*ratelimit.Config) // edits the permissive limits
-	posture access.CookiePosture
-	scoped  bool // the three key scopes configured
-	empty   bool // no user stored
+	scoped  bool                    // the three key scopes configured
+	empty   bool                    // no user stored
 }
 
 func newOpWorld(t *testing.T, o worldOptions) *opWorld {
@@ -83,7 +80,7 @@ func newOpWorld(t *testing.T, o worldOptions) *opWorld {
 		}
 		return r
 	}
-	opts := options{store: w.fs, rules: rules, posture: o.posture, edit: func(c *account.Config) {
+	opts := options{store: w.fs, rules: rules, edit: func(c *account.Config) {
 		c.TOTP = account.TOTPConfig{Sealer: w.sealer, Issuer: testIssuer}
 		if o.policy != nil {
 			c.Policy = o.policy
@@ -374,7 +371,7 @@ func publicOperations() []operation {
 				want: events(account.Event{Kind: account.EventSetupTokenIssued, Actor: account.EventActor{OutOfBand: "socket"}}),
 			}
 		}},
-		{name: "SetupWithPassword", class: classPublic, transport: plainPerRequest, empty: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "SetupWithPassword", class: classPublic, transport: plainRefused, empty: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -434,7 +431,7 @@ func publicOperations() []operation {
 				want: func() []account.Event { return registeredEvents(in, access.MethodPasskey) },
 			}
 		}},
-		{name: "PasswordLogin", class: classPublic, transport: plainPerRequest, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "PasswordLogin", class: classPublic, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -444,7 +441,7 @@ func publicOperations() []operation {
 				want: func() []account.Event { return []account.Event{signedIn(in, access.MethodPassword)} },
 			}
 		}},
-		{name: "SignInWithCode", class: classPublic, transport: plainPerRequest, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "SignInWithCode", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket, secret := w.pendingTicket(t)
 			var out account.LoginResult
 			return opCall{
@@ -549,7 +546,7 @@ func publicOperations() []operation {
 				},
 			}
 		}},
-		{name: "SetCredentialPassword", class: classPublic, transport: plainPerRequest, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		{name: "SetCredentialPassword", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			var out account.LoginResult
 			return opCall{
@@ -644,13 +641,15 @@ func publicOperations() []operation {
 			var out account.OIDCOutcome
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					out, _, err = w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
+					out, _, err = w.svc.OIDCFinish(ctx, w.client, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 					return err
 				},
 				want: func() []account.Event { return []account.Event{signedIn(out.SignedIn, access.MethodOIDC)} },
 			}
 		}},
-		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		// The invite's role is asked before the limiter, then the consumed
+		// invite's inside the Update.
+		{name: "AcceptInvitePassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), access.RoleUser, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
@@ -679,6 +678,16 @@ func publicOperations() []operation {
 				want: none,
 			}
 		}},
+		{name: "OIDCStartConfirm", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			pending := account.PendingCookie(t, w.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("confirm-")}})
+			return opCall{
+				run: func(ctx context.Context) error {
+					_, err := w.svc.OIDCStartConfirm(w.client, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					return err
+				},
+				want: none,
+			}
+		}},
 		{name: "PendingOIDC", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
 			return opCall{
@@ -690,9 +699,8 @@ func publicOperations() []operation {
 			}
 		}},
 		{name: "CreatePendingOIDC", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			role := access.RoleUser
 			pending := account.PendingCookie(t, w.svc, account.PendingState{
-				Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, Provision: &role,
+				Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, Offer: true,
 			})
 			name := w.name("provisioned")
 			var in account.SignedIn
@@ -771,10 +779,10 @@ func signedIn(in account.SignedIn, m access.Method) account.Event {
 
 func sessionOperations() []operation {
 	return []operation{
-		{name: "Me", class: classSession, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "Me", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Me(ctx, p); return err }, want: none}
 		}},
-		{name: "UpdateProfile", class: classSession, transport: plainAllowed, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "UpdateProfile", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.UpdateProfile(ctx, p, "Display Name"); return err }, want: none}
 		}},
 		{name: "StepUpPassword", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
@@ -799,7 +807,7 @@ func sessionOperations() []operation {
 				}),
 			}
 		}},
-		{name: "RemoveTOTP", class: classSession, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RemoveTOTP", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			secret := sealTOTP(t, w.mem, w.sealer, u)
 			return opCall{
@@ -828,25 +836,25 @@ func sessionOperations() []operation {
 				}),
 			}
 		}},
-		{name: "Passkeys", class: classSession, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "Passkeys", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Passkeys(ctx, p); return err }, want: none}
 		}},
-		{name: "RenamePasskey", class: classSession, transport: plainAllowed, direct: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RenamePasskey", class: classSession, transport: plainRefused, direct: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			id := w.storedPasskey(t, w.owner(t, p))
 			return opCall{run: func(ctx context.Context) error { return w.svc.RenamePasskey(ctx, p, id, "renamed") }, want: none}
 		}},
-		{name: "WebAuthnSignals", class: classSession, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "WebAuthnSignals", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.WebAuthnSignals(ctx, p); return err }, want: none}
 		}},
-		{name: "Sessions", class: classSession, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "Sessions", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Sessions(ctx, p); return err }, want: none}
 		}},
-		{name: "RenameSession", class: classSession, transport: plainAllowed, direct: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RenameSession", class: classSession, transport: plainRefused, direct: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
 				return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: p.SessionID, Label: "laptop"})
 			}, want: none}
 		}},
-		{name: "RevokeSession", class: classSession, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RevokeSession", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			target := putSession(t, w.mem, liveSession(t, u))
 			return opCall{
@@ -854,14 +862,14 @@ func sessionOperations() []operation {
 				want: events(account.Event{Kind: account.EventSessionRevoked, UserID: u.ID, SessionIDs: []string{target.ID}, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "APIKeys", class: classOwnKeys, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "APIKeys", class: classOwnKeys, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.APIKeys(ctx, p); return err }, want: none}
 		}},
-		{name: "RenameAPIKey", class: classOwnKeys, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RenameAPIKey", class: classOwnKeys, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			k, label := w.storedKey(t, w.owner(t, p), "read"), w.name("renamed ")
 			return opCall{run: func(ctx context.Context) error { return w.svc.RenameAPIKey(ctx, p, k.ID, label) }, want: none}
 		}},
-		{name: "RevokeAPIKey", class: classOwnKeys, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RevokeAPIKey", class: classOwnKeys, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			k := w.storedKey(t, u, "read")
 			return opCall{
@@ -874,7 +882,7 @@ func sessionOperations() []operation {
 
 func recentOperations() []operation {
 	return []operation{
-		{name: "ReenableMethod", class: classRecentAuth, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "ReenableMethod", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			w.lockPasskey(t, u)
 			return opCall{
@@ -882,7 +890,7 @@ func recentOperations() []operation {
 				want: events(account.Event{Kind: account.EventMethodReenabled, UserID: u.ID, Method: access.MethodPasskey, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "SetPassword", class: classRecentAuth, transport: plainPerRequest, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "SetPassword", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			others := w.otherSessions(t, u, p.SessionID)
 			return opCall{
@@ -962,7 +970,7 @@ func recentOperations() []operation {
 				},
 			}
 		}},
-		{name: "RemovePasskey", class: classRecentAuth, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RemovePasskey", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			id := w.storedPasskey(t, u)
 			return opCall{
@@ -972,7 +980,7 @@ func recentOperations() []operation {
 				want: events(account.Event{Kind: account.EventPasskeyRemoved, UserID: u.ID, PasskeyID: id, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "RevokeOtherSessions", class: classRecentAuth, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RevokeOtherSessions", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			putSession(t, w.mem, liveSession(t, u))
 			others := w.otherSessions(t, u, p.SessionID)
@@ -983,7 +991,7 @@ func recentOperations() []operation {
 		}},
 		{name: "LinkPendingOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
-			pending := pendingOf(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")})
+			pending := linkCookie(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, p)
 			return opCall{
 				run: func(ctx context.Context) error {
 					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
@@ -1004,7 +1012,7 @@ func recentOperations() []operation {
 				want: events(account.Event{Kind: account.EventKeyRotated, UserID: u.ID, KeyID: k.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "UnlinkOIDC", class: classRecentAuth, transport: plainAllowed, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "UnlinkOIDC", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			linkIdentity(t, w.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("linked-")})
 			return opCall{
@@ -1017,19 +1025,19 @@ func recentOperations() []operation {
 
 func adminOperations() []operation {
 	return []operation{
-		{name: "Users", class: classAdminScope, transport: plainAllowed, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "Users", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Users(ctx, p, account.UserFilter{}); return err }, want: none, actor: actorOf(p)}
 		}},
-		{name: "AllAPIKeys", class: classAdminScope, transport: plainAllowed, readOnly: true, asks: []account.Operation{account.OpManageAllKeys}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "AllAPIKeys", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpManageAllKeys}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.AllAPIKeys(ctx, account.As(p)); return err }, want: none, actor: actorOf(p)}
 		}},
-		{name: "Tokens", class: classAdminScope, transport: plainAllowed, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "Tokens", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Tokens(ctx, p); return err }, want: none, actor: actorOf(p)}
 		}},
-		{name: "SecurityLog", class: classAdminScope, transport: plainAllowed, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "SecurityLog", class: classAdminScope, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpListUsers}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error { _, err := w.svc.SecurityLog(ctx, p, account.LogFilter{}); return err }, want: none, actor: actorOf(p)}
 		}},
-		{name: "RevokeAnyAPIKey", class: classAdminScope, transport: plainAllowed, asks: []account.Operation{account.OpManageAllKeys}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "RevokeAnyAPIKey", class: classAdminScope, transport: plainRefused, asks: []account.Operation{account.OpManageAllKeys}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			k := w.storedKey(t, w.alice, "read")
 			return opCall{
 				actor: actorOf(p),
@@ -1037,7 +1045,7 @@ func adminOperations() []operation {
 				want:  events(account.Event{Kind: account.EventKeyRevoked, UserID: w.alice.ID, KeyID: k.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "CreateUser", class: classManageUsers, transport: plainAllowed, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "CreateUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			var u *access.User
 			name := w.name("created")
 			return opCall{
@@ -1051,7 +1059,7 @@ func adminOperations() []operation {
 				},
 			}
 		}},
-		{name: "UpdateUser", class: classManageUsers, transport: plainAllowed, asks: []account.Operation{account.OpSetEnabled}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "UpdateUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpSetEnabled}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			return opCall{
 				actor: actorOf(p), target: target.ID,
@@ -1070,9 +1078,6 @@ func adminOperations() []operation {
 				_, err := w.svc.SSOReadiness(ctx, account.As(p), account.SSOForLinked)
 				return err
 			}, want: none, actor: actorOf(p)}
-		}},
-		{name: "CheckSSOReady", class: classRecentAuth, transport: plainRefused, ownerOnly: true, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { return w.svc.CheckSSOReady(ctx, account.As(p), account.SSOForLinked) }, want: none}
 		}},
 		{name: "ApplySSO", class: classRecentAuth, transport: plainRefused, ownerOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			storeMode(t, w.mem, account.SSOOnly)
@@ -1096,7 +1101,7 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventSSOModeChanged, SSOMode: account.SSOForLinked, Actor: account.EventActor{OutOfBand: "migration"}}),
 			}
 		}},
-		{name: "SetOwner", class: classRecentAuth, transport: plainAllowed, ownerOnly: true, asks: []account.Operation{account.OpSetOwner}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "SetOwner", class: classRecentAuth, transport: plainRefused, ownerOnly: true, asks: []account.Operation{account.OpSetOwner}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			target.Role = access.RoleAdmin
 			if err := w.mem.UpdateUser(t.Context(), target); err != nil {
@@ -1111,7 +1116,7 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventOwnerSet, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "DeleteUser", class: classManageUsers, transport: plainAllowed, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "DeleteUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpDeleteUser}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			return opCall{
 				actor: actorOf(p), target: target.ID,
@@ -1119,7 +1124,7 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventUserDeleted, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "AdminUnlinkOIDC", class: classManageUsers, transport: plainAllowed, asks: []account.Operation{account.OpUnlinkOIDC}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "AdminUnlinkOIDC", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpUnlinkOIDC}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			linkIdentity(t, w.mem, target, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("linked-")})
 			return opCall{
@@ -1154,7 +1159,7 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "ResetSecondFactor", class: classManageUsers, transport: plainAllowed, asks: []account.Operation{account.OpResetSecondFactor}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "ResetSecondFactor", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpResetSecondFactor}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
 			storeTOTP(t, w.mem, target)
 			return opCall{

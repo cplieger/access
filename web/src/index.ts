@@ -3,6 +3,7 @@ export type { AuthClient, AuthClientOptions, PublicKeyCredentialJSON } from "./c
 export { continuation, takeFragmentToken } from "./continuation.js";
 export {
   completePendingLink,
+  confirmPendingLink,
   oidcSignInURL,
   pendingLink,
   readOIDCReturn,
@@ -145,7 +146,6 @@ export type {
   PendingLinkByAdminRequest,
   PendingLinkResponse,
   PendingMethod,
-  PlainSessionView,
   ProfileRequest,
   Readiness,
   ReadinessRefusal,

@@ -49,7 +49,7 @@ func TestLockReportedBySweep(t *testing.T) {
 		sweepFailures(t, p.svc)
 		events := &eventLog{}
 		mustOwner(t, p.mem, "root")
-		cfg := ownAuthenticator(t, p.cfg)
+		cfg := otherProcess(t, p.cfg)
 		cfg.OnEvent = events.record
 		next, err := account.New(t.Context(), cfg)
 		if err != nil {
@@ -80,7 +80,7 @@ func TestLockReportedBySweep(t *testing.T) {
 		p.failN(t, clientAt(1), "alice", account.FailureCap)
 		events := &eventLog{}
 		mustOwner(t, p.mem, "root")
-		cfg := ownAuthenticator(t, p.cfg)
+		cfg := otherProcess(t, p.cfg)
 		cfg.OnEvent = events.record
 		next, err := account.New(t.Context(), cfg)
 		if err != nil {
@@ -173,7 +173,7 @@ func TestFailureNames(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
 		p.failN(t, localClient, "alice", 3)
-		cfg := ownAuthenticator(t, p.cfg)
+		cfg := otherProcess(t, p.cfg)
 		cfg.FailureKey = []byte("another-failure-key-of-32-bytes!")
 		other, err := account.New(t.Context(), cfg)
 		if err != nil {

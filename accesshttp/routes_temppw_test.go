@@ -20,9 +20,8 @@ func (e *env) issueTemporary(t *testing.T, origin, name, body string, cookie *ht
 }
 
 // TestRouteAuthAdminTemporaryPassword checks authAdminTemporaryPassword's
-// request and answer: the body
-// decodes into TemporaryPasswordOptions, and the answer serialises
-// IssuedTemporaryPassword with https_only read after the issue.
+// request and answer: the body decodes into TemporaryPasswordOptions, and
+// the answer serialises IssuedTemporaryPassword.
 func TestRouteAuthAdminTemporaryPassword(t *testing.T) {
 	const origin = "https://grelot.example"
 	withOrigin := envOptions{rules: func(r *account.Rules) { r.HTTPSOrigin = origin }}
@@ -39,10 +38,10 @@ func TestRouteAuthAdminTemporaryPassword(t *testing.T) {
 		if lo, hi := before.Add(2*time.Hour), time.Now().Add(2*time.Hour); got.ExpiresAt.Before(lo.Add(-time.Second)) || got.ExpiresAt.After(hi.Add(time.Second)) {
 			t.Errorf("expires_at %v, want 2 hours after the issue", got.ExpiresAt)
 		}
-		if got.HTTPSOrigin != origin || got.HTTPSOnly || got.Dormant || got.PasswordKept {
-			t.Errorf("answer %+v, want https_origin %s and the three flags false", got, origin)
+		if got.HTTPSOrigin != origin || got.Dormant || got.PasswordKept {
+			t.Errorf("answer %+v, want https_origin %s and both flags false", got, origin)
 		}
-		for _, key := range []string{`"https_only":false`, `"dormant":false`, `"password_kept":false`} {
+		for _, key := range []string{`"dormant":false`, `"password_kept":false`} {
 			if !strings.Contains(w.Body.String(), key) {
 				t.Errorf("body %s lacks %s", w.Body.String(), key)
 			}
@@ -61,43 +60,20 @@ func TestRouteAuthAdminTemporaryPassword(t *testing.T) {
 			t.Errorf("body %s holds https_origin with no Rules.HTTPSOrigin", w.Body.String())
 		}
 	})
-	// The six TemporaryPasswordHTTPSOnly cases are account's; the route
-	// carries its answer for the posture and rules the app runs.
-	t.Run("https_only", func(t *testing.T) {
-		for _, tc := range []struct {
-			name string
-			opts envOptions
-			want bool
-		}{
-			{name: "secure_posture_password_login_off", opts: envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}},
-			{name: "per_request_rules_off", opts: perRequest},
-			{name: "per_request_password_login_off", opts: with(perRequest, envOptions{rules: func(r *account.Rules) { r.DisablePasswordLogin = true }}), want: true},
-		} {
-			t.Run(tc.name, func(t *testing.T) {
-				e := newEnv(t, tc.opts)
-				e.createUser(t, "root", access.RoleAdmin)
-				e.createUser(t, "alice", access.RoleUser)
-				w := do(e.route(t, "authAdminTemporaryPassword"), e.issueTemporary(t, testOrigin, "alice", `{}`, e.transportSession(t, "root", true)))
-				if got := decoded[TemporaryPasswordResponse](t, e, w, http.StatusOK); got.HTTPSOnly != tc.want {
-					t.Errorf("https_only %t, want %t", got.HTTPSOnly, tc.want)
-				}
-			})
-		}
-	})
 	// Dormant and password_kept are what the issuing Update decided
 	// (an unlinked non-owner under SSOOnly).
 	t.Run("dormant", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, envOptions{})
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, "alice", access.RoleUser)
-		root := e.transportSession(t, "root", true)
+		root := e.sessionCookie(t, "root")
 		if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 			t.Fatalf("SetSSOMode: %v", err)
 		}
 		w := do(e.route(t, "authAdminTemporaryPassword"), e.issueTemporary(t, testOrigin, "alice", `{}`, root))
 		got := decoded[TemporaryPasswordResponse](t, e, w, http.StatusOK)
-		if !got.Dormant || !got.PasswordKept || !got.HTTPSOnly || e.user(t, "alice").PasswordHash.IsZero() {
-			t.Errorf("answer %+v, alice's password kept %t; want dormant, password_kept and https_only, the password kept", got, !e.user(t, "alice").PasswordHash.IsZero())
+		if !got.Dormant || !got.PasswordKept || e.user(t, "alice").PasswordHash.IsZero() {
+			t.Errorf("answer %+v, alice's password kept %t; want dormant and password_kept, the password kept", got, !e.user(t, "alice").PasswordHash.IsZero())
 		}
 	})
 	// The body's three fields reach TemporaryPasswordOptions.
@@ -119,10 +95,10 @@ func TestRouteAuthAdminTemporaryPassword(t *testing.T) {
 	})
 	// Issuing answers a new secret, so it is refused.
 	t.Run("plain_refused", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, envOptions{})
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, "alice", access.RoleUser)
-		w := do(e.route(t, "authAdminTemporaryPassword"), e.issueTemporary(t, plainOrigin, "alice", `{}`, e.transportSession(t, "root", false)))
+		w := do(e.route(t, "authAdminTemporaryPassword"), e.issueTemporary(t, plainOrigin, "alice", `{}`, e.signedInNow(t, "root")))
 		e.requireRefused(t, w, access.CodeHTTPSRequired)
 		if _, found, err := e.mem.TemporaryPasswordByUserID(t.Context(), e.user(t, "alice").ID); err != nil || found {
 			t.Errorf("record stored (%t, %v), want none", found, err)
@@ -181,27 +157,5 @@ func TestAdminUsersSecondFactorRows(t *testing.T) {
 	}
 	if n := strings.Count(w.Body.String(), `"temporary_password"`); n != 1 {
 		t.Errorf("body %s holds temporary_password %d times, want only alice's", w.Body.String(), n)
-	}
-}
-
-// TestLoginTemporaryPasswordExposed checks the burn on the wire: a
-// temporary password posted to
-// authLoginPassword over plain HTTP where it cannot finish answers 403
-// auth_https_required with reason temporary_password_exposed.
-func TestLoginTemporaryPasswordExposed(t *testing.T) {
-	e := newEnv(t, with(perRequest, requireRule))
-	e.createUser(t, "root", access.RoleAdmin)
-	e.createUser(t, "alice", access.RoleUser)
-	issued, err := e.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), e.user(t, "alice").ID, account.TemporaryPasswordOptions{})
-	if err != nil {
-		t.Fatalf("SetTemporaryPassword = %v", err)
-	}
-	rt := e.route(t, "authLoginPassword")
-	before := len(e.errs.all())
-	w := do(rt, requestAt(plainOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "alice", Password: issued.Password.Reveal()})))
-	e.requireStatus(t, w, http.StatusForbidden)
-	errs := e.errs.all()[before:]
-	if len(errs) != 1 || errs[0].Code != access.CodeHTTPSRequired || errs[0].Reason != ReasonTemporaryPasswordExposed {
-		t.Errorf("errors = %+v, want one auth_https_required with reason %s", errs, ReasonTemporaryPasswordExposed)
 	}
 }

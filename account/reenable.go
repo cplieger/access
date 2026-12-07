@@ -16,7 +16,7 @@ import (
 // Update appends EventMethodLocked for each lock the sweep had not
 // reported, then EventMethodReenabled per lock.
 func (s *Service) ReenableMethod(ctx context.Context, p access.Principal, method access.Method) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}

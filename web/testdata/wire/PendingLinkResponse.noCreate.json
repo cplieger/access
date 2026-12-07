@@ -1,1 +1,1 @@
-{"issuer":"https://idp.example.com","username_hint":"alice","can_create":false}
+{"issuer":"https://idp.example.com","username_hint":"alice","can_create":false,"fresh":false}

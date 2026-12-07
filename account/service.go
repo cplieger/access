@@ -1,18 +1,19 @@
 package account
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/scopetoken"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
@@ -28,7 +29,7 @@ type Service struct {
 	hasher  hashing
 	limiter *ratelimit.Limiter
 	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
-	// once per operation.
+	// once per operation; commitRules resolves oidc again inside a write.
 	passkeys wiring.Passkeys
 	oidc     wiring.OIDC
 	// pendingSealer is Config.PendingSealer, or the ephemeral sealer New
@@ -90,14 +91,13 @@ type testHooks struct {
 	codeCounted func(ctx context.Context)
 }
 
-// New refuses a nil Store, Policy, Authenticator, Hasher, Limiter or Rules, a
-// FailureKey that is not 32 bytes (naming the field, not the bytes), a half-set
-// TOTP, a keyless PendingSealer, a set key scope that is not one RFC 6750
-// scope-token or equals another, a negative CleanupInterval, MaxPending or Log*
-// field, and a Rules() value checkRules refuses. It drains the security log and
-// sweeps the failure records, returning either's store error, then registers
-// the Service as the Authenticator's one session revoker (an error if one is).
-// It sweeps on ctx's values, not its cancellation, until Shutdown.
+// New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
+// half-set TOTP, a keyless PendingSealer, a key scope that is not one RFC
+// 6750 scope-token or equals another, a SameSite=Strict session cookie
+// beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
+// and a Rules() value checkRules refuses, each naming its field. It trims
+// the security log and sweeps the failure records, returning either's store
+// error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -149,7 +149,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		maxPending = defaultMaxPending
 	}
 	s.pending = newPendingCache(maxPending)
-	if err := s.checkRules(cfg.Rules()); err != nil {
+	rules := cfg.Rules()
+	if err := s.checkRules(rules); err != nil {
 		return nil, err
 	}
 	if err := s.drainLog(ctx); err != nil {
@@ -161,11 +162,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.markOwners(ctx, s.operationRules(cfg.Rules().withDefaults())); err != nil {
+	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
-	}
-	if err := cfg.Authenticator.UseSessionRevoker(s); err != nil {
-		return nil, fmt.Errorf("account: Config.Authenticator: %w", err)
 	}
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
@@ -196,6 +194,17 @@ func validateScopes(admin, users, keys string) error {
 	return nil
 }
 
+// checkSessionCookie refuses a SameSite=Strict session cookie while
+// cfg.OIDC is wired. RFC 6265bis section 5.2: the provider's return is a
+// cross-site navigation, which carries no Strict cookie, so a link or
+// step-up callback would never see the session that began it.
+func checkSessionCookie(cfg *Config) error {
+	if wiring.OIDCWired(cfg.OIDC) && cfg.Authenticator.Cookie().SameSite == http.SameSiteStrictMode {
+		return errors.New("account: Config.Authenticator's session cookie is SameSite=Strict, which a single sign-on callback never receives; set SameSite to Lax while Config.OIDC is wired")
+	}
+	return nil
+}
+
 func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	for _, f := range []struct {
 		v    any
@@ -208,12 +217,15 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 		{cfg.Limiter, "Limiter"},
 		{cfg.Rules, "Rules"},
 	} {
-		if isNil(f.v) {
+		if nilcheck.Is(f.v) {
 			return fmt.Errorf("account: Config.%s is nil", f.name)
 		}
 	}
 	if len(cfg.FailureKey) != failureKeySize {
 		return fmt.Errorf("account: Config.FailureKey is %d bytes, want %d", len(cfg.FailureKey), failureKeySize)
+	}
+	if err := checkSessionCookie(&cfg); err != nil {
+		return err
 	}
 	if err := validateScopes(cfg.AdminScope, cfg.ManageUsersScope, cfg.CreateKeysScope); err != nil {
 		return err
@@ -242,21 +254,6 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 		}
 	}
 	return nil
-}
-
-// isNil reports a nil v, or one holding a nil pointer, map, slice, func or
-// chan, so a typed nil fails at New and not at the first operation.
-func isNil(v any) bool {
-	if v == nil {
-		return true
-	}
-	rv := reflect.ValueOf(v)
-	switch rv.Kind() {
-	case reflect.Pointer, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
-		return rv.IsNil()
-	default:
-		return false
-	}
 }
 
 // Shutdown stops the sweep and waits for a sweep in progress, or returns
@@ -372,12 +369,37 @@ func (s *Service) begin() (opRules, error) {
 	if s.closed.Load() {
 		return opRules{}, ErrServiceClosed
 	}
+	return s.loadRules()
+}
+
+// loadRules reads Config.Rules and resolves the method sets once, as begin
+// does.
+func (s *Service) loadRules() (opRules, error) {
 	r := s.rulesFn()
 	if err := s.checkRules(r); err != nil {
 		s.logger().Error("account: Config.Rules returned invalid rules; the operation is refused", "err", err)
 		return opRules{}, err
 	}
 	return s.operationRules(r.withDefaults()), nil
+}
+
+// commitRules is what a single sign-on write decides on, read again inside
+// its Update so a reload published while the write waited is the one it
+// commits under: invalid Rules, single sign-on now off (ErrOIDCUnavailable)
+// and a provider binding other than binding, the one the operation began on
+// (errPendingEnded), refuse. A Rules source outside the store can still
+// change between this read and the commit.
+func (s *Service) commitRules(binding []byte) (opRules, error) {
+	r, err := s.loadRules()
+	switch {
+	case err != nil:
+		return opRules{}, err
+	case !r.oidcOn:
+		return opRules{}, ErrOIDCUnavailable
+	case !bytes.Equal(r.oidc.Binding, binding):
+		return opRules{}, errPendingEnded
+	}
+	return r, nil
 }
 
 // opRules is what one operation runs under, read once at its begin: the

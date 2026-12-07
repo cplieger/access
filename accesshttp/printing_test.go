@@ -113,6 +113,8 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The discovered public endpoints and algorithm rows, and the key
 			// set: the jwks_uri and the public keys fetched from it.
 			"oidc.Provider.endpoint", "oidc.Provider.algs", "oidc.Provider.keys",
+			// The SHA-256 of the issuer, client ID and redirect URL above.
+			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
 			"account.Client.Host", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username", "account.SetupPasskey.Username",
@@ -127,7 +129,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A draft's creation path is a public route's name for it.
 			"account.draftOf.via",
 			// A session ID names a session; only its token signs in.
-			"account.enrolment.sessionID",
+			"account.pending.sessionID",
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy and Argon2 hasher behind their interfaces,
 			// and the configured scope names.
@@ -220,7 +222,7 @@ func inventory(t *testing.T) []inventoryRow {
 		t.Fatalf("Hasher.Hash: %v", err)
 	}
 	nextPlain, nextHash := access.GenerateSessionToken()
-	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash, Secure: true}, UserID: alice.ID}
+	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
 	origin, err := access.ParseOrigin(testOrigin)
@@ -229,7 +231,7 @@ func inventory(t *testing.T) []inventoryRow {
 	}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.AccountKey("alice")}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{}, true)
+	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{})
 	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{
@@ -387,16 +389,12 @@ func checkRequestLogs(t *testing.T) {
 	for _, rec := range []*capture.Recorder{logs, e.logs} {
 		for _, r := range rec.Records("") {
 			levels[r.Level]++
-			var text, js bytes.Buffer
-			for _, h := range []slog.Handler{slog.NewTextHandler(&text, nil), slog.NewJSONHandler(&js, nil)} {
-				if err := h.Handle(context.Background(), r); err != nil {
-					t.Fatalf("Handle: %v", err)
-				}
-			}
-			for _, s := range secrets {
-				if leaked(text.String(), s) || leaked(js.String(), s) {
-					t.Errorf("a log record holds a request secret: %s", text.String())
-				}
+		}
+	}
+	for _, text := range printcheck.Records(t, logs, e.logs) {
+		for _, s := range secrets {
+			if leaked(text, s) {
+				t.Errorf("a log record holds a request secret: %s", text)
 			}
 		}
 	}

@@ -538,34 +538,27 @@ func TestSessionUserAgentStored(t *testing.T) {
 	}
 }
 
-// TestSessionSecureAtCreation: a session records the transport of the
-// request that created it, and a step-up rotation keeps it.
-func TestSessionSecureAtCreation(t *testing.T) {
-	p := newPW(t, pwOptions{posture: access.PosturePerRequest})
+// OWASP Session Management Cheat Sheet, "Session Expiration": Rules.SessionCaps
+// may cap a session's idle limit above its absolute one. The sign-in keeps
+// both caps as given, and the absolute deadline is the one that ends it.
+func TestGuardSessionCapsEitherOrder(t *testing.T) {
+	t.Parallel()
+	p := newPW(t, pwOptions{rules: rulesWith(func(r *account.Rules) {
+		r.SessionCaps = func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
+			return 2 * time.Hour, time.Hour
+		}
+	})})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-	for _, secure := range []bool{false, true} {
-		c := clientAt(1)
-		c.Secure = secure
-		in, err := p.login(t.Context(), c, "alice", goodPassword)
-		if err != nil {
-			t.Fatalf("PasswordLogin(Secure %t) = %v", secure, err)
-		}
-		if got := storedSession(t, p.mem, u.ID, in.Session.ID).Secure; got != secure {
-			t.Errorf("stored Session.Secure after a sign-in with Secure %t = %t, want %t", secure, got, secure)
-		}
-		if !secure {
-			continue
-		}
-		pr, err := p.authenticate(t.Context(), in.Token)
-		if err != nil {
-			t.Fatalf("Authenticate(secure session) = %v", err)
-		}
-		up, err := p.stepUp(t.Context(), c, pr, goodPassword)
-		if err != nil {
-			t.Fatalf("StepUpPassword = %v", err)
-		}
-		if got := storedSession(t, p.mem, u.ID, up.Session.ID); !got.Secure || got.TokenHash.Equal(in.Session.TokenHash) {
-			t.Errorf("stored session after the step-up: Secure %t, rotated %t; want Secure true, rotated", got.Secure, !got.TokenHash.Equal(in.Session.TokenHash))
-		}
+	in, err := p.login(t.Context(), localClient, "alice", goodPassword)
+	if err != nil {
+		t.Fatalf("sign-in under caps idle 2h, absolute 1h = %v, want a session", err)
+	}
+	s := storedSession(t, p.mem, u.ID, in.Session.ID)
+	if s.IdleCap != 2*time.Hour || s.AbsoluteCap != time.Hour {
+		t.Errorf("the session's caps = %v, %v; want 2h and 1h as SessionCaps gave them", s.IdleCap, s.AbsoluteCap)
+	}
+	s.LastActivity = s.CreatedAt.Add(59 * time.Minute)
+	if err := access.ValidateSession(&s, p.authn.Timeouts(), s.CreatedAt.Add(time.Hour+time.Second)); !errors.Is(err, access.ErrSessionExpired) {
+		t.Errorf("ValidateSession 1h1s after creation, active 1m before = %v, want ErrSessionExpired at the 1h absolute cap", err)
 	}
 }

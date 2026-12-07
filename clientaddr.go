@@ -1,6 +1,7 @@
 package access
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -58,10 +59,35 @@ func (c ClientAddr) IP() netip.Addr {
 	return c.Peer
 }
 
-// ClientAddr returns the Config.ClientAddr resolver's answer for r as it
+// ClientAddr returns the answer [Authenticator.ResolveClient] carried on
+// r's context, or else the Config.ClientAddr resolver's answer for r as it
 // is, Via included; every address the library records or limits on comes
 // from it.
-func (a *Authenticator) ClientAddr(r *http.Request) ClientAddr { return a.cfg.ClientAddr(r) }
+func (a *Authenticator) ClientAddr(r *http.Request) ClientAddr {
+	if ca, ok := r.Context().Value(clientKey{a}).(ClientAddr); ok {
+		return ca
+	}
+	return a.cfg.ClientAddr(r)
+}
+
+// ResolveClient asks the Config.ClientAddr resolver once about r and
+// returns r carrying the answer on its context, with that answer; r already
+// carrying this Authenticator's answer is returned as it is. Every reader of
+// a request derived from the one returned, [Authenticator.ClientAddr] and
+// [Authenticator.Authenticate] included, gets that one answer. Middleware
+// that reads the client address calls it first and passes on the request it
+// returns.
+func (a *Authenticator) ResolveClient(r *http.Request) (*http.Request, ClientAddr) {
+	if ca, ok := r.Context().Value(clientKey{a}).(ClientAddr); ok {
+		return r, ca
+	}
+	ca := a.cfg.ClientAddr(r)
+	return r.WithContext(context.WithValue(r.Context(), clientKey{a}, ca)), ca
+}
+
+// clientKey carries one Authenticator's resolver answer, so a request
+// passed through two Authenticators gets each one's own answer.
+type clientKey struct{ a *Authenticator }
 
 // defaultClientAddr is the resolver a nil Config.ClientAddr means; Peer is
 // the zero Addr when r.RemoteAddr does not parse.

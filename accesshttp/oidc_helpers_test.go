@@ -192,6 +192,8 @@ func (e *env) sessionFlow(t testing.TB, b *browser, idp *accesstest.IdP, route, 
 const (
 	pendingStartRemote    = "198.51.100.71:4000"
 	pendingCallbackRemote = "198.51.100.72:4000"
+	confirmStartRemote    = "198.51.100.73:4000"
+	confirmCallbackRemote = "198.51.100.74:4000"
 )
 
 // notLinkedCookie runs a sign-in flow at the IdP useIdP last started for an
@@ -204,6 +206,56 @@ func (e *env) notLinkedCookie(t testing.TB) *http.Cookie {
 	r := get(rt, "")
 	r.RemoteAddr = pendingStartRemote
 	return e.followToPending(t, b, location(t, b.send(rt, r)))
+}
+
+// confirmedCookie is notLinkedCookie confirmed at the same IdP, in a
+// browser signed out, so a link from no session may use its proof.
+func (e *env) confirmedCookie(t testing.TB) *http.Cookie {
+	t.Helper()
+	return e.confirmIn(t, newBrowser(t, e.notLinkedCookie(t)))
+}
+
+// notLinkedIn runs notLinkedCookie's flow in b, which keeps the pending
+// cookie, so it belongs to the session b holds.
+func (e *env) notLinkedIn(t testing.TB, b *browser) {
+	t.Helper()
+	rt := e.route(t, "authOIDCStartSignIn")
+	r := get(rt, "")
+	r.RemoteAddr = pendingStartRemote
+	e.followToPending(t, b, location(t, b.send(rt, r)))
+}
+
+// linkConfirmedIn gives b, which holds a session, notLinkedIn confirmed in
+// b, so a link from that session may use its proof.
+func (e *env) linkConfirmedIn(t testing.TB, b *browser) {
+	t.Helper()
+	e.notLinkedIn(t, b)
+	e.confirmIn(t, b)
+}
+
+// confirmIn is the confirm of the pending cookie b holds, which b keeps
+// renewed.
+func (e *env) confirmIn(t testing.TB, b *browser) *http.Cookie {
+	t.Helper()
+	rt := e.route(t, "authOIDCStartConfirm")
+	r := request(rt, "")
+	r.RemoteAddr = confirmStartRemote
+	w := b.send(rt, r)
+	var out OIDCStartResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+		t.Fatalf("confirm start = %d %s, want 200 OIDCStartResponse", w.Code, w.Body.String())
+	}
+	cb := authorize(t, e.idp, out.URL)
+	cb.RemoteAddr = confirmCallbackRemote
+	w = e.callback(t, b, cb)
+	if loc := location(t, w); loc != "/signin?oidc=confirmed" {
+		t.Fatalf("confirm callback Location %q, want /signin?oidc=confirmed", loc)
+	}
+	c := cookieNamed(w, e.pendingCookieName())
+	if c == nil || c.Value == "" {
+		t.Fatalf("confirm callback cookies %v, want the pending cookie sealed again", w.Result().Cookies())
+	}
+	return c
 }
 
 // notLinkedInviteCookie is notLinkedCookie for an invite flow of token whose
@@ -242,17 +294,13 @@ func (e *env) followToPending(t testing.TB, b *browser, authURL string) *http.Co
 // flowCookieName is the flow cookie's name on testOrigin.
 func (e *env) flowCookieName() string {
 	cfg := e.authn.Cookie().Derive("oidc", http.SameSiteLaxMode)
-	return cfg.CookieName(true)
+	return cfg.CookieName()
 }
 
-// pendingCookieName is the pending-link cookie's name on testOrigin.
-func (e *env) pendingCookieName() string { return e.pendingCookieNameOn(true) }
-
-// pendingCookieNameOn is the pending-link cookie's name on a request
-// secure as secure.
-func (e *env) pendingCookieNameOn(secure bool) string {
+// pendingCookieName is the pending-link cookie's name.
+func (e *env) pendingCookieName() string {
 	cfg := e.authn.Cookie().Derive("oidc_pending", http.SameSiteLaxMode)
-	return cfg.CookieName(secure)
+	return cfg.CookieName()
 }
 
 // location is w's redirect target, failing unless w is a 302.

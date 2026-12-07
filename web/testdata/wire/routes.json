@@ -220,6 +220,16 @@
     "doc": "Answers the identity provider URL that steps up the current session."
   },
   {
+    "request": null,
+    "response": "OIDCStartResponse",
+    "name": "authOIDCStartConfirm",
+    "method": "POST",
+    "path": "{oidcPrefix}/start/confirm",
+    "kind": "json",
+    "array": false,
+    "doc": "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked."
+  },
+  {
     "request": "TokenRequest",
     "response": "OIDCStartResponse",
     "name": "authInviteAcceptOIDC",

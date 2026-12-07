@@ -205,7 +205,7 @@ func (h *Handler) enrolled(c *call, out account.EnrolmentResult) { //nolint:gocr
 		return
 	}
 	s := out.SignedIn
-	h.setSignedIn(c.w, c.client.Secure, s)
+	h.setSignedIn(c.w, s)
 	h.auditSuccess(c, s.User, s.Session)
 	signed := signedInResponse(s)
 	c.answer(EnrolmentOutcome{SignedIn: &signed})
@@ -272,7 +272,7 @@ func serveStepUpCode(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, is)
+	h.setIssued(c.w, is)
 	h.auditSuccess(c, c.p.User, is.Session)
 	c.done()
 	return nil

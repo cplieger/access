@@ -166,6 +166,28 @@ func TestLeak(t *testing.T) {
 			t.Errorf("%s: Leak(%q) = %t, want %t", tc.name, tc.got, got, tc.want)
 		}
 	}
+	// The escapes a log line, an error or a JSON body applies: Go's quoting
+	// (slog's text handler), RFC 8259 §7 with Go's HTML escaping and
+	// without, and RFC 3986 §2.1 percent-encoding as a query value and as
+	// a path segment.
+	t.Run("escaped", func(t *testing.T) {
+		t.Parallel()
+		const text = `pa"ss&<é>/ w`
+		for route, got := range map[string]string{
+			"go_quoted":      `msg="sign-in" password="pa\"ss&<é>/ w"`,
+			"json":           `{"password":"pa\"ss\u0026\u003cé\u003e/ w"}`,
+			"json_unescaped": `{"password":"pa\"ss&<é>/ w"}`,
+			"query_value":    "?password=pa%22ss%26%3C%C3%A9%3E%2F+w",
+			"path_segment":   "/users/pa%22ss&%3C%C3%A9%3E%2F%20w",
+		} {
+			if !Leak(got, text) {
+				t.Errorf("Leak(%s %s) = false, want true", route, got)
+			}
+		}
+		if Leak(`{"password":"pa\"ss\u0026\u003cè\u003e/ w"}`, text) {
+			t.Error("Leak(another text, escaped) = true, want false")
+		}
+	})
 	t.Run("hmac_pads", func(t *testing.T) {
 		t.Parallel()
 		key := make([]byte, 32)

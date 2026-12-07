@@ -4,9 +4,11 @@ import (
 	"cmp"
 	"maps"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -60,7 +62,6 @@ func TestAudit(t *testing.T) {
 		{name: "key_account_disabled", path: "/key", creds: []cred{disabledKey}, want: failure("account_disabled", access.MethodAPIKey, f.keyDisabledID)},
 		{name: "session_expired", path: "/sess", creds: []cred{expiredCred}, want: failure("session_expired", "", 0)},
 		{name: "session_unknown", path: "/sess", creds: []cred{goneCred}, want: failure("session_unknown", "", 0)},
-		{name: "transport_changed", path: "/sess", creds: []cred{plainCred}, want: failure("transport_changed", access.MethodPassword, 0)},
 		{name: "session_account_disabled", path: "/sess", creds: []cred{disabledCred}, want: failure("account_disabled", "", 0)},
 		{name: "credential_invalid", path: "/scoped", creds: []cred{withAgent("bad")}, want: failure("credential_invalid", agentMethod, 0)},
 		{name: "session_required", path: "/sess", creds: []cred{keyReadCred}, want: forbidden("session_required", access.MethodAPIKey, f.userID, f.keyID)},
@@ -167,5 +168,92 @@ func TestKeyRefusalsIdentical(t *testing.T) {
 	}
 	if !strings.Contains(first.body, `"reason":""`) {
 		t.Errorf("body %q, want an empty reason", first.body)
+	}
+}
+
+// countingClient answers the client 203.0.113.n on its nth call, so a
+// reader that resolves again reads another address.
+func countingClient(calls *atomic.Int32) func(*http.Request) access.ClientAddr {
+	return func(*http.Request) access.ClientAddr {
+		n := calls.Add(1)
+		return access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Via: access.ViaProxy, Secure: true}
+	}
+}
+
+// RFC 7239 §5.2 and access.Config.ClientAddr: one request has one client.
+// The gate resolves it once, and its admission, its audit event, the app's
+// ErrorWriter and the row's handler all read that one answer.
+func TestGateResolvesClientOnce(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	const first = "203.0.113.1"
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		creds  []cred
+		status int
+		audit  bool
+	}{
+		{name: "admitted", path: "/sess", creds: []cred{sessionCred}, status: http.StatusOK},
+		{name: "forbidden", path: "/key", creds: []cred{sessionCred}, status: http.StatusForbidden, audit: true},
+		{name: "refused_credential", path: "/key", creds: []cred{unknownKey}, status: http.StatusUnauthorized, audit: true},
+		{name: "cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}, status: http.StatusForbidden, audit: true},
+		{name: "public", path: "/pub", status: http.StatusOK},
+		{name: "not_found", path: "/nothing", status: http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			authn, err := access.New(f.store, access.Config{ClientAddr: countingClient(&calls), Logger: f.logger(), Cookie: f.authn.Cookie()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var seen []string
+			var mu sync.Mutex
+			read := func(who string, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+				seen = append(seen, who+"="+authn.ClientAddr(r).IP().String())
+			}
+			log := &auditLog{}
+			cfg := gate.Config{
+				Authenticator: authn,
+				Audit:         log.record,
+				Errors: func(w http.ResponseWriter, r *http.Request, e access.Error) {
+					read("errors", r)
+					writeError(w, r, e)
+				},
+			}
+			handlers := map[string]http.Handler{}
+			for _, rt := range classRoutes {
+				handlers[rt.Name] = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					read("handler", r)
+					_, _ = w.Write([]byte("ok"))
+				})
+			}
+			g, err := gate.New(cfg, classRoutes, handlers)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := do(t, f, g, cmp.Or(tc.method, http.MethodGet), tc.path, tc.creds...)
+			if a.status != tc.status {
+				t.Fatalf("status %d %q, want %d", a.status, a.code, tc.status)
+			}
+			events := log.all()
+			if tc.audit && (len(events) != 1 || events[0].IP != first) {
+				t.Errorf("audit %+v, want one event from %s", events, first)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, s := range seen {
+				if !strings.HasSuffix(s, "="+first) {
+					t.Errorf("%s, want every reader to see %s", s, first)
+				}
+			}
+			if n := calls.Load(); n != 1 {
+				t.Errorf("resolver called %d times (readers %v), want 1", n, seen)
+			}
+		})
 	}
 }

@@ -14,15 +14,15 @@ type NewUser struct {
 }
 
 // CreateUser creates a user for an admin principal, a ManageUsersScope key
-// or an out-of-band actor, under the same rules: the username rule, the
-// password rule when in.Password is set (zero: no sign-in method), and
-// Policy (OpCreateUser, ViaActor) on the user set read inside the creating
-// Update. The hash runs first and authorises nothing: a key is re-read
-// inside the Update (key_not_current) and needs its current secret
-// (key_retiring), creates a RoleUser only (admin_target), and appends a
-// created attribution with its LineageIDs.
+// or an out-of-band actor; a plain principal is access.ErrHTTPSRequired.
+// The username rule, the password rule when in.Password is set (zero: no
+// sign-in method) and Policy (OpCreateUser, ViaActor) on the user set read
+// inside the creating Update apply to all three. The hash runs first and
+// authorises nothing: a key is re-read inside the Update (key_not_current),
+// needs its current secret (key_retiring), creates a RoleUser only
+// (admin_target), and appends a created attribution with its LineageIDs.
 func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.begin()
+	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return nil, err
 	}

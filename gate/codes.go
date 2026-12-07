@@ -8,7 +8,7 @@ import (
 
 // authenticatingCodes is what every row that runs Authenticate can answer:
 // ErrorFor's codes for an Authenticate error, and auth_https_required, which
-// a plain request meets under PostureSecure or on an HTTPS row.
+// every plain request meets.
 var authenticatingCodes = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
 	access.CodeHTTPSRequired, access.CodeUnavailable,

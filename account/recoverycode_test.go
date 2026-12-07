@@ -116,7 +116,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// a second factor; a second passkey finds the code held.
 	t.Run("first_usable_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		first := accesstest.NewPasskeyDevice(t)
 		reg, err := registerWith(t, f, f.sessionPrincipal(t, u, time.Now()), first, account.SecondFactorProof{})
@@ -160,10 +160,10 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		refusesPasskeys := func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
 			return m != access.MethodPasskey
 		}
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		f.set(account.Rules{RequireSecondFactor: true, MethodUsable: refusesPasskeys})
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusesPasskeys})
 		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin = %v", err)
@@ -178,7 +178,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// password and passkey held.
 	t.Run("first_password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, rpID)
 		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))
@@ -192,7 +192,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	})
 	t.Run("first_password_with_a_code_held", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, rpID)
 		storeRecoveryCode(t, f.mem, u)
@@ -205,7 +205,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 	// A passkey under an old relying-party ID is not usable.
 	t.Run("first_password_beside_an_old_rp_passkey", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, "old.example.com")
 		set, err := f.svc.SetPassword(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()), access.Secret{}, access.NewSecret(newPassword))

@@ -7,31 +7,49 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 )
 
-// stepTicket is the head of every second step: the Rules, then ticket's
-// pending sign-in read without removing it, then its transport binding,
-// then rule for c. A ticket presented on the other transport than its own
-// is dropped, having crossed in clear or come from a plain response: a
-// plain c is access.ErrHTTPSRequired and a secure one access.ErrTokenInvalid.
-// found is false for no live ticket, which each step answers itself.
-func (s *Service) stepTicket(ticket access.Secret, c Client, rule plainRule) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
-	if r, err = s.begin(); err != nil {
+// stepTicket is the head of every second step: the Rules, then
+// access.ErrHTTPSRequired for a plain c, then ticket's pending sign-in read
+// without removing it. A password's ticket under Rules.DisablePasswordLogin
+// is dropped, as access.ErrTokenInvalid. found is false for no live ticket,
+// which each step answers itself.
+func (s *Service) stepTicket(ticket access.Secret, c Client) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
+	if r, err = s.beginOver(c.Secure); err != nil {
 		return opRules{}, pending{}, false, err
 	}
 	entry, found = s.pending.peekTicket(ticket.Reveal(), s.now())
-	if found && entry.ticket.secure != c.Secure {
+	if found && r.DisablePasswordLogin && entry.byPassword() {
 		s.pending.drop(ticket.Reveal())
-		if c.Secure {
-			return opRules{}, pending{}, false, access.ErrTokenInvalid
-		}
-		return opRules{}, pending{}, false, access.ErrHTTPSRequired
-	}
-	if err := s.transport(rule, c.Secure); err != nil {
-		return opRules{}, pending{}, false, err
+		return opRules{}, pending{}, false, access.ErrTokenInvalid
 	}
 	return r, entry, found, nil
+}
+
+// byPassword reports whether v is an existing user's ticket a password
+// minted: neither a draft's nor a temporary password's, whose recovery
+// Rules.DisablePasswordLogin leaves open.
+func (v *pending) byPassword() bool {
+	return v.ticket.draft == nil && v.ticket.temporary.IsZero()
+}
+
+// endRecoveries raises u's RecoveryGeneration, which ends every
+// temporary-password ticket minted before it once the caller's UpdateUser of
+// u commits.
+func endRecoveries(u *access.User) { u.RecoveryGeneration++ }
+
+// spendTicketIn is a temporary-password ticket's finish, inside the Update
+// that signs u in: it stores u with its RecoveryGeneration raised, so no
+// copy of the ticket finishes again. Nothing for any other ticket.
+func (s *Service) spendTicketIn(ctx context.Context, tx Tx, entry *pending, u *access.User) error {
+	if entry.ticket.temporary.IsZero() {
+		return nil
+	}
+	endRecoveries(u)
+	u.UpdatedAt = s.now()
+	return tx.UpdateUser(ctx, u)
 }
 
 // lists reports whether entry is a live NextSecondFactor ticket listing m.
@@ -42,9 +60,10 @@ func lists(entry *pending, found bool, m access.Method) bool {
 // ticketUserIn is a later step's re-check, inside tx, of what step 1
 // verified: the ticket's user still stored and enabled, its PasswordHash
 // still the one step 1 left, and the stored mode not keeping it dormant.
-// A ticket of temporary-password origin also needs PasswordHash zero and
-// no live temporary password, since step 1 spent it. Any miss ends the
-// ticket as a refused access.ErrTokenInvalid.
+// A ticket of temporary-password origin also needs PasswordHash zero, no
+// live temporary password, since step 1 spent it, and the RecoveryGeneration
+// it was minted under. Any miss ends the ticket as a refused
+// access.ErrTokenInvalid.
 func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*access.User, error) {
 	u, found, err := tx.UserByID(ctx, entry.user.ID)
 	switch {
@@ -58,7 +77,7 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 		switch {
 		case err != nil:
 			return nil, err
-		case !u.PasswordHash.IsZero() || held && rec.ExpiresAt.After(s.now()):
+		case !u.PasswordHash.IsZero() || u.RecoveryGeneration != entry.ticket.generation || held && rec.ExpiresAt.After(s.now()):
 			return nil, refuse(access.ErrTokenInvalid)
 		}
 	}
@@ -82,7 +101,7 @@ func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reser
 // access.ErrTokenInvalid. A wrong code keeps the ticket, and the first one
 // journals EventSecondFactorFailed.
 func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c, plainPerRequest)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return LoginResult{}, err
@@ -176,13 +195,13 @@ func refusedProof(err error, m access.Method) bool {
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
 // sign-in ticket names, at origin, limited to the user's passkeys under the
-// relying party's ID. Its refusals: stepTicket's under a secure-only rule;
-// no live ticket listing passkey, access.ErrTokenInvalid; passkeys off
+// relying party's ID. Its refusals: stepTicket's; no live ticket listing
+// passkey, access.ErrTokenInvalid; passkeys off
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
 // the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
 func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -221,20 +240,21 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
 // ticket names with the passkey assertion in body, as a session of
-// MethodPassword. An unknown, spent or expired ceremony is
+// MethodPassword whose AuthTime is the challenge's issuance, CloneWarning
+// the passkey's warning as its custody update stored it. An unknown, spent or expired ceremony is
 // access.ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
 // access.ErrTokenInvalid, the limiter's, and the assertion's, which keep
 // the ticket, the first journalling EventSecondFactorFailed.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	cer, ok := s.pending.take(ceremonyID, purposeSecondFactor, s.now())
 	if !ok {
-		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
+		if _, err := s.beginOver(c.Secure); err != nil {
 			return LoginResult{}, err
 		}
 		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return LoginResult{}, err
@@ -245,17 +265,30 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	if !on {
 		return LoginResult{}, ErrPasskeysUnavailable
 	}
+	var asserted wiring.PasskeyAssertion
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
-			if verifyErr := s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
+			var verifyErr error
+			if asserted, verifyErr = s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
 				res.Fail()
 				return verifyErr
 			}
 			return nil
 		},
-		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		in: func(tx Tx) (*access.User, error) {
+			u, userErr := s.ticketUserIn(ctx, tx, &entry)
+			if userErr != nil {
+				return nil, userErr
+			}
+			if _, credErr := assertedIn(ctx, tx, &asserted, set.ID); credErr != nil {
+				return nil, credErr
+			}
+			return u, nil
+		},
+		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 	})
+	out.SignedIn.CloneWarning = err == nil && asserted.Update.CloneWarning
 	return s.stepAnswered(ctx, c, ticket, &entry, access.MethodPasskey, out, err)
 }

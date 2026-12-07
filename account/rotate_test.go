@@ -46,7 +46,7 @@ func TestRotationKeepsSession(t *testing.T) {
 			return out.Issued, err
 		}},
 		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
-			is, _, err := p.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pendingOf(t, p.svc, rig.identity())))
+			is, _, err := p.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), linkCookie(t, p.svc, rig.identity(), pr)))
 			return is, err
 		}},
 		{name: "password_removal", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {
@@ -68,7 +68,7 @@ func TestRotationKeepsSession(t *testing.T) {
 				ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPasskey,
 				CreatedAt: now.Add(-3 * time.Hour), LastActivity: now, AuthTime: now.Add(-5 * time.Minute),
 				UserAgent: "test-agent", Label: "laptop", LastIP: "192.0.2.7",
-				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour, Secure: true,
+				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour,
 			}
 			pr, _ := p.principalOf(t, sess)
 			before := storedSession(t, p.mem, u.ID, sess.ID)
@@ -83,7 +83,9 @@ func TestRotationKeepsSession(t *testing.T) {
 			}
 			kept := after
 			if tc.stepUp != "" {
-				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start) {
+				// A single sign-on step-up's AuthTime is the provider's auth_time, in
+				// whole seconds (OpenID Connect Core 1.0 §2, a NumericDate).
+				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start.Truncate(time.Second)) {
 					t.Errorf("AuthMethod %q, AuthTime %v; want %q and a time from the step-up on", after.AuthMethod, after.AuthTime, tc.stepUp)
 				}
 				kept.AuthTime, kept.AuthMethod = before.AuthTime, before.AuthMethod

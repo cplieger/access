@@ -37,12 +37,13 @@ func oneShare(t *testing.T) *access.HashBudget {
 	return b
 }
 
-// doubleCostHash is pw hashed at twice fastParams' memory, which the
-// fixture's hasher verifies and then rehashes.
-func doubleCostHash(t *testing.T, pw string) access.Hash {
+// olderProfileHash is pw hashed at fastParams with one more iteration, a
+// profile of the same HashCost, which the fixture's hasher verifies and then
+// rehashes.
+func olderProfileHash(t *testing.T, pw string) access.Hash {
 	t.Helper()
 	params := fastParams
-	params.Memory *= 2
+	params.Iterations++
 	h, err := access.NewHasher(access.HasherConfig{Params: params})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
@@ -500,7 +501,7 @@ func TestKillBetweenCountAndVerify(t *testing.T) {
 	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	mustOwner(t, p.mem, "root")
 	fresh := func() *account.Service {
-		svc, err := account.New(t.Context(), ownAuthenticator(t, p.cfg))
+		svc, err := account.New(t.Context(), otherProcess(t, p.cfg))
 		if err != nil {
 			t.Fatalf("New: %v", err)
 		}
@@ -605,7 +606,7 @@ func TestCredentialChangeBetweenCountAndSuccess(t *testing.T) {
 	var hk armed
 	p := newPW(t, pwOptions{hooks: account.Hooks{BeforeVerify: hk.hook}})
 	u := passwordUser(t, p.mem, nil, "alice", "")
-	u.PasswordHash = doubleCostHash(t, goodPassword)
+	u.PasswordHash = olderProfileHash(t, goodPassword)
 	if err := p.mem.UpdateUser(t.Context(), u); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
 	}
@@ -668,7 +669,7 @@ func TestRehashOnSignIn(t *testing.T) {
 	t.Parallel()
 	seed := func(t *testing.T, p *pwFixture) (*access.User, access.Hash) {
 		u := passwordUser(t, p.mem, nil, "alice", "")
-		u.PasswordHash = doubleCostHash(t, goodPassword)
+		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := p.mem.UpdateUser(t.Context(), u); err != nil {
 			t.Fatalf("UpdateUser: %v", err)
 		}

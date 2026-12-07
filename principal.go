@@ -6,14 +6,12 @@ import (
 	"net/netip"
 	"slices"
 	"time"
-
-	"github.com/cplieger/access/internal/failreason"
 )
 
 // Principal is the outcome of authenticating one request.
 type Principal struct {
-	// AuthTime is the session's last primary sign-in or step-up; session
-	// principals only.
+	// AuthTime is the session's last primary sign-in or step-up, zero when
+	// unknown (Session.AuthTime); session principals only.
 	AuthTime time.Time
 	// IdleDeadline and AbsoluteDeadline are when this principal lapses if
 	// nothing else happens. A session's are its [SessionDeadlines]; a key's
@@ -112,21 +110,19 @@ func (p Principal) LogValue() slog.Value { //nolint:gocritic // hugeParam: a val
 	)...)
 }
 
-// RequireRecentAuth returns nil only for a principal for which IsSession is
-// true and whose AuthTime is within maxAge of now and not after it; every
-// other principal, a custom verifier's included, gets [ErrRecentAuthRequired].
-// The refusal of such a session over plain HTTP (Secure false) carries
-// [ReasonSignInAgain], since only a fresh sign-in refreshes its AuthTime. An
-// AuthTime after now is refused on purpose: this gate guards a sensitive
-// operation and fails closed where it cannot place the proof of a sign-in.
+// RequireRecentAuth returns nil only for a secure principal for which
+// IsSession is true and whose AuthTime is within maxAge of now and not after
+// it. A plain principal (Secure false) gets [ErrHTTPSRequired], so plain HTTP
+// never satisfies a recent sign-in; every other principal, a custom
+// verifier's included, gets [ErrRecentAuthRequired]. An AuthTime after now is
+// refused on purpose: this gate guards a sensitive operation and fails closed
+// where it cannot place the proof of a sign-in.
 func RequireRecentAuth(p Principal, maxAge time.Duration, now time.Time) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	switch {
-	case !p.IsSession():
-		return ErrRecentAuthRequired
-	case !p.AuthTime.Before(now.Add(-maxAge)) && !p.AuthTime.After(now):
-		return nil
 	case !p.Secure:
-		return failreason.Wrap(ErrRecentAuthRequired, failreason.SignInAgain)
+		return ErrHTTPSRequired
+	case p.IsSession() && !p.AuthTime.Before(now.Add(-maxAge)) && !p.AuthTime.After(now):
+		return nil
 	default:
 		return ErrRecentAuthRequired
 	}

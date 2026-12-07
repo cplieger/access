@@ -743,13 +743,13 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	})
 	t.Run("anonymous", func(t *testing.T) {
 		// A Policy that allows everything and a hasher that answers only
-		// ErrHashBusy: ErrSessionRequired is account's own refusal, before
-		// any hash, Policy call or write.
+		// ErrHashBusy: the zero Actor carries no secure principal, so
+		// account refuses it as plain before any hash, Policy call or write.
 		pol := &recordingPolicy{}
 		g := newFixture(t, options{edit: func(c *account.Config) { withBusyHasher(t)(c); c.Policy = pol }})
 		_, err := g.svc.CreateUser(ctx, account.Actor{}, account.NewUser{Username: "hank", Password: access.NewSecret(goodPassword)})
-		if !errors.Is(err, account.ErrSessionRequired) {
-			t.Errorf("CreateUser from the zero Actor = %v, want ErrSessionRequired", err)
+		if !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Errorf("CreateUser from the zero Actor = %v, want access.ErrHTTPSRequired", err)
 		}
 		if n := pol.calls(); n != 0 {
 			t.Errorf("Policy calls = %d, want 0", n)

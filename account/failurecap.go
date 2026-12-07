@@ -45,15 +45,15 @@ const untrustedRetry = time.Second
 // carries the durable count's result into the comparison and the success
 // Update.
 type passwordAttempt struct {
-	// lockedAt is the LockedAt this attempt's own count set; zero when its
-	// count set no lock.
-	lockedAt time.Time
 	// user is the name's user as the count Update read it; nil when no user
 	// has the name.
 	user     *access.User
+	res      *ratelimit.Reservation
 	verified access.Hash // the stored hash the comparison verified
 	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
-	res      *ratelimit.Reservation
+	// lockedAt is the LockedAt this attempt's own count set; zero when its
+	// count set no lock.
+	lockedAt time.Time
 	ref      FailureRef
 	// temporary is user's live temporary password as the count read it, and
 	// viaTemporary whether the compare verified it rather than PasswordHash.
@@ -105,7 +105,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		a.res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored password hash exceeds the hash budget and can never verify", "user_id", a.user.ID, "err", err)
+		s.logger().Error("account: a stored password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with until its user signs in and it is rehashed", "user_id", a.user.ID, "err", err)
 		a.res.Fail()
 		return ErrInvalidCredentials
 	case !ok && lockedBefore:
@@ -200,7 +200,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 	err = s.update(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
-		u, found, readErr := tx.UserByUsername(ctx, canonical)
+		u, found, readErr := userByName(ctx, tx, canonical)
 		if readErr != nil {
 			return readErr
 		}

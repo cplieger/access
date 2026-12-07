@@ -47,12 +47,12 @@ func censusPrincipals() []censusPrincipal {
 	}
 }
 
-// censusAnswer is the census cell for a principal calling op directly in a
-// PostureSecure world, with the three scopes set or empty: nil where the
-// call goes through. The zero principal is plain, so an operation refusing
-// plain HTTP there refuses it first.
+// censusAnswer is the census cell for a principal calling op directly,
+// with the three scopes set or empty: nil where the call goes through. The
+// zero principal is plain, so an operation refusing plain HTTP there
+// refuses it first.
 func censusAnswer(op *operation, scoped bool, who string) error {
-	if who == "zero" && plainRefusedUnder(op, access.PostureSecure) {
+	if who == "zero" && op.transport == plainRefused {
 		return access.ErrHTTPSRequired
 	}
 	sessionAnswer := func(passes ...string) error {

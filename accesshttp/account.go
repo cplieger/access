@@ -46,8 +46,10 @@ type accountAPI interface {
 	OIDCStart(c account.Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
 	OIDCStartLink(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
 	OIDCStartStepUp(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
-	OIDCFinish(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error)
+	OIDCStartConfirm(c account.Client, w http.ResponseWriter, r *http.Request) (string, error)
+	OIDCFinish(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error)
 	PendingOIDC(c account.Client, r *http.Request) (account.PendingLinkView, error)
+	EndPendingOIDC(w http.ResponseWriter)
 	LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error)
 	UnlinkOIDC(ctx context.Context, p access.Principal) error
 	CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string) (account.SignedIn, error)
@@ -91,7 +93,6 @@ type accountAPI interface {
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error
 	AdminRelinkOIDC(ctx context.Context, a account.Actor, userID int64, in account.TemporaryPasswordOptions) (account.IssuedTemporaryPassword, error)
 	SetTemporaryPassword(ctx context.Context, a account.Actor, userID int64, in account.TemporaryPasswordOptions) (account.IssuedTemporaryPassword, error)
-	TemporaryPasswordHTTPSOnly(issued account.IssuedTemporaryPassword) bool
 	ResetSecondFactor(ctx context.Context, a account.Actor, userID int64) error
 	SSOReadiness(ctx context.Context, a account.Actor, mode account.SSOMode) (account.Readiness, error)
 	ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error

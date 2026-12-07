@@ -3,8 +3,12 @@ package account_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -336,7 +340,10 @@ func TestRotateAPIKey(t *testing.T) {
 	t.Run("keys_admin_only", func(t *testing.T) {
 		t.Parallel()
 		w := newRotWorld(t, nil)
-		svc := newFixture(t, keyOptions(options{store: w.fs, edit: func(c *account.Config) { c.Now = w.clock.now }}, account.RolePolicy{KeysAdminOnly: true})).svc
+		// Another process over w's records, under KeysAdminOnly.
+		svc := newFixture(t, keyOptions(options{store: w.fs, edit: func(c *account.Config) {
+			c.Store, c.Now = &storeHandle{Store: c.Store}, w.clock.now
+		}}, account.RolePolicy{KeysAdminOnly: true})).svc
 		if _, err := svc.RotateAPIKey(t.Context(), account.As(w.sess), w.key.Key.ID); reason(err) != account.ReasonNotAdmin {
 			t.Errorf("a RoleUser's own rotation under KeysAdminOnly = %v, want not_admin", err)
 		}
@@ -385,4 +392,243 @@ func sameEvent(got, want account.Event) bool {
 	got.At, got.Seq = time.Time{}, 0
 	return got.Kind == want.Kind && got.UserID == want.UserID && got.KeyID == want.KeyID && got.Actor == want.Actor &&
 		slices.Equal(got.SessionIDs, want.SessionIDs)
+}
+
+// verifiesAs reports whether plaintext authenticates through authn as key id.
+func verifiesAs(t *testing.T, authn *access.Authenticator, plaintext access.Secret, id int64) bool {
+	t.Helper()
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
+	req.Header.Set("Authorization", "Bearer "+plaintext.Reveal())
+	p, err := authn.Authenticate(req)
+	return err == nil && p.KeyID == id
+}
+
+// TestRotateAPIKeyConcurrent checks the rotation contract of
+// docs/primitives.md "API keys" when a rotation meets a revoke, a second
+// rotation or a restart: at most two secrets ever verify, a revoke ends
+// every secret, and the overlap's end is the first rotation's.
+func TestRotateAPIKeyConcurrent(t *testing.T) {
+	t.Parallel()
+	gone := func(t *testing.T, w rotWorld, secrets ...access.Secret) {
+		t.Helper()
+		if keys := keysOf(t, w.f.mem, w.alice.ID); len(keys) != 0 {
+			t.Errorf("alice's keys after the revoke = %v, want none", keyIDs(keys))
+		}
+		for i, sec := range secrets {
+			if w.grants(t, sec, w.key.Key.ID) {
+				t.Errorf("secret %d verifies after the revoke, want every secret ended", i)
+			}
+		}
+	}
+	revoke := func(w rotWorld) error {
+		return w.f.svc.RevokeAnyAPIKey(context.Background(), account.OutOfBand("admin socket"), w.key.Key.ID)
+	}
+	t.Run("revoke_commits_while_a_rotation_is_in_flight", func(t *testing.T) {
+		t.Parallel()
+		w := newRotWorld(t, nil)
+		entered, release := w.fs.holdUpdate()
+		done := make(chan error, 1)
+		go func() {
+			_, err := w.f.svc.RotateAPIKey(context.Background(), account.OutOfBand("admin socket"), w.key.Key.ID)
+			done <- err
+		}()
+		<-entered
+		if err := revoke(w); err != nil {
+			t.Fatalf("RevokeAnyAPIKey = %v", err)
+		}
+		release()
+		if err := <-done; !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("a rotation committing after the revoke = %v, want ErrNotFound", err)
+		}
+		if n := len(eventsOf(w.f.events, account.EventKeyRotated)); n != 0 {
+			t.Errorf("EventKeyRotated = %d, want none", n)
+		}
+		gone(t, w, w.key.Plaintext)
+	})
+	t.Run("revoke_inside_the_overlap", func(t *testing.T) {
+		t.Parallel()
+		w := newRotWorld(t, nil)
+		rot := w.rotate(t)
+		if !w.grants(t, w.key.Plaintext, w.key.Key.ID) {
+			t.Fatal("the superseded secret does not verify inside the overlap")
+		}
+		if err := revoke(w); err != nil {
+			t.Fatalf("RevokeAnyAPIKey = %v", err)
+		}
+		gone(t, w, w.key.Plaintext, rot.Plaintext)
+	})
+	t.Run("rotate_against_revoke", func(t *testing.T) {
+		t.Parallel()
+		for range 8 {
+			w := newRotWorld(t, nil)
+			start := make(chan struct{})
+			var (
+				wg     sync.WaitGroup
+				rot    account.RotatedKey
+				rotErr error
+				revErr error
+			)
+			wg.Go(func() {
+				<-start
+				rot, rotErr = w.f.svc.RotateAPIKey(context.Background(), account.OutOfBand("admin socket"), w.key.Key.ID)
+			})
+			wg.Go(func() {
+				<-start
+				revErr = revoke(w)
+			})
+			close(start)
+			wg.Wait()
+			if revErr != nil {
+				t.Fatalf("RevokeAnyAPIKey = %v, want the revoke to win in either order", revErr)
+			}
+			secrets := []access.Secret{w.key.Plaintext}
+			switch {
+			case rotErr == nil:
+				secrets = append(secrets, rot.Plaintext)
+			case !errors.Is(rotErr, account.ErrNotFound):
+				t.Errorf("RotateAPIKey = %v, want nil or ErrNotFound", rotErr)
+			}
+			gone(t, w, secrets...)
+		}
+	})
+	t.Run("two_rotations_in_one_second", func(t *testing.T) {
+		t.Parallel()
+		for _, order := range []string{"held", "free"} {
+			t.Run(order, func(t *testing.T) {
+				t.Parallel()
+				w := newRotWorld(t, nil)
+				var a, b account.RotatedKey
+				var errA, errB error
+				if order == "held" {
+					entered, release := w.fs.holdUpdate()
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						a, errA = w.f.svc.RotateAPIKey(context.Background(), account.OutOfBand("admin socket"), w.key.Key.ID)
+					}()
+					<-entered
+					w.clock.add(500 * time.Millisecond)
+					b, errB = w.f.svc.RotateAPIKey(t.Context(), account.OutOfBand("admin socket"), w.key.Key.ID)
+					release()
+					<-done
+				} else {
+					var wg sync.WaitGroup
+					start := make(chan struct{})
+					wg.Go(func() {
+						<-start
+						a, errA = w.f.svc.RotateAPIKey(context.Background(), account.OutOfBand("admin socket"), w.key.Key.ID)
+					})
+					wg.Go(func() {
+						<-start
+						b, errB = w.f.svc.RotateAPIKey(context.Background(), account.OutOfBand("admin socket"), w.key.Key.ID)
+					})
+					close(start)
+					wg.Wait()
+				}
+				if errA != nil || errB != nil {
+					t.Fatalf("the two rotations = %v, %v; want both committed", errA, errB)
+				}
+				k := w.stored(t, w.alice.ID, w.key.Key.ID)
+				if !k.PreviousHash.Equal(w.key.Key.KeyHash) {
+					t.Error("the stored previous secret is not the deployed one, so a second rotation cut the clients off")
+				}
+				first := a.Key.PreviousUntil
+				if b.Key.PreviousUntil.Before(first) {
+					first = b.Key.PreviousUntil
+				}
+				if !k.PreviousUntil.Equal(first) {
+					t.Errorf("PreviousUntil = %v, want the first rotation's deadline %v", k.PreviousUntil, first)
+				}
+				if !w.grants(t, w.key.Plaintext, w.key.Key.ID) {
+					t.Error("the deployed secret stopped verifying inside the overlap")
+				}
+				aLive, bLive := w.grants(t, a.Plaintext, w.key.Key.ID), w.grants(t, b.Plaintext, w.key.Key.ID)
+				if aLive == bLive {
+					t.Errorf("new secrets verifying: first %t, second %t; want exactly the last committed one", aLive, bLive)
+				}
+				if live := map[bool]account.RotatedKey{true: a, false: b}[aLive]; !k.KeyHash.Equal(live.Key.KeyHash) {
+					t.Error("the verifying new secret is not the stored KeyHash")
+				}
+				if n := len(eventsOf(w.f.events, account.EventKeyRotated)); n != 2 {
+					t.Errorf("EventKeyRotated = %d, want 2", n)
+				}
+			})
+		}
+	})
+	t.Run("restart_inside_the_overlap", func(t *testing.T) {
+		t.Parallel()
+		synctest.Test(t, func(t *testing.T) {
+			f := newFixture(t, keyOptions(options{}, nil))
+			mustOwner(t, f.mem, "root")
+			alice := mustUser(t, f.mem, "alice", access.RoleUser)
+			created, err := f.svc.CreateAPIKey(t.Context(), account.OutOfBand("cli"), alice.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+			if err != nil {
+				t.Fatalf("CreateAPIKey = %v", err)
+			}
+			id := created.Key.ID
+			if !verifiesAs(t, f.authn, created.Plaintext, id) {
+				t.Fatal("the new key does not verify")
+			}
+			first, err := f.svc.RotateAPIKey(t.Context(), account.OutOfBand("cli"), id)
+			if err != nil {
+				t.Fatalf("RotateAPIKey = %v", err)
+			}
+			deadline := first.Key.PreviousUntil
+			if want := time.Now().Add(time.Hour); !deadline.Equal(want) {
+				t.Fatalf("PreviousUntil = %v, want the 1h default %v", deadline, want)
+			}
+			time.Sleep(30 * time.Minute)
+			if err := f.svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown = %v", err)
+			}
+			cfg := ownAuthenticator(t, f.cfg)
+			cfg.Rules = func() account.Rules {
+				r := keyRules()
+				r.KeyRotationOverlap = 24 * time.Hour
+				return r
+			}
+			svc, err := account.New(t.Context(), cfg)
+			if err != nil {
+				t.Fatalf("New after the restart = %v", err)
+			}
+			t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
+			if !verifiesAs(t, cfg.Authenticator, created.Plaintext, id) {
+				t.Error("the deployed secret stopped verifying at the restart")
+			}
+			second, err := svc.RotateAPIKey(t.Context(), account.OutOfBand("cli"), id)
+			if err != nil {
+				t.Fatalf("RotateAPIKey after the restart = %v", err)
+			}
+			if !second.Key.PreviousUntil.Equal(deadline) {
+				t.Errorf("PreviousUntil after a rotation under a 24h overlap = %v, want the first deadline %v", second.Key.PreviousUntil, deadline)
+			}
+			time.Sleep(time.Until(deadline) - time.Second)
+			synctest.Wait()
+			if !verifiesAs(t, cfg.Authenticator, created.Plaintext, id) {
+				t.Error("the deployed secret stopped verifying before the deadline, across the sweeps since the restart")
+			}
+			if verifiesAs(t, cfg.Authenticator, first.Plaintext, id) {
+				t.Error("the first rotation's unused secret verifies after a second rotation replaced it")
+			}
+			time.Sleep(2 * time.Second)
+			if verifiesAs(t, cfg.Authenticator, created.Plaintext, id) {
+				t.Error("the deployed secret verifies past the first rotation's deadline")
+			}
+			if !verifiesAs(t, cfg.Authenticator, second.Plaintext, id) {
+				t.Error("the newest secret does not verify")
+			}
+			if err := svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown = %v", err)
+			}
+			again := ownAuthenticator(t, cfg)
+			third, err := account.New(t.Context(), again)
+			if err != nil {
+				t.Fatalf("a second restart = %v", err)
+			}
+			t.Cleanup(func() { _ = third.Shutdown(context.Background()) })
+			if verifiesAs(t, again.Authenticator, created.Plaintext, id) {
+				t.Error("a restart past the deadline revived the superseded secret")
+			}
+		})
+	})
 }

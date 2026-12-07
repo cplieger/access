@@ -122,9 +122,8 @@ function oneEdit(runes: readonly string[]): boolean {
 
 /**
  * Whether value looks like a temporary password: the display form anywhere in it, a run of 16
- * symbols whose check passes, or the whole value within one edit of one. A plain sign-in screen
- * whose state has temporary_password_https_only checks it before loginPassword and, when it is
- * true, sends nothing and points to the HTTPS address. It reads no store and sends no request.
+ * symbols whose check passes, or the whole value within one edit of one. It reads no store and
+ * sends no request.
  */
 export function looksLikeTemporaryPassword(value: string): boolean {
   const trimmed = value.trim();

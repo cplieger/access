@@ -17,7 +17,25 @@ import (
 
 // regRules is Rules with registration in mode and the rule as given.
 func regRules(mode account.RegistrationMode, rule bool) account.Rules {
-	return account.Rules{Registration: mode, RequireSecondFactor: rule, SetupTokenRequired: tokenless}
+	return account.Rules{Registration: mode, RequireSecondFactor: rule, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
+}
+
+// newRegSF is newSF over a store whose owner setup is done: it holds root,
+// the owner, so a registration may create an account.
+func newRegSF(t *testing.T, r account.Rules, o pwOptions) *sfFixture {
+	t.Helper()
+	f := newSF(t, r, o)
+	mustOwner(t, f.mem, "root")
+	return f
+}
+
+// requireNoRegistrant fails when a refused registration created an account
+// beside newRegSF's owner.
+func requireNoRegistrant(t *testing.T, s account.Store) {
+	t.Helper()
+	if n, err := s.UserCount(t.Context()); err != nil || n != 1 {
+		t.Fatalf("users = %d, %v; want the owner alone", n, err)
+	}
 }
 
 // newcomer is a registration of name with goodPassword.
@@ -85,7 +103,7 @@ func TestRegistrationModes(t *testing.T) {
 	})
 	t.Run("open_rule_off_signs_in", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer"))
 		if err != nil || out.Pending != nil || out.Waiting != nil {
 			t.Fatalf("RegisterPassword = %+v, %v; want a sign-in", out, err)
@@ -97,7 +115,7 @@ func TestRegistrationModes(t *testing.T) {
 	})
 	t.Run("approval_rule_off_waits", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer"))
 		if err != nil || out.Pending != nil || out.SignedIn.User != nil || !out.SignedIn.Token.IsZero() || !out.SignedIn.DeviceCookie.IsZero() {
 			t.Fatalf("RegisterPassword = %+v, %v; want a waiting answer with no session or device cookie", out, err)
@@ -112,13 +130,13 @@ func TestRegistrationModes(t *testing.T) {
 	})
 	t.Run("open_rule_on_drafts_then_signs_in", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaRegistration || got.UserID != 0 {
 			t.Fatalf("the ticket = %+v, %t; want a registration's draft with no user", got, ok)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 		in, _, err := pendingEnrolTOTP(t, f, localClient, p.Ticket)
 		if err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
@@ -130,7 +148,7 @@ func TestRegistrationModes(t *testing.T) {
 	})
 	t.Run("approval_rule_on_end_to_end", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationApproval, true), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationApproval, true), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, p.Ticket)
@@ -160,7 +178,7 @@ func TestRegistrationModes(t *testing.T) {
 	for _, rule := range []bool{false, true} {
 		t.Run(fmt.Sprintf("passkey_open_rule_%t", rule), func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, regRules(account.RegistrationOpen, rule), pwOptions{})
+			f := newRegSF(t, regRules(account.RegistrationOpen, rule), pwOptions{})
 			out, err := registerPasskey(t, f, localClient, "newcomer", accesstest.NewPasskeyDevice(t))
 			if err != nil || out.Waiting != nil {
 				t.Fatalf("RegisterPasskeyFinish (rule %t) = %+v, %v; want a sign-in, since a passkey meets the rule", rule, out, err)
@@ -172,7 +190,7 @@ func TestRegistrationModes(t *testing.T) {
 		})
 		t.Run(fmt.Sprintf("passkey_approval_rule_%t", rule), func(t *testing.T) {
 			t.Parallel()
-			f := newSF(t, regRules(account.RegistrationApproval, rule), pwOptions{})
+			f := newRegSF(t, regRules(account.RegistrationApproval, rule), pwOptions{})
 			out, err := registerPasskey(t, f, localClient, "newcomer", accesstest.NewPasskeyDevice(t))
 			if err != nil || out.SignedIn.User != nil {
 				t.Fatalf("RegisterPasskeyFinish (rule %t) = %+v, %v; want a waiting answer", rule, out, err)
@@ -192,7 +210,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	t.Parallel()
 	t.Run("plain_refused", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		if _, err := f.svc.RegisterPassword(t.Context(), plainClientOf(), newcomer("newcomer")); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("RegisterPassword over plain HTTP = %v, want access.ErrHTTPSRequired (as invite acceptance)", err)
 		}
@@ -202,22 +220,22 @@ func TestRegistrationRefusals(t *testing.T) {
 		if _, err := f.svc.RegisterPasskeyFinish(t.Context(), plainClientOf(), "none", bytes.NewReader(nil)); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("RegisterPasskeyFinish over plain HTTP = %v, want access.ErrHTTPSRequired", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 	})
 	// NIST SP 800-63B-4 §3.1.1.2: a password of at least 15 characters.
 	t.Run("short_password", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		in := account.Registration{Username: "newcomer", Password: access.NewSecret("fourteen-chars")}
 		var pe *access.PasswordError
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, in); !errors.As(err, &pe) || pe.Reason != access.PasswordTooShort {
 			t.Errorf("RegisterPassword with 14 characters = %v, want too_short", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 	})
 	t.Run("password_against_username", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
 		in := account.Registration{Username: "longnewcomername", Password: access.NewSecret("longnewcomername-2024")}
 		var pe *access.PasswordError
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, in); !errors.As(err, &pe) || pe.Reason != access.PasswordContainsUsername {
@@ -226,7 +244,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	})
 	t.Run("taken_username", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("alice")); !errors.Is(err, account.ErrUsernameTaken) {
 			t.Errorf("RegisterPassword of a taken name = %v, want ErrUsernameTaken", err)
@@ -237,7 +255,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	})
 	t.Run("sso_only", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		setMode(t, f.mem, account.SSOOnly)
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer")); !errors.Is(err, account.ErrSSOOnly) {
 			t.Errorf("RegisterPassword under SSOOnly = %v, want ErrSSOOnly", err)
@@ -245,11 +263,11 @@ func TestRegistrationRefusals(t *testing.T) {
 		if _, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer", Origin: f.origin}); !errors.Is(err, account.ErrSSOOnly) {
 			t.Errorf("RegisterPasskeyBegin under SSOOnly = %v, want ErrSSOOnly", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 	})
 	t.Run("sso_only_since_the_begin", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer", Origin: f.origin})
 		if err != nil {
 			t.Fatalf("RegisterPasskeyBegin = %v", err)
@@ -259,21 +277,21 @@ func TestRegistrationRefusals(t *testing.T) {
 		if _, err := f.svc.RegisterPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrSSOOnly) {
 			t.Errorf("RegisterPasskeyFinish after ApplySSO(only) = %v, want ErrSSOOnly", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 	})
 	t.Run("policy_refuses", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{edit: func(c *account.Config) { c.Policy = refuseRegistration{} }})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{edit: func(c *account.Config) { c.Policy = refuseRegistration{} }})
 		if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer")); !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("RegisterPassword under a Policy refusing ViaRegistration = %v, want ErrPolicyRefused", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 	})
 	t.Run("waiting_cap", func(t *testing.T) {
 		t.Parallel()
 		r := regRules(account.RegistrationApproval, false)
 		r.MaxWaitingRegistrations = 1
-		f := newSF(t, r, pwOptions{})
+		f := newRegSF(t, r, pwOptions{})
 		if out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("first")); err != nil || out.Waiting == nil {
 			t.Fatalf("the first registration = %+v, %v; want it waiting", out, err)
 		}
@@ -289,7 +307,7 @@ func TestRegistrationRefusals(t *testing.T) {
 	})
 	t.Run("default_cap_is_50", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
 		for i := range account.DefaultMaxWaitingRegistrations {
 			u := mustUser(t, f.mem, "waiting"+string(rune('a'+i/26))+string(rune('a'+i%26)), access.RoleUser)
 			u.Enabled, u.WaitingApproval = false, true
@@ -305,7 +323,7 @@ func TestRegistrationRefusals(t *testing.T) {
 		t.Parallel()
 		r := regRules(account.RegistrationApproval, true)
 		r.MaxWaitingRegistrations = 1
-		f := newSF(t, r, pwOptions{})
+		f := newRegSF(t, r, pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("drafted"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		if _, err := registerPasskey(t, f, localClient, "other", accesstest.NewPasskeyDevice(t)); err != nil {
@@ -320,21 +338,21 @@ func TestRegistrationRefusals(t *testing.T) {
 	})
 	t.Run("closed_since_the_draft", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("drafted"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		f.set(regRules(account.RegistrationOff, true))
 		if err := pendingEnrolTOTPRaw(t, f, localClient, p.Ticket); !errors.Is(err, account.ErrRegistrationClosed) {
 			t.Errorf("the draft's finish after the mode went off = %v, want ErrRegistrationClosed", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 		if live(f, p.Ticket) {
 			t.Error("a finish refused as closed kept its ticket")
 		}
 	})
 	t.Run("approval_since_the_draft", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
+		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{})
 		out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("drafted"))
 		p := pending(t, account.LoginResult{Pending: out.Pending}, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 		f.set(regRules(account.RegistrationApproval, true))
@@ -444,10 +462,9 @@ func TestCheckRulesRegistration(t *testing.T) {
 	}
 }
 
-// TestSSOOnlyRefusedWhileRegistrationOn: CheckSSOReady, and
-// so ApplySSO, refuses SSOOnly while Rules has either registration mode,
-// with ReasonRegistrationEnabled, and the other modes are not refused for
-// it.
+// TestSSOOnlyRefusedWhileRegistrationOn: SSOReadiness and ApplySSO refuse
+// SSOOnly while Rules has either registration mode, with
+// ReasonRegistrationEnabled, and the other modes are not refused for it.
 func TestSSOOnlyRefusedWhileRegistrationOn(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {
@@ -468,7 +485,7 @@ func TestSSOOnlyRefusedWhileRegistrationOn(t *testing.T) {
 func TestStateRegistration(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []account.RegistrationMode{account.RegistrationOff, account.RegistrationOpen, account.RegistrationApproval} {
-		f := newSF(t, regRules(mode, false), pwOptions{})
+		f := newRegSF(t, regRules(mode, false), pwOptions{})
 		for _, c := range []account.Client{localClient, plainClientOf()} {
 			if st, err := f.svc.State(t.Context(), c); err != nil || st.Registration != mode {
 				t.Errorf("State.Registration (secure %t) = %v, %v; want %v", c.Secure, st.Registration, err, mode)
@@ -523,7 +540,7 @@ func TestApproveRegistration(t *testing.T) {
 // sign in.
 func TestWaitingFieldDropped(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
+	f := newRegSF(t, regRules(account.RegistrationApproval, false), pwOptions{})
 	out, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer"))
 	if err != nil || out.Waiting == nil {
 		t.Fatalf("RegisterPassword = %+v, %v", out, err)
@@ -602,7 +619,7 @@ func TestRegistrationRequestLimit(t *testing.T) {
 			h := &hibp{}
 			r := regRules(account.RegistrationOpen, rule)
 			r.Breach = account.BreachFailOpen
-			f := newSF(t, r, pwOptions{limiter: defaultRequest, edit: func(c *account.Config) { c.Breach = &http.Client{Transport: h} }})
+			f := newRegSF(t, r, pwOptions{limiter: defaultRequest, edit: func(c *account.Config) { c.Breach = &http.Client{Transport: h} }})
 			limit := ratelimit.DefaultConfig().Request.Limit
 			for i := range limit {
 				if _, err := f.svc.RegisterPassword(t.Context(), clientAt(1), newcomer(fmt.Sprintf("newcomer%d", i))); err != nil {
@@ -623,18 +640,18 @@ func TestRegistrationRequestLimit(t *testing.T) {
 	oneRequest := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	t.Run("refused_password_call_spends_a_slot", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
 		if _, err := f.svc.RegisterPassword(t.Context(), clientAt(1), newcomer("two words")); !errors.As(err, new(*account.UsernameError)) {
 			t.Fatalf("an invalid username = %v, want a UsernameError", err)
 		}
 		if _, err := f.svc.RegisterPassword(t.Context(), clientAt(1), newcomer("newcomer")); !requestRefused(err) {
 			t.Errorf("the next registration = %v, want the request refusal", err)
 		}
-		requireNoUsers(t, f.mem)
+		requireNoRegistrant(t, f.mem)
 	})
 	t.Run("refused_passkey_begin_spends_a_slot", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
 		begin := func(name string) error {
 			_, err := f.svc.RegisterPasskeyBegin(t.Context(), clientAt(1), account.RegistrationPasskey{Username: name, Origin: f.origin})
 			return err
@@ -648,7 +665,7 @@ func TestRegistrationRequestLimit(t *testing.T) {
 	})
 	t.Run("transport_refusal_spends_nothing", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
 		plain := clientAt(1)
 		plain.Secure = false
 		if _, err := f.svc.RegisterPassword(t.Context(), plain, newcomer("newcomer")); !errors.Is(err, access.ErrHTTPSRequired) {
@@ -660,7 +677,7 @@ func TestRegistrationRequestLimit(t *testing.T) {
 	})
 	t.Run("finish_spends_nothing", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
+		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{limiter: oneRequest})
 		if _, err := registerPasskey(t, f, clientAt(1), "newcomer", accesstest.NewPasskeyDevice(t)); err != nil {
 			t.Errorf("a begin and its finish on one slot = %v, want the account", err)
 		}
@@ -669,7 +686,7 @@ func TestRegistrationRequestLimit(t *testing.T) {
 	// draft list's cap and evicts no other registrant's draft.
 	t.Run("flood_evicts_no_other_draft", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, regRules(account.RegistrationOpen, true), pwOptions{limiter: defaultRequest})
+		f := newRegSF(t, regRules(account.RegistrationOpen, true), pwOptions{limiter: defaultRequest})
 		out, err := f.svc.RegisterPassword(t.Context(), clientAt(2), newcomer("bystander"))
 		if err != nil || out.Pending == nil {
 			t.Fatalf("the bystander's registration = %+v, %v, want a draft", out, err)

@@ -147,7 +147,7 @@ func serveAdminTemporaryPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	writeTemporaryPassword(h, c, issued)
+	writeTemporaryPassword(c, issued)
 	return nil
 }
 
@@ -155,13 +155,11 @@ func temporaryPasswordOptions(req TemporaryPasswordOptions) account.TemporaryPas
 	return account.TemporaryPasswordOptions{TTL: units(req.TTLHours, time.Hour), RevokePasskeys: req.RevokePasskeys, KeepKeys: req.KeepKeys}
 }
 
-// writeTemporaryPassword answers issued once, https_only read after the
-// issue commits (account owns why).
-func writeTemporaryPassword(h *Handler, c *call, issued account.IssuedTemporaryPassword) {
+// writeTemporaryPassword answers issued once.
+func writeTemporaryPassword(c *call, issued account.IssuedTemporaryPassword) {
 	c.answer(TemporaryPasswordResponse{
 		ExpiresAt: issued.ExpiresAt, Password: issued.Password.Reveal(),
-		HTTPSOrigin: issued.HTTPSOrigin, HTTPSOnly: h.acct.TemporaryPasswordHTTPSOnly(issued),
-		Dormant: issued.Dormant, PasswordKept: issued.PasswordKept,
+		HTTPSOrigin: issued.HTTPSOrigin, Dormant: issued.Dormant, PasswordKept: issued.PasswordKept,
 	})
 }
 
@@ -176,7 +174,7 @@ func serveAdminOIDCRelink(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	writeTemporaryPassword(h, c, issued)
+	writeTemporaryPassword(c, issued)
 	return nil
 }
 

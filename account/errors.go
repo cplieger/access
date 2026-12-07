@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/failreason"
 )
 
 // Errors a store returns for caller faults. An operation answers one only
@@ -69,6 +68,11 @@ var (
 	// ErrPendingTooLarge is a not-linked callback whose pending link does
 	// not fit its cookie; no cookie is set.
 	ErrPendingTooLarge = errors.New("account: the pending link does not fit its cookie")
+	// ErrConfirmRequired is a pending link whose carried claims cannot
+	// decide the Rules as they stand: one the Rules name is not carried, or
+	// the claims were narrowed for other Rules. A new provider sign-in
+	// carries what the Rules read now.
+	ErrConfirmRequired = errors.New("account: the pending link needs a new provider sign-in")
 	// ErrUnknownScope is a key scope outside Rules.Scopes.
 	ErrUnknownScope = errors.New("account: unknown key scope")
 	// ErrBreachCheckUnavailable is access's sentinel, so either name matches
@@ -113,7 +117,7 @@ var (
 	// ErrTOTPDisabled is a TOTP operation under Rules.DisableTOTP.
 	ErrTOTPDisabled = errors.New("account: authenticator apps are turned off")
 	// ErrRegistrationClosed is a registration while Rules.Registration is
-	// off.
+	// off, or before owner setup.
 	ErrRegistrationClosed = errors.New("account: registration is closed")
 	// ErrRegistrationFull is a registration while the waiting accounts are
 	// at Rules.MaxWaitingRegistrations.
@@ -129,11 +133,6 @@ var (
 	// ErrSSOOnly is a local-method operation the stored SSO mode forbids
 	// for the user.
 	ErrSSOOnly = errors.New("account: the identity provider is this account's only sign-in")
-	// ErrTemporaryPasswordExposed is a password sign-in that matched a
-	// temporary password over plain HTTP where its path cannot finish; the
-	// secret crossed in clear, so the sign-in deleted it. It matches
-	// access.ErrHTTPSRequired.
-	ErrTemporaryPasswordExposed = failreason.Wrap(fmt.Errorf("account: a temporary password sent over plain HTTP is cancelled: %w", access.ErrHTTPSRequired), failreason.TemporaryPasswordExposed)
 	// ErrSSOLinked is a temporary password for a linked user whose local
 	// methods the stored mode keeps dormant, which could neither sign in nor
 	// link; it matches ErrSSOOnly.

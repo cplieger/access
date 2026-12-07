@@ -47,6 +47,19 @@ func (f *oidcFixture) signInFlow(t testing.TB) callback {
 	return f.rig.signInFlow(t, f.svc)
 }
 
+// confirmed is cookie's proof renewed by a creation's confirm through f's
+// rig.
+func (f *oidcFixture) confirmed(t testing.TB, cookie *http.Cookie) *http.Cookie {
+	t.Helper()
+	return f.rig.confirmed(t, f.svc, cookie)
+}
+
+// confirmedAs is confirmed from a browser holding p's session.
+func (f *oidcFixture) confirmedAs(t testing.TB, cookie *http.Cookie, p access.Principal) *http.Cookie {
+	t.Helper()
+	return f.rig.confirmedAs(t, f.svc, cookie, p)
+}
+
 // sessionFlow is a link or step-up f's Service began from p's session that
 // f's rig answered.
 func (f *oidcFixture) sessionFlow(t testing.TB, start sessionStart, p access.Principal) callback {
@@ -60,7 +73,7 @@ func liveSession(t testing.TB, u *access.User) access.Session {
 	now := time.Now()
 	return access.Session{
 		ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword,
-		CreatedAt: now, LastActivity: now, AuthTime: now, Secure: true,
+		CreatedAt: now, LastActivity: now, AuthTime: now,
 	}
 }
 
@@ -73,11 +86,11 @@ func TestOIDCSignIn(t *testing.T) {
 	t.Parallel()
 	t.Run("linked", func(t *testing.T) {
 		t.Parallel()
+		start := time.Now()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		linkIdentity(t, f.mem, u, f.rig.identity())
 		cb := f.signInFlow(t)
-		start := time.Now()
 		out, err := f.complete(t, localClient, cb)
 		if err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
@@ -89,9 +102,10 @@ func TestOIDCSignIn(t *testing.T) {
 			t.Errorf("Redirect = %q, want the sealed /home", out.Redirect)
 		}
 		sess := storedSession(t, f.mem, u.ID, out.SignedIn.Session.ID)
-		if sess.AuthMethod != access.MethodOIDC || sess.AuthTime.Before(start) {
-			t.Errorf("stored session = %+v, want a full OIDC session signed in now", sess)
+		if sess.AuthMethod != access.MethodOIDC {
+			t.Errorf("stored session = %+v, want a full OIDC session", sess)
 		}
+		authTimeIn(t, "stored", sess.AuthTime, start, time.Now(), 0)
 		if pr, err := f.authenticate(t.Context(), out.SignedIn.Token); err != nil || pr.User.ID != u.ID {
 			t.Errorf("Authenticate(the issued token) = %v, %v; want alice", pr.User, err)
 		}
@@ -342,18 +356,24 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 }
 
 // pendingFixture is an oidcFixture over an IdP for subject-y, with alice
-// holding a password and the pending cookie a callback for subject-y set.
+// holding a password.
 type pendingFixture struct {
 	*oidcFixture
-	u       *access.User
-	pending *http.Cookie
+	u *access.User
 }
 
 func newPendingFixture(t *testing.T, o pwOptions) *pendingFixture {
 	t.Helper()
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), o)
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-	return &pendingFixture{oidcFixture: f, u: u, pending: notLinked(t, f.svc, localClient, f.signInFlow(t))}
+	return &pendingFixture{oidcFixture: f, u: u}
+}
+
+// linkable is f's identity's pending cookie, set in a browser holding p's
+// session, confirmed there through f's rig.
+func (f *pendingFixture) linkable(t *testing.T, p access.Principal) *http.Cookie {
+	t.Helper()
+	return f.confirmedAs(t, account.PendingCookie(t, f.svc, account.PendingState{Identity: f.rig.identity(), Session: p.SessionTokenHash()}), p)
 }
 
 // linkPending is LinkPendingOIDC of cookie for p on f, and the cookie it
@@ -372,7 +392,7 @@ func TestOIDCPendingLink(t *testing.T) {
 		t.Parallel()
 		f := newPendingFixture(t, pwOptions{})
 		pr, old := f.signedInVia(t, f.u, access.MethodPassword)
-		is, view, cleared, err := f.linkPending(t, pr, f.pending)
+		is, view, cleared, err := f.linkPending(t, pr, f.linkable(t, pr))
 		if err != nil {
 			t.Fatalf("LinkPendingOIDC = %v", err)
 		}
@@ -407,17 +427,18 @@ func TestOIDCPendingLink(t *testing.T) {
 		kept    access.OIDCIdentity // the link alice still holds
 	}{
 		{name: "stale_session", want: access.ErrRecentAuthRequired, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
-			return f.sessionPrincipal(t, f.u, time.Now().Add(-time.Hour)), f.pending
+			pr := f.sessionPrincipal(t, f.u, time.Now().Add(-time.Hour))
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "identity_taken", want: account.ErrOIDCIdentityTaken, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			linkIdentity(t, f.mem, passwordUser(t, f.mem, nil, "bob", ""), f.rig.identity())
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "already_linked", want: account.ErrAlreadyLinked, kept: identityX, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			linkIdentity(t, f.mem, f.u, identityX)
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "no_cookie", want: account.ErrNotFound, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
@@ -439,14 +460,14 @@ func TestOIDCPendingLink(t *testing.T) {
 			if err := f.mem.UpdateUser(t.Context(), u); err != nil {
 				t.Fatalf("UpdateUser: %v", err)
 			}
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 		{name: "session_ended", want: account.ErrSessionGone, arrange: func(t *testing.T, f *pendingFixture) (access.Principal, *http.Cookie) {
 			pr, _ := f.signedInVia(t, f.u, access.MethodPassword)
 			if err := f.mem.DeleteSession(t.Context(), access.SessionRef{ID: pr.SessionID, UserID: f.u.ID}); err != nil {
 				t.Fatalf("DeleteSession: %v", err)
 			}
-			return pr, f.pending
+			return pr, f.linkable(t, pr)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -481,24 +502,8 @@ func TestOIDCPendingLink(t *testing.T) {
 // holding a password.
 func linkFixture(t *testing.T, o pwOptions) (*oidcFixture, *access.User) {
 	t.Helper()
-	return linkFixtureAt(t, o, 0)
-}
-
-// linkFixtureAt is linkFixture with the IdP and the Provider on a clock
-// offset from the Service's.
-func linkFixtureAt(t *testing.T, o pwOptions, offset time.Duration) (*oidcFixture, *access.User) {
-	t.Helper()
-	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: new("subject-y"), Now: clockAt(offset)}), o)
+	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Subject: new("subject-y")}), o)
 	return f, passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-}
-
-// clockAt is the wall clock moved by offset; nil, the Provider's and the
-// IdP's default, for no offset.
-func clockAt(offset time.Duration) func() time.Time {
-	if offset == 0 {
-		return nil
-	}
-	return func() time.Time { return time.Now().Add(offset) }
 }
 
 // reshapeSession stores sess, edited by edit, in place of its stored
@@ -542,10 +547,12 @@ func TestOIDCLinkIntent(t *testing.T) {
 	})
 	t.Run("recent_auth_rule", func(t *testing.T) {
 		t.Parallel()
-		f, u := linkFixtureAt(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RecentAuth = 30 * time.Minute })}, -20*time.Minute)
-		p, _ := f.signedInVia(t, u, access.MethodPassword)
+		f, u := linkFixture(t, pwOptions{rules: rulesWith(func(r *account.Rules) { r.RecentAuth = 30 * time.Minute })})
+		sess := liveSession(t, u)
+		sess.AuthTime = time.Now().Add(-20 * time.Minute)
+		p, _ := f.principalOf(t, &sess)
 		if out, err := f.complete(t, localClient, f.sessionFlow(t, startLink, p)); err != nil || out.Kind != account.OutcomeLinked {
-			t.Errorf("a flow begun 20m ago under RecentAuth 30m = %+v, %v; want Linked", out, err)
+			t.Errorf("a session signed in 20m ago under RecentAuth 30m = %+v, %v; want Linked", out, err)
 		}
 	})
 	identityX := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "subject-x"}
@@ -557,7 +564,6 @@ func TestOIDCLinkIntent(t *testing.T) {
 		want      error
 		name      string
 		kept      access.OIDCIdentity
-		clock     time.Duration // the IdP's and the Provider's clock, offset from the Service's
 		admin     bool
 	}{
 		{name: "revoked_mid_flight", want: account.ErrSessionGone, after: func(t *testing.T, f *oidcFixture, u *access.User, sess access.Session) {
@@ -581,8 +587,12 @@ func TestOIDCLinkIntent(t *testing.T) {
 		{name: "another_users_session", want: account.ErrSessionGone, principal: func(t *testing.T, f *oidcFixture, p *access.Principal) {
 			p.User = passwordUser(t, f.mem, nil, "bob", "")
 		}},
-		{name: "stale_flow", want: access.ErrRecentAuthRequired, clock: -11 * time.Minute},
-		{name: "future_flow", want: access.ErrRecentAuthRequired, clock: time.Minute},
+		{name: "session_sign_in_stale_at_commit", want: access.ErrRecentAuthRequired, session: func(s *access.Session) {
+			s.AuthTime = time.Now().Add(-11 * time.Minute)
+		}},
+		{name: "session_sign_in_ahead_at_commit", want: access.ErrRecentAuthRequired, session: func(s *access.Session) {
+			s.AuthTime = time.Now().Add(time.Minute)
+		}},
 		{name: "already_linked", want: account.ErrAlreadyLinked, kept: identityX, after: func(t *testing.T, f *oidcFixture, u *access.User, _ access.Session) {
 			linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), identityX)
 		}},
@@ -592,13 +602,13 @@ func TestOIDCLinkIntent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f, u := linkFixtureAt(t, pwOptions{
+			f, u := linkFixture(t, pwOptions{
 				edit: func(c *account.Config) {
 					if tc.pol != nil {
 						c.Policy = tc.pol
 					}
 				},
-			}, tc.clock)
+			})
 			if tc.admin {
 				u.Role = access.RoleAdmin
 				if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -653,8 +663,8 @@ func TestOIDCStepUp(t *testing.T) {
 	t.Run("rotates", func(t *testing.T) {
 		t.Parallel()
 		f, u, sess, p := setup(t)
-		cb := f.sessionFlow(t, startStepUp, p)
 		start := time.Now()
+		cb := f.sessionFlow(t, startStepUp, p)
 		out, err := f.complete(t, localClient, cb)
 		if err != nil {
 			t.Fatalf("OIDCFinish = %v", err)
@@ -663,9 +673,10 @@ func TestOIDCStepUp(t *testing.T) {
 			t.Fatalf("outcome = %+v, want SteppedUp on sess with Redirect /settings", out)
 		}
 		got := storedSession(t, f.mem, u.ID, sess.ID)
-		if !got.TokenHash.Equal(access.SessionHash(out.Issued.Token.Reveal())) || got.AuthMethod != access.MethodOIDC || got.AuthTime.Before(start) {
-			t.Errorf("stored session = %+v, want the issued token, AuthMethod oidc and AuthTime now", got)
+		if !got.TokenHash.Equal(access.SessionHash(out.Issued.Token.Reveal())) || got.AuthMethod != access.MethodOIDC {
+			t.Errorf("stored session = %+v, want the issued token and AuthMethod oidc", got)
 		}
+		authTimeIn(t, "stepped-up", got.AuthTime, start, time.Now(), 0)
 		evs := f.events.all()
 		if len(evs) != 1 || evs[0].Kind != account.EventSteppedUp || evs[0].Method != access.MethodOIDC || !slices.Equal(evs[0].SessionIDs, []string{sess.ID}) {
 			t.Errorf("events = %+v, want one OIDC EventSteppedUp for sess", evs)
@@ -726,7 +737,7 @@ func TestOIDCStepUp(t *testing.T) {
 		f, u, _, p := setup(t)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, u.ID), access.OIDCIdentity{})
 		flow := wiring.OIDCFlow{Intent: wiring.OIDCStepUp, SessionID: p.SessionID, UserID: u.ID, BeganAt: time.Now(), Redirect: "/settings"}
-		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, flow, wiring.OIDCClaims{}); !errors.Is(err, account.ErrInvalidCredentials) {
+		if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, p, flow, wiring.OIDCClaims{}); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("a step-up proving the zero identity for an unlinked user = %v, want ErrInvalidCredentials", err)
 		}
 		if evs := f.events.all(); len(evs) != 0 {
@@ -910,7 +921,7 @@ func TestOIDCCompleteUnknownIntent(t *testing.T) {
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
 	f := newOIDCFixture(t, rig, pwOptions{})
 	unknown := wiring.OIDCFlow{Intent: "elsewhere", Redirect: "/home", BeganAt: time.Now()}
-	if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, unknown, wiring.OIDCClaims{Identity: rig.identity()}); !errors.Is(err, access.ErrOIDCFlowInvalid) {
+	if _, err := account.CompleteOIDC(t.Context(), f.svc, localClient, access.Principal{}, unknown, wiring.OIDCClaims{Identity: rig.identity()}); !errors.Is(err, access.ErrOIDCFlowInvalid) {
 		t.Errorf("the completion of an unknown intent = %v, want access.ErrOIDCFlowInvalid", err)
 	}
 }

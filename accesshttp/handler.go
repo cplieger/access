@@ -46,7 +46,8 @@ func queryOf[T any](c *call) T {
 
 // mount wraps s.serve with Cache-Control: no-store on every response and,
 // on an unsafe method, its own cross-origin check, so the route does not
-// rely on the app's.
+// rely on the app's. It resolves the client once on entry, so the guard,
+// account's Client, the audit event and the ErrorWriter read one answer.
 func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.serve(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)})
@@ -57,6 +58,7 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 		}))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r, _ = h.acct.Authenticator().ResolveClient(r)
 		w.Header().Set("Cache-Control", "no-store")
 		next.ServeHTTP(w, r)
 	})
@@ -77,8 +79,13 @@ func (h *Handler) serve(c *call) {
 	}
 }
 
-// prepare runs the class guard, then parses the path value and the query.
+// prepare refuses a plain request on every route but State and Logout,
+// before anything is read, then runs the class guard, then parses the path
+// value and the query.
 func (h *Handler) prepare(c *call) error {
+	if !c.client.Secure && !c.spec.plainOK {
+		return access.ErrHTTPSRequired
+	}
 	r, p, guardErr := h.guard(c.r, c.desc)
 	c.r, c.p = r, p
 	if guardErr != nil {

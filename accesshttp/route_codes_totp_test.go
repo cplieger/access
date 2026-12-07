@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -56,7 +55,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 			}
 			var tokenHash access.Hash
 			tokens[i], tokenHash = access.GenerateSessionToken()
-			sess := &access.Session{ID: fmt.Sprintf("%032x", i+1), TokenHash: tokenHash, UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now, Secure: true}
+			sess := &access.Session{ID: fmt.Sprintf("%032x", i+1), TokenHash: tokenHash, UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now}
 			if err := tx.CreateSession(t.Context(), sess); err != nil {
 				return err
 			}
@@ -71,7 +70,7 @@ func (e *env) fillEnrolments(t testing.TB) {
 		// A passive read writes no session activity, each write being a
 		// copy of the whole MemStore.
 		r := httptest.NewRequestWithContext(access.Passive(t.Context()), http.MethodGet, testOrigin+"/", http.NoBody)
-		r.AddCookie(&http.Cookie{Name: cfg.CookieName(true), Value: token.Reveal()})
+		r.AddCookie(&http.Cookie{Name: cfg.CookieName(), Value: token.Reveal()})
 		p, err := e.authn.Authenticate(r)
 		if err != nil {
 			t.Fatalf("Authenticate %d: %v", i, err)
@@ -463,22 +462,15 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeRecentAuthRequired}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.DisableTOTP = true }}), arrange: func(t *testing.T, e *env) *http.Request {
 		e.createUser(t, "alice", access.RoleUser)
 		e.giveTOTP(t, "alice", e.sealer)
-		return e.post(t, route, "", e.staleSession(t, "alice", true))
+		return e.post(t, route, "", e.staleSession(t, "alice"))
 	}}
 	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
-	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor = true }}), arrange: byCode}
+	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: "123456"}), e.aliceSession(t))
 	}}
 	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return removeWith(t, e, "{}")
-	}}
-	out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{opts: with(totpOn, passkeys, perRequest), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice", access.RoleUser)
-		e.giveTOTP(t, "alice", e.sealer)
-		rt := e.route(t, route)
-		body := proofBody(t, SecondFactorProof{Ceremony: "c", Assertion: json.RawMessage(`{}`)})
-		return requestAt(plainOrigin, rt.Path, rt, body, e.transportSession(t, "alice", false))
 	}}
 }
 
@@ -584,7 +576,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			},
 		},
 		{
-			code: access.CodeTOTPDisabled, opts: envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.DisableTOTP = true, true }},
+			code: access.CodeTOTPDisabled, opts: envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.DisableTOTP, r.HTTPSOrigin = true, true, testOrigin }},
 			build: func(t *testing.T, _ *env, h held) string {
 				return proofBody(t, SecondFactorProof{Code: codeNow(h.secret)})
 			},
@@ -639,13 +631,4 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			}}
 		}
 	}
-	out[scenarioKey{"authPasskeyRemove", access.CodeHTTPSRequired}] = scenario{opts: with(base, perRequest), arrange: func(t *testing.T, e *env) *http.Request {
-		e.createUser(t, "alice", access.RoleUser)
-		e.addPasskeyFor(t, "alice")
-		e.giveTOTP(t, "alice", e.sealer)
-		rt := e.route(t, "authPasskeyRemove")
-		path := strings.Replace(rt.Path, "{id}", strconv.FormatInt(e.passkeyID(t, "alice"), 10), 1)
-		body := proofBody(t, SecondFactorProof{Ceremony: "c", Assertion: json.RawMessage(`{}`)})
-		return requestAt(plainOrigin, path, rt, body, e.transportSession(t, "alice", false))
-	}}
 }

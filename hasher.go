@@ -85,9 +85,9 @@ var (
 	// ErrHashBudgetTooSmall reports a budget that cannot hold one derivation
 	// at the hasher's parameters.
 	ErrHashBudgetTooSmall = errors.New("access: hash budget smaller than one derivation")
-	// ErrHashInvalid reports a stored hash whose cost exceeds the whole
-	// budget, so no wait could ever admit it.
-	ErrHashInvalid = errors.New("access: stored hash exceeds the hash budget")
+	// ErrHashInvalid reports a stored hash whose [HashCost] is above that of
+	// the hasher's parameters, so it never verifies under them.
+	ErrHashInvalid = errors.New("access: stored hash costs more than the hasher's parameters")
 
 	errPermitUsed = errors.New("access: hash permit already used")
 )
@@ -117,9 +117,7 @@ type HasherConfig struct {
 	// Params are the Argon2id parameters.
 	Params Argon2Params
 	// Wait is how long Hash, Verify and Reserve wait for the budget before
-	// [ErrHashBusy]. The caller's context also bounds Hash and Reserve,
-	// including Verify's reservation; a permit's wait for a costlier stored
-	// hash is bounded by Wait alone.
+	// [ErrHashBusy]. The caller's context also bounds each wait.
 	Wait time.Duration
 }
 
@@ -218,41 +216,25 @@ type HashPermit struct {
 	used *atomic.Bool
 }
 
-// Verify parses encoded first. A cost at or below the share derives under the
-// share; a cost above it and within Capacity() releases the share and acquires
-// that cost all-or-nothing within the hasher's wait (the timer alone), else
-// returns [ErrHashBusy] without deriving. A cost above Capacity() derives once
-// under the share at the hasher's own parameters and returns
-// [ErrHashInvalid]. Verify runs to completion whatever happens to the context
-// passed to Reserve, then releases. On a used permit it derives nothing and
-// returns an error.
+// Verify derives once under the permit's share, then releases it. A stored
+// hash of a higher [HashCost] than the hasher's params derives at those params
+// instead and returns [ErrHashInvalid]. Verify runs to completion whatever
+// happens to the context passed to Reserve; on a used permit it derives
+// nothing and returns an error.
 func (p *HashPermit) Verify(password string, encoded Hash) (ok, needsRehash bool, err error) {
 	if p.used.Swap(true) {
 		return false, false, errPermitUsed
 	}
 	h := p.h
-	held := h.cost
-	defer func() {
-		if held > 0 {
-			h.budget.release(held)
-		}
-	}()
+	defer h.budget.release(h.cost)
 	stored, err := parsePHC(encoded.Reveal())
 	if err != nil {
 		h.equalWork(password)
 		return false, false, nil
 	}
-	switch cost := HashCost(stored.params); {
-	case cost > h.budget.Capacity():
+	if cost := HashCost(stored.params); cost > h.cost {
 		h.equalWork(password)
-		return false, false, fmt.Errorf("%w: it needs %d bytes, the budget holds %d", ErrHashInvalid, cost, h.budget.Capacity())
-	case cost > held:
-		h.budget.release(held)
-		held = 0
-		if err := h.budget.acquire(context.Background(), cost, h.wait); err != nil {
-			return false, false, err
-		}
-		held = cost
+		return false, false, fmt.Errorf("%w: it needs %d bytes, the hasher's parameters %d", ErrHashInvalid, cost, h.cost)
 	}
 	derived := h.derive([]byte(norm.NFC.String(password)), stored.salt,
 		stored.params.Iterations, stored.params.Memory, stored.params.Parallelism, stored.params.KeyLength)

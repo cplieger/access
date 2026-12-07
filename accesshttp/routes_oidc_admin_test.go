@@ -31,14 +31,14 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 }
 
 // adminLink is authOIDCLinkByAdmin's post naming name with secret, holding
-// the pending cookie of the default IdP identity, linked to no account,
-// when pending.
+// the pending cookie of the default IdP identity, linked to no account and
+// confirmed, when pending.
 func (e *env) adminLink(t testing.TB, name, secret string, pending bool) *http.Request {
 	t.Helper()
 	rt := e.route(t, "authOIDCLinkByAdmin")
 	r := request(rt, jsonBody(t, PendingLinkByAdminRequest{Username: name, TemporaryPassword: secret}))
 	if pending {
-		r.AddCookie(e.notLinkedCookie(t))
+		r.AddCookie(e.confirmedCookie(t))
 	}
 	return r
 }
@@ -59,7 +59,7 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 			t.Errorf("answer user %+v, stored link %+v; want alice linked to the pending identity", got.User, alice.OIDC)
 		}
 		session := e.authn.Cookie()
-		if sc := cookieNamed(w, session.CookieName(true)); sc == nil || sc.Value == "" {
+		if sc := cookieNamed(w, session.CookieName()); sc == nil || sc.Value == "" {
 			t.Errorf("session cookie %v, want one set", sc)
 		}
 		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
@@ -207,11 +207,11 @@ func TestRouteAuthAdminOIDCRelink(t *testing.T) {
 	// Refused over plain HTTP, since it answers a new secret; the link
 	// stays.
 	t.Run("plain_refused", func(t *testing.T) {
-		e := newEnv(t, perRequest)
+		e := newEnv(t, envOptions{})
 		e.createUser(t, "root", access.RoleAdmin)
 		e.createUser(t, "alice", access.RoleUser)
 		e.linkUser(t, "alice", idpIdentity(testIssuer))
-		e.requireRefused(t, do(e.route(t, "authAdminOIDCRelink"), e.relink(t, plainOrigin, "alice", `{}`, e.transportSession(t, "root", false))), access.CodeHTTPSRequired)
+		e.requireRefused(t, do(e.route(t, "authAdminOIDCRelink"), e.relink(t, plainOrigin, "alice", `{}`, e.signedInNow(t, "root"))), access.CodeHTTPSRequired)
 		if got := e.user(t, "alice").OIDC; got != idpIdentity(testIssuer) {
 			t.Errorf("alice linked to %+v, want the link kept", got)
 		}

@@ -31,9 +31,11 @@ import {
   parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
   parseKeyView,
+  parseMeResponse,
   parseRegistrationOutcome,
   parseRequestCeremonyResponse,
   parseSecurityLogView,
+  parseSessionView,
   parseStateResponse,
   parseUserView,
 } from "./wire.js";
@@ -505,33 +507,38 @@ describe("RFC 3339 §5.6 instants", () => {
   });
 });
 
+// OpenID Connect Core 1.0 §2: a provider may state no auth_time, and such a session has no
+// sign-in time to show.
+describe("a session's auth_time", () => {
+  const session = fixture("SessionView");
+  const me = fixture("MeResponse");
+  const current = isObject(me) ? me["session"] : undefined;
+
+  it("reads a session view and a me view without one", () => {
+    expect(parseSessionView(without(session, "auth_time"))).toEqual(without(session, "auth_time"));
+    const bare = { ...without(me, "session"), session: without(current, "auth_time") };
+    expect(parseMeResponse(bare)).toEqual(bare);
+  });
+
+  it.each(["", "2026-02-30T00:00:00Z", "yesterday", 0, null])("refuses the auth_time %j", (at) => {
+    expect(parseSessionView({ ...without(session, "auth_time"), auth_time: at })).toBeUndefined();
+    const bad = {
+      ...without(me, "session"),
+      session: { ...without(current, "auth_time"), auth_time: at },
+    };
+    expect(parseMeResponse(bad)).toBeUndefined();
+  });
+});
+
 describe("StateResponse", () => {
   const state = fixture("StateResponse");
 
-  it("reads a secure answer with no plain_session and no https_origin", () => {
-    const secure = without(without(state, "plain_session"), "https_origin");
+  it("reads a secure answer with no https_origin", () => {
+    const secure = without(state, "https_origin");
     expect(parseStateResponse({ ...secure, https_required: [] })).toEqual({
       ...secure,
       https_required: [],
     });
-  });
-
-  it("reads plain_session's limits", () => {
-    expect(parseStateResponse(state)?.plain_session).toEqual({
-      idle_seconds: 1800,
-      absolute_seconds: 43200,
-    });
-  });
-
-  it.each([
-    { idle_seconds: -1, absolute_seconds: 43200 },
-    { idle_seconds: 1.5, absolute_seconds: 43200 },
-    { idle_seconds: 1800 },
-    null,
-  ])("refuses the plain_session %j", (plainSession) => {
-    expect(
-      parseStateResponse({ ...without(state, "plain_session"), plain_session: plainSession }),
-    ).toBeUndefined();
   });
 
   // The password bounds are data, so a form words its own limit.

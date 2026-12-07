@@ -87,7 +87,7 @@ func (ua *userAdmin) issue(tok *access.OneTimeToken) {
 // carries the KeyLineage of the user's most recent record the filter
 // matched. It writes nothing.
 func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) ([]ListedUser, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
 	}
@@ -169,11 +169,11 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // the user as committed. One Update asks OpSetRole, then OpSetEnabled with
 // the role applied, so a refusal answers before ErrNotFound. A key acts on
 // RoleUser only (admin_target) and enables only with its current secret
-// (key_retiring). A role change revokes the sessions, a disable every session
-// and key and the tokens those keys issued; an enable restores none, and of a
-// user waiting for approval approves it, clearing WaitingApproval.
+// (key_retiring). A role change revokes the sessions, a disable every session,
+// key and key-issued token; an enable restores none and approves a waiting
+// user. A user the change leaves usable loses any Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
 	}
@@ -194,7 +194,10 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 			return updErr
 		}
 		s.addUserUpdate(j, userID, eventActor(As(p)), &res)
-		return nil
+		if !res.usable {
+			return nil
+		}
+		return s.withdrawDormant(ctx, tx, j, userID, eventActor(As(p)))
 	})
 	if err != nil {
 		return nil, err
@@ -212,6 +215,7 @@ type userUpdate struct {
 	keys                      []int64
 	roleChanged, enabledMoved bool
 	approved                  bool // the enable approved a waiting registration
+	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
 func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
@@ -245,7 +249,12 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operatio
 	if !found {
 		return refuse(ErrNotFound)
 	}
-	return s.applyUserChange(ctx, tx, &ua, target, ch, res)
+	if applyErr := s.applyUserChange(ctx, tx, &ua, target, ch, res); applyErr != nil {
+		return applyErr
+	}
+	mode, err := storedMode(ctx, tx)
+	res.usable = err == nil && !mode.dormantFor(target)
+	return err
 }
 
 // authorizeChange asks OpSetRole for a set role, then OpSetEnabled for a
@@ -296,6 +305,7 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		target.WaitingApproval = false
 	}
 	target.UpdatedAt = s.now()
+	endRecoveries(target)
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return err
 	}
@@ -363,7 +373,7 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 // targets only (admin_target). EventUserDeleted names the deleted
 // sessions; one EventKeyRevoked per key follows.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.begin()
+	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return err
 	}

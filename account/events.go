@@ -46,12 +46,12 @@ const (
 	// EventTemporaryPasswordSet is SetTemporaryPassword's issue.
 	EventTemporaryPasswordSet EventKind = "temporary_password_set"
 	// EventTemporaryPasswordUsed is a temporary password a password sign-in
-	// matched and deleted, spent or, over plain HTTP where it cannot finish,
-	// cancelled; Event.Plain names the transport it crossed.
+	// matched and deleted, spent into a pending sign-in.
 	EventTemporaryPasswordUsed EventKind = "temporary_password_used"
-	// EventOIDCNotAdmitted is a token Rules.OIDCAdmission refused; its
-	// UserID is zero at an invite acceptance and for an identity no account
-	// is linked to.
+	// EventOIDCNotAdmitted is a token, or a pending link's carried claims,
+	// Rules.OIDCAdmission refused; its UserID is zero at an invite
+	// acceptance, a pending creation or admin link, and for an identity no
+	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
 	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
 	// the user's sessions the change ended, and EventRoleSyncSkipped one it
@@ -186,9 +186,6 @@ type Event struct {
 	// EventSessionsExpired, which the log does not hold.
 	Seq     uint64
 	Trusted bool // EventMethodLocked: which context locked
-	// Plain is an EventTemporaryPasswordUsed whose secret crossed plain
-	// HTTP, so a reader of that network may hold it.
-	Plain bool
 }
 
 // EventActor is who caused an Event; the zero value is no actor (the
@@ -201,15 +198,15 @@ type EventActor struct {
 }
 
 // deliver hands ev to Config.OnEvent in the calling goroutine. A panic in
-// the hook is recovered and logged at ERROR: the write has committed, and
-// the operation must not fail after the fact.
+// the hook is recovered and logged at ERROR (panicAttrs): the write has
+// committed, and the operation must not fail after the fact.
 func (s *Service) deliver(ev Event) { //nolint:gocritic // hugeParam: each event is built for this one call
 	if s.onEvent == nil {
 		return
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			s.logger().Error("account: OnEvent panicked", "kind", string(ev.Kind), "panic", r)
+			s.logger().Error("account: OnEvent panicked", append([]any{"kind", string(ev.Kind)}, panicAttrs(r)...)...)
 		}
 	}()
 	s.onEvent(ev)

@@ -27,7 +27,7 @@ var wantClasses = map[string]struct {
 	"authState": {open: ClassPublic}, "authSetupPassword": {open: ClassPublic}, "authSetupPasskeyBegin": {open: ClassPublic},
 	"authSetupPasskeyFinish": {open: ClassPublic}, "authLoginPassword": {open: ClassPublic}, "authLoginPasskeyBegin": {open: ClassPublic},
 	"authLoginPasskeyFinish": {open: ClassPublic}, "authLogout": {open: ClassPublic}, "authOIDCStartSignIn": {open: ClassPublic},
-	"authOIDCStartLink": {open: ClassRecentAuth}, "authOIDCStartStepUp": {open: ClassSession}, "authOIDCCallback": {open: ClassPublic},
+	"authOIDCStartLink": {open: ClassRecentAuth}, "authOIDCStartStepUp": {open: ClassSession}, "authOIDCStartConfirm": {open: ClassPublic}, "authOIDCCallback": {open: ClassPublic},
 	"authOIDCPending": {open: ClassPublic}, "authOIDCCreatePending": {open: ClassPublic}, "authOIDCLinkByAdmin": {open: ClassPublic}, "authOIDCLinkPending": {open: ClassRecentAuth}, "authOIDCUnlink": {open: ClassRecentAuth},
 	"authInviteAcceptPassword": {open: ClassPublic}, "authInviteAcceptOIDC": {open: ClassPublic},
 	"authRegisterPassword": {open: ClassPublic}, "authRegisterPasskeyBegin": {open: ClassPublic}, "authRegisterPasskeyFinish": {open: ClassPublic}, "authMe": {open: ClassSession},
@@ -197,9 +197,9 @@ func TestDescriptorsEqualsNewRoutes(t *testing.T) {
 		dc   DescriptorConfig
 		want map[string]place // the specified path and scope for a few routes
 	}{
-		"default": {want: map[string]place{
-			"authMe": {path: "/me"}, "authOIDCCallback": {path: "/callback"},
-			"authAdminUsers": {path: "/users"}, "authAdminInvite": {path: "/invites"}, "authKeyCreate": {path: "/apikeys"},
+		"scopes unset": {dc: DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"}, want: map[string]place{
+			"authMe": {path: "/p/me"}, "authOIDCCallback": {path: "/o/callback"},
+			"authAdminUsers": {path: "/p/users"}, "authAdminInvite": {path: "/p/invites"}, "authKeyCreate": {path: "/p/apikeys"},
 		}},
 		"every field set": {
 			dc: DescriptorConfig{Prefix: "/api/auth", OIDCPrefix: "/sso", AdminScope: "admin_scope", ManageUsersScope: "manage_users", CreateKeysScope: "create_keys"},

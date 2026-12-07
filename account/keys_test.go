@@ -803,11 +803,11 @@ func TestAllKeysActors(t *testing.T) {
 		f := newFixture(t, keyOptions(options{}, nil))
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		k := f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
-		if _, err := f.svc.AllAPIKeys(t.Context(), account.Actor{}); !errors.Is(err, account.ErrSessionRequired) {
-			t.Errorf("AllAPIKeys(zero Actor) = %v, want ErrSessionRequired", err)
+		if _, err := f.svc.AllAPIKeys(t.Context(), account.Actor{}); !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Errorf("AllAPIKeys(zero Actor) = %v, want access.ErrHTTPSRequired", err)
 		}
-		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.Actor{}, k.key.ID); !errors.Is(err, account.ErrSessionRequired) {
-			t.Errorf("RevokeAnyAPIKey(zero Actor) = %v, want ErrSessionRequired", err)
+		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.Actor{}, k.key.ID); !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Errorf("RevokeAnyAPIKey(zero Actor) = %v, want access.ErrHTTPSRequired", err)
 		}
 	})
 	t.Run("revoked_key_principal", func(t *testing.T) {
@@ -885,13 +885,15 @@ func TestRenameAPIKey(t *testing.T) {
 			"key":    w.f.keyPrincipal(t, w.u, "read"),
 			"bypass": w.f.bypassPrincipal(t),
 			"custom": w.f.customPrincipal(t, access.MethodAPIKey, w.k.ID, scopeKeys),
-			"zero":   {},
 		} {
 			t.Run(name, func(t *testing.T) {
 				if err := w.f.svc.RenameAPIKey(t.Context(), p, w.k.ID, "Renamed"); !errors.Is(err, account.ErrScopeRequired) {
 					t.Errorf("RenameAPIKey = %v, want ErrScopeRequired", err)
 				}
 			})
+		}
+		if err := w.f.svc.RenameAPIKey(t.Context(), access.Principal{}, w.k.ID, "Renamed"); !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Errorf("RenameAPIKey(zero principal) = %v, want access.ErrHTTPSRequired", err)
 		}
 		if got := label(t, w, w.k.ID); got != "Agent" {
 			t.Errorf("label after the refusals = %q, want Agent", got)

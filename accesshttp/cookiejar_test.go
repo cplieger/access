@@ -24,18 +24,16 @@ const (
 	pendingSeconds = 10 * 60
 )
 
-// jarNames are the four cookie names a request to an origin uses. The
-// flow cookie always takes the secure name.
+// jarNames are the four cookie names a request to the app uses.
 type jarNames struct{ session, device, flow, pending string }
 
-func (e *env) jarNames(origin string) jarNames {
-	secure := strings.HasPrefix(origin, "https://")
+func (e *env) jarNames() jarNames {
 	cfg := e.authn.Cookie()
-	name := func(suffix string, secure bool) string {
+	name := func(suffix string) string {
 		d := cfg.Derive(suffix, http.SameSiteLaxMode)
-		return d.CookieName(secure)
+		return d.CookieName()
 	}
-	return jarNames{session: cfg.CookieName(secure), device: name("device", secure), flow: name("oidc", true), pending: name("oidc_pending", secure)}
+	return jarNames{session: cfg.CookieName(), device: name("device"), flow: name("oidc"), pending: name("oidc_pending")}
 }
 
 // setCookies parses every Set-Cookie line of w, by cookie name.
@@ -55,15 +53,6 @@ func setCookies(t testing.TB, w *httptest.ResponseRecorder) map[string]*http.Coo
 	return out
 }
 
-// requireBrowserSession checks that c ends with the browser session: its
-// line carries neither Max-Age nor Expires.
-func requireBrowserSession(t testing.TB, c *http.Cookie) {
-	t.Helper()
-	if c.MaxAge != 0 || !c.Expires.IsZero() || strings.Contains(c.Raw, "Max-Age") || strings.Contains(c.Raw, "Expires") {
-		t.Errorf("session cookie %q, want neither Max-Age nor Expires", c.Raw)
-	}
-}
-
 // walked is what cookieWalk's browser was sent: the last cookie set under
 // each name, a clear excluded.
 type walked struct {
@@ -78,7 +67,7 @@ type walked struct {
 // holding four, its session still alice's.
 func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walked {
 	t.Helper()
-	n := e.jarNames(origin)
+	n := e.jarNames()
 	wk := walked{b: newBrowserAt(t, origin), set: map[string]*http.Cookie{}}
 	step := func(what string, rt Route, r *http.Request, status int, names ...string) (*httptest.ResponseRecorder, map[string]*http.Cookie) {
 		t.Helper()
@@ -98,7 +87,10 @@ func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walke
 		return w, got
 	}
 	login := e.route(t, "authLoginPassword")
-	step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device)
+	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device, n.pending)
+	if signed[n.pending].MaxAge >= 0 {
+		t.Errorf("password sign-in at %s set the pending cookie %q, want it cleared", origin, signed[n.pending].Raw)
+	}
 	start := e.route(t, "authOIDCStartSignIn")
 	w, _ := step("OIDC sign-in start", start, wk.b.request(start, ""), http.StatusFound, n.flow)
 	cb := authorize(t, idp, w.Header().Get("Location"))
@@ -138,7 +130,7 @@ func (e *env) meOf(t *testing.T, b *browser) MeResponse {
 // jarSession is b's session cookie.
 func (e *env) jarSession(t *testing.T, b *browser) *http.Cookie {
 	t.Helper()
-	name := e.jarNames(b.origin).session
+	name := e.jarNames().session
 	for _, c := range b.jar.Cookies(b.app) {
 		if c.Name == name {
 			return c
@@ -214,120 +206,62 @@ func TestCookieJarCoexistence(t *testing.T) {
 	})
 }
 
-// postureOrigins are the per-request posture hosts: HTTPS, plain
-// loopback and a plain LAN address.
-var postureOrigins = []string{testOrigin, "http://localhost", "http://192.168.1.77:9847"}
+// plainOrigins are the plain-HTTP hosts an app's port can be reached at:
+// loopback and a LAN address.
+var plainOrigins = []string{"http://localhost", "http://192.168.1.77:9847"}
 
-// perRequest is a marotte-shaped session cookie under
-// PosturePerRequest.
-var perRequest = envOptions{authn: func(_ *env, c *access.Config) {
-	c.Cookie = access.CookieConfig{Name: "marotte_session", SameSite: http.SameSiteStrictMode, Posture: access.PosturePerRequest}
-}}
-
-// TestPerRequestPostureEndToEnd walks the HTTPS origin's four cookies and
-// signs in by password at each plain origin, then presents each session
-// cookie at every origin: it is read only on its own transport.
-func TestPerRequestPostureEndToEnd(t *testing.T) {
-	e := newEnv(t, perRequest)
-	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-	e.createUser(t, "alice", access.RoleUser)
-	sessions := map[string]*http.Cookie{}
-	for _, origin := range postureOrigins {
-		https := strings.HasPrefix(origin, "https://")
-		prefix := ""
-		if https {
-			prefix = "__Host-"
-		}
-		want := map[string]http.SameSite{
-			prefix + "marotte_session":        http.SameSiteStrictMode,
-			prefix + "marotte_session_device": http.SameSiteLaxMode,
-		}
-		var set map[string]*http.Cookie
-		if https {
-			want[prefix+"marotte_session_oidc"] = http.SameSiteLaxMode
-			want[prefix+"marotte_session_oidc_pending"] = http.SameSiteLaxMode
-			set = e.cookieWalk(t, idp, origin).set
-		} else {
-			b := newBrowserAt(t, origin)
-			login := e.route(t, "authLoginPassword")
-			w := b.send(login, b.request(login, signInBody(t, "alice")))
-			if w.Code != http.StatusOK {
-				t.Fatalf("%s: sign-in status %d, errors %+v", origin, w.Code, e.errs.all())
-			}
-			set = setCookies(t, w)
-		}
-		if got := slices.Sorted(maps.Keys(set)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {
-			t.Fatalf("%s: cookies %v, want %v", origin, got, slices.Sorted(maps.Keys(want)))
-		}
-		for name, c := range set {
-			if c.Secure != https || c.SameSite != want[name] {
-				t.Errorf("%s: %q, want Secure %v and SameSite %v", origin, c.Raw, https, want[name])
-			}
-		}
-		sessions[origin] = set[prefix+"marotte_session"]
-	}
-	me := e.route(t, "authMe")
-	for from, c := range sessions {
-		for _, to := range postureOrigins {
-			want := http.StatusUnauthorized
-			if strings.HasPrefix(from, "https://") == strings.HasPrefix(to, "https://") {
-				want = http.StatusOK
-			}
-			if w := do(me, requestAt(to, me.Path, me, "", &http.Cookie{Name: c.Name, Value: c.Value})); w.Code != want {
-				t.Errorf("the session cookie set at %s, presented at %s: status %d, want %d", from, to, w.Code, want)
-			}
-		}
-	}
+// strictCookie is a session cookie of the app's own name set Strict, with
+// single sign-on unwired, as account.New requires of a Strict cookie.
+var strictCookie = envOptions{
+	authn: func(_ *env, c *access.Config) {
+		c.Cookie = access.CookieConfig{Name: "app_session", SameSite: http.SameSiteStrictMode}
+	},
+	edit: func(c *account.Config) { c.OIDC = account.OIDCMethod{} },
 }
 
-// TestPlainSignInCookiesEndWithBrowser pins that under PosturePerRequest a
-// plain password sign-in sets its session and device cookies with no
-// lifetime, a secure one keeps theirs, and a plain logout clears with
-// Max-Age=0.
-func TestPlainSignInCookiesEndWithBrowser(t *testing.T) {
-	e := newEnv(t, perRequest)
+// ownCookie is a session cookie of the app's own name, Lax.
+var ownCookie = envOptions{authn: func(_ *env, c *access.Config) {
+	c.Cookie = access.CookieConfig{Name: "app_session"}
+}}
+
+// TestCookiesHTTPSOnly walks the HTTPS origin's four cookies, each
+// __Host- and Secure (RFC 6265bis sec. 4.1.3.2), and refuses a password
+// sign-in at each plain origin with 403 auth_https_required and no cookie;
+// the HTTPS session presented there is refused the same way.
+func TestCookiesHTTPSOnly(t *testing.T) {
+	e := newEnv(t, ownCookie)
+	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 	e.createUser(t, "alice", access.RoleUser)
-	login := e.route(t, "authLoginPassword")
-	signIn := func(t *testing.T, origin string) map[string]*http.Cookie {
-		t.Helper()
-		w := do(login, requestAt(origin, login.Path, login, signInBody(t, "alice")))
-		if w.Code != http.StatusOK {
-			t.Fatalf("sign-in at %s: status %d, errors %+v", origin, w.Code, e.errs.all())
-		}
-		set := setCookies(t, w)
-		if len(set) != 2 {
-			t.Fatalf("sign-in at %s set %v, want the session and device cookies", origin, slices.Sorted(maps.Keys(set)))
-		}
-		return set
+	want := map[string]http.SameSite{
+		"__Host-app_session":              http.SameSiteLaxMode,
+		"__Host-app_session_device":       http.SameSiteLaxMode,
+		"__Host-app_session_oidc":         http.SameSiteLaxMode,
+		"__Host-app_session_oidc_pending": http.SameSiteLaxMode,
 	}
-	const plain = "http://192.168.1.77:9847"
-	t.Run("plain", func(t *testing.T) {
-		for _, c := range signIn(t, plain) {
-			requireBrowserSession(t, c)
+	set := e.cookieWalk(t, idp, testOrigin).set
+	if got := slices.Sorted(maps.Keys(set)); !slices.Equal(got, slices.Sorted(maps.Keys(want))) {
+		t.Fatalf("cookies %v, want %v", got, slices.Sorted(maps.Keys(want)))
+	}
+	for name, c := range set {
+		if !c.Secure || c.SameSite != want[name] {
+			t.Errorf("%q, want Secure and SameSite %v", c.Raw, want[name])
 		}
-	})
-	t.Run("secure", func(t *testing.T) {
-		n := e.jarNames(testOrigin)
-		set := signIn(t, testOrigin)
-		if c, want := set[n.session], int(e.authn.Timeouts().Absolute/time.Second); c == nil || c.MaxAge != want {
-			t.Errorf("session cookie %v, want Max-Age %d", c, want)
+	}
+	session := set["__Host-app_session"]
+	me := e.route(t, "authMe")
+	login := e.route(t, "authLoginPassword")
+	for _, origin := range plainOrigins {
+		w := do(login, requestAt(origin, login.Path, login, signInBody(t, "alice")))
+		if w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
+			t.Errorf("%s: sign-in status %d, Set-Cookie %v; want 403 and none", origin, w.Code, w.Result().Cookies())
 		}
-		if c := set[n.device]; c == nil || c.MaxAge != deviceSeconds {
-			t.Errorf("device cookie %v, want Max-Age %d", c, deviceSeconds)
+		if w := do(me, requestAt(origin, me.Path, me, "", &http.Cookie{Name: session.Name, Value: session.Value})); w.Code != http.StatusForbidden {
+			t.Errorf("the HTTPS session presented at %s: status %d, want 403", origin, w.Code)
 		}
-	})
-	t.Run("plain_logout_clears", func(t *testing.T) {
-		n := e.jarNames(plain)
-		session := signIn(t, plain)[n.session]
-		if session == nil {
-			t.Fatalf("plain sign-in set no %s", n.session)
-		}
-		logout := e.route(t, "authLogout")
-		w := do(logout, requestAt(plain, logout.Path, logout, "", session))
-		if c := setCookies(t, w)[n.session]; w.Code != http.StatusNoContent || c == nil || !strings.Contains(c.Raw, "Max-Age=0") {
-			t.Errorf("plain logout: status %d, session Set-Cookie %v; want 204 and Max-Age=0", w.Code, c)
-		}
-	})
+	}
+	if w := do(me, requestAt(testOrigin, me.Path, me, "", &http.Cookie{Name: session.Name, Value: session.Value})); w.Code != http.StatusOK {
+		t.Errorf("the HTTPS session presented over HTTPS: status %d, want 200", w.Code)
+	}
 }
 
 // sessionCookieCases are the passthrough cases whose answer sets a session
@@ -365,7 +299,7 @@ func TestSessionCookieLifetimeHTTP(t *testing.T) {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		e.createUser(t, "alice", access.RoleUser)
 		wk := e.cookieWalk(t, idp, testOrigin)
-		n := e.jarNames(testOrigin)
+		n := e.jarNames()
 		for name, seconds := range map[string]int{n.session: int(e.authn.Timeouts().Absolute / time.Second), n.device: deviceSeconds, n.flow: flowSeconds, n.pending: pendingSeconds} {
 			if c := wk.set[name]; c.MaxAge != seconds {
 				t.Errorf("%q, want Max-Age %d", c.Raw, seconds)
@@ -553,6 +487,9 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 			first.createUser(t, "alice", access.RoleUser)
 			b := first.lockUntrusted(t)
 			first.requireUntrustedLocked(t, b, true)
+			if err := first.svc.Shutdown(t.Context()); err != nil {
+				t.Fatalf("Shutdown = %v", err)
+			}
 			rebuilt := newEnv(t, with(ring(), envOptions{mem: first.mem}))
 			rebuilt.requireUntrustedLocked(t, b, false)
 		})

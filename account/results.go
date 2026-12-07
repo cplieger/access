@@ -55,9 +55,6 @@ type Issued struct {
 // State is what an anonymous caller may learn: whether setup is needed, which
 // sign-in methods the request's transport admits, and what HTTPS would add.
 type State struct {
-	// PlainSession is the longest a session signed in by this request may
-	// last; set only on a plain request under access.PosturePerRequest.
-	PlainSession *access.SessionTimeouts
 	// HTTPSOrigin is Rules.HTTPSOrigin on a plain request, else empty.
 	HTTPSOrigin string
 	// OIDCProvider is the provider's display name, the enforced
@@ -70,8 +67,9 @@ type State struct {
 	HTTPSRequired []HTTPSFeature
 	// SSO is the stored SSO mode.
 	SSO SSOMode
-	// Registration is Rules.Registration, and RegistrationOff under the
-	// stored mode SSOOnly, which refuses every registration.
+	// Registration is Rules.Registration, and RegistrationOff before owner
+	// setup and under the stored mode SSOOnly, which refuse every
+	// registration.
 	Registration RegistrationMode
 	// PasswordLogin and Passkeys are each offered and admitted over the
 	// request's transport.
@@ -80,11 +78,6 @@ type State struct {
 	Secure bool
 	// TOTP is whether the app offers TOTP: wired, and Rules.DisableTOTP off.
 	TOTP bool
-	// TemporaryPasswordHTTPSOnly is set on a plain request under
-	// RequireSecondFactor, DisablePasswordLogin or the stored mode SSOOnly,
-	// where a plain sign-in burns a temporary password, so the plain form
-	// sends none.
-	TemporaryPasswordHTTPSOnly bool
 }
 
 // HTTPSFeature is a sign-in feature a plain request is refused.
@@ -121,8 +114,13 @@ type PendingLinkView struct {
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
 	// CanCreate reports whether CreatePendingOIDC may create an account for
-	// the identity: provisioning or an invite offered one.
+	// the identity: an invite offered one, or provisioning did at the
+	// callback and is on now.
 	CanCreate bool
+	// Fresh reports whether the identity's proof lets LinkPendingOIDC and
+	// LinkPendingOIDCByAdmin link it now; when false, OIDCStartConfirm
+	// renews it.
+	Fresh bool
 }
 
 // OIDCOutcomeKind is which arm of an OIDCOutcome is set.
@@ -134,10 +132,12 @@ const (
 	OutcomeNotLinked
 	OutcomeLinked
 	OutcomeSteppedUp
+	OutcomeConfirmed
 )
 
-// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked carries no
-// more than its kind: the pending cookie holds the identity.
+// OIDCOutcome is what an OIDC callback did. OutcomeNotLinked and
+// OutcomeConfirmed carry no more than their kind and redirect: the pending
+// cookie holds the rest.
 type OIDCOutcome struct {
 	Redirect string   // the sealed redirect, already validated
 	Issued   Issued   // OutcomeLinked, OutcomeSteppedUp: the rotated session
@@ -234,7 +234,6 @@ type CurrentSession struct {
 	AuthTime, IdleDeadline, AbsoluteDeadline time.Time
 	ID                                       string
 	Method                                   access.Method
-	Secure                                   bool // the session's transport, access.Principal.Secure
 }
 
 // Me is the signed-in user's own view.

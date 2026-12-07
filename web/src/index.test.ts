@@ -191,6 +191,7 @@ const helpers = [
   "authCode",
   "authReason",
   "completePendingLink",
+  "confirmPendingLink",
   "continuation",
   "createAuthClient",
   "createSessionsModel",

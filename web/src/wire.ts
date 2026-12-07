@@ -451,12 +451,6 @@ export const HTTPS_FEATURES = ["password", "setup", "passkeys", "oidc"] as const
 /** A sign-in feature a plain request is refused. */
 export type HTTPSFeature = (typeof HTTPS_FEATURES)[number];
 
-/** The longest a session signed in over this plain request may last, in seconds. */
-export interface PlainSessionView {
-  readonly idle_seconds: number;
-  readonly absolute_seconds: number;
-}
-
 /** A password's least and greatest length, in Unicode code points after NFC. */
 export interface PasswordLengthView {
   readonly min: number;
@@ -464,9 +458,9 @@ export interface PasswordLengthView {
 }
 
 /**
- * password_login and passkeys are each offered and admitted over this request's transport.
- * https_required lists what HTTPS would add; plain_session is set only on a plain request under
- * PosturePerRequest, and https_origin only on a plain request whose app set one.
+ * password_login and passkeys are each offered and admitted over this request's transport: a
+ * plain request is admitted neither. https_required lists what HTTPS would add, and https_origin
+ * is set only on a plain request whose app set one.
  */
 export interface StateResponse {
   readonly setup_required: boolean;
@@ -479,7 +473,6 @@ export interface StateResponse {
    */
   readonly oidc_provider?: string;
   readonly secure: boolean;
-  readonly plain_session?: PlainSessionView;
   readonly https_required: readonly HTTPSFeature[];
   readonly https_origin?: string;
   /** The bounds the server checks every password against, so a form words its limit. */
@@ -490,8 +483,6 @@ export interface StateResponse {
   readonly totp: boolean;
   /** "Create an account" shows unless "off": always "off" in a single-user app and under sso "only". */
   readonly registration: RegistrationMode;
-  /** Set on a plain request where a temporary password cannot finish: the plain form must not send one. */
-  readonly temporary_password_https_only?: boolean;
 }
 export const parseStateResponse: Validator<StateResponse> = object({
   setup_required: req(bool),
@@ -499,16 +490,12 @@ export const parseStateResponse: Validator<StateResponse> = object({
   passkeys: req(bool),
   oidc_provider: opt(nonEmpty),
   secure: req(bool),
-  plain_session: opt(
-    object<PlainSessionView>({ idle_seconds: req(count), absolute_seconds: req(count) }),
-  ),
   https_required: req(list(oneOf(...HTTPS_FEATURES))),
   https_origin: opt(str),
   password_length: req(object<PasswordLengthView>({ min: req(count), max: req(count) })),
   sso: req(ssoMode),
   totp: req(bool),
   registration: req(oneOf(...REGISTRATION_MODES)),
-  temporary_password_https_only: opt(bool),
 });
 
 /** A listed user's live temporary password. */
@@ -800,6 +787,8 @@ export interface PendingLinkResponse {
   readonly can_create: boolean;
   /** The create form's default name, only when can_create. */
   readonly suggested_username?: string;
+  /** A link may use the identity's proof now; when false, confirmPendingLink renews it first. */
+  readonly fresh: boolean;
 }
 export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   issuer: req(str),
@@ -807,6 +796,7 @@ export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
   email: opt(str),
   can_create: req(bool),
   suggested_username: opt(str),
+  fresh: req(bool),
 });
 
 export interface MethodLockView {
@@ -869,18 +859,17 @@ export const parseMethodsView: Validator<MethodsView> = object({
 export interface CurrentSessionView {
   readonly id: string;
   readonly method: Method;
-  readonly auth_time: string;
+  /** Absent when the identity provider stated no sign-in time: not recent. */
+  readonly auth_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
-  readonly secure: boolean;
 }
 export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   id: req(str),
   method: req(method),
-  auth_time: req(time),
+  auth_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
-  secure: req(bool),
 });
 
 export interface MeResponse {
@@ -948,11 +937,11 @@ export interface SessionView {
   readonly method: Method;
   readonly created_at: string;
   readonly last_activity: string;
-  readonly auth_time: string;
+  /** Absent when the identity provider stated no sign-in time: not recent. */
+  readonly auth_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
   readonly current: boolean;
-  readonly secure: boolean;
 }
 export const parseSessionView: Validator<SessionView> = object({
   id: req(str),
@@ -962,11 +951,10 @@ export const parseSessionView: Validator<SessionView> = object({
   method: req(method),
   created_at: req(time),
   last_activity: req(time),
-  auth_time: req(time),
+  auth_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
   current: req(bool),
-  secure: req(bool),
 });
 
 /**
@@ -1026,8 +1014,6 @@ export const parseTokenResponse: Validator<TokenResponse> = object({
 export interface TemporaryPasswordResponse {
   readonly password: string;
   readonly expires_at: string;
-  /** Add the HTTPS sentence: the plain address will not accept it. */
-  readonly https_only: boolean;
   /** The address to name; else the admin's own origin. */
   readonly https_origin?: string;
   /** Single sign-on only keeps the user's methods: the copy is the admin link's. */
@@ -1038,7 +1024,6 @@ export interface TemporaryPasswordResponse {
 export const parseTemporaryPasswordResponse: Validator<TemporaryPasswordResponse> = object({
   password: req(str),
   expires_at: req(time),
-  https_only: req(bool),
   https_origin: opt(str),
   dormant: req(bool),
   password_kept: req(bool),
@@ -1108,8 +1093,6 @@ export interface LogEntryView {
   readonly method?: Method;
   readonly role?: Role;
   readonly trusted?: boolean;
-  /** A temporary_password_used entry whose secret crossed plain HTTP. */
-  readonly plain?: boolean;
   readonly detail?: string;
 }
 export const parseLogEntryView: Validator<LogEntryView> = object({
@@ -1130,7 +1113,6 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   method: opt(method),
   role: opt(role),
   trusted: opt(bool),
-  plain: opt(bool),
   detail: opt(str),
 });
 
@@ -1258,6 +1240,7 @@ export const REASONS = [
   "nonce_mismatch",
   "provisioning_disabled",
   "not_admitted",
+  "confirm_required",
   "reenable_needs_other_method",
   "trailing_data",
   "malformed_json",
@@ -1273,9 +1256,6 @@ export const REASONS = [
   "totp_needs_password",
   "enable_without_second_factor",
   "linked",
-  "temporary_password_exposed",
-  "transport_changed",
-  "sign_in_again",
   "too_short",
   "too_long",
   "contains_username",

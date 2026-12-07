@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,9 @@ import (
 
 // testFailureKey is a fixed 32-byte failure key.
 var testFailureKey = []byte("account-test-failure-key-32bytes")
+
+// testHTTPSOrigin is the Rules.HTTPSOrigin of every test that declares one.
+const testHTTPSOrigin = "https://grelot.example"
 
 // fixture is one Service over a MemStore, with the collaborators a test
 // reads back.
@@ -42,7 +46,6 @@ type options struct {
 	hooks    account.Hooks
 	store    *faultStore // the Store when set, over its own MemStore
 	cookie   string      // the session cookie's base name; empty is the default
-	posture  access.CookiePosture
 }
 
 // newFixture builds a Service and shuts it down at cleanup. Built inside a
@@ -58,7 +61,7 @@ func newFixture(t testing.TB, o options) *fixture {
 	if f.events == nil {
 		f.events = &eventLog{}
 	}
-	authn, err := access.New(f.mem, access.Config{TimeoutSource: o.timeouts, Cookie: access.CookieConfig{Name: o.cookie, Posture: o.posture}})
+	authn, err := access.New(f.mem, access.Config{TimeoutSource: o.timeouts, Cookie: access.CookieConfig{Name: o.cookie}})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
 	}
@@ -111,9 +114,20 @@ func newFixture(t testing.TB, o options) *fixture {
 	return f
 }
 
+// storeHandle is another Store value over the same records, as another
+// process opening the same database holds.
+type storeHandle struct{ account.Store }
+
+// otherProcess is cfg as another process over cfg.Store's records builds
+// it, a restart included: a Store value and an Authenticator of its own.
+func otherProcess(t testing.TB, cfg account.Config) account.Config {
+	t.Helper()
+	cfg.Store = &storeHandle{Store: cfg.Store}
+	return ownAuthenticator(t, cfg)
+}
+
 // ownAuthenticator is cfg with an Authenticator of its own over cfg.Store,
-// with cfg's cookie and timeouts, for a second Service: New registers each
-// Service as its Authenticator's one session revoker.
+// with cfg's cookie and timeouts.
 func ownAuthenticator(t testing.TB, cfg account.Config) account.Config {
 	t.Helper()
 	authn, err := access.New(cfg.Store, access.Config{Cookie: cfg.Authenticator.Cookie(), TimeoutSource: cfg.Authenticator.Timeouts})
@@ -164,6 +178,18 @@ func errorLogs(rec *capture.Recorder) int {
 	return n
 }
 
+// recordText is r's message and each attribute as key=value, one string a
+// test searches.
+func recordText(r slog.Record) string {
+	var b strings.Builder
+	b.WriteString(r.Message)
+	r.Attrs(func(a slog.Attr) bool {
+		b.WriteString(" " + a.String())
+		return true
+	})
+	return b.String()
+}
+
 // mustUser stores a user.
 func mustUser(t *testing.T, s account.Store, name string, role access.Role) *access.User {
 	t.Helper()
@@ -191,7 +217,7 @@ func (f *fixture) sessionPrincipal(t *testing.T, u *access.User, authTime time.T
 	now := time.Now()
 	sess := &access.Session{
 		ID: newSessionID(t), UserID: u.ID,
-		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: authTime, Secure: true,
+		AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: authTime,
 	}
 	p, _ := f.principalOf(t, sess)
 	return p
@@ -218,13 +244,13 @@ func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Princi
 func (f *fixture) authenticate(ctx context.Context, token access.Secret) (access.Principal, error) {
 	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(true), Value: token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
 	return f.authn.Authenticate(req)
 }
 
 // plainPrincipalOf stores sess and returns the principal the Authenticator
-// grants for it over plain HTTP, under the plain cookie name; the fixture
-// runs PosturePerRequest.
+// grants for it, marked plain as an app's own Principal without Secure is:
+// Authenticate refuses every plain request itself.
 func (f *fixture) plainPrincipalOf(t testing.TB, sess *access.Session) access.Principal {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
@@ -232,13 +258,14 @@ func (f *fixture) plainPrincipalOf(t testing.TB, sess *access.Session) access.Pr
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com/", http.NoBody)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
 	cookie := f.authn.Cookie()
-	req.AddCookie(&http.Cookie{Name: cookie.CookieName(false), Value: token.Reveal()})
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
 	p, err := f.authn.Authenticate(req)
 	if err != nil {
-		t.Fatalf("Authenticate(plain session): %v", err)
+		t.Fatalf("Authenticate(session): %v", err)
 	}
+	p.Secure = false
 	return p
 }
 
@@ -334,4 +361,16 @@ func sessionIDFor(n int) string {
 		n /= 16
 	}
 	return string(b)
+}
+
+// revokedEntries is every session_revoked entry s holds.
+func revokedEntries(t *testing.T, s account.Store) []account.LogEntry {
+	t.Helper()
+	var out []account.LogEntry
+	for _, e := range logOf(t, s) {
+		if e.Event.Kind == account.EventSessionRevoked {
+			out = append(out, e)
+		}
+	}
+	return out
 }

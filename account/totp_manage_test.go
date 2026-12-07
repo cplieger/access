@@ -392,7 +392,7 @@ func TestRemoveTOTP(t *testing.T) {
 	// passkey is unusable.
 	t.Run("last_second_factor", func(t *testing.T) {
 		t.Parallel()
-		f, u, pr, secret := setup(t, account.Rules{RequireSecondFactor: true})
+		f, u, pr, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 		addPasskey(t, f.mem, u, "old.example.com")
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
 			t.Fatalf("RemoveTOTP of the last usable factor = %v, want ErrLastSecondFactor", err)
@@ -719,7 +719,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 	// TOTP is refused, and its row is not removable.
 	t.Run("last_second_factor", func(t *testing.T) {
 		t.Parallel()
-		f, u, _, pk, _ := setup(t, account.Rules{RequireSecondFactor: true, DisableTOTP: true})
+		f, u, _, pk, _ := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})
 		pr := f.sessionPrincipal(t, u, time.Now())
 		listed, err := f.svc.Passkeys(t.Context(), pr)
 		if err != nil || len(listed) != 1 || listed[0].Removable {
@@ -756,7 +756,7 @@ func TestMeTOTP(t *testing.T) {
 		{name: "none"},
 		{name: "usable", record: true, enrolled: true, usable: true, removable: true},
 		{name: "disable_totp", rules: account.Rules{DisableTOTP: true}, record: true, enrolled: true, removable: true},
-		{name: "rule_on_old_rp_passkey", rules: account.Rules{RequireSecondFactor: true}, record: true, stale: true, enrolled: true, usable: true},
+		{name: "rule_on_old_rp_passkey", rules: account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, record: true, stale: true, enrolled: true, usable: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

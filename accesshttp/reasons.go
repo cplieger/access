@@ -23,9 +23,10 @@ const (
 	ReasonNonceMismatch            = "nonce_mismatch"
 	ReasonProvisioningDisabled     = "provisioning_disabled"
 	ReasonNotAdmitted              = "not_admitted"
+	ReasonConfirmRequired          = "confirm_required" // auth_oidc_failed: the pending link needs a new provider sign-in
 	ReasonReenableNeedsOtherMethod = failreason.ReenableNeedsOtherMethod
 	ReasonTrailingData             = "trailing_data"            // auth_bad_request: data after the JSON value
-	ReasonMalformedJSON            = "malformed_json"           // auth_bad_request: the body is not one JSON value
+	ReasonMalformedJSON            = "malformed_json"           // auth_bad_request: the body is not one JSON value, repeats a member name or holds invalid UTF-8
 	ReasonContentType              = "content_type"             // auth_bad_request: the body is not application/json
 	ReasonBody                     = "body"                     // auth_bad_request: the body is unreadable or not an object
 	ReasonUnknownField             = "unknown_field"            // auth_bad_request: a key the request type lacks
@@ -42,9 +43,6 @@ const (
 	// admin turning the rule on holds no usable second factor.
 	ReasonEnableWithoutSecondFactor = "enable_without_second_factor"
 	ReasonLinked                    = "linked" // auth_sso_only: a temporary password for a linked account
-	// ReasonTemporaryPasswordExposed is auth_https_required: a temporary
-	// password sent over plain HTTP where it could not finish, now cancelled.
-	ReasonTemporaryPasswordExposed = failreason.TemporaryPasswordExposed
 )
 
 // ownReasons is accesshttp's part of Reasons.
@@ -52,11 +50,11 @@ var ownReasons = []string{
 	ReasonTTLTooLong, ReasonTTLNegative, ReasonNoChange, ReasonExpiryInvalid, ReasonRedirectTooLong,
 	ReasonCurrentPasswordRequired, ReasonSessionGone, ReasonPendingTooLarge, ReasonStaleAuthentication,
 	ReasonFlowInvalid, ReasonExchangeFailed, ReasonTokenInvalid, ReasonNonceMismatch,
-	ReasonProvisioningDisabled, ReasonNotAdmitted,
+	ReasonProvisioningDisabled, ReasonNotAdmitted, ReasonConfirmRequired,
 	ReasonReenableNeedsOtherMethod, ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonLinked, ReasonTemporaryPasswordExposed,
+	ReasonEnableWithoutSecondFactor, ReasonLinked,
 }
 
 // providerErrorPrefix starts the Reason of an IdP's own error answer, which
@@ -64,7 +62,7 @@ var ownReasons = []string{
 const providerErrorPrefix = "provider_error:"
 
 // Reasons returns every fixed access.Error Reason, each once, in a stable order:
-// accesshttp's own, then access's ErrorReasons and PasswordRejections, account's PolicyReasons,
+// accesshttp's own, then access's PasswordRejections, account's PolicyReasons,
 // CodeReasons, UsernameReasons, TextErrors and LogFilterReasons, and access's
 // OriginRejections.
 // Two families stay open and are not listed: "provider_error:" followed by
@@ -73,7 +71,6 @@ const providerErrorPrefix = "provider_error:"
 // refusals of the body or URL as a whole are listed.
 func Reasons() []string {
 	all := append([]string{}, ownReasons...)
-	all = append(all, access.ErrorReasons()...)
 	for _, r := range access.PasswordRejections() {
 		all = append(all, string(r))
 	}

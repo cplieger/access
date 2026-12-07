@@ -31,6 +31,7 @@ func regState(t testing.TB, half vectorHalf, user *access.User, now time.Time) *
 		kind:       ceremonyRegistration,
 		challenge:  half.bytes(t, "challenge"),
 		origin:     mustParseOrigin(t, vectorOrigin),
+		rpID:       vectorRPID,
 		userHandle: user.WebAuthnHandle,
 		expires:    now.Add(access.PasskeyCeremonyTimeout),
 	}

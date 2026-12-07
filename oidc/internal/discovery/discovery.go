@@ -49,7 +49,8 @@ func Fetch(ctx context.Context, client *http.Client, issuer string) (Document, e
 
 // Parse checks a document fetched for issuer, which must already pass oidc's
 // Config.Validate: its issuer is identical to issuer (Discovery 1.0 §4.3),
-// its endpoints meet the https rule, and its
+// its endpoints meet the https rule, its authorization endpoint's query
+// passes checkAuthorizationQuery, and its
 // id_token_signing_alg_values_supported, RS256 when absent, shares a row with
 // package jwk's table. Every refusal wraps ErrDocument and names the field,
 // never its value.
@@ -77,10 +78,40 @@ func Parse(issuer string, data []byte) (Document, error) {
 		}
 		*e.dst = raw
 	}
+	if err = checkAuthorizationQuery(d.AuthorizationEndpoint); err != nil {
+		return Document{}, fmt.Errorf("%w: %w", ErrDocument, err)
+	}
 	if d.Algs, err = algs(m); err != nil {
 		return Document{}, fmt.Errorf("%w: id_token_signing_alg_values_supported %w", ErrDocument, err)
 	}
 	return d, nil
+}
+
+// requestParameters are the authorization request's parameters oidc sets
+// (RFC 6749 §4.1.1, RFC 7636 §4.3, OpenID Connect Core 1.0 §3.1.2.1).
+var requestParameters = []string{"max_age", "prompt", "nonce", "state", "response_type", "client_id", "redirect_uri", "scope", "code_challenge", "code_challenge_method"}
+
+// checkAuthorizationQuery refuses an authorization endpoint whose query holds
+// one of requestParameters in any case, naming it, or does not parse. x/oauth2
+// appends the request's parameters to that query, so a provider reading the
+// endpoint's copy, or a server that folds case, could take it for access's.
+func checkAuthorizationQuery(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return errors.New("authorization_endpoint does not parse")
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return errors.New("authorization_endpoint has a query that does not parse")
+	}
+	for name := range q {
+		for _, reserved := range requestParameters {
+			if strings.EqualFold(name, reserved) {
+				return fmt.Errorf("authorization_endpoint's query holds %s, a parameter of the authorization request", reserved)
+			}
+		}
+	}
+	return nil
 }
 
 // algs is the provider's set of rows. Discovery 1.0 §3 requires the list;

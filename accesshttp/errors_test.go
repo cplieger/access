@@ -38,7 +38,6 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required"},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required"},
 		{name: "reenable_needs_other_method", err: failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod), code: "auth_recent_auth_required", reason: "reenable_needs_other_method"},
-		{name: "sign_in_again", err: failreason.Wrap(access.ErrRecentAuthRequired, failreason.SignInAgain), code: "auth_recent_auth_required", reason: "sign_in_again"},
 		{name: "session_required", err: account.ErrSessionRequired, code: "auth_session_required"},
 		{name: "scope_required", err: account.ErrScopeRequired, code: "auth_scope_required"},
 		{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: "admin_target"}, code: "auth_forbidden", reason: "admin_target"},
@@ -89,9 +88,11 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "registration_failed", err: errors.New("attestation"), cer: ceremonyRegistration, code: "auth_registration_failed"},
 		{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: "auth_oidc_unavailable"},
 		{name: "oidc_exchange", err: access.ErrOIDCExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
+		{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: "auth_oidc_failed", reason: "exchange_failed"},
 		{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: "auth_oidc_failed", reason: "provider_error:access_denied"},
 		{name: "session_gone", err: account.ErrSessionGone, code: "auth_session_expired", reason: "session_gone"},
 		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},
+		{name: "confirm_required", err: account.ErrConfirmRequired, code: "auth_oidc_failed", reason: "confirm_required"},
 		{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: "auth_oidc_failed", reason: "stale_authentication"},
 		{name: "not_found", err: account.ErrNotFound, code: "auth_not_found"},
 		{name: "method_not_allowed", err: errMethodNotAllowed, code: "auth_method_not_allowed"},
@@ -219,8 +220,10 @@ func TestSessionGoneCodes(t *testing.T) {
 			if !slices.Contains(opAnswers[specNamed(t, name).op].codes(), access.CodeSessionExpired) {
 				t.Errorf("operation codes %v lack auth_session_expired", opAnswers[specNamed(t, name).op].codes())
 			}
-			if slices.Contains(rt.Codes, access.CodeOIDCFailed) {
-				t.Errorf("Codes %v hold auth_oidc_failed", rt.Codes)
+			for _, a := range opAnswers[specNamed(t, name).op] {
+				if a.code == access.CodeOIDCFailed && slices.Contains(a.listed, ReasonSessionGone) {
+					t.Errorf("operation answers auth_oidc_failed with session_gone: %v", a.listed)
+				}
 			}
 			errsBefore, breaksBefore := len(e.errs.all()), e.logs.CountMsg("contract break")
 			w := httptest.NewRecorder()

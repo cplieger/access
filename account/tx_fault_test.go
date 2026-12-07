@@ -267,7 +267,7 @@ func txScenarios() []txScenario {
 			p := w.recent(t, w.alice)
 			cb := w.sessionFlow(t, startLink, p)
 			return func(ctx context.Context) error {
-					_, _, err := w.svc.OIDCFinish(ctx, localClient, httptest.NewRecorder(), cb.r, cb.query)
+					_, _, err := w.svc.OIDCFinish(ctx, localClient, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 					return err
 				},
 				dormantLinkCheck(w, p.SessionID)
@@ -275,7 +275,7 @@ func txScenarios() []txScenario {
 		{name: "link_pending_oidc_for_linked", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			storeMode(t, w.mem, account.SSOForLinked)
 			p := w.recent(t, w.alice)
-			pending := pendingOf(t, w.svc, w.rig.identity())
+			pending := linkCookie(t, w.svc, w.rig.identity(), p)
 			return func(ctx context.Context) error {
 				_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
 				return err

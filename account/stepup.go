@@ -46,7 +46,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 			return rotErr
 		}
 		actor := EventActor{SessionID: rot.session.ID, UserID: rot.session.UserID}
-		at := rot.session.AuthTime
+		at := s.now()
 		j.addReenabled(cleared, a.ref, at, actor)
 		j.add(Event{Kind: EventSteppedUp, At: at, UserID: actor.UserID, Method: access.MethodPassword, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil
@@ -63,7 +63,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
 // charge, in its godoc's order, and the operation's Rules.
 func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginOver(plainRefused, c.Secure && p.Secure)
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return opRules{}, err
 	}

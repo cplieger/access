@@ -76,8 +76,8 @@ func TestSetCredentialPassword(t *testing.T) {
 		alice, secret, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		in := requireSignedIn(t, out, err, alice.ID)
-		if in.Session.AuthMethod != access.MethodPassword || !in.Session.Secure {
-			t.Errorf("the session = %s secure %t, want a secure password session", in.Session.AuthMethod, in.Session.Secure)
+		if in.Session.AuthMethod != access.MethodPassword {
+			t.Errorf("the session = %s, want a password session", in.Session.AuthMethod)
 		}
 		requireBy(t, f, account.EventPasswordSet, alice.ID, in.Session.ID)
 		if !in.RecoveryCode.IsZero() {
@@ -182,25 +182,6 @@ func TestSetCredentialPassword(t *testing.T) {
 			t.Errorf("SetCredentialPassword on a NextSecondFactor ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
-	// Transport binding: a ticket minted on plain is refused over
-	// HTTPS, and one finishing over plain makes a plain session.
-	t.Run("plain", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		alice, _, ticket := setCredentialTicket(t, f, plain(localClient), access.MethodPassword)
-		out, err := f.svc.SetCredentialPassword(t.Context(), plain(localClient), ticket, access.NewSecret(chosenPassword))
-		if in := requireSignedIn(t, out, err, alice.ID); in.Session.Secure {
-			t.Error("a plain ticket's set-password made a secure session")
-		}
-	})
-	t.Run("plain_ticket_on_https", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		_, _, ticket := setCredentialTicket(t, f, plain(localClient), access.MethodPassword)
-		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Errorf("a plain ticket over HTTPS = %v, want access.ErrTokenInvalid", err)
-		}
-	})
 	// Re-check of a temporary-password ticket (cal.com
 	// GHSA-9r3w-4j8q-pw98: a reset token outliving a changed credential):
 	// PasswordHash still zero and no live temporary password.
@@ -232,15 +213,15 @@ func TestSetCredentialPassword(t *testing.T) {
 			t.Errorf("SetCredentialPassword with a live record = %v, want access.ErrTokenInvalid", err)
 		}
 	})
-	// Issued under old hasher parameters, entered after they are
-	// raised, then SetCredentialPassword: PasswordHash verifies the chosen
-	// password and the temporary password fails afterwards.
+	// Issued under other hasher parameters of the same memory, entered
+	// after they changed, then SetCredentialPassword: PasswordHash verifies
+	// the chosen password and the temporary password fails afterwards.
 	t.Run("old_hasher_parameters", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
-		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
+		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}
@@ -272,7 +253,7 @@ func TestSetCredentialPassword(t *testing.T) {
 // which the enrolment finish writes beside the factor and a recovery code.
 func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 	t.Parallel()
-	rule := account.Rules{RequireSecondFactor: true}
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	stage := func(t *testing.T, f *sfFixture) (*access.User, access.Secret) {
 		t.Helper()
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
@@ -364,28 +345,10 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 	// refusing passkeys leaves totp.
 	t.Run("hook_refusing_passkeys", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, MethodUsable: refusePasskeys}, pwOptions{})
+		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusePasskeys}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 		pending(t, out, err, account.NextEnrol, access.MethodTOTP)
-	})
-	// Enrolment is refused over plain, so a plain ticket meeting the
-	// rule switched on since its step 1 answers access.ErrHTTPSRequired at
-	// set-password's replacement, writes nothing and ends.
-	t.Run("plain_rule_on_since", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		alice, _, ticket := setCredentialTicket(t, f, plain(localClient), access.MethodPassword)
-		f.set(rule)
-		if _, err := f.svc.SetCredentialPassword(t.Context(), plain(localClient), ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Errorf("SetCredentialPassword = %v, want access.ErrHTTPSRequired", err)
-		}
-		if _, ok := account.TicketOf(f.svc, ticket); ok {
-			t.Error("the refused replacement kept the ticket")
-		}
-		if u := storedUser(t, f.mem, alice.ID); !u.PasswordHash.IsZero() {
-			t.Error("the refused replacement wrote the password")
-		}
 	})
 	// An empty NextEnrol set at the replacement is no_usable_method and
 	// drops the ticket.
@@ -393,7 +356,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		f.set(account.Rules{RequireSecondFactor: true, DisableTOTP: true, MethodUsable: refusePasskeys})
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Errorf("SetCredentialPassword = %v, want ErrNoUsableMethod", err)
 		}
@@ -422,7 +385,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		r    account.Rules
-	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true}}, {"password_login_off", account.Rules{DisablePasswordLogin: true}}} {
+	}{{"rule_off", account.Rules{}}, {"rule_on", account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}}, {"password_login_off", account.Rules{DisablePasswordLogin: true}}} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, tc.r, pwOptions{})
@@ -451,11 +414,11 @@ func TestSetCredentialPasskey(t *testing.T) {
 			}
 		})
 	}
-	// The passkey pair stays refused over plain.
+	// The passkey pair is refused over plain.
 	t.Run("plain_refused", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{posture: access.PosturePerRequest})
-		_, _, ticket := setCredentialTicket(t, f, plain(localClient), access.MethodPassword)
+		f := newSF(t, account.Rules{}, pwOptions{})
+		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), plain(localClient), ticket, f.origin); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("SetCredentialPasskeyBegin over plain = %v, want access.ErrHTTPSRequired", err)
 		}
@@ -537,7 +500,7 @@ func (a *atomicRP) set(rp *webauthn.RelyingParty) { a.p.Store(rp) }
 func TestSetCredentialPasswordTicketEnded(t *testing.T) {
 	t.Parallel()
 	fs := newFaultStore()
-	f := newSF(t, account.Rules{RequireSecondFactor: true}, pwOptions{store: fs})
+	f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{store: fs})
 	alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 	var ended atomic.Bool
 	fs.onUpdate(func(context.Context, int) {
@@ -550,5 +513,64 @@ func TestSetCredentialPasswordTicketEnded(t *testing.T) {
 	}
 	if n := account.PendingOf(f.svc).Len(); n != 0 {
 		t.Errorf("entries = %d, want none: an ended ticket was brought back", n)
+	}
+}
+
+// TestReplacementNormalisedBeforeChecks: RFC 8265 §4.2 (OpaqueString, NFC)
+// and NIST SP 800-63B-4 §3.1.1.2. The hasher stores a password NFC-normalised,
+// so a replacement spelling the temporary password with U+212A KELVIN SIGN
+// for K hashes to the issued value; it is refused as the temporary password,
+// grouped and ungrouped, and the issued spelling never signs in afterwards,
+// a restart included.
+func TestReplacementNormalisedBeforeChecks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		typed func(secret string) string
+	}{
+		{"grouped", func(s string) string { return s }},
+		{"ungrouped", func(s string) string { return strings.ReplaceAll(s, "-", "") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			var secret string
+			for range 64 {
+				if secret = issueTemp(t, f, account.OutOfBand("cli"), alice); strings.Contains(secret, "K") {
+					break
+				}
+			}
+			if !strings.Contains(secret, "K") {
+				t.Fatal("64 issues drew no secret holding a K")
+			}
+			out, err := f.step1(t.Context(), localClient, "alice", secret)
+			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			kelvin := strings.ReplaceAll(tc.typed(secret), "K", "\u212A")
+			_, err = f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(kelvin))
+			if pe, ok := errors.AsType[*access.PasswordError](err); !ok || pe.Reason != access.PasswordIsTemporary {
+				t.Errorf("the temporary password with U+212A for K = %v, want PasswordError %s", err, access.PasswordIsTemporary)
+			} else {
+				out, err = f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+				requireSignedIn(t, out, err, alice.ID)
+			}
+			spellings := []string{secret, strings.ReplaceAll(secret, "-", "")}
+			for i, typed := range spellings {
+				if _, err := f.step1(t.Context(), clientAt(i+1), "alice", typed); !errors.Is(err, account.ErrInvalidCredentials) {
+					t.Errorf("the issued spelling %d afterwards = %v, want ErrInvalidCredentials", i, err)
+				}
+			}
+			svc, err := restart(t, f.fixture)
+			if err != nil {
+				t.Fatalf("restart = %v", err)
+			}
+			for i, typed := range spellings {
+				c := clientAt(i + 10)
+				if _, err := svc.PasswordLogin(t.Context(), c, account.Credentials{Username: "alice", Password: access.NewSecret(typed)}); !errors.Is(err, account.ErrInvalidCredentials) {
+					t.Errorf("the issued spelling %d after a restart = %v, want ErrInvalidCredentials", i, err)
+				}
+			}
+		})
 	}
 }

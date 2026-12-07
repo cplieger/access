@@ -5,14 +5,19 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/oidc/internal/bodycap"
+	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jws"
 	"golang.org/x/oauth2"
 )
@@ -24,28 +29,47 @@ func sessionBound(i wiring.OIDCIntent) bool { return i == wiring.OIDCLink || i =
 // SHA-256 account stores a one-time token under.
 const maxInviteHashBytes = 64
 
+// maxSessionDigestBytes is the most a session-bound flow carries of its
+// session for account: a SHA-256 digest.
+const maxSessionDigestBytes = 32
+
 // checkBegin refuses, with access.ErrOIDCFlowInvalid, an unknown intent, and
-// IDs or a hash that do not fit it: a session ID of at most maxSessionIDBytes
-// and a positive user ID for exactly the session-bound intents, and an invite
-// hash of at most maxInviteHashBytes for exactly the invite intent.
+// IDs, a hash or a subject that do not fit it: a session ID of at most
+// maxSessionIDBytes, 1 to maxSessionDigestBytes of SessionDigest and a
+// positive user ID for exactly the session-bound intents, an invite hash of
+// at most maxInviteHashBytes for exactly the invite intent, and a subject
+// validSubject accepts for exactly the confirm intent.
 func checkBegin(req *wiring.OIDCBegin) error {
 	switch req.Intent {
-	case wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite:
+	case wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite, wiring.OIDCConfirm:
 	default:
 		return fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, req.Intent)
 	}
 	bound := sessionBound(req.Intent)
 	switch {
-	case !bound && (req.SessionID != "" || req.UserID != 0):
+	case !bound && (req.SessionID != "" || req.UserID != 0 || len(req.SessionDigest) > 0):
 		return fmt.Errorf("%w: intent %q carries no session or user", access.ErrOIDCFlowInvalid, req.Intent)
-	case bound && (req.SessionID == "" || req.UserID <= 0):
-		return fmt.Errorf("%w: intent %q needs a session ID and a positive user ID", access.ErrOIDCFlowInvalid, req.Intent)
+	case bound && (req.SessionID == "" || req.UserID <= 0 || len(req.SessionDigest) == 0):
+		return fmt.Errorf("%w: intent %q needs a session ID, a session digest and a positive user ID", access.ErrOIDCFlowInvalid, req.Intent)
 	case len(req.SessionID) > maxSessionIDBytes:
 		return fmt.Errorf("%w: a session ID over %d bytes", access.ErrOIDCFlowInvalid, maxSessionIDBytes)
+	case len(req.SessionDigest) > maxSessionDigestBytes:
+		return fmt.Errorf("%w: a session digest over %d bytes", access.ErrOIDCFlowInvalid, maxSessionDigestBytes)
 	case (req.Intent == wiring.OIDCInvite) != (len(req.InviteHash) > 0):
 		return fmt.Errorf("%w: an invite hash belongs to the invite intent alone, which needs one", access.ErrOIDCFlowInvalid)
 	case len(req.InviteHash) > maxInviteHashBytes:
 		return fmt.Errorf("%w: an invite hash over %d bytes", access.ErrOIDCFlowInvalid, maxInviteHashBytes)
+	}
+	return checkSubject(req)
+}
+
+// checkSubject is checkBegin's check of the confirm intent's subject.
+func checkSubject(req *wiring.OIDCBegin) error {
+	switch {
+	case (req.Intent == wiring.OIDCConfirm) != (req.Subject != ""):
+		return fmt.Errorf("%w: a subject belongs to the confirm intent alone, which needs one", access.ErrOIDCFlowInvalid)
+	case req.Subject != "" && !validSubject(req.Subject):
+		return fmt.Errorf("%w: a subject that is not 1 to %d printable ASCII characters", access.ErrOIDCFlowInvalid, maxSubjectBytes)
 	}
 	return nil
 }
@@ -93,12 +117,14 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 		nonce:    rand.Text(),
 		verifier: oauth2.GenerateVerifier(),
 		flow: wiring.OIDCFlow{
-			Intent:     req.Intent,
-			SessionID:  req.SessionID,
-			UserID:     req.UserID,
-			InviteHash: slices.Clone(req.InviteHash),
-			BeganAt:    now,
-			Redirect:   access.ValidateRedirectURI(req.Redirect),
+			Intent:        req.Intent,
+			SessionID:     req.SessionID,
+			SessionDigest: slices.Clone(req.SessionDigest),
+			UserID:        req.UserID,
+			InviteHash:    slices.Clone(req.InviteHash),
+			Subject:       req.Subject,
+			BeganAt:       now,
+			Redirect:      access.ValidateRedirectURI(req.Redirect),
 		},
 		issuer:      p.cfg.IssuerURL,
 		clientID:    p.cfg.ClientID,
@@ -115,7 +141,7 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	}
 	cfg := p.oauth2Config()
 	authURL = cfg.AuthCodeURL(st.state, opts...)
-	cookie.SetCookie(w, true, sealed, int(flowLifetime/time.Second))
+	cookie.SetCookie(w, sealed, int(flowLifetime/time.Second))
 	return authURL, nil
 }
 
@@ -127,8 +153,8 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 // the flow is zero.
 func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
 	cookie := session.Derive(flowCookieSuffix, http.SameSiteLaxMode)
-	sealed := cookie.ReadCookie(r, true)
-	cookie.ClearCookie(w, true)
+	sealed := cookie.ReadCookie(r)
+	cookie.ClearCookie(w)
 	st, err := p.openFlow(sealed)
 	if err != nil {
 		return wiring.OIDCFlow{}, wiring.OIDCClaims{}, err
@@ -161,13 +187,17 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 	return st, nil
 }
 
-// complete runs finish past the cookie: the state, then the provider's
+// complete runs finish past the cookie: the state, then a code beside an
+// error (RFC 6749 §4.1.2 and §4.1.2.1 send one or the other), the provider's
 // error, the code exchange, the token checks and, for every intent but
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
 // makes auth_time required).
 func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback) (wiring.OIDCClaims, error) {
 	if subtle.ConstantTimeCompare([]byte(st.state), []byte(cb.State)) != 1 {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: state mismatch", access.ErrOIDCFlowInvalid)
+	}
+	if cb.Error != "" && cb.Code != "" {
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: a code beside an error", access.ErrOIDCFlowInvalid)
 	}
 	if cb.Error != "" {
 		return wiring.OIDCClaims{}, providerError(cb.Error)
@@ -177,9 +207,17 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	}
 	oc := p.oauth2Config()
 	oc.ClientSecret = p.cfg.ClientSecret.Reveal()
-	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, p.cfg.HTTPClient), cb.Code, oauth2.VerifierOption(st.verifier))
+	// A 307 or 308 would resend the code, verifier and secret
+	// (RFC 9700 §4.12), so the exchange follows no redirect, as discovery does.
+	client := discovery.NoRedirect(p.cfg.HTTPClient)
+	watch := &capWatch{next: client.Transport}
+	client.Transport = watch
+	tok, err := oc.Exchange(context.WithValue(ctx, oauth2.HTTPClient, client), cb.Code, oauth2.VerifierOption(st.verifier))
 	if err != nil {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCExchange, err)
+		if watch.exceeded.Load() {
+			return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", exchangeError(err), bodycap.ErrTooLarge)
+		}
+		return wiring.OIDCClaims{}, exchangeError(err)
 	}
 	rawIDToken, ok := tok.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
@@ -190,10 +228,66 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	payload, err := p.keys.Verify(ctx, idt)
-	if err != nil {
+	switch {
+	case errors.Is(err, discovery.ErrKeysStale):
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCKeysStale, err)
+	case err != nil:
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	return checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
+}
+
+// tokenErrorCodes are RFC 6749 §5.2's error codes.
+var tokenErrorCodes = []string{"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"}
+
+// exchangeError is err, x/oauth2's exchange error, as the status and code
+// access.OIDCExchangeError keeps. err itself is dropped: a RetrieveError
+// holds the answer's body and request, and a transport error the URL.
+func exchangeError(err error) *access.OIDCExchangeError {
+	var re *oauth2.RetrieveError
+	if !errors.As(err, &re) {
+		return &access.OIDCExchangeError{}
+	}
+	e := &access.OIDCExchangeError{}
+	if re.Response != nil {
+		e.Status = re.Response.StatusCode
+	}
+	switch {
+	case slices.Contains(tokenErrorCodes, re.ErrorCode):
+		e.Code = re.ErrorCode
+	case re.ErrorCode != "":
+		e.Code = "other"
+	}
+	return e
+}
+
+// capWatch records a response body that ended at bodycap's cap, which
+// x/oauth2 reports with %v, out of errors.Is's reach:
+// https://github.com/golang/oauth2/blob/v0.38.0/internal/token.go#L266.
+type capWatch struct {
+	next     http.RoundTripper
+	exceeded atomic.Bool
+}
+
+func (w *capWatch) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := w.next.RoundTrip(r)
+	if err == nil {
+		resp.Body = watchedBody{ReadCloser: resp.Body, w: w}
+	}
+	return resp, err
+}
+
+type watchedBody struct {
+	io.ReadCloser
+	w *capWatch
+}
+
+func (b watchedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, bodycap.ErrTooLarge) {
+		b.w.exceeded.Store(true)
+	}
+	return n, err
 }
 
 // flowState is the sealed payload of the flow cookie.
@@ -207,7 +301,7 @@ type flowState struct {
 	flow        wiring.OIDCFlow
 }
 
-const flowFrameVersion = 2
+const flowFrameVersion = 4
 
 // checkFlowFits refuses a cfg whose largest flow would not seal, or whose
 // sealed value would not fit a flow cookie under the longest cookie name.
@@ -216,12 +310,15 @@ const flowFrameVersion = 2
 func checkFlowFits(cfg *Config) error {
 	now := cfg.Now()
 	redirect := string(make([]byte, access.MaxOIDCRedirectBytes))
-	for _, flow := range []wiring.OIDCFlow{
-		{Intent: wiring.OIDCStepUp, SessionID: string(make([]byte, maxSessionIDBytes)), UserID: math.MaxInt64, BeganAt: now, Redirect: redirect},
+	flows := []wiring.OIDCFlow{
+		{Intent: wiring.OIDCStepUp, SessionID: string(make([]byte, maxSessionIDBytes)), SessionDigest: make([]byte, maxSessionDigestBytes), UserID: math.MaxInt64, BeganAt: now, Redirect: redirect},
 		{Intent: wiring.OIDCInvite, InviteHash: make([]byte, maxInviteHashBytes), BeganAt: now, Redirect: redirect},
-	} {
+		{Intent: wiring.OIDCConfirm, Subject: string(make([]byte, maxSubjectBytes)), BeganAt: now, Redirect: redirect},
+	}
+	for i := range flows {
+		flow := &flows[i]
 		largest := flowState{
-			state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), flow: flow,
+			state: rand.Text(), nonce: rand.Text(), verifier: oauth2.GenerateVerifier(), flow: *flow,
 			issuer: cfg.IssuerURL, clientID: cfg.ClientID, redirectURL: cfg.RedirectURL,
 		}
 		sealed, err := cfg.FlowSealer.Seal(flowPurpose, largest.encode(), now.Add(flowLifetime))
@@ -237,10 +334,10 @@ func checkFlowFits(cfg *Config) error {
 
 // encode writes the fixed binary frame: a version byte, then state, nonce,
 // verifier, intent, session ID, user ID, began-at, redirect, issuer, client
-// ID, redirect URL and invite hash, each string or byte field as a uvarint
-// length and its raw bytes, the user ID as a uvarint and began-at as 8 bytes
-// of Unix milliseconds. Nothing is escaped, so the frame's size depends only
-// on the lengths.
+// ID, redirect URL, invite hash, subject and session digest, each
+// string or byte field as a uvarint length and its raw bytes, the user ID as
+// a uvarint and began-at as 8 bytes of Unix milliseconds. Nothing is
+// escaped, so the frame's size depends only on the lengths.
 func (s *flowState) encode() []byte {
 	b := []byte{flowFrameVersion}
 	for _, v := range []string{s.state, s.nonce, s.verifier, string(s.flow.Intent), s.flow.SessionID} {
@@ -248,7 +345,7 @@ func (s *flowState) encode() []byte {
 	}
 	b = binary.AppendUvarint(b, uint64(s.flow.UserID)) //nolint:gosec // G115: check refuses a negative UserID before any flow is sealed
 	b = binary.BigEndian.AppendUint64(b, uint64(s.flow.BeganAt.UnixMilli()))
-	for _, v := range []string{s.flow.Redirect, s.issuer, s.clientID, s.redirectURL, string(s.flow.InviteHash)} {
+	for _, v := range []string{s.flow.Redirect, s.issuer, s.clientID, s.redirectURL, string(s.flow.InviteHash), s.flow.Subject, string(s.flow.SessionDigest)} {
 		b = appendString(b, v)
 	}
 	return b
@@ -274,12 +371,16 @@ func decodeFlowState(b []byte) (flowState, bool) {
 	if hash := r.str(); hash != "" {
 		s.flow.InviteHash = []byte(hash)
 	}
+	s.flow.Subject = r.str()
+	if digest := r.str(); digest != "" {
+		s.flow.SessionDigest = []byte(digest)
+	}
 	if r.bad || len(r.b) != 0 || userID > math.MaxInt64 {
 		return flowState{}, false
 	}
 	s.flow.UserID = int64(userID)
 	s.flow.BeganAt = time.UnixMilli(int64(beganAt)) //nolint:gosec // G115: encode wrote a signed millisecond count
-	if checkBegin(&wiring.OIDCBegin{Intent: s.flow.Intent, SessionID: s.flow.SessionID, UserID: s.flow.UserID, InviteHash: s.flow.InviteHash}) != nil {
+	if checkBegin(&wiring.OIDCBegin{Intent: s.flow.Intent, SessionID: s.flow.SessionID, SessionDigest: s.flow.SessionDigest, UserID: s.flow.UserID, InviteHash: s.flow.InviteHash, Subject: s.flow.Subject}) != nil {
 		return flowState{}, false
 	}
 	return s, true

@@ -2,6 +2,8 @@ package oidc_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -78,8 +80,8 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 	t.Parallel()
 	for name, req := range map[string]wiring.OIDCBegin{
 		"signin": {Intent: wiring.OIDCSignIn, Redirect: "/home?tab=1"},
-		"link":   {Intent: wiring.OIDCLink, SessionID: "session-1", UserID: 7, Redirect: "/settings"},
-		"stepup": {Intent: wiring.OIDCStepUp, SessionID: "session-2", UserID: 9, Redirect: "/keys?new=1"},
+		"link":   {Intent: wiring.OIDCLink, SessionID: "session-1", SessionDigest: []byte("digest-1"), UserID: 7, Redirect: "/settings"},
+		"stepup": {Intent: wiring.OIDCStepUp, SessionID: "session-2", SessionDigest: []byte("digest-2"), UserID: 9, Redirect: "/keys?new=1"},
 		"invite": {Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", 32)), Redirect: "/welcome"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -119,5 +121,40 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 				t.Errorf("Strings[sub] = %q, want the IdP's subject", got)
 			}
 		})
+	}
+}
+
+// TestMethod_binding: the binding is the SHA-256 over the issuer, client ID
+// and redirect URL, each length-prefixed, the three values a flow cookie must
+// carry (RFC 9700 §4.4, mix-up: a response is tied to the client and the
+// provider it was requested from). It moves with each and not with the
+// display name.
+func TestMethod_binding(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	base := configFor(idp)
+	bindingOf := func(edit func(*oidc.Config)) []byte {
+		cfg := base
+		edit(&cfg)
+		return opsOf(t, mustProvider(t, cfg)).Binding
+	}
+	got := bindingOf(func(*oidc.Config) {})
+	var frame []byte
+	for _, v := range []string{base.IssuerURL, base.ClientID, base.RedirectURL} {
+		frame = binary.AppendUvarint(frame, uint64(len(v)))
+		frame = append(frame, v...)
+	}
+	if want := sha256.Sum256(frame); !bytes.Equal(got, want[:]) {
+		t.Errorf("Binding = %x, want %x", got, want)
+	}
+	for name, edit := range map[string]func(*oidc.Config){
+		"client ID":    func(c *oidc.Config) { c.ClientID += "-b" },
+		"redirect URL": func(c *oidc.Config) { c.RedirectURL += "?b" },
+		"name kept":    func(c *oidc.Config) { c.Name = "Other" },
+	} {
+		other := bindingOf(edit)
+		if same := bytes.Equal(other, got); same != (name == "name kept") {
+			t.Errorf("%s: binding equal = %t", name, same)
+		}
 	}
 }

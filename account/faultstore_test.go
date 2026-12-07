@@ -803,8 +803,10 @@ func (t *faultTx) DeleteTemporaryPassword(ctx context.Context, userID int64) err
 	return t.inner.DeleteTemporaryPassword(ctx, userID)
 }
 
-func (t *faultTx) SSOMode(ctx context.Context) (account.SSOMode, bool, error) {
-	t.s.read(ctx, t.update, "SSOMode", "")
+func (t *faultTx) SSOMode(ctx context.Context) (mode account.SSOMode, found bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "SSOMode"); err != nil {
+		return mode, false, err
+	}
 	return t.inner.SSOMode(ctx)
 }
 

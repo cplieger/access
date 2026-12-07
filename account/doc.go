@@ -112,7 +112,7 @@
 //     its own business. bbolt's db.Update reports durability with its
 //     commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
-//     precision.
+//     precision, and a zero Session.AuthTime reads back zero.
 //  12. Errors. Caller faults use only the sentinels of this package.
 //     Everything else is a backend error. context.Canceled and
 //     context.DeadlineExceeded pass through wrapped.
@@ -120,10 +120,9 @@
 //     outlives a call.
 //  14. Cleanup. CleanupExpiredSessions deletes exactly the sessions for
 //     which access.ValidateSession(s, timeouts, now) fails: past idle or
-//     absolute, a plain session (Secure false) past min(timeouts,
-//     access.PlainSessionIdle and access.PlainSessionAbsolute), and a
-//     session past its own IdleCap or AbsoluteCap. A store calls [access.ValidateSession] (or
-//     [access.SessionDeadlines]) rather than restating the rule. account
+//     absolute, or past its own IdleCap or AbsoluteCap. A store calls
+//     [access.ValidateSession] (or [access.SessionDeadlines]) rather than
+//     restating the rule. account
 //     passes the timeouts the verifier enforces, and never a zero
 //     SessionTimeouts; a store may refuse one. A call deletes at most limit
 //     such sessions, in one atomic step (rule 5), and returns exactly the
@@ -204,7 +203,8 @@
 //     TOTP, RecoveryCode, TemporaryPassword, [FailureCount], [LogEntry],
 //     and the structs they embed or hold,
 //     OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
-//     was written, apart from what the store assigns (IDs, the LineageIDs
+//     was written, by a create or an update, apart from what the store
+//     assigns (IDs, the LineageIDs
 //     append of rule 17, Event.Seq of rule 22). The record fields
 //     carry `json:"-"`, and Hash's MarshalJSON writes "[redacted]" ("" for
 //     the zero Hash) with no UnmarshalJSON, so every store maps every field
@@ -255,8 +255,9 @@
 //     class's Evicted in the same Update; Evicted rolls back with that
 //     Update, survives a close and a reopen, and nothing else changes it.
 //     LogStats returns, per class that has ever held an entry, the committed
-//     Count and Evicted, and never waits on a write (rule 16). No other SPI
-//     method removes or changes an entry: DeleteUser's cascade deletes none.
+//     Count and Evicted, and never waits on a write (rule 16). No other
+//     SPI method removes or changes an entry: DeleteUser's cascade deletes
+//     none.
 //     A store keeps the log with the durability of its users and keys: a
 //     store that resets derived data on a format change classifies its log
 //     records as durable, never derived.

@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -52,25 +53,40 @@ func SweepRegistrations(ctx context.Context, s *Service) int {
 func SweepLog(ctx context.Context, s *Service) { s.sweepLog(ctx, s.now()) }
 
 // CompleteOIDC runs the callback's completion of flow for claims under the
-// current Rules, as OIDCFinish does once the provider verified them.
-func CompleteOIDC(ctx context.Context, s *Service, c Client, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
+// current Rules, as OIDCFinish does once the provider verified them, on a
+// callback request that carries no cookie and verified as p; a
+// session-bound flow is sealed to p's session, as its begin seals it.
+func CompleteOIDC(ctx context.Context, s *Service, c Client, p access.Principal, flow wiring.OIDCFlow, claims wiring.OIDCClaims) (OIDCOutcome, error) {
 	r, err := s.begin()
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	done, err := s.oidcComplete(ctx, r, c, flow, claims)
+	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
+		flow.SessionDigest = sessionDigest(p.SessionTokenHash())
+	}
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://app.example/auth/oidc/callback", http.NoBody)
+	done, err := s.oidcComplete(ctx, r, c, p, httptest.NewRecorder(), req, flow, claims)
 	return done.out, err
 }
 
 // PendingState is what a not-linked callback seals into the pending
 // cookie.
 type PendingState struct {
-	Provision         *access.Role
+	// AuthTime is the sealed auth_time; Fresh, when set, makes it s's now
+	// and sets Forced, as a confirm's callback seals them.
+	AuthTime          time.Time
+	Claims            map[string][]string
 	Invite            access.Hash
 	UsernameHint      string
 	Email             string
 	SuggestedUsername string
 	Identity          access.OIDCIdentity
+	// Session is the token hash of the session cookie the callback's
+	// request presented, zero for none.
+	Session access.Hash
+	Offer   bool
+	Forced  bool
+	Fresh   bool
 }
 
 // PendingCookie is the pending cookie s sets for st on a secure request, as
@@ -78,18 +94,41 @@ type PendingState struct {
 func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	t.Helper()
 	p := pendingLink{
-		Provision: st.Provision, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
-		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername,
+		Claims: st.Claims, Offer: st.Offer, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
+		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername, Forced: st.Forced,
 	}
+	if st.Fresh {
+		st.AuthTime, p.Forced = s.now(), true
+	}
+	if !st.AuthTime.IsZero() {
+		at := st.AuthTime.Unix()
+		p.AuthTime = &at
+	}
+	set, _ := wiring.ResolveOIDC(s.oidc)
 	rec := httptest.NewRecorder()
-	if err := s.setPending(t.Context(), rec, true, &p); err != nil {
-		t.Fatalf("setPending: %v", err)
+	if err := s.issuePending(t.Context(), rec, set.Binding, st.Session, &p, &Rules{}); err != nil {
+		t.Fatalf("issuePending: %v", err)
 	}
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 1 {
 		t.Fatalf("setPending set %d cookies, want 1", len(cookies))
 	}
 	return cookies[0]
+}
+
+// PendingMembers is the JSON object cookie, a pending cookie of s, seals,
+// each member as sealed.
+func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]json.RawMessage {
+	t.Helper()
+	payload, err := s.pendingSealer.Open(pendingLinkPurpose, cookie.Value, s.now())
+	if err != nil {
+		t.Fatalf("open the pending cookie: %v", err)
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &members); err != nil {
+		t.Fatalf("the pending cookie's payload %s: %v", payload, err)
+	}
+	return members
 }
 
 // AllowanceUsed is how many untrusted slots the current interval has taken.
@@ -279,7 +318,6 @@ type Ticket struct {
 	Methods   []access.Method
 	Digest    access.HashKey
 	UserID    int64
-	Secure    bool
 	Recovered bool
 	// Draft is the creation a draft's finish runs, with Username its
 	// account's name; "" for an existing user's ticket.
@@ -299,7 +337,7 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 		return Ticket{}, false
 	}
 	v := e.value
-	out := Ticket{Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID, Secure: v.ticket.secure, Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero()}
+	out := Ticket{Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID, Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero()}
 	if d := v.ticket.draft; d != nil {
 		out.Draft = d.via
 	}

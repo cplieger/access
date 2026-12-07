@@ -112,9 +112,10 @@ type Rules struct {
 	SessionCaps func(ctx context.Context, c Client, m access.Method) (idle, absolute time.Duration)
 	// KeyPrefix starts every minted key's plaintext; see access.GenerateAPIKey.
 	KeyPrefix string
-	// HTTPSOrigin is the app's HTTPS origin ("https://host[:port]"), which
-	// State answers a plain request so its screen can link there. It is a
-	// link only, and nothing trusts it. Empty means none.
+	// HTTPSOrigin is the app's HTTPS address, "https://host[:port]", which
+	// State answers on a plain request so its screen can link there, and a
+	// temporary-password issue answers beside the secret. It grants nothing;
+	// Validate checks only its form. Empty means none.
 	HTTPSOrigin string
 	// ForbiddenWords join the username in the password context check.
 	ForbiddenWords []string
@@ -151,8 +152,9 @@ type Rules struct {
 	MaxSessionsPerUser int
 	// DisablePasswordLogin refuses password step-up with
 	// ErrPasswordLoginDisabled; a password sign-in then verifies only a live
-	// temporary password, answering any other value as a wrong password. The
-	// zero value allows them.
+	// temporary password, answering any other value as a wrong password, and
+	// a password's pending sign-in ends at its next step. The zero value
+	// allows them.
 	DisablePasswordLogin bool
 	// DisableTOTP turns TOTP enrolment and the code step off; a stored
 	// record is kept, reads as absent, and works again once this is off.
@@ -226,8 +228,9 @@ const (
 )
 
 // Validate checks every bounded field, KeyPrefix, Scopes, OIDCAdmission,
-// Provisioning, Registration and HTTPSOrigin. The error is a *RulesError
-// naming the field, which matches ErrRulesInvalid.
+// Provisioning, Registration and HTTPSOrigin's form. The error is a
+// *RulesError naming the field, which matches ErrRulesInvalid. The zero
+// Rules are valid.
 func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
 	switch {
 	case r.RecentAuth != 0 && r.RecentAuth < minRecentAuth:
@@ -258,10 +261,10 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 	return r.validateOrigin()
 }
 
-// validateOrigin is Validate's HTTPSOrigin check.
+// validateOrigin is Validate's HTTPSOrigin check: its form.
 func (r *Rules) validateOrigin() error {
 	if r.HTTPSOrigin != "" && !isHTTPSOrigin(r.HTTPSOrigin) {
-		return &RulesError{Field: "HTTPSOrigin", Reason: fmt.Sprintf("%q is not an https origin in its canonical form, https://host or https://host:port", r.HTTPSOrigin)}
+		return &RulesError{Field: "HTTPSOrigin", Reason: "not an https origin in its canonical form, https://host or https://host:port"}
 	}
 	return nil
 }

@@ -13,22 +13,20 @@ func TestCookieConfig_Validate_RejectsControlChars(t *testing.T) {
 		name string
 		cfg  CookieConfig
 	}{
-		{"null in name", CookieConfig{Posture: PosturePerRequest, Name: "bad\x00name"}},
-		{"newline in name", CookieConfig{Posture: PosturePerRequest, Name: "bad\nname"}},
-		{"cr in name", CookieConfig{Posture: PosturePerRequest, Name: "bad\rname"}},
-		{"semicolon in name", CookieConfig{Posture: PosturePerRequest, Name: "bad;name"}},
-		{"space in name", CookieConfig{Posture: PosturePerRequest, Name: "bad name"}},
-		{"slash in name", CookieConfig{Posture: PosturePerRequest, Name: "a/b"}},
-		{"parenthesis in name", CookieConfig{Posture: PosturePerRequest, Name: "a(b)"}},
-		{"at sign in name", CookieConfig{Posture: PosturePerRequest, Name: "a@b"}},
-		{"non-ASCII name", CookieConfig{Posture: PosturePerRequest, Name: "日本"}},
-		{"__Secure- name under PosturePerRequest", CookieConfig{Posture: PosturePerRequest, Name: "__Secure-sess"}},
-		{"__host- name under PosturePerRequest", CookieConfig{Posture: PosturePerRequest, Name: "__host-sess"}},
-		{"__HOST- name under PostureSecure", CookieConfig{Posture: PostureSecure, Name: "__HOST-x"}},
-		{"__Http- name under PostureSecure", CookieConfig{Posture: PostureSecure, Name: "__Http-sess"}},
-		{"__hTTp- name under PosturePerRequest", CookieConfig{Posture: PosturePerRequest, Name: "__hTTp-sess"}},
-		{"posture past the last constant", CookieConfig{Posture: PosturePerRequest + 1, Name: "ok"}},
-		{"negative posture", CookieConfig{Posture: -1, Name: "ok"}},
+		{"null in name", CookieConfig{Name: "bad\x00name"}},
+		{"newline in name", CookieConfig{Name: "bad\nname"}},
+		{"cr in name", CookieConfig{Name: "bad\rname"}},
+		{"semicolon in name", CookieConfig{Name: "bad;name"}},
+		{"space in name", CookieConfig{Name: "bad name"}},
+		{"slash in name", CookieConfig{Name: "a/b"}},
+		{"parenthesis in name", CookieConfig{Name: "a(b)"}},
+		{"at sign in name", CookieConfig{Name: "a@b"}},
+		{"non-ASCII name", CookieConfig{Name: "日本"}},
+		{"__Secure-", CookieConfig{Name: "__Secure-sess"}},
+		{"__host-", CookieConfig{Name: "__host-sess"}},
+		{"__HOST-", CookieConfig{Name: "__HOST-x"}},
+		{"__Http-", CookieConfig{Name: "__Http-sess"}},
+		{"__hTTp-", CookieConfig{Name: "__hTTp-sess"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -41,7 +39,7 @@ func TestCookieConfig_Validate_RejectsControlChars(t *testing.T) {
 	for _, name := range []string{"__Secure-sess", "__Http-sess"} {
 		t.Run("prefix_message_"+name, func(t *testing.T) {
 			t.Parallel()
-			err := (&CookieConfig{Posture: PosturePerRequest, Name: name}).Validate()
+			err := (&CookieConfig{Name: name}).Validate()
 			const want = "access: CookieConfig.Name must not carry a __Secure-, __Host- or __Http- prefix"
 			if err == nil || err.Error() != want {
 				t.Errorf("Validate(Name %q) = %v, want %q", name, err, want)
@@ -57,10 +55,10 @@ func TestCookieConfig_Validate_AcceptsValid(t *testing.T) {
 		cfg  CookieConfig
 	}{
 		{"default", DefaultCookieConfig()},
-		{"custom name per-request", CookieConfig{Posture: PosturePerRequest, Name: "my_session"}},
+		{"custom name", CookieConfig{Name: "my_session"}},
 		{"zero value", CookieConfig{}},
 		{"strict", CookieConfig{SameSite: http.SameSiteStrictMode}},
-		{"name of 64 bytes", CookieConfig{Posture: PosturePerRequest, Name: strings.Repeat("a", 64)}},
+		{"name of 64 bytes", CookieConfig{Name: strings.Repeat("a", 64)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -74,15 +72,13 @@ func TestCookieConfig_Validate_AcceptsValid(t *testing.T) {
 
 func TestValidateSameSiteNone(t *testing.T) {
 	t.Parallel()
-	for _, posture := range postures {
-		for _, sameSite := range []http.SameSite{http.SameSiteNoneMode, http.SameSiteDefaultMode, http.SameSite(99)} {
-			t.Run(fmt.Sprintf("%s_samesite_%d", posture, sameSite), func(t *testing.T) {
-				t.Parallel()
-				cfg := CookieConfig{Name: "sess", SameSite: sameSite, Posture: posture}
-				if err := cfg.Validate(); err == nil {
-					t.Errorf("Validate(SameSite %d, %s) = nil, want refused", sameSite, posture)
-				}
-			})
-		}
+	for _, sameSite := range []http.SameSite{http.SameSiteNoneMode, http.SameSiteDefaultMode, http.SameSite(99)} {
+		t.Run(fmt.Sprintf("samesite_%d", sameSite), func(t *testing.T) {
+			t.Parallel()
+			cfg := CookieConfig{Name: "sess", SameSite: sameSite}
+			if err := cfg.Validate(); err == nil {
+				t.Errorf("Validate(SameSite %d) = nil, want refused", sameSite)
+			}
+		})
 	}
 }

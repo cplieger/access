@@ -195,8 +195,8 @@ func takenPendingUnder(t *testing.T, rules func() account.Rules, policy account.
 	return f, cookie
 }
 
-// TestCreatePendingOIDC: an admitted identity whose name is
-// taken picks a free one; the create re-runs the gates that need no claims.
+// TestCreatePendingOIDC: an admitted identity whose name is taken picks a
+// free one, and the create runs every gate again under unchanged Rules.
 func TestCreatePendingOIDC(t *testing.T) {
 	t.Parallel()
 	on := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })
@@ -233,15 +233,15 @@ func TestCreatePendingOIDC(t *testing.T) {
 			t.Errorf("events = %+v, want EventUserCreated then EventSignedIn for picked", evs)
 		}
 	})
-	// Admission and the role are the callback's.
-	t.Run("role_from_callback", func(t *testing.T) {
+	// The role is the mapping of the claims the callback carried.
+	t.Run("role_mapped", func(t *testing.T) {
 		t.Parallel()
 		f, pending := takenPending(t, rulesWith(func(r *account.Rules) {
 			r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}}
 		}))
 		in, _, err := createPending(t, f.svc, localClient, pending, "picked")
 		if err != nil || in.User.Role != access.RoleAdmin {
-			t.Errorf("CreatePendingOIDC = %+v, %v; want an admin, the role the callback mapped", in.User, err)
+			t.Errorf("CreatePendingOIDC = %+v, %v; want an admin, the role the groups claim maps to", in.User, err)
 		}
 	})
 	t.Run("provisioning_turned_off", func(t *testing.T) {
@@ -490,8 +490,12 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	if _, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); err != nil {
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword))
+	if err != nil {
 		t.Fatalf("StepUpPassword = %v", err)
+	}
+	if pr, err = f.authenticate(t.Context(), stepped.Token); err != nil {
+		t.Fatalf("Authenticate after the step-up: %v", err)
 	}
 	if _, err := f.complete(t, localClient, f.sessionFlow(t, startStepUp, pr)); err != nil {
 		t.Fatalf("OIDC step-up = %v", err)

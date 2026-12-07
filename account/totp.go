@@ -39,7 +39,7 @@ type Enrolled struct {
 // ticket replaces the user's earlier one; while the enrolment list is full
 // a newcomer is a *ratelimit.RefusedError.
 func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolment, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(plainRefused, p.Secure, p)
+	r, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
@@ -57,7 +57,7 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 		return TOTPEnrolment{}, ErrPasswordRequired
 	}
 	secret := totp.NewSecret()
-	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, enrol: enrolment{issued: s.stamp(), sessionID: p.SessionID, secret: access.NewSecret(string(secret))}}, s.now())
+	id, err := s.pending.put(purposeEnrolTOTP, pending{user: *u, sessionID: p.SessionID, enrol: enrolment{issued: s.stamp(), secret: access.NewSecret(string(secret))}}, s.now())
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
@@ -74,10 +74,10 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 // no older than a stored record (else access.ErrTokenInvalid). Replacing a
 // record takes in.CurrentCode of the old secret (none:
 // ErrSecondFactorProofRequired), counted as a proof; its refusals carry
-// current_code_invalid, and the new code's code_invalid. Its refusals are
-// BeginTOTP's, plus a plain c, all re-checked in the one Update.
+// current_code_invalid, the new code's code_invalid. BeginTOTP's refusals, a
+// plain c and storeEnrolment's ErrSessionGone are re-checked in one Update.
 func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, in TOTPFinish) (Enrolled, error) { //nolint:gocritic // hugeParam: the request's Client, Principal and input, read once
-	r, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Enrolled{}, err
 	}
@@ -118,7 +118,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 // secret.
 func (s *Service) enrolmentOf(ctx context.Context, p access.Principal, in TOTPFinish) (*access.User, enrolled, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	entry, ok := s.pending.peek(in.Ticket.Reveal(), purposeEnrolTOTP, s.now())
-	if !ok || entry.user.ID != p.User.ID || entry.enrol.sessionID != p.SessionID {
+	if !ok || !entry.ownedBy(&p) {
 		return nil, enrolled{}, access.ErrTokenInvalid
 	}
 	u, err := s.ownUser(ctx, p)
@@ -161,12 +161,12 @@ type enrolled struct {
 	replacing bool
 }
 
-// storeEnrolment is FinishTOTP's change for p's user: the password, the
-// mode and the record it replaces re-read, the proof committed, then the
-// new record and its entry, then the issue rule with code. A record its
-// old secret's failures locked is gone, so they go too.
+// storeEnrolment is FinishTOTP's change for p's user on its live session:
+// the password, the mode and the record it replaces re-read, the proof
+// committed, then the new record and its entry, then the issue rule with
+// code. A record its old secret's failures locked is gone, so they go too.
 func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, pr *proven, e enrolled, code *issuable) (Enrolled, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
-	u, err := ownUserIn(ctx, tx, p)
+	u, _, err := s.ownSessionIn(ctx, tx, p)
 	switch {
 	case err != nil:
 		return Enrolled{}, err
@@ -210,9 +210,10 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 // proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
 // ErrLastSecondFactor for a user it would leave holding none. A record
 // TOTP no longer reads is removed with no proof, any sent ignored, but
-// only within RecentAuth (access.RequireRecentAuth's answers).
+// only within RecentAuth (access.RequireRecentAuth's answers). The removal
+// commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginOver(plainAllowed, c.Secure && p.Secure)
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return err
 	}
@@ -239,11 +240,12 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	return err
 }
 
-// removeTOTPIn is RemoveTOTP's change: the record re-read, and while TOTP
-// is usable the guard re-run and the proof committed, then the deletion.
+// removeTOTPIn is RemoveTOTP's change on p's live session: the record
+// re-read, and while TOTP is usable the guard re-run and the proof
+// committed, then the deletion.
 func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	gone := credential{method: access.MethodTOTP}
-	cur, err := ownUserIn(ctx, tx, p)
+	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err
 	}
@@ -321,8 +323,9 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 			return rotErr
 		}
 		actor := eventActor(As(p))
-		j.addReenabled(reenabled, pr.check.ref, rot.session.AuthTime, actor)
-		j.add(Event{Kind: EventSteppedUp, At: rot.session.AuthTime, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
+		at := s.now()
+		j.addReenabled(reenabled, pr.check.ref, at, actor)
+		j.add(Event{Kind: EventSteppedUp, At: at, UserID: cur.ID, Method: access.MethodTOTP, SessionIDs: []string{rot.session.ID}, Actor: actor})
 		return nil
 	})
 	pr.settle(err)
@@ -335,7 +338,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 // stepUpCodeUser is StepUpCode's refusals before the limiter, in its godoc's
 // order, and p's user as stored.
 func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Principal) (*access.User, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginOver(plainRefused, c.Secure && p.Secure)
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return nil, err
 	}

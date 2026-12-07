@@ -38,7 +38,7 @@ func anonymousCalls() map[string]anonymousCall {
 		},
 		"OIDCFinish": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, _, err := f.svc.OIDCFinish(t.Context(), c, rec, bareCallback(t), access.OIDCCallback{State: "s", Code: "c"})
+			_, _, err := f.svc.OIDCFinish(t.Context(), c, access.Principal{}, rec, bareCallback(t), access.OIDCCallback{State: "s", Code: "c"})
 			return rec, err
 		},
 		"PendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
@@ -62,8 +62,7 @@ func anonymousCalls() map[string]anonymousCall {
 // so a pending operation that is admitted has a link to open.
 func anonymousPending(t *testing.T, f *fixture) *http.Cookie {
 	t.Helper()
-	role := access.RoleUser
-	return account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"}, Provision: &role})
+	return account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"}, Offer: true})
 }
 
 // TestOIDCAnonymousAdmission: the sign-in and invite begins, the callback
@@ -78,7 +77,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 	for name, call := range anonymousCalls() {
 		t.Run(name+"/closed", func(t *testing.T) {
 			t.Parallel()
-			f, limiter := admitFixture(t, access.PostureSecure, rig.provider)
+			f, limiter := admitFixture(t, rig.provider)
 			if err := f.svc.Shutdown(t.Context()); err != nil {
 				t.Fatalf("Shutdown: %v", err)
 			}
@@ -93,22 +92,20 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 		})
 		t.Run(name+"/plain", func(t *testing.T) {
 			t.Parallel()
-			for _, posture := range []access.CookiePosture{access.PosturePerRequest, access.PostureSecure} {
-				for _, provider := range []*oidc.Provider{rig.provider, nil} {
-					f, limiter := admitFixture(t, posture, provider)
-					plain := plainClientOf()
-					rec, err := call(t, f, plain)
-					if !errors.Is(err, access.ErrHTTPSRequired) {
-						t.Errorf("%s, OIDC on %t: plain %s = %v, want ErrHTTPSRequired", posture, provider != nil, name, err)
-					}
-					noCookie(t, rec)
-					requireUncharged(t, limiter, plain)
+			for _, provider := range []*oidc.Provider{rig.provider, nil} {
+				f, limiter := admitFixture(t, provider)
+				plain := plainClientOf()
+				rec, err := call(t, f, plain)
+				if !errors.Is(err, access.ErrHTTPSRequired) {
+					t.Errorf("OIDC on %t: plain %s = %v, want ErrHTTPSRequired", provider != nil, name, err)
 				}
+				noCookie(t, rec)
+				requireUncharged(t, limiter, plain)
 			}
 		})
 		t.Run(name+"/unavailable", func(t *testing.T) {
 			t.Parallel()
-			f, limiter := admitFixture(t, access.PostureSecure, nil)
+			f, limiter := admitFixture(t, nil)
 			rec, err := call(t, f, localClient)
 			if !errors.Is(err, account.ErrOIDCUnavailable) {
 				t.Errorf("%s with OIDC off = %v, want ErrOIDCUnavailable", name, err)
@@ -118,7 +115,7 @@ func TestOIDCAnonymousAdmission(t *testing.T) {
 		})
 		t.Run(name+"/charges_the_request_window", func(t *testing.T) {
 			t.Parallel()
-			f, _ := admitFixture(t, access.PostureSecure, rig.provider)
+			f, _ := admitFixture(t, rig.provider)
 			mustOwner(t, f.mem, "owner")
 			if _, err := call(t, f, localClient); errors.Is(err, ratelimit.ErrRefused) {
 				t.Fatalf("first %s from an IP = %v, want admitted", name, err)
@@ -156,18 +153,17 @@ func sessionCalls() map[string]sessionCall {
 func TestOIDCSessionStartAdmission(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	// world is a Service of posture over provider and a recent session of
-	// alice's.
-	world := func(t *testing.T, posture access.CookiePosture, provider *oidc.Provider) (*fixture, *ratelimit.Limiter, access.Principal) {
+	// world is a Service over provider and a recent session of alice's.
+	world := func(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter, access.Principal) {
 		t.Helper()
-		f, limiter := admitFixture(t, posture, provider)
+		f, limiter := admitFixture(t, provider)
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		return f, limiter, f.sessionPrincipal(t, u, time.Now())
 	}
 	for name, call := range sessionCalls() {
 		t.Run(name+"/closed", func(t *testing.T) {
 			t.Parallel()
-			f, _, p := world(t, access.PostureSecure, rig.provider)
+			f, _, p := world(t, rig.provider)
 			if err := f.svc.Shutdown(t.Context()); err != nil {
 				t.Fatalf("Shutdown: %v", err)
 			}
@@ -183,33 +179,31 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 		})
 		t.Run(name+"/plain", func(t *testing.T) {
 			t.Parallel()
-			for _, posture := range []access.CookiePosture{access.PosturePerRequest, access.PostureSecure} {
-				for _, provider := range []*oidc.Provider{rig.provider, nil} {
-					f, limiter, p := world(t, posture, provider)
-					plainSession := p
-					plainSession.Secure = false
-					for _, in := range []struct {
-						name string
-						c    account.Client
-						p    access.Principal
-					}{
-						{"plain_client", plainClientOf(), p},
-						{"plain_session", localClient, plainSession},
-						{"both_plain", plainClientOf(), plainSession},
-					} {
-						rec, err := call(t, f, in.c, in.p)
-						if !errors.Is(err, access.ErrHTTPSRequired) {
-							t.Errorf("%s, OIDC on %t, %s: %s = %v, want ErrHTTPSRequired", posture, provider != nil, in.name, name, err)
-						}
-						noCookie(t, rec)
+			for _, provider := range []*oidc.Provider{rig.provider, nil} {
+				f, limiter, p := world(t, provider)
+				plainSession := p
+				plainSession.Secure = false
+				for _, in := range []struct {
+					name string
+					c    account.Client
+					p    access.Principal
+				}{
+					{"plain_client", plainClientOf(), p},
+					{"plain_principal", localClient, plainSession},
+					{"both_plain", plainClientOf(), plainSession},
+				} {
+					rec, err := call(t, f, in.c, in.p)
+					if !errors.Is(err, access.ErrHTTPSRequired) {
+						t.Errorf("OIDC on %t, %s: %s = %v, want ErrHTTPSRequired", provider != nil, in.name, name, err)
 					}
-					requireUncharged(t, limiter, localClient)
+					noCookie(t, rec)
 				}
+				requireUncharged(t, limiter, localClient)
 			}
 		})
 		t.Run(name+"/not_a_session", func(t *testing.T) {
 			t.Parallel()
-			f, _, p := world(t, access.PostureSecure, rig.provider)
+			f, _, p := world(t, rig.provider)
 			key, _ := f.keyPrincipalFor(t, f.authn, p.User, time.Time{}, nil)
 			if !key.Secure || key.User == nil {
 				t.Fatalf("key principal = %+v, want a secure one naming alice", key)
@@ -230,7 +224,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 		})
 		t.Run(name+"/unavailable", func(t *testing.T) {
 			t.Parallel()
-			f, _, p := world(t, access.PostureSecure, nil)
+			f, _, p := world(t, nil)
 			rec, err := call(t, f, localClient, p)
 			if !errors.Is(err, account.ErrOIDCUnavailable) {
 				t.Errorf("%s with OIDC off = %v, want ErrOIDCUnavailable", name, err)
@@ -239,7 +233,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 		})
 		t.Run(name+"/spent_address", func(t *testing.T) {
 			t.Parallel()
-			f, limiter, p := world(t, access.PostureSecure, rig.provider)
+			f, limiter, p := world(t, rig.provider)
 			if err := limiter.Request(ratelimit.IPKey(localClient.IP())); err != nil {
 				t.Fatalf("Limiter.Request = %v", err)
 			}
@@ -255,7 +249,7 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 	// what renews one.
 	t.Run("stale_session", func(t *testing.T) {
 		t.Parallel()
-		f, _ := admitFixture(t, access.PostureSecure, rig.provider)
+		f, _ := admitFixture(t, rig.provider)
 		stale := f.sessionPrincipal(t, mustUser(t, f.mem, "alice", access.RoleUser), time.Now().Add(-time.Hour))
 		calls := sessionCalls()
 		rec, err := calls["OIDCStartLink"](t, f, localClient, stale)
@@ -286,7 +280,9 @@ func TestOIDCStartBinding(t *testing.T) {
 		if err != nil {
 			t.Fatalf("OIDCStartLink = %v", err)
 		}
-		out, err := f.complete(t, clientAt(2), f.rig.follow(t, rec, authURL))
+		cb := f.rig.follow(t, rec, authURL)
+		cb.p = p
+		out, err := f.complete(t, clientAt(2), cb)
 		if err != nil || out.Kind != account.OutcomeLinked || out.Issued.Session.ID != p.SessionID || out.Redirect != "/elsewhere" {
 			t.Fatalf("callback = %+v, %v; want alice's session %s linked and rotated, back to /elsewhere", out, err, p.SessionID)
 		}

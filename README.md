@@ -80,7 +80,7 @@ func main() {
 	authn, err := access.New(store, access.Config{
 		IdleTimeout: time.Hour,
 		AbsTimeout:  24 * time.Hour,
-		Cookie:      access.DefaultCookieConfig(),
+		Cookie:      access.CookieConfig{Name: "myapp_session"}, // a name of your app's own
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -157,7 +157,7 @@ func loadKey(path string) []byte {
 }
 ```
 
-The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Authenticator configuration](docs/configuration.md#authenticator-configuration)): under the default `PostureSecure`, a request your resolver reads as plain HTTP is refused, and [Plain HTTP](docs/plain-http.md) explains the posture that serves one.
+The service ends TLS itself, so the default resolver reads each request as secure. Behind a TLS proxy, set `Config.ClientAddr` instead ([Authenticator configuration](docs/configuration.md#authenticator-configuration)): a request your resolver reads as plain HTTP is refused, and [HTTPS only](docs/plain-http.md) explains what such a request still gets.
 
 The gate serves `/api/me` to a signed-in session only, and answers every other request under `/api/` itself. The handler reads the request's `Principal`, which names the user, the method that authenticated it, and the session or key behind it. The `Authenticator` reads the session cookie first, then a verifier you add as `Config.Verifier`, then an `Authorization: Bearer` API key. [Guarding your own routes](docs/gate.md) explains the route classes, the codes and how to mount the gate.
 
@@ -195,6 +195,7 @@ access hardens the building blocks, and the security of your service depends on 
 - When hosts you do not control share your relying-party domain, keep the default exact origin. [Passkeys](docs/webauthn.md#the-origin-policy) explains `AllowSubdomains` and `Origins`.
 - Three rules stay with you. Guard every route of your own with `access/gate`, set `ClientAddr.Secure` from where TLS ends ([Authenticator configuration](docs/configuration.md#authenticator-configuration)), and keep the store contract. [Implementing the store](docs/storage.md) states the contract, and `accesstest.StoreContract` checks it.
 - Fuzz targets cover password hashes and checks, cookie settings, API keys, opaque tokens, sealed values, display names, redirect paths, the JSON body decoder, OIDC claims, ID tokens, discovery documents and key sets, the rate limiter, TOTP codes and URIs, temporary-password and recovery-code input, and WebAuthn origins, stored credentials, and registration and sign-in responses.
+- A model-based property test runs random sequences of account operations and checks the owner, temporary-password, session and key rules after each. Tests run setup, password, temporary-password, TOTP, recovery-code, API-key and single sign-on flows, tampered tokens and cookies and a token endpoint that repeats its request in its error included, and check that no log record, error, event or stored security-log entry holds a secret they used, in clear or escaped, hex or base64.
 - The cryptography has had no independent third-party audit.
 
 Report a vulnerability privately through the [security policy](https://github.com/cplieger/.github/blob/main/SECURITY.md), not in a public issue.
@@ -216,8 +217,8 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 
 - [Security standard for apps built on access](docs/app-security-standard.md) sets the rules every app built on access follows, with the standard each rests on and the API that implements it, and ends with a reviewer checklist.
 - [Guarding your own routes](docs/gate.md) explains the gate's route classes, matching, codes, challenge and audit events.
-- [Configuration](docs/configuration.md) lists every setting and default, the cookie postures, the rate limiter's limits, the key permissions and the HTTP handlers' error contract.
-- [Plain HTTP](docs/plain-http.md) lists what a request without TLS may do under each cookie posture, and what binding a session to its transport protects.
+- [Configuration](docs/configuration.md) lists every setting and default, the session cookie, the rate limiter's limits, the key permissions and the HTTP handlers' error contract.
+- [HTTPS only](docs/plain-http.md) says what a request without TLS still gets, how an admin keeps a way in while the proxy is down, and what a sign-in screen learns.
 - [Passwords, sessions and tokens](docs/primitives.md) covers each building block in detail.
 - [Implementing the store](docs/storage.md) explains the transaction boundary, the store contract and what each write costs.
 - [The security log](docs/security-log.md) lists what is logged, how long it is kept, and who can read it.

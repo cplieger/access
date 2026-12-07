@@ -333,10 +333,10 @@ func TestRecordLogValue(t *testing.T) {
 			v: Session{
 				ID: "sid", UserID: 5, AuthMethod: MethodPasskey,
 				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour,
-				CreatedAt: at, LastActivity: at.Add(time.Minute), AuthTime: at.Add(2 * time.Minute), TokenHash: NewHash("h"), Secure: true,
+				CreatedAt: at, LastActivity: at.Add(time.Minute), AuthTime: at.Add(2 * time.Minute), TokenHash: NewHash("h"),
 			},
 			want: map[string]any{
-				"id": "sid", "user_id": int64(5), "auth_method": "passkey", "secure": true,
+				"id": "sid", "user_id": int64(5), "auth_method": "passkey",
 				"created_at": at, "last_activity": at.Add(time.Minute), "auth_time": at.Add(2 * time.Minute),
 			},
 		},

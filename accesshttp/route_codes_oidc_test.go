@@ -71,6 +71,41 @@ var staffOnly = envOptions{rules: func(r *account.Rules) {
 // provisioning turns account creation from an OIDC sign-in on.
 var provisioning = envOptions{rules: func(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }}
 
+// staffIdP is an IdP whose default identity's groups claim holds "staff".
+var staffIdP = accesstest.IdPOptions{Groups: []string{"staff"}}
+
+// ruleShift is a scenario whose Rules move once arrange calls shift:
+// base's edit, then before's until the shift and after's from it.
+func ruleShift(base, before, after func(*account.Rules), arrange func(t *testing.T, e *env, shift func()) *http.Request) scenario {
+	var shifted atomic.Bool
+	edit := func(r *account.Rules) {
+		if base != nil {
+			base(r)
+		}
+		if shifted.Load() {
+			after(r)
+		} else if before != nil {
+			before(r)
+		}
+	}
+	return scenario{opts: envOptions{rules: edit}, arrange: func(t *testing.T, e *env) *http.Request {
+		return arrange(t, e, func() { shifted.Store(true) })
+	}}
+}
+
+// admitStaff admits a groups claim holding "staff".
+func admitStaff(r *account.Rules) {
+	r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}
+}
+
+// admitContractors admits a groups claim holding "contractors" only.
+func admitContractors(r *account.Rules) {
+	r.OIDCAdmission = account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"contractors"}}
+}
+
+// provisionOn turns provisioning on.
+func provisionOn(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }
+
 func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	const route = "authOIDCCreatePending"
 	// offer is the pending cookie of a sign-in whose name an account holds,
@@ -128,6 +163,11 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
 		return create(t, e, nil, "alice_2")
 	}}
+	out[scenarioKey{route, access.CodeOIDCFailed}] = ruleShift(provisionOn, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
+		r := create(t, e, offer(t, e), "alice_2")
+		shift()
+		return r
+	})
 }
 
 func addAdminLinkScenarios(out map[scenarioKey]scenario) {
@@ -171,6 +211,18 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return link(t, e, true)
 	}}
+	out[scenarioKey{route, access.CodeForbidden}] = ruleShift(nil, admitStaff, admitContractors, func(t *testing.T, e *env, shift func()) *http.Request {
+		e.useIdP(t, staffIdP, nil)
+		secret := e.issueForAdminLink(t, false)
+		r := e.adminLink(t, "alice", secret.Reveal(), true)
+		shift()
+		return r
+	})
+	out[scenarioKey{route, access.CodeOIDCFailed}] = ruleShift(nil, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
+		r := link(t, e, false)
+		shift()
+		return r
+	})
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		secret := e.issueForAdminLink(t, true)
 		return e.adminLink(t, "alice", secret.Reveal(), false)
@@ -186,6 +238,14 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 				t.Fatalf("DeleteUserSessions: %v", err)
 			}
 		})
+	}}
+	out[scenarioKey{route, access.CodeSessionRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := e.signedInBrowser(t, "alice")
+		cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))
+		e.createUser(t, "bob", access.RoleUser)
+		b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
+		return b.with(cb)
 	}}
 	out[scenarioKey{route, access.CodeInvalidCredentials}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -231,6 +291,22 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeOIDCFailed}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return e.bareCallback(t)
+	}}
+	out[scenarioKey{route, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := newBrowser(t, e.notLinkedCookie(t))
+		rt := e.route(t, "authOIDCStartConfirm")
+		var started OIDCStartResponse
+		if w := b.send(rt, request(rt, "")); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &started) != nil {
+			t.Fatalf("confirm start = %d %s, want 200", w.Code, w.Body.String())
+		}
+		cb := authorize(t, e.idp, started.URL)
+		for _, c := range b.jar.Cookies(b.app) {
+			if c.Name == e.flowCookieName() {
+				cb.AddCookie(c)
+			}
+		}
+		return cb
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -338,6 +414,41 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 			return r
 		}}
 	}
+	const confirm = "authOIDCStartConfirm"
+	// confirmPost is the confirm start's post, holding the pending cookie
+	// of a sign-in at e's IdP when withPending.
+	confirmPost := func(t *testing.T, e *env, withPending bool) *http.Request {
+		r := request(e.route(t, confirm), "")
+		if withPending {
+			r.AddCookie(e.notLinkedCookie(t))
+		}
+		return r
+	}
+	out[scenarioKey{confirm, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		r := confirmPost(t, e, true)
+		e.spendRequest(t)
+		return r
+	}}
+	out[scenarioKey{confirm, access.CodeUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		r := confirmPost(t, e, true)
+		e.shutdown(t)
+		return r
+	}}
+	out[scenarioKey{confirm, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		r := confirmPost(t, e, true)
+		r.Header.Set("Sec-Fetch-Site", "none")
+		return r
+	}}
+	out[scenarioKey{confirm, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		return confirmPost(t, e, false)
+	}}
+	out[scenarioKey{confirm, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		return confirmPost(t, e, false)
+	}}
 	const pending = "authOIDCPending"
 	pendingGet := func(t *testing.T, e *env) *http.Request { return get(e.route(t, pending), "") }
 	out[scenarioKey{pending, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
@@ -360,14 +471,14 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 func addLinkScenarios(out map[scenarioKey]scenario) {
 	const linkRoute, unlinkRoute = "authOIDCLinkPending", "authOIDCUnlink"
 	// link is alice's link of the pending identity of a sign-in at the IdP,
-	// sent without the pending cookie unless withPending.
+	// confirmed for a link from her session, sent without the pending
+	// cookie unless withPending.
 	link := func(t *testing.T, e *env, withPending bool) *http.Request {
 		b := e.signedInBrowser(t, "alice")
-		r := b.with(request(e.route(t, linkRoute), ""))
 		if withPending {
-			r.AddCookie(e.notLinkedCookie(t))
+			e.linkConfirmedIn(t, b)
 		}
-		return r
+		return b.with(request(e.route(t, linkRoute), ""))
 	}
 	withIdP := func(t *testing.T, e *env) { e.useIdP(t, accesstest.IdPOptions{}, nil) }
 	out[scenarioKey{linkRoute, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {
@@ -400,6 +511,18 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 		withIdP(t, e)
 		return link(t, e, false)
 	}}
+	out[scenarioKey{linkRoute, access.CodeForbidden}] = ruleShift(nil, admitStaff, admitContractors, func(t *testing.T, e *env, shift func()) *http.Request {
+		e.useIdP(t, staffIdP, nil)
+		r := link(t, e, true)
+		shift()
+		return r
+	})
+	out[scenarioKey{linkRoute, access.CodeOIDCFailed}] = ruleShift(nil, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
+		withIdP(t, e)
+		r := link(t, e, true)
+		shift()
+		return r
+	})
 	// unlink is alice's unlink of her identity.
 	unlink := func(t *testing.T, e *env, linked bool) *http.Request {
 		b := e.signedInBrowser(t, "alice")

@@ -35,9 +35,6 @@ type IssuedTemporaryPassword struct {
 	Password access.Secret
 	// HTTPSOrigin is Rules.HTTPSOrigin as the issue read it.
 	HTTPSOrigin string
-	// mode is the stored SSO mode the issue decided under, which
-	// TemporaryPasswordHTTPSOnly reads.
-	mode SSOMode
 	// Dormant is the record's Dormant: the stored mode keeps the user's
 	// local methods dormant, so the issue kept them and the secret's one
 	// use is the admin link.
@@ -70,14 +67,11 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int6
 // transport, the actor's admission, ReasonSelfRecovery and the lifetime;
 // then the secret, drawn and hashed.
 func (s *Service) prepareIssue(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (opRules, *tempIssue, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.begin()
+	r, err := s.beginOver(a.secure())
 	if err != nil {
 		return opRules{}, nil, err
 	}
 	p, isPrincipal := a.Principal()
-	if isPrincipal && !p.Secure {
-		return opRules{}, nil, access.ErrHTTPSRequired
-	}
 	if admitErr := s.admitUserAdmin(r, a); admitErr != nil {
 		return opRules{}, nil, admitErr
 	}
@@ -161,14 +155,20 @@ func (s *Service) issueTargetIn(ctx context.Context, tx Tx, j *journal, a Actor,
 }
 
 // issueWriteIn is an issue's writes for target as tx holds it under the
-// stored mode: the record and its arm's writes.
+// stored mode: target with its RecoveryGeneration raised, the record and its
+// arm's writes.
 func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, ua *userAdmin, target *access.User, iss *tempIssue, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	dormant := mode.dormantFor(target)
+	endRecoveries(target)
+	target.UpdatedAt = s.now()
+	if err := tx.UpdateUser(ctx, target); err != nil {
+		return err
+	}
 	rec := s.temporaryRecord(ua, a, target.ID, iss, dormant)
 	if err := tx.SetTemporaryPassword(ctx, rec); err != nil {
 		return err
 	}
-	iss.out = IssuedTemporaryPassword{ExpiresAt: rec.ExpiresAt, mode: mode, Dormant: dormant, PasswordKept: dormant && !target.PasswordHash.IsZero()}
+	iss.out = IssuedTemporaryPassword{ExpiresAt: rec.ExpiresAt, Dormant: dormant, PasswordKept: dormant && !target.PasswordHash.IsZero()}
 	actor := eventActor(a)
 	j.add(Event{Kind: EventTemporaryPasswordSet, At: s.now(), UserID: target.ID, Actor: actor})
 	if !dormant {
@@ -245,17 +245,4 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 	slices.Sort(sessions)
 	s.addRevoked(j, u.ID, sessions, actor)
 	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), countedMethods)
-}
-
-// TemporaryPasswordHTTPSOnly reports whether issued works only over HTTPS
-// now: under access.PosturePerRequest, while the current Rules hold
-// RequireSecondFactor or DisablePasswordLogin, or when the issue decided
-// under SSOOnly. It reads no store and cannot fail, so a route calls it
-// after the issue commits.
-func (s *Service) TemporaryPasswordHTTPSOnly(issued IssuedTemporaryPassword) bool {
-	if s.authn.Cookie().Posture != access.PosturePerRequest {
-		return false
-	}
-	r := s.rulesFn()
-	return r.RequireSecondFactor || r.DisablePasswordLogin || issued.mode == SSOOnly
 }

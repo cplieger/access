@@ -148,6 +148,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authLogout: { method: "logout", call: (c) => c.logout() },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
+  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c) => c.oidcStartConfirm() },
   authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
   authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
   authOIDCCreatePending: {
@@ -343,8 +344,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(75);
-    expect(jsonRoutes).toHaveLength(75);
+    expect(methods).toHaveLength(76);
+    expect(jsonRoutes).toHaveLength(76);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -414,6 +415,18 @@ describe.each(jsonRoutes)("$name", (route) => {
       const { client } = stub(200, route.array ? [bad] : bad);
       const result = await b.call(client, request as never);
       expect(result).toMatchObject({ ok: false, status: 200, code: "decode" });
+    });
+  }
+
+  // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
+  // any credential; the client hands that refusal back as it came, sending the request once.
+  if (route.name !== "authState" && route.name !== "authLogout") {
+    it(`${b.method} returns a plain request's auth_https_required refusal, sent once`, async () => {
+      const body = { code: "auth_https_required", error: "auth_https_required" };
+      const { client, sent } = stub(403, body);
+      const result = await b.call(client, request as never);
+      expect(sent).toHaveLength(1);
+      expect(result).toMatchObject({ ok: false, status: 403, code: "auth_https_required", body });
     });
   }
 

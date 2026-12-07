@@ -18,9 +18,18 @@ import (
 // signInRedirect is the one query key the sign-in start repairs to "/".
 const signInRedirect = "redirect"
 
+// callbackParams are the parameters RFC 6749 §4.1.2 and §4.1.2.1, OpenID
+// Connect Core 1.0 §3.1.2.5 and RFC 9207 §2 define for an authorization
+// response. RFC 6749 §3.1 forbids repeating one, and its erratum 5708 limits
+// that rule to defined parameters, so any other key may repeat.
+var callbackParams = []string{"code", "state", "error", "error_description", "error_uri", "iss"}
+
 // decodeQuery decodes r's query into a new value of s.query, or returns a
 // nil Value for a route that accepts none. A token route refuses a token
-// in its query: a URL is logged and kept in history, a body is not.
+// in its query: a URL is logged and kept in history, a body is not. A
+// callback repeating one of callbackParams, or holding a malformed one,
+// decodes as the zero query, whose empty state Finish refuses after it
+// clears the flow cookie, before any token call.
 func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	pairs := queryPairs(r.URL.RawQuery)
 	if s.tokenBody && slices.ContainsFunc(pairs, func(p queryPair) bool { return p.names("token") }) {
@@ -30,6 +39,12 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		return reflect.Value{}, nil
 	}
 	out := reflect.New(s.query).Elem()
+	if s.name == routeOIDCCallback && slices.ContainsFunc(callbackParams, func(key string) bool {
+		vals, malformed := valuesOf(pairs, key)
+		return malformed || len(vals) > 1
+	}) {
+		return out, nil
+	}
 	for i := range s.query.NumField() {
 		f := s.query.Field(i)
 		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
@@ -127,9 +142,9 @@ func setStrict(raw string, field reflect.Value) bool {
 	return true
 }
 
-// setLenient sets a redirect route's key, which refuses nothing: the
-// callback takes each key's first well-formed value so Finish clears the
-// flow cookie on every outcome, and the sign-in start falls back to "/".
+// setLenient sets a redirect route's key, which refuses nothing, so the
+// callback's Finish clears the flow cookie on every outcome and the sign-in
+// start falls back to "/".
 func setLenient(s *routeSpec, key string, vals []string, malformed bool, field reflect.Value) {
 	if s.name == routeOIDCStartSignIn && key == signInRedirect {
 		if len(vals) > 0 || malformed {

@@ -40,7 +40,7 @@ type recoveryMatch struct {
 // or ticket gone ending it. A wrong code keeps it, journalling
 // EventSecondFactorFailed once; an empty enrolment set is ErrNoUsableMethod.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return LoginResult{}, err
@@ -88,7 +88,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
 	err = s.update(ctx, func(tx Tx) error {
 		var countErr error
-		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, c, entry, ref)
+		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, entry, ref)
 		return countErr
 	})
 	if s.hooks.codeCounted != nil {
@@ -104,7 +104,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		res.Fail()
 		return recoveryMatch{}, nil, err
 	case err != nil:
-		s.logger().Error("account: a stored recovery code hash exceeds the hash budget and can never verify", "user_id", entry.user.ID, "err", err)
+		s.logger().Error("account: a stored recovery code hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with until the user replaces the code", "user_id", entry.user.ID, "err", err)
 		res.Fail()
 		return recoveryMatch{}, nil, &CodeError{Reason: ReasonCodeInvalid}
 	case !ok:
@@ -142,7 +142,7 @@ func clearRecoveryIn(ctx context.Context, tx Tx, u *access.User, m *recoveryMatc
 // stored code (none ends the ticket), one count on ref, and the NextEnrol
 // set a match moves to, decided here so the match asks Rules.MethodUsable
 // nothing more.
-func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, c Client, entry *pending, ref FailureRef) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, entry *pending, ref FailureRef) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	u, err := s.ticketUserIn(ctx, tx, entry)
 	if err != nil {
 		return recoveryMatch{}, nil, err
@@ -158,15 +158,15 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, c Clien
 		return recoveryMatch{}, nil, err
 	}
 	m.hash = rec.Hash
-	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, NextEnrol, ticketMint{secure: c.Secure})
+	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, NextEnrol, false)
 	return m, refused, err
 }
 
 // enrolTicket is the head of every pending passkey enrolment call:
-// stepTicket under a secure-only rule, then a live NextEnrol ticket
-// listing passkey (else access.ErrTokenInvalid).
+// stepTicket, then a live NextEnrol ticket listing passkey (else
+// access.ErrTokenInvalid).
 func (s *Service) enrolTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return opRules{}, pending{}, err
@@ -180,7 +180,7 @@ func (s *Service) enrolTicket(ticket access.Secret, c Client) (opRules, pending,
 // TOTP that is not usable before the ticket is read, keeping it for its
 // other methods.
 func (s *Service) totpEnrolTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
-	r, entry, found, err := s.stepTicket(ticket, c, plainRefused)
+	r, entry, found, err := s.stepTicket(ticket, c)
 	switch {
 	case err != nil:
 		return opRules{}, pending{}, err
@@ -240,8 +240,8 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // issueRecoveryIn's code. A Recovered ticket's finish spends the recovery code
 // and deletes the lost TOTP. Its refusals: totpEnrolTicket's; no secret drawn,
 // access.ErrTokenInvalid; c's IP request limit; a malformed or wrong code,
-// counted nowhere; then the step limiter's, the hasher's and enrolAccountIn's,
-// of which those enrolAnswered lists end the ticket.
+// counted nowhere; then draftSetupHolds', the step limiter's, the hasher's
+// and enrolAccountIn's, of which those enrolAnswered lists end the ticket.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.totpEnrolTicket(ticket, c)
 	if err != nil {
@@ -269,7 +269,10 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
-		gate:   admission{limit: s.stepAttempt(c, &entry)},
+		gate: admission{
+			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
+			limit:    s.stepAttempt(c, &entry),
+		},
 		prepare: func(*ratelimit.Reservation) error {
 			var drawErr error
 			drawn, drawErr = s.prepareRecoveryCode(ctx)
@@ -278,6 +281,9 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			actor := boundBy(u, sess)
+			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
 			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, actor); spendErr != nil {
 				return spendErr
 			}
@@ -377,8 +383,8 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 // sign-in, or a registration that waits, drops the ticket and the user's
 // others and carries shown; a draft whose invite was spent is
 // access.ErrTokenInvalid; and a refusal no retry of the ticket can pass
-// (access.ErrTokenInvalid, ErrSetupComplete, ErrUsernameTaken,
-// ErrRegistrationClosed, ErrRegistrationFull) drops it.
+// (access.ErrTokenInvalid, ErrSetupComplete, ErrSetupTokenRequired,
+// ErrUsernameTaken, ErrRegistrationClosed, ErrRegistrationFull) drops it.
 func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	if err == nil && spent {
 		err = access.ErrTokenInvalid
@@ -392,8 +398,8 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 		s.pending.dropUser(out.SignedIn.User.ID)
 		out.SignedIn.RecoveryCode = shown
 		return EnrolmentResult{SignedIn: out.SignedIn}, nil
-	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupComplete), errors.Is(err, ErrUsernameTaken),
-		errors.Is(err, ErrRegistrationClosed), errors.Is(err, ErrRegistrationFull):
+	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupComplete), errors.Is(err, ErrSetupTokenRequired),
+		errors.Is(err, ErrUsernameTaken), errors.Is(err, ErrRegistrationClosed), errors.Is(err, ErrRegistrationFull):
 		s.pending.drop(ticket.Reveal())
 	}
 	return EnrolmentResult{}, err
@@ -437,17 +443,17 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 }
 
 // PendingPasskeyFinish completes the pending sign-in ceremonyID's ticket
-// names by registering the passkey in body, as a session of
-// MethodPassword with the recovery code it issued (issueRecoveryIn), or as
-// PendingTOTPFinish's Waiting account. An unknown, spent or expired
-// ceremony is access.ErrCeremonyInvalid; then enrolTicket's refusals, the
-// limiter's, the registration's, the hasher's, ErrDuplicateCredential and
-// enrolAccountIn's, of which those enrolAnswered lists end the ticket. A
-// Recovered ticket's finish spends the recovery as PendingTOTPFinish does.
+// names by registering the passkey in body, as a MethodPassword session,
+// AuthTime the challenge's issuance, with the recovery code issueRecoveryIn
+// issued, or as PendingTOTPFinish's Waiting account. An unknown, spent or
+// expired ceremony is access.ErrCeremonyInvalid; then enrolTicket's,
+// draftSetupHolds', the limiter's, the registration's, the hasher's,
+// ErrDuplicateCredential and enrolAccountIn's, of which those enrolAnswered
+// lists end the ticket. A Recovered ticket spends its recovery as TOTP's does.
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	cer, ok := s.pending.take(ceremonyID, purposeEnrolPasskey, s.now())
 	if !ok {
-		if _, err := s.beginOver(plainRefused, c.Secure); err != nil {
+		if _, err := s.beginOver(c.Secure); err != nil {
 			return EnrolmentResult{}, err
 		}
 		return EnrolmentResult{}, access.ErrCeremonyInvalid
@@ -472,7 +478,10 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
-		gate:   admission{limit: s.stepAttempt(c, &entry)},
+		gate: admission{
+			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
+			limit:    s.stepAttempt(c, &entry),
+		},
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error
 			if cred, prepErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now()); prepErr != nil {
@@ -481,9 +490,13 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			drawn, prepErr = s.prepareRecoveryCode(ctx)
 			return prepErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
+		in:   func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
+		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			actor := boundBy(u, sess)
+			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
+				return spendErr
+			}
 			if spendErr := s.spendRecoveryIn(ctx, tx, j, &entry, u, actor); spendErr != nil {
 				return spendErr
 			}

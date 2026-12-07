@@ -1,12 +1,13 @@
 package accesshttp
 
 import (
+	"context"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -45,36 +46,22 @@ func operationScenarios() map[scenarioKey]scenario {
 	return out
 }
 
-// plainScenarios reach auth_https_required from each operation that
-// refuses a plain request: an anonymous route's census request without TLS
-// under the env's PostureSecure, and every other refused route's census
-// request from a plain session under PosturePerRequest, which the guard
-// admits.
+// plainScenarios reach auth_https_required on every route but authState
+// and authLogout: the census request over plain HTTP with a session of
+// root's.
 func plainScenarios() map[scenarioKey]scenario {
 	out := map[scenarioKey]scenario{}
-	anonymous := []string{
-		"authSetupPassword", "authSetupPasskeyBegin", "authSetupPasskeyFinish", "authLoginPassword", "authLoginPasskeyBegin",
-		"authLoginPasskeyFinish", "authLoginCode", "authLoginSetPassword", "authLoginSecondPasskeyBegin", "authLoginSecondPasskeyFinish", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartSignIn", "authOIDCCallback", "authOIDCPending", "authOIDCCreatePending", "authOIDCLinkByAdmin",
-		"authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
-	}
-	for _, route := range anonymous {
-		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-			rt := e.route(t, route)
-			r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
-			r.TLS = nil
-			return r
-		}}
-	}
-	for route := range plainRefusedRoutes {
-		if slices.Contains(anonymous, route) {
+	for i := range specs {
+		if specs[i].plainOK {
 			continue
 		}
-		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{opts: perRequest, arrange: func(t *testing.T, e *env) *http.Request {
+		route := specs[i].name
+		out[scenarioKey{route, access.CodeHTTPSRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "root", access.RoleAdmin)
 			e.createUser(t, "alice", access.RoleUser)
 			rt := e.route(t, route)
 			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
-			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.transportSession(t, "root", false))
+			return requestAt(plainOrigin, path, rt, censusBody(t, rt), e.signedInNow(t, "root"))
 		}}
 	}
 	return out
@@ -129,6 +116,7 @@ func with(opts ...envOptions) envOptions {
 		}
 		out.passkeys = out.passkeys || o.passkeys
 		out.totp = out.totp || o.totp
+		out.owner = out.owner || o.owner
 	}
 	return out
 }
@@ -140,6 +128,14 @@ var (
 	tokenRequired = envOptions{rules: func(r *account.Rules) { r.SetupTokenRequired = nil }}
 	vanishes      = envOptions{wrap: vanish}
 )
+
+// laterToken is a setup rule that asks a token once asked is set, so a
+// scenario begins a setup token-free and asks a token of its finish.
+func laterToken(asked *atomic.Bool) envOptions {
+	return envOptions{rules: func(r *account.Rules) {
+		r.SetupTokenRequired = func(context.Context, account.Client) bool { return asked.Load() }
+	}}
+}
 
 // post is a same-origin request for name with body.
 func (e *env) post(t *testing.T, name, body string, cookies ...*http.Cookie) *http.Request {
@@ -204,6 +200,7 @@ func (e *env) loginFinish(t *testing.T, between func(dev *accesstest.PasskeyDevi
 }
 
 func publicScenarios() map[scenarioKey]scenario {
+	asked := &atomic.Bool{}
 	shut := func(name, body string) scenario {
 		return scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, name, body)
@@ -296,6 +293,9 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authSetupPasskeyFinish", access.CodeTokenInvalid}: {opts: with(passkeys, tokenRequired), arrange: func(t *testing.T, e *env) *http.Request {
 			return e.setupFinish(t, e.setupToken(t), nil, func() { e.setupToken(t) })
+		}},
+		{"authSetupPasskeyFinish", access.CodeSetupTokenRequired}: {opts: with(passkeys, laterToken(asked)), arrange: func(t *testing.T, e *env) *http.Request {
+			return e.setupFinish(t, "", nil, func() { asked.Store(true) })
 		}},
 		{"authSetupPasskeyFinish", access.CodePasskeysUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.setupFinish(t, "", nil, func() { e.rp.Store(nil) })

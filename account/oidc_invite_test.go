@@ -289,7 +289,7 @@ func TestOIDCInvite(t *testing.T) {
 		token := storeInvite(t, f.mem, access.RoleAdmin, nil)
 		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, token))
 		v := pendingView(t, f.svc, localClient, cookie)
-		if want := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail, SuggestedUsername: accesstest.DefaultIdPUsername + "_2", CanCreate: true}); v != want {
+		if want := (account.PendingLinkView{Issuer: oidcIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail, SuggestedUsername: accesstest.DefaultIdPUsername + "_2", CanCreate: true, Fresh: true}); v != want {
 			t.Errorf("pending link %+v, want %+v", v, want)
 		}
 		if !inviteUsable(t, f.mem, token) || userCount(t, f.fixture) != 3 {
@@ -389,7 +389,7 @@ func TestOIDCInvite(t *testing.T) {
 				mustOwner(t, f.mem, "owner")
 				token := storeInvite(t, f.mem, access.RoleUser, nil)
 				cb := f.rig.inviteFlow(t, f.svc, token)
-				cfg := ownAuthenticator(t, f.cfg)
+				cfg := otherProcess(t, f.cfg)
 				cfg.Policy = pol
 				single, err := account.New(t.Context(), cfg)
 				if err != nil {
@@ -435,7 +435,7 @@ func TestOIDCInvite(t *testing.T) {
 		runs := []run{}
 		for _, subject := range []string{"subject-a", "subject-b"} {
 			rig := newOIDCRig(t, accesstest.IdPOptions{Subject: &subject, PreferredUsername: &subject})
-			cfg := ownAuthenticator(t, f.cfg)
+			cfg := otherProcess(t, f.cfg)
 			rig.withOIDC(&cfg)
 			svc, err := account.New(t.Context(), cfg)
 			if err != nil {

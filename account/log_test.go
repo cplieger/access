@@ -201,7 +201,7 @@ func stateVariants() []operation {
 					return err
 				},
 				want: func() []account.Event {
-					return []account.Event{{Kind: account.EventTemporaryPasswordUsed, UserID: target.ID, Plain: !w.client.Secure}}
+					return []account.Event{{Kind: account.EventTemporaryPasswordUsed, UserID: target.ID}}
 				},
 			}
 		}},
@@ -240,7 +240,7 @@ func stateVariants() []operation {
 			cb := w.signInFlow(t)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, _, err := w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
+					_, _, err := w.svc.OIDCFinish(ctx, w.client, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 					if errors.Is(err, account.ErrNotAdmitted) {
 						return nil
 					}
@@ -277,7 +277,7 @@ func oidcSignInCall(t *testing.T, w *opWorld, rig *oidcRig, sync account.Event) 
 	var out account.OIDCOutcome
 	return opCall{
 		run: func(ctx context.Context) (err error) {
-			out, _, err = w.svc.OIDCFinish(ctx, w.client, httptest.NewRecorder(), cb.r, cb.query)
+			out, _, err = w.svc.OIDCFinish(ctx, w.client, cb.p, httptest.NewRecorder(), cb.r, cb.query)
 			return err
 		},
 		want: func() []account.Event {
@@ -416,7 +416,7 @@ func labeledPrincipal(t *testing.T, f *fixture, u *access.User, method access.Me
 	id := newSessionID(t)
 	sess := &access.Session{
 		ID: id, UserID: u.ID, AuthMethod: method, CreatedAt: now, LastActivity: now, AuthTime: now,
-		Label: "label-" + id[:8], UserAgent: "agent-" + id[:8], Secure: true,
+		Label: "label-" + id[:8], UserAgent: "agent-" + id[:8],
 	}
 	p, _ := f.principalOf(t, sess)
 	return p

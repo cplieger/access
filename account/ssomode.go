@@ -186,7 +186,7 @@ func (s *Service) SSOReadiness(ctx context.Context, a Actor, mode SSOMode) (Read
 // Service and its Rules, a secure request, single sign-on wired, a known
 // mode, and the reader as RequireKeyScope admits it under AdminScope.
 func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.beginOver(plainRefused, a.secure())
+	r, err := s.beginOver(a.secure())
 	switch {
 	case err != nil:
 		return opRules{}, err
@@ -244,38 +244,14 @@ func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic
 	return nil
 }
 
-// CheckSSOReady is ApplySSO's every refusal, read now and writing nothing:
-// ApplySSO's admission, its owner rule, then the state refusal for the
-// acting owner.
-func (s *Service) CheckSSOReady(ctx context.Context, a Actor, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.beginSSO(a, mode)
-	if err != nil {
-		return err
-	}
-	return s.update(ctx, func(tx Tx) error {
-		cur, err := storedMode(ctx, tx)
-		if err != nil {
-			return err
-		}
-		rd, err := s.changeReadinessIn(ctx, tx, r, a, ssoChange{from: cur, to: mode})
-		switch {
-		case err != nil:
-			return err
-		case rd.Refusal != nil:
-			return refuse(rd.Refusal)
-		}
-		return nil
-	})
-}
-
-// ApplySSO stores mode as the SSO mode for a, in one Update after reading
-// Config.OIDC outside it: CheckSSOReady's refusals on what the Update read,
-// then the mode, the end of every non-owner session the mode forbids, the
-// withdrawal of each dormant temporary password the mode brings back to
-// use, and an EventSSOModeChanged; once it commits, the dormant users'
-// pending sign-ins are dropped. A refusal writes nothing, so the old mode
-// stays in force across restarts; the mode it already holds, set, writes
-// nothing.
+// ApplySSO stores mode for a, an out-of-band actor or an owner's secure
+// session within Rules.RecentAuth, in one Update after reading Config.OIDC.
+// It refuses, writing nothing, a principal that is no owner (ReasonNotOwner)
+// and the state refusal SSOReadiness reports to a; else it ends each
+// non-owner session the mode forbids, withdraws each dormant temporary
+// password it brings back, journals EventSSOModeChanged and, once
+// committed, drops the dormant users' pending sign-ins. The mode already
+// set writes nothing.
 func (s *Service) ApplySSO(ctx context.Context, a Actor, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	return s.writeSSO(ctx, a, mode, false)
 }

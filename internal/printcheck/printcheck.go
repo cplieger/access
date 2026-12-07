@@ -1,15 +1,20 @@
 // Package printcheck finds a secret a printer could show. Unmasked checks
 // types: it reports every field of a type graph that can carry text and is
 // neither a masked type nor a reviewed non-secret field. Leak checks a
-// printer's output for a secret's text, its HMAC pad forms, and their hex
-// or base64. Import it only from access's _test.go files.
+// printer's output for a secret's text, its HMAC pad forms, and their
+// escaped, hex or base64 forms; Scan applies it to the log records, errors
+// and events a test read. Import it only from access's _test.go files.
 package printcheck
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
+	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -146,13 +151,14 @@ func isInteger(k reflect.Kind) bool {
 	}
 }
 
-// forms returns text, its hex in both cases, and every run of base64
-// characters, standard and URL alphabets, that text alone determines at each
-// of the three byte offsets it can start at inside a longer encoded value.
-// A padded or longer encoding of text contains one of them.
+// forms returns text, its escaped forms, its hex in both cases, and every
+// run of base64 characters, standard and URL alphabets, that text alone
+// determines at each of the three byte offsets it can start at inside a
+// longer encoded value. A padded or longer encoding of text contains one of
+// them.
 func forms(text string) []string {
 	h := hex.EncodeToString([]byte(text))
-	out := []string{text, h, strings.ToUpper(h)}
+	out := append([]string{text, h, strings.ToUpper(h)}, escaped(text)...)
 	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.RawURLEncoding} {
 		for offset := range 3 {
 			encoded := enc.EncodeToString(append(make([]byte, offset), text...))
@@ -167,9 +173,27 @@ func forms(text string) []string {
 	return out
 }
 
+// escaped returns text as a log line, an error or a JSON body escapes it,
+// without the quotes the escape adds: Go's quoting (slog's text handler),
+// RFC 8259 §7 with Go's HTML escaping and without, and RFC 3986 §2.1
+// percent-encoding as a query value and as a path segment.
+func escaped(text string) []string {
+	var plain bytes.Buffer
+	enc := json.NewEncoder(&plain)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(text) // a string always encodes
+	html, _ := json.Marshal(text)
+	return []string{
+		unquote(strconv.Quote(text)), unquote(strings.TrimSuffix(plain.String(), "\n")), unquote(string(html)),
+		url.QueryEscape(text), url.PathEscape(text),
+	}
+}
+
+func unquote(quoted string) string { return quoted[1 : len(quoted)-1] }
+
 // KeyForms returns the forms of key a printer can show: key itself, and
 // key XOR 0x36 and XOR 0x5c, the inner and outer pads a crypto/hmac value
-// caches (RFC 2104 §2), each in clear, hex and base64.
+// caches (RFC 2104 §2), each in clear, escaped, hex and base64.
 func KeyForms(key string) []string {
 	out := forms(key)
 	for _, pad := range []byte{0x36, 0x5c} {

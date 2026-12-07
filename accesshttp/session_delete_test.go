@@ -90,7 +90,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 		r := e.stepUpFinish(t, cookie, dev, nil, func() { e.deleteSession(t, cookie) })
 		w := do(e.route(t, "authStepUpPasskeyFinish"), r)
 		e.requireRefused(t, w, access.CodeSessionExpired)
-		if c := cookieNamed(w, e.jarNames(testOrigin).session); c != nil {
+		if c := cookieNamed(w, e.jarNames().session); c != nil {
 			t.Errorf("Set-Cookie %q on a deleted session's step-up", c.Raw)
 		}
 		e.requireNoSession(t, cookie)
@@ -107,7 +107,7 @@ func TestDirectSessionDeleteHTTP(t *testing.T) {
 		if u := e.user(t, "alice"); u.OIDC != (access.OIDCIdentity{}) {
 			t.Errorf("alice linked to %+v on a deleted session", u.OIDC)
 		}
-		if c := cookieNamed(w, e.jarNames(testOrigin).session); c != nil && c.MaxAge >= 0 {
+		if c := cookieNamed(w, e.jarNames().session); c != nil && c.MaxAge >= 0 {
 			t.Errorf("Set-Cookie %q on a deleted session's link", c.Raw)
 		}
 		e.requireNoSession(t, cookie)

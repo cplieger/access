@@ -192,41 +192,18 @@ func NewError(code Code, reason string, err error) Error {
 	return e
 }
 
-// The [Error] Reason values access assigns, in [ErrorReasons] order.
-const (
-	// ReasonTransportChanged is a session presented on the other transport,
-	// answered with [CodeSessionExpired] once the session is revoked.
-	ReasonTransportChanged = failreason.TransportChanged
-	// ReasonSignInAgain is [RequireRecentAuth] refusing a plain session,
-	// answered with [CodeRecentAuthRequired]: a step-up cannot run over
-	// plain HTTP, so the client asks for a fresh sign-in.
-	ReasonSignInAgain = failreason.SignInAgain
-)
-
-// ErrorReasons returns every Reason access assigns, in a stable order.
-func ErrorReasons() []string { return []string{ReasonTransportChanged, ReasonSignInAgain} }
-
 // ErrorFor maps an error [Authenticator.Authenticate] or [RequireRecentAuth]
 // returned to its refusal. Its Reason is empty, so the answer names no
-// stored state, except [ReasonTransportChanged] for a session presented on
-// the other transport, which the verifier revokes when a [SessionRevoker] is
-// registered, and for [ErrRecentAuthRequired] and [ErrHTTPSRequired] the
-// reason the refusal carries, such as [ReasonSignInAgain]. It reports false
-// for any other error.
+// stored state, except for [ErrRecentAuthRequired] the reason the refusal
+// carries. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
 		return Error{}, false
 	}
 	var reason string
-	switch code {
-	case CodeSessionExpired:
-		if errors.Is(err, ErrSessionTransport) {
-			reason = ReasonTransportChanged
-		}
-	case CodeRecentAuthRequired, CodeHTTPSRequired:
+	if code == CodeRecentAuthRequired {
 		reason = failreason.Of(err)
-	default:
 	}
 	return NewError(code, reason, err), true
 }
@@ -239,14 +216,10 @@ func authenticationCode(err error) (Code, bool) {
 		return CodeRecentAuthRequired, true
 	}
 	if ice, isICE := errors.AsType[*InvalidCredentialError](err); isICE {
-		switch {
-		case errors.Is(err, ErrSessionTransport):
-			return CodeSessionExpired, true
-		case ice.Method == MethodAPIKey:
+		if ice.Method == MethodAPIKey {
 			return CodeKeyInvalid, true
-		default:
-			return CodeInvalidCredentials, true
 		}
+		return CodeInvalidCredentials, true
 	}
 	if errors.Is(err, ErrUnauthenticated) {
 		if errors.Is(err, ErrSessionExpired) || errors.Is(err, ErrSessionNotFound) {

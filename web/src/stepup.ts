@@ -34,12 +34,6 @@ export interface StepUpOptions {
   readonly redirect?: string;
   /** Default location.assign. */
   readonly navigate?: (url: string) => void;
-  /**
-   * Runs a fresh sign-in for a refusal with reason sign_in_again, which a plain session gets
-   * in place of a step-up; true when the user signed in. Unset: the refusal is returned as
-   * done.
-   */
-  readonly signInAgain?: () => Promise<boolean>;
 }
 
 export type StepUpResult<T> =
@@ -69,10 +63,8 @@ function defaultRedirect(): string {
 
 /**
  * Runs action; on an auth_recent_auth_required refusal with no reason, asks prompt for a
- * method, re-authenticates and retries action once. On sign_in_again it never prompts: it runs
- * signInAgain and retries once on true, answers cancelled on false, and with no signInAgain
- * returns the refusal as done. Any other reason is returned as done. The OIDC branch navigates
- * away and never re-runs action. Keeps nothing in browser storage.
+ * method, re-authenticates and retries action once. A refusal with a reason is returned as done.
+ * The OIDC branch navigates away and never re-runs action. Keeps nothing in browser storage.
  */
 export async function withStepUp<T>(
   c: AuthClient,
@@ -84,11 +76,7 @@ export async function withStepUp<T>(
     return { kind: "done", result: first };
   }
   const retry = async (): Promise<StepUpResult<T>> => ({ kind: "done", result: await action() });
-  const reason = errorReason(first);
-  if (reason === "sign_in_again" && o.signInAgain !== undefined) {
-    return (await o.signInAgain()) ? retry() : { kind: "cancelled" };
-  }
-  if (reason !== undefined) {
+  if (errorReason(first) !== undefined) {
     return { kind: "done", result: first };
   }
   const me = await c.me();

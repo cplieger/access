@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -25,7 +26,7 @@ type unwiredWorld struct {
 
 func newUnwiredWorld(t *testing.T) *unwiredWorld {
 	t.Helper()
-	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{RequireSecondFactor: true} }})
+	f := newPK(t, pwOptions{rules: func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} }})
 	mustOwner(t, f.mem, "root")
 	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	f.enrol(t, alice, accesstest.NewPasskeyDevice(t))
@@ -188,11 +189,11 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	refused := func(t *testing.T, what string, err error) {
 		t.Helper()
 		var re *account.RulesError
-		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" {
-			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor", what, err)
+		if !errors.Is(err, account.ErrRulesInvalid) || !errors.As(err, &re) || re.Field != "RequireSecondFactor" || !strings.Contains(re.Reason, "no second factor is wired") {
+			t.Errorf("%s = %v, want a *RulesError for RequireSecondFactor naming the unwired second factor", what, err)
 		}
 	}
-	ruleOn := account.Rules{RequireSecondFactor: true}
+	ruleOn := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 	t.Run("nothing_wired", func(t *testing.T) {
 		t.Parallel()
 		var r atomic.Pointer[account.Rules]

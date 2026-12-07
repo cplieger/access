@@ -26,8 +26,7 @@ type Config struct {
 	// becomes 10s, and the transport is wrapped so a response body past 1
 	// MiB is refused, whatever length it declares. A negative Timeout is
 	// refused. Jar and the transport's dialer and TLS settings are kept as
-	// given; CheckRedirect applies to the token exchange only, since
-	// discovery and the key set follow no redirect.
+	// given. No call follows a redirect, so CheckRedirect is never asked.
 	HTTPClient *http.Client
 	// FlowSealer seals the flow cookie; nil means a new ephemeral sealer
 	// per Provider, so a flow begun under one Provider value cannot finish
@@ -151,6 +150,7 @@ type Provider struct {
 	keys     *discovery.KeySet
 	endpoint oauth2.Endpoint
 	algs     []jwk.Alg
+	binding  []byte
 	cfg      Config
 }
 
@@ -180,6 +180,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 		keys:     keys,
 		algs:     doc.Algs,
 		endpoint: oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
+		binding:  bindingOf(&cfg),
 		cfg:      cfg,
 	}, nil
 }

@@ -12,25 +12,32 @@ import (
 
 // LinkPendingOIDCByAdmin links the identity in r's pending cookie, under
 // SSOOnly, to the account username names by an admin-issued temporary
-// password, and signs it in by OIDC. Admitted as OIDCStart is, it reads the
-// cookie (none that opens: ErrNotFound) before any hash. A name, secret,
-// account, issuer or mode that cannot link is one ErrInvalidCredentials after
-// one hash, counted on c's IP and the pending identity; a verified secret
-// meets ErrAlreadyLinked and ErrOIDCIdentityTaken. The name's lock spans the
-// hash and the success Update, and only a commit clears the cookie.
+// password and signs it in by OIDC. Before any count or hash it needs the
+// cookie, as CreatePendingOIDC reads it, a fresh proof (else
+// ErrConfirmRequired) and admission. A name, secret, account, issuer or mode
+// that cannot link is one ErrInvalidCredentials after one hash, counted on
+// c's IP and the identity; a verified secret then meets adminLinkPend's
+// refusals. The name's lock spans all.
 func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	rules, _, err := s.admitOIDC(c)
+	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, ok := s.openPending(r, c.Secure)
-	if !ok {
-		return SignedIn{}, ErrNotFound
+	link, err := s.currentPending(w, r, &set, c.Presented)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	if freshErr := s.requireFresh(&link, &rules.Rules); freshErr != nil {
+		return SignedIn{}, freshErr
+	}
+	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
+		return SignedIn{}, s.endedPending(w, admitErr)
 	}
 	id := link.identity()
 	var (
-		v      adminLinkVerify
-		unlock func()
+		v         adminLinkVerify
+		canonical string
+		unlock    func()
 	)
 	defer func() {
 		if unlock != nil {
@@ -38,12 +45,14 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		}
 	}()
 	in, err := s.createSession(ctx, rules, c, &sessionOp{
-		method: access.MethodOIDC,
+		method:   access.MethodOIDC,
+		authTime: link.authTime(),
 		gate: admission{limit: func() (*ratelimit.Reservation, error) {
 			return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.IdentityKey(id)})
 		}},
 		prepare: func(res *ratelimit.Reservation) error {
-			canonical, nameErr := canonicalUsername(username)
+			var nameErr error
+			canonical, nameErr = canonicalUsername(username)
 			if nameErr == nil {
 				var lockErr error
 				if unlock, lockErr = s.lockName(ctx, canonical); lockErr != nil {
@@ -53,17 +62,17 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			return s.verifyAdminLink(ctx, res, &v, canonical, secret)
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
-		pend: func(tx Tx, _ *journal, u *access.User, _ error) (*pending, error, error) {
-			return s.adminLinkPend(ctx, tx, u, &v.rec, id)
+		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
+			return s.adminLinkPend(ctx, tx, j, u, &v.rec, &link, set.Binding)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			return s.adminLinkIn(ctx, tx, j, u, &v.rec, id)
+			return s.adminLinkIn(ctx, tx, j, u, &v.rec, &link)
 		},
 	})
 	if err != nil {
-		return SignedIn{}, err
+		return SignedIn{}, s.endedPending(w, err)
 	}
-	s.clearPending(w, c.Secure)
+	s.clearPending(w)
 	return in, nil
 }
 
@@ -95,7 +104,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 		res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored temporary password hash exceeds the hash budget and can never verify", "user_id", v.userID, "err", err)
+		s.logger().Error("account: a stored temporary password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with, or issue a new temporary password", "user_id", v.userID, "err", err)
 		res.Fail()
 		return ErrInvalidCredentials
 	case !ok:
@@ -111,7 +120,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 // to compare: the live record of an enabled non-owner, else the zero hash,
 // which fails at full cost. The account's PasswordHash is never one.
 func (s *Service) adminLinkHash(ctx context.Context, canonical string, v *adminLinkVerify) (access.Hash, error) {
-	u, found, err := s.store.UserByUsername(ctx, canonical)
+	u, found, err := userByName(ctx, s.store, canonical)
 	if err != nil {
 		return access.Hash{}, storeErr(err)
 	}
@@ -151,20 +160,39 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 }
 
 // adminLinkPend decides, after the record re-read, whether the admin link
-// of id to u goes on: the issuer re-check, whose failure deletes rec and
-// answers as a wrong secret; then a user already linked and an identity
-// linked to another, which refuse writing nothing.
-func (s *Service) adminLinkPend(ctx context.Context, tx Tx, u *access.User, rec *access.TemporaryPassword, id access.OIDCIdentity) (entry *pending, refused, err error) {
+// of link's identity to u goes on: the issuer re-check, whose failure deletes rec
+// and answers as a wrong secret; then, under the Rules at binding read in tx,
+// link's cookie unlapsed (errPendingEnded), its proof fresh
+// (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
+// ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken.
+func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
 	current, err := s.temporaryIssuerCurrent(ctx, tx, rec, u)
 	switch {
 	case err != nil:
 		return nil, nil, err
 	case !current:
 		return nil, ErrInvalidCredentials, tx.DeleteTemporaryPassword(ctx, u.ID)
+	}
+	rules, err := s.commitRules(binding)
+	if err != nil {
+		return nil, err, nil
+	}
+	if liveErr := s.pendingLiveIn(link); liveErr != nil {
+		return nil, liveErr, nil
+	}
+	if !link.fresh(s.now(), rules.RecentAuth) {
+		return nil, ErrConfirmRequired, nil
+	}
+	admitted, err := link.admittedUnder(&rules.Rules)
+	switch {
+	case err != nil:
+		return nil, err, nil
+	case !admitted:
+		return nil, ErrNotAdmitted, s.refuseIdentityIn(ctx, tx, j, link.identity())
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
-	_, taken, err := tx.UserByOIDC(ctx, id)
+	_, taken, err := userByOIDC(ctx, tx, link.identity())
 	switch {
 	case err != nil:
 		return nil, nil, err
@@ -174,11 +202,11 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, u *access.User, rec 
 	return nil, nil, nil
 }
 
-// adminLinkIn is the admin link's write for u: the link to id, rec spent,
-// and EventOIDCLinked naming rec's issuer. The account's other local
-// methods stay as the mode keeps them, dormant.
-func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, id access.OIDCIdentity) error {
-	u.OIDC, u.UpdatedAt = id, s.now()
+// adminLinkIn is the admin link's write for u: the link to link's
+// identity, rec spent, and EventOIDCLinked naming rec's issuer. The account's other local methods stay as the mode keeps
+// them, dormant.
+func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink) error {
+	u.OIDC, u.UpdatedAt = link.identity(), s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}

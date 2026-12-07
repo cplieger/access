@@ -59,8 +59,8 @@ func (c *clock) advance(d time.Duration) {
 // limit moved from 2h to 1h at runtime is the verifier's, the sweep's and
 // the OIDC session check's alike, a source answering zero falling back to
 // the static value in all three; and the cookie a password sign-in sets is
-// the one the verifier reads next, under PostureSecure and
-// PosturePerRequest.
+// the one the verifier reads next, under the default cookie and one of the
+// app's own.
 func TestOneSessionConfiguration(t *testing.T) {
 	for _, mv := range timeoutMoves {
 		t.Run(mv.name+"_verifier_and_sweep", func(t *testing.T) {
@@ -118,9 +118,8 @@ func TestOneSessionConfiguration(t *testing.T) {
 		name   string
 		origin string
 	}{
-		{name: "posture_secure", origin: testOrigin},
-		{name: "per_request_https", opts: perRequest, origin: testOrigin},
-		{name: "per_request_http", opts: perRequest, origin: "http://localhost"},
+		{name: "default_cookie", origin: testOrigin},
+		{name: "own_strict_cookie", opts: strictCookie, origin: testOrigin},
 	} {
 		t.Run("sign_in_cookie_"+tc.name, func(t *testing.T) {
 			e := newEnv(t, tc.opts)

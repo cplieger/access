@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,7 +51,7 @@ func sessionRequest(ctx context.Context, token string) *http.Request {
 // cookie: the sentinel a client sees, and the audit reason it carries.
 func TestSessionVerifierRefusals(t *testing.T) {
 	t.Parallel()
-	live := Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, Secure: true}
+	live := Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}
 	for _, tt := range []struct {
 		want     error
 		session  Session
@@ -62,11 +63,11 @@ func TestSessionVerifierRefusals(t *testing.T) {
 		{name: "unknown cookie", token: "no-such-session", want: ErrSessionNotFound, reason: failreason.SessionUnknown, session: live},
 		{
 			name: "past idle", want: ErrSessionExpired, reason: failreason.SessionExpired,
-			session: Session{ID: "s", CreatedAt: sessionT0.Add(-2 * time.Hour), LastActivity: sessionT0.Add(-time.Hour - time.Nanosecond), Secure: true},
+			session: Session{ID: "s", CreatedAt: sessionT0.Add(-2 * time.Hour), LastActivity: sessionT0.Add(-time.Hour - time.Nanosecond)},
 		},
 		{
 			name: "past absolute", want: ErrSessionExpired, reason: failreason.SessionExpired,
-			session: Session{ID: "s", CreatedAt: sessionT0.Add(-24*time.Hour - time.Nanosecond), LastActivity: sessionT0, Secure: true},
+			session: Session{ID: "s", CreatedAt: sessionT0.Add(-24*time.Hour - time.Nanosecond), LastActivity: sessionT0},
 		},
 		{name: "user disabled", want: ErrSessionNotFound, reason: failreason.AccountDisabled, session: live, disabled: true},
 	} {
@@ -102,7 +103,7 @@ func TestSessionAheadOfClockVerifies(t *testing.T) {
 	t.Parallel()
 	week := 7 * 24 * time.Hour
 	ahead := sessionT0.Add(2 * time.Minute)
-	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: ahead, LastActivity: ahead, Secure: true}, Config{IdleTimeout: week, AbsTimeout: week})
+	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: ahead, LastActivity: ahead}, Config{IdleTimeout: week, AbsTimeout: week})
 	stored, _, _ := store.SessionByHash(t.Context(), SessionHash(token))
 	wantIdle, wantAbsolute := SessionDeadlines(stored, a.Timeouts())
 
@@ -161,7 +162,7 @@ func TestSessionStoreErrorIs503(t *testing.T) {
 func TestSessionActivityWrite(t *testing.T) {
 	t.Parallel()
 	client := netip.MustParseAddr("192.0.2.7")
-	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, Secure: true}, Config{ClientAddr: func(*http.Request) ClientAddr { return ClientAddr{Peer: client, Via: ViaDirect, Secure: true} }})
+	a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}, Config{ClientAddr: func(*http.Request) ClientAddr { return ClientAddr{Peer: client, Via: ViaDirect, Secure: true} }})
 	now := sessionT0.Add(10 * time.Minute)
 	clock.Set(now)
 	p, err := a.Authenticate(sessionRequest(t.Context(), token))
@@ -229,7 +230,7 @@ func TestSessionCapsEnforced(t *testing.T) {
 			t.Parallel()
 			a, store, clock, token := clockedSession(t, &Session{
 				ID: "c", CreatedAt: sessionT0, LastActivity: tt.lastActivity,
-				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour, Secure: true,
+				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour,
 			}, cfg)
 			wantIdle, wantAbsolute := tt.lastActivity.Add(30*time.Minute), sessionT0.Add(12*time.Hour)
 
@@ -255,6 +256,111 @@ func TestSessionCapsEnforced(t *testing.T) {
 			}
 			if n := store.activities.Load(); n != 0 {
 				t.Errorf("store saw %d activity writes, want 0", n)
+			}
+		})
+	}
+}
+
+// looseSessionStore answers every SessionByHash, while loose is set, with
+// the session stored under other: a store doing a prefix or collated
+// lookup that matched another row.
+type looseSessionStore struct {
+	*recordingStore
+	other Hash
+	loose atomic.Bool
+}
+
+func (s *looseSessionStore) SessionByHash(ctx context.Context, h Hash) (*Session, bool, error) {
+	if s.loose.Load() {
+		return s.recordingStore.SessionByHash(ctx, s.other)
+	}
+	return s.recordingStore.SessionByHash(ctx, h)
+}
+
+// TestSessionVerifierRechecksHash: account store contract rules 4 and 20,
+// a session hash is unique and reads back as written, so a row answered for
+// a hash that it does not hold is no session of that cookie.
+func TestSessionVerifierRechecksHash(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		stored   bool // the presented token is a stored session of its own
+		recheck  bool // the loose answer reaches Recheck, not Authenticate
+		otherIsB bool // the row answered belongs to another user
+	}{
+		{name: "unknown_token_answered_with_another_users_row", otherIsB: true},
+		{name: "unknown_token_answered_with_the_same_users_row"},
+		{name: "stored_token_answered_with_another_users_row", stored: true, otherIsB: true},
+		{name: "recheck_answered_with_another_users_row", stored: true, recheck: true, otherIsB: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			base := newRecordingStore()
+			alice := &User{Username: "alice", Role: RoleUser, Enabled: true}
+			bob := &User{Username: "bob", Role: RoleAdmin, Enabled: true}
+			for _, u := range []*User{alice, bob} {
+				if err := base.CreateUser(ctx, u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			owner := alice
+			if tt.otherIsB {
+				owner = bob
+			}
+			_, otherHash := GenerateSessionToken()
+			other := &Session{
+				ID: "other", UserID: owner.ID, TokenHash: otherHash, AuthMethod: MethodPassword,
+				CreatedAt: sessionT0, LastActivity: sessionT0.Add(-time.Hour / 2), AuthTime: sessionT0,
+			}
+			if err := base.CreateSession(ctx, other); err != nil {
+				t.Fatal(err)
+			}
+			presented, presentedHash := GenerateSessionToken()
+			if tt.stored {
+				own := &Session{
+					ID: "own", UserID: alice.ID, TokenHash: presentedHash, AuthMethod: MethodPassword,
+					CreatedAt: sessionT0, LastActivity: sessionT0.Add(-time.Hour / 2),
+				}
+				if err := base.CreateSession(ctx, own); err != nil {
+					t.Fatal(err)
+				}
+			}
+			store := &looseSessionStore{recordingStore: base, other: otherHash}
+			a := mustAuthenticator(t, store, Config{})
+			setVerifierClock(a, &testClock{at: sessionT0})
+
+			var (
+				p   Principal
+				err error
+			)
+			if tt.recheck {
+				granted, gErr := a.Authenticate(sessionRequest(ctx, presented.Reveal()))
+				if gErr != nil || granted.SessionID != "own" {
+					t.Fatalf("Authenticate before the loose answer = (%+v, %v), want session own", granted, gErr)
+				}
+				writes := base.writes()
+				store.loose.Store(true)
+				p, err = a.Recheck(ctx, granted)
+				if n := base.writes(); n != writes {
+					t.Errorf("Recheck wrote %d times, want none", n-writes)
+				}
+			} else {
+				store.loose.Store(true)
+				p, err = a.Authenticate(sessionRequest(ctx, presented.Reveal()))
+				if n := base.writes(); n != 0 {
+					t.Errorf("store saw %d writes, want 0", n)
+				}
+			}
+			if !errors.Is(err, ErrUnauthenticated) || !errors.Is(err, ErrSessionNotFound) || !isZeroPrincipal(p) {
+				t.Fatalf("got (%+v, %v), want ErrUnauthenticated wrapping ErrSessionNotFound and no principal", p, err)
+			}
+			if got := failreason.Of(err); got != failreason.SessionUnknown {
+				t.Errorf("reason = %q, want %q", got, failreason.SessionUnknown)
+			}
+			stored, _, _ := base.SessionByHash(ctx, otherHash)
+			if !stored.LastActivity.Equal(other.LastActivity) {
+				t.Errorf("the other row's LastActivity = %v, want %v unchanged", stored.LastActivity, other.LastActivity)
 			}
 		})
 	}

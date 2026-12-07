@@ -121,9 +121,10 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, u *access.User, 
 // one, returned to show once, for a full session within RecentAuth on a
 // secure request, with a current second factor as proof (verifyProof's
 // answers). A dormant user is ErrSSOOnly and a user holding no recovery
-// code ErrNotFound, both before any count.
+// code ErrNotFound, both before any count; a session ended, expired or of a
+// disabled user when it commits is ErrSessionGone.
 func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(plainRefused, c.Secure && p.Secure, p)
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return access.Secret{}, err
 	}
@@ -155,10 +156,11 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	return code.shown, nil
 }
 
-// regenerateIn is RegenerateRecoveryCode's change: the user, the mode and
-// the code it replaces re-read, the proof committed, then code stored.
+// regenerateIn is RegenerateRecoveryCode's change on p's live session: the
+// user, the mode and the code it replaces re-read, the proof committed,
+// then code stored.
 func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.Principal, pr *proven, code *issuable) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	cur, err := ownUserIn(ctx, tx, p)
+	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err
 	}

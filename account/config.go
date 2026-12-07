@@ -29,7 +29,7 @@ type Config struct {
 	// callback sets; nil is an ephemeral sealer, whose links a restart
 	// drops, and a non-nil Sealer must hold a key.
 	PendingSealer *access.Sealer
-	Rules         func() Rules // read once per operation (hot reload)
+	Rules         func() Rules // read once per operation, again in a single sign-on write's Update (hot reload)
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig
@@ -66,7 +66,9 @@ type Config struct {
 	// CleanupInterval is how often expired sessions, tokens, pending
 	// ceremonies, failure records of names that are not users and
 	// security-log entries past LogMaxAge are swept, and locks reported;
-	// zero means 5m.
+	// zero means 5m. A pass that a panic from the Store ends logs one ERROR
+	// naming the panic's type and stack, and the next interval runs every
+	// leg again.
 	CleanupInterval time.Duration
 	// MaxPending bounds each of the two lists of pending WebAuthn
 	// ceremonies, anonymous begins and a user's or setup's own; zero means

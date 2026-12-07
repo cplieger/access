@@ -51,7 +51,7 @@ func serveStepUpPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, is)
+	h.setIssued(c.w, is)
 	h.auditSuccess(c, c.p.User, is.Session)
 	c.done()
 	return nil
@@ -73,7 +73,7 @@ func servePasswordSet(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, set.Issued)
+	h.setIssued(c.w, set.Issued)
 	c.answer(RecoveryCodeIssuedResponse{RecoveryCode: set.RecoveryCode.Reveal()})
 	return nil
 }
@@ -90,7 +90,7 @@ func servePasswordRemove(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, is)
+	h.setIssued(c.w, is)
 	c.done()
 	return nil
 }
@@ -117,7 +117,7 @@ func serveStepUpPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, is)
+	h.setIssued(c.w, is)
 	h.auditSuccess(c, c.p.User, is.Session)
 	c.done()
 	return nil
@@ -162,7 +162,7 @@ func servePasskeyRegisterFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, reg.Issued)
+	h.setIssued(c.w, reg.Issued)
 	c.answer(PasskeyRegisteredResponse{Passkey: passkeyView(&reg.Passkey), RecoveryCode: reg.RecoveryCode.Reveal()})
 	return nil
 }
@@ -233,7 +233,7 @@ func serveSessionRevoke(h *Handler, c *call) error {
 		return err
 	}
 	if c.sessionID == c.p.SessionID {
-		h.clearSession(c.w, c.client.Secure)
+		h.clearSession(c.w)
 	}
 	c.done()
 	return nil
@@ -273,7 +273,7 @@ func serveKeyCreate(h *Handler, c *call) error {
 		return err
 	}
 	if !created.Issued.Token.IsZero() {
-		h.setIssued(c.w, c.client.Secure, created.Issued)
+		h.setIssued(c.w, created.Issued)
 	}
 	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, "", time.Now())})
 	return nil
@@ -298,7 +298,7 @@ func serveKeyRotate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	h.setIssued(c.w, c.client.Secure, rotated.Issued)
+	h.setIssued(c.w, rotated.Issued)
 	c.answer(KeyCreatedResponse{Key: rotated.Plaintext.Reveal(), Details: keyView(&rotated.Key, "", time.Now())})
 	return nil
 }

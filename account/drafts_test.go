@@ -12,7 +12,7 @@ import (
 )
 
 // ruleOn is Rules.RequireSecondFactor with setup asking for no token.
-var ruleOn = account.Rules{RequireSecondFactor: true, SetupTokenRequired: tokenless}
+var ruleOn = account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, SetupTokenRequired: tokenless}
 
 // refusePasskeys is a Rules.MethodUsable that refuses passkeys alone.
 func refusePasskeys(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
@@ -46,11 +46,11 @@ func setupIn(name string) account.SetupPassword {
 	return account.SetupPassword{Username: name, Password: access.NewSecret(goodPassword)}
 }
 
-// requireNoUsers fails when a draft created anyone.
+// requireNoUsers fails when s holds any account.
 func requireNoUsers(t *testing.T, s account.Store) {
 	t.Helper()
 	if n, err := s.UserCount(t.Context()); err != nil || n != 0 {
-		t.Fatalf("users = %d, %v; a draft creates no account before its finish", n, err)
+		t.Fatalf("users = %d, %v; want no account", n, err)
 	}
 }
 
@@ -185,7 +185,7 @@ func TestSetupDraft(t *testing.T) {
 	})
 	t.Run("plain_refused_before_anything", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, ruleOn, pwOptions{posture: access.PosturePerRequest})
+		f := newSF(t, ruleOn, pwOptions{})
 		c := localClient
 		c.Secure = false
 		if _, err := f.svc.SetupWithPassword(t.Context(), c, setupIn("owner")); !errors.Is(err, access.ErrHTTPSRequired) {
@@ -414,6 +414,9 @@ func TestCheckSecondFactorReady(t *testing.T) {
 			c.Secure = !tc.plain
 			err := f.svc.CheckSecondFactorReady(t.Context(), c, p)
 			switch {
+			case tc.plain && !errors.Is(err, access.ErrHTTPSRequired):
+				t.Fatalf("CheckSecondFactorReady over plain HTTP = %v, want access.ErrHTTPSRequired", err)
+			case tc.plain:
 			case tc.ok && err != nil:
 				t.Fatalf("CheckSecondFactorReady = %v, want nil", err)
 			case !tc.ok && (!errors.Is(err, account.ErrEnableWithoutSecondFactor) || !errors.Is(err, account.ErrSecondFactorRequired)):
