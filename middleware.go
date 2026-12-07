@@ -102,18 +102,21 @@ var syntheticAdminUser = User{
 }
 
 // Authenticate runs the chain on r and returns the first [Principal] a
-// verifier grants, with IP and Secure from [Authenticator.ClientAddr]'s
-// answer and copies of User and Scopes; else the first error matching
+// verifier grants, with IP and Secure from [Authenticator.ClientAddr]'s answer
+// and copies of User and Scopes; else the first error matching
 // [ErrUnauthenticated] a verifier returned, or bare ErrUnauthenticated, and
-// any other verifier error at once. A granted principal whose User is nil or
-// disabled, or whose Method is empty, is refused with an
-// [*InvalidCredentialError]. A plain request claiming https logs a
-// rate-limited WARN, and every plain request gets [ErrHTTPSRequired] first.
+// any other verifier error at once. A granted principal with a nil or disabled
+// User, or an empty Method, is an [*InvalidCredentialError]. Before the bypass
+// and the chain, a plain request gets [ErrHTTPSRequired] (one claiming https
+// also logs a rate-limited WARN), then a mixed one [ErrMixedCredentials].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)
 	if !ca.Secure {
 		return Principal{}, ErrHTTPSRequired
+	}
+	if a.mixedCredentials(r) {
+		return Principal{}, failreason.Wrap(ErrMixedCredentials, failreason.MixedCredentials)
 	}
 	if a.bypassed() {
 		// A deep copy per request, so no consumer can mutate the principal
@@ -185,6 +188,24 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	}
 	q.IP, q.Secure = p.IP, p.Secure
 	return grant(q)
+}
+
+// mixedCredentials reports whether r carries a cookie of the session's name,
+// any count or value, and an Authorization line of the Bearer scheme, any
+// position or token: RFC 6750 sec. 2 allows one method per request, and
+// counting each credential's carrier rather than its verifier's answer keeps
+// a planted cookie or a second header line from choosing the principal.
+func (a *Authenticator) mixedCredentials(r *http.Request) bool {
+	if len(r.CookiesNamed(a.cfg.Cookie.CookieName())) == 0 {
+		return false
+	}
+	for _, v := range r.Header.Values("Authorization") {
+		// RFC 9110 sec. 11.1: the auth-scheme is case-insensitive.
+		if scheme, _, _ := strings.Cut(v, " "); strings.EqualFold(scheme, "Bearer") {
+			return true
+		}
+	}
+	return false
 }
 
 // warnUnlistedProxy logs when ca is not Secure but r's first

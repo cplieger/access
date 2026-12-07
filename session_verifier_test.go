@@ -144,13 +144,14 @@ func TestSessionStoreErrorIs503(t *testing.T) {
 			t.Parallel()
 			f := newChainFixture(t)
 			tt.fail(f.store)
-			a := mustAuthenticator(t, f.store, Config{})
-			_, err := a.Authenticate(withSession(bearerRequest(f.key), f.session))
+			var calls atomic.Int32
+			a := mustAuthenticator(t, f.store, Config{Verifier: stubVerifier{calls: &calls}})
+			_, err := a.Authenticate(withSession(bearerRequest(""), f.session))
 			if !errors.Is(err, ErrAuthBackend) || !errors.Is(err, down) || errors.Is(err, ErrUnauthenticated) {
 				t.Errorf("Authenticate error = %v, want ErrAuthBackend wrapping the store's error", err)
 			}
-			if n := f.store.keyReads.Load(); n != 0 {
-				t.Errorf("store saw %d key reads after the outage, want 0 (the chain stops)", n)
+			if n := calls.Load(); n != 0 {
+				t.Errorf("custom verifier called %d times after the outage, want 0 (the chain stops)", n)
 			}
 			if e, ok := ErrorFor(err); !ok || e.Status != http.StatusServiceUnavailable || e.RetryAfter != 5*time.Second {
 				t.Errorf("ErrorFor = %+v, %t, want 503 with RetryAfter 5s", e, ok)
@@ -205,10 +206,6 @@ func TestDuplicateSessionCookie(t *testing.T) {
 	}
 	if n := f.store.sessReads.Load(); n != 0 {
 		t.Errorf("store saw %d session reads, want 0 (two cookies are not the verifier's credential)", n)
-	}
-	p, err := a.Authenticate(twice(bearerRequest(f.key)))
-	if err != nil || p.KeyID != f.keyID {
-		t.Errorf("Authenticate(two session cookies + key) = (%+v, %v), want the key's principal", p, err)
 	}
 }
 

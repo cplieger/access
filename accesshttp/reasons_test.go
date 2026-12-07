@@ -33,6 +33,7 @@ var wantOwnReasons = []string{
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",
 	"linked",
+	"mixed_credentials",
 }
 
 // wireReasons is every Reason classify gives for the fixed-reason
@@ -43,6 +44,7 @@ func wireReasons(t *testing.T) []string {
 	t.Helper()
 	errs := []error{
 		failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod),
+		access.ErrMixedCredentials,
 	}
 	errs = append(errs, requestReasonErrors(t)...)
 	for _, row := range sentinelCodes {

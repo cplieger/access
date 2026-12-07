@@ -552,6 +552,17 @@ describe("queries", () => {
     }
   });
 
+  // RFC 6750 §2: a request carrying the session cookie and a Bearer key is refused 400
+  // auth_bad_request; the client reads its reason as a known AuthReason.
+  it("me gives a cookie-and-key refusal's mixed_credentials reason as an AuthReason", async () => {
+    const body = { code: "auth_bad_request", error: "x", reason: "mixed_credentials" };
+    const result = await stub(400, body).client.me();
+    expect(result).toMatchObject({ ok: false, status: 400, code: "auth_bad_request", body });
+    if (!result.ok) {
+      expect(authReason(result)).toBe("mixed_credentials");
+    }
+  });
+
   it("adminTokens sends GET /tokens", async () => {
     const s = stub(200, [fixture("TokenView")]);
     await s.client.adminTokens();

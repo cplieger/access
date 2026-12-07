@@ -1256,6 +1256,7 @@ export const REASONS = [
   "totp_needs_password",
   "enable_without_second_factor",
   "linked",
+  "mixed_credentials",
   "too_short",
   "too_long",
   "contains_username",

@@ -16,7 +16,7 @@ import (
 func Write(w http.ResponseWriter, r *http.Request, a *access.Authenticator, write access.ErrorWriter, e access.Error, scope string) { //nolint:gocritic // hugeParam: the ErrorWriter takes the Error by value
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
-	a.Challenge(h, e.Code, scope)
+	a.Challenge(h, e, scope)
 	if e.RetryAfter > 0 {
 		h.Set("Retry-After", strconv.FormatInt(int64((e.RetryAfter+time.Second-1)/time.Second), 10))
 	}

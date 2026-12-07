@@ -195,15 +195,20 @@ func NewError(code Code, reason string, err error) Error {
 // ErrorFor maps an error [Authenticator.Authenticate] or [RequireRecentAuth]
 // returned to its refusal. Its Reason is empty, so the answer names no
 // stored state, except for [ErrRecentAuthRequired] the reason the refusal
-// carries. It reports false for any other error.
+// carries and for [ErrMixedCredentials] mixed_credentials. It reports false
+// for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
 		return Error{}, false
 	}
 	var reason string
-	if code == CodeRecentAuthRequired {
+	switch code {
+	case CodeRecentAuthRequired:
 		reason = failreason.Of(err)
+	case CodeBadRequest:
+		reason = failreason.MixedCredentials
+	default:
 	}
 	return NewError(code, reason, err), true
 }
@@ -211,6 +216,9 @@ func ErrorFor(err error) (Error, bool) {
 func authenticationCode(err error) (Code, bool) {
 	if errors.Is(err, ErrHTTPSRequired) {
 		return CodeHTTPSRequired, true
+	}
+	if errors.Is(err, ErrMixedCredentials) {
+		return CodeBadRequest, true
 	}
 	if errors.Is(err, ErrRecentAuthRequired) {
 		return CodeRecentAuthRequired, true

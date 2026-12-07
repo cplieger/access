@@ -30,6 +30,9 @@ const (
 	SessionUnknown = "session_unknown"
 	// CredentialInvalid is a custom verifier's refusal.
 	CredentialInvalid = "credential_invalid" //nolint:gosec // G101: a refusal reason, not a credential
+	// MixedCredentials is a request carrying both a session cookie and a
+	// Bearer credential; it is also the refusal's public Reason.
+	MixedCredentials = "mixed_credentials" //nolint:gosec // G101: a refusal reason, not a credential
 )
 
 type reasoned struct {

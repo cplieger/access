@@ -342,37 +342,6 @@ func TestAuthenticate_session_not_found_falls_through(t *testing.T) {
 	}
 }
 
-func TestAuthenticate_stale_session_falls_through_to_api_key(t *testing.T) {
-	t.Parallel()
-	db := newFakeSessionStore()
-	ctx := t.Context()
-
-	user := &User{Username: "fallthrough_user", PasswordHash: NewHash("dummy"), Role: "user", Enabled: true}
-	if err := db.CreateUser(ctx, user); err != nil {
-		t.Fatal(err)
-	}
-
-	plaintext, hash, prefix, suffix := mustAPIKey(t)
-	if err := db.CreateAPIKey(ctx, &Key{
-		UserID: user.ID, KeyHash: hash, KeyPrefix: prefix, KeySuffix: suffix, Label: "test",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	a := mustAuthenticator(t, db, Config{IdleTimeout: time.Hour, AbsTimeout: 24 * time.Hour})
-	r := httptest.NewRequest(http.MethodGet, "https://app.example/api/search", nil)
-	r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: "stale-session-token"})
-	r.Header.Set("Authorization", "Bearer "+plaintext)
-
-	p, gotErr := a.Authenticate(r)
-	if gotErr != nil {
-		t.Fatalf("Authenticate(stale session + valid API key) error = %v, want nil", gotErr)
-	}
-	if p.User.ID != user.ID {
-		t.Errorf("Authenticate(stale session + valid API key) user ID = %d, want %d", p.User.ID, user.ID)
-	}
-}
-
 func TestAuthenticator_Logger_used(t *testing.T) {
 	t.Parallel()
 	var buf strings.Builder
@@ -849,4 +818,109 @@ func TestRecheckEndsEveryLapse(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAuthenticateRefusesCookieAndKey pins standard rule 3.7: a request
+// carrying the session cookie and a Bearer credential is refused with
+// ErrMixedCredentials before the bypass and every verifier, whatever either
+// value is, and answers 400 auth_bad_request with reason mixed_credentials
+// (RFC 6750 sec. 2: one method per request; sec. 3.1: invalid_request, 400).
+// Either credential alone still verifies.
+func TestAuthenticateRefusesCookieAndKey(t *testing.T) {
+	t.Parallel()
+	const agentToken = "agent-token"
+	cookie := func(r *http.Request, value string) {
+		r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: value})
+	}
+	for _, tc := range []struct {
+		edit   func(f chainFixture, r *http.Request)
+		name   string
+		bypass bool
+	}{
+		{name: "live_session_live_key", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Set("Authorization", "Bearer "+f.key)
+		}},
+		{name: "unknown_session_live_key", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, "no-such-session")
+			r.Header.Set("Authorization", "Bearer "+f.key)
+		}},
+		{name: "empty_cookie_live_key", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, "")
+			r.Header.Set("Authorization", "Bearer "+f.key)
+		}},
+		{name: "two_cookies_live_key", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			cookie(r, "planted")
+			r.Header.Set("Authorization", "Bearer "+f.key)
+		}},
+		{name: "live_session_unknown_key", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Set("Authorization", "Bearer ak_unknown")
+		}},
+		// RFC 9110 sec. 11.1: the scheme is case-insensitive.
+		{name: "lowercase_scheme", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Set("Authorization", "bearer "+f.key)
+		}},
+		{name: "second_authorization_line", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Add("Authorization", "Basic YWxpY2U6eA==")
+			r.Header.Add("Authorization", "Bearer "+f.key)
+		}},
+		{name: "custom_verifier_bearer", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Set("Authorization", "Bearer "+agentToken)
+		}},
+		{name: "bypass", bypass: true, edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Set("Authorization", "Bearer "+f.key)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newChainFixture(t)
+			var calls atomic.Int32
+			cfg := Config{Verifier: agentVerifier{token: agentToken, calls: &calls}}
+			if tc.bypass {
+				cfg.Bypass = func() bool { return true }
+			}
+			a := mustAuthenticator(t, f.store, cfg)
+			r := httptest.NewRequest(http.MethodGet, "https://app.example/api", nil)
+			tc.edit(f, r)
+			p, err := a.Authenticate(r)
+			if !errors.Is(err, ErrMixedCredentials) || errors.Is(err, ErrUnauthenticated) || errors.Is(err, ErrInvalidCredential) {
+				t.Fatalf("Authenticate = %+v, %v; want ErrMixedCredentials alone", p, err)
+			}
+			if !isZeroPrincipal(p) {
+				t.Errorf("principal = %+v, want zero", p)
+			}
+			if n := calls.Load(); n != 0 {
+				t.Errorf("custom verifier calls = %d, want 0", n)
+			}
+			if s, k, w := f.store.sessReads.Load(), f.store.keyReads.Load(), f.store.activities.Load()+f.store.touches.Load(); s+k+w != 0 {
+				t.Errorf("store session reads %d, key reads %d, writes %d; want none", s, k, w)
+			}
+			e, ok := ErrorFor(err)
+			if !ok || e.Status != http.StatusBadRequest || e.Code != CodeBadRequest || e.Reason != "mixed_credentials" {
+				t.Errorf("ErrorFor = %+v, %t; want 400 auth_bad_request reason mixed_credentials", e, ok)
+			}
+		})
+	}
+	t.Run("one_credential_verifies", func(t *testing.T) {
+		t.Parallel()
+		f := newChainFixture(t)
+		a := mustAuthenticator(t, f.store, Config{})
+		if p, err := a.Authenticate(withSession(bearerRequest(""), f.session)); err != nil || !p.IsSession() {
+			t.Errorf("cookie alone = %+v, %v; want the session", p, err)
+		}
+		if p, err := a.Authenticate(bearerRequest(f.key)); err != nil || p.KeyID != f.keyID {
+			t.Errorf("key alone = %+v, %v; want the key", p, err)
+		}
+		r := withSession(bearerRequest(""), f.session)
+		r.Header.Set("Authorization", "Basic YWxpY2U6eA==")
+		if p, err := a.Authenticate(r); err != nil || !p.IsSession() {
+			t.Errorf("cookie and a Basic header = %+v, %v; want the session: Basic carries no key", p, err)
+		}
+	})
 }

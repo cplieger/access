@@ -10,6 +10,13 @@ This release closes more gaps the security standard names. Work through the step
 
 `authLogout` now refuses a plain request with 403 `auth_https_required`, as every other route but `authState` does, and its `Codes` list the code: a session cookie sent over plain HTTP ends nothing. `accesshttp` reads no session or device cookie from a plain request, so the `Client` it hands `State` there has no `Presented` and no `Device`. A browser never sends the Secure `__Host-` cookie over plain HTTP, so a sign-in screen sees no change. A client of yours that logs out over plain HTTP moves to the HTTPS address.
 
+### 2. Send one credential per request
+
+A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is now refused with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, on every `access/gate` row and every `accesshttp` route that authenticates, whatever either value is; before, the session won. A Bearer value for your own `Config.Verifier` is refused the same way beside the cookie ([A cookie and a key on one request](gate.md#a-cookie-and-a-key-on-one-request)). A page or tool that sends a key with `fetch` sets `credentials: "omit"`. Delete any strip of the cookie or of the `Authorization` header your own middleware does in front of access: the refusal replaces it.
+
+- `gate.Codes` of every row but `Public`, and the `Descriptor.Codes` of every `accesshttp` route that authenticates, now list `auth_bad_request`, so an error union built from them gains it where it lacked it; `accesshttp.Reasons()` gains `mixed_credentials`.
+- `Authenticator.Challenge` takes the refusal, an `access.Error`, in place of its code, since the challenge for `auth_bad_request` depends on its reason. A handler of yours that calls it passes the `Error` it answers: `authn.Challenge(w.Header(), e, scope)`.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refused request on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.

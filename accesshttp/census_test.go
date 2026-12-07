@@ -200,6 +200,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
 	}
 	kimKey := key("kim", scopeAdminName)
+	mixedCookie, mixedKey := cookie(c.storedSession(t, "root", 0, 0)), key("root", censusScopes...)
 	kim := c.user(t, "kim")
 	kim.Role = access.RoleUser
 	if err := c.mem.UpdateUser(t.Context(), kim); err != nil {
@@ -227,6 +228,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
 		{name: "agent_store_down", fault: access.CodeUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
+		{name: "cookie_and_key", fault: access.CodeBadRequest, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
 	}
 	return c
 }

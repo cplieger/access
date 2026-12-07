@@ -13,7 +13,7 @@ import (
 // access.Codes() order.
 var authenticating = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired,
+	access.CodeHTTPSRequired, access.CodeBadRequest,
 }
 
 func codesWith(extra ...access.Code) []access.Code {
@@ -77,6 +77,7 @@ func TestCodes(t *testing.T) {
 		{g: bg},
 		{g: g, creds: []cred{sessionCred, crossSite}},
 		{g: g, creds: []cred{sessionCred}, plain: true},
+		{g: g, creds: []cred{sessionCred, keyReadCred}},
 	}
 	for _, r := range classRoutes {
 		t.Run(r.Name, func(t *testing.T) {

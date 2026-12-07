@@ -19,8 +19,12 @@ func newChallenger(t *testing.T, realm string) *access.Authenticator {
 }
 
 func challengeOf(a *access.Authenticator, code access.Code, scope string) []string {
+	return reasonChallengeOf(a, code, "", scope)
+}
+
+func reasonChallengeOf(a *access.Authenticator, code access.Code, reason, scope string) []string {
 	h := http.Header{}
-	a.Challenge(h, code, scope)
+	a.Challenge(h, access.Error{Code: code, Reason: reason}, scope)
 	return h.Values("WWW-Authenticate")
 }
 
@@ -86,10 +90,22 @@ func TestChallenge(t *testing.T) {
 			t.Errorf("Challenge(an unlisted code) = %q, want none", got)
 		}
 	})
+	// RFC 6750 §3.1: a request that "uses more than one method for including
+	// an access token" is invalid_request, answered 400; any other 400 is
+	// no Bearer token's refusal and gets none.
+	t.Run("rfc6750_3_1_invalid_request", func(t *testing.T) {
+		t.Parallel()
+		if got := reasonChallengeOf(a, access.CodeBadRequest, "mixed_credentials", ""); len(got) != 1 || got[0] != `Bearer realm="access", error="invalid_request"` {
+			t.Errorf("Challenge(auth_bad_request, mixed_credentials) = %q, want [%q]", got, `Bearer realm="access", error="invalid_request"`)
+		}
+		if got := reasonChallengeOf(a, access.CodeBadRequest, "malformed_json", ""); len(got) != 0 {
+			t.Errorf("Challenge(auth_bad_request, malformed_json) = %q, want none", got)
+		}
+	})
 	t.Run("sets_never_adds", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic", "Bearer"}}
-		a.Challenge(h, "auth_required", "")
+		a.Challenge(h, access.Error{Code: "auth_required"}, "")
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != bare {
 			t.Errorf("WWW-Authenticate = %q, want only [%q]", got, bare)
 		}
@@ -97,7 +113,7 @@ func TestChallenge(t *testing.T) {
 	t.Run("leaves_an_unchallenged_header", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic"}}
-		a.Challenge(h, "auth_forbidden", "")
+		a.Challenge(h, access.Error{Code: "auth_forbidden"}, "")
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != "Basic" {
 			t.Errorf("WWW-Authenticate = %q, want [Basic] untouched", got)
 		}
@@ -112,7 +128,7 @@ func TestChallenge(t *testing.T) {
 					t.Errorf("Challenge(auth_scope_required, %q) did not panic", scope)
 				}
 			}()
-			a.Challenge(http.Header{}, "auth_scope_required", scope)
+			a.Challenge(http.Header{}, access.Error{Code: "auth_scope_required"}, scope)
 		})
 	}
 }

@@ -7,11 +7,10 @@ import (
 )
 
 // authenticatingCodes is what every row that runs Authenticate can answer:
-// ErrorFor's codes for an Authenticate error, and auth_https_required, which
-// every plain request meets.
+// ErrorFor's codes for an Authenticate error.
 var authenticatingCodes = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeUnavailable,
+	access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeBadRequest,
 }
 
 // Codes is every code route r can answer, in access.Codes() order.

@@ -35,7 +35,7 @@ Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passiv
 
 `Config.Allow` decides a `Scoped` row and a `Key` row with a `Scope`, for sessions and keys alike, so a scope lattice or a role cap is yours to write. Left nil, it admits a full session, and an API key holding the row's scope. The gate never compares scopes itself.
 
-Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, and 403 `auth_https_required` for any plain request, before a credential is read ([HTTPS only](plain-http.md)). A store failure is 503 `auth_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `auth_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. Each line names the route and the error's Go type as `err_class`, never the error's text, which a store driver fills with connection strings. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request.
+Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, 403 `auth_https_required` for any plain request, before a credential is read ([HTTPS only](plain-http.md)), and 400 `auth_bad_request` with reason `mixed_credentials` for a request carrying both the session cookie and a Bearer credential ([A cookie and a key on one request](#a-cookie-and-a-key-on-one-request)). A store failure is 503 `auth_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `auth_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. Each line names the route and the error's Go type as `err_class`, never the error's text, which a store driver fills with connection strings. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request.
 
 API keys are read from the `Authorization: Bearer` header only.
 
@@ -45,7 +45,7 @@ An admitted request runs its handler with the principal in its context: `gate.Pr
 
 ## A cookie and a key on one request
 
-`Authenticate` reads the session cookie first, so a request carrying both a session cookie and a Bearer key is the session's. A `Key` row refuses it with `auth_key_required`. A browser tool that tests a key with `fetch` sends the page's cookie along unless it sets `credentials: "omit"`.
+A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is refused on every authenticating row with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, as [RFC 6750 section 2](https://www.rfc-editor.org/rfc/rfc6750#section-2) allows one way of sending a token per request. `Authenticate` refuses it with `access.ErrMixedCredentials` after the plain-request check and before the bypass and every verifier, whatever either value is: an unknown or empty cookie, a second cookie of the same name, a key no store holds and a Bearer value for your custom verifier are all refused, so neither credential is read and neither can choose the principal. A browser tool that tests a key with `fetch` sets `credentials: "omit"`, or the page's cookie goes along and the request is refused. A `Public` row reads neither credential and serves the request.
 
 ## Matching
 
@@ -78,17 +78,18 @@ The gate never serves the auth routes, so nothing authenticates an auth route tw
 `gate.Codes(route)` lists every code a row can answer, in `access.Codes()` order, and `gate.MountCodes()` what the gate answers outside any row, which is `auth_not_found`. Your app's error union is every row's `Codes` and `MountCodes()`.
 
 - Every row: `auth_method_not_allowed`.
-- Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_session_required`, `auth_https_required` and `auth_unavailable`.
-- `Session`: `auth_cross_origin` when its method is not GET.
+- Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_https_required`, `auth_unavailable` and `auth_bad_request`.
+- `Session`: `auth_session_required`, and `auth_cross_origin` when its method is not GET.
 - `Key`: `auth_key_required`, and `auth_scope_required` with a `Scope`.
 - `Scoped`: `auth_scope_required` and `auth_forbidden`, and `auth_cross_origin` when its method is not GET.
 
 ## The challenge
 
-Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with the code and the row's scope, so every 401 carries a `WWW-Authenticate` header, where `R` is `Config.Realm`:
+Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with the refusal and the row's scope, so every 401 carries a `WWW-Authenticate` header, where `R` is `Config.Realm`:
 
 - `auth_key_invalid`: `Bearer realm="R", error="invalid_token"`, the only answer that tells a client to discard its token;
 - `auth_scope_required`: `Bearer realm="R", error="insufficient_scope", scope="S"`, naming the row's scope;
+- `auth_bad_request` with reason `mixed_credentials`: `Bearer realm="R", error="invalid_request"`, [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)'s code for a request that sends its token more than one way;
 - every other 401, and `auth_key_required`: `Bearer realm="R"`, as [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) gives a request that carries no Bearer token.
 
 Your `ErrorWriter` adds any header of its own, such as a `Link` to your API description.
@@ -97,7 +98,7 @@ Your `ErrorWriter` adds any header of its own, such as a `Link` to your API desc
 
 Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
 
-`gate.failure` is a 401 for a credential that was presented. Its `Reason` is one of:
+`gate.failure` is a 401 for a credential that was presented, or the 400 of a cookie and a key on one request. Its `Reason` is one of:
 
 | Reason | The credential |
 | --- | --- |
@@ -108,6 +109,7 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `session_expired` | a session cookie past its idle or absolute limit |
 | `session_unknown` | a session cookie no stored session has |
 | `credential_invalid` | a credential your custom verifier refused |
+| `mixed_credentials` | a session cookie and a Bearer credential on one request, neither of them read |
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
@@ -117,4 +119,4 @@ On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom v
 
 A request with no credential (`auth_required`), a plain request refused with `auth_https_required` and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins.
 
-The reason is for your records only. A client sees `auth_key_invalid` or `auth_session_expired` with an empty `Reason`, and an unknown key, an expired key and a retired previous secret get byte-identical answers, so a refusal never tells a key holder which keys exist.
+A 401's reason is for your records only. A client sees `auth_key_invalid` or `auth_session_expired` with an empty `Reason`, and an unknown key, an expired key and a retired previous secret get byte-identical answers, so a refusal never tells a key holder which keys exist.

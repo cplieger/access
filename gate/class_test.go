@@ -2,9 +2,11 @@ package gate_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -355,6 +357,53 @@ func TestPlainRefusedEveryClass(t *testing.T) {
 				}
 				if _, ran := s.principal(rt.Name); ran {
 					t.Errorf("%s's handler ran for a plain request", rt.Name)
+				}
+			})
+		}
+	}
+}
+
+// TestMixedCredentialsEveryRow pins standard rule 3.7 on every
+// authenticating row: a request carrying the session cookie and a Bearer
+// key, whichever of them is live, answers 400 auth_bad_request with reason
+// mixed_credentials and the challenge error="invalid_request" (RFC 6750
+// sec. 2 and sec. 3.1), its handler never runs, and the row's Codes list
+// the code; a Public row reads neither credential.
+func TestMixedCredentialsEveryRow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn}, classRoutes, s)
+	pairs := map[string][]cred{
+		"live_both":       {sessionCred, keyReadCred},
+		"gone_session":    {goneCred, keyReadCred},
+		"expired_session": {expiredCred, keyNoneCred},
+		"unknown_key":     {sessionCred, unknownKey},
+	}
+	for _, rt := range classRoutes {
+		for name, creds := range pairs {
+			t.Run(rt.Name+"_"+name, func(t *testing.T) {
+				t.Parallel()
+				a := do(t, f, g, rt.Method, rt.Path, creds...)
+				if rt.Class == gate.Public {
+					if a.status != http.StatusOK {
+						t.Errorf("%s %s = %d %q, want the Public row served", rt.Method, rt.Path, a.status, a.code)
+					}
+					return
+				}
+				var body refusalBody
+				_ = json.Unmarshal([]byte(a.body), &body)
+				if a.status != http.StatusBadRequest || body.Code != access.CodeBadRequest || body.Reason != "mixed_credentials" {
+					t.Errorf("%s %s = %d %q, want 400 auth_bad_request reason mixed_credentials", rt.Method, rt.Path, a.status, a.body)
+				}
+				if got, want := a.header.Get("WWW-Authenticate"), `Bearer realm="access", error="invalid_request"`; got != want {
+					t.Errorf("WWW-Authenticate = %q, want %q", got, want)
+				}
+				if _, ran := s.principal(rt.Name); ran {
+					t.Errorf("%s's handler ran", rt.Name)
+				}
+				if !slices.Contains(gate.Codes(rt), access.CodeBadRequest) {
+					t.Errorf("Codes(%s) = %v, want auth_bad_request listed", rt.Name, gate.Codes(rt))
 				}
 			})
 		}
