@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/warnlimit"
 )
@@ -70,7 +71,7 @@ func (v *apiKeyVerifier) touch(ctx context.Context, k *Key, hash Hash, now time.
 	case k.PreviousSecretUsable(now):
 		return fmt.Errorf("%w: %w", ErrAuthBackend, err)
 	default:
-		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", k.ID, "error", err)
+		v.warn.Log(v.cfg.log(), "access: API key touch failed", "key_id", k.ID, "err_class", errclass.Of(err))
 		return nil
 	}
 }

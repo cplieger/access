@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/crossorigin"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
 )
 
@@ -243,11 +244,11 @@ func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route
 	ctx := r.Context()
 	switch ctxErr := ctx.Err(); {
 	case ctxErr != nil && errors.Is(err, ctxErr):
-		g.log().DebugContext(ctx, "gate: request ended", "route", rt.Name, "err", err.Error())
+		g.log().DebugContext(ctx, "gate: request ended", "route", rt.Name, "err_class", errclass.Of(err))
 	case !mapped:
-		g.log().ErrorContext(ctx, "gate: verifier error access does not map", "route", rt.Name, "err", err.Error())
+		g.log().ErrorContext(ctx, "gate: verifier error access does not map", "route", rt.Name, "err_class", errclass.Of(err))
 	case e.Code == access.CodeUnavailable:
-		g.log().WarnContext(ctx, "gate: authentication unavailable", "route", rt.Name, "err", err.Error())
+		g.log().WarnContext(ctx, "gate: authentication unavailable", "route", rt.Name, "err_class", errclass.Of(err))
 	default:
 	}
 	if !mapped {

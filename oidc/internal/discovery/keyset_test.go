@@ -770,3 +770,33 @@ func TestKeySetWarnPastMaxStale(t *testing.T) {
 		}
 	})
 }
+
+// OWASP Logging Cheat Sheet, "Data to exclude": a failed refetch's WARN, the
+// one while the cached set stays in use and the one past 7 days, names the
+// error's class and never its text, which a transport fills with addresses
+// and certificate names.
+func TestKeySet_RefetchWarnOmitsErrorText(t *testing.T) {
+	t.Parallel()
+	const secretText = "dial 10.0.0.7: proxy-user:hunter2" // gitleaks:allow (test fixture)
+	for name, past := range map[string]bool{"cached_set_in_use": false, "past_7_days": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				a, b := ecSigner(t, "a"), ecSigner(t, "b")
+				f := newFixture(t, a)
+				f.idp.serve(reply{err: errors.New(secretText)})
+				if past {
+					f.clock.advance(7 * 24 * time.Hour)
+					_, _ = f.keys.Verify(t.Context(), a.token(t))
+					synctest.Wait()
+				} else {
+					f.misses(t, b)
+				}
+				warns := f.log.warns()
+				if len(warns) != 1 || strings.Contains(warns[0], "hunter2") || !strings.Contains(warns[0], "err_class=*errors.errorString") {
+					t.Errorf("WARNs = %q, want one naming err_class and no transport text", warns)
+				}
+			})
+		})
+	}
+}

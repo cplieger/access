@@ -10,6 +10,12 @@ This release closes more gaps the security standard names. Work through the step
 
 `authLogout` now refuses a plain request with 403 `auth_https_required`, as every other route but `authState` does, and its `Codes` list the code: a session cookie sent over plain HTTP ends nothing. `accesshttp` reads no session or device cookie from a plain request, so the `Client` it hands `State` there has no `Presented` and no `Device`. A browser never sends the Secure `__Host-` cookie over plain HTTP, so a sign-in screen sees no change. A client of yours that logs out over plain HTTP moves to the HTTPS address.
 
+### What else changes
+
+- `accesshttp.Config.Audit` receives an event for every refused request on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.
+- The log lines of `gate`, `accesshttp`, the session and key verifiers and the single sign-on key set name a failed call's error by its Go type as `err_class`, in place of `err` or `error`, the error's text, which a store's driver fills with connection strings and record data. An alert or a search that reads `err` or `error` on these lines reads `err_class`.
+- The refusal of an invalid `Rules.Scopes` entry names its position, and of an invalid `Rules.Provisioning.Role` names the field, where both quoted the value.
+
 ## Upgrading to v1.0.0-dev.24
 
 This release closes security and correctness gaps in the sign-in paths. Work through the steps below in order; a step that names an API you do not use needs nothing.

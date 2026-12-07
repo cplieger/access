@@ -79,7 +79,7 @@ What the log records is the lock. The password, a TOTP code and a recovery code 
 
 A lock that `ReenableMethod` clears before the sweep reports it gets its `method_locked` entry in that clearing change, before the change's `method_reenabled` entries. A correct password, TOTP code or recovery code clears only the lock its own attempt set: each attempt is counted before it is compared, so the attempt that reaches the cap locks the method, and its success then removes that lock. A lock another attempt set stays, at a count of 0. A lock that a success clears before it is reported gets no entry, as it gets no event.
 
-To see failed attempts, and bursts that lock nothing, set `accesshttp.Config.Audit`. It reports each refusal with its IP address and reason, and you keep those records as long as you choose.
+To see failed attempts, and bursts that lock nothing, set `accesshttp.Config.Audit`. It reports each refusal on every route with its IP address and reason ([HTTP handlers](configuration.md#http-handlers)), and you keep those records as long as you choose.
 
 `gate.Config.Audit` does the same for your own routes. It reports `gate.failure`, a refused credential, and `gate.forbidden`, a principal a route's class refuses, each with its reason ([Guarding your own routes](gate.md#the-audit)). They are request-level kinds, like the auth routes' audit events: neither is written to the security log.
 

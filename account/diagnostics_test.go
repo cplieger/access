@@ -181,11 +181,20 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 		requireNoForeignText(t, p.logs)
 		requirePanicNamed(t, &logRecords(t, p.logs, slog.LevelError, "OnEvent panicked")[0], driverClass, "account.(*Service).deliver")
 	})
-	t.Run("rules_origin", func(t *testing.T) {
-		err := account.Rules{HTTPSOrigin: "https://access:hunter2@app.example.com"}.Validate() // gitleaks:allow (test fixture)
-		var re *account.RulesError
-		if !errors.As(err, &re) || re.Field != "HTTPSOrigin" || strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("Validate() of an origin holding credentials = %v, want a *RulesError for HTTPSOrigin that echoes no part of it", err)
-		}
-	})
+	for _, tc := range []struct {
+		name, field string
+		rules       account.Rules
+	}{
+		{"rules_origin", "HTTPSOrigin", account.Rules{HTTPSOrigin: "https://access:hunter2@app.example.com"}}, // gitleaks:allow (test fixture)
+		{"rules_scope", "Scopes", account.Rules{Scopes: []string{"read", "hunter2 \"x\""}}},
+		{"rules_role", "Provisioning", account.Rules{Provisioning: account.Provisioning{Role: "hunter2"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := tc.rules.Validate()
+			var re *account.RulesError
+			if !errors.As(err, &re) || re.Field != tc.field || strings.Contains(err.Error(), "hunter2") {
+				t.Errorf("Validate() of a refused %s = %v, want a *RulesError for %s that echoes no part of the value", tc.field, err, tc.field)
+			}
+		})
+	}
 }

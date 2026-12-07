@@ -640,14 +640,23 @@ func TestBreachModes(t *testing.T) {
 			}
 		})
 	}
+	// The WARN names the failed step, never the transport's text or the
+	// request URL, whose path is a prefix of the password's hash (OWASP
+	// Logging Cheat Sheet, "Data to exclude").
 	t.Run("fail_open_unavailable", func(t *testing.T) {
 		t.Parallel()
-		f := fixtureFor(t, account.BreachFailOpen, &hibp{err: errors.New("connection refused")})
+		f := fixtureFor(t, account.BreachFailOpen, &hibp{err: errForeign})
 		if err := create(t, t.Context(), f, goodPassword); err != nil {
 			t.Errorf("an unjudged password under BreachFailOpen = %v, want accepted", err)
 		}
 		if n := warnings(f.logs); n != 1 {
 			t.Errorf("BreachFailOpen logged %d WARN lines, want 1", n)
+		}
+		requireNoForeignText(t, f.logs)
+		for _, r := range f.logs.Records("") {
+			if text := recordText(r); strings.Contains(text, "/range/") {
+				t.Errorf("the %s record %q holds the request URL", r.Level, text)
+			}
 		}
 	})
 	t.Run("fail_closed_unavailable", func(t *testing.T) {

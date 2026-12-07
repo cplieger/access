@@ -2,8 +2,12 @@ package gate_test
 
 import (
 	"cmp"
+	"context"
+	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"strings"
@@ -12,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/gate"
 )
 
@@ -253,6 +258,66 @@ func TestGateResolvesClientOnce(t *testing.T) {
 			}
 			if n := calls.Load(); n != 1 {
 				t.Errorf("resolver called %d times (readers %v), want 1", n, seen)
+			}
+		})
+	}
+}
+
+// driverError is a store driver's error, its text holding a connection
+// string with its credentials.
+type driverError struct{}
+
+func (driverError) Error() string { return "pq: dial postgres://access:hunter2@db.internal/auth" } // gitleaks:allow (test fixture)
+
+// driverVerifier fails as a verifier over a database does: "down" is a store
+// outage, "ctx" the request's own ended context, anything else an error
+// access does not map.
+type driverVerifier struct{}
+
+func (driverVerifier) Verify(ctx context.Context, r *http.Request) (access.Principal, bool, error) {
+	switch r.Header.Get(agentHeader) {
+	case "down":
+		return access.Principal{}, false, fmt.Errorf("%w: %w", access.ErrAuthBackend, driverError{})
+	case "ctx":
+		return access.Principal{}, false, fmt.Errorf("%w: %w", driverError{}, ctx.Err())
+	default:
+		return access.Principal{}, false, driverError{}
+	}
+}
+
+// OWASP Logging Cheat Sheet, "Data to exclude": a verifier's failure is
+// logged by its class, never by its text, which a driver fills with
+// connection strings, at every level the gate logs it.
+func TestGateLogsNoErrorText(t *testing.T) {
+	for _, tc := range []struct {
+		agent, level, class string
+		ended               bool
+	}{
+		{agent: "boom", level: "level=ERROR", class: "err_class=gate_test.driverError"},
+		{agent: "down", level: "level=WARN", class: "err_class=gate_test.driverError"},
+		{agent: "ctx", level: "level=DEBUG", class: "err_class=context_canceled", ended: true},
+	} {
+		t.Run(tc.agent, func(t *testing.T) {
+			logs := &syncBuffer{}
+			logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			authn, err := access.New(accesstest.NewMemStore(), access.Config{Verifier: driverVerifier{}, Logger: logger})
+			if err != nil {
+				t.Fatal(err)
+			}
+			g := mustGate(t, gate.Config{Authenticator: authn, Logger: logger}, classRoutes, &served{})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.ended {
+				cancel()
+			}
+			r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/sess", nil)
+			r.Header.Set(agentHeader, tc.agent)
+			if a := serve(t, g, r); a.status != http.StatusServiceUnavailable {
+				t.Errorf("status %d, want 503", a.status)
+			}
+			out := logs.String()
+			if !strings.Contains(out, tc.level) || !strings.Contains(out, tc.class) || strings.Contains(out, "hunter2") {
+				t.Errorf("logs = %q, want a %s line with %s and no driver text", out, tc.level, tc.class)
 			}
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,7 +38,9 @@ func warnAttrs(h *capture.Recorder, msg string) []map[string]slog.Value {
 }
 
 // checkWarns requires exactly len(want) WARN records for msg, the i-th
-// carrying suppressed want[i], where 0 means no suppressed attribute at all.
+// carrying suppressed want[i], where 0 means no suppressed attribute at all,
+// and each naming the store error by its class, never its text (OWASP
+// Logging Cheat Sheet, "Data to exclude").
 func checkWarns(t *testing.T, h *capture.Recorder, msg string, want ...int64) {
 	t.Helper()
 	for i, r := range h.Records(msg) {
@@ -59,8 +62,13 @@ func checkWarns(t *testing.T, h *capture.Recorder, msg string, want ...int64) {
 		}
 		_, session := attrs["session_id"]
 		_, key := attrs["key_id"]
-		if _, ok := attrs["error"]; !ok || session == key {
-			t.Errorf("WARN %d attributes = %v, want an error and one of session_id or key_id", i, attrs)
+		if attrs["err_class"].String() != "*errors.errorString" || session == key {
+			t.Errorf("WARN %d attributes = %v, want err_class and one of session_id or key_id", i, attrs)
+		}
+		for k, v := range attrs {
+			if strings.Contains(v.String(), errWriteFailed.Error()) {
+				t.Errorf("WARN %d attribute %s holds the store error's text", i, k)
+			}
 		}
 	}
 }
@@ -200,7 +208,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 			return at
 		}}
 		fail := func(done chan<- struct{}) {
-			l.Log(logger, sessionWarnMsg, "session_id", "s", "error", errors.New("store down"))
+			l.Log(logger, sessionWarnMsg, "session_id", "s", "err_class", "*errors.errorString")
 			close(done)
 		}
 		firstDone, secondDone := make(chan struct{}), make(chan struct{})
@@ -220,7 +228,7 @@ func TestActivityWarnRateLimited(t *testing.T) { //nolint:paralleltest // assert
 		<-secondDone
 		checkWarns(t, h, sessionWarnMsg, 0)
 		clock.Set(sessionT0.Add(61 * time.Second))
-		l.Log(logger, sessionWarnMsg, "session_id", "s", "error", errors.New("store down"))
+		l.Log(logger, sessionWarnMsg, "session_id", "s", "err_class", "*errors.errorString")
 		checkWarns(t, h, sessionWarnMsg, 0, 1)
 	})
 	t.Run("a session and a key failure each log", func(t *testing.T) {

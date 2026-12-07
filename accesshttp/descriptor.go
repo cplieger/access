@@ -150,7 +150,7 @@ type routeSpec struct {
 	serve                    serveFunc
 	name, method, path, doc  string
 	op                       string // the account operation, a key of opAnswers
-	audit                    string // the access.AuditEvent kind prefix; "" audits nothing
+	audit                    string // the access.AuditEvent kind prefix; "" is the route's name
 	class                    Class
 	scope                    scopeRule
 	pathID                   pathID

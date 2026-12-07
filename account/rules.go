@@ -247,9 +247,9 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 	if err := access.ValidateKeyPrefix(r.KeyPrefix); err != nil {
 		return &RulesError{Field: "KeyPrefix", Reason: err.Error(), Err: err}
 	}
-	for _, scope := range r.Scopes {
+	for i, scope := range r.Scopes {
 		if !scopetoken.Valid(scope) {
-			return &RulesError{Field: "Scopes", Reason: fmt.Sprintf("%q is not an RFC 6750 scope-token", scope)}
+			return &RulesError{Field: "Scopes", Reason: fmt.Sprintf("entry %d is not an RFC 6750 scope-token", i)}
 		}
 	}
 	if err := r.validateOIDC(); err != nil {

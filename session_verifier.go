@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/warnlimit"
 )
@@ -42,7 +43,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 	if !IsPassive(ctx) && v.activityDue(sess, ts, now) {
 		act := SessionActivity{At: now, IP: activityIP(ca.IP())}
 		if err := v.store.UpdateSessionActivity(ctx, hash, act); err != nil {
-			v.warn.Log(v.cfg.log(), "access: session activity update failed", "session_id", sess.ID, "error", err)
+			v.warn.Log(v.cfg.log(), "access: session activity update failed", "session_id", sess.ID, "err_class", errclass.Of(err))
 		} else {
 			sess.LastActivity = now
 		}

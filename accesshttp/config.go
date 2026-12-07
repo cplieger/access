@@ -18,7 +18,9 @@ type Config struct {
 	Account *account.Service
 	// Errors renders every refusal. Required.
 	Errors access.ErrorWriter
-	// Audit receives the request-level outcomes that change no state. Optional.
+	// Audit receives an event for every refused request on every route and
+	// for each sign-in and step-up, its kind prefixed with the name the
+	// route's flow shares or the route's own. Optional.
 	Audit      func(r *http.Request, e access.AuditEvent)
 	Logger     *slog.Logger // nil: slog.Default() at each log call
 	Prefix     string       // required, e.g. "/api/auth"; every path not under OIDCPrefix starts with it

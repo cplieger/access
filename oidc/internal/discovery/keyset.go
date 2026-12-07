@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/oidc/internal/jwk"
 	"github.com/cplieger/access/oidc/internal/jws"
 )
@@ -202,9 +203,9 @@ func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	switch cur := k.cur.Load(); {
 	case err == nil:
 	case k.stale(cur):
-		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", "jwks", k.logURI, "fetched", cur.fetched, "err", err)
+		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", "jwks", k.logURI, "fetched", cur.fetched, "err_class", errclass.Of(err))
 	default:
-		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", "jwks", k.logURI, "err", err)
+		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", "jwks", k.logURI, "err_class", errclass.Of(err))
 		k.warnAged(cur)
 	}
 	k.mu.Lock()

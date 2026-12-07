@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/crossorigin"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
 )
 
@@ -125,10 +126,10 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 func (h *Handler) logBreak(c *call, err error, code access.Code) {
 	ctx := c.r.Context()
 	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-		h.log().DebugContext(ctx, "accesshttp: request ended", "route", c.desc.Name, "err", err.Error())
+		h.log().DebugContext(ctx, "accesshttp: request ended", "route", c.desc.Name, "err_class", errclass.Of(err))
 		return
 	}
-	h.log().ErrorContext(ctx, "accesshttp: contract break", "route", c.desc.Name, "code", string(code), "err", err.Error())
+	h.log().ErrorContext(ctx, "accesshttp: contract break", "route", c.desc.Name, "code", string(code), "err_class", errclass.Of(err))
 }
 
 // answer writes v as the route's success body.

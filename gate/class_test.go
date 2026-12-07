@@ -204,8 +204,8 @@ func TestVerifierErrorLogs(t *testing.T) {
 		if a.status != http.StatusServiceUnavailable || a.code != access.CodeUnavailable {
 			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeUnavailable)
 		}
-		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "agent: verifier broke") {
-			t.Errorf("logs = %q, want one ERROR naming the route and the error", logs)
+		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "err_class=*errors.errorString") {
+			t.Errorf("logs = %q, want one ERROR naming the route and the error's class", logs)
 		}
 	})
 	// ErrorFor maps RequireRecentAuth's refusal, which no row lists: a

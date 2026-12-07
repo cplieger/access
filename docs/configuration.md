@@ -10,7 +10,7 @@ Every setting is a field of a configuration struct or a function argument. The l
 
 | Field | What it sets | Default |
 | --- | --- | --- |
-| `Logger` | The `*slog.Logger` for warnings and debug lines | `slog.Default()` |
+| `Logger` | The `*slog.Logger` for warnings and debug lines. A failed session activity write or key touch logs its error's Go type as `err_class`, never its text | `slog.Default()` |
 | `Realm` | The realm of every `WWW-Authenticate` challenge, described below | `access` |
 | `Cookie` | The session cookie, described below | the zero `CookieConfig`, which behaves as `DefaultCookieConfig()` |
 | `IdleTimeout` | How long a session may sit unused | 1h |
@@ -219,7 +219,7 @@ Once per `Prune` interval, each dimension that evicted keys at their limit logs 
 | `HTTPClient` | The client for discovery, JWKS and token calls. The provider uses a copy, wraps its transport to refuse a body over 1 MiB, and refuses a negative timeout. No call follows a redirect, and `CheckRedirect` is never asked | a client with a 10 s timeout |
 | `FlowSealer` | The `*access.Sealer` for the flow cookie | a new ephemeral sealer per provider |
 | `Now` | The clock for the flow cookie, the ID token's time claims and the key set's refresh timing | `time.Now` |
-| `Logger` | The `*slog.Logger` for the key set's warnings | `slog.Default()` at each call |
+| `Logger` | The `*slog.Logger` for the key set's warnings. A failed fetch logs its error's Go type as `err_class`, never its text | `slog.Default()` at each call |
 
 An ephemeral `FlowSealer` means a flow begun under one provider cannot finish under a rebuilt one. An app that rebuilds its provider when its settings change passes one sealer that outlives them. The flow cookie lives 10 minutes, the return path is at most 512 bytes, and a link, step-up, invite or confirm takes an `auth_time` no earlier than the second the flow began, so the provider's clock must not run behind the app's. [OIDC sign-in](oidc.md) explains the flow.
 
@@ -412,11 +412,13 @@ The library adds no vendor prefixes, since no list could be complete. A peer beh
 | --- | --- | --- |
 | `Account` | The `*account.Service`, which also supplies the cookie and timeouts | required |
 | `Errors` | Your `ErrorWriter`, which renders every refusal | required |
-| `Audit` | Receives the request-level outcomes that change no state | nil: none |
+| `Audit` | Receives an `access.AuditEvent` for every refused request on every route and for each sign-in and step-up, described below | nil: none |
 | `Prefix` | The path every route not under `OIDCPrefix` starts with, such as `/api/auth` | required |
 | `OIDCPrefix` | The prefix of the OIDC start and callback routes, such as `/api/auth/oidc` | required |
 | `SignInPath` | Where the OIDC callback sends a browser on a not-linked outcome and on a failure, except a failed link or step-up, which returns to the page its flow began on. A value that is not a safe relative path, as `access.ValidateRedirectURI` judges it, is replaced by `/` | `/` |
-| `Logger` | The `*slog.Logger` | `slog.Default()` at each call |
+| `Logger` | The `*slog.Logger`. A contract break logs at ERROR with the route, the code and the error's Go type as `err_class`, never its text | `slog.Default()` at each call |
+
+`Audit` is called synchronously, before your `ErrorWriter` runs, once for every refused request on every route. The event's `Kind` is `<name>.failure`, or `<name>.rate_limited` for a limiter refusal; a sign-in or step-up that succeeds sends `<name>.success`, a sign-in step that leaves the sign-in pending `<name>.pending`, and an account that waits for approval `<name>.waiting`. The routes of one flow share a name: `setup`, `login`, `stepup`, `register`, `invite.accept`, `password.set`, `password.remove`, `oidc.start`, `oidc.invite`, `oidc.callback`, `oidc.create` and `oidc.admin_link`. Every other route uses its own, such as `authKeyCreate.failure`. A refusal's `Reason` is its internal failure reason where one exists, such as `method_locked`, else the answer's `Reason`, else its code without the `auth_` prefix. These events are request-level and none is written to the security log.
 
 `Handler.Routes()` returns every route as a `Descriptor` and an `http.Handler`. accesshttp registers nothing itself: mount the routes on your own mux, behind your own gate. You may mount any subset, and no route depends on another being mounted. An unmounted pending-link pair leaves only an unread 10-minute cookie. Each handler applies its own class guard, its own body cap on a route that reads a body, and, on an unsafe (non-GET) method, its own cross-origin protection. Your gate adds to them and never replaces them.
 

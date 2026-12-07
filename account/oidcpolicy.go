@@ -3,7 +3,6 @@ package account
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/cplieger/access"
@@ -80,7 +79,7 @@ type Provisioning struct {
 func (p Provisioning) Validate() error {
 	switch {
 	case p.Role != "" && p.Role != access.RoleUser && p.Role != access.RoleAdmin:
-		return fmt.Errorf("role %q is not a role", p.Role)
+		return errors.New("the role is not RoleUser, RoleAdmin or empty")
 	case p.RoleClaim == "" && len(p.AdminValues) != 0:
 		return errors.New("an AdminValues list needs a RoleClaim")
 	case p.RoleClaim == "" && p.SyncRole:

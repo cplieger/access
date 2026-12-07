@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -110,6 +111,30 @@ func TestAuditInternalReason(t *testing.T) {
 			}
 			if len(events) != 1 || events[0].Kind != tc.kind || events[0].Reason != "method_locked" {
 				t.Errorf("events %+v, want one %s with Reason method_locked", events, tc.kind)
+			}
+		})
+	}
+}
+
+// ASVS 5.0 V16.3.1 and V16.3.2: every refused request is logged. On every
+// route, a request with a method the route does not serve reaches
+// Config.Audit as one failure event, named for the route's shared audit name
+// where it has one and for the route otherwise.
+func TestEveryRouteAudits(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	for _, rt := range e.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			before := len(e.audits.all())
+			r := request(rt, "")
+			r.Method = http.MethodPut
+			if rt.Method == http.MethodPut {
+				r.Method = http.MethodPost
+			}
+			do(rt, r)
+			events := e.audits.all()[before:]
+			want := cmp.Or(specNamed(t, rt.Name).audit, rt.Name) + ".failure"
+			if len(events) != 1 || events[0].Kind != want || events[0].Reason != "method_not_allowed" || events[0].IP != "192.0.2.1" {
+				t.Errorf("events %+v, want one %s method_not_allowed from 192.0.2.1", events, want)
 			}
 		})
 	}
