@@ -140,7 +140,7 @@ func (s *Service) commitLink(ctx context.Context, begun *opRules, c Client, hash
 			return err
 		}
 		j.actorSession(sess)
-		if now := s.now(); sess.AuthTime.Before(now.Add(-r.RecentAuth)) || sess.AuthTime.After(now) {
+		if !sessionRecent(sess, r.RecentAuth, s.now()) {
 			return refuse(access.ErrRecentAuthRequired)
 		}
 		ls := linkSession{sess: sess, expect: hash, at: proof.at}

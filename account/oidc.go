@@ -522,7 +522,7 @@ func (s *Service) flowSession(ctx context.Context, tx Tx, flow wiring.OIDCFlow) 
 // produced: a principal Actor holding the user and session tx read, so a
 // Policy sees the user it decides for, and IsSession is false on it.
 func sessionActor(u *access.User, sess *access.Session) Actor {
-	return As(access.Principal{User: u, Method: sess.AuthMethod, SessionID: sess.ID, AuthTime: sess.AuthTime})
+	return As(access.Principal{User: u, Method: sess.AuthMethod, SessionID: sess.ID, AuthTime: sess.AuthTime, StepUpTime: sess.StepUpTime})
 }
 
 // LinkPendingOIDC links the identity in r's pending cookie to p's own user
@@ -591,7 +591,7 @@ func (s *Service) linkPendingIn(ctx context.Context, tx Tx, j *journal, binding 
 	if err != nil {
 		return Me{}, false, err
 	}
-	if now := s.now(); sess.AuthTime.Before(now.Add(-rules.RecentAuth)) || sess.AuthTime.After(now) {
+	if !sessionRecent(sess, rules.RecentAuth, s.now()) {
 		return Me{}, false, refuse(access.ErrRecentAuthRequired)
 	}
 	if !admitted {
@@ -624,8 +624,8 @@ type linked struct {
 // linkSession is the session a link rotates, as tx read it. expect is the
 // RotateSession compare-and-swap (zero: by UserID and ID). at is the
 // verified sign-in time of a link whose provider round trip forced a
-// sign-in, so a rotation onto MethodOIDC moves AuthTime to it; zero keeps
-// AuthTime.
+// sign-in, so a rotation onto MethodOIDC moves AuthTime and StepUpTime to
+// it; zero keeps both.
 type linkSession struct {
 	at     time.Time
 	sess   *access.Session

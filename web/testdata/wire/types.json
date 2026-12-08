@@ -253,6 +253,10 @@
           "optional": true
         },
         {
+          "name": "step_up_time",
+          "optional": true
+        },
+        {
           "name": "idle_deadline"
         },
         {
@@ -1040,6 +1044,10 @@
     },
     {
       "name": "auth_time",
+      "optional": true
+    },
+    {
+      "name": "step_up_time",
       "optional": true
     },
     {

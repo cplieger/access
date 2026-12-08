@@ -27,6 +27,15 @@ A key, a bypass principal or a custom verifier's principal on a person-only row,
 
 `Service.RevokeAnyAPIKey`, served as `authAdminKeyRevoke`, now refuses a key actor revoking a key of another admin or of an owner with a `*PolicyError` reason `admin_target`, writing nothing, as the user-management writes already refuse a key acting on an admin. A key revokes its own user's keys and any `RoleUser`'s. An admin's session and an `account.OutOfBand` actor revoke any key, as before. A tool that offboards an admin with a key moves to the admin socket or a session.
 
+### 5. Ask for a full sign-in where a code's step-up no longer counts as one
+
+A step-up by an authenticator-app code is one factor, so it no longer refreshes a session's `AuthTime`. `access.Session` and `access.Principal` gain `StepUpTime`, the last step-up of any kind; `AuthTime` is the last full sign-in, a sign-in or a step-up by password, passkey or single sign-on, which sets both. `RequireRecentAuth` passes either time within the window, so every recent-sign-in route still admits a code's step-up. `access.RequireRecentFullAuth`, and `account.Service.RequireRecentFullAuth` under `Rules.RecentAuth`, read `AuthTime` alone and refuse with `access.ErrRecentAuthRequired` carrying the reason `full_sign_in`.
+
+- A store that writes a session field by field writes `StepUpTime` in `CreateSession` and `RotateSession` and reads it back, a zero one as zero, as it does `AuthTime`. A store that keeps the whole `Session` value needs nothing. `accesstest.StoreContract` checks it.
+- `CreateAPIKey` and `RotateAPIKey` from a session, served as `authKeyCreate` and `authKeyRotate`, `ApplySSO`, served as `authAdminSSOApply`, and `CheckSecondFactorReady` now need a recent full sign-in; a session stepped up by a code alone gets 403 `auth_recent_auth_required` with the reason `full_sign_in`, and those routes' `Codes` list the code. `accesshttp.Reasons()` gains `full_sign_in`.
+- Guard your own changes to how anyone signs in, who the app believes a client is and where a secret goes, and the opening of a person's shell, with `RequireRecentFullAuth` in place of `RequireRecentAuth`, and answer its refusal with `access.ErrorFor` so the client reads the reason.
+- In `@cplieger/access`, `withStepUp` answers a `full_sign_in` refusal by offering the password, a passkey or single sign-on and never the code; a `prompt` of yours that offers its own choices offers only those it is given. `me()` and `sessions()` carry `step_up_time` beside `auth_time`, which is now the last full sign-in.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refused request on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.

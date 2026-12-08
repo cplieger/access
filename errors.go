@@ -5,7 +5,8 @@ import "errors"
 // Errors of authentication. A verifier's or the [Authenticator]'s refusal
 // carries one of the first three, [ErrHTTPSRequired] or
 // [ErrMixedCredentials]; the rest are
-// details or the answers of [RequireRecentAuth] and [Authenticator.Recheck].
+// details or the answers of [RequireRecentAuth], [RequireRecentFullAuth] and
+// [Authenticator.Recheck].
 var (
 	// ErrUnauthenticated means no usable credential. It is bare when none
 	// was presented, and wraps [ErrSessionExpired] or [ErrSessionNotFound]
@@ -17,7 +18,8 @@ var (
 	// ErrAuthBackend means a store failed while authenticating; the error
 	// wraps the store's.
 	ErrAuthBackend = errors.New("access: authentication backend failed")
-	// ErrRecentAuthRequired is [RequireRecentAuth]'s refusal.
+	// ErrRecentAuthRequired is [RequireRecentAuth]'s and
+	// [RequireRecentFullAuth]'s refusal.
 	ErrRecentAuthRequired = errors.New("access: recent authentication required")
 	// ErrNotRecheckable is the answer for a principal no verifier can
 	// re-validate.

@@ -32,7 +32,7 @@ A plain screen therefore shows no form: it says "This app needs HTTPS" and links
 
 ## Recent auth and the fresh sign-in
 
-An action that needs recent auth, such as `authPasswordSet`, answers 403 `auth_recent_auth_required` once the session's sign-in is older than `Rules.RecentAuth`, and the client asks for a step-up. `access.RequireRecentAuth` refuses a principal whose `Secure` is false, one an app's own code built, with `access.ErrHTTPSRequired`, so plain HTTP never satisfies a recent sign-in ([Guards](primitives.md#guards)).
+An action that needs recent auth, such as `authPasswordSet`, answers 403 `auth_recent_auth_required` once the session's sign-in is older than `Rules.RecentAuth`, and the client asks for a step-up. `access.RequireRecentAuth` and `access.RequireRecentFullAuth` refuse a principal whose `Secure` is false, one an app's own code built, with `access.ErrHTTPSRequired`, so plain HTTP never satisfies a recent sign-in ([Guards](primitives.md#guards)).
 
 A fresh sign-in replaces the session its request presented. `accesshttp` puts the hash of the session cookie it read in `Client.Presented`, and a full sign-in deletes that session before it counts the user's sessions against `Rules.MaxSessionsPerUser`, when the session is the signing-in user's. Its `session_revoked` entry carries `signed_in_again` ([The security log](security-log.md)). The user then holds one session for that browser, and a session on another device survives the limit. An app that calls `account` directly sets `Client.Presented` the same way, from `CookieConfig.ReadCookie`.
 

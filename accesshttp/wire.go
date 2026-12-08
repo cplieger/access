@@ -442,7 +442,10 @@ type TOTPView struct {
 type CurrentSessionView struct {
 	// AuthTime is absent for a single sign-on session whose provider stated
 	// no sign-in time, which counts as not recent.
-	AuthTime         time.Time     `json:"auth_time,omitzero"`
+	AuthTime time.Time `json:"auth_time,omitzero"`
+	// StepUpTime is the last step-up, an authenticator-app code's included;
+	// absent for none. AuthTime is the last full sign-in.
+	StepUpTime       time.Time     `json:"step_up_time,omitzero"`
 	IdleDeadline     time.Time     `json:"idle_deadline"`
 	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
 	ID               string        `json:"id"`
@@ -493,6 +496,9 @@ type SessionView struct {
 	// AuthTime is absent for a single sign-on session whose provider stated
 	// no sign-in time, which counts as not recent.
 	AuthTime time.Time `json:"auth_time,omitzero"`
+	// StepUpTime is the last step-up, an authenticator-app code's included;
+	// absent for none. AuthTime is the last full sign-in.
+	StepUpTime time.Time `json:"step_up_time,omitzero"`
 	// IdleDeadline and AbsoluteDeadline are access.SessionDeadlines of the
 	// session under the Authenticator's timeouts.
 	IdleDeadline     time.Time     `json:"idle_deadline"`
@@ -693,7 +699,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	idle, absolute := access.SessionDeadlines(s, t)
 	return SessionView{
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
-		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime,
+		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
 		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
 	}
 }
@@ -778,7 +784,7 @@ func meResponse(m *account.Me) MeResponse {
 		User:    userView(m.User),
 		Methods: methodsView(m.Methods),
 		Session: CurrentSessionView{
-			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime,
+			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,

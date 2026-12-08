@@ -31,6 +31,7 @@
   "enable_without_second_factor",
   "linked",
   "mixed_credentials",
+  "full_sign_in",
   "too_short",
   "too_long",
   "contains_username",

@@ -861,6 +861,8 @@ export interface CurrentSessionView {
   readonly method: Method;
   /** Absent when the identity provider stated no sign-in time: not recent. */
   readonly auth_time?: string;
+  /** The last step-up, an authenticator-app code's included; auth_time is the last full sign-in. */
+  readonly step_up_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
 }
@@ -868,6 +870,7 @@ export const parseCurrentSessionView: Validator<CurrentSessionView> = object({
   id: req(str),
   method: req(method),
   auth_time: opt(time),
+  step_up_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
 });
@@ -939,6 +942,8 @@ export interface SessionView {
   readonly last_activity: string;
   /** Absent when the identity provider stated no sign-in time: not recent. */
   readonly auth_time?: string;
+  /** The last step-up, an authenticator-app code's included; auth_time is the last full sign-in. */
+  readonly step_up_time?: string;
   readonly idle_deadline: string;
   readonly absolute_deadline: string;
   readonly current: boolean;
@@ -952,6 +957,7 @@ export const parseSessionView: Validator<SessionView> = object({
   created_at: req(time),
   last_activity: req(time),
   auth_time: opt(time),
+  step_up_time: opt(time),
   idle_deadline: req(time),
   absolute_deadline: req(time),
   current: req(bool),
@@ -1257,6 +1263,7 @@ export const REASONS = [
   "enable_without_second_factor",
   "linked",
   "mixed_credentials",
+  "full_sign_in",
   "too_short",
   "too_long",
   "contains_username",

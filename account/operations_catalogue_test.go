@@ -19,6 +19,7 @@ var notOperations = map[string]string{
 	"RequireKeyScope":        "principal guard for accesshttp's key_scope class; reads no store",
 	"RequireKeyPermission":   "principal guard for accesshttp's key_permission class; reads no store",
 	"RequireRecentAuth":      "principal guard for accesshttp's recent_auth class; reads no store",
+	"RequireRecentFullAuth":  "principal guard for an app's own handler; reads no store",
 	"Shutdown":               "lifecycle: the call every operation's ErrServiceClosed answers to",
 	"AppendLog":              "appends through the caller's Tx inside the app's own transaction, asks no Policy and reads no Rules (TestAppendLog)",
 	"Owner":                  "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",

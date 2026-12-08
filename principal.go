@@ -6,13 +6,16 @@ import (
 	"net/netip"
 	"slices"
 	"time"
+
+	"github.com/cplieger/access/internal/failreason"
 )
 
 // Principal is the outcome of authenticating one request.
 type Principal struct {
-	// AuthTime is the session's last primary sign-in or step-up, zero when
-	// unknown (Session.AuthTime); session principals only.
-	AuthTime time.Time
+	// AuthTime and StepUpTime are the session's Session.AuthTime and
+	// Session.StepUpTime; session principals only.
+	AuthTime   time.Time
+	StepUpTime time.Time
 	// IdleDeadline and AbsoluteDeadline are when this principal lapses if
 	// nothing else happens. A session's are its [SessionDeadlines]; a key's
 	// AbsoluteDeadline is its non-zero ExpiresAt, or for a previous secret
@@ -111,21 +114,42 @@ func (p Principal) LogValue() slog.Value { //nolint:gocritic // hugeParam: a val
 }
 
 // RequireRecentAuth returns nil only for a secure principal for which
-// IsSession is true and whose AuthTime is within maxAge of now and not after
-// it. A plain principal (Secure false) gets [ErrHTTPSRequired], so plain HTTP
-// never satisfies a recent sign-in; every other principal, a custom
-// verifier's included, gets [ErrRecentAuthRequired]. An AuthTime after now is
-// refused on purpose: this gate guards a sensitive operation and fails closed
-// where it cannot place the proof of a sign-in.
+// IsSession is true and whose AuthTime or StepUpTime is within maxAge of now
+// and not after it. A plain principal (Secure false) gets [ErrHTTPSRequired],
+// so plain HTTP never satisfies a recent sign-in; every other principal, a
+// custom verifier's included, gets [ErrRecentAuthRequired]. A time after now
+// is refused on purpose: this gate guards a sensitive operation and fails
+// closed where it cannot place the proof of a sign-in.
 func RequireRecentAuth(p Principal, maxAge time.Duration, now time.Time) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	switch {
 	case !p.Secure:
 		return ErrHTTPSRequired
-	case p.IsSession() && !p.AuthTime.Before(now.Add(-maxAge)) && !p.AuthTime.After(now):
+	case p.IsSession() && (within(p.AuthTime, maxAge, now) || within(p.StepUpTime, maxAge, now)):
 		return nil
 	default:
 		return ErrRecentAuthRequired
 	}
+}
+
+// RequireRecentFullAuth is [RequireRecentAuth] reading AuthTime alone, so a
+// step-up by an authenticator-app code, one factor without the password,
+// does not satisfy it. Its refusal of a secure principal is
+// [ErrRecentAuthRequired] with the reason full_sign_in, which [ErrorFor]
+// answers, so a client asks for a full sign-in and not a code.
+func RequireRecentFullAuth(p Principal, maxAge time.Duration, now time.Time) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	switch {
+	case !p.Secure:
+		return ErrHTTPSRequired
+	case p.IsSession() && within(p.AuthTime, maxAge, now):
+		return nil
+	default:
+		return failreason.Wrap(ErrRecentAuthRequired, failreason.FullSignIn)
+	}
+}
+
+// within reports at in [now-maxAge, now].
+func within(at time.Time, maxAge time.Duration, now time.Time) bool {
+	return !at.Before(now.Add(-maxAge)) && !at.After(now)
 }
 
 type passiveKey struct{}

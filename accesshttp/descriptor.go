@@ -444,6 +444,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUnknownScope, access.CodeKeyLabelTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
+		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonExpiryAfterParent, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLineageTooDeep, account.ReasonOtherUser, account.ReasonPermissionNotAdmin, account.ReasonScopesNotSubset, account.ReasonTargetNotEligible).
 		with(access.CodeBadRequest, ReasonExpiryInvalid, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeKeyLabelTaken).
@@ -451,6 +452,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
+		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
 	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
@@ -482,6 +484,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadRequest, ""),
 	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOIDCUnavailable).
+		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsLocalMethod, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ""),
 	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable).

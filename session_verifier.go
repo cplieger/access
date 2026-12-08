@@ -105,6 +105,7 @@ func sessionPrincipal(sess *Session, user *User, hash Hash, ts SessionTimeouts) 
 		Method:           sess.AuthMethod,
 		SessionID:        sess.ID,
 		AuthTime:         sess.AuthTime,
+		StepUpTime:       sess.StepUpTime,
 		IdleDeadline:     idle,
 		AbsoluteDeadline: absolute,
 		credential:       hash,

@@ -174,7 +174,7 @@ func fixtures() []fixture {
 		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Issuer: "https://idp.example.com", UsernameHint: "alice"}},
 		{name: "MeResponse", value: MeResponse{
 			User: goldenUser(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater},
+			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater},
 		}},
 		{name: "PasskeyView", value: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
@@ -189,7 +189,7 @@ func fixtures() []fixture {
 		}}},
 		{name: "SessionView", value: SessionView{
 			ID: "s1", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPassword, Current: true,
-			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater,
+			CreatedAt: goldenTime, LastActivity: goldenTime, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenLater, AbsoluteDeadline: goldenLater,
 		}},
 		{name: "KeyView", value: goldenKey()},
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},

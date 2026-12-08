@@ -299,6 +299,22 @@ func (s *Service) recentAuth(r opRules, p access.Principal) error { //nolint:goc
 	return access.RequireRecentAuth(p, r.RecentAuth, s.now())
 }
 
+// RequireRecentFullAuth is access.RequireRecentFullAuth with the current
+// Rules().RecentAuth and Config.Now, for an app's own change to how anyone
+// signs in, who the app believes a client is, or where a secret goes. An
+// invalid Rules() value is ErrRulesInvalid.
+func (s *Service) RequireRecentFullAuth(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	r, err := s.begin()
+	if err != nil {
+		return err
+	}
+	return s.recentFullAuth(r, p)
+}
+
+func (s *Service) recentFullAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+	return access.RequireRecentFullAuth(p, r.RecentAuth, s.now())
+}
+
 // RequireKeyScope admits p to an operation that scope opens to keys beside
 // every session: nil for a session, or for a principal the built-in API-key
 // verifier produced (access.Principal.IsAPIKey) carrying scope when scope is
@@ -345,14 +361,15 @@ func (*Service) admitKey(p access.Principal, scope string, session func() error)
 }
 
 // admitPermission is RequireKeyPermission under scope for a's principal,
-// then the principal's user: the zero Actor and a principal naming no user
-// are ErrSessionRequired.
-func (s *Service) admitPermission(r opRules, a Actor, scope string) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+// a session answering recent instead of recentAuth, then the principal's
+// user: the zero Actor and a principal naming no user are
+// ErrSessionRequired.
+func (s *Service) admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
 	}
-	if err := s.admitKey(p, scope, func() error { return s.recentAuth(r, p) }); err != nil {
+	if err := s.admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
 		return access.Principal{}, err
 	}
 	if p.User == nil {

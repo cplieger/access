@@ -46,6 +46,9 @@ const (
 	// ReasonMixedCredentials is auth_bad_request: a session cookie and a
 	// Bearer credential on one request.
 	ReasonMixedCredentials = failreason.MixedCredentials
+	// ReasonFullSignIn is auth_recent_auth_required: the action needs a
+	// recent full sign-in, which an authenticator-app code alone is not.
+	ReasonFullSignIn = failreason.FullSignIn
 )
 
 // ownReasons is accesshttp's part of Reasons.
@@ -57,7 +60,7 @@ var ownReasons = []string{
 	ReasonReenableNeedsOtherMethod, ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonLinked, ReasonMixedCredentials,
+	ReasonEnableWithoutSecondFactor, ReasonLinked, ReasonMixedCredentials, ReasonFullSignIn,
 }
 
 // providerErrorPrefix starts the Reason of an IdP's own error answer, which

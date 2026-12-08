@@ -13,7 +13,8 @@ export type StepUpMethod = "password" | "passkey" | "oidc" | "totp";
 /**
  * Asks the user how to re-authenticate, given the methods the account holds and what withStepUp
  * offers: the password only while methods.password_step_up, the code only while
- * methods.totp.usable. A choice outside offered is answered cancelled, with no request.
+ * methods.totp.usable and never for a full_sign_in refusal. A choice outside offered is answered
+ * cancelled, with no request.
  */
 export type StepUpPrompt = (
   methods: MeResponse["methods"],
@@ -62,9 +63,10 @@ function defaultRedirect(): string {
 }
 
 /**
- * Runs action; on an auth_recent_auth_required refusal with no reason, asks prompt for a
- * method, re-authenticates and retries action once. A refusal with a reason is returned as done.
- * The OIDC branch navigates away and never re-runs action. Keeps nothing in browser storage.
+ * Runs action; on an auth_recent_auth_required refusal with no reason or the reason
+ * full_sign_in, asks prompt for a method, re-authenticates and retries action once. Any other
+ * reason is returned as done. The OIDC branch navigates away and never re-runs action. Keeps
+ * nothing in browser storage.
  */
 export async function withStepUp<T>(
   c: AuthClient,
@@ -76,7 +78,8 @@ export async function withStepUp<T>(
     return { kind: "done", result: first };
   }
   const retry = async (): Promise<StepUpResult<T>> => ({ kind: "done", result: await action() });
-  if (errorReason(first) !== undefined) {
+  const reason = errorReason(first);
+  if (reason !== undefined && reason !== "full_sign_in") {
     return { kind: "done", result: first };
   }
   const me = await c.me();
@@ -88,7 +91,7 @@ export async function withStepUp<T>(
   if (methods.password_step_up) {
     offered.unshift("password");
   }
-  if (methods.totp.usable) {
+  if (methods.totp.usable && reason === undefined) {
     offered.push("totp");
   }
   const choice = await o.prompt(methods, offered);

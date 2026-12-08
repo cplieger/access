@@ -18,7 +18,7 @@ A single-user app has one account, its owner, and accepts no other SSO identity.
 
 ## The SSO mode
 
-The store holds one SSO mode for every account but the owners, so no reload of your settings can change it. `Service.ApplySSO` (`authAdminSSOApply`) changes it, for an owner's secure session within `Rules.RecentAuth` or an out-of-band caller. [The SSO mode](configuration.md#the-sso-mode) lists the operations.
+The store holds one SSO mode for every account but the owners, so no reload of your settings can change it. `Service.ApplySSO` (`authAdminSSOApply`) changes it, for an owner's secure session whose last full sign-in is within `Rules.RecentAuth` (a step-up by an authenticator-app code alone is not one) or an out-of-band caller. [The SSO mode](configuration.md#the-sso-mode) lists the operations.
 
 | Mode | A linked account | An account with no link |
 | --- | --- | --- |

@@ -141,11 +141,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
 	me := account.Me{
 		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true,
-		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
+		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
 	}
 	wantMe := MeResponse{
 		User: wantUser, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
+		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
 	}
 	wantSignedIn := SignedInResponse{User: wantUser, SessionID: "sess", RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}
 	listed := account.ListedUser{User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
@@ -164,12 +164,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3),
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4),
 	}
 	timeouts := access.SessionTimeouts{Idle: 4 * time.Hour, Absolute: 10 * time.Hour}
 	wantSession := SessionView{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true,
 	}
 	state := account.State{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",

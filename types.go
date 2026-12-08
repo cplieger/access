@@ -105,9 +105,12 @@ func (u User) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value re
 type Session struct {
 	CreatedAt    time.Time
 	LastActivity time.Time
-	// AuthTime is the last primary sign-in or step-up: for single sign-on
-	// the provider's auth_time, zero when it stated none.
-	AuthTime   time.Time
+	// AuthTime is the last full sign-in: a sign-in, or a step-up by
+	// anything but a TOTP code alone; for single sign-on the provider's
+	// auth_time, zero when it stated none.
+	AuthTime time.Time
+	// StepUpTime is the last step-up of any kind, zero for none.
+	StepUpTime time.Time
 	ID         string // 128-bit random hex; stable across a token rotation
 	TokenHash  Hash   `json:"-"`
 	AuthMethod Method
@@ -130,6 +133,7 @@ func (s Session) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value
 		slog.Time("created_at", s.CreatedAt),
 		slog.Time("last_activity", s.LastActivity),
 		slog.Time("auth_time", s.AuthTime),
+		slog.Time("step_up_time", s.StepUpTime),
 	)
 }
 

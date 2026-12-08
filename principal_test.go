@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/printcheck"
 )
 
@@ -288,6 +289,64 @@ func TestPrincipalSecure(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRecentAuthReadsEitherTime: the standard's rules 4.2 and 4.3. A recent
+// sign-in is a full sign-in or a step-up of any kind within the window, and
+// a recent full sign-in (NIST SP 800-63B-4 sec. 2.2.3: at AAL2 one factor
+// reauthenticates only as a password or biometric) reads AuthTime alone, so a
+// code's step-up meets the first and never the second; no key meets either.
+func TestRecentAuthReadsEitherTime(t *testing.T) {
+	t.Parallel()
+	f := newChainFixture(t)
+	now := time.Now()
+	a := mustAuthenticator(t, f.store, Config{})
+	session := mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))
+	key := mustAuthenticate(t, a, bearerRequest(f.key))
+	at := func(auth, stepUp time.Time) Principal {
+		p := session
+		p.AuthTime, p.StepUpTime = auth, stepUp
+		return p
+	}
+	old, fresh, ahead := now.Add(-time.Hour), now.Add(-time.Second), now.Add(time.Hour)
+	for _, tc := range []struct {
+		name         string
+		p            Principal
+		recent, full bool
+	}{
+		{name: "full_sign_in_fresh", p: at(fresh, time.Time{}), recent: true, full: true},
+		{name: "full_sign_in_fresh_older_step_up", p: at(fresh, old), recent: true, full: true},
+		{name: "step_up_fresh_sign_in_old", p: at(old, fresh), recent: true},
+		{name: "step_up_fresh_no_sign_in_time", p: at(time.Time{}, fresh), recent: true},
+		{name: "full_step_up_fresh", p: at(fresh, fresh), recent: true, full: true},
+		{name: "both_old", p: at(old, old)},
+		{name: "step_up_ahead_sign_in_old", p: at(old, ahead)},
+		{name: "sign_in_ahead", p: at(ahead, time.Time{})},
+		{name: "key", p: key},
+		{name: "custom_filling_both", p: Principal{User: &User{Enabled: true}, Method: "custom", SessionID: "s", AuthTime: fresh, StepUpTime: fresh, Secure: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := RequireRecentAuth(tc.p, time.Minute, now); tc.recent != (err == nil) || err != nil && (!errors.Is(err, ErrRecentAuthRequired) || failreason.Of(err) != "") {
+				t.Errorf("RequireRecentAuth = %v (reason %q), want nil %t and otherwise ErrRecentAuthRequired with no reason", err, failreason.Of(err), tc.recent)
+			}
+			err := RequireRecentFullAuth(tc.p, time.Minute, now)
+			if tc.full != (err == nil) {
+				t.Fatalf("RequireRecentFullAuth = %v, want nil %t", err, tc.full)
+			}
+			if err == nil {
+				return
+			}
+			if e, ok := ErrorFor(err); !errors.Is(err, ErrRecentAuthRequired) || !ok || e.Code != CodeRecentAuthRequired || e.Reason != "full_sign_in" || e.Status != http.StatusForbidden {
+				t.Errorf("RequireRecentFullAuth = %v answering %+v, want 403 auth_recent_auth_required with reason full_sign_in", err, e)
+			}
+		})
+	}
+	for _, p := range []Principal{{}, func() Principal { p := at(fresh, fresh); p.Secure = false; return p }()} {
+		if err := RequireRecentFullAuth(p, time.Minute, now); !errors.Is(err, ErrHTTPSRequired) || err.Error() != ErrHTTPSRequired.Error() {
+			t.Errorf("RequireRecentFullAuth(Secure false) = %v, want ErrHTTPSRequired", err)
+		}
+	}
 }
 
 // TestRequireRecentAuthPlain pins that plain HTTP never satisfies a recent

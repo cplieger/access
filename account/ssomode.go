@@ -245,7 +245,7 @@ func previewOwner(a Actor, users []access.User) *access.User { //nolint:gocritic
 }
 
 // ApplySSO stores mode for a, an out-of-band actor or an owner's secure
-// session within Rules.RecentAuth, in one Update after reading Config.OIDC.
+// session within a recent full sign-in (RequireRecentFullAuth), in one Update after reading Config.OIDC.
 // It refuses, writing nothing, a principal that is no owner (ReasonNotOwner)
 // and the state refusal SSOReadiness reports to a; else it ends each
 // non-owner session the mode forbids, withdraws each dormant temporary
@@ -286,7 +286,7 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:go
 	if err := requireSession(p); err != nil {
 		return opRules{}, err
 	}
-	if err := s.recentAuth(r, p); err != nil {
+	if err := s.recentFullAuth(r, p); err != nil {
 		return opRules{}, err
 	}
 	return r, nil

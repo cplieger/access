@@ -39,7 +39,7 @@ func (s *Service) admitUserAdmin(r opRules, a Actor) error { //nolint:gocritic /
 	if a.isOutOfBand() {
 		return nil
 	}
-	_, err := s.admitPermission(r, a, s.usersScope)
+	_, err := s.admitPermission(r, a, s.usersScope, s.recentAuth)
 	return err
 }
 

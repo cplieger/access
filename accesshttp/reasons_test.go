@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -34,6 +35,7 @@ var wantOwnReasons = []string{
 	"enable_without_second_factor",
 	"linked",
 	"mixed_credentials",
+	"full_sign_in",
 }
 
 // wireReasons is every Reason classify gives for the fixed-reason
@@ -45,6 +47,7 @@ func wireReasons(t *testing.T) []string {
 	errs := []error{
 		failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod),
 		access.ErrMixedCredentials,
+		access.RequireRecentFullAuth(access.Principal{Secure: true}, time.Minute, time.Now()),
 	}
 	errs = append(errs, requestReasonErrors(t)...)
 	for _, row := range sentinelCodes {

@@ -266,6 +266,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &fillAuthTimeStore{m} }),
 		fails: []string{"rule_11_time/zero_auth_time"}, mention: []string{"Session.AuthTime after CreateSession", "Session.AuthTime after RotateSession"},
 	},
+	"drops-step-up-time": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropStepUpTimeStore{m} }),
+		fails: []string{"rule_11_time", "rule_11_time/zero_auth_time"}, mention: []string{"Session.StepUpTime =", "Session.StepUpTime after RotateSession"},
+	},
 }
 
 // TestRedCheckVariant runs the contract on the variant variantEnv names;
@@ -613,6 +617,22 @@ func (s *fillAuthTimeStore) RotateSession(ctx context.Context, rot account.Rotat
 	if rot.Next.AuthTime.IsZero() {
 		rot.Next.AuthTime = rot.Next.CreatedAt
 	}
+	return s.MemStore.RotateSession(ctx, rot)
+}
+
+// dropStepUpTimeStore writes every session without its StepUpTime, as a
+// store that serializes a session field by field and misses the new one
+// does.
+type dropStepUpTimeStore struct{ *MemStore }
+
+func (s *dropStepUpTimeStore) CreateSession(ctx context.Context, sess *access.Session) error {
+	cp := *sess
+	cp.StepUpTime = time.Time{}
+	return s.MemStore.CreateSession(ctx, &cp)
+}
+
+func (s *dropStepUpTimeStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	rot.Next.StepUpTime = time.Time{}
 	return s.MemStore.RotateSession(ctx, rot)
 }
 

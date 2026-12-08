@@ -24,8 +24,8 @@ func (s *Service) rotate(ctx context.Context, tx Tx, p access.Principal, userID 
 	return rotateAt(ctx, tx, p, userID, stepUp, at)
 }
 
-// rotateAt is rotate with AuthTime at for a non-empty stepUp: when its
-// proof verified the user.
+// rotateAt is rotate with the proof time at for a non-empty stepUp: when
+// its proof verified the user.
 func rotateAt(ctx context.Context, tx Tx, p access.Principal, userID int64, stepUp access.Method, at time.Time) (rotated, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	sess, err := principalSession(ctx, tx, p, userID)
 	if err != nil {
@@ -69,12 +69,19 @@ func (s *Service) ownSessionIn(ctx context.Context, tx Tx, p access.Principal) (
 	return u, sess, nil
 }
 
+// sessionRecent is access.RequireRecentAuth's window on sess as tx read
+// it: its AuthTime or StepUpTime within maxAge of now and not after it.
+func sessionRecent(sess *access.Session, maxAge time.Duration, now time.Time) bool {
+	in := func(at time.Time) bool { return !at.Before(now.Add(-maxAge)) && !at.After(now) }
+	return in(sess.AuthTime) || in(sess.StepUpTime)
+}
+
 // rotateSession gives sess, as tx read it, a new token. Rotation.Next is
 // sess with only TokenHash changed, plus AuthMethod when method is
-// non-empty and AuthTime when at is non-zero, so the session's ID, other
-// times, caps and labels carry over and its absolute deadline never moves.
-// expect is the RotateSession compare-and-swap; zero rotates by (UserID,
-// ID) alone.
+// non-empty and, when at is non-zero, StepUpTime and, but for MethodTOTP,
+// AuthTime, so the session's ID, other times, caps and labels carry over
+// and its absolute deadline never moves. expect is the RotateSession
+// compare-and-swap; zero rotates by (UserID, ID) alone.
 func rotateSession(ctx context.Context, tx Tx, sess *access.Session, expect access.Hash, method access.Method, at time.Time) (rotated, error) {
 	token, hash := access.GenerateSessionToken()
 	next := *sess
@@ -83,7 +90,12 @@ func rotateSession(ctx context.Context, tx Tx, sess *access.Session, expect acce
 		next.AuthMethod = method
 	}
 	if !at.IsZero() {
-		next.AuthTime = at
+		next.StepUpTime = at
+		// A code alone is no full sign-in: NIST SP 800-63B-4 sec. 2.2.3 lets
+		// one factor reauthenticate at AAL2 only as a password or biometric.
+		if method != access.MethodTOTP {
+			next.AuthTime = at
+		}
 	}
 	if err := tx.RotateSession(ctx, Rotation{ID: next.ID, UserID: next.UserID, ExpectHash: expect, Next: next}); err != nil {
 		return rotated{}, err

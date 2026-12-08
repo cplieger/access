@@ -33,7 +33,7 @@ Enrolling needs a full session signed in within `Rules.RecentAuth`, a secure req
 
 `RemoveTOTP` (`authTOTPRemove`) needs a proof of a current second factor: a code, or a passkey assertion. A user cannot remove their last usable second factor while `RequireSecondFactor` is on. A record that is dormant, because TOTP is unwired or turned off, is removed under recent auth alone. `MethodsView.totp` tells the screen whether the record is `usable` and `removable`.
 
-A user whose password sign-in asks for a second factor steps up with a code or a passkey, never with the password alone. `StepUpCode` (`authStepUpCode`) takes a code, and `MethodsView.password_step_up` tells `withStepUp` whether to offer the password.
+A user whose password sign-in asks for a second factor steps up with a code or a passkey, never with the password alone. `StepUpCode` (`authStepUpCode`) takes a code, and `MethodsView.password_step_up` tells `withStepUp` whether to offer the password. A code is one factor, so its step-up sets the session's `StepUpTime` and keeps its `AuthTime`: it renews a recent sign-in and is never a full sign-in. Creating or rotating a key, applying a single sign-on mode, `CheckSecondFactorReady` and every app action guarded by `RequireRecentFullAuth` answer such a session `auth_recent_auth_required` with the reason `full_sign_in`, and `withStepUp` then offers the password, a passkey or single sign-on, never the code.
 
 ## Signing in with a second factor
 
@@ -67,7 +67,7 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 - A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
 - Setup, invite acceptance and registration by password create the account only when the second factor is bound, so an abandoned enrolment leaves nothing behind.
-- Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
+- Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with `auth_recent_auth_required`, reason `full_sign_in`, unless the admin's last full sign-in is within `Rules.RecentAuth`, and then with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
 - Sessions that exist when the rule turns on keep their life.
 
 ## The admin's reset

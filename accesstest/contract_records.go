@@ -423,7 +423,8 @@ func (c *contract) handleProbing(t *testing.T) {
 }
 
 // timeRoundTrip: rule 11. Every written time carries sub-millisecond
-// nanoseconds and a non-UTC location; a zero Session.AuthTime stays zero.
+// nanoseconds and a non-UTC location; a zero Session.AuthTime or
+// Session.StepUpTime stays zero.
 func (c *contract) timeRoundTrip(t *testing.T) {
 	s, ctx := c.store(t), t.Context()
 	at := time.Date(2030, time.May, 6, 7, 8, 9, 123_456_789, time.FixedZone("contract", 2*3600))
@@ -442,12 +443,14 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 	same("User.CreatedAt", gotUser.CreatedAt)
 	same("User.UpdatedAt", gotUser.UpdatedAt)
 	sess := newSession(u.ID, at)
+	sess.StepUpTime = at
 	mustSession(t, s, sess)
 	gotSess, found := sessionFound(t, s, sess.TokenHash)
 	gotSess = mustFind(t, opSessionByHash, gotSess, found, nil)
 	same("Session.CreatedAt", gotSess.CreatedAt)
 	same("Session.LastActivity", gotSess.LastActivity)
 	same("Session.AuthTime", gotSess.AuthTime)
+	same("Session.StepUpTime", gotSess.StepUpTime)
 	k := newKey(u.ID)
 	k.CreatedAt, k.ExpiresAt = at, at
 	mustKey(t, s, k)
@@ -461,25 +464,33 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 	t.Run("zero_auth_time", func(t *testing.T) { zeroAuthTime(t, s, u.ID, at) })
 }
 
-// zeroAuthTime is rule 11's zero Session.AuthTime, a single sign-on session
-// whose provider stated no sign-in time: CreateSession and RotateSession
-// write it, and SessionByHash reads it back zero.
+// zeroAuthTime is rule 11's zero Session times: a single sign-on session
+// whose provider stated no sign-in time and that never stepped up reads
+// back with both zero after CreateSession, and a code's step-up rotated
+// onto it keeps AuthTime zero and stores its StepUpTime.
 func zeroAuthTime(t *testing.T, s account.Store, userID int64, at time.Time) {
-	zero := func(op string, h access.Hash) {
+	read := func(h access.Hash) *access.Session {
 		t.Helper()
 		got, found := sessionFound(t, s, h)
-		if got = mustFind(t, opSessionByHash, got, found, nil); !got.AuthTime.IsZero() {
-			t.Errorf("Session.AuthTime after %s = %v, want the zero time", op, got.AuthTime)
-		}
+		return mustFind(t, opSessionByHash, got, found, nil)
 	}
 	sess := newSession(userID, at)
 	sess.AuthMethod, sess.AuthTime = access.MethodOIDC, time.Time{}
 	mustSession(t, s, sess)
-	zero("CreateSession", sess.TokenHash)
+	if got := read(sess.TokenHash); !got.AuthTime.IsZero() || !got.StepUpTime.IsZero() {
+		t.Errorf("Session.AuthTime after CreateSession = %v and Session.StepUpTime %v, want both the zero time", got.AuthTime, got.StepUpTime)
+	}
 	next := *sess
 	next.TokenHash = access.NewHash(fresh("rotated"))
+	next.AuthMethod, next.StepUpTime = access.MethodTOTP, at
 	check(t, "RotateSession", s.RotateSession(t.Context(), account.Rotation{ID: sess.ID, UserID: userID, ExpectHash: sess.TokenHash, Next: next}))
-	zero("RotateSession", next.TokenHash)
+	got := read(next.TokenHash)
+	if !got.AuthTime.IsZero() {
+		t.Errorf("Session.AuthTime after RotateSession = %v, want the zero time", got.AuthTime)
+	}
+	if !got.StepUpTime.Truncate(time.Millisecond).Equal(at.Truncate(time.Millisecond)) {
+		t.Errorf("Session.StepUpTime after RotateSession = %v, want %v within 1 ms", got.StepUpTime, at)
+	}
 }
 
 func timeRoundTripRest(t *testing.T, s account.Store, userID int64, at time.Time, same func(string, time.Time)) {

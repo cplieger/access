@@ -201,6 +201,50 @@ describe("withStepUp: what it offers", () => {
   }
 });
 
+// The standard's rule 4.2: a key's minting and a sign-in or trust change need a recent full
+// sign-in, which an authenticator-app code alone is not, so that refusal offers no code.
+describe("withStepUp: a full sign-in", () => {
+  const full = refusal(403, "auth_recent_auth_required", "full_sign_in");
+  const cases: readonly (readonly [boolean, readonly string[]])[] = [
+    [true, ["password", "passkey", "oidc"]],
+    [false, ["passkey", "oidc"]],
+  ];
+  for (const [passwordStepUp, offered] of cases) {
+    it(`offers ${offered.join(", ")} and no code with password_step_up ${String(passwordStepUp)}`, async () => {
+      const prompt = choose("cancel");
+      const s = fakeServer({ [ACTION]: full, [ME]: meWith(passwordStepUp, true) });
+      await run(s, { prompt });
+      expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), offered);
+    });
+  }
+
+  it("answers a code choice cancelled, with no request", async () => {
+    const s = fakeServer({ [ACTION]: full, [ME]: meWith(true, true) });
+    const out = await run(s, { prompt: choose("totp"), code: () => Promise.resolve("123456") });
+    expect(out).toEqual({ kind: "cancelled" });
+    expect(routes(s)).toEqual([ACTION, ME]);
+  });
+
+  it("steps up with a passkey and retries the action once", async () => {
+    vi.spyOn(navigator.credentials, "get").mockResolvedValue(assertionCredential() as never);
+    const s = fakeServer({
+      [ACTION]: [full, noContent],
+      [ME]: meWith(false, true),
+      "POST /api/auth/stepup/passkey/begin": request,
+      "POST /api/auth/stepup/passkey/finish": noContent,
+    });
+    const out = await run(s, { prompt: choose("passkey") });
+    expect(out).toMatchObject({ kind: "done", result: { ok: true, status: 204 } });
+    expect(routes(s)).toEqual([
+      ACTION,
+      ME,
+      "POST /api/auth/stepup/passkey/begin",
+      "POST /api/auth/stepup/passkey/finish",
+      ACTION,
+    ]);
+  });
+});
+
 describe("withStepUp: passkey", () => {
   it("reads stepped-up from the 204 finish and retries the action once", async () => {
     vi.spyOn(navigator.credentials, "get").mockResolvedValue(assertionCredential() as never);

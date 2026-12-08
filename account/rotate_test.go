@@ -85,13 +85,14 @@ func TestRotationKeepsSession(t *testing.T) {
 			if tc.stepUp != "" {
 				// A single sign-on step-up's AuthTime is the provider's auth_time, in
 				// whole seconds (OpenID Connect Core 1.0 §2, a NumericDate).
-				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start.Truncate(time.Second)) {
-					t.Errorf("AuthMethod %q, AuthTime %v; want %q and a time from the step-up on", after.AuthMethod, after.AuthTime, tc.stepUp)
+				// Each of these step-ups is a full sign-in, so it sets both times.
+				if after.AuthMethod != tc.stepUp || after.AuthTime.Before(start.Truncate(time.Second)) || !after.StepUpTime.Equal(after.AuthTime) {
+					t.Errorf("AuthMethod %q, AuthTime %v, StepUpTime %v; want %q and both one time from the step-up on", after.AuthMethod, after.AuthTime, after.StepUpTime, tc.stepUp)
 				}
-				kept.AuthTime, kept.AuthMethod = before.AuthTime, before.AuthMethod
+				kept.AuthTime, kept.StepUpTime, kept.AuthMethod = before.AuthTime, before.StepUpTime, before.AuthMethod
 			}
 			if !reflect.DeepEqual(withoutToken(kept), withoutToken(before)) {
-				t.Errorf("rotated session = %+v, want %+v apart from its token and a step-up's AuthTime and AuthMethod", after, before)
+				t.Errorf("rotated session = %+v, want %+v apart from its token and a step-up's times and AuthMethod", after, before)
 			}
 			if after.IdleCap != 30*time.Minute || after.AbsoluteCap != 12*time.Hour {
 				t.Errorf("caps after the rotation = %v and %v, want 30m and 12h kept", after.IdleCap, after.AbsoluteCap)

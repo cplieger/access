@@ -231,9 +231,9 @@ type TOTPState struct {
 
 // CurrentSession is the caller's own session.
 type CurrentSession struct {
-	AuthTime, IdleDeadline, AbsoluteDeadline time.Time
-	ID                                       string
-	Method                                   access.Method
+	AuthTime, StepUpTime, IdleDeadline, AbsoluteDeadline time.Time
+	ID                                                   string
+	Method                                               access.Method
 }
 
 // Me is the signed-in user's own view.

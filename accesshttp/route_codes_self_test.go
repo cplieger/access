@@ -537,6 +537,10 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{create, access.CodeUnknownScope}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, create, keyBody(t, "ci", "unlisted"), e.aliceSession(t))
 	}}
+	out[scenarioKey{create, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.aliceSession(t)
+		return e.post(t, create, keyBody(t, "ci"), e.codeSteppedUp(t, "alice"))
+	}}
 	renameOwn := func(name string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			cookie := e.aliceSession(t)
@@ -557,6 +561,11 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", cookie)
 	}
 	out[scenarioKey{rotate, access.CodeSessionExpired}] = scenario{opts: ends, arrange: rotateOwn}
+	out[scenarioKey{rotate, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.aliceSession(t)
+		k := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice"))
+	}}
 	out[scenarioKey{rotate, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: rotateOwn}
 	out[scenarioKey{rotate, access.CodeUnavailable}] = closing(envOptions{}, rotateOwn)
 	out[scenarioKey{rotate, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {

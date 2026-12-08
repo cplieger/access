@@ -2,7 +2,9 @@ package accesshttp
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -88,6 +90,88 @@ func TestRecentAuthRoutes(t *testing.T) {
 		}
 		if gone(t, e, cookie) {
 			t.Error("the presented session ended over plain HTTP, want it kept")
+		}
+	})
+}
+
+// codeSteppedUp stores a session of name signed in two hours ago and
+// stepped up now by an authenticator-app code, and returns its cookie.
+func (e *env) codeSteppedUp(t *testing.T, name string) *http.Cookie {
+	t.Helper()
+	token, hash := access.GenerateSessionToken()
+	now := time.Now()
+	s := &access.Session{
+		ID: hex.EncodeToString(randomBytes(16)), UserID: e.user(t, name).ID, TokenHash: hash, AuthMethod: access.MethodTOTP,
+		CreatedAt: now.Add(-2 * time.Hour), LastActivity: now, AuthTime: now.Add(-2 * time.Hour), StepUpTime: now,
+	}
+	if err := e.mem.CreateSession(t.Context(), s); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	return e.cookie(token)
+}
+
+// TestFullSignInRoutes: the standard's rules 3.4 and 4.2. Minting or
+// rotating a key and changing the sign-on mode need a recent full sign-in,
+// so a session whose only recent proof is a code's step-up is answered 403
+// auth_recent_auth_required with reason full_sign_in; that session still
+// passes an ordinary recent-sign-in route.
+func TestFullSignInRoutes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ route, id, body string }{
+		{route: "authKeyCreate", body: `{"label":"ci","scopes":[]}`},
+		{route: "authKeyRotate", id: "1"},
+		{route: "authAdminSSOApply", body: `{"mode":"alongside"}`},
+	} {
+		t.Run(tc.route, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, envOptions{})
+			e.rootSession(t)
+			rt := e.route(t, tc.route)
+			before := len(e.errs.all())
+			w := do(rt, requestFor(rt, tc.id, tc.body, e.codeSteppedUp(t, "root")))
+			errs := e.errs.all()[before:]
+			if w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeRecentAuthRequired || errs[0].Reason != ReasonFullSignIn {
+				t.Errorf("%s from a code's step-up: status %d, errors %+v; want 403 auth_recent_auth_required with reason full_sign_in", tc.route, w.Code, errs)
+			}
+			if !slices.Contains(rt.Codes, access.CodeRecentAuthRequired) {
+				t.Errorf("%s Codes %v, want auth_recent_auth_required listed", tc.route, rt.Codes)
+			}
+		})
+	}
+	// The screen tells a full sign-in from a step-up by these two times.
+	t.Run("me_and_sessions_give_both_times", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{})
+		e.createUser(t, "alice", access.RoleUser)
+		cookie := e.codeSteppedUp(t, "alice")
+		stored, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
+		if err != nil || !found {
+			t.Fatalf("SessionByHash = %t, %v", found, err)
+		}
+		var me MeResponse
+		rt := e.route(t, "authMe")
+		if w := do(rt, requestFor(rt, "", "", cookie)); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil {
+			t.Fatalf("authMe: status %d %s", w.Code, w.Body)
+		}
+		if !me.Session.AuthTime.Equal(stored.AuthTime) || !me.Session.StepUpTime.Equal(stored.StepUpTime) {
+			t.Errorf("authMe session auth_time %v step_up_time %v, want %v and %v", me.Session.AuthTime, me.Session.StepUpTime, stored.AuthTime, stored.StepUpTime)
+		}
+		var list []SessionView
+		rt = e.route(t, "authSessions")
+		if w := do(rt, requestFor(rt, "", "", cookie)); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &list) != nil || len(list) != 1 {
+			t.Fatalf("authSessions: status %d %s", w.Code, w.Body)
+		}
+		if !list[0].AuthTime.Equal(stored.AuthTime) || !list[0].StepUpTime.Equal(stored.StepUpTime) {
+			t.Errorf("authSessions auth_time %v step_up_time %v, want %v and %v", list[0].AuthTime, list[0].StepUpTime, stored.AuthTime, stored.StepUpTime)
+		}
+	})
+	t.Run("ordinary_route_admits_it", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{})
+		e.createUser(t, "alice", access.RoleUser)
+		rt := e.route(t, "authSessionsRevokeOthers")
+		if w := do(rt, requestFor(rt, "", "", e.codeSteppedUp(t, "alice"))); w.Code != http.StatusNoContent {
+			t.Errorf("authSessionsRevokeOthers from a code's step-up: status %d, errors %+v; want 204", w.Code, e.errs.all())
 		}
 	})
 }
