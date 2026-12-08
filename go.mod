@@ -1,6 +1,6 @@
 module github.com/cplieger/access
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/cplieger/go/keylock v1.2.0-dev.1
