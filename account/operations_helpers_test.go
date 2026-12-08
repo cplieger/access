@@ -280,13 +280,18 @@ func (w *opWorld) setCredentialTicket(t *testing.T, c account.Client) access.Sec
 }
 
 // recoveryEvents are a recovered enrolment's finish's entries before the
-// factor it binds, by alice in the session in made.
-func recoveryEvents(alice int64, in account.SignedIn) []account.Event {
+// factor it binds, by alice in the session in made, ended being the
+// sessions she held before it (sorted).
+func recoveryEvents(alice int64, in account.SignedIn, ended []string) []account.Event {
 	actor := account.EventActor{UserID: alice, SessionID: in.Session.ID}
-	return []account.Event{
+	evs := []account.Event{
 		{Kind: account.EventTOTPRemoved, UserID: alice, Actor: actor},
 		{Kind: account.EventRecoveryCodeUsed, UserID: alice, Actor: actor},
 	}
+	if len(ended) > 0 {
+		evs = append(evs, account.Event{Kind: account.EventUserSessionsRevoked, UserID: alice, SessionIDs: ended, Actor: actor})
+	}
+	return evs
 }
 
 // opCall is one arranged call: run makes it, and want, read after it
@@ -495,6 +500,7 @@ func publicOperations() []operation {
 				t.Fatalf("PendingTOTPBegin = %v", err)
 			}
 			code := codeNow(secretOf(t, account.TOTPEnrolment{Text: e.Text}))
+			ended := sessionIDsOf(t, w.fixture, w.alice.ID)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -505,7 +511,7 @@ func publicOperations() []operation {
 				},
 				want: func() []account.Event {
 					actor := account.EventActor{UserID: w.alice.ID, SessionID: in.Session.ID}
-					return append(recoveryEvents(w.alice.ID, in),
+					return append(recoveryEvents(w.alice.ID, in, ended),
 						account.Event{Kind: account.EventTOTPAdded, UserID: w.alice.ID, Actor: actor},
 						account.Event{Kind: account.EventRecoveryCodeIssued, UserID: w.alice.ID, Actor: actor},
 						signedIn(in, access.MethodPassword))
@@ -525,6 +531,7 @@ func publicOperations() []operation {
 				t.Fatalf("PendingPasskeyBegin = %v", err)
 			}
 			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
+			ended := sessionIDsOf(t, w.fixture, w.alice.ID)
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
@@ -540,7 +547,7 @@ func publicOperations() []operation {
 						added = max(added, pk.ID)
 					}
 					actor := account.EventActor{UserID: w.alice.ID, SessionID: in.Session.ID}
-					return append(recoveryEvents(w.alice.ID, in),
+					return append(recoveryEvents(w.alice.ID, in, ended),
 						account.Event{Kind: account.EventPasskeyAdded, UserID: w.alice.ID, PasskeyID: added, Actor: actor},
 						signedIn(in, access.MethodPassword))
 				},

@@ -74,6 +74,10 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 
 Under `Rules.Provisioning.SyncRole`, a sign-in whose ID token carries no `RoleClaim`, or carries it as null or as anything but a string or an array of strings, now maps to `Provisioning.Role`, as a claim without an admin value does, where it kept the account's role. A linked admin who signs in that way becomes a user, and their other sessions end in the same write with a `role_synced` entry. Configure your provider to send the role claim to the app's client on every sign-in before you upgrade. The `role_sync_skipped` log kind and `account.EventRoleSyncSkipped` are removed: drop them from any filter or label of yours.
 
+### 12. Expect a sign-in to end the browser's previous session, whatever its account
+
+A full sign-in now deletes the session its request presented (`account.Client.Presented`) whatever account that session belongs to, where it ended only a session of the account signing in. Signing in as another account on a browser therefore signs the previous account out of that browser, and the `session_revoked` entry whose `Detail` is `signed_in_again` is journalled under the previous account. The enrolment that completes a recovery-code sign-in (`PendingTOTPFinish` or `PendingPasskeyFinish` after `SignInWithRecoveryCode`) now also ends every other session of the user in its own write, with a `user_sessions_revoked` entry after `recovery_code_used`. Present an account switch as signing the current account out, and a notice you send on `recovery_code_used` can say the user's other devices were signed out.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refusal made once a credential was read, on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.

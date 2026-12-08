@@ -87,49 +87,52 @@ func proofTime(at, now time.Time) time.Time {
 // store writes d's session for userID inside tx. It first deletes the
 // session replace names, then, under Rules.MaxSessionsPerUser, the user's
 // least recently active sessions until one more fits, and returns both for
-// the caller's EventSessionRevoked entries ("" for no replacement).
-func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced string, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// the caller's EventSessionRevoked entries (the zero ref for no
+// replacement).
+func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	d.session.UserID = userID
 	if replaced, err = d.replace(ctx, tx); err != nil {
-		return "", nil, err
+		return access.SessionRef{}, nil, err
 	}
 	if r.MaxSessionsPerUser > 0 {
 		sessions, err := tx.SessionsByUserID(ctx, userID)
 		if err != nil {
-			return "", nil, err
+			return access.SessionRef{}, nil, err
 		}
 		slices.SortFunc(sessions, func(a, b access.Session) int {
 			return cmp.Or(a.LastActivity.Compare(b.LastActivity), strings.Compare(a.ID, b.ID))
 		})
 		for i := 0; len(sessions)-i >= r.MaxSessionsPerUser; i++ {
 			if err := tx.DeleteSession(ctx, access.SessionRef{ID: sessions[i].ID, UserID: userID}); err != nil {
-				return "", nil, err
+				return access.SessionRef{}, nil, err
 			}
 			evicted = append(evicted, sessions[i].ID)
 		}
 	}
 	sess := d.session
 	if err := tx.CreateSession(ctx, &sess); err != nil {
-		return "", nil, err
+		return access.SessionRef{}, nil, err
 	}
 	return replaced, evicted, nil
 }
 
-// replace deletes the session d.presented names when it is a session of d's
-// user, and returns its ID: a fresh sign-in ends the session it was made
-// from, so a sniffed token dies with it.
-func (d *draft) replace(ctx context.Context, tx Tx) (string, error) {
+// replace deletes the session d.presented names, whatever its user, and
+// returns it: a fresh sign-in ends the session it was made from, so a
+// sniffed token dies with it and an account switch leaves the previous
+// account signed out of that browser (ASVS 5.0 V7.2.4).
+func (d *draft) replace(ctx context.Context, tx Tx) (access.SessionRef, error) {
 	if d.presented.IsZero() {
-		return "", nil
+		return access.SessionRef{}, nil
 	}
 	old, found, err := sessionByHash(ctx, tx, d.presented)
-	if err != nil || !found || old.UserID != d.session.UserID {
-		return "", err
+	if err != nil || !found {
+		return access.SessionRef{}, err
 	}
-	if err := tx.DeleteSession(ctx, access.SessionRef{ID: old.ID, UserID: old.UserID}); err != nil {
-		return "", err
+	ref := access.SessionRef{ID: old.ID, UserID: old.UserID}
+	if err := tx.DeleteSession(ctx, ref); err != nil {
+		return access.SessionRef{}, err
 	}
-	return old.ID, nil
+	return ref, nil
 }
 
 // admission is an anonymous operation's gate: its own refusals, then its
@@ -404,8 +407,8 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 		return err
 	}
 	j.created(&d.session)
-	if replaced != "" {
-		j.addDetail(Event{Kind: EventSessionRevoked, At: s.now(), UserID: u.ID, SessionIDs: []string{replaced}}, LogDetailSignedInAgain)
+	if replaced.ID != "" {
+		j.addDetail(Event{Kind: EventSessionRevoked, At: s.now(), UserID: replaced.UserID, SessionIDs: []string{replaced.ID}}, LogDetailSignedInAgain)
 	}
 	if len(evicted) > 0 {
 		j.add(Event{Kind: EventSessionRevoked, At: s.now(), UserID: u.ID, SessionIDs: evicted})

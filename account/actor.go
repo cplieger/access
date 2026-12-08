@@ -14,8 +14,8 @@ type Client struct {
 	Device    access.Secret // the device cookie as presented; zero when absent
 	// Presented is the hash of the session cookie the request carried
 	// (access.CookieConfig.ReadCookie), zero when none: the session a full
-	// sign-in of the same user replaces, and the browser session a pending
-	// single sign-on link belongs to.
+	// sign-in replaces, whatever its user, and the browser session a
+	// pending single sign-on link belongs to.
 	Presented access.Hash
 	// ClientAddr is the Authenticator's resolver's answer for the request;
 	// account never reads a header.

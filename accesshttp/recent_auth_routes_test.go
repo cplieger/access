@@ -94,6 +94,27 @@ func TestRecentAuthRoutes(t *testing.T) {
 	})
 }
 
+// TestSignInEndsPresentedOtherUserMounted pins ASVS 5.0 V7.2.4 and the
+// standard's rule 2.7 on the mounted sign-in: bob signing in on the browser
+// that presents alice's session cookie ends alice's session.
+func TestSignInEndsPresentedOtherUserMounted(t *testing.T) {
+	e := newEnv(t, strictCookie)
+	e.createUser(t, "alice", access.RoleUser)
+	e.createUser(t, "bob", access.RoleUser)
+	alices := e.signedInNow(t, "alice")
+	rt := e.route(t, "authLoginPassword")
+	w := do(rt, requestAt(testOrigin, rt.Path, rt, jsonBody(t, LoginRequest{Username: "bob", Password: testPassword}), alices))
+	if w.Code != http.StatusOK {
+		t.Fatalf("bob's sign-in presenting alice's session: status %d, errors %+v; want 200", w.Code, e.errs.all())
+	}
+	if _, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(alices.Value)); err != nil || found {
+		t.Errorf("alice's presented session after bob's sign-in: found %t, %v; want it ended", found, err)
+	}
+	if fresh := setCookies(t, w)[alices.Name]; fresh == nil || fresh.Value == alices.Value {
+		t.Errorf("the sign-in's %s cookie = %+v, want bob's new session", alices.Name, fresh)
+	}
+}
+
 // codeSteppedUp stores a session of name signed in two hours ago and
 // stepped up now by an authenticator-app code, and returns its cookie.
 func (e *env) codeSteppedUp(t *testing.T, name string) *http.Cookie {

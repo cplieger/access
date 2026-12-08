@@ -237,11 +237,11 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // PendingTOTPFinish binds the secret PendingTOTPBegin drew once code matches
 // it, its step spent, completing ticket's sign-in as a MethodPassword session,
 // or a registration draft under RegistrationApproval as Waiting, with
-// issueRecoveryIn's code. A Recovered ticket's finish spends the recovery code
-// and deletes the lost TOTP. Its refusals: totpEnrolTicket's; no secret drawn,
-// access.ErrTokenInvalid; c's IP request limit; a malformed or wrong code,
-// counted nowhere; then draftSetupHolds', the step limiter's, the hasher's
-// and enrolAccountIn's, of which those enrolAnswered lists end the ticket.
+// issueRecoveryIn's code; a Recovered ticket's finish runs spendRecoveryIn.
+// Its refusals: totpEnrolTicket's; no secret drawn, access.ErrTokenInvalid;
+// c's IP request limit; a malformed or wrong code, counted nowhere; then
+// draftSetupHolds', the step limiter's, the hasher's and enrolAccountIn's,
+// of which those enrolAnswered lists end the ticket.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.totpEnrolTicket(ticket, c)
 	if err != nil {
@@ -332,7 +332,9 @@ func (s *Service) bindTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.U
 // spendRecoveryIn is a Recovered ticket's recovery, inside its enrolment
 // finish's Update: the code that matched, still u's (else
 // access.ErrTokenInvalid), is deleted with the lost TOTP and the TOTP and
-// recovery-code failure records, journalling EventRecoveryCodeUsed. Nothing for a ticket
+// recovery-code failure records, and every session of u ends, journalling
+// EventRecoveryCodeUsed and EventUserSessionsRevoked. It runs in bind,
+// before the Update writes the finish's own session. Nothing for a ticket
 // no recovery code moved.
 func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry *pending, u *access.User, actor EventActor) error {
 	if entry.ticket.recovered == (access.HashKey{}) {
@@ -358,7 +360,13 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
 		return err
 	}
+	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")
+	if endErr != nil {
+		return endErr
+	}
+	slices.Sort(ended)
 	j.add(Event{Kind: EventRecoveryCodeUsed, At: s.now(), UserID: u.ID, Actor: actor})
+	s.addRevoked(j, u.ID, ended, actor)
 	return nil
 }
 
