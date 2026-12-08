@@ -16,19 +16,17 @@ import (
 func TestAuditRefusalCarriesIP(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cases := []struct {
-		name, route, kind, reason string
-		edit                      func(*http.Request)
+		name, route, kind, reason, body string
+		cookies                         []*http.Cookie
 	}{
-		{"guard_refusal", "authStepUpPassword", "stepup.failure", "required", func(*http.Request) {}},
-		{"cross_origin", "authLoginPassword", "login.failure", "cross_origin", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }},
+		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(access.NewSecret("no-such-session"))}},
+		{"operation_refusal", "authLoginPassword", "login.failure", "invalid_credentials", jsonBody(t, LoginRequest{Username: "nobody", Password: testPassword}), nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before := len(e.audits.all())
 			rt := e.route(t, tc.route)
-			r := request(rt, jsonBody(t, PasswordRequest{Password: testPassword}))
-			tc.edit(r)
-			do(rt, r)
+			do(rt, request(rt, tc.body, tc.cookies...))
 			events := e.audits.all()[before:]
 			if len(events) != 1 || events[0].Kind != tc.kind || events[0].Reason != tc.reason || events[0].IP != "192.0.2.1" {
 				t.Errorf("events %+v, want one %s %s from 192.0.2.1", events, tc.kind, tc.reason)
@@ -137,25 +135,84 @@ func TestAuditInternalReason(t *testing.T) {
 	}
 }
 
-// ASVS 5.0 V16.3.1 and V16.3.2: every refused request is logged. On every
-// route, a request with a method the route does not serve reaches
-// Config.Audit as one failure event, named for the route's shared audit name
-// where it has one and for the route otherwise.
+// ASVS 5.0 V16.3.1 and V16.3.2 and the standard's rule 10.5: every refusal
+// of a request whose credential was read is recorded. On every route, an
+// operation that refuses a signed-in admin reaches Config.Audit as one
+// failure event, named for the route's shared audit name where it has one
+// and for the route otherwise.
 func TestEveryRouteAudits(t *testing.T) {
+	c := newCensus(t, true, false)
+	c.stub.Store(true)
+	for _, rt := range c.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
+			c.passing(t, rt).send(r)
+			before := len(c.audits.all())
+			do(rt, r)
+			events := c.audits.all()[before:]
+			want := cmp.Or(specNamed(t, rt.Name).audit, rt.Name) + ".failure"
+			if len(events) != 1 || events[0].Kind != want || events[0].IP != "192.0.2.1" {
+				t.Errorf("events %+v, want one %s from 192.0.2.1", events, want)
+			}
+		})
+	}
+}
+
+// The standard's rule 10.5: a refusal made before any credential is read
+// goes to the request log with its status and code, never to Config.Audit:
+// a wrong method, a plain request, a cross-origin one, one with no
+// credential, and a malformed one on a public route, whose credential is in
+// the body it could not read. Once a session was read, a malformed request
+// and a stale session are recorded.
+func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	session, stale := e.sessionCookie(t, "alice"), e.cookie(access.NewSecret("no-such-session"))
+	type refusal struct {
+		name    string
+		edit    func(*http.Request)
+		code    access.Code
+		audited bool
+	}
 	for _, rt := range e.h.Routes() {
 		t.Run(rt.Name, func(t *testing.T) {
-			before := len(e.audits.all())
-			r := request(rt, "")
-			r.Method = http.MethodPut
-			if rt.Method == http.MethodPut {
-				r.Method = http.MethodPost
+			public, hasBody := rt.Class == ClassPublic, bodyLimit(specNamed(t, rt.Name)) > 0
+			cases := []refusal{{"wrong_method", func(r *http.Request) { r.Method = http.MethodPatch }, access.CodeMethodNotAllowed, false}}
+			if rt.Name != "authState" {
+				cases = append(cases, refusal{"plain", func(r *http.Request) { r.TLS = nil; r.AddCookie(session) }, access.CodeHTTPSRequired, false})
 			}
-			do(rt, r)
-			events := e.audits.all()[before:]
-			want := cmp.Or(specNamed(t, rt.Name).audit, rt.Name) + ".failure"
-			if len(events) != 1 || events[0].Kind != want || events[0].Reason != "method_not_allowed" || events[0].IP != "192.0.2.1" {
-				t.Errorf("events %+v, want one %s method_not_allowed from 192.0.2.1", events, want)
+			if rt.Method != http.MethodGet {
+				cases = append(cases, refusal{"cross_origin", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site"); r.AddCookie(session) }, access.CodeCrossOrigin, false})
+			}
+			if hasBody && public {
+				cases = append(cases, refusal{"malformed", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, access.CodeBadRequest, false})
+			}
+			if !public {
+				cases = append(cases,
+					refusal{"no_credential", func(*http.Request) {}, access.CodeAuthRequired, false},
+					refusal{"stale_session", func(r *http.Request) { r.AddCookie(stale) }, access.CodeSessionExpired, true})
+			}
+			if hasBody && !public {
+				cases = append(cases, refusal{"malformed_after_session", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain"); r.AddCookie(session) }, access.CodeBadRequest, true})
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
+					tc.edit(r)
+					errsBefore, auditsBefore := len(e.errs.all()), len(e.audits.all())
+					w := do(rt, r)
+					errs, events := e.errs.all()[errsBefore:], e.audits.all()[auditsBefore:]
+					if len(errs) != 1 || errs[0].Code != tc.code {
+						t.Fatalf("status %d errors %+v, want one %s", w.Code, errs, tc.code)
+					}
+					want := cmp.Or(specNamed(t, rt.Name).audit, rt.Name) + ".failure"
+					switch {
+					case tc.audited && (len(events) != 1 || events[0].Kind != want):
+						t.Errorf("events %+v, want one %s", events, want)
+					case !tc.audited && len(events) != 0:
+						t.Errorf("events %+v, want none: the request log records this refusal", events)
+					}
+				})
 			}
 		})
 	}

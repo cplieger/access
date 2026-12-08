@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/warnlimit"
@@ -196,16 +197,7 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 // counting each credential's carrier rather than its verifier's answer keeps
 // a planted cookie or a second header line from choosing the principal.
 func (a *Authenticator) mixedCredentials(r *http.Request) bool {
-	if len(r.CookiesNamed(a.cfg.Cookie.CookieName())) == 0 {
-		return false
-	}
-	for _, v := range r.Header.Values("Authorization") {
-		// RFC 9110 sec. 11.1: the auth-scheme is case-insensitive.
-		if scheme, _, _ := strings.Cut(v, " "); strings.EqualFold(scheme, "Bearer") {
-			return true
-		}
-	}
-	return false
+	return len(r.CookiesNamed(a.cfg.Cookie.CookieName())) > 0 && bearer.Sent(r.Header)
 }
 
 // warnUnlistedProxy logs when ca is not Secure but r's first

@@ -16,7 +16,7 @@ A request is plain when the `ClientAddr.Secure` your resolver answers is false, 
 
 Serve your app's own port over HTTPS too, with a self-signed certificate when it has no other. That is the admin's way in while the reverse proxy is down: `https://<address>:<port>`, past the browser's certificate warning, signs in as the proxy's address does. A client that reached the app over plain HTTP, a LAN script or a Prometheus scraper with an API key included, moves to an HTTPS address.
 
-Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to. It grants nothing, and `Rules.Validate` checks only its form.
+Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to, and list your app's other public addresses in `Rules.Origins`. `Rules.Validate` checks only their form. Both are origins an unsafe request may name in its `Origin` header when its browser sends no `Sec-Fetch-Site` ([Rules](configuration.md#rules)); they grant nothing else.
 
 ## What the screens learn
 
@@ -26,7 +26,7 @@ Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to. It gran
 - `password_login` and `passkeys` are each offered and admitted over this transport, so both are false over plain HTTP.
 - `oidc_provider` is the single sign-on provider's display name, the mapped `oidc.Config.Name`, present whenever single sign-on is wired and its provider is built, over either transport. It names the provider and does not say single sign-on is offered: the provider button shows only when `oidc_provider` is present and `https_required` does not list `oidc`. When `oidc_provider` is absent, copy says "single sign-on".
 - `https_required` lists what HTTPS would add, from `password`, `setup`, `passkeys` and `oidc` in that order: only a method the app offers, and `setup` only while setup is still required. It is `[]` on a secure request.
-- `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. It is a link only, and nothing trusts it ([Rules](configuration.md#rules)).
+- `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. On the screen it is a link only ([Rules](configuration.md#rules)).
 
 A plain screen therefore shows no form: it says "This app needs HTTPS" and links to `https_origin` when present. `looksLikeTemporaryPassword` in [`@cplieger/access`](../web/README.md) lets a screen refuse to send a value it recognises as a temporary password ([Keeping it off plain HTTP](totp.md#keeping-it-off-plain-http)).
 

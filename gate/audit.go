@@ -16,10 +16,6 @@ const (
 	kindForbidden = "gate.forbidden"
 )
 
-// reasonCrossOrigin is the gate.forbidden reason that is not a class
-// refusal's code.
-const reasonCrossOrigin = "cross_origin"
-
 // auditUnauthenticated reports the Authenticate error err the gate answers
 // with code: a refused credential is gate.failure with the verifier's
 // reason. No credential, a 503

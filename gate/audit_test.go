@@ -41,9 +41,10 @@ func (l *auditLog) all() []access.AuditEvent {
 // httptest.NewRequest's RemoteAddr, which the default ClientAddr reads.
 const testIP = "192.0.2.1"
 
-// TestAudit: one audit event per refusal of a
-// presented credential, with its kind, reason and fields, and none for a
-// request with no credential, a 503, an admitted request or a route miss.
+// TestAudit: one audit event per refusal of a presented credential, with
+// its kind, reason and fields, and none for a request with no credential, a
+// 503, an admitted request, a route miss or a cross-origin refusal, which
+// the standard's rule 10.5 leaves to the request log.
 func TestAudit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -80,7 +81,8 @@ func TestAudit(t *testing.T) {
 		{name: "scope_required", path: "/key/read", creds: []cred{keyNoneCred}, want: forbidden("scope_required", access.MethodAPIKey, f.userID, f.keyNoneID)},
 		{name: "forbidden", path: "/scoped", creds: []cred{agentCred}, want: forbidden("forbidden", agentMethod, 900, 0)},
 		{name: "forbidden_bypass", path: "/scoped", bypass: true, want: forbidden("forbidden", access.MethodBypass, 0, 0)},
-		{name: "cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}, want: forbidden("cross_origin", "", 0, 0)},
+		{name: "none_cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}},
+		{name: "none_cross_origin_neither_header", method: http.MethodPost, path: "/scoped", creds: []cred{sessionCred, nonBrowser}},
 		{name: "mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}, want: failure("mixed_credentials", "", 0)},
 		{name: "none_no_credential", path: "/sess", creds: []cred{noCred}},
 		{name: "none_store_down", path: "/sess", creds: []cred{withAgent("down")}},
@@ -209,7 +211,7 @@ func TestGateResolvesClientOnce(t *testing.T) {
 		{name: "admitted", path: "/sess", creds: []cred{sessionCred}, status: http.StatusOK},
 		{name: "forbidden", path: "/key", creds: []cred{sessionCred}, status: http.StatusForbidden, audit: true},
 		{name: "refused_credential", path: "/key", creds: []cred{unknownKey}, status: http.StatusUnauthorized, audit: true},
-		{name: "cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}, status: http.StatusForbidden, audit: true},
+		{name: "cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}, status: http.StatusForbidden},
 		{name: "public", path: "/pub", status: http.StatusOK},
 		{name: "not_found", path: "/nothing", status: http.StatusNotFound},
 	} {

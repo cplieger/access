@@ -275,6 +275,26 @@ func (s *Service) Shutdown(ctx context.Context) error {
 // Authenticator returns Config.Authenticator.
 func (s *Service) Authenticator() *access.Authenticator { return s.authn }
 
+// Origins answers the origins an unsafe request may name in its Origin
+// header when it sends no Sec-Fetch-Site: Rules.HTTPSOrigin and
+// Rules.Origins as Config.Rules returns them now, none while they are
+// invalid. Give it to gate.Config.Origins so the app's rows admit what the
+// auth routes admit.
+func (s *Service) Origins() []access.Origin {
+	r, err := s.loadRules()
+	if err != nil {
+		return nil
+	}
+	var out []access.Origin
+	for _, raw := range append([]string{r.HTTPSOrigin}, r.Origins...) {
+		// An unset HTTPSOrigin is "", which ParseOrigin refuses.
+		if o, err := access.ParseOrigin(raw); err == nil {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // AdminScope returns Config.AdminScope.
 func (s *Service) AdminScope() string { return s.adminScope }
 

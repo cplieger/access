@@ -4,7 +4,7 @@ These features are left out of access on purpose, and they are not planned. This
 
 | Feature | Reason and alternative |
 | --- | --- |
-| A CSRF token | Go's standard library refuses a cross-origin request with any method other than GET, HEAD or OPTIONS, judged from its `Sec-Fetch-Site` and `Origin` headers, with no token. Wrap your handlers in [`http.CrossOriginProtection`](https://pkg.go.dev/net/http#CrossOriginProtection) |
+| A CSRF token | Every unsafe auth route, and every unsafe `gate.Session` and `gate.Scoped` row, refuses a request with any method other than GET, HEAD or OPTIONS unless it carries `Sec-Fetch-Site: same-origin` or an `Origin` equal to one of your configured origins, with no token ([Guarding your own routes](gate.md#the-classes)). Serve your own cookie-authenticated writes through `access/gate` |
 | Several processes over one store | Every read-check-write decision runs inside one `Store.Update`, whose serialisability your store guarantees, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process. Run one process per store, as a bbolt or single-file store already requires |
 | OIDC token refresh | The library handles sign-in, not long-lived API access. Use an `oauth2.TokenSource` from `golang.org/x/oauth2` |
 | A registry of several OIDC providers | `account.Config.OIDC` wires one `oidc.Provider`, so `account` and `accesshttp` sign in through one identity provider. To offer several, put one identity provider in front that brokers the others |

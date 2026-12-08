@@ -53,9 +53,15 @@ type Config struct {
 	// and each refusal a handler makes through [Refuse], synchronously,
 	// before Errors runs: gate.failure for a 401 or a cookie and a key on
 	// one request, and gate.forbidden for a 403 or a handler's refusal. A
-	// request with no credential, a 503 and auth_https_required, which
-	// refuses the transport, send none. Nil is none.
+	// request with no credential, a 503, and the refusals made before any
+	// credential is read (auth_https_required, auth_cross_origin, a 404 and
+	// a 405) send none. Nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
+	// Origins answers the origins an unsafe request on a Session or Scoped
+	// row may name in its Origin header when it sends no Sec-Fetch-Site,
+	// asked per such request; account's Service.Origins makes the rows admit
+	// what the auth routes admit. Nil is none.
+	Origins func() []access.Origin
 	// Logger receives the gate's log lines; nil is slog.Default() at each
 	// call.
 	Logger *slog.Logger
@@ -103,6 +109,9 @@ func New(cfg Config, routes []Route, handlers map[string]http.Handler) (*Gate, e
 	if cfg.Allow == nil {
 		cfg.Allow = defaultAllow
 	}
+	if cfg.Origins == nil {
+		cfg.Origins = func() []access.Origin { return nil }
+	}
 	g := &Gate{cfg: cfg, mux: http.NewServeMux(), methods: tableMethods(routes)}
 	for i := range routes {
 		if err := register(g.mux, g.row(&routes[i], handlers[routes[i].Name])); err != nil {
@@ -124,9 +133,8 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 	}
 	if crossChecked(rt) {
 		rw.serve = crossorigin.Guard(rw.serve, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			g.audit(r, &access.AuditEvent{Kind: kindForbidden, Reason: reasonCrossOrigin})
 			g.refuse(w, r, "", access.NewError(access.CodeCrossOrigin, "", errCrossOrigin))
-		}))
+		}), g.cfg.Origins, true)
 	}
 	return rw
 }

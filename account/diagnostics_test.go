@@ -187,6 +187,7 @@ func TestDiagnosticsCarryNoForeignText(t *testing.T) {
 	}{
 		{"rules_origin", "HTTPSOrigin", account.Rules{HTTPSOrigin: "https://access:hunter2@app.example.com"}}, // gitleaks:allow (test fixture)
 		{"rules_scope", "Scopes", account.Rules{Scopes: []string{"read", "hunter2 \"x\""}}},
+		{"rules_origins", "Origins", account.Rules{Origins: []string{"https://access:hunter2@app.example.com"}}}, // gitleaks:allow (test fixture)
 		{"rules_role", "Provisioning", account.Rules{Provisioning: account.Provisioning{Role: "hunter2"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

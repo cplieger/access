@@ -398,12 +398,6 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			return start(t, e, jsonBody(t, RedirectRequest{Redirect: "/" + strings.Repeat("a", 512)}))
 		}}
-		out[scenarioKey{route, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			r := start(t, e, jsonBody(t, RedirectRequest{}))
-			r.Header.Set("Sec-Fetch-Site", "none")
-			return r
-		}}
 		out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			return start(t, e, jsonBody(t, RedirectRequest{}))
 		}}
@@ -434,12 +428,6 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		r := confirmPost(t, e, true)
 		e.shutdown(t)
-		return r
-	}}
-	out[scenarioKey{confirm, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		r := confirmPost(t, e, true)
-		r.Header.Set("Sec-Fetch-Site", "none")
 		return r
 	}}
 	out[scenarioKey{confirm, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {

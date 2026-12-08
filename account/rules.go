@@ -114,9 +114,13 @@ type Rules struct {
 	KeyPrefix string
 	// HTTPSOrigin is the app's HTTPS address, "https://host[:port]", which
 	// State answers on a plain request so its screen can link there, and a
-	// temporary-password issue answers beside the secret. It grants nothing;
-	// Validate checks only its form. Empty means none.
+	// temporary-password issue answers beside the secret. With Origins it is
+	// what Service.Origins answers; Validate checks only its form. Empty
+	// means none.
 	HTTPSOrigin string
+	// Origins are the app's other public addresses, each an https origin in
+	// HTTPSOrigin's canonical form, such as the URL a reverse proxy serves.
+	Origins []string
 	// ForbiddenWords join the username in the password context check.
 	ForbiddenWords []string
 	// Scopes is the key-scope vocabulary; CreateAPIKey refuses any other.
@@ -228,9 +232,9 @@ const (
 )
 
 // Validate checks every bounded field, KeyPrefix, Scopes, OIDCAdmission,
-// Provisioning, Registration and HTTPSOrigin's form. The error is a
-// *RulesError naming the field, which matches ErrRulesInvalid. The zero
-// Rules are valid.
+// Provisioning, Registration, and HTTPSOrigin's and Origins' form. The
+// error is a *RulesError naming the field, which matches ErrRulesInvalid.
+// The zero Rules are valid.
 func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
 	switch {
 	case r.RecentAuth != 0 && r.RecentAuth < minRecentAuth:
@@ -261,10 +265,18 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 	return r.validateOrigin()
 }
 
-// validateOrigin is Validate's HTTPSOrigin check: its form.
+// originForm is the reason a value is not an origin Validate accepts.
+const originForm = "not an https origin in its canonical form, https://host or https://host:port"
+
+// validateOrigin is Validate's HTTPSOrigin and Origins check: their form.
 func (r *Rules) validateOrigin() error {
 	if r.HTTPSOrigin != "" && !isHTTPSOrigin(r.HTTPSOrigin) {
-		return &RulesError{Field: "HTTPSOrigin", Reason: "not an https origin in its canonical form, https://host or https://host:port"}
+		return &RulesError{Field: "HTTPSOrigin", Reason: originForm}
+	}
+	for i, o := range r.Origins {
+		if !isHTTPSOrigin(o) {
+			return &RulesError{Field: "Origins", Reason: fmt.Sprintf("entry %d is %s", i, originForm)}
+		}
 	}
 	return nil
 }

@@ -206,6 +206,7 @@ func serveSecret(t *testing.T, rt accesshttp.Route, tc secretCase, body map[stri
 	r := httptest.NewRequest(rt.Method, "https://app.example.com"+rt.Path, strings.NewReader(string(raw)))
 	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Origin", "https://app.example.com")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	if tc.cookie != nil {
 		r.AddCookie(tc.cookie)
 	}

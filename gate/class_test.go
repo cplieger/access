@@ -263,7 +263,7 @@ func TestCrossOrigin(t *testing.T) {
 	if a := do(t, f, g, http.MethodPost, "/sess", sessionCred, func(_ *fixture, r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") }); a.status != http.StatusOK {
 		t.Errorf("same-origin POST /sess = %d %q, want 200", a.status, a.code)
 	}
-	if a := do(t, f, g, http.MethodPost, "/scoped", keyReadCred); a.status != http.StatusOK {
+	if a := do(t, f, g, http.MethodPost, "/scoped", keyReadCred, nonBrowser); a.status != http.StatusOK {
 		t.Errorf("Bearer POST /scoped = %d %q, want 200", a.status, a.code)
 	}
 	if a := do(t, f, g, http.MethodGet, "/sess", sessionCred, crossSite); a.status != http.StatusOK {
@@ -347,6 +347,7 @@ func TestPlainRefusedEveryClass(t *testing.T) {
 				t.Parallel()
 				reads := &atomic.Int64{}
 				r := httptest.NewRequestWithContext(t.Context(), rt.Method, "http://example.com"+rt.Path, countedBody{reads})
+				r.Header.Set("Sec-Fetch-Site", "same-origin")
 				c(f, r)
 				a := serve(t, g, r)
 				if a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired {

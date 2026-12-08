@@ -3,7 +3,6 @@ package accesshttp
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -19,7 +18,7 @@ func serveOIDCStartSignIn(h *Handler, c *call) error {
 }
 
 func serveOIDCStartLink(h *Handler, c *call) error {
-	req, err := sessionFlowRequest(c)
+	req, err := decodeJSON[RedirectRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
@@ -32,7 +31,7 @@ func serveOIDCStartLink(h *Handler, c *call) error {
 }
 
 func serveOIDCStartStepUp(h *Handler, c *call) error {
-	req, err := sessionFlowRequest(c)
+	req, err := decodeJSON[RedirectRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
@@ -45,9 +44,6 @@ func serveOIDCStartStepUp(h *Handler, c *call) error {
 }
 
 func serveOIDCStartConfirm(h *Handler, c *call) error {
-	if err := sameOriginFetch(c); err != nil {
-		return err
-	}
 	authURL, err := h.acct.OIDCStartConfirm(c.client, c.w, c.r)
 	if err != nil {
 		return err
@@ -59,9 +55,6 @@ func serveOIDCStartConfirm(h *Handler, c *call) error {
 // serveInviteAcceptOIDC begins an invite's acceptance by OIDC; the
 // invite's hash travels sealed in the flow cookie.
 func serveInviteAcceptOIDC(h *Handler, c *call) error {
-	if err := sameOriginFetch(c); err != nil {
-		return err
-	}
 	req, err := decodeJSON[TokenRequest](c.w, c.r)
 	if err != nil {
 		return err
@@ -76,25 +69,6 @@ func serveInviteAcceptOIDC(h *Handler, c *call) error {
 	}
 	c.answer(OIDCStartResponse{URL: authURL})
 	return nil
-}
-
-// sameOriginFetch refuses a Sec-Fetch-Site other than same-origin, which
-// the provider's begin refuses for every intent but sign-in; the check is
-// the handler's own, because CrossOriginProtection admits "none".
-func sameOriginFetch(c *call) error {
-	if site, sent := c.r.Header["Sec-Fetch-Site"]; sent && !slices.Equal(site, []string{"same-origin"}) {
-		return errCrossOrigin
-	}
-	return nil
-}
-
-// sessionFlowRequest is a link or step-up start's body, read once
-// sameOriginFetch admits the request.
-func sessionFlowRequest(c *call) (RedirectRequest, error) {
-	if err := sameOriginFetch(c); err != nil {
-		return RedirectRequest{}, err
-	}
-	return decodeJSON[RedirectRequest](c.w, c.r)
 }
 
 // serveOIDCCallback answers every outcome with a redirect, so it returns

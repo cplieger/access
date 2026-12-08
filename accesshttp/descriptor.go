@@ -283,8 +283,8 @@ func reasonStrings[R ~string](rs []R) []string {
 }
 
 // oidcSessionStartAnswers are the link and step-up starts' answers: the
-// begin's cross-origin and redirect refusals, and no limiter charge.
-var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeCrossOrigin, access.CodeOIDCUnavailable).
+// begin's redirect refusal, and no limiter charge.
+var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOIDCUnavailable).
 	with(access.CodeBadRequest, ReasonRedirectTooLong)
 
 // opAnswers is the codes each account operation's errors map to, with
@@ -376,7 +376,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"OIDCStartLink":    oidcSessionStartAnswers,
 	"OIDCStartStepUp":  oidcSessionStartAnswers,
-	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeCrossOrigin, access.CodeOIDCUnavailable, access.CodeNotFound),
+	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeOIDCUnavailable, access.CodeNotFound),
 	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeOIDCUnavailable, access.CodeNotFound, access.CodePersonRequired).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).

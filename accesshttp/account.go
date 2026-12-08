@@ -15,6 +15,7 @@ import (
 // a test stands a fake in its place to drive every sentinel on every route.
 type accountAPI interface {
 	Authenticator() *access.Authenticator
+	Origins() []access.Origin
 	AdminScope() string
 	ManageUsersScope() string
 	CreateKeysScope() string

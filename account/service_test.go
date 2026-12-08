@@ -320,6 +320,7 @@ func TestRulesValidate(t *testing.T) {
 		{HTTPSOrigin: "https://grelot.example:8443"},
 		{HTTPSOrigin: "https://[2001:db8::1]:8443"},
 		{HTTPSOrigin: "https://[::1]"},
+		{Origins: []string{"https://grelot.example", "https://grelot.example:8443"}},
 	}
 	for i, r := range valid {
 		if err := r.Validate(); err != nil {
@@ -376,6 +377,11 @@ func TestRulesValidate(t *testing.T) {
 		"origin_ipv4_short":         {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://1.2.3"}},
 		"origin_ipv6_uncompressed":  {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://[0:0:0:0:0:0:0:1]"}},
 		"origin_ipv6_mapped_dotted": {field: "HTTPSOrigin", r: account.Rules{HTTPSOrigin: "https://[::ffff:1.2.3.4]"}},
+		"origins_http":              {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example", "http://grelot.example"}}},
+		"origins_path":              {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example/x"}}},
+		"origins_default_port":      {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example:443"}}},
+		"origins_upper_host":        {field: "Origins", r: account.Rules{Origins: []string{"https://Grelot.example"}}},
+		"origins_empty":             {field: "Origins", r: account.Rules{Origins: []string{""}}},
 	} {
 		err := tc.r.Validate()
 		var re *account.RulesError

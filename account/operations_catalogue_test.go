@@ -16,6 +16,7 @@ var notOperations = map[string]string{
 	"ManageUsersScope":       "accessor of Config.ManageUsersScope",
 	"CreateKeysScope":        "accessor of Config.CreateKeysScope",
 	"Authenticator":          "accessor of Config.Authenticator",
+	"Origins":                "a read of the Rules' origins for the cross-origin check; reads no store and asks no Policy (TestServiceOrigins)",
 	"RequireKeyScope":        "principal guard for accesshttp's key_scope class; reads no store",
 	"RequireKeyPermission":   "principal guard for accesshttp's key_permission class; reads no store",
 	"RequireRecentAuth":      "principal guard for accesshttp's recent_auth class; reads no store",
