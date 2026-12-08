@@ -63,7 +63,7 @@ A value stored before this check is read back as it is; only a write must pass.
 
 `ValidateSession` checks a session against a `SessionTimeouts` value holding the idle and absolute timeouts. A session's own `IdleCap` and `AbsoluteCap` lower them. `SessionDeadlines` returns the two instants after which the session expires. Fill both timeouts. A zero field expires every session, so a mistake locks users out instead of letting them in.
 
-The session verifier inside `Authenticator` refuses a session whose user is disabled or missing, and a session past its idle or absolute deadline, which `ValidateSession` decides. A store failure is `ErrAuthBackend`, which `ErrorFor` answers with a 503.
+The session verifier inside `Authenticator` refuses a session whose user is disabled or missing, and a session past its idle or absolute deadline, which `ValidateSession` decides. An Authenticator an `account.Service` was built over also refuses, as expired, a session whose `MultiFactor` is false while that Service's `Rules.RequireSecondFactor` holds. A store failure is `ErrAuthBackend`, which `ErrorFor` answers with a 503.
 
 ## One-time tokens
 

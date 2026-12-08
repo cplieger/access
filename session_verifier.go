@@ -4,12 +4,24 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/warnlimit"
 )
+
+func init() {
+	sessionrule.Install = func(authn any, required func() bool) {
+		a, ok := authn.(*Authenticator)
+		if !ok {
+			panic(fmt.Sprintf("access: sessionrule.Install given a %T, want an *Authenticator", authn))
+		}
+		a.sessions.multiFactor.Store(&required)
+	}
+}
 
 // The session verifier's "presented but unusable" answers.
 var (
@@ -23,8 +35,12 @@ type sessionVerifier struct {
 	store AuthenticatorStore
 	cfg   *Config
 	// now is the verifier's only clock.
-	now  func() time.Time
-	warn warnlimit.Limiter
+	now func() time.Time
+	// multiFactor reports whether every session must have proved two
+	// factors: account's rule, installed through sessionrule.Install; nil
+	// until then.
+	multiFactor atomic.Pointer[func() bool]
+	warn        warnlimit.Limiter
 }
 
 // verify grants the session the request's one session cookie names. No
@@ -76,6 +92,9 @@ func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time)
 	if ValidateSession(sess, ts, now) != nil {
 		return nil, nil, ts, failreason.Wrap(errSessionExpired, failreason.SessionExpired)
 	}
+	if !sess.MultiFactor && v.multiFactorRequired() {
+		return nil, nil, ts, failreason.Wrap(errSessionExpired, failreason.SecondFactorRule)
+	}
 	user, found, err := v.store.UserByID(ctx, sess.UserID)
 	if err != nil {
 		return nil, nil, ts, fmt.Errorf("%w: %w", ErrAuthBackend, err)
@@ -85,6 +104,12 @@ func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time)
 		return nil, nil, ts, failreason.Wrap(errSessionGone, failreason.AccountDisabled)
 	}
 	return sess, user, ts, nil
+}
+
+// multiFactorRequired is the installed rule's answer now.
+func (v *sessionVerifier) multiFactorRequired() bool {
+	required := v.multiFactor.Load()
+	return required != nil && (*required)()
 }
 
 // activityDue reports whether this request writes sess's activity: once the

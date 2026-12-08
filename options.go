@@ -43,7 +43,8 @@ type Config struct {
 	// after one that found it off, the first included, logs a WARN.
 	Bypass func() bool
 	// TimeoutSource is read on every verification, so a hot-reloaded value
-	// applies without a new Authenticator. Each non-positive field it
+	// applies without a new Authenticator, within each session's own
+	// IdleCap and AbsoluteCap. Each non-positive field it
 	// returns falls back to IdleTimeout or AbsTimeout, and ActivityThrottle's
 	// clamp applies to the idle timeout it returns.
 	TimeoutSource func() SessionTimeouts

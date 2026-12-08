@@ -116,8 +116,9 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 		reenabled bool
 	)
 	out, err := s.signIn(ctx, r, c, &sessionOp{
-		method: access.MethodPassword,
-		gate:   admission{limit: s.stepAttempt(c, &entry)},
+		method:      access.MethodPassword,
+		multiFactor: true,
+		gate:        admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
 			ch = s.newCodeCheck(res, &entry.user, code)
 			ch.missing = access.ErrTokenInvalid
@@ -267,8 +268,9 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	}
 	var asserted wiring.PasskeyAssertion
 	out, err := s.signIn(ctx, r, c, &sessionOp{
-		method: access.MethodPassword,
-		gate:   admission{limit: s.stepAttempt(c, &entry)},
+		method:      access.MethodPassword,
+		multiFactor: true,
+		gate:        admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
 			var verifyErr error
 			if asserted, verifyErr = s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {

@@ -19,7 +19,8 @@ type Config struct {
 	Store  Store
 	Policy Policy // RolePolicy or SingleOwnerPolicy, or the app's own
 	// Authenticator owns the session cookie and timeouts; account reads both
-	// from it and holds no copy.
+	// from it and holds no copy. New installs the Service's second-factor
+	// rule into it, so one Authenticator serves one Service.
 	Authenticator *access.Authenticator
 	Hasher        *access.Hasher
 	Limiter       *ratelimit.Limiter
@@ -29,7 +30,10 @@ type Config struct {
 	// callback sets; nil is an ephemeral sealer, whose links a restart
 	// drops, and a non-nil Sealer must hold a key.
 	PendingSealer *access.Sealer
-	Rules         func() Rules // read once per operation, again in a single sign-on write's Update (hot reload)
+	// Rules is read once per operation, again in a single sign-on write's
+	// Update, and at each verification of a session whose sign-in proved no
+	// second factor (hot reload), so it must not block.
+	Rules func() Rules
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig

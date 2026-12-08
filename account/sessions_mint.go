@@ -29,9 +29,12 @@ type draft struct {
 
 // newDraft builds the session of op's method that createSession
 // writes for c: a 128-bit hex ID, a fresh token, c's transport, the sanitised
-// user agent, c's IP, the per-session caps from one Rules.SessionCaps call,
-// keeping only positive values, and AuthTime now, or for MethodOIDC
-// proofTime of op.authTime; a passkey operation's fill sets its own.
+// user agent, c's IP, op.multiFactor, AuthTime now, or for MethodOIDC
+// proofTime of op.authTime (a passkey operation's fill sets its own), and as
+// its caps the Authenticator's timeouts now, each lowered to a positive
+// value one Rules.SessionCaps call returns. A cap only ever lowers a limit
+// (access.SessionDeadlines), so a timeout raised later never revives a
+// session past the one it was created under.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
@@ -49,14 +52,21 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		CreatedAt:    now,
 		LastActivity: now,
 		AuthTime:     authTime,
+		MultiFactor:  op.multiFactor,
 	}}
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
 	}
+	ts := s.authn.Timeouts()
+	d.session.IdleCap, d.session.AbsoluteCap = ts.Idle, ts.Absolute
 	if r.SessionCaps != nil {
 		idle, absolute := r.SessionCaps(ctx, c, op.method)
-		d.session.IdleCap = max(idle, 0)
-		d.session.AbsoluteCap = max(absolute, 0)
+		if idle > 0 {
+			d.session.IdleCap = min(d.session.IdleCap, idle)
+		}
+		if absolute > 0 {
+			d.session.AbsoluteCap = min(d.session.AbsoluteCap, absolute)
+		}
 	}
 	return d
 }
@@ -199,6 +209,11 @@ type sessionOp struct {
 	// the provider stated none; newDraft reads it for that method only.
 	authTime time.Time
 	method   access.Method
+	// multiFactor is whether the operation's proof is two factors: a
+	// passkey, or a password with a second step or an enrolment. A single
+	// sign-on operation's fill sets the session's from the decision of its
+	// Update instead.
+	multiFactor bool
 }
 
 // createSession is signIn for an operation with no pend.

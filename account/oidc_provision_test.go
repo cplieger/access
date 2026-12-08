@@ -453,7 +453,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 			defer mu.Unlock()
 			calls = append(calls, m)
 			if m == access.MethodOIDC {
-				return time.Hour, 0
+				return 30 * time.Minute, 0
 			}
 			return 0, 0
 		}
@@ -483,8 +483,8 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if got := taken(); !slices.Equal(got, []access.Method{access.MethodOIDC}) {
 		t.Errorf("SessionCaps calls at an OIDC sign-in = %v, want [oidc]", got)
 	}
-	if sess := storedSession(t, f.mem, alice.ID, out.SignedIn.Session.ID); sess.IdleCap != time.Hour {
-		t.Errorf("the OIDC session's IdleCap = %v, want the 1h its method was given", sess.IdleCap)
+	if sess := storedSession(t, f.mem, alice.ID, out.SignedIn.Session.ID); sess.IdleCap != 30*time.Minute {
+		t.Errorf("the OIDC session's IdleCap = %v, want the 30m its method was given", sess.IdleCap)
 	}
 	pr, err := f.authenticate(t.Context(), in.Token)
 	if err != nil {
@@ -503,7 +503,7 @@ func TestSessionCapsByMethod(t *testing.T) {
 	if got := taken(); len(got) != 0 {
 		t.Errorf("SessionCaps calls at two step-ups = %v, want none", got)
 	}
-	if sess := storedSession(t, f.mem, alice.ID, in.Session.ID); sess.IdleCap != 0 {
-		t.Errorf("the password session's IdleCap after an OIDC step-up = %v, want the 0 it was created with", sess.IdleCap)
+	if sess := storedSession(t, f.mem, alice.ID, in.Session.ID); sess.IdleCap != access.DefaultIdleTimeout {
+		t.Errorf("the password session's IdleCap after an OIDC step-up = %v, want the idle timeout it was created under", sess.IdleCap)
 	}
 }

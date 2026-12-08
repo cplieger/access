@@ -81,7 +81,8 @@ func (s *Service) SetupPasskeyFinish(ctx context.Context, c Client, ceremonyID s
 		cred  access.PasskeyCredential
 	)
 	return s.createSession(ctx, r, c, &sessionOp{
-		method: access.MethodPasskey,
+		method:      access.MethodPasskey,
+		multiFactor: true,
 		prepare: func(*ratelimit.Reservation) error {
 			var on bool
 			if set, on = r.passkeyOps(); !on {

@@ -323,6 +323,23 @@ func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 	return &http.Cookie{Name: cfg.CookieName(), Value: out.Token.Reveal()}
 }
 
+// provedTwoFactors marks every session of name as one whose sign-in proved
+// two factors, so it outlives the second-factor rule turning on.
+func (e *env) provedTwoFactors(t testing.TB, name string) {
+	t.Helper()
+	sessions, err := e.mem.SessionsByUserID(t.Context(), e.user(t, name).ID)
+	if err != nil {
+		t.Fatalf("SessionsByUserID: %v", err)
+	}
+	for _, s := range sessions {
+		next := s
+		next.MultiFactor = true
+		if err := e.mem.RotateSession(t.Context(), account.Rotation{ID: s.ID, UserID: s.UserID, ExpectHash: s.TokenHash, Next: next}); err != nil {
+			t.Fatalf("RotateSession: %v", err)
+		}
+	}
+}
+
 // specNamed returns the spec named name.
 func specNamed(t testing.TB, name string) *routeSpec {
 	t.Helper()

@@ -23,10 +23,12 @@ const rulesAgent = "rules-agent"
 // creationPath is one operation that creates a session. run arranges the
 // path's preconditions from localClient, then makes the creating call
 // from c, and returns the IDs of the sessions the signed-in user held
-// before it; nil for a user the call creates.
+// before it; nil for a user the call creates. multiFactor is whether its
+// proof is two factors, with no second factor required.
 type creationPath struct {
-	run  func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error)
-	name string
+	run         func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error)
+	name        string
+	multiFactor bool
 }
 
 // creationPaths are every operation that creates a session.
@@ -39,7 +41,7 @@ func creationPaths() []creationPath {
 			in, err := f.login(t.Context(), c, "alice", goodPassword)
 			return in, old, err
 		}},
-		{name: "passkey_login", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
+		{name: "passkey_login", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, u, dev)
@@ -66,7 +68,7 @@ func creationPaths() []creationPath {
 			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
-		{name: "setup_passkey", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
+		{name: "setup_passkey", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			id, body := f.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
 			in, err := f.svc.SetupPasskeyFinish(t.Context(), c, id, bytes.NewReader(body))
 			return in, nil, err
@@ -114,6 +116,11 @@ func TestSessionRulesEveryCreationPath(t *testing.T) {
 			got := storedSession(t, f.mem, in.User.ID, in.Session.ID)
 			if got.IdleCap != 30*time.Minute || got.AbsoluteCap != 12*time.Hour {
 				t.Errorf("stored caps = %v and %v, want 30m and 12h", got.IdleCap, got.AbsoluteCap)
+			}
+			// The standard's rule 1.4: the session records whether its
+			// sign-in proved two factors.
+			if got.MultiFactor != p.multiFactor || in.Session.MultiFactor != p.multiFactor {
+				t.Errorf("stored MultiFactor %t, answered %t, want %t", got.MultiFactor, in.Session.MultiFactor, p.multiFactor)
 			}
 			if now := sessionIDsOf(t, f.fixture, in.User.ID); !slices.Equal(now, []string{in.Session.ID}) {
 				t.Errorf("sessions after the call = %v, want only the new %s", now, in.Session.ID)
@@ -452,8 +459,9 @@ func TestNoUserCommitKeepsSlotEveryPath(t *testing.T) {
 
 // TestSessionCapsEveryCreation checks that SessionCaps is read at each
 // sign-in, so a change between two sign-ins changes only the second
-// session, and that the sweep ends a capped session at its capped deadline
-// beside an uncapped one, in one EventSessionsExpired.
+// session, which keeps the timeouts then in force, and that the sweep ends a
+// capped session at its capped deadline beside the other, in one
+// EventSessionsExpired.
 func TestSessionCapsEveryCreation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		week := 7 * 24 * time.Hour
@@ -484,8 +492,8 @@ func TestSessionCapsEveryCreation(t *testing.T) {
 		if s := storedSession(t, p.mem, u.ID, first.Session.ID); s.IdleCap != 30*time.Minute || s.AbsoluteCap != 12*time.Hour {
 			t.Errorf("the first session's caps = %v, %v after SessionCaps changed; want 30m and 12h kept", s.IdleCap, s.AbsoluteCap)
 		}
-		if s := storedSession(t, p.mem, u.ID, second.Session.ID); s.IdleCap != 0 || s.AbsoluteCap != 0 {
-			t.Errorf("the second session's caps = %v, %v; want none", s.IdleCap, s.AbsoluteCap)
+		if s := storedSession(t, p.mem, u.ID, second.Session.ID); s.IdleCap != week || s.AbsoluteCap != week {
+			t.Errorf("the second session's caps = %v, %v; want the week the timeouts gave", s.IdleCap, s.AbsoluteCap)
 		}
 
 		time.Sleep(29 * time.Minute)
@@ -499,7 +507,7 @@ func TestSessionCapsEveryCreation(t *testing.T) {
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		if ids := sessionIDsOf(t, p.fixture, u.ID); !slices.Equal(ids, []string{second.Session.ID}) {
-			t.Errorf("sessions past the capped idle deadline = %v, want only the uncapped %s", ids, second.Session.ID)
+			t.Errorf("sessions past the capped idle deadline = %v, want only the week-long %s", ids, second.Session.ID)
 		}
 		got := expiredEvents(p.fixture)
 		if len(got) != 1 || got[0].UserID != u.ID || !slices.Equal(got[0].SessionIDs, []string{first.Session.ID}) {
@@ -540,7 +548,8 @@ func TestSessionUserAgentStored(t *testing.T) {
 
 // OWASP Session Management Cheat Sheet, "Session Expiration": Rules.SessionCaps
 // may cap a session's idle limit above its absolute one. The sign-in keeps
-// both caps as given, and the absolute deadline is the one that ends it.
+// each cap lowered to the timeout in force, and the absolute deadline is the
+// one that ends it.
 func TestGuardSessionCapsEitherOrder(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{rules: rulesWith(func(r *account.Rules) {
@@ -554,8 +563,8 @@ func TestGuardSessionCapsEitherOrder(t *testing.T) {
 		t.Fatalf("sign-in under caps idle 2h, absolute 1h = %v, want a session", err)
 	}
 	s := storedSession(t, p.mem, u.ID, in.Session.ID)
-	if s.IdleCap != 2*time.Hour || s.AbsoluteCap != time.Hour {
-		t.Errorf("the session's caps = %v, %v; want 2h and 1h as SessionCaps gave them", s.IdleCap, s.AbsoluteCap)
+	if s.IdleCap != access.DefaultIdleTimeout || s.AbsoluteCap != time.Hour {
+		t.Errorf("the session's caps = %v, %v; want the 1h idle timeout and the 1h SessionCaps gave", s.IdleCap, s.AbsoluteCap)
 	}
 	s.LastActivity = s.CreatedAt.Add(59 * time.Minute)
 	if err := access.ValidateSession(&s, p.authn.Timeouts(), s.CreatedAt.Add(time.Hour+time.Second)); !errors.Is(err, access.ErrSessionExpired) {

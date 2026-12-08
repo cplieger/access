@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"hash"
+	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -61,6 +62,10 @@ func (s *Service) sweep(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	weak := s.sweepWeakSessions(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	tokens, err := s.store.CleanupExpiredOneTimeTokens(ctx, now)
 	if err != nil {
 		s.logger().Warn("account: expired-token sweep failed; retrying next tick", "err_class", errclass.Of(err))
@@ -82,7 +87,7 @@ func (s *Service) sweep(ctx context.Context) {
 		return
 	}
 	s.sweepLog(ctx, now)
-	s.logger().Info("account: sweep finished", "sessions", sessions, "tokens", tokens, "keys", keys, "registrations", registrations)
+	s.logger().Info("account: sweep finished", "sessions", sessions, "second_factor_sessions", weak, "tokens", tokens, "keys", keys, "registrations", registrations)
 }
 
 // sweepRegistrations deletes the accounts that have waited for approval
@@ -207,6 +212,74 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 		}
 	}
 }
+
+// sweepWeakSessions ends, while Rules.RequireSecondFactor holds, every
+// session whose sign-in proved no second factor, in one Update per user
+// holding one, which re-reads the rule and the sessions and journals
+// EventUserSessionsRevoked with LogDetailSecondFactorRule. A failed call
+// ends the leg for this tick. It returns how many sessions it ended.
+func (s *Service) sweepWeakSessions(ctx context.Context) int {
+	if !s.secondFactorRequired() {
+		return 0
+	}
+	users, err := s.store.ListUsers(ctx)
+	if err != nil {
+		s.logger().Warn("account: second-factor session sweep failed; retrying next tick", "err_class", errclass.Of(err))
+		return 0
+	}
+	ended := 0
+	for i := range users {
+		sessions, err := s.store.SessionsByUserID(ctx, users[i].ID)
+		if err == nil && slices.ContainsFunc(sessions, weakSession) {
+			var n int
+			n, err = s.endWeakSessions(ctx, users[i].ID)
+			ended += n
+		}
+		if err != nil {
+			s.logger().Warn("account: second-factor session sweep failed; retrying next tick", "user_id", users[i].ID, "err_class", errclass.Of(err))
+			return ended
+		}
+		if ctx.Err() != nil {
+			return ended
+		}
+	}
+	return ended
+}
+
+// endWeakSessions is sweepWeakSessions' Update for userID.
+func (s *Service) endWeakSessions(ctx context.Context, userID int64) (int, error) {
+	var ended []string
+	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
+		ended = nil
+		if !s.secondFactorRequired() {
+			return nil
+		}
+		sessions, err := tx.SessionsByUserID(ctx, userID)
+		if err != nil {
+			return err
+		}
+		for i := range sessions {
+			if !weakSession(sessions[i]) {
+				continue
+			}
+			if err := tx.DeleteSession(ctx, access.SessionRef{ID: sessions[i].ID, UserID: userID}); err != nil {
+				return err
+			}
+			ended = append(ended, sessions[i].ID)
+		}
+		if len(ended) > 0 {
+			j.addDetail(Event{Kind: EventUserSessionsRevoked, At: s.now(), UserID: userID, SessionIDs: ended}, LogDetailSecondFactorRule)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return len(ended), nil
+}
+
+// weakSession reports whether sess's sign-in proved no second factor.
+func weakSession(sess access.Session) bool { return !sess.MultiFactor } //nolint:gocritic // hugeParam: slices.ContainsFunc's element
 
 // sweepFailuresLogged is sweepFailures with its error logged at ERROR; it
 // reports whether the leg committed.

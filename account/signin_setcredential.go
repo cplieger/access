@@ -231,8 +231,9 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	}
 	var cred access.PasskeyCredential
 	out, signErr := s.signIn(ctx, r, c, &sessionOp{
-		method: access.MethodPassword,
-		gate:   admission{limit: s.stepAttempt(c, &entry)},
+		method:      access.MethodPassword,
+		multiFactor: true,
+		gate:        admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(*ratelimit.Reservation) error {
 			var regErr error
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())

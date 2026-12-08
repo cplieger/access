@@ -190,9 +190,10 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // signInResult is what one run of a sign-in's Update decided besides the
 // user it signs in.
 type signInResult struct {
-	sync    *Event // EventRoleSynced or EventRoleSyncSkipped
-	pending pendingLink
-	created bool
+	sync        *Event // EventRoleSynced or EventRoleSyncSkipped
+	pending     pendingLink
+	created     bool
+	multiFactor bool // Rules.proves under the Rules of the Update
 }
 
 // oidcSignIn signs in the user linked to claims.Identity, or provisions one,
@@ -211,6 +212,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 			res = signInResult{}
 			return s.oidcUserIn(ctx, tx, r, claims, &res)
 		},
+		fill: func(sess *access.Session) { sess.MultiFactor = res.multiFactor },
 		announce: func(j *journal, u *access.User, sess *access.Session) {
 			if res.created {
 				announceCreated(j, u, sess)
@@ -239,6 +241,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	if err != nil {
 		return nil, err
 	}
+	res.multiFactor = r.proves(claims)
 	u, found, err := userByOIDC(ctx, tx, claims.Identity)
 	switch {
 	case err != nil:
@@ -436,12 +439,16 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	if link.Invite != "" {
 		in, err = s.createPendingInvite(ctx, rules, c, &link, name)
 	} else {
+		var multiFactor bool
 		in, err = s.createSession(ctx, rules, c, &sessionOp{
 			method:   access.MethodOIDC,
 			authTime: link.authTime(),
 			in: func(tx Tx) (*access.User, error) {
-				return s.createPendingIn(ctx, tx, rules.oidc.Binding, name, &link)
+				u, proven, inErr := s.createPendingIn(ctx, tx, rules.oidc.Binding, name, &link)
+				multiFactor = proven
+				return u, inErr
 			},
+			fill:     func(sess *access.Session) { sess.MultiFactor = multiFactor },
 			announce: announceCreated,
 		})
 	}
@@ -454,45 +461,46 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 
 // createPendingIn is CreatePendingOIDC's offer inside tx: link's cookie
 // unlapsed, the Rules at binding read there (admittedIn) deciding
-// Provisioning, admission and the role, then the gates and the creation.
-func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, error) {
+// Provisioning, admission and the role, then the gates and the creation,
+// answered with whether link's claims prove two factors under them.
+func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, name string, link *pendingLink) (*access.User, bool, error) {
 	r, err := s.admittedIn(binding, link.admittedUnder)
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, false, err
 	case !r.Provisioning.Enabled:
-		return nil, refuse(ErrProvisioningDisabled)
+		return nil, false, refuse(ErrProvisioningDisabled)
 	}
 	role, err := link.roleUnder(&r.Rules)
 	if err != nil {
-		return nil, refuse(err)
+		return nil, false, refuse(err)
 	}
 	if liveErr := s.pendingLiveIn(link); liveErr != nil {
-		return nil, refuse(liveErr)
+		return nil, false, refuse(liveErr)
 	}
 	id := link.identity()
 	refusal, err := s.provisionGate(ctx, tx, role)
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, false, err
 	case refusal != nil:
-		return nil, refuse(refusal)
+		return nil, false, refuse(refusal)
 	}
 	if linkErr := identityFreeIn(ctx, tx, id); linkErr != nil {
-		return nil, linkErr
+		return nil, false, linkErr
 	}
 	_, taken, err := userByName(ctx, tx, name)
 	switch {
 	case err != nil:
-		return nil, err
+		return nil, false, err
 	case taken:
-		return nil, refuse(ErrUsernameTaken)
+		return nil, false, refuse(ErrUsernameTaken)
 	}
 	fresh := s.newOIDCUser(name, role, id)
 	if err := s.createUser(ctx, tx, fresh, tx.CreateUser, ErrUsernameTaken); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return fresh, nil
+	return fresh, link.provesUnder(&r.Rules), nil
 }
 
 // flowSession is the session a refused link or step-up token is journalled

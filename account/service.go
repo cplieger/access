@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/scopetoken"
+	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/keylock"
@@ -165,11 +166,18 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
+	sessionrule.Install(s.authn, s.secondFactorRequired)
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
 }
+
+// secondFactorRequired is Rules.RequireSecondFactor as Config.Rules answers
+// now: the session verifier refuses, and the sweep ends, a session whose
+// sign-in proved no second factor while it holds. An invalid Rules value
+// still answers its flag, so a refusal never waits on a valid save.
+func (s *Service) secondFactorRequired() bool { return s.rulesFn().RequireSecondFactor }
 
 // validateScopes refuses a set scope that is not one scope-token, and two
 // equal set scopes.

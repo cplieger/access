@@ -59,6 +59,17 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 - An `amr` that is not an array of strings and an `acr` that is not a string, the shapes OpenID Connect Core 1.0 section 2 gives them, are now absent from the claims every rule reads, `Rules.OIDCAdmission` and `Rules.Provisioning.RoleClaim` included.
 - `accesshttp.Reasons()` gains `oidc_assurance` and `oidc_multi_factor_unset`, and the callback, `authOIDCCreatePending`, `authOIDCLinkPending` and `authOIDCLinkByAdmin` list `auth_second_factor_required` in their `Codes`.
 
+### 9. Sign everyone in once under the second-factor rule
+
+`access.Session` gains `MultiFactor`, whether the sign-in that made the session proved two factors: a passkey, a password finished by a code, a passkey or an enrolment, or a single sign-on carrying `Rules.OIDCMultiFactor`'s evidence. While `Rules.RequireSecondFactor` is on, the Authenticator refuses a session without it as `access.ErrSessionExpired` (401 `auth_session_expired`), from the first verification after `Config.Rules` answers the rule on, and the sweep deletes it with a `user_sessions_revoked` entry whose `Detail` is `second_factor_rule` (`account.LogDetailSecondFactorRule`). Every session an earlier release stored reads `MultiFactor` false, so with the rule on everyone signs in once after the upgrade.
+
+- A store that writes a session field by field writes `MultiFactor` in `CreateSession` and `RotateSession` and reads it back. A store that keeps the whole `Session` value needs nothing. `accesstest.StoreContract` checks it, a rotation's `Next` included.
+- `account.New` installs the rule into `Config.Authenticator`, so give each `Service` an Authenticator of its own. `Config.Rules` is read at each verification of a session without the flag while the rule is on, so it must not block.
+
+### 10. Expect a raised session limit to reach new sessions only
+
+`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap. A session an earlier release stored holds no cap and follows the timeouts in force until it ends.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refusal made once a credential was read, on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.

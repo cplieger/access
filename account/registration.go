@@ -125,7 +125,8 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 		cred  access.PasskeyCredential
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
-		method: access.MethodPasskey,
+		method:      access.MethodPasskey,
+		multiFactor: true,
 		prepare: func(*ratelimit.Reservation) error {
 			var on bool
 			if set, on = r.passkeyOps(); !on {

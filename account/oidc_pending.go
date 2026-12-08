@@ -232,6 +232,14 @@ func (p *pendingLink) admittedUnder(r *Rules) (bool, error) {
 	return true, r.assured(evidence)
 }
 
+// provesUnder is Rules.proves on p's carried claims; false for claims not
+// carried for r's OIDCMultiFactor.
+func (p *pendingLink) provesUnder(r *Rules) bool {
+	mf := &r.OIDCMultiFactor
+	claims, ok := p.claimFor(mf.Claim, p.Narrowed.multiFactorFor(), admitPrint(mf))
+	return ok && r.proves(claims)
+}
+
 // roleUnder is the role r's Provisioning maps p's carried claims to;
 // ErrConfirmRequired when they cannot decide it.
 func (p *pendingLink) roleUnder(r *Rules) (access.Role, error) {

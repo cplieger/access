@@ -63,11 +63,12 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
-			return s.adminLinkPend(ctx, tx, j, u, &v.rec, &link, set.Binding)
+			return s.adminLinkPend(ctx, tx, j, u, &v, &link, set.Binding)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			return s.adminLinkIn(ctx, tx, j, u, &v.rec, &link)
 		},
+		fill: func(sess *access.Session) { sess.MultiFactor = v.multiFactor },
 	})
 	if err != nil {
 		return SignedIn{}, s.endedPending(w, err)
@@ -82,6 +83,9 @@ type adminLinkVerify struct {
 	verified access.Hash
 	rec      access.TemporaryPassword
 	userID   int64
+	// multiFactor is Rules.proves on the link's claims under the Rules
+	// adminLinkPend read.
+	multiFactor bool
 }
 
 // verifyAdminLink compares secret in its normalised form with adminLinkHash's
@@ -160,13 +164,14 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 }
 
 // adminLinkPend decides, after the record re-read, whether the admin link
-// of link's identity to u goes on: the issuer re-check, whose failure deletes rec
-// and answers as a wrong secret; then, under the Rules at binding read in tx,
-// link's cookie unlapsed (errPendingEnded), its proof fresh
+// of link's identity to u goes on: the issuer re-check, whose failure deletes
+// v's record and answers as a wrong secret; then, under the Rules at binding
+// read in tx, link's cookie unlapsed (errPendingEnded), its proof fresh
 // (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
-// ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken.
-func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
-	current, err := s.temporaryIssuerCurrent(ctx, tx, rec, u)
+// ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken. It sets
+// v.multiFactor under those Rules.
+func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, v *adminLinkVerify, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
+	current, err := s.temporaryIssuerCurrent(ctx, tx, &v.rec, u)
 	switch {
 	case err != nil:
 		return nil, nil, err
@@ -192,6 +197,7 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
+	v.multiFactor = link.provesUnder(&rules.Rules)
 	_, taken, err := userByOIDC(ctx, tx, link.identity())
 	switch {
 	case err != nil:

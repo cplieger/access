@@ -544,6 +544,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{linkRoute, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		withIdP(t, e)
 		r := link(t, e, true)
+		e.provedTwoFactors(t, "alice")
 		shift()
 		return r
 	})

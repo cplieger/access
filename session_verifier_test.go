@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/access/internal/capture"
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/internal/sessionrule"
 )
 
 // sessionT0 is the fixed instant the clocked session tests start from.
@@ -361,4 +362,65 @@ func TestSessionVerifierRechecksHash(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSecondFactorRuleRefusesWeakSession: the standard's rule 1.4 and NIST
+// SP 800-63B-4 sec. 2.2.3 (a session keeps the assurance of the
+// authentication that made it). While the installed rule holds, a session
+// whose sign-in proved no second factor is refused as expired, before any
+// activity write, by Authenticate and by Recheck; one that proved two, and
+// every session with the rule off or none installed, verifies.
+func TestSecondFactorRuleRefusesWeakSession(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                                  string
+		install, required, multiFactor, admit bool
+	}{
+		{name: "weak_under_the_rule", install: true, required: true},
+		{name: "proven_under_the_rule", install: true, required: true, multiFactor: true, admit: true},
+		{name: "weak_rule_off", install: true, admit: true},
+		{name: "weak_no_rule_installed", admit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, MultiFactor: tc.multiFactor}, Config{})
+			var required atomic.Bool
+			if tc.install {
+				sessionrule.Install(a, required.Load)
+			}
+			p, err := a.Authenticate(sessionRequest(t.Context(), token))
+			if err != nil {
+				t.Fatalf("Authenticate before the rule holds = %v", err)
+			}
+			required.Store(tc.required)
+			clock.Set(sessionT0.Add(10 * time.Minute))
+			writes := store.activities.Load()
+			_, authErr := a.Authenticate(sessionRequest(t.Context(), token))
+			_, recheckErr := a.Recheck(t.Context(), p)
+			for name, err := range map[string]error{"Authenticate": authErr, "Recheck": recheckErr} {
+				switch {
+				case tc.admit && err != nil:
+					t.Errorf("%s = %v, want the session", name, err)
+				case !tc.admit && (!errors.Is(err, ErrSessionExpired) || failreason.Of(err) != failreason.SecondFactorRule):
+					t.Errorf("%s = %v (reason %q), want ErrSessionExpired with reason second_factor_rule", name, err, failreason.Of(err))
+				}
+			}
+			if got := store.activities.Load() - writes; !tc.admit && got != 0 {
+				t.Errorf("the refused request wrote activity %d times, want none", got)
+			}
+		})
+	}
+}
+
+// TestSessionRuleInstallRefusesAnotherValue: the hook takes only an
+// *Authenticator, so a wiring that hands it anything else fails at once
+// rather than leaving the rule uninstalled.
+func TestSessionRuleInstallRefusesAnotherValue(t *testing.T) {
+	t.Parallel()
+	defer func() {
+		if recover() == nil {
+			t.Error("Install of a value that is no *Authenticator returned, want a panic")
+		}
+	}()
+	sessionrule.Install(struct{}{}, func() bool { return true })
 }

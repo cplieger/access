@@ -31,6 +31,9 @@ const (
 	SessionExpired = "session_expired"
 	// SessionUnknown is a session cookie no stored session has.
 	SessionUnknown = "session_unknown"
+	// SecondFactorRule is a session whose sign-in proved no second factor
+	// while the app requires one.
+	SecondFactorRule = "second_factor_rule"
 	// CredentialInvalid is a custom verifier's refusal.
 	CredentialInvalid = "credential_invalid" //nolint:gosec // G101: a refusal reason, not a credential
 	// MixedCredentials is a request carrying both a session cookie and a

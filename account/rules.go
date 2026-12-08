@@ -106,9 +106,10 @@ type Rules struct {
 	// SessionCaps returns per-session limits for a session about to be
 	// created for c by sign-in method m, read once before the change that
 	// creates it, so a password sign-in that then pends wastes one call; a
-	// step-up never calls it. A positive value caps that limit for the
+	// step-up never calls it. A positive value lowers that limit for the
 	// session's whole life (Session.IdleCap, Session.AbsoluteCap; kept on
-	// rotation); zero or less, or a nil func, means no cap.
+	// rotation), never above the timeout in force then; zero or less, or a
+	// nil func, leaves the session that timeout.
 	SessionCaps func(ctx context.Context, c Client, m access.Method) (idle, absolute time.Duration)
 	// KeyPrefix starts every minted key's plaintext; see access.GenerateAPIKey.
 	KeyPrefix string
@@ -173,7 +174,9 @@ type Rules struct {
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
 	// factor, or bind one first; a passkey sign-in meets it already, and an
-	// OIDC one on OIDCMultiFactor's evidence. It needs Config.TOTP or
+	// OIDC one on OIDCMultiFactor's evidence. While it is on, a session
+	// whose sign-in did not (access.Session.MultiFactor) no longer
+	// authenticates and the sweep ends it. It needs Config.TOTP or
 	// Config.Passkeys set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their

@@ -860,8 +860,8 @@ func TestSessionMint(t *testing.T) {
 			t.Errorf("a %d-byte ASCII agent stored as %d bytes (%v), want %d", n, len(s.UserAgent), err, want)
 		}
 	}
-	if s.LastIP != "192.168.1.20" || s.UserID != u.ID || s.IdleCap != 0 || s.AbsoluteCap != 0 {
-		t.Errorf("session = %+v, want LastIP 192.168.1.20, the user, a full session and no caps", s)
+	if s.LastIP != "192.168.1.20" || s.UserID != u.ID || s.IdleCap != access.DefaultIdleTimeout || s.AbsoluteCap != access.DefaultAbsTimeout {
+		t.Errorf("session = %+v, want LastIP 192.168.1.20, the user, a full session and the timeouts in force as its caps", s)
 	}
 	none := c
 	none.Peer = netip.Addr{}
@@ -879,11 +879,14 @@ func TestSessionCapsAtCreation(t *testing.T) {
 		"capped": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
 			return 30 * time.Minute, 12 * time.Hour
 		}, wantIdle: 30 * time.Minute, wantAbs: 12 * time.Hour},
-		"nil":  {},
-		"zero": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) { return 0, 0 }},
+		"above_the_timeouts": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
+			return 2 * time.Hour, 48 * time.Hour
+		}, wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
+		"nil":  {wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
+		"zero": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) { return 0, 0 }, wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
 		"negative": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
 			return -time.Minute, -time.Hour
-		}},
+		}, wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

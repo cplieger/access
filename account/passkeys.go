@@ -72,7 +72,8 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 		issued   time.Time
 	)
 	out, err := s.createSession(ctx, r, c, &sessionOp{
-		method: access.MethodPasskey,
+		method:      access.MethodPasskey,
+		multiFactor: true,
 		prepare: func(*ratelimit.Reservation) error {
 			set, on := r.passkeyOps()
 			if !on {

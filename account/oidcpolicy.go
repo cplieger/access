@@ -71,10 +71,16 @@ func (r *Rules) multiFactorUnset() bool {
 // r.OIDCMultiFactor's evidence; else ErrOIDCAssurance, also while r names
 // no claim.
 func (r *Rules) assured(claims wiring.OIDCClaims) error { //nolint:gocritic // hugeParam: as admit
-	if !r.RequireSecondFactor || !r.multiFactorUnset() && r.OIDCMultiFactor.admit(claims) == nil {
+	if !r.RequireSecondFactor || r.proves(claims) {
 		return nil
 	}
 	return ErrOIDCAssurance
+}
+
+// proves reports whether claims carry the evidence r.OIDCMultiFactor names,
+// whatever RequireSecondFactor says, so a session records it for the rule.
+func (r *Rules) proves(claims wiring.OIDCClaims) bool { //nolint:gocritic // hugeParam: as admit
+	return r.OIDCMultiFactor.Claim != "" && r.OIDCMultiFactor.admit(claims) == nil
 }
 
 // Provisioning creates an account at the first OIDC sign-in of an admitted

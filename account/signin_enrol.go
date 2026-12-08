@@ -268,7 +268,8 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		acc   accepted
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
-		method: access.MethodPassword,
+		method:      access.MethodPassword,
+		multiFactor: true,
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),
@@ -477,7 +478,8 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		acc   accepted
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
-		method: access.MethodPassword,
+		method:      access.MethodPassword,
+		multiFactor: true,
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),

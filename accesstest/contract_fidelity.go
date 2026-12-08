@@ -38,6 +38,23 @@ func (c *contract) fidelity(t *testing.T) {
 			t.Errorf("rule 20: %s does not read back as UpdateUser wrote it", path)
 		}
 	})
+	t.Run("rotate_read", func(t *testing.T) {
+		s, ctx := c.store(t), t.Context()
+		f := &filler{t: t}
+		u := filled[access.User](f)
+		check(t, "CreateUser", s.CreateUser(ctx, u))
+		first := filled[access.Session](f)
+		first.UserID = u.ID
+		check(t, "CreateSession", s.CreateSession(ctx, first))
+		next := filled[access.Session](f)
+		next.ID, next.UserID, next.LastActivity = first.ID, u.ID, first.LastActivity.Add(time.Second)
+		check(t, "RotateSession", s.RotateSession(ctx, account.Rotation{ID: first.ID, UserID: u.ID, ExpectHash: first.TokenHash, Next: *next}))
+		got, _, err := s.SessionByHash(ctx, next.TokenHash)
+		check(t, opSessionByHash, err)
+		if path := firstDiff(reflect.ValueOf(next).Elem(), reflect.ValueOf(got), "Rotation.Next"); path != "" {
+			t.Errorf("rule 20: %s does not read back as RotateSession wrote it", path)
+		}
+	})
 	t.Run("reopen", func(t *testing.T) {
 		c.needReopen(t, "rule 20 (fidelity across a reopen)")
 		s := c.store(t)

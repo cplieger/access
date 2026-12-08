@@ -128,6 +128,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropRPIDStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"PasskeyCredential.RPID"},
 	},
+	"rotation-drops-multi-factor": {
+		make:  memVariant(func(m *MemStore) account.Store { return &rotationDropsMultiFactorStore{m} }),
+		fails: []string{"rule_20_fidelity/rotate_read"}, mention: []string{"Rotation.Next.MultiFactor"},
+	},
 	"idlecap-lost-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = dropIdleCaps }),
 		fails: []string{"rule_20_fidelity/reopen", "via_tx/rule_20_fidelity/reopen"}, mention: []string{"Session.IdleCap"}, only: true,
@@ -599,6 +603,15 @@ func (s *dropLabelStore) CreateSession(ctx context.Context, sess *access.Session
 	cp := *sess
 	cp.Label = ""
 	return s.MemStore.CreateSession(ctx, &cp)
+}
+
+// rotationDropsMultiFactorStore rotates every session without its
+// MultiFactor, as a store writing a rotation field by field may.
+type rotationDropsMultiFactorStore struct{ *MemStore }
+
+func (s *rotationDropsMultiFactorStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	rot.Next.MultiFactor = false
+	return s.MemStore.RotateSession(ctx, rot)
 }
 
 // fillAuthTimeStore writes a session whose AuthTime is zero with its

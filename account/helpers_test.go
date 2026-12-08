@@ -223,12 +223,13 @@ func (f *fixture) sessionPrincipal(t *testing.T, u *access.User, authTime time.T
 	return p
 }
 
-// principalOf stores sess under a fresh token and returns the principal
-// the Authenticator grants for it, and the token.
+// principalOf stores sess under a fresh token, as a sign-in that met the
+// second-factor rule wrote it, and returns the principal the Authenticator
+// grants for it, and the token.
 func (f *fixture) principalOf(t testing.TB, sess *access.Session) (access.Principal, access.Secret) {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
-	sess.TokenHash = hash
+	sess.TokenHash, sess.MultiFactor = hash, true
 	if err := f.mem.CreateSession(t.Context(), sess); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}

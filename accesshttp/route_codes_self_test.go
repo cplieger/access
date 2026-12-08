@@ -470,6 +470,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	// alice is signed in, which it would hold at enrol_needs_known_device.
 	rule := &atomic.Bool{}
 	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
+		e.provedTwoFactors(t, "alice")
 		rule.Store(true)
 		e.holdBudget(t)
 	})}

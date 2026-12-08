@@ -122,6 +122,9 @@ type Session struct {
 	// limits; a zero or negative cap is none. [SessionDeadlines] applies them.
 	IdleCap     time.Duration
 	AbsoluteCap time.Duration
+	// MultiFactor is whether the sign-in that made the session proved two
+	// factors; a rotation keeps it.
+	MultiFactor bool
 }
 
 // LogValue emits the session's identity and times, never the hash.
@@ -134,6 +137,7 @@ func (s Session) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value
 		slog.Time("last_activity", s.LastActivity),
 		slog.Time("auth_time", s.AuthTime),
 		slog.Time("step_up_time", s.StepUpTime),
+		slog.Bool("multi_factor", s.MultiFactor),
 	)
 }
 

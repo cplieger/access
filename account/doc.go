@@ -204,7 +204,7 @@
 //     TOTP, RecoveryCode, TemporaryPassword, [FailureCount], [LogEntry],
 //     and the structs they embed or hold,
 //     OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
-//     was written, by a create or an update, apart from what the store
+//     was written, by a create, an update or a rotation, apart from what the store
 //     assigns (IDs, the LineageIDs
 //     append of rule 17, Event.Seq of rule 22). The record fields
 //     carry `json:"-"`, and Hash's MarshalJSON writes "[redacted]" ("" for
