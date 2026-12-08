@@ -71,6 +71,27 @@ func TestAuditNoRawText(t *testing.T) {
 	}
 }
 
+// Standard rule 10.5: a refusal on a signed-in session names that session
+// beside its user, so the record ties the attempt to one sign-in.
+func TestAuditRefusalNamesSession(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	cookie := e.sessionCookie(t, "alice")
+	s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
+	if err != nil || !found {
+		t.Fatalf("SessionByHash = %v, %t", err, found)
+	}
+	before := len(e.audits.all())
+	rt := e.route(t, "authStepUpPassword")
+	if w := do(rt, request(rt, jsonBody(t, PasswordRequest{Password: "wrong-password-for-alice"}), cookie)); w.Code == http.StatusOK {
+		t.Fatal("status 200, want the wrong password refused")
+	}
+	events := e.audits.all()[before:]
+	if len(events) != 1 || events[0].Kind != "stepup.failure" || events[0].UserID != s.UserID || events[0].SessionID != s.ID {
+		t.Errorf("events %+v, want one stepup.failure naming user %d and session %q", events, s.UserID, s.ID)
+	}
+}
+
 // lockedAccount answers every password check as a locked password does:
 // invalid credentials carrying the internal reason method_locked.
 type lockedAccount struct{ accountAPI }

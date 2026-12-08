@@ -43,6 +43,8 @@ A `Session` or `Scoped` row whose method is not GET checks the request with Go's
 
 An admitted request runs its handler with the principal in its context: `gate.Principal(r.Context())` returns it, and reports false on a `Public` row.
 
+A handler that refuses the request itself, such as a person asking for another person's file, answers with `gate.Refuse(w, r, e)` and returns. It records the refusal and answers it in one call, so the two cannot diverge: `Config.Audit` gets a `gate.forbidden` event first ([The audit](#the-audit)), then your `ErrorWriter` gets `e` behind the same `Cache-Control: no-store`, challenge and `Retry-After` headers as every gate refusal. An `auth_scope_required` challenge names no scope, since the scope your handler checked is its own. `Refuse` panics on a request no gate row served, a wiring fault the first such request shows.
+
 ## A cookie and a key on one request
 
 A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is refused on every authenticating row with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, as [RFC 6750 section 2](https://www.rfc-editor.org/rfc/rfc6750#section-2) allows one way of sending a token per request. `Authenticate` refuses it with `access.ErrMixedCredentials` after the plain-request check and before the bypass and every verifier, whatever either value is: an unknown or empty cookie, a second cookie of the same name, a key no store holds and a Bearer value for your custom verifier are all refused, so neither credential is read and neither can choose the principal. A browser tool that tests a key with `fetch` sets `credentials: "omit"`, or the page's cookie goes along and the request is refused. A `Public` row reads neither credential and serves the request.
@@ -96,7 +98,7 @@ Your `ErrorWriter` adds any header of its own, such as a `Link` to your API desc
 
 ## The audit
 
-Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
+Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential and for each refusal your handlers make through `gate.Refuse`. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
 
 `gate.failure` is a 401 for a credential that was presented, or the 400 of a cookie and a key on one request. Its `Reason` is one of:
 
@@ -113,9 +115,9 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
-`gate.forbidden` is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses, and `cross_origin` for a cross-site request.
+`gate.forbidden` is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses, and `cross_origin` for a cross-site request. A refusal your handler makes through `gate.Refuse` is a `gate.forbidden` event too, whatever its status, a 404 that hides another person's record included; its `Reason` is the one you give, or your code without the `auth_` prefix when you give none, and on a `Public` row it names no principal.
 
-On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, and `IP` is the client address `Authenticator.ClientAddr` resolves.
+On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, a `gate.forbidden` event for a session names it by `SessionID`, and `IP` is the client address `Authenticator.ClientAddr` resolves.
 
 A request with no credential (`auth_required`), a plain request refused with `auth_https_required` and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins.
 

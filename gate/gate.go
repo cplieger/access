@@ -6,6 +6,7 @@
 package gate
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,11 +49,12 @@ type Config struct {
 	// Allow decides a Scoped row, and a Key row with a Scope. Nil is
 	// p.IsSession() || (p.IsAPIKey() && p.HasScope(scope)).
 	Allow func(p access.Principal, scope string) bool
-	// Audit receives one event for each refusal of a presented credential,
-	// synchronously, before Errors runs: gate.failure for a 401 and
-	// gate.forbidden for a 403. A request with no credential, a 503 and
-	// auth_https_required, which refuses the transport, send none. Nil is
-	// none.
+	// Audit receives one event for each refusal of a presented credential
+	// and each refusal a handler makes through [Refuse], synchronously,
+	// before Errors runs: gate.failure for a 401 or a cookie and a key on
+	// one request, and gate.forbidden for a 403 or a handler's refusal. A
+	// request with no credential, a 503 and auth_https_required, which
+	// refuses the transport, send none. Nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
 	// Logger receives the gate's log lines; nil is slog.Default() at each
 	// call.
@@ -115,9 +117,10 @@ func defaultAllow(p access.Principal, scope string) bool { //nolint:gocritic // 
 }
 
 func (g *Gate) row(rt *Route, next http.Handler) *row {
-	rw := &row{g: g, route: *rt, next: next, serve: next}
-	if rt.Class != Public {
-		rw.serve = http.HandlerFunc(rw.admit)
+	rw := &row{g: g, route: *rt, next: next}
+	rw.serve = http.HandlerFunc(rw.admit)
+	if rt.Class == Public {
+		rw.serve = http.HandlerFunc(rw.public)
 	}
 	if crossChecked(rt) {
 		rw.serve = crossorigin.Guard(rw.serve, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -187,6 +190,11 @@ func (g *Gate) allowed(r *http.Request) string {
 	return strings.Join(allow, ", ")
 }
 
+// public serves a Public row, reading nothing.
+func (rw *row) public(w http.ResponseWriter, r *http.Request) {
+	rw.next.ServeHTTP(w, withAdmission(r, &admission{g: rw.g}))
+}
+
 // admit authenticates r for an authenticating row and serves it when the
 // row's class admits the principal.
 func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
@@ -200,11 +208,11 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if code := g.decide(rt, p); code != "" {
-		g.auditForbidden(r, code, &p)
+		g.auditForbidden(r, reasonOf(code), &p)
 		g.refuse(w, r, rt.Scope, access.NewError(code, "", errClass))
 		return
 	}
-	rw.next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	rw.next.ServeHTTP(w, withAdmission(r, &admission{g: g, p: p, admitted: true}))
 }
 
 // decide is the class table: the code that refuses p on rt, or "" to admit.
@@ -272,11 +280,41 @@ func (g *Gate) log() *slog.Logger {
 	return slog.Default()
 }
 
-type principalKey struct{}
+// admission is what a row puts in its handler's context: the gate serving
+// it and, off a Public row, the principal the row admitted.
+type admission struct {
+	g        *Gate
+	p        access.Principal
+	admitted bool
+}
+
+type admissionKey struct{}
+
+func withAdmission(r *http.Request, a *admission) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), admissionKey{}, a))
+}
 
 // Principal is the principal the gate admitted r's route for; false on a
 // Public route.
 func Principal(ctx context.Context) (access.Principal, bool) {
-	p, ok := ctx.Value(principalKey{}).(access.Principal)
-	return p, ok
+	a, ok := ctx.Value(admissionKey{}).(*admission)
+	if !ok || !a.admitted {
+		return access.Principal{}, false
+	}
+	return a.p, true
+}
+
+// Refuse answers e, a handler's refusal of the request its row served, the
+// way the gate answers its own: Config.Audit first gets one gate.forbidden
+// event naming the admitted principal, its Reason e.Reason or else e's code
+// without the auth_ prefix; then Config.Errors gets e behind the headers
+// every gate refusal sets, a scope_required challenge naming no scope. It
+// panics on a request no gate row served.
+func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: the ErrorWriter takes the Error by value
+	a, ok := r.Context().Value(admissionKey{}).(*admission)
+	if !ok {
+		panic("gate: Refuse: the request was not served by a gate row")
+	}
+	a.g.auditForbidden(r, cmp.Or(e.Reason, reasonOf(e.Code)), &a.p)
+	a.g.refuse(w, r, "", e)
 }

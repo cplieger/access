@@ -40,9 +40,9 @@ func (g *Gate) auditUnauthenticated(r *http.Request, err error, code access.Code
 	g.audit(r, &e)
 }
 
-// auditForbidden reports the class refusal code of the principal p.
-func (g *Gate) auditForbidden(r *http.Request, code access.Code, p *access.Principal) {
-	e := access.AuditEvent{Kind: kindForbidden, Reason: strings.TrimPrefix(string(code), "auth_"), KeyID: p.KeyID}
+// auditForbidden reports the refusal of the principal p for reason.
+func (g *Gate) auditForbidden(r *http.Request, reason string, p *access.Principal) {
+	e := access.AuditEvent{Kind: kindForbidden, Reason: reason, KeyID: p.KeyID, SessionID: p.SessionID}
 	if p.User != nil {
 		e.UserID = p.User.ID
 	}
@@ -51,6 +51,9 @@ func (g *Gate) auditForbidden(r *http.Request, code access.Code, p *access.Princ
 	}
 	g.audit(r, &e)
 }
+
+// reasonOf is the gate.forbidden reason for a refusal with code c.
+func reasonOf(c access.Code) string { return strings.TrimPrefix(string(c), "auth_") }
 
 // audit hands e, with r's client address, to Config.Audit.
 func (g *Gate) audit(r *http.Request, e *access.AuditEvent) {

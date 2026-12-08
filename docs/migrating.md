@@ -32,6 +32,8 @@ A key, a bypass principal or a custom verifier's principal on a person-only row,
 - `accesshttp.Config.Audit` receives an event for every refused request on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.
 - The log lines of `gate`, `accesshttp`, the session and key verifiers and the single sign-on key set name a failed call's error by its Go type as `err_class`, in place of `err` or `error`, the error's text, which a store's driver fills with connection strings and record data. An alert or a search that reads `err` or `error` on these lines reads `err_class`.
 - The refusal of an invalid `Rules.Scopes` entry names its position, and of an invalid `Rules.Provisioning.Role` names the field, where both quoted the value.
+- `gate.Refuse(w, r, e)` answers a handler's own refusal and sends its `gate.forbidden` event to `gate.Config.Audit` in one call ([Guarding your own routes](gate.md#the-classes)). A handler that builds an `access.AuditEvent` for its refusal and then calls your `ErrorWriter` can call `Refuse` in place of both.
+- A `gate.forbidden` event for a session, and an `accesshttp` refusal event on a signed-in request, name the session by `SessionID`, beside the `UserID` they already carried.
 
 ## Upgrading to v1.0.0-dev.24
 

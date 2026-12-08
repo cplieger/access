@@ -37,7 +37,7 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:go
 	if reason == "" {
 		reason = strings.TrimPrefix(string(e.Code), "auth_")
 	}
-	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: c.p.Method, Reason: reason, UserID: principalUser(c.p), KeyID: c.p.KeyID})
+	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: c.p.Method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: c.p.KeyID})
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,
