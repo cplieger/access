@@ -190,7 +190,7 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // signInResult is what one run of a sign-in's Update decided besides the
 // user it signs in.
 type signInResult struct {
-	sync        *Event // EventRoleSynced or EventRoleSyncSkipped
+	sync        *Event // EventRoleSynced
 	pending     pendingLink
 	created     bool
 	multiFactor bool // Rules.proves under the Rules of the Update
@@ -257,7 +257,7 @@ func (s *Service) oidcUserIn(ctx context.Context, tx Tx, begun opRules, claims w
 	if !r.Provisioning.Enabled {
 		return nil, nil
 	}
-	role, _ := r.Provisioning.role(claims)
+	role := r.Provisioning.role(claims)
 	if refusal, err := s.provisionGate(ctx, tx, role); err != nil || refusal != nil {
 		return nil, err
 	}
@@ -294,18 +294,13 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OI
 // syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
 // when SyncRole applies to u: a changed role is written, every session of u
 // is deleted before the sign-in's own is stored, and EventRoleSynced naming
-// them is kept in res; an unreadable RoleClaim changes nothing and keeps
-// EventRoleSyncSkipped.
+// them is kept in res.
 func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	if !r.Provisioning.syncs(u) {
 		return nil
 	}
-	role, readable := r.Provisioning.role(claims)
-	switch {
-	case !readable:
-		res.sync = &Event{Kind: EventRoleSyncSkipped, At: s.now(), UserID: u.ID, Role: u.Role}
-		return nil
-	case role == u.Role:
+	role := r.Provisioning.role(claims)
+	if role == u.Role {
 		return nil
 	}
 	u.Role, u.UpdatedAt = role, s.now()

@@ -17,15 +17,10 @@ import (
 	"github.com/cplieger/access/oidc/internal/jwk"
 )
 
-var (
-	// ErrFetch is the error Fetch and NewKeySet wrap when the provider could
-	// not be reached: a transport error, a redirect, an answer other than
-	// 200 or a body read error other than the body cap.
-	ErrFetch = errors.New("discovery: fetch failed")
-	// ErrDocument is the error Parse and Fetch wrap when they refuse a
-	// document, one past the body cap included.
-	ErrDocument = errors.New("discovery: document refused")
-)
+// ErrDocument is the error Parse and Fetch wrap when they refuse a
+// document, one past the body cap included. A provider that could not be
+// reached is an *access.OIDCDiscoveryError.
+var ErrDocument = errors.New("discovery: document refused")
 
 // Document is the part of a provider's discovery document oidc uses.
 type Document struct {

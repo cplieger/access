@@ -10,7 +10,7 @@ Discovery reads the issuer with one trailing `/` removed, followed by `/.well-kn
 
 A failed `NewProvider` matches exactly one of two errors, and neither names a URL.
 
-`access.ErrOIDCDiscovery` means the provider could not be reached: the connection or TLS handshake failed, the client timed out, or the document or the key set redirected or answered with a status other than 200. A retry can succeed, so an app may retry on a short interval.
+`access.ErrOIDCDiscovery` means the provider could not be reached: the connection or TLS handshake failed, the client timed out, or the document or the key set redirected or answered with a status other than 200. A retry can succeed, so an app may retry on a short interval. The error is an `*access.OIDCDiscoveryError` whose `Status` is the HTTP status of that answer, a redirect's included, and 0 when no answer came. Its text is `access: OIDC provider discovery failed`, followed by `: HTTP <status>` when there is one, and never holds a URL, host, port or the transport's text, so an app can log it or show it as it is. `errors.Is` still reaches the transport's error, such as `context.DeadlineExceeded` for a timeout.
 
 `access.ErrOIDCProviderInvalid` means the provider answered with something access will not use. Retrying soon cannot help: show the error on the issuer field, and retry when the settings are saved or on a long interval, since the provider's administrator can fix their side. It covers:
 
@@ -191,7 +191,7 @@ Fetches share one gate, which allows at most one attempt every 60 seconds of `Co
 
 Every sign-in waiting for a fetch shares one request, and none can cancel it. Each waiter still returns when its own request's context ends. Nothing runs in the background once a fetch ends, so a `Provider` has no `Close`.
 
-A failed fetch keeps the last good set and logs a warning on `Config.Logger`, naming the error's Go type as `err_class`, never its text. A set that holds no usable key counts as a failed fetch. When a failed fetch leaves a set older than 24 hours in use, a second warning says so, once per set, because a key the provider withdrew still verifies from it.
+A failed fetch keeps the last good set and logs a warning on `Config.Logger`, naming the error's Go type as `err_class`, never its text, and, for a provider that could not be reached, the answer's HTTP status as `status`, 0 when no answer came. A set that holds no usable key counts as a failed fetch. When a failed fetch leaves a set older than 24 hours in use, a second warning says so, once per set, because a key the provider withdrew still verifies from it.
 
 A set whose last good fetch was 7 days ago or more verifies nothing. Each token then starts a fetch through the gate, or waits on the one in flight, and while none succeeds the finish answers `access.ErrOIDCKeysStale`: a sign-in, link, step-up, invite or confirm through the provider lands on `auth_error=auth_oidc_unavailable` until a fetch succeeds. Each failed fetch then logs one warning saying so, in place of the two above. This bounds how long a key the provider withdrew during an outage can verify (OpenID Connect Core 1.0 section 10.1.1: a provider can withdraw a key at any time), with one provider too. Sessions already signed in are not affected, because `access` verifies them from its own store, never with the provider's keys. The 7 days are fixed, not a setting. The fetch also logs a warning when two keys share a `kid` and fit one algorithm, and both are tried.
 

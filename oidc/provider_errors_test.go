@@ -2,12 +2,16 @@ package oidc_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,4 +151,124 @@ func TestNewProviderReachedOrRefused(t *testing.T) {
 			t.Errorf("no client ID: NewProvider = %v, want ErrConfigInvalid alone", err)
 		}
 	})
+}
+
+// TestDiscoveryErrorStatusOnly: a provider that could not be reached is an
+// *access.OIDCDiscoveryError holding the answer's status, 0 when no answer
+// came, whose text names no host, port or transport text (the security
+// standard's rule 10.2), while errors.Is still reaches ErrOIDCDiscovery and
+// the transport's own error. Only a 200 answer is read
+// (OpenID Connect Discovery 1.0 §4.2), so every other status is the failure.
+func TestDiscoveryErrorStatusOnly(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	var doc map[string]any
+	resp, err := idp.Client().Get(idp.Issuer() + "/.well-known/openid-configuration")
+	if err != nil {
+		t.Fatalf("fetch the IdP's discovery: %v", err)
+	}
+	err = json.NewDecoder(resp.Body).Decode(&doc)
+	_ = resp.Body.Close()
+	if err != nil {
+		t.Fatalf("decode the IdP's discovery: %v", err)
+	}
+	// provider serves the IdP's document under its own URL, with
+	// discovery and the JWK Set answering the given statuses, hanging
+	// when hang is set.
+	provider := func(t *testing.T, docStatus, keysStatus int, hang bool) (oidc.Config, string) {
+		t.Helper()
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if hang {
+				<-r.Context().Done()
+				return
+			}
+			if r.URL.Path == "/jwks" {
+				w.WriteHeader(keysStatus)
+				return
+			}
+			m := maps.Clone(doc)
+			m["issuer"], m["jwks_uri"] = srv.URL, srv.URL+"/jwks"
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(docStatus)
+			_ = json.NewEncoder(w).Encode(m)
+		}))
+		t.Cleanup(srv.Close)
+		cfg := configFor(idp)
+		cfg.IssuerURL = srv.URL
+		u, err := url.Parse(srv.URL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg, u.Host
+	}
+	closedPort := func(t *testing.T) (oidc.Config, string) {
+		t.Helper()
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := l.Addr().String()
+		_ = l.Close()
+		cfg := configFor(idp)
+		cfg.IssuerURL = "http://" + addr
+		return cfg, addr
+	}
+	for _, tc := range []struct {
+		name    string
+		setup   func(t *testing.T) (oidc.Config, string)
+		timeout time.Duration
+		status  int
+		cause   error // reached through errors.Is too, when set
+	}{
+		{name: "discovery_503", setup: func(t *testing.T) (oidc.Config, string) {
+			return provider(t, http.StatusServiceUnavailable, http.StatusOK, false)
+		}, status: http.StatusServiceUnavailable},
+		{name: "discovery_404", setup: func(t *testing.T) (oidc.Config, string) {
+			return provider(t, http.StatusNotFound, http.StatusOK, false)
+		}, status: http.StatusNotFound},
+		{name: "key_set_503", setup: func(t *testing.T) (oidc.Config, string) {
+			return provider(t, http.StatusOK, http.StatusServiceUnavailable, false)
+		}, status: http.StatusServiceUnavailable},
+		{name: "connection_refused", setup: closedPort},
+		{name: "deadline", setup: func(t *testing.T) (oidc.Config, string) {
+			return provider(t, http.StatusOK, http.StatusOK, true)
+		}, timeout: 200 * time.Millisecond, cause: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg, host := tc.setup(t)
+			ctx := t.Context()
+			if tc.timeout != 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.timeout)
+				defer cancel()
+			}
+			_, err := oidc.NewProvider(ctx, cfg)
+			de, ok := errors.AsType[*access.OIDCDiscoveryError](err)
+			if !ok {
+				t.Fatalf("NewProvider = %v, want an *access.OIDCDiscoveryError", err)
+			}
+			if de.Status != tc.status {
+				t.Errorf("Status = %d, want %d", de.Status, tc.status)
+			}
+			want := "access: OIDC provider discovery failed"
+			if tc.status != 0 {
+				want += ": HTTP " + strconv.Itoa(tc.status)
+			}
+			if got := err.Error(); got != want {
+				t.Errorf("Error() = %q, want %q", got, want)
+			}
+			_, port, _ := net.SplitHostPort(host)
+			if text := err.Error(); strings.Contains(text, host) || strings.Contains(text, "127.0.0.1") || strings.Contains(text, port) {
+				t.Errorf("Error() = %q names the provider's host or port %s", text, host)
+			}
+			if !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
+				t.Errorf("NewProvider = %v, want ErrOIDCDiscovery alone", err)
+			}
+			if tc.cause != nil && !errors.Is(err, tc.cause) {
+				t.Errorf("errors.Is(%v, %v) = false, want the transport's error reached", err, tc.cause)
+			}
+		})
+	}
 }

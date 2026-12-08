@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jwk"
@@ -22,7 +23,7 @@ import (
 // failure.
 func refusedDocument(t *testing.T, what string, err error) {
 	t.Helper()
-	if !errors.Is(err, discovery.ErrDocument) || errors.Is(err, discovery.ErrFetch) {
+	if !errors.Is(err, discovery.ErrDocument) || errors.Is(err, access.ErrOIDCDiscovery) {
 		t.Errorf("%s: err = %v, want ErrDocument alone", what, err)
 	}
 }
@@ -30,8 +31,8 @@ func refusedDocument(t *testing.T, what string, err error) {
 // refusedFetch fails unless err is a fetch failure, not a document refusal.
 func refusedFetch(t *testing.T, what string, err error) {
 	t.Helper()
-	if !errors.Is(err, discovery.ErrFetch) || errors.Is(err, discovery.ErrDocument) {
-		t.Errorf("%s: err = %v, want ErrFetch alone", what, err)
+	if !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, discovery.ErrDocument) {
+		t.Errorf("%s: err = %v, want ErrOIDCDiscovery alone", what, err)
 	}
 }
 

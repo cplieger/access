@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/cplieger/access/internal/oidcfail"
 	"github.com/cplieger/access/oidc/internal/bodycap"
 )
 
@@ -23,12 +24,13 @@ func NoRedirect(c *http.Client) *http.Client {
 
 // get fetches target through a no-redirect copy of c. Only a 200 answer's
 // body is read (Discovery 1.0 §4.2). Every error but c's body cap,
-// bodycap.ErrTooLarge returned as is, wraps ErrFetch, and none carries
-// target, whose query may hold a secret.
+// bodycap.ErrTooLarge returned as is, is an *access.OIDCDiscoveryError,
+// whose text carries neither target, whose query may hold a secret, nor
+// the transport's text.
 func get(ctx context.Context, c *http.Client, target string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("%w: the URL does not parse", ErrFetch)
+		return nil, oidcfail.Discovery(0, nil)
 	}
 	// A caching intermediary must not answer a refetch with the stale set
 	// it was sent to replace (RFC 9111 §5.2.1.4).
@@ -38,18 +40,18 @@ func get(ctx context.Context, c *http.Client, target string) ([]byte, error) {
 		err = urlErr.Err
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, oidcfail.Discovery(0, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: answer %d, want 200", ErrFetch, resp.StatusCode)
+		return nil, oidcfail.Discovery(resp.StatusCode, nil)
 	}
 	body, err := io.ReadAll(resp.Body)
 	switch {
 	case errors.Is(err, bodycap.ErrTooLarge):
 		return nil, err
 	case err != nil:
-		return nil, fmt.Errorf("%w: %w", ErrFetch, err)
+		return nil, oidcfail.Discovery(0, err)
 	}
 	return body, nil
 }

@@ -70,6 +70,10 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 
 `account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap. A session an earlier release stored holds no cap and follows the timeouts in force until it ends.
 
+### 11. Send the role claim on every single sign-on sign-in under `SyncRole`
+
+Under `Rules.Provisioning.SyncRole`, a sign-in whose ID token carries no `RoleClaim`, or carries it as null or as anything but a string or an array of strings, now maps to `Provisioning.Role`, as a claim without an admin value does, where it kept the account's role. A linked admin who signs in that way becomes a user, and their other sessions end in the same write with a `role_synced` entry. Configure your provider to send the role claim to the app's client on every sign-in before you upgrade. The `role_sync_skipped` log kind and `account.EventRoleSyncSkipped` are removed: drop them from any filter or label of yours.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refusal made once a credential was read, on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.
@@ -77,6 +81,7 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 - The refusal of an invalid `Rules.Scopes` entry names its position, and of an invalid `Rules.Provisioning.Role` names the field, where both quoted the value.
 - `gate.Refuse(w, r, e)` answers a handler's own refusal and sends its `gate.forbidden` event to `gate.Config.Audit` in one call ([Guarding your own routes](gate.md#the-classes)). A handler that builds an `access.AuditEvent` for its refusal and then calls your `ErrorWriter` can call `Refuse` in place of both.
 - A `gate.forbidden` event for a session, and an `accesshttp` refusal event on a signed-in request, name the session by `SessionID`, beside the `UserID` they already carried.
+- `oidc.NewProvider` fails for a provider that could not be reached with an `*access.OIDCDiscoveryError`, which still matches `access.ErrOIDCDiscovery`: read its `Status` with `errors.As` (the HTTP status of the discovery or key-set answer, 0 when none came) in place of parsing the error's text, which no longer holds the transport's error, the address or `answer <status>, want 200`. The key set's refetch warnings name the same `status`.
 
 ## Upgrading to v1.0.0-dev.24
 

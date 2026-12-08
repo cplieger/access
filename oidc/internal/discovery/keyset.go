@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/oidc/internal/jwk"
 	"github.com/cplieger/access/oidc/internal/jws"
@@ -73,8 +74,8 @@ type snapshot struct {
 }
 
 // NewKeySet fetches doc.JWKSURI through a copy of client that follows no
-// redirect; client's Timeout bounds every fetch. It fails with ErrFetch or
-// ErrKeys. now is the provider's clock, which the set's age and the gate
+// redirect; client's Timeout bounds every fetch. It fails with an
+// *access.OIDCDiscoveryError or ErrKeys. now is the provider's clock, which the set's age and the gate
 // read; logger, nil meaning slog.Default() at each call, receives the
 // WARNs for a failed refetch and for two keys of one kid that fit one of
 // doc.Algs.
@@ -203,9 +204,9 @@ func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	switch cur := k.cur.Load(); {
 	case err == nil:
 	case k.stale(cur):
-		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", "jwks", k.logURI, "fetched", cur.fetched, "err_class", errclass.Of(err))
+		k.log().Warn("access/oidc: JWKS refetch failed and the cached key set is 7 days or more past its last good fetch; sign-ins through the provider are refused until a fetch succeeds", append([]any{"jwks", k.logURI, "fetched", cur.fetched}, failure(err)...)...)
 	default:
-		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", "jwks", k.logURI, "err_class", errclass.Of(err))
+		k.log().Warn("access/oidc: JWKS refetch failed; the cached key set stays in use", append([]any{"jwks", k.logURI}, failure(err)...)...)
 		k.warnAged(cur)
 	}
 	k.mu.Lock()
@@ -215,6 +216,16 @@ func (k *KeySet) refetch(ctx context.Context, done chan struct{}) {
 	}
 	k.pending = nil
 	close(done)
+}
+
+// failure is the attributes a refetch WARN names err by: its class and, for
+// a fetch that got no usable answer, the answer's status.
+func failure(err error) []any {
+	attrs := []any{"err_class", errclass.Of(err)}
+	if de, ok := errors.AsType[*access.OIDCDiscoveryError](err); ok {
+		attrs = append(attrs, "status", de.Status)
+	}
+	return attrs
 }
 
 // warnAged WARNs, once per set, that a refresh of s failed while s is older

@@ -25,8 +25,8 @@ func opsAdmin(sync bool) func() account.Rules {
 }
 
 // TestRoleSync: SyncRole re-applies the RoleClaim mapping at
-// each SSO sign-in only while the claim is present and readable, and never
-// changes an owner.
+// each SSO sign-in, a claim absent or of another shape mapping to the base
+// role, and never changes an owner.
 func TestRoleSync(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -41,8 +41,8 @@ func TestRoleSync(t *testing.T) {
 		{name: "promoted", raw: `["staff","ops"]`, start: access.RoleUser, want: access.RoleAdmin, event: account.EventRoleSynced},
 		{name: "demoted", raw: `"staff"`, start: access.RoleAdmin, want: access.RoleUser, event: account.EventRoleSynced},
 		{name: "unchanged", raw: `"ops"`, start: access.RoleAdmin, want: access.RoleAdmin},
-		{name: "absent", start: access.RoleAdmin, want: access.RoleAdmin, event: account.EventRoleSyncSkipped},
-		{name: "number", raw: `7`, start: access.RoleUser, want: access.RoleUser, event: account.EventRoleSyncSkipped},
+		{name: "absent", start: access.RoleAdmin, want: access.RoleUser, event: account.EventRoleSynced},
+		{name: "number", raw: `7`, start: access.RoleUser, want: access.RoleUser},
 		{name: "owner", raw: `"staff"`, start: access.RoleAdmin, want: access.RoleAdmin, owner: true},
 		{name: "sync_off", raw: `"ops"`, start: access.RoleUser, want: access.RoleUser, disabled: true},
 	} {
@@ -63,7 +63,7 @@ func TestRoleSync(t *testing.T) {
 			}
 			var kinds []account.EventKind
 			for _, ev := range f.events.all() {
-				if ev.Kind == account.EventRoleSynced || ev.Kind == account.EventRoleSyncSkipped {
+				if ev.Kind == account.EventRoleSynced {
 					kinds = append(kinds, ev.Kind)
 					if ev.UserID != u.ID || ev.Role != tc.want {
 						t.Errorf("%s = %+v, want alice with role %s", ev.Kind, ev, tc.want)
@@ -94,7 +94,7 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 		{name: "demoted", raw: `"staff"`, start: access.RoleAdmin, ends: true},
 		{name: "promoted", raw: `"ops"`, start: access.RoleUser, ends: true},
 		{name: "unchanged", raw: `"ops"`, start: access.RoleAdmin},
-		{name: "skipped", start: access.RoleAdmin},
+		{name: "absent", start: access.RoleAdmin, ends: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -139,6 +139,90 @@ func TestRoleSyncEndsOtherSessions(t *testing.T) {
 				t.Errorf("role_synced = %+v, want none for a kept role", synced)
 			case tc.ends && (len(synced) != 1 || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
 				t.Errorf("role_synced = %+v, want one naming the phone's session %s", synced, phone.ID)
+			}
+		})
+	}
+}
+
+// TestSyncRoleMissingClaimDemotes: OpenID Connect Core 1.0 sec. 5.1 makes
+// every claim optional, so a role claim absent, null or of another shape
+// asserts no privilege (standard rule 1.12). Under SyncRole a linked admin
+// signing in with one takes the base role, the user's other sessions end in
+// the sign-in's Update and role_synced names them, as for a claim without
+// an admin value; an admin value keeps the role and every session.
+// Provisioning creates the account with the base role on the same claims.
+func TestSyncRoleMissingClaimDemotes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		raw  string // the groups claim; empty is absent
+		want access.Role
+	}{
+		{name: "absent", want: access.RoleUser},
+		{name: "null", raw: `null`, want: access.RoleUser},
+		{name: "number", raw: `7`, want: access.RoleUser},
+		{name: "object", raw: `{"ops":true}`, want: access.RoleUser},
+		{name: "no_admin_value", raw: `["staff"]`, want: access.RoleUser},
+		{name: "admin_value", raw: `["ops"]`, want: access.RoleAdmin},
+	} {
+		t.Run("linked_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: opsAdmin(true)})
+			mustOwner(t, f.mem, "root")
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			u.Role = access.RoleAdmin
+			linkIdentity(t, f.mem, u, f.rig.identity())
+			phone := liveSession(t, u)
+			if before, _ := f.principalOf(t, &phone); before.User.Role != access.RoleAdmin {
+				t.Fatalf("the phone's session before the sign-in has role %s, want admin", before.User.Role)
+			}
+			out, err := f.complete(t, localClient, f.signInFlow(t))
+			if err != nil || out.Kind != account.OutcomeSignedIn {
+				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
+			}
+			if got := storedUser(t, f.mem, u.ID).Role; got != tc.want || out.SignedIn.User.Role != tc.want {
+				t.Errorf("role = %s (answered %s), want %s", got, out.SignedIn.User.Role, tc.want)
+			}
+			demoted := tc.want != access.RoleAdmin
+			var stored []string
+			for _, s := range sessionsOf(t, f.mem, u.ID) {
+				stored = append(stored, s.ID)
+			}
+			want := []string{out.SignedIn.Session.ID}
+			if !demoted {
+				want = append(want, phone.ID)
+			}
+			slices.Sort(stored)
+			slices.Sort(want)
+			if !slices.Equal(stored, want) {
+				t.Errorf("alice's sessions after the sign-in = %v, want %v", stored, want)
+			}
+			var synced []account.Event
+			for _, ev := range f.events.all() {
+				if ev.UserID == u.ID && ev.Kind != account.EventSignedIn {
+					synced = append(synced, ev)
+				}
+			}
+			switch {
+			case !demoted && len(synced) != 0:
+				t.Errorf("events = %+v, want none but the sign-in for a kept role", synced)
+			case demoted && (len(synced) != 1 || synced[0].Kind != account.EventRoleSynced || synced[0].Role != tc.want || !slices.Equal(synced[0].SessionIDs, []string{phone.ID})):
+				t.Errorf("events = %+v, want one role_synced to %s naming the phone's session %s", synced, tc.want, phone.ID)
+			}
+		})
+		t.Run("provisioned_"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			rules := rulesWith(func(r *account.Rules) {
+				r.Provisioning = account.Provisioning{Enabled: true, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}
+			})
+			f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: groupsClaim(tc.raw)}), pwOptions{rules: rules})
+			mustOwner(t, f.mem, "root")
+			out, err := f.complete(t, localClient, f.signInFlow(t))
+			if err != nil || out.Kind != account.OutcomeSignedIn {
+				t.Fatalf("OIDCFinish = %+v, %v; want SignedIn", out, err)
+			}
+			if got := storedUser(t, f.mem, out.SignedIn.User.ID).Role; got != tc.want {
+				t.Errorf("provisioned role = %s, want %s", got, tc.want)
 			}
 		})
 	}

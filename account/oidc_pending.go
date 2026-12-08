@@ -251,8 +251,7 @@ func (p *pendingLink) roleUnder(r *Rules) (access.Role, error) {
 			return "", ErrConfirmRequired
 		}
 	}
-	role, _ := pr.role(claims)
-	return role, nil
+	return pr.role(claims), nil
 }
 
 // pendingSession is what a pending link seals of presented, the hash of

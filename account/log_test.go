@@ -70,7 +70,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRoleChanged,
 		account.EventUserCreated, account.EventInviteIssued, account.EventMethodLocked, account.EventMethodReenabled,
 		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRoleSynced,
-		account.EventRoleSyncSkipped, account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
+		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
 		account.EventUserApproved, account.EventRegistrationExpired,
@@ -214,10 +214,6 @@ func stateVariants() []operation {
 				},
 				want: events(account.Event{Kind: account.EventOwnerRemoved, UserID: target.ID, Actor: actorOf(p)}),
 			}
-		}},
-		// An unreadable role claim changes no role and is journalled.
-		{name: "OIDCFinish_role_sync_skipped", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSyncSkipped, Role: access.RoleUser})
 		}},
 		// A changed role ends the user's other sessions and names them.
 		{name: "OIDCFinish_role_synced", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {

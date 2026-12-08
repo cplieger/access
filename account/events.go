@@ -54,13 +54,11 @@ const (
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
 	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended, and EventRoleSyncSkipped one it
-	// left because the claim was unreadable.
-	EventRoleSynced      EventKind = "role_synced"
-	EventRoleSyncSkipped EventKind = "role_sync_skipped"
-	EventTOTPAdded       EventKind = "totp_added"
-	EventTOTPReplaced    EventKind = "totp_replaced"
-	EventTOTPRemoved     EventKind = "totp_removed"
+	// the user's sessions the change ended.
+	EventRoleSynced   EventKind = "role_synced"
+	EventTOTPAdded    EventKind = "totp_added"
+	EventTOTPReplaced EventKind = "totp_replaced"
+	EventTOTPRemoved  EventKind = "totp_removed"
 	// EventRecoveryCodeIssued is a recovery code a binding issued,
 	// EventRecoveryCodeUsed one a pending enrolment's finish spent, and
 	// EventRecoveryCodeReplaced one RegenerateRecoveryCode drew in place of
@@ -123,7 +121,6 @@ var eventKinds = [...]struct {
 	{EventTemporaryPasswordUsed, LogClassSession},
 	{EventOIDCNotAdmitted, LogClassSession},
 	{EventRoleSynced, LogClassChange},
-	{EventRoleSyncSkipped, LogClassChange},
 	{EventTOTPAdded, LogClassChange},
 	{EventTOTPReplaced, LogClassChange},
 	{EventTOTPRemoved, LogClassChange},
@@ -163,8 +160,8 @@ type Event struct {
 	Kind   EventKind
 	Method access.Method // sign-in, step-up, lock, re-enable and a refused second step
 	// Role is the new role of an EventRoleChanged or EventRoleSynced, the
-	// kept one of an EventRoleSyncSkipped, the created user's of an
-	// EventUserCreated and the invite's of an EventInviteIssued.
+	// created user's of an EventUserCreated and the invite's of an
+	// EventInviteIssued.
 	Role       access.Role
 	SessionIDs []string // sessions ended or rotated
 	Actor      EventActor
