@@ -422,17 +422,17 @@ func (s *Service) loadRules() (opRules, error) {
 
 // commitRules is what a single sign-on write decides on, read again inside
 // its Update so a reload published while the write waited is the one it
-// commits under: invalid Rules, single sign-on now off (ErrOIDCUnavailable)
-// and a provider binding other than binding, the one the operation began on
-// (errPendingEnded), refuse. A Rules source outside the store can still
-// change between this read and the commit.
+// commits under: invalid Rules, single sign-on now off (oidcOff, matching
+// ErrOIDCUnavailable) and a provider binding other than binding, the one
+// the operation began on (errPendingEnded), refuse. A Rules source outside
+// the store can still change between this read and the commit.
 func (s *Service) commitRules(binding []byte) (opRules, error) {
 	r, err := s.loadRules()
 	switch {
 	case err != nil:
 		return opRules{}, err
-	case !r.oidcOn:
-		return opRules{}, ErrOIDCUnavailable
+	case r.oidcOff != nil:
+		return opRules{}, r.oidcOff
 	case !bytes.Equal(r.oidc.Binding, binding):
 		return opRules{}, errPendingEnded
 	}
@@ -442,30 +442,36 @@ func (s *Service) commitRules(binding []byte) (opRules, error) {
 // opRules is what one operation runs under, read once at its begin: the
 // Rules with their defaults, and the sets Config.Passkeys and Config.OIDC
 // resolved to, so one operation never mixes two relying parties or two
-// providers.
+// providers. oidcOff is why single sign-on is off, nil while it is on.
 type opRules struct {
+	oidcOff  error
 	passkeys wiring.PasskeyOps
 	oidc     wiring.OIDCOps
 	Rules
 	passkeysOn bool
-	oidcOn     bool
 }
 
 // operationRules resolves Config.Passkeys and Config.OIDC once for an
-// operation under r.
+// operation under r. Wired single sign-on is off, unresolved, while r
+// holds it off (ErrOIDCMultiFactorUnset).
 func (s *Service) operationRules(r Rules) opRules { //nolint:gocritic // hugeParam: as withDefaults
 	keys, keysOn := wiring.ResolvePasskeys(s.passkeys)
-	sso, ssoOn := wiring.ResolveOIDC(s.oidc)
-	return opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidc: sso, oidcOn: ssoOn}
+	out := opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidcOff: ErrOIDCUnavailable}
+	if wiring.OIDCWired(s.oidc) && r.multiFactorUnset() {
+		out.oidcOff = ErrOIDCMultiFactorUnset
+	} else if sso, on := wiring.ResolveOIDC(s.oidc); on {
+		out.oidc, out.oidcOff = sso, nil
+	}
+	return out
 }
 
 // passkeyOps answers the operation's passkey set, false while passkeys are
 // unwired or off.
 func (r *opRules) passkeyOps() (wiring.PasskeyOps, bool) { return r.passkeys, r.passkeysOn }
 
-// oidcOps answers the operation's single sign-on set, false while single
-// sign-on is unwired or off.
-func (r *opRules) oidcOps() (wiring.OIDCOps, bool) { return r.oidc, r.oidcOn }
+// oidcOps answers the operation's single sign-on set, or oidcOff: an error
+// matching ErrOIDCUnavailable while single sign-on is unwired or off.
+func (r *opRules) oidcOps() (wiring.OIDCOps, error) { return r.oidc, r.oidcOff }
 
 // rpID is the operation's relying party ID, empty while passkeys are off.
 func (r *opRules) rpID() string { return r.passkeys.ID }

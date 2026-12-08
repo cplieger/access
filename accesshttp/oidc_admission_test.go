@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -59,5 +60,49 @@ func TestOIDCCallbackAdmissionDenial(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestOIDCMultiFactorMounted: the standard's rules 1.4 and 12.5 through the
+// handler. While a second factor is required with no multi-factor claim
+// set, the sign-in start answers auth_oidc_unavailable with reason
+// oidc_multi_factor_unset; with the claim set, a callback whose token
+// lacks the evidence (OpenID Connect Core 1.0 section 2, amr) lands on the
+// sign-in page with auth_error=auth_second_factor_required and sets no
+// session cookie, and one carrying it signs in.
+func TestOIDCMultiFactorMounted(t *testing.T) {
+	t.Parallel()
+	t.Run("claim_unset", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{rules: secondFactorOn})
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		rt := e.route(t, "authOIDCStartSignIn")
+		w := do(rt, get(rt, ""))
+		errs := e.errs.all()
+		want := access.NewError(access.CodeOIDCUnavailable, ReasonOIDCMultiFactorUnset, nil)
+		if w.Code != want.Status || len(errs) != 1 || errs[0].Code != want.Code || errs[0].Reason != want.Reason {
+			t.Errorf("sign-in start = %d, errors %+v; want %d %s reason %s", w.Code, errs, want.Status, want.Code, want.Reason)
+		}
+	})
+	for name, amr := range map[string][]string{"without_evidence": {"pwd"}, "with_evidence": {"pwd", "mfa"}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, envOptions{rules: requireMFA})
+			idp := e.useIdP(t, accesstest.IdPOptions{Claims: map[string]any{"amr": amr}}, nil)
+			e.createUser(t, "alice", access.RoleUser)
+			e.linkUser(t, "alice", idpIdentity(testIssuer))
+			w := e.signInFlow(t, newBrowser(t), idp, "")
+			session, _ := e.names()
+			issued := slices.ContainsFunc(w.Result().Cookies(), func(c *http.Cookie) bool { return c.Name == session && c.Value != "" })
+			if name == "with_evidence" {
+				if !issued {
+					t.Errorf("callback with the evidence = %d %q, want a session cookie", w.Code, location(t, w))
+				}
+				return
+			}
+			if got := location(t, w); got != "/signin?auth_error=auth_second_factor_required" || issued {
+				t.Errorf("callback without the evidence = %q, session cookie %t; want /signin?auth_error=auth_second_factor_required and none", got, issued)
+			}
+		})
 	}
 }

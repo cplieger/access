@@ -563,6 +563,24 @@ describe("queries", () => {
     }
   });
 
+  // OpenID Connect Core 1.0 §2: a provider token without the configured multi-factor evidence
+  // (amr or acr) is refused auth_second_factor_required, and single sign-on held off while that
+  // setting is missing answers auth_oidc_unavailable; the client reads both reasons as AuthReasons.
+  it("single sign-on's oidc_assurance and oidc_multi_factor_unset reasons are AuthReasons", async () => {
+    const assurance = { code: "auth_second_factor_required", error: "x", reason: "oidc_assurance" };
+    const created = await stub(403, assurance).client.oidcCreatePending({ username: "carol" });
+    expect(created).toMatchObject({ ok: false, status: 403, code: "auth_second_factor_required" });
+    if (!created.ok) {
+      expect(authReason(created)).toBe("oidc_assurance");
+    }
+    const unset = { code: "auth_oidc_unavailable", error: "x", reason: "oidc_multi_factor_unset" };
+    const started = await stub(400, unset).client.oidcStartLink({});
+    expect(started).toMatchObject({ ok: false, status: 400, code: "auth_oidc_unavailable" });
+    if (!started.ok) {
+      expect(authReason(started)).toBe("oidc_multi_factor_unset");
+    }
+  });
+
   it("adminTokens sends GET /tokens", async () => {
     const s = stub(200, [fixture("TokenView")]);
     await s.client.adminTokens();

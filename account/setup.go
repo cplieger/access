@@ -74,10 +74,10 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
 	admit(st.SetupRequired, HTTPSSetup)
 	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys)
-	if set, on := r.oidcOps(); on {
+	if set, err := r.oidcOps(); err == nil {
 		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
 	}
-	admit(r.oidcOn, HTTPSOIDC)
+	admit(r.oidcOff == nil, HTTPSOIDC)
 	if !c.Secure {
 		st.HTTPSOrigin = r.HTTPSOrigin
 	}

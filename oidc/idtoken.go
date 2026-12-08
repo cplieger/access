@@ -182,7 +182,7 @@ func validSubject(sub string) bool {
 }
 
 // decodeClaims reads the profile claims account reads, and auth_time, from
-// m, each null reading as absent, and fills Strings from every member.
+// m, each null reading as absent, and fills Strings (stringClaims).
 func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
 	for claim, dst := range map[string]*string{"email": &c.Email, "preferred_username": &c.PreferredUsername} {
 		v, present := nonNull(m, claim)
@@ -203,15 +203,23 @@ func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
 		}
 		c.HasAuthTime = true
 	}
-	c.Strings = make(map[string][]string, len(m))
+	c.Strings = stringClaims(m)
+	return c, nil
+}
+
+// stringClaims is every member of m that is a string, as one element, or an
+// array of strings, but an amr that is not an array and an acr that is not
+// a string (OpenID Connect Core 1.0 §2).
+func stringClaims(m map[string]jsontext.Value) map[string][]string {
+	out := make(map[string][]string, len(m))
 	for claim, v := range m {
-		if one, isString := jsonmember.String(v); isString {
-			c.Strings[claim] = []string{one}
-		} else if many, isStrings := jsonmember.Strings(v); isStrings {
-			c.Strings[claim] = many
+		if one, isString := jsonmember.String(v); isString && claim != "amr" {
+			out[claim] = []string{one}
+		} else if many, isStrings := jsonmember.Strings(v); isStrings && claim != "acr" {
+			out[claim] = many
 		}
 	}
-	return c, nil
+	return out
 }
 
 // emailVerified reads a JSON boolean, or the string "true" or "false",

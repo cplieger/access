@@ -64,7 +64,15 @@ var (
 	ErrLastMethod          = errors.New("account: the last sign-in method cannot be removed")
 	ErrPasskeysUnavailable = errors.New("account: passkeys are not available")
 	ErrOIDCUnavailable     = errors.New("account: OIDC is not available")
-	ErrSessionGone         = errors.New("account: the session no longer exists")
+	// ErrOIDCMultiFactorUnset is single sign-on held off while
+	// Rules.RequireSecondFactor is on and Rules.OIDCMultiFactor names no
+	// claim; it matches ErrOIDCUnavailable.
+	ErrOIDCMultiFactorUnset = fmt.Errorf("account: single sign-on is off until Rules.OIDCMultiFactor names the provider's multi-factor claim: %w", ErrOIDCUnavailable)
+	// ErrOIDCAssurance is a single sign-on token without the multi-factor
+	// evidence Rules.OIDCMultiFactor names, where Rules.RequireSecondFactor
+	// needs it; it matches ErrSecondFactorRequired.
+	ErrOIDCAssurance = fmt.Errorf("account: the identity provider asserted no multi-factor sign-in: %w", ErrSecondFactorRequired)
+	ErrSessionGone   = errors.New("account: the session no longer exists")
 	// ErrPendingTooLarge is a not-linked callback whose pending link does
 	// not fit its cookie; no cookie is set.
 	ErrPendingTooLarge = errors.New("account: the pending link does not fit its cookie")

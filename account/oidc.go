@@ -19,9 +19,9 @@ func (s *Service) admitOIDC(c Client) (opRules, wiring.OIDCOps, error) { //nolin
 	if err != nil {
 		return opRules{}, wiring.OIDCOps{}, err
 	}
-	set, on := r.oidcOps()
-	if !on {
-		return opRules{}, wiring.OIDCOps{}, ErrOIDCUnavailable
+	set, err := r.oidcOps()
+	if err != nil {
+		return opRules{}, wiring.OIDCOps{}, err
 	}
 	if err := s.limiter.Request(ratelimit.IPKey(c.IP())); err != nil {
 		return opRules{}, wiring.OIDCOps{}, err
@@ -77,9 +77,9 @@ func (s *Service) OIDCStartStepUp(c Client, p access.Principal, w http.ResponseW
 // startSession begins req bound to p's session, its token and its user
 // once the start admitted p under rules.
 func (s *Service) startSession(rules opRules, p access.Principal, w http.ResponseWriter, r *http.Request, req wiring.OIDCBegin) (string, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the admitted Principal and the begin request, read once
-	set, on := rules.oidcOps()
-	if !on {
-		return "", ErrOIDCUnavailable
+	set, err := rules.oidcOps()
+	if err != nil {
+		return "", err
 	}
 	req.SessionID, req.UserID, req.SessionDigest = p.SessionID, p.User.ID, sessionDigest(p.SessionTokenHash())
 	return set.Begin(w, r, s.authn.Cookie(), req)
@@ -538,8 +538,8 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	if err != nil {
 		return Issued{}, Me{}, err
 	}
-	if !rules.oidcOn {
-		return Issued{}, Me{}, ErrOIDCUnavailable
+	if rules.oidcOff != nil {
+		return Issued{}, Me{}, rules.oidcOff
 	}
 	link, err := s.currentPending(w, r, &rules.oidc, p.SessionTokenHash())
 	if err != nil {

@@ -36,6 +36,7 @@ var wantOwnReasons = []string{
 	"linked",
 	"mixed_credentials",
 	"full_sign_in",
+	"oidc_assurance", "oidc_multi_factor_unset",
 }
 
 // wireReasons is every Reason classify gives for the fixed-reason

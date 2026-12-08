@@ -50,6 +50,15 @@ Every unsafe auth route and every non-GET `gate.Session` and `gate.Scoped` row n
 
 - A sink or an alert that counted `gate.forbidden` with reason `cross_origin`, or an `accesshttp` `.failure` event with reason `cross_origin`, `method_not_allowed`, `https_required` or `required`, counts those refusals from the request log instead.
 
+### 8. Name your provider's multi-factor evidence
+
+Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors only on the provider's own evidence of it. Set `Rules.OIDCMultiFactor` to the claim, `amr` or `acr`, and the values your provider gives a multi-factor sign-in ([Multi-factor evidence](identity.md#multi-factor-evidence) lists what Authelia, authentik, Keycloak and Google send). Every single sign-on sign-in, link, invite acceptance, step-up and pending link without that evidence, an owner's included, is refused with 403 `auth_second_factor_required`, reason `oidc_assurance`, writing nothing; the callback lands with `auth_error=auth_second_factor_required`. With the rule off, nothing changes.
+
+- Until the claim is set, an app with the rule on and single sign-on wired starts, its local sign-in works, and every single sign-on operation answers `auth_oidc_unavailable` with reason `oidc_multi_factor_unset` (`account.ErrOIDCMultiFactorUnset`, matching `ErrOIDCUnavailable`); `State` offers no provider, and `SSOReadiness` reports it as its `Refusal`. Show that condition on your settings screen, naming the setting.
+- `Service.CheckRules` refuses a save that turns the rule on, or clears the claim while it is on, with single sign-on wired and no claim, a `*RulesError` for `OIDCMultiFactor`. `Rules.Validate` refuses a claim other than `amr` or `acr`, a `Claim` without `AllowedValues` and `AllowedValues` without a `Claim`.
+- An `amr` that is not an array of strings and an `acr` that is not a string, the shapes OpenID Connect Core 1.0 section 2 gives them, are now absent from the claims every rule reads, `Rules.OIDCAdmission` and `Rules.Provisioning.RoleClaim` included.
+- `accesshttp.Reasons()` gains `oidc_assurance` and `oidc_multi_factor_unset`, and the callback, `authOIDCCreatePending`, `authOIDCLinkPending` and `authOIDCLinkByAdmin` list `auth_second_factor_required` in their `Codes`.
+
 ### What else changes
 
 - `accesshttp.Config.Audit` receives an event for every refusal made once a credential was read, on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.

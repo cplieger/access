@@ -130,7 +130,8 @@ func (s *Service) SSO(ctx context.Context) (mode SSOMode, set bool, err error) {
 // by SSOReadiness from the stored state.
 type Readiness struct {
 	// Refusal is the state refusal the change would answer, nil when it
-	// would be made: ErrOIDCUnavailable for a provider that is off now, or a
+	// would be made: an error matching ErrOIDCUnavailable for a provider
+	// that is off now (ErrOIDCMultiFactorUnset names the setting), or a
 	// *PolicyError with ReasonSingleOwner, ReasonRegistrationEnabled or
 	// ReasonOwnerNeedsLocalMethod.
 	Refusal error
@@ -443,8 +444,8 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []acc
 // the one owner whose local method SSOOnly needs may be any owner.
 func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	switch {
-	case !r.oidcOn:
-		return ErrOIDCUnavailable, nil
+	case r.oidcOff != nil:
+		return r.oidcOff, nil
 	case s.singleUser && to != SSOAlongside:
 		return &PolicyError{Op: OpApplySSO, Reason: ReasonSingleOwner}, nil
 	case to != SSOOnly:
@@ -507,14 +508,22 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 
 // CheckRules reports whether r would pass every operation's Rules check,
 // and refuses a registration mode while the stored SSO mode is SSOOnly,
-// where registration is refused at use. An app calls it before it
+// where registration is refused at use, and rules that would hold wired
+// single sign-on off for want of Rules.OIDCMultiFactor while the rules in
+// force do not (a *RulesError on that field). An app calls it before it
 // publishes a settings write or a reload.
 func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
-	if err := s.checkRules(r); err != nil || r.Registration == RegistrationOff {
+	if err := s.checkRules(r); err != nil {
 		return err
+	}
+	if current := s.rulesFn(); r.multiFactorUnset() && wiring.OIDCWired(s.oidc) && !current.multiFactorUnset() {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on wired needs the provider's multi-factor claim"}
+	}
+	if r.Registration == RegistrationOff {
+		return nil
 	}
 	mode, err := storedMode(ctx, s.store)
 	switch {

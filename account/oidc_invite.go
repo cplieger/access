@@ -109,9 +109,15 @@ func (s *Service) deniedAtCommit(ctx context.Context, c Client, id access.OIDCId
 }
 
 // admitsClaims is OIDCAdmission's decision on claims under the Rules a
-// write commits under.
+// write commits under, then OIDCMultiFactor's (Rules.assured) on an
+// admitted identity.
 func admitsClaims(claims *wiring.OIDCClaims) func(*Rules) (bool, error) {
-	return func(r *Rules) (bool, error) { return r.OIDCAdmission.admit(*claims) == nil, nil }
+	return func(r *Rules) (bool, error) {
+		if r.OIDCAdmission.admit(*claims) != nil {
+			return false, nil
+		}
+		return true, r.assured(*claims)
+	}
 }
 
 // admittedIn is the Rules a write about binding's identity commits under

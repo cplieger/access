@@ -29,9 +29,9 @@ const (
 // the pending cookie seals it.
 type pendingLink struct {
 	// Claims are the verified values, at the callback, of the claims the
-	// Rules then named (OIDCAdmission.Claim, Provisioning.RoleClaim); a nil
-	// value records a claim absent or of another shape. They never reach a
-	// log line, an error or an event.
+	// Rules then named (OIDCAdmission.Claim, OIDCMultiFactor.Claim,
+	// Provisioning.RoleClaim); a nil value records a claim absent or of
+	// another shape. They never reach a log line, an error or an event.
 	Claims map[string][]string `json:"claims,omitempty"`
 	// Narrowed is set when Claims keep only the values the callback's Rules
 	// list, the whole claims not fitting the cookie: those Rules' prints.
@@ -98,11 +98,11 @@ func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
 	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now)
 }
 
-// pendingClaimNames are the claims r's OIDCAdmission and Provisioning
-// read, each once.
+// pendingClaimNames are the claims r's OIDCAdmission, OIDCMultiFactor and
+// Provisioning read, each once.
 func pendingClaimNames(r *Rules) []string {
 	var names []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RoleClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.RoleClaim} {
 		if name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -127,8 +127,9 @@ func pendingClaimsOf(claims wiring.OIDCClaims, r *Rules) map[string][]string { /
 // narrowing is the prints of the decisions a pending link's claims were
 // narrowed for.
 type narrowing struct {
-	Admit []byte `json:"admit"`
-	Role  []byte `json:"role"`
+	Admit       []byte `json:"admit"`
+	MultiFactor []byte `json:"mfa"`
+	Role        []byte `json:"role"`
 }
 
 // admitFor is n's admission print, nil when n is nil: nothing narrowed.
@@ -137,6 +138,14 @@ func (n *narrowing) admitFor() []byte {
 		return nil
 	}
 	return n.Admit
+}
+
+// multiFactorFor is n's multi-factor print, nil when n is nil.
+func (n *narrowing) multiFactorFor() []byte {
+	if n == nil {
+		return nil
+	}
+	return n.MultiFactor
 }
 
 // roleFor is n's role-mapping print, nil when n is nil: nothing narrowed.
@@ -161,25 +170,28 @@ func valuesPrint(claim string, values []string) []byte {
 	return h.Sum(nil)
 }
 
+// admitPrint is the print of a, the admission or the multi-factor rule.
 func admitPrint(a *OIDCAdmission) []byte { return valuesPrint(a.Claim, a.AllowedValues) }
 
 func rolePrint(p *Provisioning) []byte { return valuesPrint(p.RoleClaim, p.AdminValues) }
 
 // narrow keeps in p.Claims only the values r lists for each claim, which
-// decide r's admission and role mapping as the whole claims do, and records
-// r's prints in p.Narrowed.
+// decide r's admission, multi-factor evidence and role mapping as the whole
+// claims do, and records r's prints in p.Narrowed.
 func (p *pendingLink) narrow(r *Rules) {
+	lists := func(a *OIDCAdmission, name, v string) bool {
+		return name == a.Claim && slices.Contains(a.AllowedValues, v)
+	}
 	for name, values := range p.Claims {
 		if values == nil {
 			continue
 		}
 		p.Claims[name] = slices.DeleteFunc(slices.Clone(values), func(v string) bool {
-			admits := name == r.OIDCAdmission.Claim && slices.Contains(r.OIDCAdmission.AllowedValues, v)
 			maps := name == r.Provisioning.RoleClaim && slices.Contains(r.Provisioning.AdminValues, v)
-			return !admits && !maps
+			return !lists(&r.OIDCAdmission, name, v) && !lists(&r.OIDCMultiFactor, name, v) && !maps
 		})
 	}
-	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), Role: rolePrint(&r.Provisioning)}
+	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), MultiFactor: admitPrint(&r.OIDCMultiFactor), Role: rolePrint(&r.Provisioning)}
 }
 
 // claimFor is claim as p carries it, in the shape a rule on it reads; false
@@ -198,17 +210,26 @@ func (p *pendingLink) claimFor(claim string, narrowedFor, current []byte) (wirin
 }
 
 // admittedUnder reports whether r's OIDCAdmission admits p's carried
-// claims; ErrConfirmRequired when they cannot decide it.
+// claims, then for an admitted identity OIDCMultiFactor's decision
+// (Rules.assured); ErrConfirmRequired when they cannot decide either.
 func (p *pendingLink) admittedUnder(r *Rules) (bool, error) {
-	a := &r.OIDCAdmission
-	if a.Claim == "" {
-		return true, nil
+	if a := &r.OIDCAdmission; a.Claim != "" {
+		claims, ok := p.claimFor(a.Claim, p.Narrowed.admitFor(), admitPrint(a))
+		switch {
+		case !ok:
+			return false, ErrConfirmRequired
+		case a.admit(claims) != nil:
+			return false, nil
+		}
 	}
-	claims, ok := p.claimFor(a.Claim, p.Narrowed.admitFor(), admitPrint(a))
-	if !ok {
-		return false, ErrConfirmRequired
+	var evidence wiring.OIDCClaims
+	if mf := &r.OIDCMultiFactor; r.RequireSecondFactor && mf.Claim != "" {
+		var ok bool
+		if evidence, ok = p.claimFor(mf.Claim, p.Narrowed.multiFactorFor(), admitPrint(mf)); !ok {
+			return false, ErrConfirmRequired
+		}
 	}
-	return a.admit(claims) == nil, nil
+	return true, r.assured(evidence)
 }
 
 // roleUnder is the role r's Provisioning maps p's carried claims to;

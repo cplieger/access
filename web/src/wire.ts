@@ -1264,6 +1264,8 @@ export const REASONS = [
   "linked",
   "mixed_credentials",
   "full_sign_in",
+  "oidc_assurance",
+  "oidc_multi_factor_unset",
   "too_short",
   "too_long",
   "contains_username",

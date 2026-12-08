@@ -204,7 +204,8 @@ type OIDCFlow struct {
 
 // OIDCClaims are what account reads from a verified ID token. Strings holds
 // every claim whose value is a string, as one element, or an array of
-// strings (OpenID Connect Core 1.0 §5.1).
+// strings (OpenID Connect Core 1.0 §5.1), but an amr only as an array and
+// an acr only as a string (OpenID Connect Core 1.0 §2).
 type OIDCClaims struct {
 	// AuthTime is the verified auth_time, when the End-User authenticated
 	// (OpenID Connect Core 1.0 §2); zero when HasAuthTime is false.

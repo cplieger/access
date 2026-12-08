@@ -49,6 +49,12 @@ const (
 	// ReasonFullSignIn is auth_recent_auth_required: the action needs a
 	// recent full sign-in, which an authenticator-app code alone is not.
 	ReasonFullSignIn = failreason.FullSignIn
+	// ReasonOIDCAssurance is auth_second_factor_required: the identity
+	// provider's token carries no multi-factor evidence.
+	ReasonOIDCAssurance = "oidc_assurance"
+	// ReasonOIDCMultiFactorUnset is auth_oidc_unavailable: the second factor
+	// is required and no multi-factor claim is configured.
+	ReasonOIDCMultiFactorUnset = "oidc_multi_factor_unset"
 )
 
 // ownReasons is accesshttp's part of Reasons.
@@ -61,6 +67,7 @@ var ownReasons = []string{
 	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
 	ReasonEnableWithoutSecondFactor, ReasonLinked, ReasonMixedCredentials, ReasonFullSignIn,
+	ReasonOIDCAssurance, ReasonOIDCMultiFactorUnset,
 }
 
 // providerErrorPrefix starts the Reason of an IdP's own error answer, which

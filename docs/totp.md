@@ -2,7 +2,7 @@
 
 This page explains authenticator-app codes, the recovery code, `RequireSecondFactor`, the admin's reset and the temporary password. Read it before you wire TOTP or choose how users recover an account.
 
-A second factor is a passkey, or a time-based one-time password from an authenticator app: TOTP, [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238). A password sign-in asks for one when the user holds an authenticator app. Under `RequireSecondFactor`, every password sign-in proves a held code or passkey, or binds one first. Passkey sign-ins and single sign-on never ask, since a passkey is already two factors and the identity provider owns the second factor of a single sign-on.
+A second factor is a passkey, or a time-based one-time password from an authenticator app: TOTP, [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238). A password sign-in asks for one when the user holds an authenticator app. Under `RequireSecondFactor`, every password sign-in proves a held code or passkey, or binds one first. Passkey sign-ins and single sign-on never ask, since a passkey is already two factors and the identity provider owns the second factor of a single sign-on; under `RequireSecondFactor` a single sign-on counts only on the provider's evidence of it ([Multi-factor evidence](identity.md#multi-factor-evidence)).
 
 ## Setting up TOTP
 
@@ -67,6 +67,7 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 - A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
 - Setup, invite acceptance and registration by password create the account only when the second factor is bound, so an abandoned enrolment leaves nothing behind.
+- A single sign-on, an owner's included, needs the provider's multi-factor evidence that `Rules.OIDCMultiFactor` names, and with single sign-on wired and no claim named, single sign-on is off until you name one ([Multi-factor evidence](identity.md#multi-factor-evidence)).
 - Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with `auth_recent_auth_required`, reason `full_sign_in`, unless the admin's last full sign-in is within `Rules.RecentAuth`, and then with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
 - Sessions that exist when the rule turns on keep their life.
 

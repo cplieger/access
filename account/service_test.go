@@ -321,6 +321,8 @@ func TestRulesValidate(t *testing.T) {
 		{HTTPSOrigin: "https://[2001:db8::1]:8443"},
 		{HTTPSOrigin: "https://[::1]"},
 		{Origins: []string{"https://grelot.example", "https://grelot.example:8443"}},
+		{OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
+		{RequireSecondFactor: true, OIDCMultiFactor: account.OIDCAdmission{Claim: "acr", AllowedValues: []string{"gold"}}},
 	}
 	for i, r := range valid {
 		if err := r.Validate(); err != nil {
@@ -382,6 +384,11 @@ func TestRulesValidate(t *testing.T) {
 		"origins_default_port":      {field: "Origins", r: account.Rules{Origins: []string{"https://grelot.example:443"}}},
 		"origins_upper_host":        {field: "Origins", r: account.Rules{Origins: []string{"https://Grelot.example"}}},
 		"origins_empty":             {field: "Origins", r: account.Rules{Origins: []string{""}}},
+		// OpenID Connect Core 1.0 §2: amr and acr are the claims that state
+		// how the person signed in; a group proves admission, not a factor.
+		"multi_factor_other_claim": {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"mfa"}}}},
+		"multi_factor_no_values":   {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{Claim: "amr"}}},
+		"multi_factor_no_claim":    {field: "OIDCMultiFactor", r: account.Rules{OIDCMultiFactor: account.OIDCAdmission{AllowedValues: []string{"mfa"}}}},
 	} {
 		err := tc.r.Validate()
 		var re *account.RulesError

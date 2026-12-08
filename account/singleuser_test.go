@@ -559,12 +559,13 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 }
 
 // rowSameEverywhere: the rows the table marks the same answer alike under
-// every Policy: RequireSecondFactor and OIDCAdmission are valid settings,
-// TOTP stays an owner's choice, and the owner mints its own key.
+// every Policy: RequireSecondFactor with its OIDCMultiFactor claim, and
+// OIDCAdmission, are valid settings, TOTP stays an owner's choice, and the
+// owner mints its own key.
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	for name, r := range map[string]account.Rules{
-		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin},
+		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 	} {
 		if err := w.svc.CheckRules(t.Context(), r); err != nil {

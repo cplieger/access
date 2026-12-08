@@ -129,6 +129,13 @@ type Rules struct {
 	// OIDCAdmission gates every OIDC sign-in, link, invite acceptance and
 	// step-up, owners' included. The zero value admits every identity.
 	OIDCAdmission OIDCAdmission
+	// OIDCMultiFactor is the provider's evidence of a multi-factor sign-in:
+	// Claim "amr" (an array of strings) or "acr" (a string), and the values
+	// that provider gives such a sign-in. While RequireSecondFactor is on,
+	// every OIDC sign-in, link, invite acceptance and step-up, owners'
+	// included, needs a token holding one of them (ErrOIDCAssurance), and
+	// single sign-on is off with the zero value (ErrOIDCMultiFactorUnset).
+	OIDCMultiFactor OIDCAdmission
 	// Provisioning creates an account at an admitted identity's first
 	// OIDC sign-in, and maps its role. The zero value is off; a
 	// single-user Policy refuses it on.
@@ -165,8 +172,9 @@ type Rules struct {
 	// The zero value offers TOTP where Config.TOTP wires it.
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
-	// factor, or bind one first; passkey and OIDC sign-ins meet it already.
-	// It needs Config.TOTP or Config.Passkeys set. The zero value is off.
+	// factor, or bind one first; a passkey sign-in meets it already, and an
+	// OIDC one on OIDCMultiFactor's evidence. It needs Config.TOTP or
+	// Config.Passkeys set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and
@@ -232,9 +240,9 @@ const (
 )
 
 // Validate checks every bounded field, KeyPrefix, Scopes, OIDCAdmission,
-// Provisioning, Registration, and HTTPSOrigin's and Origins' form. The
-// error is a *RulesError naming the field, which matches ErrRulesInvalid.
-// The zero Rules are valid.
+// OIDCMultiFactor, Provisioning, Registration, and HTTPSOrigin's and
+// Origins' form. The error is a *RulesError naming the field, which matches
+// ErrRulesInvalid. The zero Rules are valid.
 func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
 	switch {
 	case r.RecentAuth != 0 && r.RecentAuth < minRecentAuth:
@@ -281,10 +289,17 @@ func (r *Rules) validateOrigin() error {
 	return nil
 }
 
-// validateOIDC is Validate's OIDCAdmission and Provisioning checks.
+// validateOIDC is Validate's OIDCAdmission, OIDCMultiFactor and
+// Provisioning checks.
 func (r *Rules) validateOIDC() error {
 	if err := r.OIDCAdmission.Validate(); err != nil {
 		return &RulesError{Field: "OIDCAdmission", Reason: err.Error(), Err: err}
+	}
+	if err := r.OIDCMultiFactor.Validate(); err != nil {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: err.Error(), Err: err}
+	}
+	if c := r.OIDCMultiFactor.Claim; c != "" && c != claimAMR && c != claimACR {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "the Claim is not amr or acr"}
 	}
 	if err := r.Provisioning.Validate(); err != nil {
 		return &RulesError{Field: "Provisioning", Reason: err.Error(), Err: err}

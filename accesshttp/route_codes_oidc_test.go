@@ -106,6 +106,21 @@ func admitContractors(r *account.Rules) {
 // provisionOn turns provisioning on.
 func provisionOn(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }
 
+// mfaClaim names amr "mfa" as the provider's multi-factor evidence, which
+// no test IdP sends.
+func mfaClaim(r *account.Rules) {
+	r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
+}
+
+// secondFactorOn requires a second factor.
+func secondFactorOn(r *account.Rules) { r.RequireSecondFactor = true }
+
+// requireMFA requires a second factor, on mfaClaim's evidence.
+func requireMFA(r *account.Rules) {
+	mfaClaim(r)
+	secondFactorOn(r)
+}
+
 func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	const route = "authOIDCCreatePending"
 	// offer is the pending cookie of a sign-in whose name an account holds,
@@ -164,6 +179,11 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 		return create(t, e, nil, "alice_2")
 	}}
 	out[scenarioKey{route, access.CodeOIDCFailed}] = ruleShift(provisionOn, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
+		r := create(t, e, offer(t, e), "alice_2")
+		shift()
+		return r
+	})
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(func(r *account.Rules) { provisionOn(r); mfaClaim(r) }, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		r := create(t, e, offer(t, e), "alice_2")
 		shift()
 		return r
@@ -227,6 +247,11 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 		secret := e.issueForAdminLink(t, true)
 		return e.adminLink(t, "alice", secret.Reveal(), false)
 	}}
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
+		r := link(t, e, false)
+		shift()
+		return r
+	})
 }
 
 func addCallbackScenarios(out map[scenarioKey]scenario) {
@@ -284,6 +309,11 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		return e.bareCallback(t)
 	}}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: staffOnly, arrange: func(t *testing.T, e *env) *http.Request {
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := newBrowser(t)
+		return b.with(authorize(t, idp, e.startSignIn(t, b, "")))
+	}}
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = scenario{opts: envOptions{rules: requireMFA}, arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := newBrowser(t)
 		return b.with(authorize(t, idp, e.startSignIn(t, b, "")))
@@ -506,6 +536,12 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 		return r
 	})
 	out[scenarioKey{linkRoute, access.CodeOIDCFailed}] = ruleShift(nil, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
+		withIdP(t, e)
+		r := link(t, e, true)
+		shift()
+		return r
+	})
+	out[scenarioKey{linkRoute, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		withIdP(t, e)
 		r := link(t, e, true)
 		shift()

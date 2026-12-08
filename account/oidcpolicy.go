@@ -18,9 +18,9 @@ var (
 	ErrProvisioningDisabled = errors.New("account: provisioning is disabled")
 )
 
-// OIDCAdmission gates every OIDC sign-in, link, invite acceptance and
-// step-up on a claim the provider asserts. The zero value admits every
-// identity.
+// OIDCAdmission is a rule on a claim the provider asserts, which
+// Rules.OIDCAdmission and Rules.OIDCMultiFactor each hold. The zero value
+// names no claim.
 type OIDCAdmission struct {
 	// Claim names the claim to read, e.g. "groups": a string or an array
 	// of strings. Any other shape, absent included, is not admitted.
@@ -51,6 +51,30 @@ func (a OIDCAdmission) admit(claims wiring.OIDCClaims) error { //nolint:gocritic
 		return nil
 	}
 	return ErrNotAdmitted
+}
+
+// The claims Rules.OIDCMultiFactor may name, from
+// OpenID Connect Core 1.0 section 2, and the RulesError Field of its refusals.
+const (
+	claimAMR             = "amr"
+	claimACR             = "acr"
+	fieldOIDCMultiFactor = "OIDCMultiFactor"
+)
+
+// multiFactorUnset reports whether r holds single sign-on off: the second
+// factor required and no multi-factor claim named.
+func (r *Rules) multiFactorUnset() bool {
+	return r.RequireSecondFactor && r.OIDCMultiFactor.Claim == ""
+}
+
+// assured is nil when r needs no second factor, or claims carry
+// r.OIDCMultiFactor's evidence; else ErrOIDCAssurance, also while r names
+// no claim.
+func (r *Rules) assured(claims wiring.OIDCClaims) error { //nolint:gocritic // hugeParam: as admit
+	if !r.RequireSecondFactor || !r.multiFactorUnset() && r.OIDCMultiFactor.admit(claims) == nil {
+		return nil
+	}
+	return ErrOIDCAssurance
 }
 
 // Provisioning creates an account at the first OIDC sign-in of an admitted
