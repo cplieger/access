@@ -133,13 +133,13 @@
       "name": "token"
     },
     {
-      "name": "username"
-    },
-    {
       "name": "password"
     }
   ],
   "InviteRequest": [
+    {
+      "name": "username"
+    },
     {
       "name": "role",
       "values": [
@@ -1468,6 +1468,10 @@
       ],
       "optional": true,
       "open": true
+    },
+    {
+      "name": "username",
+      "optional": true
     },
     {
       "name": "issuer_lineage",

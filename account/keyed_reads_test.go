@@ -260,7 +260,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		wrong := access.NewSecret("a-guessed-invite")
 		ls.answerRead(tokenHashOf(wrong), held)
 		ls.updates.Store(0)
-		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: wrong, Username: "carol", Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: wrong, Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("acceptance of an invite no record holds = %v, want access.ErrTokenInvalid", err)
 		}
@@ -279,7 +279,7 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 		own := putToken(t, f.mem, presented, access.PurposeInvite, access.RoleUser)
 		admin := putToken(t, f.mem, access.NewSecret("an-admin-invite"), access.PurposeInvite, access.RoleAdmin)
 		ls.answerInTx(own, admin)
-		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: presented, Username: "carol", Password: access.NewSecret(goodPassword)})
+		_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: presented, Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("acceptance whose consume answered the admin invite = %v, want access.ErrTokenInvalid", err)
 		}

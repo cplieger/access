@@ -76,7 +76,6 @@ type PendingState struct {
 	// and sets Forced, as a confirm's callback seals them.
 	AuthTime          time.Time
 	Claims            map[string][]string
-	Invite            access.Hash
 	UsernameHint      string
 	Email             string
 	SuggestedUsername string
@@ -94,7 +93,7 @@ type PendingState struct {
 func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	t.Helper()
 	p := pendingLink{
-		Claims: st.Claims, Offer: st.Offer, Invite: st.Invite.Reveal(), Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
+		Claims: st.Claims, Offer: st.Offer, Issuer: st.Identity.Issuer, Subject: st.Identity.Subject,
 		UsernameHint: st.UsernameHint, Email: st.Email, Suggested: st.SuggestedUsername, Forced: st.Forced,
 	}
 	if st.Fresh {

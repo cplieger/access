@@ -182,8 +182,7 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.username = canonical(req.Username)
-	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password, Username: req.Username})
+	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password})
 	if err != nil {
 		return err
 	}

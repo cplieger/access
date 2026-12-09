@@ -258,22 +258,6 @@ func (e *env) confirmIn(t testing.TB, b *browser) *http.Cookie {
 	return c
 }
 
-// notLinkedInviteCookie is notLinkedCookie for an invite flow of token whose
-// name is taken.
-func (e *env) notLinkedInviteCookie(t testing.TB, token access.Secret) *http.Cookie {
-	t.Helper()
-	b := newBrowser(t)
-	rt := e.route(t, "authInviteAcceptOIDC")
-	r := request(rt, jsonBody(t, TokenRequest{Token: token.Reveal()}))
-	r.RemoteAddr = pendingStartRemote
-	w := b.send(rt, r)
-	var out OIDCStartResponse
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil {
-		t.Fatalf("invite start = %d %s, want 200 OIDCStartResponse", w.Code, w.Body.String())
-	}
-	return e.followToPending(t, b, out.URL)
-}
-
 // followToPending follows authURL through e's IdP back to the callback,
 // which must answer not linked, and answers the pending cookie it set.
 func (e *env) followToPending(t testing.TB, b *browser, authURL string) *http.Cookie {

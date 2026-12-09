@@ -137,7 +137,7 @@ func passthroughCases() []passthroughCase {
 			return serve(t, e, "authOIDCLinkByAdmin", e.adminLink(t, "alice", secret.Reveal(), true))
 		}},
 		{name: "invite_accept", route: "authInviteAcceptPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			body := inviteBody(t, e.invite(t), "bob", testPassword)
+			body := inviteBody(t, e.invite(t), testPassword)
 			return serve(t, e, "authInviteAcceptPassword", e.post(t, "authInviteAcceptPassword", body))
 		}},
 		{name: "step_up_password", route: "authStepUpPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

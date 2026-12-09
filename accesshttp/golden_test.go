@@ -119,7 +119,7 @@ func fixtures() []fixture {
 		{name: "SecondFactorProof.passkey", request: true, value: SecondFactorProof{Ceremony: "c1", Assertion: json.RawMessage(goldenAssertion)}},
 		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice", Password: "fixture-password"}},
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
-		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Username: "bob", Password: "fixture-password"}},
+		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
 		{name: "ProfileRequest", request: true, value: ProfileRequest{DisplayName: "Alice"}},
 		{name: "PasswordRequest", request: true, value: PasswordRequest{Password: "fixture-password"}},
 		{name: "PasswordChangeRequest", request: true, value: PasswordChangeRequest{CurrentPassword: "fixture-old-password", Password: "fixture-password"}},
@@ -133,7 +133,7 @@ func fixtures() []fixture {
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Username: "alice_2"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
-		{name: "InviteRequest", request: true, value: InviteRequest{Role: access.RoleUser, Hours: 72}},
+		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol", Role: access.RoleUser, Hours: 72}},
 
 		{name: "StateResponse", value: StateResponse{
 			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true,
@@ -196,7 +196,7 @@ func fixtures() []fixture {
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
-			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser,
+			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
 		}},
 		{name: "SecurityLogView", value: SecurityLogView{

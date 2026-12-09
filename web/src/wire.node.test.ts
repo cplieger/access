@@ -289,6 +289,16 @@ describe("wire fixtures", () => {
     const f = { ...(fixture("NewUserRequest") as object), password: "chosen-by-the-admin" };
     expect(validatorFor("NewUserRequest")(f)).toBeUndefined();
   });
+
+  // ASVS 5.0 V6.3.8: the invite names its account, so acceptance takes no username and the
+  // invite cannot go without one.
+  it("refuses an InviteAcceptRequest that carries a username and an InviteRequest without one", () => {
+    const accept = { ...(fixture("InviteAcceptRequest") as object), username: "chosen-at-accept" };
+    expect(validatorFor("InviteAcceptRequest")(accept)).toBeUndefined();
+    expect(
+      validatorFor("InviteRequest")(without(fixture("InviteRequest"), "username")),
+    ).toBeUndefined();
+  });
 });
 
 interface EnumSite {

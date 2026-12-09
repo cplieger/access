@@ -263,28 +263,3 @@ func textsIn(v reflect.Value) []string {
 	}
 	return nil
 }
-
-// TestPendingInviteVersusOffer: with provisioning off, an invite's pending
-// link still offers its creation and a name for it, and a provisioning offer
-// offers neither, since CreatePendingOIDC would refuse it.
-func TestPendingInviteVersusOffer(t *testing.T) {
-	t.Parallel()
-	t.Run("offer", func(t *testing.T) {
-		t.Parallel()
-		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
-		live.set(account.Rules{})
-		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || v.SuggestedUsername != "" {
-			t.Errorf("pending link %+v of an offer with provisioning off, want no creation and no suggested name", v)
-		}
-	})
-	t.Run("invite", func(t *testing.T) {
-		t.Parallel()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
-		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate || v.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" {
-			t.Errorf("pending link %+v of an invite with provisioning off, want the creation and the name %s_2", v, accesstest.DefaultIdPUsername)
-		}
-	})
-}

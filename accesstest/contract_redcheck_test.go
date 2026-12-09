@@ -128,6 +128,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropRPIDStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"PasskeyCredential.RPID"},
 	},
+	"drops-token-username": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropTokenUsernameStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"OneTimeToken.Username"},
+	},
 	"rotation-drops-multi-factor": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rotationDropsMultiFactorStore{m} }),
 		fails: []string{"rule_20_fidelity/rotate_read"}, mention: []string{"Rotation.Next.MultiFactor"},
@@ -658,6 +662,15 @@ func (s *dropRPIDStore) CreatePasskey(ctx context.Context, p *access.PasskeyCred
 	err := s.MemStore.CreatePasskey(ctx, cp)
 	p.ID = cp.ID
 	return err
+}
+
+// dropTokenUsernameStore writes every one-time token without its
+// Username, as a store writing a token field by field may.
+type dropTokenUsernameStore struct{ *MemStore }
+
+func (s *dropTokenUsernameStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
+	tok.Username = ""
+	return s.MemStore.CreateOneTimeToken(ctx, tok)
 }
 
 // dropIdleCaps is a medium that never wrote Session.IdleCap to disk.

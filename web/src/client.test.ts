@@ -618,7 +618,7 @@ describe.each([
   ["setupPassword", (c: AuthClient) => c.setupPassword({ username: "u", password: "p" })],
   [
     "inviteAcceptPassword",
-    (c: AuthClient) => c.inviteAcceptPassword({ token: "t", username: "u", password: "p" }),
+    (c: AuthClient) => c.inviteAcceptPassword({ token: "t", password: "p" }),
   ],
 ] as const)("%s()", (_, call) => {
   it.each([

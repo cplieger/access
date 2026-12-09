@@ -11,12 +11,11 @@ import (
 )
 
 // oidcInvite accepts the invite stored under hash for claims' identity:
-// the invite read (gone, expired or used: access.ErrTokenInvalid) and the
-// Policy (OpCreateUser, ViaInvite, its Role) before admission, so a flow
-// begun before a restart or a Policy change meets both again. Then
-// acceptOIDC creates the account under the name provisionName gives. A
-// name taken or absent commits nothing and answers OutcomeNotLinked, its
-// pending link holding the invite and the forced sign-in the flow made.
+// the invite read (inviteAuthorized: access.ErrTokenInvalid for one that
+// cannot create its account) and the Policy (OpCreateUser, ViaInvite, its
+// Role) before admission, so a flow begun before a restart or a Policy
+// change meets both again. Then acceptOIDC creates the account the invite
+// names.
 func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash access.Hash, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
 	if err := s.inviteAuthorized(ctx, hash); err != nil {
 		return oidcResult{}, err
@@ -24,44 +23,20 @@ func (s *Service) oidcInvite(ctx context.Context, r opRules, c Client, hash acce
 	if !admitted {
 		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
 	}
-	name, named := provisionName(claims)
 	in, err := s.acceptOIDC(ctx, r, c, &oidcAcceptance{
-		hash: hash, id: claims.Identity, authTime: claims.AuthTime, name: name, admits: admitsClaims(&claims),
+		hash: hash, id: claims.Identity, authTime: claims.AuthTime, admits: admitsClaims(&claims),
 		proves: func(r *Rules) bool { return r.proves(claims) },
 	})
-	err = s.deniedAtCommit(ctx, c, claims.Identity, err)
-	switch {
-	case err != nil:
-		return oidcResult{}, err
-	case in.User != nil:
-		return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
+	if deniedErr := s.deniedAtCommit(ctx, c, claims.Identity, err); deniedErr != nil {
+		return oidcResult{}, deniedErr
 	}
-	link := pendingFor(claims, &r.Rules, s.now())
-	link.Invite, link.Forced = hash.Reveal(), true
-	if named {
-		link.Suggested = suggestedName(name)
-	}
-	return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: link}, nil
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeSignedIn, SignedIn: in}}, nil
 }
 
-// createPendingInvite is CreatePendingOIDC's invite arm: the invite read
-// (access.ErrTokenInvalid) and the Policy, then acceptOIDC of link under
-// name, a taken one ErrUsernameTaken.
-func (s *Service) createPendingInvite(ctx context.Context, r opRules, c Client, link *pendingLink, name string) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
-	hash := link.invite()
-	if err := s.inviteAuthorized(ctx, hash); err != nil {
-		return SignedIn{}, err
-	}
-	return s.acceptOIDC(ctx, r, c, &oidcAcceptance{
-		hash: hash, id: link.identity(), authTime: link.authTime(), name: name, taken: ErrUsernameTaken, pending: link, admits: link.admittedUnder,
-		proves: link.provesUnder,
-	})
-}
-
-// inviteAuthorized reads the invite stored under hash and asks the Policy
-// (OpCreateUser, ViaInvite) with its Role.
+// inviteAuthorized reads the invite stored under hash (liveInvite) and asks
+// the Policy (OpCreateUser, ViaInvite) with its Role.
 func (s *Service) inviteAuthorized(ctx context.Context, hash access.Hash) error {
-	invite, err := s.peekTokenHash(ctx, hash, access.PurposeInvite)
+	invite, err := s.liveInvite(ctx, hash)
 	if err != nil {
 		return err
 	}
@@ -141,30 +116,22 @@ func (s *Service) admittedIn(binding []byte, admits func(*Rules) (bool, error)) 
 }
 
 // oidcAcceptance is one invite acceptance by single sign-on: the invite
-// stored under hash, for id under name, signed in by OIDC with authTime,
-// the verified auth_time. taken answers a taken or empty name, nil to
-// commit nothing; pending is the pending link whose cookie must not have
-// lapsed, nil at a callback, and admits decides OIDCAdmission under the
-// Rules at the commit, as proves whether the identity's claims prove two
-// factors.
+// stored under hash, for id, signed in by OIDC with authTime, the verified
+// auth_time. admits decides OIDCAdmission under the Rules at the commit, as
+// proves whether the identity's claims prove two factors.
 type oidcAcceptance struct {
 	authTime time.Time
-	taken    error
 	admits   func(*Rules) (bool, error)
 	proves   func(*Rules) bool
-	pending  *pendingLink
 	hash     access.Hash
 	id       access.OIDCIdentity
-	name     string
 }
 
 // acceptOIDC is one Update that accepts in's invite under the Rules read
-// inside it (admittedIn, errDeniedAtCommit for a refused identity): a
-// lapsed pending cookie is errPendingEnded, an identity already linked
-// ErrOIDCIdentityTaken, a taken name in.taken or, when that is nil, nothing
-// committed and the zero SignedIn; else acceptIn creates the account with
-// the invite's role. A spent invite or a refused
-// issuer is access.ErrTokenInvalid.
+// inside it (admittedIn, errDeniedAtCommit for a refused identity): an
+// identity already linked is ErrOIDCIdentityTaken; else acceptIn creates
+// the account the invite names, with its role. A spent invite, a taken name
+// or a refused issuer is access.ErrTokenInvalid.
 func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcAcceptance) (SignedIn, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		acc         accepted
@@ -174,23 +141,14 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 		method:   access.MethodOIDC,
 		authTime: in.authTime,
 		in: func(tx Tx) (*access.User, error) {
-			acc = accepted{user: *s.newOIDCUser(in.name, "", in.id)}
+			acc = accepted{user: *s.newOIDCUser("", "", in.id)}
 			commit, admitErr := s.admittedIn(r.oidc.Binding, in.admits)
 			if admitErr != nil {
 				return nil, admitErr
 			}
 			multiFactor = in.proves(&commit.Rules)
-			if liveErr := s.pendingLiveIn(in.pending); liveErr != nil {
-				return nil, refuse(liveErr)
-			}
-			free, checkErr := inviteeIn(ctx, tx, &acc.user)
-			switch {
-			case checkErr != nil:
-				return nil, checkErr
-			case !free && in.taken != nil:
-				return nil, refuse(in.taken)
-			case !free:
-				return nil, nil
+			if freeErr := identityFreeIn(ctx, tx, in.id); freeErr != nil {
+				return nil, freeErr
 			}
 			if acceptErr := s.acceptIn(ctx, tx, in.hash, &acc); acceptErr != nil || acc.spent {
 				return nil, acceptErr
@@ -204,17 +162,6 @@ func (s *Service) acceptOIDC(ctx context.Context, r opRules, c Client, in *oidcA
 		err = access.ErrTokenInvalid
 	}
 	return signedIn, err
-}
-
-// inviteeIn is an OIDC acceptance's check of u inside tx before acceptIn:
-// an identity already linked is ErrOIDCIdentityTaken; free reports whether
-// u has a name and no user holds it.
-func inviteeIn(ctx context.Context, tx Tx, u *access.User) (free bool, err error) {
-	if err = identityFreeIn(ctx, tx, u.OIDC); err != nil || u.Username == "" {
-		return false, err
-	}
-	_, held, err := userByName(ctx, tx, u.Username)
-	return !held, err
 }
 
 // identityFreeIn refuses, inside tx, an identity a user is linked to:

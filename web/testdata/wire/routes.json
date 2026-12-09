@@ -707,7 +707,7 @@
     "path": "{prefix}/invites",
     "kind": "json",
     "array": false,
-    "doc": "Creates an invite and answers its token once."
+    "doc": "Creates an invite for a named account and answers its token once."
   },
   {
     "request": null,

@@ -243,7 +243,7 @@ var specs = []routeSpec{
 	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", serve: serveAdminSSOApply},
 	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete},
 	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
-	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
+	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
 	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
 	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
@@ -361,9 +361,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeOriginRefused, originReasons...),
 	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
 	"Logout":             none(access.CodeHTTPSRequired, access.CodeUnavailable),
-	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
+	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
-		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
 	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
@@ -382,7 +381,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
-	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeNotFound).
+	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
 		open(access.CodeForbidden, ReasonProvisioningDisabled, ReasonNotAdmitted, account.ReasonSingleOwner).
@@ -484,9 +483,10 @@ var opAnswers = map[string]answers{
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsLocalMethod, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ""),
-	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
-		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong),
+		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong).
+		with(access.CodeUsernameInvalid, usernameReasons...),
 	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).

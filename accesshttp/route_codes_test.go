@@ -396,53 +396,45 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 
 		{"authInviteAcceptPassword", access.CodeForbidden}: {opts: envOptions{edit: refuse(account.OpCreateUser)}, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "invitee", testPassword))
+			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 		}},
 		{"authInviteAcceptPassword", access.CodeSSOOnly}: {arrange: func(t *testing.T, e *env) *http.Request {
-			body := inviteBody(t, e.invite(t), "invitee", testPassword)
+			body := inviteBody(t, e.invite(t), testPassword)
 			if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
 				t.Fatalf("SetSSOMode: %v", err)
 			}
 			return e.post(t, "authInviteAcceptPassword", body)
 		}},
 		{"authInviteAcceptPassword", access.CodeRateLimited}: {opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
-			body := inviteBody(t, e.invite(t), "invitee", testPassword)
+			body := inviteBody(t, e.invite(t), testPassword)
 			e.spendAttempt(t)
 			return e.post(t, "authInviteAcceptPassword", body)
 		}},
 		{"authInviteAcceptPassword", access.CodeBusy}: {arrange: func(t *testing.T, e *env) *http.Request {
-			body := inviteBody(t, e.invite(t), "invitee", testPassword)
+			body := inviteBody(t, e.invite(t), testPassword)
 			e.holdBudget(t)
 			return e.post(t, "authInviteAcceptPassword", body)
 		}},
 		{"authInviteAcceptPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
-			r := e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "invitee", testPassword))
+			r := e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 			e.shutdown(t)
 			return r
 		}},
-		{"authInviteAcceptPassword", access.CodeUsernameInvalid}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "", testPassword))
-		}},
-		{"authInviteAcceptPassword", access.CodeUsernameTaken}: {arrange: func(t *testing.T, e *env) *http.Request {
-			body := inviteBody(t, e.invite(t), "alice", testPassword)
-			e.createUser(t, "alice", access.RoleUser)
-			return e.post(t, "authInviteAcceptPassword", body)
-		}},
 		{"authInviteAcceptPassword", access.CodePasswordRejected}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "invitee", "short"))
+			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "short"))
 		}},
 		{"authInviteAcceptPassword", access.CodeBreachCheckUnavailable}: {opts: breachDown, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "invitee", testPassword))
+			return e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 		}},
 		{"authInviteAcceptPassword", access.CodeTokenInvalid}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authInviteAcceptPassword", inviteBody(t, access.NewSecret("not-an-invite"), "invitee", testPassword))
+			return e.post(t, "authInviteAcceptPassword", inviteBody(t, access.NewSecret("not-an-invite"), testPassword))
 		}},
 	}
 }
 
-func inviteBody(t *testing.T, token access.Secret, name, password string) string {
+func inviteBody(t *testing.T, token access.Secret, password string) string {
 	t.Helper()
-	return jsonBody(t, InviteAcceptRequest{Token: token.Reveal(), Username: name, Password: password})
+	return jsonBody(t, InviteAcceptRequest{Token: token.Reveal(), Password: password})
 }
 
 // redirectedCode is the auth_error a redirect answer carries.

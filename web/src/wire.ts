@@ -210,12 +210,10 @@ export const parseRedirectRequest: Validator<RedirectRequest> = object({ redirec
 
 export interface InviteAcceptRequest {
   readonly token: string;
-  readonly username: string;
   readonly password: string;
 }
 export const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
   token: req(str),
-  username: req(str),
   password: req(str),
 });
 
@@ -419,11 +417,14 @@ export const parseSSORequest: Validator<SSORequest> = object({
   mode: req(ssoMode),
 });
 
+/** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
+  readonly username: string;
   readonly role: Role;
   readonly hours?: number;
 }
 export const parseInviteRequest: Validator<InviteRequest> = object({
+  username: req(str),
   role: req(role),
   hours: opt(int),
 });
@@ -1032,6 +1033,8 @@ export const parseTokenResponse: Validator<TokenResponse> = object({
 export interface TokenView {
   readonly purpose: TokenPurpose;
   readonly role?: Role;
+  /** An invite's: the account it creates. */
+  readonly username?: string;
   readonly created_at: string;
   readonly expires_at: string;
   readonly issued_by_key?: number;
@@ -1040,6 +1043,7 @@ export interface TokenView {
 export const parseTokenView: Validator<TokenView> = object({
   purpose: req(purpose),
   role: opt(role),
+  username: opt(str),
   created_at: req(time),
   expires_at: req(time),
   issued_by_key: opt(id),

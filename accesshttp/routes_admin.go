@@ -128,7 +128,7 @@ func serveAdminInvite(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	it, err := h.acct.CreateInvite(c.r.Context(), c.p, req.Role, units(req.Hours, time.Hour))
+	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Role: req.Role}, units(req.Hours, time.Hour))
 	if err != nil {
 		return err
 	}

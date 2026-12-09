@@ -100,21 +100,17 @@ func (s *Service) startSession(rules opRules, p access.Principal, w http.Respons
 
 // AcceptInviteOIDCBegin begins an invite's acceptance by single sign-on
 // from c, admitted as OIDCStart is and writing nothing to the store: the
-// flow cookie it sets on w seals token's stored hash. An absent, unknown,
-// expired, used or other-purpose token is access.ErrTokenInvalid before the
-// Policy (OpCreateUser, ViaInvite, its Role). The callback asks both again,
-// then creates the account linked, with the invite's role; a taken name
-// commits nothing and gives OutcomeNotLinked holding the invite.
+// flow cookie it sets on w seals token's stored hash. The invite is read
+// (inviteAuthorized: access.ErrTokenInvalid for one that cannot create its
+// account) and the Policy asked before the flow begins. The callback asks
+// both again, then creates the account the invite names, linked, with its
+// role.
 func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
-	invite, err := s.peekToken(ctx, token, access.PurposeInvite)
-	if err != nil {
-		return "", err
-	}
-	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {
+	if err := s.inviteAuthorized(ctx, tokenHash(token)); err != nil {
 		return "", err
 	}
 	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(tokenHash(token).Reveal())})
@@ -438,9 +434,9 @@ func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink {
 // OIDCStart is, under the Rules at its commit. No cookie, one of another
 // provider or browser session, or one lapsed by the commit is ErrNotFound,
 // and claims OIDCAdmission refuses ErrNotAdmitted, both clearing it; claims
-// that cannot decide it or the role are ErrConfirmRequired. An invite needs
-// its record (access.ErrTokenInvalid) and gives its role, an offer
-// Provisioning and a stored user (ErrProvisioningDisabled); each asks the Policy.
+// that cannot decide it or the role are ErrConfirmRequired. It needs the
+// callback's offer, Provisioning now and a stored user
+// (ErrProvisioningDisabled), and asks the Policy.
 func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
@@ -450,38 +446,31 @@ func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.Respon
 	switch {
 	case err != nil:
 		return SignedIn{}, err
-	case link.Invite == "" && (!link.Offer || !rules.Provisioning.Enabled):
+	case !link.canCreate(&rules.Rules):
 		return SignedIn{}, ErrProvisioningDisabled
 	}
 	if admitErr := s.admitPending(ctx, c, &link, &rules.Rules); admitErr != nil {
 		return SignedIn{}, s.endedPending(w, admitErr)
 	}
-	if link.Invite == "" {
-		if _, roleErr := link.roleUnder(&rules.Rules); roleErr != nil {
-			return SignedIn{}, roleErr
-		}
+	if _, roleErr := link.roleUnder(&rules.Rules); roleErr != nil {
+		return SignedIn{}, roleErr
 	}
 	name, err := canonicalUsername(username)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	var in SignedIn
-	if link.Invite != "" {
-		in, err = s.createPendingInvite(ctx, rules, c, &link, name)
-	} else {
-		var multiFactor bool
-		in, err = s.createSession(ctx, rules, c, &sessionOp{
-			method:   access.MethodOIDC,
-			authTime: link.authTime(),
-			in: func(tx Tx) (*access.User, error) {
-				u, proven, inErr := s.createPendingIn(ctx, tx, rules.oidc.Binding, name, &link)
-				multiFactor = proven
-				return u, inErr
-			},
-			fill:     func(sess *access.Session) { sess.MultiFactor = multiFactor },
-			announce: announceCreated,
-		})
-	}
+	var multiFactor bool
+	in, err := s.createSession(ctx, rules, c, &sessionOp{
+		method:   access.MethodOIDC,
+		authTime: link.authTime(),
+		in: func(tx Tx) (*access.User, error) {
+			u, proven, inErr := s.createPendingIn(ctx, tx, rules.oidc.Binding, name, &link)
+			multiFactor = proven
+			return u, inErr
+		},
+		fill:     func(sess *access.Session) { sess.MultiFactor = multiFactor },
+		announce: announceCreated,
+	})
 	if err = s.deniedAtCommit(ctx, c, link.identity(), err); err != nil {
 		return SignedIn{}, s.endedPending(w, err)
 	}
@@ -519,12 +508,8 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 	if linkErr := identityFreeIn(ctx, tx, id); linkErr != nil {
 		return nil, false, linkErr
 	}
-	_, taken, err := userByName(ctx, tx, name)
-	switch {
-	case err != nil:
-		return nil, false, err
-	case taken:
-		return nil, false, refuse(ErrUsernameTaken)
+	if nameErr := nameFreeIn(ctx, tx, name); nameErr != nil {
+		return nil, false, nameErr
 	}
 	fresh := s.newOIDCUser(name, role, id)
 	if err := s.createUser(ctx, tx, fresh, tx.CreateUser, ErrUsernameTaken); err != nil {

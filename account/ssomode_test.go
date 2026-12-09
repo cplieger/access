@@ -266,12 +266,12 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
 	token, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	rec.Role = access.RoleUser
+	rec.Role, rec.Username = access.RoleUser, "carol"
 	if err := f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	storeMode(t, f.mem, account.SSOOnly)
-	in := account.AcceptInvite{Token: token, Username: "carol", Password: access.NewSecret(goodPassword)}
+	in := account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}
 	if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("AcceptInvitePassword under only = %v, want ErrSSOOnly", err)
 	}

@@ -215,7 +215,7 @@ func TestRouteAuthLogout(t *testing.T) {
 func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "invitee", testPassword))), "invitee")
+		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))), "invitee")
 		if u := e.user(t, "invitee"); u.Role != access.RoleUser {
 			t.Errorf("role %s, want the invite's user", u.Role)
 		}
@@ -223,10 +223,10 @@ func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 	t.Run("single_owner", func(t *testing.T) {
 		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		token, hash := access.GenerateOpaqueToken()
-		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "invitee", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatalf("CreateOneTimeToken: %v", err)
 		}
-		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, "invitee", testPassword)))
+		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, testPassword)))
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeForbidden {
 			t.Errorf("status %d errors %+v, want 403 auth_forbidden", w.Code, errs)
 		}
@@ -320,7 +320,7 @@ func TestTokenOnlyInBody(t *testing.T) {
 	bodies := map[string]string{
 		"authSetupPassword":        setupPasswordBody(t, setupToken),
 		"authSetupPasskeyBegin":    setupPasskeyBody(t, setupToken),
-		"authInviteAcceptPassword": inviteBody(t, inviteToken, "invitee", testPassword),
+		"authInviteAcceptPassword": inviteBody(t, inviteToken, testPassword),
 		"authInviteAcceptOIDC":     jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
 	}
 	for _, rt := range e.h.Routes() {
@@ -368,7 +368,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 		{"setup_token_missing", tokenRequired, "authSetupPassword", func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") }, true, access.CodeSetupTokenRequired},
 		{"setup_rate_limited", limited, "authSetupPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return setupPasswordBody(t, "") }, true, access.CodeRateLimited},
 		{"invite_token_invalid", envOptions{}, "authInviteAcceptPassword", func(t *testing.T, _ *env) string {
-			return inviteBody(t, access.NewSecret("not-an-invite"), "invitee", testPassword)
+			return inviteBody(t, access.NewSecret("not-an-invite"), testPassword)
 		}, true, access.CodeTokenInvalid},
 	}
 	for _, tc := range cases {

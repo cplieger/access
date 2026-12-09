@@ -2,7 +2,7 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## Upgrading to v1.0.0-dev.26
+## Upgrading to v1.0.0-dev.27
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -113,6 +113,12 @@ An admin over HTTP no longer chooses, issues or receives another user's credenti
 ### 19. Bind a locked method again in place of re-enabling it
 
 `Service.ReenableMethod`, `authMethodReenable` (`POST {prefix}/methods/{method}/reenable`) and the client's `reenableMethod` are removed, with `account.ErrMethodNotLocked`, `access.CodeMethodNotLocked` (`auth_method_not_locked`) and the `reenable_needs_other_method` reason of `auth_recent_auth_required`. A locked method comes back only bound again, which ends its lock in both trust contexts: a password with a new password, set by `SetPassword` from a browser where it is not locked or chosen after a temporary password from your admin socket; an authenticator app with a new enrolment through `FinishTOTP`, or the enrolment a recovery-code sign-in leads to; a recovery code with `RegenerateRecoveryCode`. Replace an unlock control with those actions; `Me`'s `Methods.Locks` still lists each lock.
+
+### 20. Name the account in the invite
+
+`Service.CreateInvite(ctx, p, in, ttl)` takes an `account.NewUser{Username, Role}` in place of a role, and `authAdminInvite`'s `InviteRequest` takes a required `username`: the username rule refuses an invalid name with `auth_username_invalid`, and a name an account holds answers `account.ErrUsernameTaken` (409 `auth_username_taken`) and stores no invite. The route's `Codes` list both. `account.AcceptInvite` and `authInviteAcceptPassword`'s `InviteAcceptRequest` lose `Username`, so a body naming one is refused with 400 `auth_bad_request`, reason `unknown_field`. The account takes the invite's name, and an invite accepted by single sign-on takes it in place of the provider's `preferred_username`. An invite whose name an account took after it was issued answers `auth_token_invalid`, as a spent one does, and the acceptance's `Codes` lose `auth_username_taken` and `auth_username_invalid` ([Invites](identity.md#invites)). An invite accepted by single sign-on no longer leaves a pending identity with a name to pick, so `CreatePendingOIDC` serves a provisioning offer alone, `PendingLinkView.CanCreate` is set only by one, and `authOIDCCreatePending`'s `Codes` lose `auth_token_invalid`. `TokenView` (`authAdminTokens`) gains `username`. An invite issued before this release names no account and answers `auth_token_invalid`: issue it again.
+
+- Store: `access.OneTimeToken` gains `Username`, the canonical name of the account an invite creates. A store that writes tokens field by field stores it in `CreateOneTimeToken` and reads it back; `accesstest.StoreContract` checks it.
 
 ### What else changes
 

@@ -31,7 +31,7 @@ var (
 		"authAdminUserCreate": {body: func(t testing.TB) string {
 			return jsonBody(t, NewUserRequest{Username: "carol"})
 		}},
-		"authAdminInvite": {body: literal(`{"role":"user"}`)},
+		"authAdminInvite": {body: literal(`{"username":"invitee","role":"user"}`)},
 		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
 		"authAdminUserUpdate": {target: "dave", body: literal(`{"enabled":true}`)},
 		"authAdminOIDCUnlink": {target: "alice", body: literal("")},

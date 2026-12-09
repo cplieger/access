@@ -354,7 +354,7 @@ func TestSingleAndMultiUser(t *testing.T) {
 func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plaintext, invite := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	invite.Role = access.RoleUser
+	invite.Role, invite.Username = access.RoleUser, "newbie"
 	if err := w.mem.CreateOneTimeToken(t.Context(), invite); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
@@ -371,11 +371,11 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 			return err
 		}},
 		{name: "invite", run: func() error {
-			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, access.RoleUser, 0)
+			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
-			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Username: "newbie", Password: access.NewSecret(goodPassword)})
+			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Password: access.NewSecret(goodPassword)})
 			return err
 		}},
 		{name: "enable_a_disabled_account", run: func() error {

@@ -40,10 +40,7 @@ type pendingLink struct {
 	// AuthTime is proofTime of the callback's verified auth_time
 	// in Unix seconds, nil when the provider stated none: the sign-in time
 	// of a session made from the link. The epoch is a stated 0.
-	AuthTime *int64 `json:"auth_time,omitempty"`
-	// Invite is the stored hash of the invite CreatePendingOIDC accepts, set
-	// instead when an invite's callback found its name taken.
-	Invite       string `json:"invite,omitempty"`
+	AuthTime     *int64 `json:"auth_time,omitempty"`
 	Issuer       string `json:"iss"`
 	Subject      string `json:"sub"`
 	UsernameHint string `json:"hint,omitempty"`  // preferred_username as sent, display only
@@ -64,15 +61,13 @@ type pendingLink struct {
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
 	// Forced is set when the callback's flow made the provider sign the
-	// person in again (prompt=login, max_age=0): a confirm, or an invite.
+	// person in again (prompt=login, max_age=0): a confirm or a recovery.
 	Forced bool `json:"forced,omitempty"`
 }
 
 func (p *pendingLink) identity() access.OIDCIdentity {
 	return access.OIDCIdentity{Issuer: p.Issuer, Subject: p.Subject}
 }
-
-func (p *pendingLink) invite() access.Hash { return access.NewHash(p.Invite) }
 
 // authTime is p.AuthTime as a time, zero when the provider stated none.
 func (p *pendingLink) authTime() time.Time {
@@ -83,9 +78,9 @@ func (p *pendingLink) authTime() time.Time {
 }
 
 // canCreate reports whether CreatePendingOIDC may create an account for p
-// under r, as its first check decides.
+// under r.
 func (p *pendingLink) canCreate(r *Rules) bool {
-	return p.Invite != "" || p.Offer && r.Provisioning.Enabled
+	return p.Offer && r.Provisioning.Enabled
 }
 
 // fresh reports whether p's proof links now under recentAuth: a forced
@@ -460,7 +455,7 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 // must hold flow.Subject and claims' identity, else ErrInvalidCredentials
 // with the cookie kept; an identity OIDCAdmission no longer admits is
 // ErrNotAdmitted with the cookie cleared. Else the link is sealed again with
-// claims' proof, hints and the claims r names, keeping its invite, offer and
+// claims' proof, hints and the claims r names, keeping its offer and
 // suggested name.
 func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
 	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
@@ -474,6 +469,6 @@ func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.
 		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity())
 	}
 	p := pendingFor(*claims, &r.Rules, s.now())
-	p.Invite, p.Offer, p.Suggested, p.Forced = held.Invite, held.Offer, held.Suggested, true
+	p.Offer, p.Suggested, p.Forced = held.Offer, held.Suggested, true
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeConfirmed}, pending: p}, nil
 }

@@ -110,7 +110,6 @@ type RedirectRequest struct {
 // InviteAcceptRequest is authInviteAcceptPassword's body.
 type InviteAcceptRequest struct {
 	Token    string `json:"token"`
-	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
@@ -195,10 +194,11 @@ type ReadinessRefusal struct {
 	Reason string      `json:"reason,omitempty"`
 }
 
-// InviteRequest is authAdminInvite's body.
+// InviteRequest is authAdminInvite's body: the account the invite names.
 type InviteRequest struct {
-	Role  access.Role `json:"role"`
-	Hours int         `json:"hours,omitempty"`
+	Username string      `json:"username"`
+	Role     access.Role `json:"role"`
+	Hours    int         `json:"hours,omitempty"`
 }
 
 // StateResponse is authState's answer: account.State on the wire, and the
@@ -542,8 +542,9 @@ type TokenResponse struct {
 type TokenView struct {
 	CreatedAt time.Time           `json:"created_at"`
 	ExpiresAt time.Time           `json:"expires_at"`
-	Purpose   access.TokenPurpose `json:"purpose"`        // "invite"
-	Role      access.Role         `json:"role,omitempty"` // invite only
+	Purpose   access.TokenPurpose `json:"purpose"`            // "invite"
+	Role      access.Role         `json:"role,omitempty"`     // invite only
+	Username  string              `json:"username,omitempty"` // invite only: the account it creates
 	// IssuerLineage is the issuing key's LineageIDs, root first; omitted for
 	// a token no key issued.
 	IssuerLineage []int64 `json:"issuer_lineage,omitempty"`
@@ -714,7 +715,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		Purpose: t.Purpose, Role: t.Role, IssuedByKey: t.IssuedByKey,
+		Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
 		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }

@@ -384,6 +384,9 @@ type OneTimeToken struct {
 	Hash      Hash `json:"-"`
 	Purpose   TokenPurpose
 	Role      Role // PurposeInvite only: the role the invited account receives
+	// Username is the canonical name of the account a PurposeInvite token
+	// creates; empty for every other purpose.
+	Username string
 	// IssuedByKey is the API key whose principal issued this invite; 0 when
 	// a session or an out-of-band actor issued it. A key-issued token
 	// expires no later than that key, dies with it, and is re-checked
@@ -401,8 +404,8 @@ func (t OneTimeToken) LogValue() slog.Value { //nolint:gocritic // hugeParam: a 
 }
 
 // NewOneTimeToken mints a 256-bit token expiring ttl after now. Store only
-// the record; hand out only the plaintext. IssuedByKey and Role are left
-// for the issuer to set.
+// the record; hand out only the plaintext. IssuedByKey, Role and Username
+// are left for the issuer to set.
 func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{

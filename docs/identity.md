@@ -1,6 +1,6 @@
 # Identity and single sign-on
 
-This page explains who keeps a way in when your app uses single sign-on (SSO): owners, the SSO mode, linking, admission, multi-factor evidence, role sync, offboarding and an outage. Read it before you turn on SSO for a multi-user app, or before you change how its accounts sign in. [OIDC sign-in](oidc.md) explains the protocol side.
+This page explains who keeps a way in when your app uses single sign-on (SSO): owners, the SSO mode, linking, admission, multi-factor evidence, role sync, invites, offboarding and an outage. Read it before you turn on SSO for a multi-user app, or before you change how its accounts sign in. [OIDC sign-in](oidc.md) explains the protocol side.
 
 ## Owners
 
@@ -90,7 +90,13 @@ While the rule is on and `OIDCMultiFactor` names no claim, wired single sign-on 
 
 Use a claim the provider asserts, such as a group, never a profile field the user can edit at the provider.
 
-An invite accepted by SSO creates the account with the invite's role and needs no provisioning, since the invite is the admin's consent. Under `SyncRole` that role holds until the first sync.
+An invite accepted by SSO creates the account the invite names, with the invite's role, and needs no provisioning, since the invite is the admin's consent. Under `SyncRole` that role holds until the first sync.
+
+## Invites
+
+An invite names the account it creates. `Service.CreateInvite(ctx, p, account.NewUser{Username, Role}, ttl)` (`authAdminInvite`, body `{"username", "role", "hours"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).
+
+Acceptance takes no name. `AcceptInvitePassword` (`authInviteAcceptPassword`, body `{"token", "password"}`) and an invite accepted by SSO create the account under the invite's name, with its role. An invite whose name an account took after it was issued answers exactly as a spent or expired one, `access.ErrTokenInvalid` (401 `auth_token_invalid`), and creates nothing, so the person holding the link learns nothing about the accounts the app holds (ASVS 5.0 6.3.8). The invite is read before the password is hashed, and by single sign-on at the start and again at the callback, and a name taken while the acceptance waits for its write answers the same as an invite spent then. Issue a new invite under another name.
 
 ## Offboarding and deletion
 

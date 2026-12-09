@@ -202,7 +202,11 @@ export interface AuthClient {
   oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<ApiResult<SignedInResponse>>;
   oidcLinkPending(): Promise<ApiResult<MeResponse>>;
   oidcUnlink(): Promise<ApiResult<void>>;
-  /** pending enrol under "Require a second factor", with the invite not yet spent. */
+  /**
+   * Creates the account the invite names: signed in, or a pending enrol under "Require a second
+   * factor", with the invite not yet spent. An invite whose name was taken since answers as a spent
+   * one, `auth_token_invalid`.
+   */
   inviteAcceptPassword(r: InviteAcceptRequest): Promise<ApiResult<SignInOutcome>>;
   /** Only while state().registration is not "off": signed in, pending enrol under the rule, or waiting. */
   registerPassword(r: RegisterPasswordRequest): Promise<ApiResult<RegistrationOutcome>>;
@@ -287,6 +291,7 @@ export interface AuthClient {
   adminDeleteUser(id: number): Promise<ApiResult<void>>;
   /** Removes the user's identity-provider link and ends all their sessions; refused as auth_last_method when the link is the only way in. */
   adminUnlinkOIDC(id: number): Promise<ApiResult<void>>;
+  /** Names the account the invite creates; a name an account holds is `auth_username_taken`. */
   adminInvite(r: InviteRequest): Promise<ApiResult<TokenResponse>>;
   adminTokens(): Promise<ApiResult<readonly TokenView[]>>;
   adminKeys(): Promise<ApiResult<readonly KeyView[]>>;

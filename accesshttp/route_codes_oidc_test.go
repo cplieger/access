@@ -162,14 +162,6 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return create(t, e, nil, "alice_2")
 	}}
-	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		token := e.invite(t)
-		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
-		r := create(t, e, e.notLinkedInviteCookie(t, token), "alice_2")
-		e.revoke(t, storedHash(token))
-		return r
-	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
 		r := create(t, e, offer(t, e), "alice_2")
 		e.linkUser(t, "bob", idpIdentity(testIssuer))

@@ -247,7 +247,7 @@ func txScenarios() []txScenario {
 				}
 		}},
 		{name: "invite_acceptance", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), access.RoleUser, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.recent(t, w.root), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -334,10 +334,10 @@ func txScenarios() []txScenario {
 		{name: "revoke_api_key_subtree", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			parent := w.usersKey(t)
 			child := w.mint(t, account.As(parent.p), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			if _, err := w.svc.CreateInvite(t.Context(), child.p, access.RoleUser, 0); err != nil {
+			if _, err := w.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0); err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.svc.CreateInvite(t.Context(), parent.p, access.RoleUser, 0); err != nil {
+			if _, err := w.svc.CreateInvite(t.Context(), parent.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0); err != nil {
 				t.Fatalf("CreateInvite from the parent = %v", err)
 			}
 			p := w.recent(t, w.root)
@@ -350,7 +350,7 @@ func txScenarios() []txScenario {
 				}
 		}},
 		{name: "key_issued_invite_acceptance", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			inv, err := w.svc.CreateInvite(t.Context(), w.usersKey(t).p, access.RoleUser, 0)
+			inv, err := w.svc.CreateInvite(t.Context(), w.usersKey(t).p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from the key = %v", err)
 			}
@@ -408,7 +408,7 @@ func setPasswordRevoking(current string) func(t *testing.T, w *opWorld) (func(co
 
 func acceptCall(w *opWorld, inv account.IssuedToken) func(context.Context) error {
 	return func(ctx context.Context) error {
-		_, err := w.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "invitee", Password: access.NewSecret(goodPassword)})
+		_, err := w.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 		return err
 	}
 }

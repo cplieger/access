@@ -6,7 +6,7 @@ import (
 	"github.com/cplieger/access"
 )
 
-// NewUser is the input of CreateUser.
+// NewUser is the account CreateUser creates or CreateInvite names.
 type NewUser struct {
 	Username string
 	Role     access.Role // empty is access.RoleUser

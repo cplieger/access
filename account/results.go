@@ -125,8 +125,7 @@ type PendingLinkView struct {
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
 	// CanCreate reports whether CreatePendingOIDC may create an account for
-	// the identity: an invite offered one, or provisioning did at the
-	// callback and is on now.
+	// the identity: provisioning offered one at the callback and is on now.
 	CanCreate bool
 	// Fresh reports whether the identity's proof lets LinkPendingOIDC and
 	// LinkPendingOIDCByAdmin link it now; when false, OIDCStartConfirm

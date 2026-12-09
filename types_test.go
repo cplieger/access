@@ -269,7 +269,7 @@ var recordFields = []string{
 	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
 	"access.Session.Label", "access.Session.LastIP",
 	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Scopes", "access.Key.LineageIDs",
-	"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.TOTP.Sealed",
+	"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.TOTP.Sealed",
 }
 
 // logAttrs returns a LogValue group's attributes by key.

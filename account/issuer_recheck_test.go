@@ -64,7 +64,7 @@ func storedLink(t *testing.T, kr *issuerWorld, tok account.IssuedToken) *access.
 func keyIssuedPaths() []keyIssuedPath {
 	return []keyIssuedPath{
 		{name: "AcceptInvitePassword", arrange: func(t *testing.T, kr *issuerWorld) issuedLink {
-			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, access.RoleUser, 0)
+			inv, err := kr.svc.CreateInvite(t.Context(), kr.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from K = %v", err)
 			}
@@ -73,7 +73,7 @@ func keyIssuedPaths() []keyIssuedPath {
 				token:  rec,
 				writes: []string{"ConsumeOneTimeToken"},
 				run: func(ctx context.Context) error {
-					_, err := kr.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "joiner", Password: access.NewSecret(goodPassword)})
+					_, err := kr.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 					return err
 				},
 				// An invite's target rule reads the role it carries.

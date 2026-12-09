@@ -60,10 +60,10 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: withLoose(ls)})
 		mustOwner(t, f.mem, "root")
 		withBob(t, f)
-		ls.answerName(accesstest.DefaultIdPUsername, "bob")
+		ls.answerName(invitedName, "bob")
 		out, err := f.complete(t, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
-		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != accesstest.DefaultIdPUsername {
-			t.Errorf("an invite whose free name the store answers with bob = %+v, %v; want %s created and signed in", out, err, accesstest.DefaultIdPUsername)
+		if err != nil || out.Kind != account.OutcomeSignedIn || out.SignedIn.User.Username != invitedName {
+			t.Errorf("an invite whose free name the store answers with bob = %+v, %v; want %s created and signed in", out, err, invitedName)
 		}
 	})
 	t.Run("invite_identity_answered_with_another_users_link", func(t *testing.T) {

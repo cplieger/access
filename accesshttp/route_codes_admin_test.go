@@ -93,10 +93,14 @@ func adminScenarios() map[scenarioKey]scenario {
 	}, "")}
 
 	const invite = "authAdminInvite"
-	inviteBody := func(n int) string { return `{"role":"user","hours":` + strconv.Itoa(n) + `}` }
-	out[scenarioKey{invite, access.CodeForbidden}] = byAlice(invite, inviteBody(0))
-	out[scenarioKey{invite, access.CodeUnavailable}] = closing(envOptions{}, byRoot(invite, missing, inviteBody(0)))
-	out[scenarioKey{invite, access.CodeBadRequest}] = scenario{arrange: byRoot(invite, missing, inviteBody(7*7*24+1))}
+	inviteBody := func(name string, n int) string {
+		return `{"username":"` + name + `","role":"user","hours":` + strconv.Itoa(n) + `}`
+	}
+	out[scenarioKey{invite, access.CodeForbidden}] = byAlice(invite, inviteBody("invitee", 0))
+	out[scenarioKey{invite, access.CodeUnavailable}] = closing(envOptions{}, byRoot(invite, missing, inviteBody("invitee", 0)))
+	out[scenarioKey{invite, access.CodeBadRequest}] = scenario{arrange: byRoot(invite, missing, inviteBody("invitee", 7*7*24+1))}
+	out[scenarioKey{invite, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(invite, missing, inviteBody("", 0))}
+	out[scenarioKey{invite, access.CodeUsernameTaken}] = scenario{arrange: byRoot(invite, missing, inviteBody("alice", 0))}
 
 	const revoke = "authAdminKeyRevoke"
 	aliceKey := func(t *testing.T, e *env) string {

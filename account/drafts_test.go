@@ -237,18 +237,18 @@ func inviteWorld(t *testing.T, r account.Rules) (*sfFixture, access.Principal) {
 
 func (f *sfFixture) invite(t *testing.T, p access.Principal, role access.Role) account.IssuedToken {
 	t.Helper()
-	inv, err := f.svc.CreateInvite(t.Context(), p, role, 0)
+	inv, err := f.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "newcomer", Role: role}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
 	return inv
 }
 
-// inviteDraft accepts inv as name by password from localClient, required to
-// answer a draft's NextEnrol listing totp and passkey.
-func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken, name string) access.Secret {
+// inviteDraft accepts inv by password from localClient, required to answer
+// a draft's NextEnrol listing totp and passkey.
+func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken) access.Secret {
 	t.Helper()
-	out, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: name, Password: access.NewSecret(goodPassword)})
+	out, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 	p := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 	if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaInvite || got.UserID != 0 {
 		t.Fatalf("the ticket = %+v, %t; want an invite's draft with no user", got, ok)
@@ -264,7 +264,7 @@ func TestInviteDraft(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleUser)
-		inviteDraft(t, f, inv, "newcomer")
+		inviteDraft(t, f, inv)
 		if usernameTakenIn(t, f.mem, "newcomer") {
 			t.Error("the draft created the account before its finish")
 		}
@@ -276,7 +276,7 @@ func TestInviteDraft(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleAdmin)
-		ticket := inviteDraft(t, f, inv, "newcomer")
+		ticket := inviteDraft(t, f, inv)
 		got, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
 		if err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
@@ -298,9 +298,9 @@ func TestInviteDraft(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleUser)
-		draft := inviteDraft(t, f, inv, "first")
+		draft := inviteDraft(t, f, inv)
 		f.set(account.Rules{})
-		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "second", Password: access.NewSecret(goodPassword)})); err != nil {
+		if _, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})); err != nil {
 			t.Fatalf("accepting the invite with the rule off = %v, want signed in", err)
 		}
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, draft); !errors.Is(err, access.ErrTokenInvalid) {
@@ -313,14 +313,16 @@ func TestInviteDraft(t *testing.T) {
 			t.Error("a draft whose invite is spent kept its ticket")
 		}
 	})
+	// ASVS 5.0 V6.3.8: a name taken since the draft answers as a spent
+	// invite, and the refused finish spends nothing.
 	t.Run("name_taken_since_the_draft", func(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, ruleOn)
 		inv := f.invite(t, p, access.RoleUser)
-		ticket := inviteDraft(t, f, inv, "newcomer")
+		ticket := inviteDraft(t, f, inv)
 		passwordUser(t, f.mem, f.hasher, "newcomer", goodPassword)
-		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); !errors.Is(err, account.ErrUsernameTaken) {
-			t.Fatalf("the finish = %v, want ErrUsernameTaken", err)
+		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Fatalf("the finish = %v, want access.ErrTokenInvalid", err)
 		}
 		if !tokenLive(t, f.mem, hashOf(inv)) {
 			t.Error("a refused finish spent the invite")
@@ -330,7 +332,7 @@ func TestInviteDraft(t *testing.T) {
 		t.Parallel()
 		f, p := inviteWorld(t, account.Rules{})
 		inv := f.invite(t, p, access.RoleUser)
-		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "newcomer", Password: access.NewSecret(goodPassword)}))
+		got, err := completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
 		if err != nil || got.User == nil || got.User.Username != "newcomer" {
 			t.Fatalf("acceptance with the rule off = %+v, %v; want newcomer signed in", got.User, err)
 		}

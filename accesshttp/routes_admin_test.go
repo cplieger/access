@@ -202,7 +202,7 @@ func TestRouteAuthAdminInvite(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
 		start := time.Now()
-		resp := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"role":"user"}`, cookie)), http.StatusCreated)
+		resp := decoded[TokenResponse](t, e, do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user"}`, cookie)), http.StatusCreated)
 		week := 7 * 24 * time.Hour
 		if resp.Token == "" || resp.ExpiresAt.Before(start.Add(week).Truncate(time.Second)) || resp.ExpiresAt.After(time.Now().Add(week)) {
 			t.Errorf("response %+v, want a token expiring in 7 days", resp)
@@ -211,7 +211,7 @@ func TestRouteAuthAdminInvite(t *testing.T) {
 	t.Run("negative_hours", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
-		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"role":"user","hours":-1}`, cookie))
+		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user","hours":-1}`, cookie))
 		if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != ReasonTTLNegative || len(e.liveTokens(t)) != 0 {
 			t.Errorf("reason %q, %d live tokens; want %s and none", got.Reason, len(e.liveTokens(t)), ReasonTTLNegative)
 		}
@@ -271,11 +271,11 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	k2 := mintBy(k1.Plaintext, "k2", scopeUsersName, scopeKeysName)
 	k3 := mintBy(k2.Plaintext, "k3", scopeUsersName)
 	k3p := e.keyPrincipal(t, k3.Plaintext)
-	keyInvite, err := e.svc.CreateInvite(t.Context(), k3p, access.RoleUser, 0)
+	keyInvite, err := e.svc.CreateInvite(t.Context(), k3p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite(k3): %v", err)
 	}
-	sessionInvite, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), access.RoleAdmin, 0)
+	sessionInvite, err := e.svc.CreateInvite(t.Context(), e.principal(t, root), account.NewUser{Username: "invitee", Role: access.RoleAdmin}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite(root): %v", err)
 	}
@@ -363,7 +363,7 @@ func TestKeyNeverMints(t *testing.T) {
 	for name, body := range map[string]string{
 		"authKeyCreate":       keyBody(t, "child"),
 		"authAdminUserCreate": jsonBody(t, NewUserRequest{Username: "carol"}),
-		"authAdminInvite":     `{"role":"user"}`,
+		"authAdminInvite":     `{"username":"invitee","role":"user"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := do(e.route(t, name), bearer(e.post(t, name, body), key.Plaintext))
@@ -432,7 +432,7 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 		for _, c := range []struct{ label, name, id, body string }{
 			{"create_admin", "authAdminUserCreate", "", jsonBody(t, NewUserRequest{Username: "eve", Role: access.RoleAdmin})},
 			{"promote", "authAdminUserUpdate", aliceID, `{"role":"admin"}`},
-			{"invite_admin", "authAdminInvite", "", `{"role":"admin"}`},
+			{"invite_admin", "authAdminInvite", "", `{"username":"invitee","role":"admin"}`},
 			{"update_admin", "authAdminUserUpdate", rootID, `{"enabled":false}`},
 			{"delete_admin", "authAdminUserDelete", rootID, ""},
 		} {
@@ -448,7 +448,7 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 
 	var invite TokenResponse
 	t.Run("tokens_expire_with_the_key", func(t *testing.T) {
-		invite = decoded[TokenResponse](t, e, send("authAdminInvite", "", `{"role":"user"}`), http.StatusCreated)
+		invite = decoded[TokenResponse](t, e, send("authAdminInvite", "", `{"username":"invitee","role":"user"}`), http.StatusCreated)
 		if !invite.ExpiresAt.Equal(key.Key.ExpiresAt) {
 			t.Errorf("expires_at %v, want the key's %v", invite.ExpiresAt, key.Key.ExpiresAt)
 		}
@@ -459,7 +459,7 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 
 	t.Run("tokens_die_with_the_key", func(t *testing.T) {
 		for name, body := range map[string]string{
-			"authInviteAcceptPassword": jsonBody(t, InviteAcceptRequest{Token: invite.Token, Username: "invitee", Password: testPassword}),
+			"authInviteAcceptPassword": jsonBody(t, InviteAcceptRequest{Token: invite.Token, Password: testPassword}),
 		} {
 			w := do(e.route(t, name), e.post(t, name, body))
 			e.requireRefused(t, w, access.CodeTokenInvalid)
@@ -601,10 +601,10 @@ func TestShownOnceRoutes(t *testing.T) {
 		}
 	})
 	t.Run("authAdminInvite", func(t *testing.T) {
-		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"role":"user"}`, root))
+		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user"}`, root))
 		resp := decoded[TokenResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Token)
-		in := account.AcceptInvite{Token: access.NewSecret(resp.Token), Username: "invitee", Password: access.NewSecret(testPassword)}
+		in := account.AcceptInvite{Token: access.NewSecret(resp.Token), Password: access.NewSecret(testPassword)}
 		if _, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true}, in); err != nil {
 			t.Errorf("AcceptInvitePassword: %v", err)
 		}
@@ -710,7 +710,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, UserAgent: "Firefox"}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)})); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
-		if _, err := e.svc.CreateInvite(t.Context(), rootP, access.RoleAdmin, 0); err != nil {
+		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee", Role: access.RoleAdmin}, 0); err != nil {
 			t.Fatalf("CreateInvite: %v", err)
 		}
 		key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName}})

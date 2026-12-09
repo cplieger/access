@@ -244,46 +244,6 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 		})
 		refused(t, f, cookie, account.ErrConfirmRequired)
 	})
-	// An invite's account takes the invite's role as stored at the
-	// commit, and its admission is the Rules' as they stand.
-	t.Run("invite_role_at_commit", func(t *testing.T) {
-		t.Parallel()
-		f, _, cookie, token := inviteOfferUnder(t, staffOps())
-		restoreInvite(t, f.mem, token, access.RoleUser)
-		created(t, f, cookie, access.RoleUser)
-	})
-	t.Run("invite_withdrawn", func(t *testing.T) {
-		t.Parallel()
-		f, _, cookie, token := inviteOfferUnder(t, staffOps())
-		if _, found, err := f.mem.ConsumeOneTimeToken(t.Context(), access.NewHash(access.HexSHA256(token.Reveal())), time.Now()); err != nil || !found {
-			t.Fatalf("withdraw the invite: %t, %v", found, err)
-		}
-		refused(t, f, cookie, access.ErrTokenInvalid)
-	})
-	t.Run("invite_policy_at_commit", func(t *testing.T) {
-		t.Parallel()
-		var refusing atomic.Bool
-		f, _, cookie, token := inviteOfferUnderPolicy(t, staffOps(), togglePolicy{refusing: &refusing})
-		refusing.Store(true)
-		_, left, err := createPending(t, f.svc, localClient, cookie, "picked")
-		var pe *account.PolicyError
-		if !errors.As(err, &pe) || pe.Reason != "custom_refused" || left != nil {
-			t.Errorf("CreatePendingOIDC under a Policy now refusing invites = %v, pending cookie %v; want its PolicyError with the cookie kept", err, left)
-		}
-		requireNoAccount(t, f)
-		if !inviteUsable(t, f.mem, token) {
-			t.Error("the invite was spent by a refused creation")
-		}
-	})
-	t.Run("invite_not_admitted", func(t *testing.T) {
-		t.Parallel()
-		f, live, cookie, token := inviteOfferUnder(t, staffOps())
-		live.edit(func(r *account.Rules) { r.OIDCAdmission.AllowedValues = []string{"contractors"} })
-		refused(t, f, cookie, account.ErrNotAdmitted)
-		if !inviteUsable(t, f.mem, token) {
-			t.Error("the invite was spent by a refused creation")
-		}
-	})
 	// The cookie seals the verified values of the claims the Rules name,
 	// a named claim the token lacked as null, and no role.
 	t.Run("sealed_members", func(t *testing.T) {
@@ -325,31 +285,6 @@ func TestCreatePendingCurrentRules(t *testing.T) {
 			t.Errorf("%d WARNs for a link that fit once narrowed, want none", n)
 		}
 	})
-}
-
-// inviteOfferUnder is a fixture under live, starting at at, whose IdP
-// answers an admin invite's acceptance for an identity whose name an
-// account holds, the pending cookie that callback set and the invite.
-func inviteOfferUnder(t *testing.T, at account.Rules) (*oidcFixture, *liveRules, *http.Cookie, access.Secret) {
-	t.Helper()
-	return inviteOfferUnderPolicy(t, at, nil)
-}
-
-// inviteOfferUnderPolicy is inviteOfferUnder under policy, RolePolicy when
-// nil.
-func inviteOfferUnderPolicy(t *testing.T, at account.Rules, policy account.Policy) (*oidcFixture, *liveRules, *http.Cookie, access.Secret) {
-	t.Helper()
-	live := newLiveRules(at)
-	o := pwOptions{rules: live.get}
-	if policy != nil {
-		o.edit = func(c *account.Config) { c.Policy = policy }
-	}
-	f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{Groups: []string{"staff", "ops"}}), o)
-	mustOwner(t, f.mem, "root")
-	passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-	token := storeInvite(t, f.mem, access.RoleAdmin, nil)
-	cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, token))
-	return f, live, cookie, token
 }
 
 // restoreInvite stores token's invite again with role, as an admin's edit
@@ -621,16 +556,16 @@ func TestPendingClaimsNeverLogged(t *testing.T) {
 
 // TestPendingViewOffersWhatCreateDoes: the pending view's CanCreate holds
 // what CreatePendingOIDC would do under the Rules as they stand, so a
-// screen never offers a creation the submit refuses with
-// ErrProvisioningDisabled; an invite's offer needs no provisioning.
+// screen never offers a creation, or a name for it, that the submit refuses
+// with ErrProvisioningDisabled.
 func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
 	t.Parallel()
 	t.Run("provisioning_turned_off", func(t *testing.T) {
 		t.Parallel()
 		f, live, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
 		live.set(account.Rules{})
-		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate {
-			t.Errorf("pending link %+v with provisioning off, want no creation offered", v)
+		if v := pendingView(t, f.svc, localClient, cookie); v.CanCreate || v.SuggestedUsername != "" {
+			t.Errorf("pending link %+v with provisioning off, want no creation and no suggested name", v)
 		}
 		if _, _, err := createPending(t, f.svc, localClient, cookie, "carol"); !errors.Is(err, account.ErrProvisioningDisabled) {
 			t.Errorf("CreatePendingOIDC = %v, want ErrProvisioningDisabled, as the view said", err)
@@ -638,16 +573,6 @@ func TestPendingViewOffersWhatCreateDoes(t *testing.T) {
 		live.set(account.Rules{Provisioning: account.Provisioning{Enabled: true}})
 		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
 			t.Errorf("pending link %+v with provisioning back on, want the offer", v)
-		}
-	})
-	t.Run("invite_without_provisioning", func(t *testing.T) {
-		t.Parallel()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		mustOwner(t, f.mem, "root")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
-		if v := pendingView(t, f.svc, localClient, cookie); !v.CanCreate {
-			t.Errorf("pending link %+v of an invite, want the creation offered", v)
 		}
 	})
 }

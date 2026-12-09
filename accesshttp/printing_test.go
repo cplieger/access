@@ -104,7 +104,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Session.LastIP", "access.Session.UserAgent",
 			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
-			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role",
+			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username",
 			// A session ID names a session; using one still needs its token.
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
 			"access.Principal.KeyLabel",
@@ -118,7 +118,6 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
 			"account.Client.Host", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username", "account.SetupPasskey.Username",
-			"account.AcceptInvite.Username",
 			"account.ListedToken.IssuerLineage",
 			// The app's name in an authenticator, shown in every otpauth URI.
 			"account.TOTPConfig.Issuer",
@@ -146,7 +145,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The name lock's keys: canonical usernames, each kept only
 			// while its verifier runs.
 			"keylock.Set[string].m",
-			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.IssuerLineage",
+			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.IssuerLineage",
 		},
 	}
 }
@@ -197,7 +196,7 @@ func inventory(t *testing.T) []inventoryRow {
 	}
 	created := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
 	keyPrincipal := e.keyPrincipal(t, created.Plaintext)
-	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), access.RoleUser, 0)
+	invite, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -262,7 +261,7 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice"}, printingPassword),
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
 		row("account.SetupPasskey", &account.SetupPasskey{Token: tok, Username: "alice", Origin: origin}, printingToken),
-		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
+		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
 		row("account.Service", e.svc, printingFailureKey),
 		row("IssueSetupToken", &setupToken, setupToken.Reveal()),
 		row("CreateInvite", &invite, invite.Plaintext.Reveal()),

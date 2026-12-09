@@ -229,24 +229,6 @@ func TestOIDCSessionAuthTime(t *testing.T) {
 			}
 		})
 	}
-	// An invite's flow forces a provider sign-in, so its callback's time
-	// is recent; the creation still takes that time, not its own.
-	t.Run("pending_invite_creation", func(t *testing.T) {
-		t.Parallel()
-		f, clock := clockedOIDC(t, pwOptions{})
-		mustOwner(t, f.mem, "owner")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-		signedIn := clock.now()
-		cb := f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil))
-		clock.add(callbackDelay)
-		cookie := notLinked(t, f.svc, localClient, cb)
-		clock.add(callbackDelay)
-		in, _, err := createPending(t, f.svc, localClient, cookie, "carol")
-		if err != nil {
-			t.Fatalf("CreatePendingOIDC = %v", err)
-		}
-		authTimeIn(t, "created", storedSession(t, f.mem, in.User.ID, in.Session.ID).AuthTime, signedIn, signedIn, 0)
-	})
 	// The admin link needs a confirmed proof, whose flow forces a provider
 	// sign-in, so its session takes the confirm's recent time.
 	t.Run("admin_link_confirmed", func(t *testing.T) {

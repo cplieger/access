@@ -75,11 +75,11 @@ func creationPaths() []creationPath {
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			admin := mustUser(t, f.mem, "inviter", access.RoleAdmin)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), access.RoleUser, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
-			in, err := completed(f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Username: "invitee", Password: access.NewSecret(goodPassword)}))
+			in, err := completed(f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
 	}
@@ -232,14 +232,14 @@ func limitedPaths() []limitedPath {
 		if e.inviter == nil {
 			e.inviter = mustUser(t, e.mem, "inviter", access.RoleAdmin)
 		}
-		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), access.RoleUser, 0)
+		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		return inv.Plaintext
 	}
-	accept := func(e *limitEnv, t *testing.T, tok access.Secret, name, pw string) error {
-		_, err := e.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: tok, Username: name, Password: access.NewSecret(pw)})
+	accept := func(e *limitEnv, t *testing.T, tok access.Secret, pw string) error {
+		_, err := e.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: tok, Password: access.NewSecret(pw)})
 		return err
 	}
 	return []limitedPath{
@@ -303,22 +303,28 @@ func limitedPaths() []limitedPath {
 		{
 			name: "invite",
 			valid: func(t *testing.T, e *limitEnv) error {
-				return accept(e, t, invite(t, e), "invitee", goodPassword)
+				return accept(e, t, invite(t, e), goodPassword)
 			},
 			refusals: []refusal{
 				{name: "invalid_token", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
-					return accept(e, t, forged, "invitee", goodPassword)
+					return accept(e, t, forged, goodPassword)
 				}},
-				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
-					return accept(e, t, invite(t, e), "two words", goodPassword)
+				{name: "name_taken", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
+					tok := invite(t, e)
+					u := mustUser(t, e.mem, "invitee", access.RoleUser)
+					err := accept(e, t, tok, goodPassword)
+					if delErr := e.mem.DeleteUser(t.Context(), u.ID); delErr != nil {
+						t.Fatalf("DeleteUser: %v", delErr)
+					}
+					return err
 				}},
 				{name: "refused_password", want: isPasswordError, call: func(t *testing.T, e *limitEnv) error {
-					return accept(e, t, invite(t, e), "invitee", "short")
+					return accept(e, t, invite(t, e), "short")
 				}},
 				{name: "policy", want: is(account.ErrPolicyRefused), call: func(t *testing.T, e *limitEnv) error {
 					e.invitesOff.Store(true)
 					defer e.invitesOff.Store(false)
-					return accept(e, t, invite(t, e), "invitee", goodPassword)
+					return accept(e, t, invite(t, e), goodPassword)
 				}},
 			},
 		},
@@ -382,7 +388,7 @@ func (e *noUserEnv) session(t *testing.T) access.Principal {
 // invite is a RoleUser invite p issues.
 func (e *noUserEnv) invite(t *testing.T, p access.Principal) account.IssuedToken {
 	t.Helper()
-	inv, err := e.svc.CreateInvite(t.Context(), p, access.RoleUser, 0)
+	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -419,7 +425,7 @@ func noUserPaths() []noUserPath {
 		{name: "invite_consumed", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
 			inv := e.invite(t, e.session(t))
 			e.consumeAfterPeek(t, inv)
-			_, err := e.accept(t, inv.Plaintext, "invitee")
+			_, err := e.accept(t, inv.Plaintext)
 			return err
 		}},
 		{name: "invite_refused_issuer", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
@@ -429,7 +435,7 @@ func noUserPaths() []noUserPath {
 			inv := e.invite(t, k.p)
 			e.issuerOff.Store(true)
 			defer e.issuerOff.Store(false)
-			_, err := e.accept(t, inv.Plaintext, "invitee")
+			_, err := e.accept(t, inv.Plaintext)
 			return err
 		}},
 	}
@@ -449,7 +455,7 @@ func TestNoUserCommitKeepsSlotEveryPath(t *testing.T) {
 			if p.made(t, e) {
 				t.Fatalf("the %s call created what it was for", p.name)
 			}
-			_, err := e.accept(t, e.invite(t, e.session(t)).Plaintext, "second")
+			_, err := e.accept(t, e.invite(t, e.session(t)).Plaintext)
 			if _, ok := errors.AsType[*ratelimit.RefusedError](err); !ok {
 				t.Errorf("a valid acceptance from the same IP after the %s commit = %v, want *ratelimit.RefusedError: the commit kept its slot", p.name, err)
 			}
