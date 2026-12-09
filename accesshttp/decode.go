@@ -179,27 +179,19 @@ const sessionIDLen = 32
 
 // pathValues parses s's path value into c, or refuses it.
 func pathValues(s *routeSpec, r *http.Request, c *call) error {
-	key := s.pathID.key()
 	switch s.pathID {
 	case pathInt:
-		id, ok := positiveDecimal(r.PathValue(key))
+		id, ok := positiveDecimal(r.PathValue(pathKey))
 		if !ok {
-			return badRequest(key)
+			return fieldRefused(pathKey)
 		}
 		c.id = id
 	case pathSession:
-		id := r.PathValue(key)
+		id := r.PathValue(pathKey)
 		if len(id) != sessionIDLen || strings.Trim(id, "0123456789abcdef") != "" {
-			return badRequest(key)
+			return fieldRefused(pathKey)
 		}
 		c.sessionID = id
-	case pathMethod:
-		switch m := access.Method(r.PathValue(key)); m {
-		case access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP:
-			c.method = m
-		default:
-			return badRequest(key)
-		}
 	default:
 	}
 	return nil

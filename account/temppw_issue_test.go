@@ -246,9 +246,17 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 		mustOwner(t, f.mem, "root")
 		setMode(t, f.mem, account.SSOOnly)
 		l := loadUser(t, f, "alice")
+		lockMethod(t, f, "alice", access.MethodTOTP, false)
 		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), l.user.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
 			t.Fatalf("SetTemporaryPassword = %v, want nil", err)
+		}
+		// NIST SP 800-63B-4 sec. 3.2.2: a kept method keeps its lock, since
+		// nothing bound it again.
+		for _, m := range []access.Method{access.MethodPassword, access.MethodTOTP} {
+			if rec, found := failureOf(t, f.mem, f.svc, "alice", m, false); !found || !rec.Locked {
+				t.Errorf("the dormant %s's record after the issue = %+v (found %t), want its lock kept", m, rec, found)
+			}
 		}
 		if !issued.Dormant || !issued.PasswordKept {
 			t.Errorf("Dormant, PasswordKept = %t, %t, want true, true", issued.Dormant, issued.PasswordKept)

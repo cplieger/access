@@ -45,9 +45,9 @@ type IssuedTemporaryPassword struct {
 // SetTemporaryPassword issues userID a temporary password, returned to show
 // once, for an out-of-band actor only (out_of_band_only before any store
 // call), under OpSetTemporaryPassword; a linked dormant user is
-// ErrSSOLinked. Its one Update replaces any record, clears or, for a dormant
-// user, keeps (Dormant) the password, TOTP and recovery code, applies the
-// options, and ends sessions and locks.
+// ErrSSOLinked. Its one Update replaces any record, clears with their locks
+// or, for a dormant user, keeps with their locks (Dormant) the password, TOTP
+// and recovery code, applies the options, and ends sessions.
 func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
@@ -144,8 +144,8 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 	return s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
 }
 
-// clearLocalIn deletes u's password, TOTP and recovery code inside tx, so a
-// password an attacker knew stops working.
+// clearLocalIn deletes u's password, TOTP and recovery code with their
+// failure records inside tx, so a password an attacker knew stops working.
 func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error {
 	if !u.PasswordHash.IsZero() {
 		u.PasswordHash, u.UpdatedAt = access.Hash{}, s.now()
@@ -156,12 +156,15 @@ func (s *Service) clearLocalIn(ctx context.Context, tx Tx, u *access.User) error
 	if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
 		return err
 	}
-	return tx.DeleteRecoveryCode(ctx, u.ID)
+	if err := tx.DeleteRecoveryCode(ctx, u.ID); err != nil {
+		return err
+	}
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), countedMethods)
 }
 
 // revokeForIssueIn is an issue's revocations inside tx: the passkeys under
 // RevokePasskeys, the keys and their tokens unless KeepKeys, then every
-// session and lock, each journalled.
+// session, each journalled.
 func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *access.User, in TemporaryPasswordOptions, actor EventActor) error {
 	if in.RevokePasskeys {
 		ids, err := tx.DeleteUserPasskeys(ctx, u.ID)
@@ -186,5 +189,5 @@ func (s *Service) revokeForIssueIn(ctx context.Context, tx Tx, j *journal, u *ac
 	}
 	slices.Sort(sessions)
 	s.addRevoked(j, u.ID, sessions, actor)
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), countedMethods)
+	return nil
 }

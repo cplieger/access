@@ -177,19 +177,6 @@ func (w *opWorld) storedPasskey(t *testing.T, u *access.User) int64 {
 	return cred.ID
 }
 
-// lockPasskey stores a reported lock of u's passkey method in the
-// untrusted context.
-func (w *opWorld) lockPasskey(t *testing.T, u *access.User) {
-	t.Helper()
-	f := account.FailureCount{
-		Name: account.FailureName(w.svc, u.Username), Method: access.MethodPasskey,
-		Count: account.FailureCap, Locked: true, LockedAt: time.Now().Truncate(time.Millisecond),
-	}
-	if err := w.mem.PutAuthFailure(t.Context(), f); err != nil {
-		t.Fatalf("PutAuthFailure: %v", err)
-	}
-}
-
 // otherSessions are u's stored session IDs other than except, sorted.
 func (w *opWorld) otherSessions(t *testing.T, u *access.User, except string) []string {
 	t.Helper()
@@ -885,14 +872,6 @@ func sessionOperations() []operation {
 
 func recentOperations() []operation {
 	return []operation{
-		{name: "ReenableMethod", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
-			u := w.owner(t, p)
-			w.lockPasskey(t, u)
-			return opCall{
-				run:  func(ctx context.Context) error { return w.svc.ReenableMethod(ctx, p, access.MethodPasskey) },
-				want: events(account.Event{Kind: account.EventMethodReenabled, UserID: u.ID, Method: access.MethodPasskey, Actor: actorOf(p)}),
-			}
-		}},
 		{name: "SetPassword", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
 			others := w.otherSessions(t, u, p.SessionID)

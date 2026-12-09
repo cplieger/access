@@ -163,8 +163,8 @@ type enrolled struct {
 
 // storeEnrolment is FinishTOTP's change for p's user on its live session:
 // the password, the mode and the record it replaces re-read, the proof
-// committed, then the new record and its entry, then the issue rule with
-// code. A record its old secret's failures locked is gone, so they go too.
+// committed, then the new record, the method's locks ended (rebindIn) and its
+// entry, then the issue rule with code.
 func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, pr *proven, e enrolled, code *issuable) (Enrolled, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	u, _, err := s.ownSessionIn(ctx, tx, p)
 	switch {
@@ -193,8 +193,8 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	if setErr := tx.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: s.stamp(), LastStep: e.step}); setErr != nil {
 		return Enrolled{}, setErr
 	}
-	if delErr := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP}); delErr != nil {
-		return Enrolled{}, delErr
+	if rebindErr := s.rebindIn(ctx, tx, j, u, access.MethodTOTP, eventActor(As(p))); rebindErr != nil {
+		return Enrolled{}, rebindErr
 	}
 	kind := EventTOTPAdded
 	if e.replacing {

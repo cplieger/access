@@ -31,7 +31,7 @@ var wantClasses = map[string]struct {
 	"authOIDCPending": {open: ClassPublic}, "authOIDCCreatePending": {open: ClassPublic}, "authOIDCLinkByAdmin": {open: ClassPublic}, "authOIDCLinkPending": {open: ClassRecentAuth}, "authOIDCUnlink": {open: ClassRecentAuth},
 	"authInviteAcceptPassword": {open: ClassPublic}, "authInviteAcceptOIDC": {open: ClassPublic},
 	"authRegisterPassword": {open: ClassPublic}, "authRegisterPasskeyBegin": {open: ClassPublic}, "authRegisterPasskeyFinish": {open: ClassPublic}, "authMe": {open: ClassSession},
-	"authProfile": {open: ClassSession}, "authMethodReenable": {open: ClassRecentAuth}, "authStepUpPassword": {open: ClassSession},
+	"authProfile": {open: ClassSession}, "authStepUpPassword": {open: ClassSession},
 	"authStepUpPasskeyBegin": {open: ClassSession}, "authStepUpPasskeyFinish": {open: ClassSession}, "authPasswordSet": {open: ClassRecentAuth},
 	"authPasswordRemove":    {open: ClassRecentAuth},
 	"authLoginRecoveryCode": {open: ClassPublic}, "authPendingTOTPBegin": {open: ClassPublic}, "authPendingTOTPFinish": {open: ClassPublic},
@@ -170,7 +170,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authMethodReenable", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -356,8 +356,8 @@ func takesCall(fn *ast.FuncDecl) bool {
 }
 
 // TestRoutePathParams holds each route's path parameter to its ServeMux
-// pattern's one {name} wildcard, typed as the ID the wire names that
-// resource by in its view, or as a sign-in method.
+// pattern's one {id} wildcard, typed as the ID the wire names that
+// resource by in its view.
 func TestRoutePathParams(t *testing.T) {
 	idType := func(v any) reflect.Type {
 		f, _ := reflect.TypeOf(v).FieldByName("ID")
@@ -365,7 +365,7 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	byCollection := map[string]reflect.Type{
 		"users": idType(UserView{}), "passkeys": idType(PasskeyView{}), "apikeys": idType(KeyView{}),
-		"sessions": idType(SessionView{}), "methods": reflect.TypeFor[access.Method](),
+		"sessions": idType(SessionView{}),
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -384,13 +384,13 @@ func TestRoutePathParams(t *testing.T) {
 			}
 			continue
 		}
-		if len(wildcards) != 1 || wildcards[0] != s.pathID.key() {
-			t.Errorf("%s path %s has wildcards %v, want its parameter %q alone", s.name, s.path, wildcards, s.pathID.key())
+		if len(wildcards) != 1 || wildcards[0] != pathKey {
+			t.Errorf("%s path %s has wildcards %v, want its parameter %q alone", s.name, s.path, wildcards, pathKey)
 			continue
 		}
 		want := byCollection[collection]
 		if got := s.pathID.typ(); got == nil || got != want {
-			t.Errorf("%s parameter %s is typed %v, want %v", s.name, s.pathID.key(), got, want)
+			t.Errorf("%s parameter %s is typed %v, want %v", s.name, pathKey, got, want)
 		}
 	}
 }

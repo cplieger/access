@@ -51,8 +51,8 @@ describe("withStepUp: results that need no step-up", () => {
     ["a success", noContent],
     ["another refusal", refusal(403, "auth_forbidden")],
     [
-      "a recent-auth refusal with a reason",
-      refusal(403, "auth_recent_auth_required", "reenable_needs_other_method"),
+      "a recent-auth refusal with a reason it does not know",
+      refusal(403, "auth_recent_auth_required", "not_a_step_up_reason"),
     ],
   ];
   for (const [what, answer] of cases) {

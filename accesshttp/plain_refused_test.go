@@ -142,7 +142,7 @@ func TestNoCredentialOverPlainHTTPMounted(t *testing.T) {
 	activity := stored(t).LastActivity
 	send := func(t *testing.T, rt Route, body string, edit func(*http.Request)) outcome {
 		t.Helper()
-		path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
+		path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
 		r := requestAt(plainOrigin, path, rt, body, cookie)
 		reads := &atomic.Int64{}
 		r.Body = readCounter{r: strings.NewReader(body), reads: reads}
@@ -237,7 +237,7 @@ func TestPlainRequestPresentsNoCookie(t *testing.T) {
 	device := &http.Cookie{Name: dc.CookieName(), Value: "test-device"}
 	for _, rt := range e.h.Routes() {
 		t.Run(rt.Name, func(t *testing.T) {
-			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
+			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
 			r := requestAt(plainOrigin, path, rt, censusBody(t, rt), session, device)
 			r = r.WithContext(context.WithValue(r.Context(), plainCall{}, true))
 			ops, states := len(spy.ops.all()), len(spy.states.all())

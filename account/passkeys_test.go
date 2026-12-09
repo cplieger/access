@@ -856,8 +856,7 @@ func TestPasskeySignInLeavesFailureRecords(t *testing.T) {
 	}
 	beforeU, _ := record(t, p.mem, p.svc, "alice", false)
 	beforeT, _ := record(t, p.mem, p.svc, "alice", true)
-	in, err := p.signIn(t.Context(), t, localClient, dev)
-	if err != nil {
+	if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
 		t.Fatalf("passkey sign-in = %v", err)
 	}
 	afterU, foundU := record(t, p.mem, p.svc, "alice", false)
@@ -867,14 +866,5 @@ func TestPasskeySignInLeavesFailureRecords(t *testing.T) {
 	}
 	if !foundT || afterT.Count != beforeT.Count || afterT.Locked {
 		t.Errorf("trusted record after the passkey sign-in = %+v, want %+v unchanged", afterT, beforeT)
-	}
-	if err := p.svc.ReenableMethod(t.Context(), p.principal(t, in.Token), access.MethodPassword); err != nil {
-		t.Fatalf("ReenableMethod from the passkey session = %v", err)
-	}
-	if _, found := record(t, p.mem, p.svc, "alice", false); found {
-		t.Error("the untrusted record survived the re-enable")
-	}
-	if len(eventsOf(p.events, account.EventMethodReenabled)) != 1 {
-		t.Errorf("EventMethodReenabled = %d, want 1", len(eventsOf(p.events, account.EventMethodReenabled)))
 	}
 }

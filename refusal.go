@@ -62,7 +62,6 @@ const (
 	CodeLastMethod              Code = "auth_last_method"
 	CodeIdentityTaken           Code = "auth_identity_taken"
 	CodeAlreadyLinked           Code = "auth_already_linked"
-	CodeMethodNotLocked         Code = "auth_method_not_locked"
 	CodeCrossOrigin             Code = "auth_cross_origin"
 	CodeDuplicateCredential     Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
 	CodeUnknownScope            Code = "auth_unknown_scope"
@@ -121,7 +120,6 @@ var codeTable = [...]codeRow{
 	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict},
 	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict},
 	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict},
-	{CodeMethodNotLocked, "That sign-in method is not locked.", http.StatusConflict},
 	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden},
 	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict},
 	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest},

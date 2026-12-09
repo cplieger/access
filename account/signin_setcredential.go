@@ -119,13 +119,17 @@ func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, entry *pe
 }
 
 // writeChosenIn writes hash as u's password inside tx, deleting any
-// temporary password, and journals EventPasswordSet by actor.
+// temporary password and ending the password's locks (rebindIn), and
+// journals EventPasswordSet by actor.
 func (s *Service) writeChosenIn(ctx context.Context, tx Tx, j *journal, u *access.User, hash access.Hash, actor EventActor) error {
 	u.PasswordHash, u.UpdatedAt = hash, s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
+		return err
+	}
+	if err := s.rebindIn(ctx, tx, j, u, access.MethodPassword, actor); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventPasswordSet, At: s.now(), UserID: u.ID, Method: access.MethodPassword, Actor: actor})

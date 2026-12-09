@@ -101,20 +101,20 @@ func (s *Service) issueRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if code == nil {
 		return access.Secret{}, refuse(errRecoveryCodeUndrawn)
 	}
-	if err := s.storeRecoveryCode(ctx, tx, u, code); err != nil {
+	if err := s.storeRecoveryCode(ctx, tx, j, u, code, actor); err != nil {
 		return access.Secret{}, err
 	}
 	j.add(Event{Kind: EventRecoveryCodeIssued, At: s.now(), UserID: u.ID, Actor: actor})
 	return code.shown, nil
 }
 
-// storeRecoveryCode writes code as u's recovery code inside tx, with the
-// failure records of the code it replaces, whose lock goes with it.
-func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, u *access.User, code *issuable) error {
+// storeRecoveryCode writes code as u's recovery code inside tx and ends the
+// method's locks (rebindIn) by actor.
+func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, j *journal, u *access.User, code *issuable, actor EventActor) error {
 	if err := tx.SetRecoveryCode(ctx, access.RecoveryCode{UserID: u.ID, Hash: code.hash, CreatedAt: s.stamp()}); err != nil {
 		return err
 	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodRecoveryCode})
+	return s.rebindIn(ctx, tx, j, u, access.MethodRecoveryCode, actor)
 }
 
 // RegenerateRecoveryCode replaces p's own user's recovery code with a new
@@ -173,7 +173,7 @@ func (s *Service) regenerateIn(ctx context.Context, tx Tx, j *journal, p access.
 	if commitErr := pr.commit(ctx, s, tx, j, p); commitErr != nil {
 		return commitErr
 	}
-	if writeErr := s.storeRecoveryCode(ctx, tx, cur, code); writeErr != nil {
+	if writeErr := s.storeRecoveryCode(ctx, tx, j, cur, code, eventActor(As(p))); writeErr != nil {
 		return writeErr
 	}
 	j.add(Event{Kind: EventRecoveryCodeReplaced, At: s.now(), UserID: cur.ID, Actor: eventActor(As(p))})

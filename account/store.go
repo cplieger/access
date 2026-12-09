@@ -186,7 +186,7 @@ type FailureCount struct {
 	LockedAt time.Time // set with Locked; the time the lock was reached
 	FailureRef
 	Count  int
-	Locked bool // Count reached the failure cap; the record stays locked until account deletes it (ReenableMethod, or an operation that resets the method)
+	Locked bool // Count reached the failure cap; the record stays locked until account deletes it (a binding of the method, or an operation that removes it)
 	// Unreported is set with Locked; the sweep reports the lock when Name
 	// is a user's and clears it.
 	Unreported bool

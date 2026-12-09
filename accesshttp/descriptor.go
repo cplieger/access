@@ -63,24 +63,18 @@ const (
 	scopeKeys                         // key_permission with CreateKeysScope when set, else recent_auth
 )
 
-// pathID is the kind of a route's {id} or {method} path value.
+// pathID is the kind of a route's {id} path value.
 type pathID int
 
 const (
 	pathNone pathID = iota
 	pathInt
 	pathSession
-	pathMethod
 )
 
-// key is the name of the path wildcard, which the route's path holds as
-// {key} and a refusal of its value names.
-func (p pathID) key() string {
-	if p == pathMethod {
-		return "method"
-	}
-	return "id"
-}
+// pathKey is the name of the path wildcard, which a route's path holds as
+// {id} and a refusal of its value names.
+const pathKey = "id"
 
 // typ is the type the path value decodes to, the type of the call field
 // pathValues sets from it.
@@ -90,8 +84,6 @@ func (p pathID) typ() reflect.Type {
 		return reflect.TypeFor[int64]()
 	case pathSession:
 		return reflect.TypeFor[string]()
-	case pathMethod:
-		return reflect.TypeFor[access.Method]()
 	default:
 		return nil
 	}
@@ -218,7 +210,6 @@ var specs = []routeSpec{
 	{name: "authRegisterPasskeyFinish", method: http.MethodPost, path: "/register/passkey/finish", doc: "Finishes the passkey registration that creates an account and answers a session or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "RegisterPasskeyFinish", audit: auditRegister, serve: serveRegisterPasskeyFinish},
 	{name: "authMe", method: http.MethodGet, path: "/me", doc: "Answers the signed-in account, its session and its sign-in methods.", success: http.StatusOK, class: ClassSession, passive: true, response: typeOf[MeResponse](), op: "Me", serve: serveMe},
 	{name: "authProfile", method: http.MethodPut, path: "/profile", doc: "Updates the signed-in account's profile.", success: http.StatusOK, class: ClassSession, request: typeOf[ProfileRequest](), response: typeOf[MeResponse](), op: "UpdateProfile", serve: serveProfile},
-	{name: "authMethodReenable", method: http.MethodPost, path: "/methods/{method}/reenable", doc: "Unlocks a sign-in method locked after repeated failures.", success: http.StatusNoContent, class: ClassRecentAuth, pathID: pathMethod, op: "ReenableMethod", serve: serveMethodReenable},
 	{name: "authStepUpPassword", method: http.MethodPost, path: "/stepup/password", doc: "Steps up the current session with the account's password.", success: http.StatusNoContent, class: ClassSession, request: typeOf[PasswordRequest](), op: "StepUpPassword", audit: auditStepUp, serve: serveStepUpPassword},
 	{name: "authStepUpPasskeyBegin", method: http.MethodPost, path: "/stepup/passkey/begin", doc: "Starts the passkey assertion that steps up the current session.", success: http.StatusOK, class: ClassSession, response: typeOf[CeremonyResponse](), op: "StepUpPasskeyBegin", serve: serveStepUpPasskeyBegin},
 	{name: "authStepUpPasskeyFinish", method: http.MethodPost, path: "/stepup/passkey/finish", doc: "Finishes the passkey assertion that steps up the current session.", success: http.StatusNoContent, class: ClassSession, cer: ceremonyAssertion, op: "StepUpPasskeyFinish", audit: auditStepUp, serve: serveStepUpPasskeyFinish},
@@ -427,8 +418,6 @@ var opAnswers = map[string]answers{
 	"UpdateProfile": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeBadRequest, textReason(account.TextFieldDisplayName, account.ReasonDisallowedCharacter), textReason(account.TextFieldDisplayName, account.ReasonTooLong)),
-	"ReenableMethod": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeMethodNotLocked).
-		with(access.CodeRecentAuthRequired, "", ReasonReenableNeedsOtherMethod),
 	"StepUpPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeNotFound, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOriginRefused, originReasons...),

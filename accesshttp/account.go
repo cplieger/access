@@ -69,7 +69,6 @@ type accountAPI interface {
 	RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error)
 	Me(ctx context.Context, p access.Principal) (account.Me, error)
 	UpdateProfile(ctx context.Context, p access.Principal, displayName string) (account.Me, error)
-	ReenableMethod(ctx context.Context, p access.Principal, method access.Method) error
 	StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error)
 	StepUpPasskeyFinish(ctx context.Context, c account.Client, p access.Principal, ceremonyID string, body io.Reader) (account.Issued, error)
 	Passkeys(ctx context.Context, p access.Principal) ([]account.Passkey, error)

@@ -8,13 +8,13 @@ import (
 )
 
 // SetPassword sets p's own password, for a full session within RecentAuth
-// (plain c or p: access.ErrHTTPSRequired); a dormant
-// user is ErrSSOOnly. A user holding a password gives it as current (zero:
-// ErrCurrentPasswordRequired before any limiter call), counted like
-// StepUpPassword's attempt; for one holding none current is ignored. One
-// Update writes the hash, rotates p's session into Issued, revokes the other
-// sessions and, under RevokeKeysOnCredentialChange, the user's keys and
-// tokens; a first password's Update runs issueRecoveryIn.
+// (plain c or p: access.ErrHTTPSRequired); a dormant user is ErrSSOOnly. A
+// user holding a password gives it as current (zero: ErrCurrentPasswordRequired
+// before any limiter call), counted like StepUpPassword's attempt; for one
+// holding none current is ignored. One Update writes the hash, ends the
+// password's locks in both trust contexts, rotates p's session into Issued,
+// revokes the other sessions and, under RevokeKeysOnCredentialChange, the
+// user's keys and tokens; a first password's also runs issueRecoveryIn.
 func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
@@ -67,6 +67,9 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		if chErr := s.changeCredential(ctx, tx, r, p, u, &ch); chErr != nil {
 			return chErr
 		}
+		if rebindErr := s.rebindIn(ctx, tx, j, u, access.MethodPassword, eventActor(As(p))); rebindErr != nil {
+			return rebindErr
+		}
 		s.addCredentialChange(j, EventPasswordSet, p, &ch)
 		var issueErr error
 		shown, issueErr = s.issueRecoveryIn(ctx, tx, j, r, u, code, eventActor(As(p)))
@@ -103,6 +106,9 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 			return chErr
 		}
 		j.addReenabled(cleared, a.ref, s.now(), eventActor(As(p)))
+		if rebindErr := s.rebindIn(ctx, tx, j, u, access.MethodPassword, eventActor(As(p))); rebindErr != nil {
+			return rebindErr
+		}
 		s.addCredentialChange(j, EventPasswordChanged, p, &ch)
 		return nil
 	})

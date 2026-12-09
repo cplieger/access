@@ -25,9 +25,6 @@ var (
 	ErrInvalidCredentials    = errors.New("account: invalid credentials")
 	ErrPasswordLoginDisabled = errors.New("account: password sign-in is disabled")
 	ErrAlreadyLinked         = errors.New("account: an identity provider account is already linked")
-	// ErrMethodNotLocked is ReenableMethod on a method locked in neither
-	// trust context.
-	ErrMethodNotLocked = errors.New("account: method is not locked")
 	// ErrSessionRequired is an operation for a session reached by any other
 	// principal, and RequireKeyScope or RequireKeyPermission refusing an
 	// empty scope.

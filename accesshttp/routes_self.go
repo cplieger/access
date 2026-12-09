@@ -30,14 +30,6 @@ func serveProfile(h *Handler, c *call) error {
 	return nil
 }
 
-func serveMethodReenable(h *Handler, c *call) error {
-	if err := h.acct.ReenableMethod(c.r.Context(), c.p, c.method); err != nil {
-		return err
-	}
-	c.done()
-	return nil
-}
-
 func serveStepUpPassword(h *Handler, c *call) error {
 	req, err := decodeJSON[PasswordRequest](c.w, c.r)
 	if err != nil {

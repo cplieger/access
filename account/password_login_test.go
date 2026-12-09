@@ -232,9 +232,7 @@ func TestCapPerTrustContext(t *testing.T) {
 		var relock account.FailureCount
 		hk.arm(func(ctx context.Context) {
 			hk.disarm()
-			if err := p.svc.ReenableMethod(ctx, pr, access.MethodPassword); err != nil {
-				t.Errorf("ReenableMethod between the count and the success = %v", err)
-			}
+			clearPasswordRecords(ctx, t, p)
 			// The sign-in holds alice's name lock here, so the failures
 			// that relock come from step-up, which counts the same record.
 			p.failStepUps(t, clientAt(2), pr, account.FailureCap)
@@ -244,7 +242,7 @@ func TestCapPerTrustContext(t *testing.T) {
 			t.Fatalf("right 100th password = %v, want a sign-in", err)
 		}
 		if !relock.Locked {
-			t.Fatalf("record after the re-enable and %d more failures = %+v, want a new lock", account.FailureCap, relock)
+			t.Fatalf("record after the clear and %d more failures = %+v, want a new lock", account.FailureCap, relock)
 		}
 		rec, found := record(t, p.mem, p.svc, "alice", false)
 		if !found || !rec.Locked || rec.Count != 0 || !rec.LockedAt.Equal(relock.LockedAt) {
@@ -263,9 +261,7 @@ func TestCapPerTrustContext(t *testing.T) {
 		var relocked [2]account.FailureCount
 		hk.arm(func(ctx context.Context) {
 			hk.disarm()
-			if err := p.svc.ReenableMethod(ctx, pr, access.MethodPassword); err != nil {
-				t.Errorf("ReenableMethod between the count and the success = %v", err)
-			}
+			clearPasswordRecords(ctx, t, p)
 			p.failStepUps(t, clientAt(2), pr, account.FailureCap)
 			p.failStepUps(t, trusted, pr, account.FailureCap)
 			relocked[0], _ = record(t, p.mem, p.svc, "alice", false)
@@ -276,7 +272,7 @@ func TestCapPerTrustContext(t *testing.T) {
 		}
 		for i, isTrusted := range []bool{false, true} {
 			if !relocked[i].Locked {
-				t.Fatalf("trusted=%t record after the re-enable and %d more failures = %+v, want a new lock", isTrusted, account.FailureCap, relocked[i])
+				t.Fatalf("trusted=%t record after the clear and %d more failures = %+v, want a new lock", isTrusted, account.FailureCap, relocked[i])
 			}
 		}
 		if rec, found := record(t, p.mem, p.svc, "alice", false); !found || !rec.Locked || rec.Count != 0 || !rec.LockedAt.Equal(relocked[0].LockedAt) {
@@ -871,5 +867,14 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 				t.Errorf("grouped store published %d commits for %d attempts, want fewer", n, attempts)
 			}
 		})
+	}
+}
+
+// clearPasswordRecords deletes alice's password records in both trust
+// contexts through the store, as a binding of a new password does.
+func clearPasswordRecords(ctx context.Context, t *testing.T, p *pwFixture) {
+	t.Helper()
+	if err := p.mem.DeleteAuthFailures(ctx, account.FailureName(p.svc, "alice"), []access.Method{access.MethodPassword}); err != nil {
+		t.Errorf("DeleteAuthFailures between the count and the success = %v", err)
 	}
 }

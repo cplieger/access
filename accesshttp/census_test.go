@@ -262,8 +262,6 @@ func censusPathValue(t testing.TB, rt Route) string {
 	switch specNamed(t, rt.Name).pathID {
 	case pathSession:
 		return strings.Repeat("ab", sessionIDLen/2)
-	case pathMethod:
-		return string(access.MethodPassword)
 	default:
 		return "999999"
 	}

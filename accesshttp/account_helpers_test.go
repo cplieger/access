@@ -161,10 +161,6 @@ func (s stubAccount) UpdateProfile(ctx context.Context, p access.Principal, disp
 	return stubbed(s, "UpdateProfile", func() (account.Me, error) { return s.accountAPI.UpdateProfile(ctx, p, displayName) })
 }
 
-func (s stubAccount) ReenableMethod(ctx context.Context, p access.Principal, method access.Method) error {
-	return stubbedErr(s, "ReenableMethod", func() error { return s.accountAPI.ReenableMethod(ctx, p, method) })
-}
-
 func (s stubAccount) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
 	return stubbed(s, "StepUpPasskeyBegin", func() (account.PendingCeremony, error) {
 		return s.accountAPI.StepUpPasskeyBegin(ctx, p, origin)

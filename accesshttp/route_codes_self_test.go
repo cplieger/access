@@ -27,7 +27,7 @@ func (e *env) aliceSession(t testing.TB) *http.Cookie {
 	return e.sessionCookie(t, "alice")
 }
 
-// at is a same-origin request for name with id as its {id} or {method}.
+// at is a same-origin request for name with id as its {id}.
 func (e *env) at(t testing.TB, name, id, body string, cookies ...*http.Cookie) *http.Request {
 	t.Helper()
 	return requestFor(e.route(t, name), id, body, cookies...)
@@ -182,17 +182,6 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 	})
 	out[scenarioKey{"authProfile", access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authProfile", profile(t, "two\nlines"), e.aliceSession(t))
-	}}
-
-	const reenable = "authMethodReenable"
-	out[scenarioKey{reenable, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.at(t, reenable, string(access.MethodPassword), "", e.aliceSession(t))
-	}}
-	out[scenarioKey{reenable, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
-		return e.at(t, reenable, string(access.MethodPasskey), "", e.aliceSession(t))
-	})
-	out[scenarioKey{reenable, access.CodeMethodNotLocked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.at(t, reenable, string(access.MethodPasskey), "", e.aliceSession(t))
 	}}
 
 	const stepUp = "authStepUpPassword"

@@ -216,7 +216,6 @@ export interface AuthClient {
   ): Promise<ApiResult<EnrolmentOutcome>>;
   me(): Promise<ApiResult<MeResponse>>;
   updateProfile(r: ProfileRequest): Promise<ApiResult<MeResponse>>;
-  reenableMethod(method: string): Promise<ApiResult<void>>;
   stepUpPassword(r: PasswordRequest): Promise<ApiResult<void>>;
   /** Offered only while methods.totp.usable. */
   stepUpCode(code: string): Promise<ApiResult<void>>;
@@ -424,7 +423,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => json("GET", p("/me"), parseMeResponse),
     updateProfile: (r) => json("PUT", p("/profile"), parseMeResponse, { body: r }),
-    reenableMethod: (m) => empty("POST", p(`/methods/${seg(m)}/reenable`)),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),

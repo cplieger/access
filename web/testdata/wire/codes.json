@@ -32,7 +32,6 @@
   "auth_last_method",
   "auth_identity_taken",
   "auth_already_linked",
-  "auth_method_not_locked",
   "auth_cross_origin",
   "auth_duplicate_credential",
   "auth_unknown_scope",

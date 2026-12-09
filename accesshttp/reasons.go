@@ -8,31 +8,30 @@ import (
 
 // The access.Error Reason values accesshttp assigns itself, in Reasons order.
 const (
-	ReasonTTLTooLong               = "ttl_too_long"
-	ReasonTTLNegative              = "ttl_negative"
-	ReasonNoChange                 = "no_change"
-	ReasonExpiryInvalid            = "expiry_invalid"
-	ReasonRedirectTooLong          = "redirect_too_long"
-	ReasonCurrentPasswordRequired  = "current_password_required"
-	ReasonSessionGone              = "session_gone"
-	ReasonPendingTooLarge          = "pending_too_large"
-	ReasonStaleAuthentication      = "stale_authentication"
-	ReasonFlowInvalid              = "flow_invalid"
-	ReasonExchangeFailed           = "exchange_failed"
-	ReasonTokenInvalid             = "token_invalid"
-	ReasonNonceMismatch            = "nonce_mismatch"
-	ReasonProvisioningDisabled     = "provisioning_disabled"
-	ReasonNotAdmitted              = "not_admitted"
-	ReasonConfirmRequired          = "confirm_required" // auth_oidc_failed: the pending link needs a new provider sign-in
-	ReasonReenableNeedsOtherMethod = failreason.ReenableNeedsOtherMethod
-	ReasonTrailingData             = "trailing_data"            // auth_bad_request: data after the JSON value
-	ReasonMalformedJSON            = "malformed_json"           // auth_bad_request: the body is not one JSON value, repeats a member name or holds invalid UTF-8
-	ReasonContentType              = "content_type"             // auth_bad_request: the body is not application/json
-	ReasonBody                     = "body"                     // auth_bad_request: the body is unreadable or not an object
-	ReasonUnknownField             = "unknown_field"            // auth_bad_request: a key the request type lacks
-	ReasonTokenInQuery             = "token_in_query"           // auth_bad_request: a token route got a token in its URL
-	ReasonEnrolNeedsKnownDevice    = "enrol_needs_known_device" // auth_second_factor_required at a password sign-in
-	ReasonNoUsableMethod           = "no_usable_method"         // auth_forbidden: the app allows no next step
+	ReasonTTLTooLong              = "ttl_too_long"
+	ReasonTTLNegative             = "ttl_negative"
+	ReasonNoChange                = "no_change"
+	ReasonExpiryInvalid           = "expiry_invalid"
+	ReasonRedirectTooLong         = "redirect_too_long"
+	ReasonCurrentPasswordRequired = "current_password_required"
+	ReasonSessionGone             = "session_gone"
+	ReasonPendingTooLarge         = "pending_too_large"
+	ReasonStaleAuthentication     = "stale_authentication"
+	ReasonFlowInvalid             = "flow_invalid"
+	ReasonExchangeFailed          = "exchange_failed"
+	ReasonTokenInvalid            = "token_invalid"
+	ReasonNonceMismatch           = "nonce_mismatch"
+	ReasonProvisioningDisabled    = "provisioning_disabled"
+	ReasonNotAdmitted             = "not_admitted"
+	ReasonConfirmRequired         = "confirm_required"         // auth_oidc_failed: the pending link needs a new provider sign-in
+	ReasonTrailingData            = "trailing_data"            // auth_bad_request: data after the JSON value
+	ReasonMalformedJSON           = "malformed_json"           // auth_bad_request: the body is not one JSON value, repeats a member name or holds invalid UTF-8
+	ReasonContentType             = "content_type"             // auth_bad_request: the body is not application/json
+	ReasonBody                    = "body"                     // auth_bad_request: the body is unreadable or not an object
+	ReasonUnknownField            = "unknown_field"            // auth_bad_request: a key the request type lacks
+	ReasonTokenInQuery            = "token_in_query"           // auth_bad_request: a token route got a token in its URL
+	ReasonEnrolNeedsKnownDevice   = "enrol_needs_known_device" // auth_second_factor_required at a password sign-in
+	ReasonNoUsableMethod          = "no_usable_method"         // auth_forbidden: the app allows no next step
 	// ReasonSecondFactorProofRequired is auth_bad_request: a change that
 	// needs a current second factor carried none.
 	ReasonSecondFactorProofRequired = "second_factor_proof_required"
@@ -62,7 +61,7 @@ var ownReasons = []string{
 	ReasonCurrentPasswordRequired, ReasonSessionGone, ReasonPendingTooLarge, ReasonStaleAuthentication,
 	ReasonFlowInvalid, ReasonExchangeFailed, ReasonTokenInvalid, ReasonNonceMismatch,
 	ReasonProvisioningDisabled, ReasonNotAdmitted, ReasonConfirmRequired,
-	ReasonReenableNeedsOtherMethod, ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
+	ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
 	ReasonEnableWithoutSecondFactor, ReasonMixedCredentials, ReasonFullSignIn,

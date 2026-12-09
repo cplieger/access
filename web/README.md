@@ -39,7 +39,7 @@ if (passkey.kind === "signed-in") {
 
 Every call returns an `ApiResult`: `ok` with the decoded `data`, or the refusal. `authCode` and `authReason` read the refusal's code and reason as the `AuthCode` and `AuthReason` unions, which mirror the server's `access.Codes()` and `accesshttp.Reasons()`.
 
-`withStepUp` runs an action that needs a recent sign-in. On an `auth_recent_auth_required` refusal with no reason, it asks your `prompt` which of the offered methods to use, the password only while `methods.password_step_up` and the authenticator-app code only while `methods.totp.usable`, re-authenticates with it and retries the action once. The reason `full_sign_in` means the action needs a recent full sign-in, which a code alone is not, so it offers the same methods without the code. A refusal with any other reason, such as `reenable_needs_other_method`, is returned as it is, because a step-up cannot cure it:
+`withStepUp` runs an action that needs a recent sign-in. On an `auth_recent_auth_required` refusal with no reason, it asks your `prompt` which of the offered methods to use, the password only while `methods.password_step_up` and the authenticator-app code only while `methods.totp.usable`, re-authenticates with it and retries the action once. The reason `full_sign_in` means the action needs a recent full sign-in, which a code alone is not, so it offers the same methods without the code. A refusal with any other reason is returned as it is:
 
 ```ts
 const out = await withStepUp(auth, () => auth.setPassword(change), {

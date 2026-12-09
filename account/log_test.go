@@ -787,29 +787,6 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 			t.Errorf("after two healthy sweeps: log %+v, events %+v; want the lock once in each", got, ev)
 		}
 	})
-	t.Run("reenable_before_sweep", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		p := newPW(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
-		q := labeledPrincipal(t, p.fixture, u, access.MethodPasskey)
-		fs.resetRecord()
-		if err := p.svc.ReenableMethod(t.Context(), q, access.MethodPassword); err != nil {
-			t.Fatalf("ReenableMethod = %v", err)
-		}
-		var kinds []account.EventKind
-		updates := map[int]bool{}
-		for _, c := range fs.recorded() {
-			if c.name == "AppendLog" {
-				kinds = append(kinds, account.EventKind(c.arg))
-				updates[c.update] = true
-			}
-		}
-		if want := []account.EventKind{account.EventMethodLocked, account.EventMethodReenabled}; !slices.Equal(kinds, want) || len(updates) != 1 {
-			t.Errorf("appends = %v in %d Updates, want %v in one", kinds, len(updates), want)
-		}
-	})
 	t.Run("own_lock_cleared_by_success", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
@@ -1005,6 +982,17 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			p.failN(t, clientAt(1), "alice", account.FailureCap)
 			sweepFailures(t, p.svc)
+			note(logOf(t, p.mem))
+		})
+		t.Run("rebind", func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{})
+			u := mustUser(t, p.mem, "alice", access.RoleUser)
+			p.failN(t, clientAt(1), "alice", account.FailureCap)
+			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+			if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {
+				t.Fatalf("a first SetPassword = %v", err)
+			}
 			note(logOf(t, p.mem))
 		})
 		t.Run("registration_sweep", func(t *testing.T) {

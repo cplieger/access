@@ -11,7 +11,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
-	"github.com/cplieger/access/internal/failreason"
 )
 
 // specCodes is the specified code table, in Codes order, each code with its
@@ -56,7 +55,6 @@ var specCodes = []struct {
 	{"auth_last_method", "The last sign-in method cannot be removed.", 409},
 	{"auth_identity_taken", "That identity is linked to another account.", 409},
 	{"auth_already_linked", "An identity is already linked. Unlink it first.", 409},
-	{"auth_method_not_locked", "That sign-in method is not locked.", 409},
 	{"auth_cross_origin", "Cross-origin requests are refused.", 403},
 	{"auth_duplicate_credential", "That passkey is already registered.", 409},
 	{"auth_unknown_scope", "A requested scope is unknown.", 400},
@@ -165,7 +163,6 @@ func TestErrorFor(t *testing.T) {
 		{name: "custom_verifier_refusal", err: &access.InvalidCredentialError{Method: "agent"}, code: "auth_invalid_credentials", status: 401, detail: "The credentials are not valid."},
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This needs HTTPS."},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue."},
-		{name: "reenable_needs_other_method", err: failreason.Wrap(access.ErrRecentAuthRequired, failreason.ReenableNeedsOtherMethod), code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue.", reason: "reenable_needs_other_method"},
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "auth_unavailable", status: 503, detail: "The service is unavailable. Try again shortly.", retryAfter: 5 * time.Second},
 		{name: "wrapped", err: fmt.Errorf("verify: %w", &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrInvalidAPIKey}), code: "auth_key_invalid", status: 401, detail: "The API key is not valid."},
 	}

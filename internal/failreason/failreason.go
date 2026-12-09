@@ -13,9 +13,6 @@ const (
 	// FullSignIn is a recent-sign-in refusal that a step-up by a code alone
 	// cannot cure; it is also the refusal's public Reason.
 	FullSignIn = "full_sign_in"
-	// ReenableNeedsOtherMethod is ReenableMethod refused for a session that
-	// signed in with the method being re-enabled.
-	ReenableNeedsOtherMethod = "reenable_needs_other_method"
 	// KeyUnknown is a Bearer value no stored key has as either secret. The
 	// verifiers' reasons are audit-only: the client sees the sentinel, so a
 	// refusal never tells a key holder which keys exist.

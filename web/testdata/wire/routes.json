@@ -370,16 +370,6 @@
     "doc": "Updates the signed-in account's profile."
   },
   {
-    "request": null,
-    "response": null,
-    "name": "authMethodReenable",
-    "method": "POST",
-    "path": "{prefix}/methods/{method}/reenable",
-    "kind": "json",
-    "array": false,
-    "doc": "Unlocks a sign-in method locked after repeated failures."
-  },
-  {
     "request": "PasswordRequest",
     "response": null,
     "name": "authStepUpPassword",

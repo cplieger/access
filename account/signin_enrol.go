@@ -305,7 +305,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 }
 
 // bindTOTPIn stores secret as u's TOTP record inside tx with step spent,
-// deleting the method's failure records, and journals EventTOTPAdded by
+// ending the method's locks (rebindIn), and journals EventTOTPAdded by
 // actor. A record already stored means another enrolment finished first:
 // access.ErrTokenInvalid.
 func (s *Service) bindTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.User, secret []byte, step int64, actor EventActor) error {
@@ -323,7 +323,7 @@ func (s *Service) bindTOTPIn(ctx context.Context, tx Tx, j *journal, u *access.U
 	if err := tx.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: s.stamp(), LastStep: step}); err != nil {
 		return err
 	}
-	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP}); err != nil {
+	if err := s.rebindIn(ctx, tx, j, u, access.MethodTOTP, actor); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventTOTPAdded, At: s.now(), UserID: u.ID, Actor: actor})

@@ -176,7 +176,6 @@ const bindings: Readonly<Record<string, Binding>> = {
   },
   authMe: { method: "me", call: (c) => c.me() },
   authProfile: { method: "updateProfile", call: (c, b) => c.updateProfile(b) },
-  authMethodReenable: { method: "reenableMethod", call: (c) => c.reenableMethod("password") },
   authStepUpPassword: { method: "stepUpPassword", call: (c, b) => c.stepUpPassword(b) },
   authStepUpCode: {
     method: "stepUpCode",
@@ -259,8 +258,7 @@ function expectedPath(r: WireRoute): string {
   return r.path
     .replace("{prefix}", PREFIX)
     .replace("{oidcPrefix}", OIDC_PREFIX)
-    .replace("{id}", "7")
-    .replace("{method}", "password");
+    .replace("{id}", "7");
 }
 
 function responseBody(r: WireRoute, b: Binding): unknown {
@@ -336,8 +334,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(74);
-    expect(jsonRoutes).toHaveLength(74);
+    expect(methods).toHaveLength(73);
+    expect(jsonRoutes).toHaveLength(73);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -363,6 +361,12 @@ describe("the route table", () => {
 
   // The security standard's rule 6.4 and ASVS 5.0 V6.4.6: no HTTP call issues, chooses or
   // receives another user's credential or erases their second factor.
+  // NIST SP 800-63B-4 sec. 3.2.2: a locked authenticator is usable again only once bound again.
+  it("offers no call that unlocks a method", () => {
+    const { client } = stub(204);
+    expect("reenableMethod" in client).toBe(false);
+  });
+
   it("offers no admin call that issues a credential or resets a second factor", () => {
     const { client } = stub(204);
     for (const name of ["adminTemporaryPassword", "adminResetSecondFactor", "adminRelinkOIDC"]) {
@@ -592,13 +596,13 @@ describe("queries", () => {
 });
 
 describe("path parameters", () => {
-  it("encodes a session ID or method as one path segment", async () => {
+  it("encodes a session ID as one path segment", async () => {
     const s = stub(204);
     await s.client.revokeSession("a/b?c#d");
-    await s.client.reenableMethod("../x");
+    await s.client.revokeSession("../x");
     expect(s.sent.map((r) => r.url.pathname)).toEqual([
       `${PREFIX}/sessions/a%2Fb%3Fc%23d`,
-      `${PREFIX}/methods/..%2Fx/reenable`,
+      `${PREFIX}/sessions/..%2Fx`,
     ]);
     expect(s.sent.every((r) => r.url.search === "")).toBe(true);
   });

@@ -30,7 +30,6 @@ type call struct {
 	desc      *Descriptor
 	query     reflect.Value // the decoded Query struct; invalid when the route has none
 	sessionID string        // pathSession
-	method    access.Method // pathMethod
 	username  string        // the canonical username the audit names; "" when refused
 	client    account.Client
 	p         access.Principal

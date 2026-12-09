@@ -92,7 +92,7 @@ func TestMixedCredentialsMounted(t *testing.T) {
 		}
 		checked++
 		t.Run(rt.Name, func(t *testing.T) {
-			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
+			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
 			r := bearer(requestAt(testOrigin, path, rt, censusBody(t, rt), cookie), key.Plaintext)
 			audits := len(e.audits.all())
 			errs := len(e.errs.all())
@@ -156,7 +156,7 @@ func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 		}
 		checked++
 		t.Run(rt.Name, func(t *testing.T) {
-			path := strings.NewReplacer("{id}", censusPathValue(t, rt), "{method}", censusPathValue(t, rt)).Replace(rt.Path)
+			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
 			errs := len(e.errs.all())
 			w := do(rt, bearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), key.Plaintext))
 			got := e.errs.all()[errs:]

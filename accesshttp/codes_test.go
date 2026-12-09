@@ -62,7 +62,6 @@ var accountSentinels = []struct {
 	{name: "last_method", err: account.ErrLastMethod, code: access.CodeLastMethod},
 	{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: access.CodeIdentityTaken},
 	{name: "already_linked", err: account.ErrAlreadyLinked, code: access.CodeAlreadyLinked},
-	{name: "method_not_locked", err: account.ErrMethodNotLocked, code: access.CodeMethodNotLocked},
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
 	{name: "unknown_scope", err: account.ErrUnknownScope, code: access.CodeUnknownScope},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
@@ -363,7 +362,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 }
 
 // malformedPathValue is a path value each path kind refuses.
-var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz", pathMethod: string(access.MethodAPIKey)}
+var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz"}
 
 // bodyLimit is the body cap s reads under, 0 for a bodiless route.
 func bodyLimit(s *routeSpec) int {
