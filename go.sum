@@ -1,5 +1,5 @@
-github.com/cplieger/go/keylock v1.2.0-dev.1 h1:Qw0He+VXaVxa/YK7Go2LHQ3Jp+kDhT4eZWh/lthLOGA=
-github.com/cplieger/go/keylock v1.2.0-dev.1/go.mod h1:6SVZHsMB3trTMYj0x6lVkHqPDI2Np2rrw/biMUzPBxM=
+github.com/cplieger/go/keylock v1.2.0-dev.2 h1:CSyqDVWBD3LHe6FlDHsGTB1o4/m5UhqVKD6B3CQKEZU=
+github.com/cplieger/go/keylock v1.2.0-dev.2/go.mod h1:m5AzX5QNeWBAct4zFDXTNwNp6GM8MySDH0eBT1Uayok=
 golang.org/x/crypto v0.60.0 h1:ZZMKc4TJTB73XU6H3cfAlI5bOWTnn47DUwAop52Vv/I=
 golang.org/x/crypto v0.60.0/go.mod h1:NhOHI5RBk/SM9yMD4GtHS6kNo+dnvAWYDXffMinM6+U=
 golang.org/x/oauth2 v0.38.0 h1:uW7XQbcu1eoiQS7uMJvLOjPMl04bTbmY1VeRPxvbspI=
