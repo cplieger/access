@@ -935,9 +935,12 @@ func TestSetOwnerUnderMode(t *testing.T) {
 		}
 		out, err := f.step1(t.Context(), localClient, "boss", issued.Password.Reveal())
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		in, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
-		if err != nil || in.SignedIn.User == nil || in.SignedIn.User.ID != boss.ID {
-			t.Errorf("SetCredentialPassword = %+v, %v; want boss signed in", in, err)
+		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
+		if err != nil || set.CredentialSet == nil || set.CredentialSet.User.ID != boss.ID {
+			t.Fatalf("SetCredentialPassword = %+v, %v; want boss's password set", set, err)
+		}
+		if in, err := f.login(t.Context(), clientAt(2), "boss", newPassword); err != nil || in.User == nil || in.User.ID != boss.ID {
+			t.Errorf("boss's sign-in with the new password = %+v, %v; want boss signed in", in.User, err)
 		}
 	})
 }

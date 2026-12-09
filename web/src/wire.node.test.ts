@@ -36,6 +36,7 @@ import {
   parseRequestCeremonyResponse,
   parseSecurityLogView,
   parseSessionView,
+  parseSignInOutcome,
   parseStateResponse,
   parseUserView,
 } from "./wire.js";
@@ -217,6 +218,7 @@ describe("wire fixtures", () => {
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
       "CeremonyResponse.creation",
+      "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
       "NewUserRequest.noPassword",
       "PasskeyRegisteredResponse.none",
@@ -228,6 +230,7 @@ describe("wire fixtures", () => {
       "SecondFactorProof.passkey",
       "SetupPasskeyBeginRequest.noToken",
       "SetupPasswordRequest.noToken",
+      "SignInOutcome.credentialSet",
       "SignInOutcome.pending",
       "SignedInResponse.noCode",
       "TOTPFinishRequest.noCurrent",
@@ -893,5 +896,12 @@ describe("WaitingApproval", () => {
     expect(
       parseRegistrationOutcome({ waiting_approval: true, recovery_code: "C" }),
     ).toBeUndefined();
+  });
+
+  // Go's RegistrationOutcome has no credential_set arm: a registration replaces no temporary
+  // password.
+  it("refuses credential_set on a registration", () => {
+    expect(parseRegistrationOutcome({ credential_set: {} })).toBeUndefined();
+    expect(parseSignInOutcome({ credential_set: {} })).toEqual({ credential_set: {} });
   });
 });

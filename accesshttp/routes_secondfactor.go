@@ -119,11 +119,11 @@ func serveLoginSetPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	s, err := h.acct.SetCredentialPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	set, err := h.acct.SetCredentialPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
 	if err != nil {
 		return err
 	}
-	h.loginOutcome(c, account.LoginResult{SignedIn: s})
+	h.loginOutcome(c, account.LoginResult{CredentialSet: &set})
 	return nil
 }
 
@@ -197,11 +197,15 @@ func servePendingPasskeyFinish(h *Handler, c *call) error {
 
 // enrolled answers a pending enrolment finish or a passkey registration:
 // EnrolmentOutcome's signed_in with the session's cookies, or its
-// waiting_approval with none.
+// credential_set or waiting_approval with none.
 func (h *Handler) enrolled(c *call, out account.EnrolmentResult) { //nolint:gocritic // hugeParam: account's own result, read once
 	if wt := out.Waiting; wt != nil {
 		h.auditWaiting(c, wt.User)
 		c.answer(EnrolmentOutcome{WaitingApproval: true, RecoveryCode: wt.RecoveryCode.Reveal()})
+		return
+	}
+	if set := out.CredentialSet; set != nil {
+		c.answer(EnrolmentOutcome{CredentialSet: h.credentialSet(c, set)})
 		return
 	}
 	s := out.SignedIn

@@ -555,18 +555,13 @@ func publicOperations() []operation {
 		}},
 		{name: "SetCredentialPassword", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
-			var out account.LoginResult
 			return opCall{
-				run: func(ctx context.Context) (err error) {
-					out, err = w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"))
+				run: func(ctx context.Context) error {
+					_, err := w.svc.SetCredentialPassword(ctx, w.client, ticket, access.NewSecret("a-password-of-alices-own-9"))
 					return err
 				},
 				want: func() []account.Event {
-					actor := account.EventActor{UserID: w.alice.ID, SessionID: out.SignedIn.Session.ID}
-					return []account.Event{
-						{Kind: account.EventPasswordSet, UserID: w.alice.ID, Method: access.MethodPassword, Actor: actor},
-						signedIn(out.SignedIn, access.MethodPassword),
-					}
+					return []account.Event{{Kind: account.EventPasswordSet, UserID: w.alice.ID, Method: access.MethodPassword, Actor: account.EventActor{UserID: w.alice.ID}}}
 				},
 			}
 		}},
@@ -583,10 +578,9 @@ func publicOperations() []operation {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}
 			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
-			var in account.SignedIn
 			return opCall{
-				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.SetCredentialPasskeyFinish(ctx, w.client, pc.ID, bytes.NewReader(body))
+				run: func(ctx context.Context) error {
+					_, err := w.svc.SetCredentialPasskeyFinish(ctx, w.client, pc.ID, bytes.NewReader(body))
 					return err
 				},
 				want: func() []account.Event {
@@ -595,11 +589,7 @@ func publicOperations() []operation {
 					for _, pk := range pks {
 						added = max(added, pk.ID)
 					}
-					actor := account.EventActor{UserID: w.alice.ID, SessionID: in.Session.ID}
-					return []account.Event{
-						{Kind: account.EventPasskeyAdded, UserID: w.alice.ID, PasskeyID: added, Actor: actor},
-						signedIn(in, access.MethodPassword),
-					}
+					return []account.Event{{Kind: account.EventPasskeyAdded, UserID: w.alice.ID, PasskeyID: added, Actor: account.EventActor{UserID: w.alice.ID}}}
 				},
 			}
 		}},

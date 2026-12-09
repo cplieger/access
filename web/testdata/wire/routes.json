@@ -97,7 +97,7 @@
     "path": "{prefix}/login/set-password",
     "kind": "json",
     "array": false,
-    "doc": "Sets the password chosen after a temporary password and answers a session or a pending sign-in."
+    "doc": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in."
   },
   {
     "request": "TicketRequest",
@@ -117,7 +117,7 @@
     "path": "{prefix}/login/set-passkey/finish",
     "kind": "json",
     "array": false,
-    "doc": "Finishes the passkey registration that replaces a temporary password and signs in."
+    "doc": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session."
   },
   {
     "request": "TicketRequest",
@@ -137,7 +137,7 @@
     "path": "{prefix}/pending/totp/finish",
     "kind": "json",
     "array": false,
-    "doc": "Enrols a pending sign-in's authenticator app with its first code and signs in."
+    "doc": "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session."
   },
   {
     "request": "TicketRequest",
@@ -157,7 +157,7 @@
     "path": "{prefix}/pending/passkey/finish",
     "kind": "json",
     "array": false,
-    "doc": "Finishes a pending sign-in's passkey registration and signs in."
+    "doc": "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session."
   },
   {
     "request": null,

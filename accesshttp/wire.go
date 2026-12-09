@@ -284,8 +284,18 @@ type TemporaryPasswordResponse struct {
 
 // SignInOutcome is a sign-in step's answer, in which exactly one arm is set.
 type SignInOutcome struct {
-	SignedIn *SignedInResponse `json:"signed_in,omitempty"`
-	Pending  *Pending          `json:"pending,omitempty"`
+	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
+	Pending       *Pending               `json:"pending,omitempty"`
+	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
+}
+
+// CredentialSetResponse is account.CredentialSet: a temporary password's
+// replacement is written and no session is issued, so the person signs in
+// with the new credential next.
+type CredentialSetResponse struct {
+	// RecoveryCode is the recovery code the replacement's binding issued,
+	// shown once; absent when it issued none.
+	RecoveryCode string `json:"recovery_code,omitempty"`
 }
 
 // Pending is account.Pending: the client continues with the newest
@@ -320,11 +330,13 @@ type SignedInResponse struct {
 }
 
 // EnrolmentOutcome is a pending enrolment finish's and a passkey
-// registration's answer, in which exactly one arm is set: signed_in, or
-// waiting_approval for an account a registration made wait for approval,
-// which holds no session.
+// registration's answer, in which exactly one arm is set: signed_in,
+// credential_set for a temporary password's replacement, or
+// waiting_approval for an account a registration made wait for approval;
+// the last two hold no session.
 type EnrolmentOutcome struct {
-	SignedIn *SignedInResponse `json:"signed_in,omitempty"`
+	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
+	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
 	// RecoveryCode is the recovery code the waiting account's binding
 	// issued, shown once; absent when it issued none.
 	RecoveryCode string `json:"recovery_code,omitempty" arm:"waiting_approval"`

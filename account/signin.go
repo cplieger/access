@@ -40,10 +40,12 @@ type Pending struct {
 }
 
 // LoginResult is a password sign-in's answer: Pending when the sign-in
-// needs another step, else SignedIn.
+// needs another step, CredentialSet when the step replaced a temporary
+// password, else SignedIn.
 type LoginResult struct {
-	Pending  *Pending
-	SignedIn SignedIn
+	Pending       *Pending
+	CredentialSet *CredentialSet
+	SignedIn      SignedIn
 }
 
 // ticket is what a pending sign-in carries to its next step.

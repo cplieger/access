@@ -2,7 +2,7 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## Upgrading to v1.0.0-dev.25
+## Upgrading to v1.0.0-dev.26
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -77,6 +77,10 @@ Under `Rules.Provisioning.SyncRole`, a sign-in whose ID token carries no `RoleCl
 ### 12. Expect a sign-in to end the browser's previous session, whatever its account
 
 A full sign-in now deletes the session its request presented (`account.Client.Presented`) whatever account that session belongs to, where it ended only a session of the account signing in. Signing in as another account on a browser therefore signs the previous account out of that browser, and the `session_revoked` entry whose `Detail` is `signed_in_again` is journalled under the previous account. The enrolment that completes a recovery-code sign-in (`PendingTOTPFinish` or `PendingPasskeyFinish` after `SignInWithRecoveryCode`) now also ends every other session of the user in its own write, with a `user_sessions_revoked` entry after `recovery_code_used`. Present an account switch as signing the current account out, and a notice you send on `recovery_code_used` can say the user's other devices were signed out.
+
+### 13. Send the person to sign in after a temporary password's replacement
+
+The step that replaces a temporary password now writes the new credential and issues no session, so the person then signs in with it through your sign-in screen, second factor included. `SetCredentialPassword` (`authLoginSetPassword`) answers `account.LoginResult.CredentialSet` with `RequireSecondFactor` off, and the pending enrolment as before with it on; `SetCredentialPasskeyFinish` (`authLoginSetPasskeyFinish`) returns an `account.CredentialSet` in place of an `account.SignedIn`; and `PendingTOTPFinish` and `PendingPasskeyFinish` (`authPendingTOTPFinish`, `authPendingPasskeyFinish`) answer `EnrolmentResult.CredentialSet`, with the recovery code they issued, for the enrolment a staged password leads to. On the wire each answers `{"credential_set": {"recovery_code"?: string}}` with no cookie, and `accesshttp.Config.Audit` receives `login.credential_set` in place of `login.success`. The client's `SignInOutcome` and `EnrolmentOutcome` carry the arm, and `loginSetPasskey` answers it as its result: show the recovery code once when the answer has one, then the sign-in screen.
 
 ### What else changes
 

@@ -107,6 +107,17 @@
       "arm": "signed_in"
     },
     {
+      "name": "credential_set",
+      "fields": [
+        {
+          "name": "recovery_code",
+          "optional": true
+        }
+      ],
+      "optional": true,
+      "arm": "credential_set"
+    },
+    {
       "name": "recovery_code",
       "optional": true,
       "arm": "waiting_approval"
@@ -1238,6 +1249,17 @@
       ],
       "optional": true,
       "arm": "pending"
+    },
+    {
+      "name": "credential_set",
+      "fields": [
+        {
+          "name": "recovery_code",
+          "optional": true
+        }
+      ],
+      "optional": true,
+      "arm": "credential_set"
     }
   ],
   "SignedInResponse": [

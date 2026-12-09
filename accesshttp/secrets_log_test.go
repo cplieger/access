@@ -99,7 +99,10 @@ func TestNoSecretInLogsMounted(t *testing.T) {
 	refused("the temporary password as the new one", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: issued.Password.Reveal()})))
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.Add("the chosen password", chosen)
-	set := session("set-password", post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})))
+	if w := post("authLoginSetPassword", jsonBody(t, SetPasswordRequest{Ticket: out.Pending.Ticket, Password: chosen})); w.Code != http.StatusOK {
+		t.Fatalf("set-password = %d %s, want 200", w.Code, w.Body.Bytes())
+	}
+	set := session("a sign-in with the chosen password", post("authLoginPassword", jsonBody(t, LoginRequest{Username: "owner", Password: chosen})))
 	tampered := &http.Cookie{Name: set.Name, Value: printcheck.Tampered(set.Value)}
 	scan.Add("a tampered session cookie", tampered.Value)
 	refused("a tampered session cookie", post("authMe", "", tampered))

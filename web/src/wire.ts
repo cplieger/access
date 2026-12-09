@@ -597,12 +597,34 @@ export const parsePending: Validator<Pending> = object({
   recovered: opt(bool),
 });
 
+/**
+ * A temporary password's replacement, written with no session: show recovery_code once when
+ * set, then send the person to sign in with the new credential.
+ */
+export interface CredentialSetResponse {
+  readonly recovery_code?: string;
+}
+export const parseCredentialSetResponse: Validator<CredentialSetResponse> = object({
+  recovery_code: opt(str),
+});
+
+const signedInArm = object<{ readonly signed_in: SignedInResponse }>({
+  signed_in: req(parseSignedInResponse),
+});
+const pendingArm = object<{ readonly pending: Pending }>({ pending: req(parsePending) });
+const credentialSetArm = object<{ readonly credential_set: CredentialSetResponse }>({
+  credential_set: req(parseCredentialSetResponse),
+});
+
 /** A sign-in step's answer. Always continue with the newest ticket. */
 export type SignInOutcome =
-  { readonly signed_in: SignedInResponse } | { readonly pending: Pending };
+  | { readonly signed_in: SignedInResponse }
+  | { readonly pending: Pending }
+  | { readonly credential_set: CredentialSetResponse };
 export const parseSignInOutcome: Validator<SignInOutcome> = anyOf<SignInOutcome>(
-  object<{ readonly signed_in: SignedInResponse }>({ signed_in: req(parseSignedInResponse) }),
-  object<{ readonly pending: Pending }>({ pending: req(parsePending) }),
+  signedInArm,
+  pendingArm,
+  credentialSetArm,
 );
 
 /**
@@ -616,16 +638,22 @@ export interface WaitingApproval {
 const waitingApproval = (v: unknown): true | undefined => (v === true ? true : undefined);
 
 /** A pending enrolment finish's and signUpWithPasskey's answer. */
-export type EnrolmentOutcome = { readonly signed_in: SignedInResponse } | WaitingApproval;
+export type EnrolmentOutcome =
+  | { readonly signed_in: SignedInResponse }
+  | { readonly credential_set: CredentialSetResponse }
+  | WaitingApproval;
 export const parseEnrolmentOutcome: Validator<EnrolmentOutcome> = anyOf<EnrolmentOutcome>(
-  object<{ readonly signed_in: SignedInResponse }>({ signed_in: req(parseSignedInResponse) }),
+  signedInArm,
+  credentialSetArm,
   object<WaitingApproval>({ waiting_approval: req(waitingApproval), recovery_code: opt(str) }),
 );
 
 /** registerPassword's answer; its waiting answer never carries a recovery code. */
-export type RegistrationOutcome = SignInOutcome | WaitingApproval;
+export type RegistrationOutcome =
+  { readonly signed_in: SignedInResponse } | { readonly pending: Pending } | WaitingApproval;
 export const parseRegistrationOutcome: Validator<RegistrationOutcome> = anyOf<RegistrationOutcome>(
-  parseSignInOutcome,
+  signedInArm,
+  pendingArm,
   object<{ readonly waiting_approval: true }>({ waiting_approval: req(waitingApproval) }),
 );
 

@@ -29,11 +29,22 @@ type Waiting struct {
 	RecoveryCode access.Secret
 }
 
+// CredentialSet is a temporary password's replacement, written with no
+// session: the person signs in with the new credential next.
+type CredentialSet struct {
+	User *access.User
+	// RecoveryCode is the recovery code the replacement's binding issued,
+	// shown only here; zero when it issued none.
+	RecoveryCode access.Secret
+}
+
 // EnrolmentResult is a pending enrolment finish's answer: Waiting when it created
-// an account that waits for approval, else SignedIn.
+// an account that waits for approval, CredentialSet when it completed a
+// temporary password's replacement, else SignedIn.
 type EnrolmentResult struct {
-	Waiting  *Waiting
-	SignedIn SignedIn
+	Waiting       *Waiting
+	CredentialSet *CredentialSet
+	SignedIn      SignedIn
 }
 
 // RegistrationResult is a password registration's answer: Pending under

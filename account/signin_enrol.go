@@ -236,12 +236,12 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 
 // PendingTOTPFinish binds the secret PendingTOTPBegin drew once code matches
 // it, its step spent, completing ticket's sign-in as a MethodPassword session,
-// or a registration draft under RegistrationApproval as Waiting, with
-// issueRecoveryIn's code; a Recovered ticket's finish runs spendRecoveryIn.
-// Its refusals: totpEnrolTicket's; no secret drawn, access.ErrTokenInvalid;
-// c's IP request limit; a malformed or wrong code, counted nowhere; then
-// draftSetupHolds', the step limiter's, the hasher's and enrolAccountIn's,
-// of which those enrolAnswered lists end the ticket.
+// a registration draft under RegistrationApproval as Waiting, or a temporary
+// password's replacement as CredentialSet, with issueRecoveryIn's code; a
+// Recovered ticket runs spendRecoveryIn. Refusals: totpEnrolTicket's; no
+// secret drawn, access.ErrTokenInvalid; c's IP request limit; a malformed or
+// wrong code, counted nowhere; then draftSetupHolds', the step limiter's, the
+// hasher's and enrolAccountIn's, those enrolAnswered lists ending the ticket.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.totpEnrolTicket(ticket, c)
 	if err != nil {
@@ -268,8 +268,9 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		acc   accepted
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
-		method:      access.MethodPassword,
-		multiFactor: true,
+		method:         access.MethodPassword,
+		multiFactor:    true,
+		credentialOnly: !entry.ticket.temporary.IsZero(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),
@@ -389,10 +390,10 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 }
 
 // enrolAnswered settles a pending enrolment finish's answer in the cache: a
-// sign-in, or a registration that waits, drops the ticket and the user's
-// others and carries shown; a draft whose invite was spent is
-// access.ErrTokenInvalid; and a refusal no retry of the ticket can pass
-// (access.ErrTokenInvalid, ErrSetupComplete, ErrSetupTokenRequired,
+// sign-in, a written replacement or a registration that waits drops the
+// ticket and the user's others and carries shown; a draft whose invite was
+// spent is access.ErrTokenInvalid; and a refusal no retry of the ticket can
+// pass (access.ErrTokenInvalid, ErrSetupComplete, ErrSetupTokenRequired,
 // ErrUsernameTaken, ErrRegistrationClosed, ErrRegistrationFull) drops it.
 func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	if err == nil && spent {
@@ -402,6 +403,11 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 	case err == nil && out.waiting != nil:
 		s.pending.drop(ticket.Reveal())
 		return EnrolmentResult{Waiting: &Waiting{User: out.waiting, RecoveryCode: shown}}, nil
+	case err == nil && out.CredentialSet != nil:
+		s.pending.drop(ticket.Reveal())
+		s.pending.dropUser(out.CredentialSet.User.ID)
+		out.CredentialSet.RecoveryCode = shown
+		return EnrolmentResult{CredentialSet: out.CredentialSet}, nil
 	case err == nil:
 		s.pending.drop(ticket.Reveal())
 		s.pending.dropUser(out.SignedIn.User.ID)
@@ -453,8 +459,8 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 
 // PendingPasskeyFinish completes the pending sign-in ceremonyID's ticket
 // names by registering the passkey in body, as a MethodPassword session,
-// AuthTime the challenge's issuance, with the recovery code issueRecoveryIn
-// issued, or as PendingTOTPFinish's Waiting account. An unknown, spent or
+// AuthTime the challenge's issuance, with issueRecoveryIn's code, or as
+// PendingTOTPFinish's Waiting account or CredentialSet. An unknown, spent or
 // expired ceremony is access.ErrCeremonyInvalid; then enrolTicket's,
 // draftSetupHolds', the limiter's, the registration's, the hasher's,
 // ErrDuplicateCredential and enrolAccountIn's, of which those enrolAnswered
@@ -486,8 +492,9 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		acc   accepted
 	)
 	out, err := s.complete(ctx, r, c, &sessionOp{
-		method:      access.MethodPassword,
-		multiFactor: true,
+		method:         access.MethodPassword,
+		multiFactor:    true,
+		credentialOnly: !entry.ticket.temporary.IsZero(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),

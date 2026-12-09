@@ -405,12 +405,11 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 		return
 	}
 	pw := m.newPassword()
-	in, err := completed(m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw)))
-	if err != nil {
-		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want a session", u.name, in.Session, err)
+	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw))
+	if err != nil || set.CredentialSet == nil {
+		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want the credential set with no session", u.name, set, err)
 	}
 	u.password = pw
-	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id})
 }
 
 // replaySpent presents a temporary password already spent, burned,

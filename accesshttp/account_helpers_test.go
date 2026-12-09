@@ -227,8 +227,8 @@ func (s stubAccount) SetCredentialPasskeyBegin(ctx context.Context, c account.Cl
 	})
 }
 
-func (s stubAccount) SetCredentialPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error) {
-	return stubbed(s, "SetCredentialPasskeyFinish", func() (account.SignedIn, error) {
+func (s stubAccount) SetCredentialPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.CredentialSet, error) {
+	return stubbed(s, "SetCredentialPasskeyFinish", func() (account.CredentialSet, error) {
 		return s.accountAPI.SetCredentialPasskeyFinish(ctx, c, ceremonyID, body)
 	})
 }

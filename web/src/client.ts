@@ -158,7 +158,7 @@ export interface AuthClient {
   ): Promise<ApiResult<SignInOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
-  /** A set_credential step's password: signed_in, or pending enrol under "Require a second factor". */
+  /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
   loginSetPassword(ticket: string, password: string): Promise<ApiResult<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
@@ -170,7 +170,7 @@ export interface AuthClient {
   ): Promise<ApiResult<SignInOutcome>>;
   /** A pending enrolment's TOTP begin; the ticket keeps the secret for pendingTOTPFinish. */
   pendingTOTPBegin(r: TicketRequest): Promise<ApiResult<PendingTOTPBeginResponse>>;
-  /** Binds the authenticator pendingTOTPBegin showed and completes the sign-in. */
+  /** Binds the authenticator pendingTOTPBegin showed: signed in, or credential_set after a temporary password. */
   pendingTOTPFinish(ticket: string, code: string): Promise<ApiResult<EnrolmentOutcome>>;
   /** pendingPasskey's begin: a registration for the ticket's user. */
   pendingPasskeyBegin(

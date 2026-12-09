@@ -95,18 +95,6 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 			t.Error("a password and an enrolled code made a session that did not prove two factors")
 		}
 	})
-	t.Run("temporary_password_then_passkey", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		in, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
-		if err != nil {
-			t.Fatalf("SetCredentialPasskeyFinish = %v", err)
-		}
-		if !in.Session.MultiFactor || !storedSession(t, f.mem, alice.ID, in.Session.ID).MultiFactor {
-			t.Error("a passkey set in place of a temporary password made a session that did not prove two factors")
-		}
-	})
 	t.Run("password_alone", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
