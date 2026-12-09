@@ -25,6 +25,21 @@ import (
 
 const goodPassword = "correct-horse-battery-7"
 
+// noSetupToken is a setup rule that asks no client for a token.
+func noSetupToken() account.Rules {
+	return account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
+}
+
+// setupToken issues a setup token out of band.
+func setupToken(t testing.TB, svc *account.Service) access.Secret {
+	t.Helper()
+	tok, err := svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
+	if err != nil {
+		t.Fatalf("IssueSetupToken: %v", err)
+	}
+	return tok
+}
+
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
 	Via:       access.ViaDirect,

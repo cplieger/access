@@ -495,27 +495,6 @@ export async function signUpWithPasskey(
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
 }
 
-/** Creates the first user with a passkey; a create-leg duplicate is a failed InvalidStateError here. */
-export async function setupWithPasskey(
-  c: AuthClient,
-  r: { readonly token?: string; readonly username: string },
-): Promise<PasskeySignInOutcome> {
-  const made = await create(await c.setupPasskeyBegin(r));
-  if (made.kind === "duplicate") {
-    return { kind: "failed", error: "InvalidStateError" };
-  }
-  if (made.kind !== "credential") {
-    return made;
-  }
-  const res = await c.setupPasskeyFinish(made.ceremony, made.json);
-  if (res.ok) {
-    return { kind: "signed-in", result: res.data };
-  }
-  return authCode(res) === "auth_ceremony_invalid"
-    ? { kind: "ceremony-expired" }
-    : { kind: "failed", error: res };
-}
-
 export async function stepUpWithPasskey(c: AuthClient): Promise<StepUpOutcome> {
   const got = await get(await c.stepUpPasskeyBegin());
   if (got.kind !== "credential") {

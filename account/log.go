@@ -25,9 +25,9 @@ const (
 	// their sign-in proved no second factor while
 	// Rules.RequireSecondFactor holds.
 	LogDetailSecondFactorRule = "second_factor_rule"
-	// LogDetailOwnerNeedsLocalMethod is an owner New marked that holds no
-	// password or passkey it signs in with.
-	LogDetailOwnerNeedsLocalMethod = ReasonOwnerNeedsLocalMethod
+	// LogDetailOwnerNeedsBreakGlass is an owner New marked that lacks the
+	// break-glass path (BreakGlass).
+	LogDetailOwnerNeedsBreakGlass = ReasonOwnerNeedsBreakGlass
 )
 
 // LogClasses returns every class, in this order.

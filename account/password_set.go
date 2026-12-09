@@ -123,12 +123,12 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 
 // RemovePassword removes p's own password, for a full session within RecentAuth
 // (plain c or p: access.ErrHTTPSRequired). current is that password, zero being
-// ErrCurrentPasswordRequired; then a user holding none is ErrNotFound and the
-// last-method guard ErrLastMethod, all before any limiter charge or count.
-// current is counted as SetPassword's. The removal commits only while the guard
-// passes and the verified hash is stored, resets the password's failure
-// record of c's trust context, deletes the TOTP record and recovery code it
-// protected, and rotates p's session into Issued with the device cookie.
+// ErrCurrentPasswordRequired; then a user holding none is ErrNotFound, and the
+// last-method and break-glass guards ErrLastMethod and ErrOwnerNeedsBreakGlass,
+// all before any limiter charge or count; current is counted as SetPassword's.
+// It commits only while both guards pass and the verified hash is stored, resets
+// the failure record of c's trust context, deletes the TOTP record and recovery
+// code it protected, and rotates p's session into Issued with the device cookie.
 func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
@@ -146,6 +146,9 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, heldErr
 	}
 	if guardErr := answer(s.guardLastMethod(ctx, s.store, r, u, gone)); guardErr != nil {
+		return Issued{}, guardErr
+	}
+	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
 		return Issued{}, guardErr
 	}
 	a, err := s.ownAttempt(c, p)
@@ -171,14 +174,17 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 }
 
 // removePasswordIn is RemovePassword's change: the verified hash still
-// stored and the last-method guard re-run in tx, then the removal, the
-// rotation and the entries.
+// stored and both guards re-run in tx, then the removal, the rotation and
+// the entries.
 func (s *Service) removePasswordIn(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, p access.Principal) (rotated, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	stored, cleared, err := commitVerified(ctx, tx, a)
 	if err != nil {
 		return rotated{}, err
 	}
 	if guardErr := s.guardLastMethod(ctx, tx, r, stored, credential{method: access.MethodPassword}); guardErr != nil {
+		return rotated{}, guardErr
+	}
+	if guardErr := s.guardBreakGlass(ctx, tx, r, stored, access.MethodPassword); guardErr != nil {
 		return rotated{}, guardErr
 	}
 	stored.PasswordHash, stored.UpdatedAt = access.Hash{}, s.now()

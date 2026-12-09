@@ -202,15 +202,11 @@ func TestPasskeyCeremonies(t *testing.T) {
 func TestBeginRequestLimit(t *testing.T) {
 	t.Parallel()
 	limited := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 2, Window: time.Hour} }
-	setup := func(ctx context.Context, p *pkFixture, c account.Client) error {
-		_, err := p.svc.SetupPasskeyBegin(ctx, c, account.SetupPasskey{Username: "owner", Origin: p.origin})
-		return err
-	}
 	login := func(ctx context.Context, p *pkFixture, c account.Client) error {
 		_, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin)
 		return err
 	}
-	for name, begin := range map[string]func(context.Context, *pkFixture, account.Client) error{"login": login, "setup": setup} {
+	for name, begin := range map[string]func(context.Context, *pkFixture, account.Client) error{"login": login} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := newPK(t, pwOptions{limiter: limited, rules: noSetupToken})
@@ -347,11 +343,9 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	t.Helper()
 	// Request admits one call per IP and every op runs twice, so a begin
 	// that charged before its passkeys-off refusal answers the second call
-	// with a *ratelimit.RefusedError. setup_begin runs on an empty store,
-	// where its setup refusals pass.
+	// with a *ratelimit.RefusedError.
 	oneRequest := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 1, Window: time.Hour} }
 	p := newPW(t, pwOptions{limiter: oneRequest, edit: wire})
-	empty := newPW(t, pwOptions{limiter: oneRequest, rules: noSetupToken, edit: wire})
 	open := newPW(t, pwOptions{edit: wire, rules: rulesWith(func(r *account.Rules) { r.Registration = account.RegistrationOpen })})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
@@ -367,14 +361,6 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 		},
 		"login_finish": func() error {
 			_, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, "x", body())
-			return err
-		},
-		"setup_begin": func() error {
-			_, err := empty.svc.SetupPasskeyBegin(t.Context(), localClient, account.SetupPasskey{Username: "owner", Origin: origin})
-			return err
-		},
-		"setup_finish": func() error {
-			_, err := p.svc.SetupPasskeyFinish(t.Context(), localClient, "x", body())
 			return err
 		},
 		"registration_begin": func() error {

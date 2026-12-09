@@ -227,7 +227,6 @@ describe("wire fixtures", () => {
       "RegistrationOutcome.pending",
       "RegistrationOutcome.waiting",
       "SecondFactorProof.passkey",
-      "SetupPasskeyBeginRequest.noToken",
       "SetupPasswordRequest.noToken",
       "SignInOutcome.credentialSet",
       "SignInOutcome.pending",

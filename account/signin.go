@@ -132,7 +132,8 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 
 // appMethods is next's methods under the app's switches, one per method:
 // totp by totpOn, password by Rules.DisablePasswordLogin, passkey by
-// passkeysAllowed (and, as a second factor, a usable passkey held), and
+// passkeysAllowed (and, as a second factor, a usable passkey held; as an
+// owner's set credential never, which would take the break-glass path), and
 // recovery_code when held and the enrolment it leads to is not empty. Under
 // the rule a set password must still enrol, so it needs that enrolment too.
 func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
@@ -153,7 +154,7 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 		if !r.DisablePasswordLogin && (!r.RequireSecondFactor || len(enrol) > 0) {
 			set = append(set, access.MethodPassword)
 		}
-		if passkeys {
+		if passkeys && !isOwner(u) {
 			set = append(set, access.MethodPasskey)
 		}
 		return set, nil

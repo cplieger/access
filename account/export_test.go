@@ -202,7 +202,6 @@ type PendingPurpose = pendingPurpose
 
 const (
 	PurposeLogin             = purposeLogin
-	PurposeSetup             = purposeSetup
 	PurposeAddPasskey        = purposeAddPasskey
 	PurposeStepUp            = purposeStepUp
 	PurposeSignIn            = purposeSignIn
@@ -229,12 +228,10 @@ func (p PendingCache) Put(purpose PendingPurpose, user access.User, now time.Tim
 	return p.c.put(purpose, pending{user: user}, now)
 }
 
-// PutToken stores a setup ceremony or a draft that spends token.
+// PutToken stores a draft of purpose that spends token.
 func (p PendingCache) PutToken(purpose PendingPurpose, token access.Hash, now time.Time) (string, error) {
-	v := pending{setupToken: token}
-	if purpose != purposeSetup {
-		v.ticket.draft = &draftOf{token: token, via: ViaInvite}
-	}
+	v := pending{}
+	v.ticket.draft = &draftOf{token: token, via: ViaInvite}
 	return p.c.put(purpose, v, now)
 }
 

@@ -652,14 +652,14 @@ func (m *accountModel) rotateKey(rt *rapid.T) {
 }
 
 // applySSO stores a mode out of band: SSOOnly needs an owner holding a
-// password; it ends every non-owner's local sessions, and leaving it
-// withdraws each dormant temporary password.
+// password or a live temporary password; it ends every non-owner's local
+// sessions, and leaving it withdraws each dormant temporary password.
 func (m *accountModel) applySSO(rt *rapid.T) {
 	to := rapid.SampledFrom([]account.SSOMode{account.SSOAlongside, account.SSOForLinked, account.SSOOnly}).Draw(rt, "mode")
 	err := m.f.svc.ApplySSO(m.t.Context(), socket, to)
-	if to == account.SSOOnly && m.owner().password == "" {
-		if reasonOf(err) != account.ReasonOwnerNeedsLocalMethod {
-			rt.Fatalf("ApplySSO(only) with an owner holding no password = %v, want owner_needs_local_method", err)
+	if to == account.SSOOnly && m.owner().password == "" && m.owner().temp.IsZero() {
+		if reasonOf(err) != account.ReasonOwnerNeedsBreakGlass {
+			rt.Fatalf("ApplySSO(only) with an owner holding no password = %v, want owner_needs_break_glass", err)
 		}
 		return
 	}

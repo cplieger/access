@@ -20,7 +20,7 @@ func TestNewReadsRulesOnce(t *testing.T) {
 		first, later account.Rules
 		wantDetail   string
 	}{
-		"first_turns_password_off": {first: off, wantDetail: account.LogDetailOwnerNeedsLocalMethod},
+		"first_turns_password_off": {first: off, wantDetail: account.LogDetailOwnerNeedsBreakGlass},
 		"later_turns_password_off": {later: off},
 	} {
 		t.Run(name, func(t *testing.T) {

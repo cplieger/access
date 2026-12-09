@@ -2,7 +2,7 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## Upgrading to v1.0.0-dev.27
+## Upgrading to v1.0.0-dev.28
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -120,8 +120,19 @@ An admin over HTTP no longer chooses, issues or receives another user's credenti
 
 - Store: `access.OneTimeToken` gains `Username`, the canonical name of the account an invite creates. A store that writes tokens field by field stores it in `CreateOneTimeToken` and reads it back; `accesstest.StoreContract` checks it.
 
+### 21. Keep every owner's break-glass path
+
+An owner keeps a password that signs in and, while `Rules.RequireSecondFactor` is on, an authenticator app or a recovery code, since no passkey signs in at an IP address ([Break-glass sign-in](identity.md#break-glass-sign-in)). A `RemovePassword`, `RemoveTOTP` or `ResetSecondFactor` that would take that from an owner answers `account.ErrOwnerNeedsBreakGlass`, which matches `account.ErrLastMethod`, as 409 `auth_last_method` with reason `owner_needs_break_glass`, whatever passkeys the owner holds; show it where you show `auth_last_method`. `SetOwner` refuses an account without the path with `owner_needs_break_glass`, so a passkey-only admin is no longer made an owner, and `Service.CheckRules` refuses, with a `*RulesError` naming the field, a save that would take the path from an owner who holds it or that turns `RequireSecondFactor` on while any owner lacks it. An owner's temporary-password replacement lists only `password` in its `methods`. An owner that lacks the path may still add a password and then a second factor. `account.ReasonOwnerNeedsLocalMethod` (`owner_needs_local_method`) and `account.LogDetailOwnerNeedsLocalMethod` are renamed `account.ReasonOwnerNeedsBreakGlass` (`owner_needs_break_glass`) and `account.LogDetailOwnerNeedsBreakGlass`, and `SetOwner`, `ApplySSO` and `SSOReadiness` answer it where they answered the old one.
+
+Call `Service.BreakGlass(ctx, tx)` for your readiness condition: while it returns any owner, show the host remediation, a temporary password from your admin socket, and do not report the app ready for break-glass sign-in. An owner with passkeys only, as `account.New` could mark one before, adds a password and an authenticator app after upgrading.
+
+### 22. Set up with a password
+
+First setup by passkey is removed: `Service.SetupPasskeyBegin`, `Service.SetupPasskeyFinish`, `account.SetupPasskey`, the `authSetupPasskeyBegin` and `authSetupPasskeyFinish` routes, `accesshttp.SetupPasskeyBeginRequest`, and in `@cplieger/access` `setupWithPasskey`, the client's `setupPasskeyBegin` and `setupPasskeyFinish`, `SetupPasskeyBeginRequest` and `parseSetupPasskeyBeginRequest`. Set the owner up with `SetupWithPassword` (`setupPassword`), then add a passkey from Account.
+
 ### What else changes
 
+- `account.New`, marking an owner in a store with none, prefers the enabled admin created first that holds the break-glass path, where it preferred one holding a password or passkey; with none it still marks the first and logs an ERROR naming the remediation, where it logged a WARN.
 - A new password, authenticator app or recovery code journals `method_reenabled` for each lock it ends, after `method_locked` for one the sweep had not reported, before its own entry ([Failed sign-ins and locks](security-log.md#failed-sign-ins-and-locks)). A password change ends the lock of the other trust context too, where it cleared only its own.
 - A temporary password issued while the account's local methods are dormant keeps their locks, where it ended them: a locked password, authenticator app or recovery code is still locked when the mode brings it back, until it is bound again.
 - `account.Service.OIDCStartRecover(c, w, r)`, served as `authOIDCStartRecover` (`POST {OIDCPrefix}/start/recover`, no body, `OIDCStartResponse`), and `oidcStartRecover()` in `@cplieger/access` begin a recovery by single sign-on. Its callback holds the identity as the pending one and lands on `Config.SignInPath` with `oidc=not_linked`, creating no account even with `Rules.Provisioning` on and signing no one in, so under `SSOOnly` a person whose link `AdminRelinkOIDC` replaced reaches `authOIDCLinkByAdmin` with the temporary password the admin issued. An identity linked to an account is refused with `auth_identity_taken`. Start it from your recovery screen in place of the sign-in start ([Linking with an admin's consent](identity.md#linking-with-an-admins-consent)).

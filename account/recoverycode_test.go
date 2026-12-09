@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -335,4 +336,69 @@ func TestMethodsRecoveryCode(t *testing.T) {
 	if me, err := f.svc.Me(t.Context(), pr); err != nil || !me.Methods.RecoveryCode {
 		t.Errorf("Me = %t, %v; want recovery_code true", me.Methods.RecoveryCode, err)
 	}
+}
+
+// TestEveryOwnerHoldsCodeOrTOTP checks NIST SP 800-63B-4 recovery at AAL2
+// and the standard's rule 1.4: while a second factor is required, every
+// path that makes or recovers an owner leaves it a password with an
+// authenticator app or a recovery code, so BreakGlass reports none, and a
+// passkey-only account that is no owner holds no recovery code.
+func TestEveryOwnerHoldsCodeOrTOTP(t *testing.T) {
+	t.Parallel()
+	t.Run("setup_with_totp", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, ruleOn, pwOptions{})
+		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); err != nil {
+			t.Fatalf("PendingTOTPFinish = %v", err)
+		}
+		if got := lacking(t, f); len(got) != 0 {
+			t.Errorf("BreakGlass = %v, want none", got)
+		}
+	})
+	t.Run("setup_with_passkey", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, ruleOn, pwOptions{})
+		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		got, err := pendingEnrolPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
+		if err != nil {
+			t.Fatalf("PendingPasskeyFinish = %v", err)
+		}
+		requireIssued(t, f, got.User, got.RecoveryCode)
+		if ids := lacking(t, f); len(ids) != 0 {
+			t.Errorf("BreakGlass = %v, want none", ids)
+		}
+	})
+	t.Run("recovery", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, ruleOn, pwOptions{})
+		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		out, err := f.step1(t.Context(), localClient, "root", issueTemp(t, f, socket, root.u))
+		set := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
+		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, set.Ticket, access.NewSecret(chosenPassword))
+		enrol := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
+		if ids := lacking(t, f); !slices.Equal(ids, []int64{root.u.ID}) {
+			t.Errorf("BreakGlass before the enrolment = %v, want the owner", ids)
+		}
+		if _, err := pendingEnrolPasskeyRaw(t, f, localClient, enrol.Ticket, accesstest.NewPasskeyDevice(t)); err != nil {
+			t.Fatalf("PendingPasskeyFinish = %v", err)
+		}
+		if _, found, err := f.mem.RecoveryCodeByUserID(t.Context(), root.u.ID); err != nil || !found {
+			t.Errorf("a recovery code after the passkey enrolment = %t, %v; want one", found, err)
+		}
+		if ids := lacking(t, f); len(ids) != 0 {
+			t.Errorf("BreakGlass after the recovery = %v, want none", ids)
+		}
+	})
+	t.Run("passkey_only_non_owner", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, ruleOn, pwOptions{})
+		u := passwordUser(t, f.mem, nil, "alice", "")
+		pr := f.sessionPrincipal(t, u, time.Now())
+		got, err := registerWith(t, f, pr, accesstest.NewPasskeyDevice(t), account.SecondFactorProof{})
+		if err != nil {
+			t.Fatalf("PasskeyRegisterFinish = %v", err)
+		}
+		requireNoCode(t, f, u, got.RecoveryCode, false)
+	})
 }

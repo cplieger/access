@@ -373,23 +373,6 @@ func publicOperations() []operation {
 				want: func() []account.Event { return setupEvents(in, access.MethodPassword) },
 			}
 		}},
-		{name: "SetupPasskeyBegin", class: classPublic, transport: plainRefused, empty: true, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.SetupPasskeyBegin(ctx, w.client, account.SetupPasskey{Username: "owner", Origin: w.origin})
-				return err
-			}, want: none}
-		}},
-		{name: "SetupPasskeyFinish", class: classPublic, transport: plainRefused, empty: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			id, body := w.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-			var in account.SignedIn
-			return opCall{
-				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.SetupPasskeyFinish(ctx, w.client, id, bytes.NewReader(body))
-					return err
-				},
-				want: func() []account.Event { return setupEvents(in, access.MethodPasskey) },
-			}
-		}},
 		{name: "RegisterPassword", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			var in account.SignedIn
 			return opCall{
@@ -891,6 +874,12 @@ func recentOperations() []operation {
 		}},
 		{name: "RemovePassword", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			u := w.owner(t, p)
+			if u.Owner { // an owner keeps its password (TestOwnerKeepsBreakGlass)
+				u.Owner = false
+				if err := w.mem.UpdateUser(t.Context(), u); err != nil {
+					t.Fatalf("UpdateUser: %v", err)
+				}
+			}
 			return opCall{
 				run: func(ctx context.Context) error {
 					_, err := w.svc.RemovePassword(ctx, w.client, p, access.NewSecret(goodPassword))

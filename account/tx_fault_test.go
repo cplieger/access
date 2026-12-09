@@ -1,7 +1,6 @@
 package account_test
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -231,18 +229,6 @@ func txScenarios() []txScenario {
 					u, found, err := w.mem.UserByUsername(t.Context(), "owner")
 					if err != nil || !found || u.Role != access.RoleAdmin || len(sessionsOf(t, w.mem, u.ID)) != 1 {
 						t.Errorf("owner = %+v, %t, %v; want an admin with one session", u, found, err)
-					}
-				}
-		}},
-		{name: "setup_passkey", world: worldOptions{empty: true}, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
-			id, body := w.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-			return func(ctx context.Context) error {
-					_, err := w.svc.SetupPasskeyFinish(ctx, localClient, id, bytes.NewReader(body))
-					return err
-				}, func(t *testing.T) {
-					u, found, _ := w.mem.UserByUsername(t.Context(), "owner")
-					if !found || len(passkeysOf(t, w.mem, u.ID)) != 1 || len(sessionsOf(t, w.mem, u.ID)) != 1 {
-						t.Error("owner is missing, or lacks its passkey or session")
 					}
 				}
 		}},

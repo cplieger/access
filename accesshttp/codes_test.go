@@ -86,6 +86,7 @@ var accountSentinels = []struct {
 	{name: "code_malformed_sentinel", err: account.ErrCodeMalformed, code: access.CodeBadRequest},
 	{name: "proof_required", err: account.ErrSecondFactorProofRequired, code: access.CodeBadRequest},
 	{name: "last_second_factor", err: account.ErrLastSecondFactor, code: access.CodeLastMethod},
+	{name: "owner_needs_break_glass", err: account.ErrOwnerNeedsBreakGlass, code: access.CodeLastMethod},
 	{name: "second_factor_held", err: account.ErrSecondFactorHeld, code: access.CodeSecondFactorRequired},
 	{name: "oidc_assurance", err: account.ErrOIDCAssurance, code: access.CodeSecondFactorRequired},
 	{name: "password_required", err: account.ErrPasswordRequired, code: access.CodeForbidden},

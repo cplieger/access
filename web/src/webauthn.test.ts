@@ -7,7 +7,6 @@ import {
   passkeySupport,
   registerPasskey,
   sendSignals,
-  setupWithPasskey,
   signInWithPasskey,
   loginSecondPasskey,
   loginSetPasskey,
@@ -117,13 +116,6 @@ describe("the DOMException outcome mapping", () => {
       const s = fakeServer({ "POST /api/auth/passkeys/begin": creation });
       expect(await registerPasskey(s.client)).toEqual(register[name]);
       expect(s.sent.map((x) => x.route)).toEqual(["POST /api/auth/passkeys/begin"]);
-
-      // Setup has no exclusion list to collide with, so the name is a plain failure there.
-      const t = fakeServer({ "POST /api/auth/setup/passkey/begin": creation });
-      expect(await setupWithPasskey(t.client, { username: "alice" })).toEqual(
-        name === "InvalidStateError" ? signIn[name] : register[name],
-      );
-      expect(t.sent).toHaveLength(1);
     });
   }
 
@@ -603,43 +595,6 @@ describe("the finish body", () => {
     expect(await stepUpWithPasskey(s.client)).toEqual({ kind: "stepped-up" });
     const { userHandle: _u, ...response } = assertionJSON.response;
     expect(s.sent[1]?.body).toEqual({ ...assertionJSON, response });
-  });
-});
-
-describe("setupWithPasskey", () => {
-  it("sends the token and username and signs the first user in", async () => {
-    bareplatform();
-    credentialsCreate(attests);
-    const s = fakeServer({
-      "POST /api/auth/setup/passkey/begin": creation,
-      "POST /api/auth/setup/passkey/finish": ok("SignedInResponse"),
-    });
-    expect(await setupWithPasskey(s.client, { token: "t", username: "alice" })).toEqual({
-      kind: "signed-in",
-      result: fixture("SignedInResponse"),
-    });
-    expect(s.sent[0]?.body).toEqual({ token: "t", username: "alice" });
-    expect(s.sent[1]?.headers.get("X-Auth-Ceremony")).toBe("c-create");
-  });
-
-  it("maps an expired ceremony, and any other refusal to failed", async () => {
-    bareplatform();
-    credentialsCreate(attests);
-    const expired = fakeServer({
-      "POST /api/auth/setup/passkey/begin": creation,
-      "POST /api/auth/setup/passkey/finish": refusal(400, "auth_ceremony_invalid"),
-    });
-    expect(await setupWithPasskey(expired.client, { username: "alice" })).toEqual({
-      kind: "ceremony-expired",
-    });
-    const taken = fakeServer({
-      "POST /api/auth/setup/passkey/begin": creation,
-      "POST /api/auth/setup/passkey/finish": refusal(409, "auth_setup_complete"),
-    });
-    expect(await setupWithPasskey(taken.client, { username: "alice" })).toMatchObject({
-      kind: "failed",
-      error: { status: 409, code: "auth_setup_complete" },
-    });
   });
 });
 

@@ -235,7 +235,8 @@ type TOTPState struct {
 	// off by Rules.DisableTOTP.
 	Usable bool
 	// Removable is whether RemoveTOTP would remove it: false with no
-	// record, and while the second-factor guard would refuse.
+	// record, and while the second-factor or the break-glass guard would
+	// refuse.
 	Removable bool
 }
 

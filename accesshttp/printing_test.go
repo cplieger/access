@@ -90,11 +90,11 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 		Masked: []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash](), m.Elem()},
 		// Each has its own printing test or holds no secret: the caller's
 		// transport and logger, times and addresses, the Authenticator and
-		// Limiter (whose Sealer is a row of its own), a pending ceremony's
-		// public challenge state, and a public origin.
+		// Limiter (whose Sealer is a row of its own), and a pending
+		// ceremony's public challenge state.
 		Types: []string{
 			"time.Time", "netip.Addr", "http.Client", "slog.Logger",
-			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony", "access.Origin",
+			"access.Authenticator", "ratelimit.Limiter", "wiring.Ceremony",
 		},
 		Fields: []string{
 			"access.User.Username", "access.User.DisplayName", "access.User.Email", "access.User.Role",
@@ -117,7 +117,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
 			"account.Client.Host", "account.Client.UserAgent",
-			"account.Credentials.Username", "account.SetupPassword.Username", "account.SetupPasskey.Username",
+			"account.Credentials.Username", "account.SetupPassword.Username",
 			"account.ListedToken.IssuerLineage",
 			// The app's name in an authenticator, shown in every otpauth URI.
 			"account.TOTPConfig.Issuer",
@@ -224,10 +224,6 @@ func inventory(t *testing.T) []inventoryRow {
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
 	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
-	origin, err := access.ParseOrigin(testOrigin)
-	if err != nil {
-		t.Fatalf("ParseOrigin: %v", err)
-	}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.AccountKey("alice")}
 	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{})
@@ -260,7 +256,6 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.Client", &client, signed.DeviceCookie.Reveal()),
 		row("account.Credentials", &account.Credentials{Password: pw, Username: "alice"}, printingPassword),
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
-		row("account.SetupPasskey", &account.SetupPasskey{Token: tok, Username: "alice", Origin: origin}, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw}, printingPassword, printingToken),
 		row("account.Service", e.svc, printingFailureKey),
 		row("IssueSetupToken", &setupToken, setupToken.Reveal()),

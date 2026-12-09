@@ -1098,15 +1098,6 @@
       "name": "password"
     }
   ],
-  "SetupPasskeyBeginRequest": [
-    {
-      "name": "token",
-      "optional": true
-    },
-    {
-      "name": "username"
-    }
-  ],
   "SetupPasswordRequest": [
     {
       "name": "token",

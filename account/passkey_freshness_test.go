@@ -143,18 +143,6 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		}
 		requireAuthTime(t, f, out.Session, issued)
 	})
-	t.Run("setup", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		issued := pinned(f)
-		id, body := f.beginSetup(t, setupToken(t, f.svc), accesstest.NewPasskeyDevice(t))
-		later(f, issued, 2*time.Minute)
-		out, err := f.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("SetupPasskeyFinish: %v", err)
-		}
-		requireAuthTime(t, f, out.Session, issued)
-	})
 	t.Run("registration", func(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})

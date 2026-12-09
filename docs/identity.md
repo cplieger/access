@@ -1,13 +1,13 @@
 # Identity and single sign-on
 
-This page explains who keeps a way in when your app uses single sign-on (SSO): owners, the SSO mode, linking, admission, multi-factor evidence, role sync, invites, offboarding and an outage. Read it before you turn on SSO for a multi-user app, or before you change how its accounts sign in. [OIDC sign-in](oidc.md) explains the protocol side.
+This page explains who keeps a way in when your app uses single sign-on (SSO): owners, break-glass sign-in, the SSO mode, linking, admission, multi-factor evidence, role sync, invites, offboarding and an outage. Read it before you turn on SSO for a multi-user app, or before you change how its accounts sign in. [OIDC sign-in](oidc.md) explains the protocol side.
 
 ## Owners
 
 An owner is an enabled admin that carries `access.User.Owner`. Owners are the break-glass accounts: they keep their password and passkeys under every SSO mode, so they can sign in while the identity provider is down or misconfigured.
 
 - First setup creates its account as an owner. `account.New` marks one in a store that has users and none, as [Owners](configuration.md#owners) describes.
-- `Service.SetOwner` (`authAdminOwner`) adds or removes an owner, from an owner's session within `Rules.RecentAuth` or an out-of-band caller such as an admin socket. A new owner needs a password or passkey it signs in with.
+- `Service.SetOwner` (`authAdminOwner`) adds or removes an owner, from an owner's session within `Rules.RecentAuth` or an out-of-band caller such as an admin socket. A new owner needs the break-glass path below (`owner_needs_break_glass`).
 - At least one enabled owner always exists. The last one cannot be demoted, disabled, deleted or have the flag removed (`last_owner`).
 - Only an owner or an out-of-band caller may change an owner's account: its role, enabled state, password, temporary password, second factor, link or owner flag, or delete it. Anyone else gets `owner_target`. An owner's role never changes while it is an owner (`owner_role`).
 - An account created again after a deletion is never an owner.
@@ -15,6 +15,20 @@ An owner is an enabled admin that carries `access.User.Owner`. Owners are the br
 Keep two owners, and give at least one of them no SSO link, as Microsoft's [emergency access guidance](https://learn.microsoft.com/en-us/entra/identity/role-based-access-control/security-emergency-access) advises. An owner still meets `Rules.OIDCAdmission` when it signs in by SSO, so a provider account its admins removed stops working there, and the owner signs in locally instead. An owner with no local method that admission refuses recovers with a temporary password issued out of band at the admin socket ([Second factors and temporary passwords](totp.md#the-temporary-password)).
 
 A single-user app has one account, its owner, and accepts no other SSO identity. Any other identity answers as invalid credentials, with no pending link, so nothing reveals whether the owner exists.
+
+### Break-glass sign-in
+
+The break-glass address is the app's own HTTPS port at its IP address, which an admin opens while the proxy or the identity provider is down. WebAuthn refuses an IP address as a relying-party ID ([WebAuthn Level 3, RP ID](https://www.w3.org/TR/webauthn-3/#rp-id)), so no passkey signs in there. Every owner therefore keeps the break-glass path: a password that signs in (held, allowed by your rules and not locked in both trust contexts) or a live temporary password, and while `Rules.RequireSecondFactor` is on an authenticator app or a recovery code, either one not locked in both trust contexts, with TOTP wired and on. A passkey never counts, and an account that is no owner may sign in by passkey alone.
+
+access checks the path inside the write that commits each change:
+
+- A removal that takes it from an owner who holds it, a `RemovePassword`, a `RemoveTOTP` or an out-of-band `ResetSecondFactor`, answers `account.ErrOwnerNeedsBreakGlass` (409 `auth_last_method`, reason `owner_needs_break_glass`) and writes nothing, whatever passkeys the owner holds. Removing a passkey or a single sign-on link never takes it.
+- `SetOwner` refuses to make an owner of an account that lacks it (`owner_needs_break_glass`).
+- `Service.CheckRules` refuses a save that would take it from an owner who holds it, or that turns `RequireSecondFactor` on while any owner lacks it, as a `*RulesError` naming the field.
+- An owner's temporary password replacement offers only a password, never a passkey.
+- First setup creates its owner with the path, and `account.New`, marking an owner in a store with none, prefers the enabled admin created first that holds it.
+
+An owner that already lacks the path, as an earlier release or `account.New` could leave one, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
 
 ## The SSO mode
 

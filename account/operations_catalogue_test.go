@@ -28,6 +28,7 @@ var notOperations = map[string]string{
 	"ResealTOTP":             "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
 	"CheckSecondFactorReady": "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
+	"BreakGlass":             "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
 	"AdmitsSecurityLog":      "the SecurityLog admission alone; reads no store (TestAdmitsSecurityLog)",
 	"EndPendingOIDC":         "clears the pending cookie on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
 }

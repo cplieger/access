@@ -44,11 +44,6 @@ func (a *recordingAccount) SetupWithPassword(_ context.Context, _ account.Client
 	return account.LoginResult{SignedIn: signedIn}, nil
 }
 
-func (a *recordingAccount) SetupPasskeyBegin(_ context.Context, _ account.Client, in account.SetupPasskey) (account.PendingCeremony, error) {
-	a.record("authSetupPasskeyBegin", in.Token)
-	return account.PendingCeremony{ID: "c"}, nil
-}
-
 func (a *recordingAccount) PasswordLogin(_ context.Context, _ account.Client, in account.Credentials) (account.LoginResult, error) {
 	a.record("authLoginPassword", in.Password)
 	return account.LoginResult{SignedIn: signedIn}, nil
@@ -174,7 +169,6 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 	// refuse.
 	cases := map[string]secretCase{
 		"authSetupPassword":        {body: map[string]string{"token": "tok-setup", "username": "bob", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
-		"authSetupPasskeyBegin":    {body: map[string]string{"token": "tok-passkey", "username": "bob"}, want: []string{"tok-passkey"}},
 		"authLoginPassword":        {body: map[string]string{"username": "bob", "password": "pw-login"}, want: []string{"pw-login"}, required: []string{"password"}},
 		"authLoginSetPassword":     {body: map[string]string{"ticket": "tk-set", "password": "pw-set"}, want: []string{"tk-set", "pw-set"}, required: []string{"ticket", "password"}},
 		"authInviteAcceptPassword": {body: map[string]string{"token": "tok-invite", "password": "pw-invite"}, want: []string{"tok-invite", "pw-invite"}, required: []string{"token", "password"}},

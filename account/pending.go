@@ -36,7 +36,6 @@ type pendingPurpose int
 
 const (
 	purposeLogin pendingPurpose = iota + 1
-	purposeSetup
 	purposeAddPasskey
 	purposeStepUp
 	purposeSignIn       // a pending sign-in of an existing user
@@ -74,7 +73,7 @@ const (
 
 func (p pendingPurpose) list() pendingList {
 	switch p {
-	case purposeSetup, purposeAddPasskey, purposeStepUp:
+	case purposeAddPasskey, purposeStepUp:
 		return listOwnedCeremony
 	case purposeSignIn:
 		return listSignIn
@@ -90,8 +89,8 @@ func (p pendingPurpose) list() pendingList {
 }
 
 // owner is whom an owned list's entry belongs to: its user, or for a draft
-// or a setup ceremony the token it spends, zero for a setup that asked for
-// none, of which only one is in flight at a time.
+// the token it spends, zero for a setup that asked for none, of which only
+// one is in flight at a time.
 type owner struct {
 	token   access.HashKey
 	user    int64
@@ -105,8 +104,6 @@ func (p pendingPurpose) ownerOf(v *pending) (owner, bool) {
 		return owner{purpose: p, user: v.user.ID}, true
 	case purposeDraft:
 		return owner{purpose: p, token: v.ticket.draft.token.Key()}, true
-	case purposeSetup:
-		return owner{purpose: p, token: v.setupToken.Key()}, true
 	default:
 		return owner{}, false
 	}
@@ -120,13 +117,12 @@ func (p pendingPurpose) isTicket() bool {
 
 // pending is what a begin call or a step leaves for the next.
 type pending struct {
-	enrol      enrolment
-	setupToken access.Hash // the setup token a setup finish spends; zero when setup asked for none
-	ceremony   wiring.Ceremony
+	enrol    enrolment
+	ceremony wiring.Ceremony
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
 	ticketID access.Secret
-	user     access.User // the ceremony's user, setup's provisional user, the ticket's user (a draft's has ID zero), or zero for a sign-in ceremony
+	user     access.User // the ceremony's user, the ticket's user (a draft's has ID zero), or zero for a sign-in ceremony
 	// sessionID is the session a session's own entry was begun on: a TOTP
 	// enrolment, adding a passkey or a passkey step-up.
 	sessionID string

@@ -160,10 +160,10 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
-		alice := mustUser(t, f.mem, "alice", access.RoleAdmin)
-		addPasskey(t, f.mem, alice, rpID)
-		resume := copied(t, f, h, recoveryOf(t, f, alice))
-		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, true); err != nil {
+		alice := mustOwner(t, f.mem, "alice")
+		out, err := f.step1(t.Context(), localClient, "alice", issueTemp(t, f, account.OutOfBand("cli"), alice))
+		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword).Ticket)
+		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, false); err != nil {
 			t.Fatalf("SetOwner = %v", err)
 		}
 		requireEnded(t, f, resume(), alice, 0)

@@ -61,7 +61,6 @@ func ownedTables() []ownedTable {
 		{name: "totp_enrolment", purpose: account.PurposeEnrolTOTP, lifetime: 10 * time.Minute, max: 10000, put: byUser(account.PurposeEnrolTOTP)},
 		{name: "passkey_add", purpose: account.PurposeAddPasskey, lifetime: access.PasskeyCeremonyTimeout, max: 10000, put: byUser(account.PurposeAddPasskey)},
 		{name: "passkey_step_up", purpose: account.PurposeStepUp, lifetime: access.PasskeyCeremonyTimeout, max: 10000, put: byUser(account.PurposeStepUp)},
-		{name: "setup_ceremony", purpose: account.PurposeSetup, lifetime: access.PasskeyCeremonyTimeout, max: 10000, put: byToken(account.PurposeSetup)},
 		{name: "setup_or_invite_draft", purpose: account.PurposeDraft, lifetime: 10 * time.Minute, max: 1000, put: byToken(account.PurposeDraft)},
 	}
 }
@@ -174,7 +173,6 @@ func TestPendingAnonymousTables(t *testing.T) {
 		for _, purpose := range []account.PendingPurpose{account.PurposeAddPasskey, account.PurposeStepUp} {
 			owned[purpose] = mustPut(t, c, purpose, access.User{ID: 1}, t0)
 		}
-		owned[account.PurposeSetup] = mustPutToken(t, c, account.PurposeSetup, tokenHash(1), t0)
 		for i := range 5 {
 			mustPut(t, c, account.PurposeLogin, access.User{}, t0.Add(time.Duration(i)*time.Second))
 		}

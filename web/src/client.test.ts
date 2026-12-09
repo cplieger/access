@@ -82,16 +82,6 @@ const CREATION = "CeremonyResponse.creation";
 const bindings: Readonly<Record<string, Binding>> = {
   authState: { method: "state", call: (c) => c.state() },
   authSetupPassword: { method: "setupPassword", call: (c, b) => c.setupPassword(b) },
-  authSetupPasskeyBegin: {
-    method: "setupPasskeyBegin",
-    call: (c, b) => c.setupPasskeyBegin(b),
-    answer: CREATION,
-  },
-  authSetupPasskeyFinish: {
-    method: "setupPasskeyFinish",
-    call: (c) => c.setupPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
   authLoginPassword: { method: "loginPassword", call: (c, b) => c.loginPassword(b) },
   authLoginCode: {
     method: "loginCode",
@@ -334,8 +324,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(73);
-    expect(jsonRoutes).toHaveLength(73);
+    expect(methods).toHaveLength(71);
+    expect(jsonRoutes).toHaveLength(71);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)

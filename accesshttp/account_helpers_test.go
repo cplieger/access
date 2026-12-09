@@ -43,16 +43,6 @@ func (s stubAccount) SetupWithPassword(ctx context.Context, c account.Client, in
 	return stubbed(s, "SetupWithPassword", func() (account.LoginResult, error) { return s.accountAPI.SetupWithPassword(ctx, c, in) })
 }
 
-func (s stubAccount) SetupPasskeyBegin(ctx context.Context, c account.Client, in account.SetupPasskey) (account.PendingCeremony, error) {
-	return stubbed(s, "SetupPasskeyBegin", func() (account.PendingCeremony, error) { return s.accountAPI.SetupPasskeyBegin(ctx, c, in) })
-}
-
-func (s stubAccount) SetupPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error) {
-	return stubbed(s, "SetupPasskeyFinish", func() (account.SignedIn, error) {
-		return s.accountAPI.SetupPasskeyFinish(ctx, c, ceremonyID, body)
-	})
-}
-
 func (s stubAccount) PasswordLogin(ctx context.Context, c account.Client, in account.Credentials) (account.LoginResult, error) {
 	return stubbed(s, "PasswordLogin", func() (account.LoginResult, error) { return s.accountAPI.PasswordLogin(ctx, c, in) })
 }

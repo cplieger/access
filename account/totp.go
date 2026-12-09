@@ -206,11 +206,12 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 }
 
 // RemoveTOTP deletes p's own TOTP record and its failure records, for a
-// full session (none held: ErrNotFound). While TOTP is usable it takes a
-// proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
-// ErrLastSecondFactor for a user it would leave holding none. A record
-// TOTP no longer reads is removed with no proof, any sent ignored, but
-// only within RecentAuth (access.RequireRecentAuth's answers). The removal
+// full session (none held: ErrNotFound); an owner it would leave without the
+// break-glass path is ErrOwnerNeedsBreakGlass. While TOTP is usable it takes
+// a proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
+// ErrLastSecondFactor for a user it would leave holding none. A record TOTP
+// no longer reads is removed with no proof, any sent ignored, but only
+// within RecentAuth (access.RequireRecentAuth's answers). The removal
 // commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
@@ -228,6 +229,9 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	if heldErr := answer(requireHeld(ctx, s.store, u, gone)); heldErr != nil {
 		return heldErr
 	}
+	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
+		return guardErr
+	}
 	usable := s.totpOn(r)
 	pr, err := s.totpRemovalProof(ctx, r, c, p, u, proof, usable)
 	if err != nil {
@@ -241,8 +245,8 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 }
 
 // removeTOTPIn is RemoveTOTP's change on p's live session: the record
-// re-read, and while TOTP is usable the guard re-run and the proof
-// committed, then the deletion.
+// re-read and the break-glass guard re-run, and while TOTP is usable the
+// second-factor guard re-run and the proof committed, then the deletion.
 func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	gone := credential{method: access.MethodTOTP}
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
@@ -251,6 +255,9 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 	}
 	if heldErr := requireHeld(ctx, tx, cur, gone); heldErr != nil {
 		return heldErr
+	}
+	if guardErr := s.guardBreakGlass(ctx, tx, r, cur, gone.method); guardErr != nil {
+		return guardErr
 	}
 	if usable {
 		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {

@@ -91,6 +91,9 @@ var (
 	// ErrSecondFactorProofRequired is a change that needs a current second
 	// factor, sent with no proof; nothing is counted for it.
 	ErrSecondFactorProofRequired = errors.New("account: a current second factor is required")
+	// ErrOwnerNeedsBreakGlass is a removal that would take the break-glass
+	// path (BreakGlass) from an owner who holds it; it matches ErrLastMethod.
+	ErrOwnerNeedsBreakGlass = fmt.Errorf("account: an owner keeps a password with an authenticator app or a recovery code for break-glass sign-in: %w", ErrLastMethod)
 	// ErrLastSecondFactor is a removal Rules.RequireSecondFactor refuses,
 	// since it leaves a user who holds a second factor none they can use;
 	// it matches ErrLastMethod.
@@ -172,10 +175,10 @@ const (
 	ReasonViaWithActor       = "via_with_actor"
 	// The owner protections account applies after the Policy, for every
 	// Policy.
-	ReasonOwnerTarget           = "owner_target"             // a principal that is no owner acting on an owner
-	ReasonOwnerRole             = "owner_role"               // a role change of an owner
-	ReasonLastOwner             = "last_owner"               // a change that leaves no enabled owner
-	ReasonOwnerNeedsLocalMethod = "owner_needs_local_method" // an owner must be an enabled admin with a usable password or passkey
+	ReasonOwnerTarget          = "owner_target"            // a principal that is no owner acting on an owner
+	ReasonOwnerRole            = "owner_role"              // a role change of an owner
+	ReasonLastOwner            = "last_owner"              // a change that leaves no enabled owner
+	ReasonOwnerNeedsBreakGlass = "owner_needs_break_glass" // an owner must be an enabled admin holding the break-glass path (BreakGlass)
 	// ReasonRegistrationEnabled is SSOOnly refused while Rules.Registration
 	// is on: under it, people join only through the identity provider.
 	ReasonRegistrationEnabled = "registration_enabled"
@@ -207,7 +210,7 @@ func PolicyReasons() []string {
 		ReasonOwnerTarget,
 		ReasonOwnerRole,
 		ReasonLastOwner,
-		ReasonOwnerNeedsLocalMethod,
+		ReasonOwnerNeedsBreakGlass,
 		ReasonRegistrationEnabled,
 	}
 }

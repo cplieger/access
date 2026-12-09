@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"testing"
+
+	"github.com/cplieger/access/account"
 )
 
 // optionMembers decodes a begin's public_key as a JSON object.
@@ -40,7 +42,7 @@ func unpadded(t *testing.T, member string, raw json.RawMessage) []byte {
 // PublicKeyCredentialRequestOptionsJSON, and the page, not the server, sets
 // the mediation (Credential Management Level 1 §2.3.1).
 func TestPasskeyBeginWire(t *testing.T) {
-	e := newEnv(t, passkeys)
+	e := newEnv(t, with(passkeys, registration(account.RegistrationOpen)))
 	t.Run("login", func(t *testing.T) {
 		var sets [][]string
 		for _, query := range []string{"", "mediation=conditional"} {
@@ -61,7 +63,7 @@ func TestPasskeyBeginWire(t *testing.T) {
 		}
 	})
 	t.Run("registration", func(t *testing.T) {
-		_, options := e.begin(t, "authSetupPasskeyBegin", "", setupPasskeyBody(t, ""))
+		_, options := e.begin(t, "authRegisterPasskeyBegin", "", jsonBody(t, RegisterPasskeyBeginRequest{Username: "bob"}))
 		m := optionMembers(t, options)
 		// WebAuthn L3 §13.4.3: a challenge of at least 16 random bytes.
 		if challenge := unpadded(t, "challenge", m["challenge"]); len(challenge) < 16 {

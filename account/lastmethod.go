@@ -159,7 +159,7 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 // passwordSignsIn reports whether u's password is unlocked in at least one
 // trust context.
 func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
-	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.Username))
+	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.Username), access.MethodPassword)
 	return !locked, err
 }
 
@@ -180,11 +180,11 @@ func passkeysLeft(ctx context.Context, tx Tx, userID int64, rpID string, gone cr
 	return n, nil
 }
 
-// lockedInBoth reports whether name's password is locked in both trust
-// contexts, so it signs in from no browser.
-func lockedInBoth(ctx context.Context, tx Tx, name string) (bool, error) {
+// lockedInBoth reports whether name's m is locked in both trust contexts,
+// so it signs in from no browser.
+func lockedInBoth(ctx context.Context, tx Tx, name string, m access.Method) (bool, error) {
 	for _, trusted := range []bool{false, true} {
-		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: access.MethodPassword, Trusted: trusted})
+		rec, found, err := tx.AuthFailure(ctx, FailureRef{Name: name, Method: m, Trusted: trusted})
 		if err != nil {
 			return false, err
 		}

@@ -50,38 +50,6 @@ func serveSetupPassword(h *Handler, c *call) error {
 	return nil
 }
 
-func serveSetupPasskeyBegin(h *Handler, c *call) error {
-	req, err := decodeJSON[SetupPasskeyBeginRequest](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	token := access.NewSecret(req.Token)
-	c.username = canonical(req.Username)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.SetupPasskeyBegin(c.r.Context(), c.client, account.SetupPasskey{Token: token, Username: req.Username, Origin: origin})
-	if err != nil {
-		return err
-	}
-	writeCeremony(c, pc)
-	return nil
-}
-
-func serveSetupPasskeyFinish(h *Handler, c *call) error {
-	body, err := readCredential(c.w, c.r)
-	if err != nil {
-		return err
-	}
-	out, err := h.acct.SetupPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
-	if err != nil {
-		return err
-	}
-	h.signedIn(c, out)
-	return nil
-}
-
 func serveLoginPassword(h *Handler, c *call) error {
 	req, err := decodeJSON[LoginRequest](c.w, c.r)
 	if err != nil {

@@ -20,12 +20,6 @@ type SetupPasswordRequest struct {
 	Password string `json:"password"`
 }
 
-// SetupPasskeyBeginRequest is authSetupPasskeyBegin's body.
-type SetupPasskeyBeginRequest struct {
-	Token    string `json:"token,omitempty"`
-	Username string `json:"username"`
-}
-
 // TokenRequest is authInviteAcceptOIDC's body.
 type TokenRequest struct {
 	Token string `json:"token"`

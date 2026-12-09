@@ -61,7 +61,6 @@ import type {
   SecondFactorProof,
   SecurityLogView,
   SessionView,
-  SetupPasskeyBeginRequest,
   SetupPasswordRequest,
   SignInOutcome,
   SignedInResponse,
@@ -135,13 +134,6 @@ export interface AuthClient {
   state(): Promise<ApiResult<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<ApiResult<SignInOutcome>>;
-  setupPasskeyBegin(
-    r: SetupPasskeyBeginRequest,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
-  setupPasskeyFinish(
-    ceremony: string,
-    credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<SignedInResponse>>;
   loginPassword(r: LoginRequest): Promise<ApiResult<SignInOutcome>>;
   /** A pending sign-in's code step; continue with the answer's newest ticket. */
   loginCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
@@ -375,10 +367,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     oidcPrefix,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
-    setupPasskeyBegin: (r) =>
-      json("POST", p("/setup/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
-    setupPasskeyFinish: (c, cred) =>
-      json("POST", p("/setup/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),
     loginCode: (ticket, code) =>
       json("POST", p("/login/code"), parseSignInOutcome, { body: { ticket, code } }),

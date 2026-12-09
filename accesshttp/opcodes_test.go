@@ -379,7 +379,7 @@ var refutedReasons = func() []refutedReason {
 		}
 	}
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
-		"authSetupPassword", "authSetupPasskeyFinish", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
+		"authSetupPassword", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
 		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink",
 		"authAdminTokens", "authAdminSecurityLog")
@@ -425,7 +425,6 @@ var refuted = []struct {
 	{route: "authRegisterPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "countRecoveryIn mints its NextEnrol with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginSetPassword", code: access.CodeSecondFactorRequired, invariant: "stagePassword mints its NextEnrol with unknownDevice false, since a temporary password is the issuer's trust and its step 1 reads no device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
-	{route: "authSetupPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
@@ -520,6 +519,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.MalformedError":               &account.MalformedError{Field: "code"},
 	modulePath + "/account.ErrSecondFactorProofRequired": account.ErrSecondFactorProofRequired,
 	modulePath + "/account.ErrLastSecondFactor":          account.ErrLastSecondFactor,
+	modulePath + "/account.ErrOwnerNeedsBreakGlass":      account.ErrOwnerNeedsBreakGlass,
 	modulePath + "/account.ErrSecondFactorHeld":          account.ErrSecondFactorHeld,
 	modulePath + "/account.ErrOIDCAssurance":             account.ErrOIDCAssurance,
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,

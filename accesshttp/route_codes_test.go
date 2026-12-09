@@ -155,11 +155,6 @@ func setupPasswordBody(t *testing.T, token string) string {
 	return jsonBody(t, SetupPasswordRequest{Token: token, Username: "owner", Password: testPassword})
 }
 
-func setupPasskeyBody(t *testing.T, token string) string {
-	t.Helper()
-	return jsonBody(t, SetupPasskeyBeginRequest{Token: token, Username: "owner"})
-}
-
 func (e *env) setupToken(t *testing.T) string {
 	t.Helper()
 	tok, err := e.svc.IssueSetupToken(t.Context(), account.OutOfBand("test"), 0)
@@ -167,21 +162,6 @@ func (e *env) setupToken(t *testing.T) string {
 		t.Fatalf("IssueSetupToken: %v", err)
 	}
 	return tok.Reveal()
-}
-
-// setupFinish begins a passkey setup and returns its finish request with a
-// fresh device's registration, after between runs.
-func (e *env) setupFinish(t *testing.T, token string, edit func([]byte) []byte, between func()) *http.Request {
-	t.Helper()
-	id, options := e.begin(t, "authSetupPasskeyBegin", "", setupPasskeyBody(t, token))
-	body := accesstest.NewPasskeyDevice(t).Register(options)
-	if edit != nil {
-		body = edit(body)
-	}
-	if between != nil {
-		between()
-	}
-	return finish(e.route(t, "authSetupPasskeyFinish"), id, body)
 }
 
 // loginFinish enrols alice's device and returns a passkey sign-in's finish
@@ -199,7 +179,6 @@ func (e *env) loginFinish(t *testing.T, between func(dev *accesstest.PasskeyDevi
 }
 
 func publicScenarios() map[scenarioKey]scenario {
-	asked := &atomic.Bool{}
 	shut := func(name, body string) scenario {
 		return scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, name, body)
@@ -250,65 +229,6 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authSetupPassword", access.CodeTokenInvalid}: {opts: tokenRequired, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, "not-a-setup-token"))
-		}},
-
-		{"authSetupPasskeyBegin", access.CodeRateLimited}: {opts: with(passkeys, limited), arrange: func(t *testing.T, e *env) *http.Request {
-			e.spendRequest(t)
-			return e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, ""))
-		}},
-		{"authSetupPasskeyBegin", access.CodeUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			r := e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, ""))
-			e.shutdown(t)
-			return r
-		}},
-		{"authSetupPasskeyBegin", access.CodeUsernameInvalid}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPasskeyBegin", jsonBody(t, SetupPasskeyBeginRequest{Username: ""}))
-		}},
-		{"authSetupPasskeyBegin", access.CodeSetupComplete}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			e.createUser(t, "first", access.RoleAdmin)
-			return e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, ""))
-		}},
-		{"authSetupPasskeyBegin", access.CodeSetupTokenRequired}: {opts: with(passkeys, tokenRequired), arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, ""))
-		}},
-		{"authSetupPasskeyBegin", access.CodeTokenInvalid}: {opts: with(passkeys, tokenRequired), arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, "not-a-setup-token"))
-		}},
-		{"authSetupPasskeyBegin", access.CodePasskeysUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
-			return e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, ""))
-		}},
-		{"authSetupPasskeyBegin", access.CodeOriginRefused}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return fromOrigin(e.post(t, "authSetupPasskeyBegin", setupPasskeyBody(t, "")), evilOrigin)
-		}},
-
-		{"authSetupPasskeyFinish", access.CodeForbidden}: {opts: with(passkeys, envOptions{edit: refuse(account.OpCreateUser)}), arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", nil, nil)
-		}},
-		{"authSetupPasskeyFinish", access.CodeUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", nil, func() { e.shutdown(t) })
-		}},
-		{"authSetupPasskeyFinish", access.CodeSetupComplete}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", nil, func() { e.createUser(t, "first", access.RoleAdmin) })
-		}},
-		{"authSetupPasskeyFinish", access.CodeTokenInvalid}: {opts: with(passkeys, tokenRequired), arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, e.setupToken(t), nil, func() { e.setupToken(t) })
-		}},
-		{"authSetupPasskeyFinish", access.CodeSetupTokenRequired}: {opts: with(passkeys, laterToken(asked)), arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", nil, func() { asked.Store(true) })
-		}},
-		{"authSetupPasskeyFinish", access.CodePasskeysUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", nil, func() { e.rp.Store(nil) })
-		}},
-		{"authSetupPasskeyFinish", access.CodeCeremonyInvalid}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			r := e.setupFinish(t, "", nil, nil)
-			r.Header.Set(ceremonyHeader, "not-a-ceremony")
-			return r
-		}},
-		{"authSetupPasskeyFinish", access.CodeNotDiscoverable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", func(b []byte) []byte { return notDiscoverable(t, b) }, nil)
-		}},
-		{"authSetupPasskeyFinish", access.CodeRegistrationFailed}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return e.setupFinish(t, "", func([]byte) []byte { return []byte(`{}`) }, nil)
 		}},
 
 		{"authLoginPassword", access.CodeInvalidCredentials}: {arrange: func(t *testing.T, e *env) *http.Request {

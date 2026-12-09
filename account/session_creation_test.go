@@ -1,7 +1,6 @@
 package account_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -66,11 +65,6 @@ func creationPaths() []creationPath {
 		}},
 		{name: "setup_password", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
-			return in, nil, err
-		}},
-		{name: "setup_passkey", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			id, body := f.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-			in, err := f.svc.SetupPasskeyFinish(t.Context(), c, id, bytes.NewReader(body))
 			return in, nil, err
 		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
@@ -223,10 +217,6 @@ func limitedPaths() []limitedPath {
 		_, err := e.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: name, Password: access.NewSecret(pw)})
 		return err
 	}
-	setupPasskey := func(e *limitEnv, t *testing.T, tok access.Secret, name string) error {
-		_, err := e.svc.SetupPasskeyBegin(t.Context(), localClient, account.SetupPasskey{Token: tok, Username: name, Origin: e.origin})
-		return err
-	}
 	forged := access.NewSecret(strings.Repeat("ab", 32))
 	invite := func(t *testing.T, e *limitEnv) access.Secret {
 		if e.inviter == nil {
@@ -277,26 +267,6 @@ func limitedPaths() []limitedPath {
 				}},
 				{name: "refused_password", want: isPasswordError, call: func(t *testing.T, e *limitEnv) error {
 					return setupPassword(e, t, setupToken(t, e.svc), "owner", "short")
-				}},
-			},
-		},
-		{
-			name: "setup_passkey_begin",
-			valid: func(t *testing.T, e *limitEnv) error {
-				return setupPasskey(e, t, setupToken(t, e.svc), "owner")
-			},
-			refusals: []refusal{
-				{name: "user_present", want: is(account.ErrSetupComplete), call: func(t *testing.T, e *limitEnv) error {
-					return userPresent(t, e, func() error { return setupPasskey(e, t, access.Secret{}, "owner") })
-				}},
-				{name: "missing_token", want: is(account.ErrSetupTokenRequired), call: func(t *testing.T, e *limitEnv) error {
-					return setupPasskey(e, t, access.Secret{}, "owner")
-				}},
-				{name: "invalid_token", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
-					return setupPasskey(e, t, forged, "owner")
-				}},
-				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
-					return setupPasskey(e, t, setupToken(t, e.svc), "")
 				}},
 			},
 		},

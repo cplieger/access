@@ -99,9 +99,6 @@ func passthroughCases() []passthroughCase {
 		{name: "setup_password", route: "authSetupPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			return serve(t, e, "authSetupPassword", e.post(t, "authSetupPassword", setupPasswordBody(t, "")))
 		}},
-		{name: "setup_passkey", route: "authSetupPasskeyFinish", opts: passkeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			return serve(t, e, "authSetupPasskeyFinish", e.setupFinish(t, "", nil, nil))
-		}},
 		{name: "login_password", route: "authLoginPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.createUser(t, "alice", access.RoleUser)
 			return serve(t, e, "authLoginPassword", e.post(t, "authLoginPassword", signInBody(t, "alice")))

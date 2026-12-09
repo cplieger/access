@@ -274,14 +274,15 @@ func TestTemporaryPasswordUnderMode(t *testing.T) {
 			t.Errorf("the next attempt from the IP = %v, want a RefusedError: the refusal settles as a wrong secret", err)
 		}
 	})
-	// Under SSOOnly an owner's temporary password finishes over HTTPS.
+	// Under SSOOnly an owner's temporary password finishes over HTTPS, by
+	// a password alone, the break-glass path a passkey would not keep.
 	t.Run("owner_under_sso_only", func(t *testing.T) {
 		t.Parallel()
 		f, root, _ := setup(t, nil)
 		setMode(t, f.mem, account.SSOOnly)
 		secret := issueTemp(t, f, account.OutOfBand("cli"), root)
 		out, err := f.step1(t.Context(), localClient, "root", secret)
-		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
+		pending(t, out, err, account.NextSetCredential, access.MethodPassword)
 	})
 }
 

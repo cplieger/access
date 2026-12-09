@@ -133,7 +133,7 @@ type Readiness struct {
 	// would be made: an error matching ErrOIDCUnavailable for a provider
 	// that is off now (ErrOIDCMultiFactorUnset names the setting), or a
 	// *PolicyError with ReasonSingleOwner, ReasonRegistrationEnabled or
-	// ReasonOwnerNeedsLocalMethod.
+	// ReasonOwnerNeedsBreakGlass.
 	Refusal error
 	// LockedOut counts the enabled non-owners the mode would leave with no
 	// sign-in: under SSOOnly, those not linked.
@@ -438,7 +438,7 @@ func (s *Service) readinessIn(ctx context.Context, tx Tx, r opRules, users []acc
 
 // stateRefusal is the change's refusal for a state its owner fixes
 // elsewhere, or nil. actor is the acting owner, nil for out of band, when
-// the one owner whose local method SSOOnly needs may be any owner.
+// the one owner whose break-glass path SSOOnly needs may be any owner.
 func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *access.User, users []access.User, to SSOMode) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	switch {
 	case r.oidcOff != nil:
@@ -455,12 +455,12 @@ func (s *Service) stateRefusal(ctx context.Context, tx Tx, r opRules, actor *acc
 		if !isOwner(u) || (actor != nil && u.ID != actor.ID) {
 			continue
 		}
-		local, err := s.holdsLocalMethod(ctx, tx, r, u)
-		if err != nil || local {
+		path, err := s.breakGlassIn(ctx, tx, r, u)
+		if err != nil || path {
 			return nil, err
 		}
 	}
-	return &PolicyError{Op: OpApplySSO, Reason: ReasonOwnerNeedsLocalMethod}, nil
+	return &PolicyError{Op: OpApplySSO, Reason: ReasonOwnerNeedsBreakGlass}, nil
 }
 
 // countChange adds u to rd's counts for ch.
@@ -505,10 +505,12 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 
 // CheckRules reports whether r would pass every operation's Rules check,
 // and refuses a registration mode while the stored SSO mode is SSOOnly,
-// where registration is refused at use, and rules that would hold wired
-// single sign-on off for want of Rules.OIDCMultiFactor while the rules in
-// force do not (a *RulesError on that field). An app calls it before it
-// publishes a settings write or a reload.
+// rules that would hold wired single sign-on off for want of
+// Rules.OIDCMultiFactor while the rules in force do not, and rules that
+// would take the break-glass path from an enabled owner who holds it or
+// turn RequireSecondFactor on while one lacks it, each a *RulesError on
+// the field that does. An app calls it before it publishes a settings
+// write or a reload.
 func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed
@@ -516,8 +518,15 @@ func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocr
 	if err := s.checkRules(r); err != nil {
 		return err
 	}
-	if current := s.rulesFn(); r.multiFactorUnset() && wiring.OIDCWired(s.oidc) && !current.multiFactorUnset() {
+	current := s.rulesFn()
+	if r.multiFactorUnset() && wiring.OIDCWired(s.oidc) && !current.multiFactorUnset() {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on wired needs the provider's multi-factor claim"}
+	}
+	if err := s.breakGlassRulesIn(ctx, s.store, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
+		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
+			return err
+		}
+		return storeErr(err)
 	}
 	if r.Registration == RegistrationOff {
 		return nil

@@ -53,7 +53,7 @@ func TestSSOReadinessRefusalIsApplysAnswer(t *testing.T) {
 		want    ReadinessRefusal
 	}{
 		{name: "provider_off", mode: "for_linked", want: ReadinessRefusal{Code: access.CodeOIDCUnavailable}},
-		{name: "owner_without_local_method", mode: "only", want: ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsLocalMethod}, arrange: func(t *testing.T, e *env) {
+		{name: "owner_without_local_method", mode: "only", want: ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsBreakGlass}, arrange: func(t *testing.T, e *env) {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			root := e.user(t, "root")
 			root.PasswordHash = access.Hash{}

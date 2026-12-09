@@ -175,8 +175,6 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 var specs = []routeSpec{
 	{name: "authState", method: http.MethodGet, path: "/state", doc: "Answers what the sign-in screen offers: setup, the sign-in methods and what needs HTTPS.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[StateResponse](), op: "State", serve: serveState, plainOK: true},
 	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword},
-	{name: "authSetupPasskeyBegin", method: http.MethodPost, path: "/setup/passkey/begin", doc: "Starts the passkey registration that creates the first account.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasskeyBeginRequest](), response: typeOf[CeremonyResponse](), tokenBody: true, op: "SetupPasskeyBegin", audit: auditSetup, serve: serveSetupPasskeyBegin},
-	{name: "authSetupPasskeyFinish", method: http.MethodPost, path: "/setup/passkey/finish", doc: "Finishes the first account's passkey registration and signs it in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignedInResponse](), op: "SetupPasskeyFinish", audit: auditSetup, serve: serveSetupPasskeyFinish},
 	{name: "authLoginPassword", method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword},
 	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode},
 	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin},
@@ -291,11 +289,6 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"SetupPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
-		with(access.CodeUsernameInvalid, usernameReasons...).
-		with(access.CodeOriginRefused, originReasons...),
-	"SetupPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeSetupComplete, access.CodeTokenInvalid, access.CodeSetupTokenRequired, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
-		open(access.CodeForbidden),
 	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
@@ -356,7 +349,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeRecentAuthRequired, "").
 		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked).
-		with(access.CodeLastMethod, ReasonLastSecondFactor),
+		with(access.CodeLastMethod, ReasonLastSecondFactor, account.ReasonOwnerNeedsBreakGlass),
 	"PasskeyLoginBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
 	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
@@ -409,7 +402,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeBadRequest, ReasonCurrentPasswordRequired).
 		with(access.CodePasswordRejected, passwordReasons...).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeLastMethod, access.CodeNotFound).
+	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeNotFound).
+		with(access.CodeLastMethod, "", account.ReasonOwnerNeedsBreakGlass).
 		with(access.CodeBadRequest, ReasonCurrentPasswordRequired).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Me": none(access.CodeHTTPSRequired, access.CodeUnavailable).
@@ -472,7 +466,7 @@ var opAnswers = map[string]answers{
 	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
 	"SetOwner": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsLocalMethod, account.ReasonOwnerTarget),
+		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
 	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeLastMethod).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
 	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOIDCUnavailable).
@@ -481,7 +475,7 @@ var opAnswers = map[string]answers{
 	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
-		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsLocalMethod, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
+		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ""),
 	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).

@@ -281,7 +281,10 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 	w.oidcFixture = newOIDCFixture(t, rigFor(t, "owner-subject"), pwOptions{
 		store: w.fs,
 		rules: func() account.Rules { return *w.rules.Load() },
-		edit:  func(c *account.Config) { c.Policy = pol },
+		edit: func(c *account.Config) {
+			c.Policy = pol
+			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+		},
 	})
 	w.owner = passwordOwner(t, w.pwFixture, "root")
 	linkIdentity(t, w.mem, w.owner, w.rig.identity())
@@ -559,11 +562,12 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 }
 
 // rowSameEverywhere: the rows the table marks the same answer alike under
-// every Policy: RequireSecondFactor with its OIDCMultiFactor claim, and
-// OIDCAdmission, are valid settings, TOTP stays an owner's choice, and the
-// owner mints its own key.
+// every Policy: RequireSecondFactor with its OIDCMultiFactor claim, for an
+// owner holding a password and TOTP, and OIDCAdmission, are valid
+// settings, TOTP stays an owner's choice, and the owner mints its own key.
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
+	storeTOTP(t, w.mem, w.owner)
 	for name, r := range map[string]account.Rules{
 		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},

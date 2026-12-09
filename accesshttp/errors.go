@@ -62,6 +62,7 @@ var sentinelCodes = []struct {
 	{account.ErrSetupTokenRequired, access.CodeSetupTokenRequired, ""},
 	{access.ErrTokenInvalid, access.CodeTokenInvalid, ""},
 	{account.ErrLastSecondFactor, access.CodeLastMethod, ReasonLastSecondFactor},
+	{account.ErrOwnerNeedsBreakGlass, access.CodeLastMethod, account.ReasonOwnerNeedsBreakGlass},
 	{account.ErrLastMethod, access.CodeLastMethod, ""},
 	{account.ErrOIDCIdentityTaken, access.CodeIdentityTaken, ""},
 	{account.ErrAlreadyLinked, access.CodeAlreadyLinked, ""},

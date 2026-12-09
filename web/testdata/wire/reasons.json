@@ -61,7 +61,7 @@
   "owner_target",
   "owner_role",
   "last_owner",
-  "owner_needs_local_method",
+  "owner_needs_break_glass",
   "registration_enabled",
   "code_invalid",
   "code_reused",

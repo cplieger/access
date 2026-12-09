@@ -70,7 +70,6 @@ func isWrite(name string) bool {
 // read in the same Update rules out.
 var storeRefusals = map[string]map[string]error{
 	"SetupWithPassword":          {"CreateInitialUser": account.ErrSetupComplete},
-	"SetupPasskeyFinish":         {"CreateInitialUser": account.ErrSetupComplete},
 	"AcceptInvitePassword":       {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPassword":           {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPasskeyFinish":      {"CreateUser": account.ErrUsernameTaken},

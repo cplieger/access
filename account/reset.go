@@ -11,26 +11,29 @@ import (
 // their failure records, sessions and pending sign-ins, for an out-of-band
 // actor only (out_of_band_only before any store call), under
 // OpResetSecondFactor; the password, passkeys and keys stay. A Policy
-// refusal answers before existence, and a missing user or one holding
-// neither record is ErrNotFound, writing nothing.
+// refusal answers before existence, a missing user or one holding neither
+// record is ErrNotFound, and an owner it would leave without the
+// break-glass path ErrOwnerNeedsBreakGlass (SetTemporaryPassword recovers
+// one), each writing nothing.
 func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	if _, err := s.begin(); err != nil {
+	r, err := s.begin()
+	if err != nil {
 		return err
 	}
-	if err := outOfBandOnly(OpResetSecondFactor, a); err != nil {
-		return err
+	if oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
+		return oobErr
 	}
-	err := s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, a, userID) })
+	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, r, a, userID) })
 	if err == nil {
 		s.pending.dropUser(userID)
 	}
 	return err
 }
 
-// resetIn is ResetSecondFactor's change: the Policy, existence, then the
-// deletions. A record kept dormant, by TOTP unwired or off or by the SSO
-// mode, is deleted like a usable one.
-func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+// resetIn is ResetSecondFactor's change: the Policy, existence, the
+// break-glass guard, then the deletions. A record kept dormant, by TOTP
+// unwired or off or by the SSO mode, is deleted like a usable one.
+func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, r opRules, a Actor, userID int64) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	target, err := s.adminTargetIn(ctx, tx, OpResetSecondFactor, a, userID)
 	if err != nil {
 		return err
@@ -41,6 +44,9 @@ func (s *Service) resetIn(ctx context.Context, tx Tx, j *journal, a Actor, userI
 	}
 	if !held {
 		return refuse(ErrNotFound)
+	}
+	if guardErr := s.guardBreakGlass(ctx, tx, r, target, access.MethodTOTP, access.MethodRecoveryCode); guardErr != nil {
+		return guardErr
 	}
 	if delErr := s.deleteSecondFactorIn(ctx, tx, target); delErr != nil {
 		return delErr

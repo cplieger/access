@@ -168,15 +168,6 @@ export const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object
   password: req(str),
 });
 
-export interface SetupPasskeyBeginRequest {
-  readonly token?: string;
-  readonly username: string;
-}
-export const parseSetupPasskeyBeginRequest: Validator<SetupPasskeyBeginRequest> = object({
-  token: opt(str),
-  username: req(str),
-});
-
 export interface LoginRequest {
   readonly username: string;
   readonly password: string;
@@ -1286,7 +1277,7 @@ export const REASONS = [
   "owner_target",
   "owner_role",
   "last_owner",
-  "owner_needs_local_method",
+  "owner_needs_break_glass",
   "registration_enabled",
   "code_invalid",
   "code_reused",

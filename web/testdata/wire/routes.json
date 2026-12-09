@@ -20,26 +20,6 @@
     "doc": "Creates the first account with a password and answers a session or a pending sign-in."
   },
   {
-    "request": "SetupPasskeyBeginRequest",
-    "response": "CeremonyResponse",
-    "name": "authSetupPasskeyBegin",
-    "method": "POST",
-    "path": "{prefix}/setup/passkey/begin",
-    "kind": "json",
-    "array": false,
-    "doc": "Starts the passkey registration that creates the first account."
-  },
-  {
-    "request": null,
-    "response": "SignedInResponse",
-    "name": "authSetupPasskeyFinish",
-    "method": "POST",
-    "path": "{prefix}/setup/passkey/finish",
-    "kind": "json",
-    "array": false,
-    "doc": "Finishes the first account's passkey registration and signs it in."
-  },
-  {
     "request": "LoginRequest",
     "response": "SignInOutcome",
     "name": "authLoginPassword",
