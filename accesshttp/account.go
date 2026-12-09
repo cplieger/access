@@ -92,9 +92,6 @@ type accountAPI interface {
 	DeleteUser(ctx context.Context, p access.Principal, userID int64) error
 	SetOwner(ctx context.Context, a account.Actor, userID int64, owner bool) (*access.User, error)
 	AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error
-	AdminRelinkOIDC(ctx context.Context, a account.Actor, userID int64, in account.TemporaryPasswordOptions) (account.IssuedTemporaryPassword, error)
-	SetTemporaryPassword(ctx context.Context, a account.Actor, userID int64, in account.TemporaryPasswordOptions) (account.IssuedTemporaryPassword, error)
-	ResetSecondFactor(ctx context.Context, a account.Actor, userID int64) error
 	SSOReadiness(ctx context.Context, a account.Actor, mode account.SSOMode) (account.Readiness, error)
 	ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error
 	CreateInvite(ctx context.Context, p access.Principal, role access.Role, ttl time.Duration) (account.IssuedToken, error)

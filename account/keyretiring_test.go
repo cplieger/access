@@ -112,19 +112,8 @@ func issuingOperations() []issuing {
 		}},
 		{name: "UpdateUser_enable", op: account.OpSetEnabled, run: update(account.UserChange{Enabled: &enable})},
 		{name: "UpdateUser_role_and_enable", op: account.OpSetEnabled, run: update(account.UserChange{Role: &role, Enabled: &enable})},
-		{name: "SetTemporaryPassword", op: account.OpSetTemporaryPassword, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.SetTemporaryPassword(ctx, account.As(p), w.alice.ID, account.TemporaryPasswordOptions{})
-			return err
-		}},
 		{name: "AdminUnlinkOIDC", op: account.OpUnlinkOIDC, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
 			return w.f.svc.AdminUnlinkOIDC(ctx, account.As(p), w.alice.ID)
-		}},
-		{name: "AdminRelinkOIDC", op: account.OpUnlinkOIDC, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			_, err := w.f.svc.AdminRelinkOIDC(ctx, account.As(p), w.alice.ID, account.TemporaryPasswordOptions{})
-			return err
-		}},
-		{name: "ResetSecondFactor", op: account.OpResetSecondFactor, run: func(ctx context.Context, w retireWorld, p access.Principal) error {
-			return w.f.svc.ResetSecondFactor(ctx, account.As(p), w.alice.ID)
 		}},
 	}
 }

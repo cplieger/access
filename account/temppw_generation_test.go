@@ -138,17 +138,15 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		}
 		requireEnded(t, f, resume(), alice, 1)
 	})
-	// A manage_users key's issue to a user, finished after the user became
-	// an admin.
+	// An issue to a user, finished after the user became an admin.
 	t.Run("promotion", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{Scopes: []string{scopeUsers}}, func(c *account.Config) { c.ManageUsersScope = scopeUsers })
+		f, h := heldFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		key, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
-		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.As(key), alice.ID, account.TemporaryPasswordOptions{})
+		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
-			t.Fatalf("the key's SetTemporaryPassword = %v", err)
+			t.Fatalf("SetTemporaryPassword = %v", err)
 		}
 		out, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal())
 		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket)

@@ -93,8 +93,8 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	if _, err := s.begin(); err != nil {
 		return access.Secret{}, err
 	}
-	if !a.isOutOfBand() {
-		return access.Secret{}, &PolicyError{Op: OpCreateUser, Reason: ReasonOutOfBandOnly}
+	if err := outOfBandOnly(OpCreateUser, a); err != nil {
+		return access.Secret{}, err
 	}
 	ttl, err := tokenTTL(ttl, defaultSetupTTL)
 	if err != nil {

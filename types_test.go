@@ -221,7 +221,7 @@ func TestRecordPrinting(t *testing.T) {
 	tok := OneTimeToken{Purpose: PurposeInvite, IssuedByKey: 4242, Hash: NewHash(known)}
 	totp := TOTP{UserID: 4242, Sealed: "sealed-at-rest", LastStep: 1}
 	code := RecoveryCode{UserID: 4242, Hash: NewHash(known)}
-	temp := TemporaryPassword{UserID: 4242, Hash: NewHash(known), IssuedByUser: 1}
+	temp := TemporaryPassword{UserID: 4242, Hash: NewHash(known)}
 	values := map[string]any{
 		"User": u, "*User": &u,
 		"Session": s, "*Session": &s,
@@ -367,14 +367,8 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "TemporaryPassword",
-			v: TemporaryPassword{
-				UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour),
-				IssuedByUser: 2, IssuedByKey: 3, Dormant: true,
-			},
-			want: map[string]any{
-				"user_id": int64(5), "issued_by_user": int64(2), "issued_by_key": int64(3), "dormant": true,
-				"created_at": at, "expires_at": at.Add(24 * time.Hour),
-			},
+			v:    TemporaryPassword{UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Dormant: true},
+			want: map[string]any{"user_id": int64(5), "dormant": true, "created_at": at, "expires_at": at.Add(24 * time.Hour)},
 		},
 	}
 	for _, tc := range tests {

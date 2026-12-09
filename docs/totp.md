@@ -74,28 +74,28 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 ## The admin's reset
 
-`ResetSecondFactor` (`authAdminSecondFactorReset`) is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions and pending sign-ins, clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
+`ResetSecondFactor` is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions and pending sign-ins, clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
 
-- An admin, an API key with `ManageUsersScope` on a regular user, or an out-of-band caller such as an admin socket may reset. A key presenting the secret a rotation superseded is refused with `key_retiring`. Only another owner or an out-of-band caller resets an owner, and `SingleOwnerPolicy` allows the out-of-band caller only.
-- Nobody resets their own second factor this way. They remove it from Account with a current factor, or a single owner uses the admin socket.
+- It runs only for an `account.OutOfBand` caller, such as your admin socket. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`, because erasing a factor over HTTP removes its holder's protection without their proof. No HTTP route serves it.
+- Your `Policy` still decides `OpResetSecondFactor` for the out-of-band caller, and the user that caller names may be an owner.
+- A person removes their own second factor from Account with a current factor.
 - A user holding neither record answers `ErrNotFound`, and nothing is written.
 
 For a lost device that held passkeys, issue a temporary password with `RevokePasskeys` set.
 
 ## The temporary password
 
-An admin makes a user, or lets one back in, with a temporary password. `SetTemporaryPassword` (`authAdminTemporaryPassword`) issues one and answers it once. The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
+An admin makes a user, or lets one back in, with a temporary password, on the admin channel only. `SetTemporaryPassword` issues one and answers it once, for the admin to hand to the person. The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
 
-The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX`: 64 random bits and the low 16 bits of their CRC-32. The check protects nothing. It lets the sign-in screen recognise a temporary password without asking the server. It lives 24 hours by default and 7 days at most, and one an API key issued expires no later than the key.
+The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX`: 64 random bits and the low 16 bits of their CRC-32. The check protects nothing. It lets the sign-in screen recognise a temporary password without asking the server. It lives 24 hours by default and 7 days at most.
 
 ### Issuing
 
-- An admin, an API key with `ManageUsersScope` on a regular user, or an out-of-band caller may issue one. Owners are issued one only by another owner or an out-of-band caller, and `SingleOwnerPolicy` allows the out-of-band caller only.
-- Nobody issues one for themselves. The refusal's reason is `self_recovery`.
-- Issuing is refused over plain HTTP, as every credential operation is ([HTTPS only](plain-http.md)). The admin socket issues as an out-of-band caller, with no transport.
+- It runs only for an `account.OutOfBand` caller, such as your admin socket, which crosses no network. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`: an admin over HTTP never chooses, issues or receives another user's credential. No HTTP route serves it.
+- Your `Policy` still decides `OpSetTemporaryPassword` for the out-of-band caller, and the user that caller names may be an owner.
 - Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, and ends their sessions, pending sign-ins and locks. `KeepKeys` keeps the keys, and `RevokePasskeys` also deletes the passkeys.
 - Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant. So does a disabled owner, which the mode does not count as an owner. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling the account, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.
-- Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with 403 `auth_sso_only` and reason `linked`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
+- Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with `account.ErrSSOLinked`, which matches `ErrSSOOnly`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
 
 The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it with the secret, so the holder signs in on the HTTPS address.
 
@@ -107,7 +107,6 @@ The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it
 - The pending step is one grant. Its finish, a new issue, `SetPassword`, and a role, owner or enabled-state change each end every copy of its ticket, a request already under way included: such a copy answers 401 `auth_token_invalid` and sets nothing. A user promoted after the issue therefore finishes no recovery under the new role.
 - Under `RequireSecondFactor`, the chosen password is written only with the second factor the next step enrols, and that enrolment's finish answers `CredentialSet` with the recovery code it issued in place of a session. An abandoned enrolment leaves the account with no password, and the person needs a new temporary password.
 - Under `Rules.DisablePasswordLogin`, the form still accepts a live temporary password, and the next step offers only `passkey`. An app whose recovery verb issues a temporary password while password sign-in is off turns it back on with the issue, so the secret leads to a password.
-- An issuer that is gone, disabled or no longer allowed to issue makes the secret fail as a wrong password, and the record is deleted. One issued out of band has no issuer to check.
 
 ### Keeping it off plain HTTP
 

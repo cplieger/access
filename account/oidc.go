@@ -722,9 +722,9 @@ func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error { //
 // out-of-band actor, under Policy (OpUnlinkOIDC) and the owner protections,
 // in one Update that also ends every session of the user. A key unlinks
 // RoleUser targets only (admin_target). A refusal answers before existence;
-// a missing or unlinked user is ErrNotFound. No last-method guard applies:
-// a link to a lost or reassigned provider account goes even when nothing
-// else remains.
+// a missing or unlinked user is ErrNotFound, and an unlink that leaves the
+// user no method able to sign in now ErrLastMethod, for every actor, both
+// with nothing written. AdminRelinkOIDC replaces such a link.
 func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -737,6 +737,9 @@ func (s *Service) AdminUnlinkOIDC(ctx context.Context, a Actor, userID int64) er
 		target, targetErr := s.unlinkTargetIn(ctx, tx, j, a, userID)
 		if targetErr != nil {
 			return targetErr
+		}
+		if guardErr := s.guardLastMethod(ctx, tx, r, target, credential{method: access.MethodOIDC}); guardErr != nil {
+			return guardErr
 		}
 		return s.unlinkWriteIn(ctx, tx, j, a, target)
 	})

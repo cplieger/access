@@ -127,15 +127,13 @@ func fixtures() []fixture {
 		{name: "PasswordRemoveRequest", request: true, value: PasswordRemoveRequest{CurrentPassword: "fixture-password"}},
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresInDays: 30}},
-		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob", Password: "fixture-password", Role: access.RoleUser}},
-		{name: "NewUserRequest.noPassword", absent: "password", request: true, value: NewUserRequest{Username: "bob", Role: access.RoleUser}},
+		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob", Role: access.RoleUser}},
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Username: "alice_2"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
 		{name: "InviteRequest", request: true, value: InviteRequest{Role: access.RoleUser, Hours: 72}},
-		{name: "TemporaryPasswordOptions", request: true, value: TemporaryPasswordOptions{TTLHours: 48, RevokePasskeys: true, KeepKeys: true}},
 
 		{name: "StateResponse", value: StateResponse{
 			SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true,
@@ -197,10 +195,6 @@ func fixtures() []fixture {
 		{name: "KeyCreatedResponse", value: KeyCreatedResponse{Key: "fixture-api-key", Details: goldenKey()}},
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
-		{name: "TemporaryPasswordResponse", value: TemporaryPasswordResponse{
-			ExpiresAt: goldenLater, Password: "ABCD-EFGH-JKMN-PQRS", HTTPSOrigin: "https://app.example.com", Dormant: true, PasswordKept: true,
-		}},
-		{name: "TemporaryPasswordResponse.noOrigin", absent: "https_origin", value: TemporaryPasswordResponse{ExpiresAt: goldenLater, Password: "ABCD-EFGH-JKMN-PQRS"}},
 		{name: "TokenView", value: TokenView{
 			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser,
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
@@ -210,7 +204,7 @@ func fixtures() []fixture {
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
 				UserID: 7, IP: "192.0.2.1", SessionIDs: []string{"s1", "s2"}, KeyID: 5, PasskeyID: 2,
 				Method: access.MethodPasskey, Role: access.RoleUser, Trusted: true, Detail: "fixture-detail",
-				IssuerUserID: 8, SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
+				SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameAlongside,
 				Actor: LogActorView{
 					UserID: 7, SessionID: "s1", KeyID: 5, OutOfBand: "cli",
 					Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz",

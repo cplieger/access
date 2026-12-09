@@ -220,7 +220,6 @@ describe("wire fixtures", () => {
       "CeremonyResponse.creation",
       "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
-      "NewUserRequest.noPassword",
       "PasskeyRegisteredResponse.none",
       "PasswordChangeRequest.noCurrent",
       "PendingLinkResponse.noCreate",
@@ -234,7 +233,6 @@ describe("wire fixtures", () => {
       "SignInOutcome.pending",
       "SignedInResponse.noCode",
       "TOTPFinishRequest.noCurrent",
-      "TemporaryPasswordResponse.noOrigin",
     ]);
   });
 
@@ -285,8 +283,10 @@ describe("wire fixtures", () => {
     },
   );
 
-  it("refuses a NewUserRequest whose password is not a string", () => {
-    const f = { ...(fixture("NewUserRequest.noPassword") as object), password: 7 };
+  // The security standard's rule 6.4: an admin never chooses a user's password, so the body
+  // takes none, as accesshttp's strict decoder refuses one.
+  it("refuses a NewUserRequest that carries a password", () => {
+    const f = { ...(fixture("NewUserRequest") as object), password: "chosen-by-the-admin" };
     expect(validatorFor("NewUserRequest")(f)).toBeUndefined();
   });
 });

@@ -118,7 +118,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
 			"account.Client.Host", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username", "account.SetupPasskey.Username",
-			"account.AcceptInvite.Username", "account.NewUser.Username", "account.NewUser.Role",
+			"account.AcceptInvite.Username",
 			"account.ListedToken.IssuerLineage",
 			// The app's name in an authenticator, shown in every otpauth URI.
 			"account.TOTPConfig.Issuer",
@@ -263,7 +263,6 @@ func inventory(t *testing.T) []inventoryRow {
 		row("account.SetupPassword", &account.SetupPassword{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
 		row("account.SetupPasskey", &account.SetupPasskey{Token: tok, Username: "alice", Origin: origin}, printingToken),
 		row("account.AcceptInvite", &account.AcceptInvite{Token: tok, Password: pw, Username: "alice"}, printingPassword, printingToken),
-		row("account.NewUser", &account.NewUser{Password: pw, Username: "alice"}, printingPassword),
 		row("account.Service", e.svc, printingFailureKey),
 		row("IssueSetupToken", &setupToken, setupToken.Reveal()),
 		row("CreateInvite", &invite, invite.Plaintext.Reveal()),

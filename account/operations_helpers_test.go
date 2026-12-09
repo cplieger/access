@@ -1130,39 +1130,42 @@ func adminOperations() []operation {
 				want: events(account.Event{Kind: account.EventOIDCUnlinked, UserID: target.ID, Actor: actorOf(p)}),
 			}
 		}},
-		{name: "AdminRelinkOIDC", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpUnlinkOIDC, account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "AdminRelinkOIDC", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpUnlinkOIDC, account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			a := w.actor(p)
 			target := w.user(t)
 			linkIdentity(t, w.mem, target, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("relinked-")})
 			return opCall{
-				actor: actorOf(p), target: target.ID,
+				actor: account.EventActorOf(a), target: target.ID,
 				run: func(ctx context.Context) error {
-					_, err := w.svc.AdminRelinkOIDC(ctx, account.As(p), target.ID, account.TemporaryPasswordOptions{})
+					_, err := w.svc.AdminRelinkOIDC(ctx, a, target.ID, account.TemporaryPasswordOptions{})
 					return err
 				},
 				want: events(
-					account.Event{Kind: account.EventOIDCUnlinked, UserID: target.ID, Actor: actorOf(p)},
-					account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)},
+					account.Event{Kind: account.EventOIDCUnlinked, UserID: target.ID, Actor: account.EventActorOf(a)},
+					account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)},
 				),
 			}
 		}},
-		{name: "SetTemporaryPassword", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "SetTemporaryPassword", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpSetTemporaryPassword}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			a := w.actor(p)
 			target := w.user(t)
 			return opCall{
-				actor: actorOf(p), target: target.ID,
+				actor: account.EventActorOf(a), target: target.ID,
 				run: func(ctx context.Context) error {
-					_, err := w.svc.SetTemporaryPassword(ctx, account.As(p), target.ID, account.TemporaryPasswordOptions{})
+					_, err := w.svc.SetTemporaryPassword(ctx, a, target.ID, account.TemporaryPasswordOptions{})
 					return err
 				},
-				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: actorOf(p)}),
+				want: events(account.Event{Kind: account.EventTemporaryPasswordSet, UserID: target.ID, Actor: account.EventActorOf(a)}),
 			}
 		}},
-		{name: "ResetSecondFactor", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpResetSecondFactor}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "ResetSecondFactor", class: classOutOfBand, transport: plainAllowed, asks: []account.Operation{account.OpResetSecondFactor}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			a := w.actor(p)
 			target := w.user(t)
 			storeTOTP(t, w.mem, target)
 			return opCall{
-				actor: actorOf(p), target: target.ID,
-				run:  func(ctx context.Context) error { return w.svc.ResetSecondFactor(ctx, account.As(p), target.ID) },
-				want: events(account.Event{Kind: account.EventSecondFactorReset, UserID: target.ID, Actor: actorOf(p)}),
+				actor: account.EventActorOf(a), target: target.ID,
+				run:  func(ctx context.Context) error { return w.svc.ResetSecondFactor(ctx, a, target.ID) },
+				want: events(account.Event{Kind: account.EventSecondFactorReset, UserID: target.ID, Actor: account.EventActorOf(a)}),
 			}
 		}},
 		{name: "CreateInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {

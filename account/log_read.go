@@ -39,16 +39,12 @@ type LogPage struct {
 
 // SecurityLog returns the entries matching f, newest first, or oldest
 // first when f.OldestFirst is set, at most f.Limit of them, and every
-// class's stats. It admits what Users admits: a full session or an
-// admin-scope key whose Policy allows OpListUsers. A refused principal
-// never learns whether f is valid; an invalid f is a *LogFilterError,
-// refused before any store read. It reads outside Update, so it never
-// waits on a commit.
+// class's stats, for a principal AdmitsSecurityLog admits. A refused
+// principal never learns whether f is valid; an invalid f is a
+// *LogFilterError, refused before any store read. It reads outside Update,
+// so it never waits on a commit.
 func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilter) (LogPage, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if err := s.admitAdminScope(p); err != nil {
-		return LogPage{}, err
-	}
-	if err := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); err != nil {
+	if err := s.AdmitsSecurityLog(ctx, p); err != nil {
 		return LogPage{}, err
 	}
 	if err := f.check(); err != nil {
@@ -63,6 +59,18 @@ func (s *Service) SecurityLog(ctx context.Context, p access.Principal, f LogFilt
 		return LogPage{}, storeErr(err)
 	}
 	return LogPage{Entries: entries, Classes: everyClass(stats)}, nil
+}
+
+// AdmitsSecurityLog answers nil for a principal SecurityLog admits, what
+// Users admits: a session or an admin-scope key whose Policy allows
+// OpListUsers; else the refusal SecurityLog answers it. It asks the Policy
+// and reads no store, so an app relaying accounts events may call it per
+// event and per recipient.
+func (s *Service) AdmitsSecurityLog(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	if err := s.admitAdminScope(p); err != nil {
+		return err
+	}
+	return s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)})
 }
 
 func (f *LogFilter) check() error {

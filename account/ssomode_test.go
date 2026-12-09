@@ -770,12 +770,12 @@ func TestSSOReadinessCounts(t *testing.T) {
 
 // Loosening and
 // SetOwner(true) withdraw a Dormant record, a passkey-only holder's
-// included, journalling its issuer.
+// included.
 func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 	t.Parallel()
 	record := func(t *testing.T, f *oidcFixture, u *access.User, dormant bool) {
 		t.Helper()
-		rec := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), IssuedByUser: 41, IssuedByKey: 42, Dormant: dormant}
+		rec := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Dormant: dormant}
 		if err := f.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
@@ -804,8 +804,8 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 			t.Errorf("records held: dormant %t, live %t; want the dormant one withdrawn", held(t, f, passkeyOnly), held(t, f, live))
 		}
 		ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn)
-		if len(ev) != 1 || ev[0].UserID != passkeyOnly.ID || ev[0].IssuerUserID != 41 || ev[0].KeyID != 42 || ev[0].Actor.OutOfBand != "admin-socket" {
-			t.Errorf("withdrawn events = %+v, want one for pk by the socket with its issuer", ev)
+		if len(ev) != 1 || ev[0].UserID != passkeyOnly.ID || ev[0].Actor.OutOfBand != "admin-socket" {
+			t.Errorf("withdrawn events = %+v, want one for pk by the socket", ev)
 		}
 	})
 	t.Run("set_owner", func(t *testing.T) {

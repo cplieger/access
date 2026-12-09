@@ -43,27 +43,24 @@ var wantClasses = map[string]struct {
 	"authPasskeyRegisterFinish": {open: ClassRecentAuth}, "authPasskeyRename": {open: ClassSession}, "authPasskeyRemove": {open: ClassRecentAuth},
 	"authWebAuthnSignals": {open: ClassSession}, "authSessions": {open: ClassSession}, "authSessionRename": {open: ClassSession},
 	"authSessionRevoke": {open: ClassSession}, "authSessionsRevokeOthers": {open: ClassRecentAuth},
-	"authKeys":                   {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyCreate":              {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
-	"authKeyRename":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyRotate":              {open: ClassRecentAuth},
-	"authKeyRevoke":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authAdminUsers":             {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminUserCreate":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserUpdate":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserDelete":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCUnlink":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCRelink":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminTemporaryPassword": {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminSecondFactorReset": {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOwner":             {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminSSOReadiness":      {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSSOApply":          {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminInvite":            {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminKeys":              {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminKeyRevoke":         {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminTokens":            {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSecurityLog":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authKeys":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
+	"authKeyRename":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyRotate":         {open: ClassRecentAuth},
+	"authKeyRevoke":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authAdminUsers":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminUserCreate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserUpdate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserDelete":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOIDCUnlink":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOwner":        {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminSSOReadiness": {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSSOApply":     {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminInvite":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminKeys":         {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminKeyRevoke":    {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminTokens":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSecurityLog":  {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
 }
 
 // scopeSets is each of the three scopes empty and set.
@@ -173,7 +170,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authMethodReenable", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminSecondFactorReset", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authMethodReenable", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {

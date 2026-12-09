@@ -244,16 +244,13 @@ var specs = []routeSpec{
 	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", serve: serveKeyRotate},
 	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke},
 	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
-	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate},
+	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate},
 	{name: "authAdminUserUpdate", method: http.MethodPut, path: "/users/{id}", doc: "Changes an account's role or whether it is enabled.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate},
 	{name: "authAdminOwner", method: http.MethodPut, path: "/users/{id}/owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner},
 	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
 	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", serve: serveAdminSSOApply},
 	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete},
-	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
-	{name: "authAdminOIDCRelink", method: http.MethodPost, path: "/users/{id}/oidc/relink", doc: "Unlinks an account's single sign-on identity, issues it a temporary password and answers it once.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[TemporaryPasswordOptions](), response: typeOf[TemporaryPasswordResponse](), op: "AdminRelinkOIDC", serve: serveAdminOIDCRelink},
-	{name: "authAdminTemporaryPassword", method: http.MethodPost, path: "/users/{id}/temporary-password", doc: "Issues an account a temporary password and answers it once.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[TemporaryPasswordOptions](), response: typeOf[TemporaryPasswordResponse](), op: "SetTemporaryPassword", serve: serveAdminTemporaryPassword},
-	{name: "authAdminSecondFactorReset", method: http.MethodDelete, path: "/users/{id}/second-factor", doc: "Deletes an account's authenticator app and recovery code and ends its sessions.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "ResetSecondFactor", serve: serveAdminSecondFactorReset},
+	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
 	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
 	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
 	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke},
@@ -475,10 +472,9 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"Users": none(access.CodeHTTPSRequired, access.CodeUnavailable).
 		open(access.CodeForbidden),
-	"CreateUser": none(access.CodeHTTPSRequired, access.CodeBusy, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable).
+	"CreateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
-		with(access.CodeUsernameInvalid, usernameReasons...).
-		with(access.CodePasswordRejected, passwordReasons...),
+		with(access.CodeUsernameInvalid, usernameReasons...),
 	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ReasonNoChange),
@@ -486,17 +482,8 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
 	"SetOwner": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsLocalMethod, account.ReasonOwnerTarget),
-	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeLastMethod).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
-	"AdminRelinkOIDC": none(access.CodeHTTPSRequired, access.CodeBusy, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget, account.ReasonSelfRecovery).
-		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong),
-	"SetTemporaryPassword": none(access.CodeHTTPSRequired, access.CodeBusy, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget, account.ReasonSelfRecovery).
-		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong).
-		with(access.CodeSSOOnly, ReasonLinked),
-	"ResetSecondFactor": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget, account.ReasonSelfRecovery),
 	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
 		with(access.CodeBadRequest, ""),

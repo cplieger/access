@@ -117,24 +117,8 @@ func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Clien
 	})
 }
 
-func (s stubAccount) AdminRelinkOIDC(ctx context.Context, a account.Actor, userID int64, in account.TemporaryPasswordOptions) (account.IssuedTemporaryPassword, error) {
-	return stubbed(s, "AdminRelinkOIDC", func() (account.IssuedTemporaryPassword, error) {
-		return s.accountAPI.AdminRelinkOIDC(ctx, a, userID, in)
-	})
-}
-
 func (s stubAccount) AdminUnlinkOIDC(ctx context.Context, a account.Actor, userID int64) error {
 	return stubbedErr(s, "AdminUnlinkOIDC", func() error { return s.accountAPI.AdminUnlinkOIDC(ctx, a, userID) })
-}
-
-func (s stubAccount) SetTemporaryPassword(ctx context.Context, a account.Actor, userID int64, in account.TemporaryPasswordOptions) (account.IssuedTemporaryPassword, error) {
-	return stubbed(s, "SetTemporaryPassword", func() (account.IssuedTemporaryPassword, error) {
-		return s.accountAPI.SetTemporaryPassword(ctx, a, userID, in)
-	})
-}
-
-func (s stubAccount) ResetSecondFactor(ctx context.Context, a account.Actor, userID int64) error {
-	return stubbedErr(s, "ResetSecondFactor", func() error { return s.accountAPI.ResetSecondFactor(ctx, a, userID) })
 }
 
 func (s stubAccount) UnlinkOIDC(ctx context.Context, p access.Principal) error {

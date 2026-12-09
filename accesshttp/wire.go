@@ -149,10 +149,11 @@ type NewKeyRequest struct {
 	ExpiresInDays int      `json:"expires_in_days,omitempty"` // 0 = never
 }
 
-// NewUserRequest is authAdminUserCreate's body.
+// NewUserRequest is authAdminUserCreate's body. It takes no password: an
+// admin never chooses one, and a member the strict decode does not know is
+// refused unknown_field.
 type NewUserRequest struct {
 	Username string      `json:"username"`
-	Password string      `json:"password,omitempty"` // empty: no sign-in method
 	Role     access.Role `json:"role"`
 }
 
@@ -263,23 +264,6 @@ type UserMethodsView struct {
 // TemporaryPasswordView is a listed user's live temporary password.
 type TemporaryPasswordView struct {
 	ExpiresAt time.Time `json:"expires_at"`
-}
-
-// TemporaryPasswordOptions is authAdminTemporaryPassword's and
-// authAdminOIDCRelink's body, account.TemporaryPasswordOptions on the wire.
-type TemporaryPasswordOptions struct {
-	TTLHours       int  `json:"ttl_hours,omitempty"` // 0 is 24 hours; at most 168
-	RevokePasskeys bool `json:"revoke_passkeys,omitempty"`
-	KeepKeys       bool `json:"keep_keys,omitempty"`
-}
-
-// TemporaryPasswordResponse is account.IssuedTemporaryPassword on the wire.
-type TemporaryPasswordResponse struct {
-	ExpiresAt    time.Time `json:"expires_at"`
-	Password     string    `json:"password"` // XXXX-XXXX-XXXX-XXXX, shown once
-	HTTPSOrigin  string    `json:"https_origin,omitempty"`
-	Dormant      bool      `json:"dormant"`
-	PasswordKept bool      `json:"password_kept"`
 }
 
 // SignInOutcome is a sign-in step's answer, in which exactly one arm is set.
@@ -599,10 +583,7 @@ type LogEntryView struct {
 	UserID          int64               `json:"user_id,omitempty"`
 	KeyID           int64               `json:"key_id,omitempty"`
 	PasskeyID       int64               `json:"passkey_id,omitempty"`
-	// IssuerUserID is the issuing user of a withdrawn temporary password or
-	// of one an admin link spent.
-	IssuerUserID int64 `json:"issuer_user_id,omitempty"`
-	Trusted      bool  `json:"trusted,omitempty"`
+	Trusted         bool                `json:"trusted,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -756,7 +737,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: int64(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: ev.UserID, SessionIDs: ev.SessionIDs, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
-		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail, IssuerUserID: ev.IssuerUserID,
+		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail,
 		Actor: LogActorView{
 			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,

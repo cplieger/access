@@ -16,8 +16,7 @@ const defaultTemporaryPasswordTTL = 24 * time.Hour
 // TemporaryPasswordOptions are an issue's choices.
 type TemporaryPasswordOptions struct {
 	// TTL is the password's lifetime: 0 is 24 hours, a negative one
-	// ErrTTLNegative and one above 7 days ErrTTLTooLong. A key's expiry caps
-	// it.
+	// ErrTTLNegative and one above 7 days ErrTTLTooLong.
 	TTL time.Duration
 	// RevokePasskeys deletes the user's passkeys, for a lost device that
 	// held them.
@@ -44,15 +43,13 @@ type IssuedTemporaryPassword struct {
 }
 
 // SetTemporaryPassword issues userID a temporary password, returned to show
-// once, for an admin principal, a ManageUsersScope key presenting its
-// current secret (key_retiring) on a RoleUser (admin_target) or an
-// out-of-band actor, under OpSetTemporaryPassword and the owner protections,
-// on a secure request; a principal's own user is ReasonSelfRecovery and a
-// linked dormant user ErrSSOLinked. Its one Update replaces any record,
-// clears or, for a dormant user, keeps (Dormant) the password, TOTP and
-// recovery code, applies the options, and ends sessions and locks.
+// once, for an out-of-band actor only (out_of_band_only before any store
+// call), under OpSetTemporaryPassword; a linked dormant user is
+// ErrSSOLinked. Its one Update replaces any record, clears or, for a dormant
+// user, keeps (Dormant) the password, TOTP and recovery code, applies the
+// options, and ends sessions and locks.
 func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, iss, err := s.prepareIssue(ctx, a, userID, in)
+	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
@@ -64,19 +61,14 @@ func (s *Service) SetTemporaryPassword(ctx context.Context, a Actor, userID int6
 }
 
 // prepareIssue is an issue's checks before its Update, in order: the
-// transport, the actor's admission, ReasonSelfRecovery and the lifetime;
-// then the secret, drawn and hashed.
-func (s *Service) prepareIssue(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (opRules, *tempIssue, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, err := s.beginOver(a.secure())
+// actor and the lifetime; then the secret, drawn and hashed.
+func (s *Service) prepareIssue(ctx context.Context, a Actor, in TemporaryPasswordOptions) (opRules, *tempIssue, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	r, err := s.begin()
 	if err != nil {
 		return opRules{}, nil, err
 	}
-	p, isPrincipal := a.Principal()
-	if admitErr := s.admitUserAdmin(r, a); admitErr != nil {
-		return opRules{}, nil, admitErr
-	}
-	if isPrincipal && p.User != nil && p.User.ID == userID {
-		return opRules{}, nil, &PolicyError{Op: OpSetTemporaryPassword, Reason: ReasonSelfRecovery}
+	if oobErr := outOfBandOnly(OpSetTemporaryPassword, a); oobErr != nil {
+		return opRules{}, nil, oobErr
 	}
 	ttl, err := tokenTTL(in.TTL, defaultTemporaryPasswordTTL)
 	if err != nil {
@@ -108,10 +100,11 @@ type tempIssue struct {
 	ttl   time.Duration
 }
 
-// issueTemporaryIn is SetTemporaryPassword's change: issueTargetIn, the
-// mode's refusal of a linked dormant user, then issueWriteIn.
+// issueTemporaryIn is SetTemporaryPassword's change: the actor's
+// authority, the mode's refusal of a linked dormant user, then
+// issueWriteIn.
 func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64, iss *tempIssue) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	ua, target, err := s.issueTargetIn(ctx, tx, j, a, userID)
+	target, err := s.adminTargetIn(ctx, tx, OpSetTemporaryPassword, a, userID)
 	if err != nil {
 		return err
 	}
@@ -122,49 +115,21 @@ func (s *Service) issueTemporaryIn(ctx context.Context, tx Tx, j *journal, a Act
 	if mode.dormantFor(target) && !target.OIDC.IsZero() {
 		return refuse(ErrSSOLinked)
 	}
-	return s.issueWriteIn(ctx, tx, j, a, &ua, target, iss, mode)
-}
-
-// issueTargetIn is an issue's authority inside tx, before any write: the
-// actor's, a key's current secret, the Policy and owner protections,
-// existence and admin_target. It returns the actor's authority and the
-// target.
-func (s *Service) issueTargetIn(ctx context.Context, tx Tx, j *journal, a Actor, userID int64) (userAdmin, *access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	ua, err := s.userAdminIn(ctx, tx, j, OpSetTemporaryPassword, a)
-	if err != nil {
-		return userAdmin{}, nil, err
-	}
-	p, _ := a.Principal()
-	if keyErr := requireCurrentSecret(OpSetTemporaryPassword, ua.key, p); keyErr != nil {
-		return userAdmin{}, nil, keyErr
-	}
-	target, found, users, err := targetIn(ctx, tx, userID)
-	if err != nil {
-		return userAdmin{}, nil, err
-	}
-	if polErr := s.authorizeOwned(ctx, &Decision{Op: OpSetTemporaryPassword, Actor: ua.actor, Target: target, Users: users}); polErr != nil {
-		return userAdmin{}, nil, refuse(polErr)
-	}
-	if !found {
-		return userAdmin{}, nil, refuse(ErrNotFound)
-	}
-	if ruleErr := ua.target(OpSetTemporaryPassword, target.Role); ruleErr != nil {
-		return userAdmin{}, nil, ruleErr
-	}
-	return ua, target, nil
+	return s.issueWriteIn(ctx, tx, j, a, target, iss, mode)
 }
 
 // issueWriteIn is an issue's writes for target as tx holds it under the
 // stored mode: target with its RecoveryGeneration raised, the record and its
 // arm's writes.
-func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, ua *userAdmin, target *access.User, iss *tempIssue, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, target *access.User, iss *tempIssue, mode SSOMode) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	dormant := mode.dormantFor(target)
 	endRecoveries(target)
 	target.UpdatedAt = s.now()
 	if err := tx.UpdateUser(ctx, target); err != nil {
 		return err
 	}
-	rec := s.temporaryRecord(ua, a, target.ID, iss, dormant)
+	now := s.stamp()
+	rec := access.TemporaryPassword{UserID: target.ID, Hash: iss.hash, CreatedAt: now, ExpiresAt: now.Add(iss.ttl), Dormant: dormant}
 	if err := tx.SetTemporaryPassword(ctx, rec); err != nil {
 		return err
 	}
@@ -176,30 +141,7 @@ func (s *Service) issueWriteIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 			return err
 		}
 	}
-	if err := s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor); err != nil {
-		return err
-	}
-	if ua.key == nil {
-		return nil
-	}
-	return s.attribute(ctx, tx, target.ID, access.AttributionTemporaryPasswordSet, ua.key)
-}
-
-// temporaryRecord is the record an issue stores: its issuer from the actor,
-// and an expiry no later than an issuing key's.
-func (s *Service) temporaryRecord(ua *userAdmin, a Actor, userID int64, iss *tempIssue, dormant bool) access.TemporaryPassword { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	now := s.stamp()
-	rec := access.TemporaryPassword{UserID: userID, Hash: iss.hash, CreatedAt: now, ExpiresAt: now.Add(iss.ttl), Dormant: dormant}
-	switch p, ok := a.Principal(); {
-	case ua.key != nil:
-		rec.IssuedByKey = ua.key.ID
-		if exp := ua.key.ExpiresAt; !exp.IsZero() && exp.Before(rec.ExpiresAt) {
-			rec.ExpiresAt = exp
-		}
-	case ok && p.User != nil:
-		rec.IssuedByUser = p.User.ID
-	}
-	return rec
+	return s.revokeForIssueIn(ctx, tx, j, target, iss.opts, actor)
 }
 
 // clearLocalIn deletes u's password, TOTP and recovery code inside tx, so a

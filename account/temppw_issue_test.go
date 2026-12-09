@@ -99,8 +99,8 @@ func TestSetTemporaryPassword(t *testing.T) {
 		if !found {
 			t.Fatal("no temporary password stored")
 		}
-		if rec.Dormant || rec.IssuedByUser != 0 || rec.IssuedByKey != 0 || !rec.ExpiresAt.Equal(issued.ExpiresAt) {
-			t.Errorf("record = %+v, want an out-of-band, usable record expiring at %v", rec, issued.ExpiresAt)
+		if rec.Dormant || !rec.ExpiresAt.Equal(issued.ExpiresAt) {
+			t.Errorf("record = %+v, want a usable record expiring at %v", rec, issued.ExpiresAt)
 		}
 		// Hashed with the password hasher in the normalised form.
 		canonical := strings.ReplaceAll(issued.Password.Reveal(), "-", "")
@@ -332,129 +332,43 @@ func TestSetTemporaryPasswordDormant(t *testing.T) {
 	})
 }
 
-// TestSetTemporaryPasswordWho checks who may issue one, never for
-// yourself, and the owner protection.
+// TestSetTemporaryPasswordWho checks the admin channel's issue for an
+// owner and a regular user alike, and that the app's Policy still decides
+// it (the security standard's rule 9.3).
 func TestSetTemporaryPasswordWho(t *testing.T) {
 	t.Parallel()
 	opts := account.TemporaryPasswordOptions{}
-	// A principal whose user is the target is refused (self_recovery),
-	// a session's and a key's alike, before any Policy call or hash.
-	t.Run("self", func(t *testing.T) {
+	t.Run("owner_and_user", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
-		for name, p := range map[string]access.Principal{
-			"session": f.sessionPrincipal(t, root, time.Now()),
-			"key":     f.keyPrincipal(t, root, scopeUsers),
-		} {
-			if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), root.ID, opts); reason(err) != account.ReasonSelfRecovery {
-				t.Errorf("%s: SetTemporaryPassword of oneself = %v, want self_recovery", name, err)
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		for _, u := range []*access.User{root, alice} {
+			if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), u.ID, opts); err != nil {
+				t.Errorf("an out-of-band issue for %s = %v, want nil", u.Username, err)
 			}
 		}
-		if _, found := tempRecord(t, f.mem, root.ID); found || f.counted.hashed.Load() != 0 {
-			t.Error("a refused self issue wrote a record or spent a hash")
+		if evs := eventsOf(f.events, account.EventTemporaryPasswordSet); len(evs) != 2 || evs[0].Actor.OutOfBand != "cli" || evs[1].Actor.OutOfBand != "cli" {
+			t.Errorf("temporary_password_set = %+v, want two by the cli channel", evs)
 		}
 	})
-	// RolePolicy allows an admin principal; a regular user is refused
-	// and nothing is written.
-	t.Run("admin", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		bob := mustUser(t, f.mem, "bob", access.RoleUser)
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(f.sessionPrincipal(t, bob, time.Now())), alice.ID, opts); reason(err) != account.ReasonNotAdmin {
-			t.Errorf("a regular user's issue = %v, want not_admin", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found || storedUser(t, f.mem, alice.ID).PasswordHash.IsZero() {
-			t.Error("the refused issue wrote")
-		}
-		p := f.sessionPrincipal(t, admin, time.Now())
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), alice.ID, opts); err != nil {
-			t.Fatalf("an admin's issue = %v, want nil", err)
-		}
-		if rec, _ := tempRecord(t, f.mem, alice.ID); rec.IssuedByUser != admin.ID || rec.IssuedByKey != 0 {
-			t.Errorf("issuer = user %d, key %d, want user %d", rec.IssuedByUser, rec.IssuedByKey, admin.ID)
-		}
-		if evs := eventsOf(f.events, account.EventTemporaryPasswordSet); len(evs) != 1 || evs[0].Actor.SessionID != p.SessionID {
-			t.Errorf("temporary_password_set = %+v, want one by the admin's session", evs)
-		}
-	})
-	// Only another owner or OutOfBand issues one for an owner.
-	t.Run("owner_target", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		second := mustOwner(t, f.mem, "second")
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(f.sessionPrincipal(t, admin, time.Now())), root.ID, opts); reason(err) != account.ReasonOwnerTarget {
-			t.Errorf("an admin's issue for an owner = %v, want owner_target", err)
-		}
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(f.sessionPrincipal(t, second, time.Now())), root.ID, opts); err != nil {
-			t.Errorf("another owner's issue for an owner = %v, want nil", err)
-		}
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), second.ID, opts); err != nil {
-			t.Errorf("an out-of-band issue for an owner = %v, want nil", err)
-		}
-	})
-	// A manage_users key sets one for a regular user only
-	// (admin_target), attributes it and caps its expiry at its own.
-	t.Run("key", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		keyExpiry := time.Now().Add(2 * time.Hour).Truncate(time.Millisecond)
-		p, key := f.keyPrincipalFor(t, f.authn, root, keyExpiry, nil, scopeUsers)
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), admin.ID, opts); reason(err) != account.ReasonAdminTarget {
-			t.Errorf("a key's issue for an admin = %v, want admin_target", err)
-		}
-		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), alice.ID, opts)
-		if err != nil {
-			t.Fatalf("a key's issue for a regular user = %v, want nil", err)
-		}
-		rec, _ := tempRecord(t, f.mem, alice.ID)
-		if rec.IssuedByKey != key.ID || rec.IssuedByUser != 0 {
-			t.Errorf("issuer = user %d, key %d, want key %d", rec.IssuedByUser, rec.IssuedByKey, key.ID)
-		}
-		if !rec.ExpiresAt.Equal(keyExpiry) || !issued.ExpiresAt.Equal(keyExpiry) {
-			t.Errorf("ExpiresAt = %v (answered %v), want the key's %v", rec.ExpiresAt, issued.ExpiresAt, keyExpiry)
-		}
-		attrs, err := f.mem.ListKeyAttributions(t.Context())
-		if err != nil {
-			t.Fatalf("ListKeyAttributions: %v", err)
-		}
-		if len(attrs) != 1 || attrs[0].UserID != alice.ID || attrs[0].Action != access.AttributionTemporaryPasswordSet {
-			t.Errorf("attributions = %+v, want one temporary_password_set on alice", attrs)
-		}
-	})
-	// SingleOwnerPolicy allows OutOfBand only.
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, account.SingleOwnerPolicy{})
 		owner := mustOwner(t, f.mem, "owner")
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), owner.ID, opts); reason(err) != account.ReasonSelfRecovery {
-			t.Errorf("the owner's own issue = %v, want self_recovery", err)
-		}
 		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), owner.ID, opts); err != nil {
 			t.Errorf("an out-of-band issue for the owner = %v, want nil", err)
 		}
 	})
-	// Issuing answers a new secret, so a plain request is refused.
-	t.Run("plain", func(t *testing.T) {
+	t.Run("policy_refuses", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
+		f := issueFixture(t, account.Rules{}, refuseAll{})
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		sess := liveSession(t, root)
-		p := f.plainPrincipalOf(t, &sess)
-		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.As(p), alice.ID, opts); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Errorf("a plain issue = %v, want ErrHTTPSRequired", err)
+		if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, opts); reason(err) != "refuse_all" {
+			t.Errorf("an issue the Policy refuses = %v, want refuse_all", err)
 		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("the plain issue stored a record")
+		if _, found := tempRecord(t, f.mem, alice.ID); found || storedUser(t, f.mem, alice.ID).PasswordHash.IsZero() {
+			t.Error("the refused issue wrote")
 		}
 	})
 }

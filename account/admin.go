@@ -436,6 +436,23 @@ func deleteUserCascade(ctx context.Context, tx Tx, userID int64) (sessions []str
 	return sessions, keys, tx.DeleteUser(ctx, userID)
 }
 
+// adminTargetIn is an admin-channel verb's authority on userID inside tx,
+// before any write: the Policy on op and the owner protections for a, then
+// existence (ErrNotFound), returning the target.
+func (s *Service) adminTargetIn(ctx context.Context, tx Tx, op Operation, a Actor, userID int64) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+	target, found, users, err := targetIn(ctx, tx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if polErr := s.authorizeOwned(ctx, &Decision{Op: op, Actor: a, Target: target, Users: users}); polErr != nil {
+		return nil, refuse(polErr)
+	}
+	if !found {
+		return nil, refuse(ErrNotFound)
+	}
+	return target, nil
+}
+
 // targetIn reads a target user and the user set inside tx; a missing target
 // is a nil user and found false, for the Policy's nil Target.
 func targetIn(ctx context.Context, tx Tx, userID int64) (target *access.User, found bool, users []access.User, err error) {

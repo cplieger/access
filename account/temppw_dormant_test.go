@@ -51,8 +51,8 @@ func TestDormantIssueAdminLinkOnly(t *testing.T) {
 		if _, found := tempRecord(t, f.mem, pk.ID); found {
 			t.Error("re-enabling the owner kept its dormant temporary password")
 		}
-		if ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(ev) != 1 || ev[0].UserID != pk.ID || ev[0].Actor.UserID != root.ID || ev[0].IssuerUserID != 0 || ev[0].KeyID != 0 {
-			t.Errorf("withdrawn events = %+v, want one for pk by root, issued out of band", ev)
+		if ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn); len(ev) != 1 || ev[0].UserID != pk.ID || ev[0].Actor.UserID != root.ID {
+			t.Errorf("withdrawn events = %+v, want one for pk by root", ev)
 		}
 		if _, err := f.step1(t.Context(), localClient, "pk", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the withdrawn secret = %v, want ErrInvalidCredentials", err)

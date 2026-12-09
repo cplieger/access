@@ -51,7 +51,7 @@ A conflict is refused, never merged. An identity linked to another account answe
 
 Under `SSOOnly` an unlinked account other than an owner's has no local session to link from.
 
-1. An admin issues the account a temporary password with `SetTemporaryPassword` (`authAdminTemporaryPassword`).
+1. An admin issues the account a temporary password with `SetTemporaryPassword` on the admin channel.
 2. The person signs in at the identity provider and reaches the pending screen.
 3. The pending screen has the provider sign the person in again (`authOIDCStartConfirm`), because a link takes a fresh proof that the person at the provider is there now.
 4. The person chooses "Link to an existing account" and enters the account's name and the temporary password. `LinkPendingOIDCByAdmin` (`authOIDCLinkByAdmin`) links the identity, spends the password and signs in by SSO.
@@ -61,8 +61,8 @@ The account's own password never works here, only a live temporary password. Eve
 ### Unlinking
 
 - A user unlinks from Account under the last-method guard, which counts only local methods the mode allows. A linked account other than an owner's therefore cannot unlink itself under `SSOForLinked` or `SSOOnly`.
-- `AdminUnlinkOIDC` (`authAdminOIDCUnlink`) removes a link made by mistake, or one to a provider account that was deleted or given to someone else. It needs no remaining method, and it ends every session of the account. Under `SSOForLinked` the unlinked account signs in with its own methods again, so an admin unlink brings them back for that one account. Under `SSOOnly` it signs in again only through the admin link.
-- `AdminRelinkOIDC` (`authAdminOIDCRelink`) unlinks and issues a temporary password in one change, for an identity that changed hands.
+- `AdminUnlinkOIDC` (`authAdminOIDCUnlink`) removes a link made by mistake, and ends every session of the account. It keeps the last-method guard for every caller, the admin socket included: an unlink that would leave the account no way to sign in now is refused with `account.ErrLastMethod` (403 `auth_last_method`) and writes nothing. Under `SSOForLinked` the unlinked account signs in with its own methods again, so an admin unlink brings them back for that one account. Under `SSOOnly` it signs in again only through the admin link.
+- `AdminRelinkOIDC` unlinks and issues a temporary password in one change, for an identity that changed hands or a provider account that was deleted, the link the account's only way in included, since the temporary password it leaves is the way back. It runs only for an `account.OutOfBand` caller, such as your admin socket, as `SetTemporaryPassword` does; any other actor is refused `out_of_band_only`, and no HTTP route serves it.
 
 ## Who may sign in
 

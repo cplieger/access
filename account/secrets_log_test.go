@@ -146,9 +146,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root", ownerPw), enrolled.RecoveryCode.Reveal())
 	scan.refused(t, "a spent recovery code", err)
 
-	alicePw := `al1ce "pass<&>/ word-horse`
-	scan.add("alice's password", alicePw)
-	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice", Password: access.NewSecret(alicePw)})
+	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice"})
 	if err != nil {
 		t.Fatalf("CreateUser = %v", err)
 	}

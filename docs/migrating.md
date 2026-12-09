@@ -82,8 +82,33 @@ A full sign-in now deletes the session its request presented (`account.Client.Pr
 
 The step that replaces a temporary password now writes the new credential and issues no session, so the person then signs in with it through your sign-in screen, second factor included. `SetCredentialPassword` (`authLoginSetPassword`) answers `account.LoginResult.CredentialSet` with `RequireSecondFactor` off, and the pending enrolment as before with it on; `SetCredentialPasskeyFinish` (`authLoginSetPasskeyFinish`) returns an `account.CredentialSet` in place of an `account.SignedIn`; and `PendingTOTPFinish` and `PendingPasskeyFinish` (`authPendingTOTPFinish`, `authPendingPasskeyFinish`) answer `EnrolmentResult.CredentialSet`, with the recovery code they issued, for the enrolment a staged password leads to. On the wire each answers `{"credential_set": {"recovery_code"?: string}}` with no cookie, and `accesshttp.Config.Audit` receives `login.credential_set` in place of `login.success`. The client's `SignInOutcome` and `EnrolmentOutcome` carry the arm, and `loginSetPasskey` answers it as its result: show the recovery code once when the answer has one, then the sign-in screen.
 
+### 14. Recover accounts on your admin channel
+
+An admin over HTTP no longer chooses, issues or receives another user's credential or erases their second factor. `SetTemporaryPassword`, `ResetSecondFactor` and `AdminRelinkOIDC` run only for an `account.OutOfBand` actor; any other actor, an admin session or a `ManageUsersScope` key included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`.
+
+- `authAdminTemporaryPassword`, `authAdminSecondFactorReset` and `authAdminOIDCRelink` are removed, with `accesshttp.TemporaryPasswordOptions` and `TemporaryPasswordResponse`, and in `@cplieger/access` `adminTemporaryPassword`, `adminResetSecondFactor`, `adminRelinkOIDC`, `TemporaryPasswordOptions`, `TemporaryPasswordResponse` and their parsers. Call the three verbs from your admin socket with `account.OutOfBand("<channel>")`, and show the issued secret and its `HTTPSOrigin` there.
+- `account.ReasonSelfRecovery` (`self_recovery`) and the `linked` reason of `auth_sso_only` are removed, since only those routes answered them; the admin socket reads `account.ErrSSOLinked` itself.
+- `RolePolicy` and `SingleOwnerPolicy` now answer `out_of_band_only` for `OpSetTemporaryPassword` and `OpResetSecondFactor` from any principal.
+- `access.AttributionTemporaryPasswordSet` is removed: no key issues a temporary password.
+
+### 15. Create accounts without a password
+
+`account.NewUser.Password` and `authAdminUserCreate`'s `password` member are removed, so a body naming one is refused with 400 `auth_bad_request`, reason `unknown_field`, and no account is made. `CreateUser` makes an account with no sign-in method. A new account comes from an invite, or is created and then given a temporary password on your admin socket. In `@cplieger/access`, `NewUserRequest` loses `password`. `authAdminUserCreate`'s `Codes` lose `auth_busy`, `auth_breach_check_unavailable` and `auth_password_rejected`.
+
+### 16. Expect an admin unlink to keep the last way in
+
+`AdminUnlinkOIDC` (`authAdminOIDCUnlink`) now applies the last-method guard for every actor, the admin socket included: an unlink that would leave the account no method able to sign in now answers `account.ErrLastMethod`, 403 `auth_last_method`, and writes nothing. Its `Codes` list `auth_last_method`. To replace a link that is the account's only way in, call `AdminRelinkOIDC` on your admin socket, which leaves a temporary password.
+
+### 17. Drop the temporary password's issuer
+
+`access.TemporaryPassword` loses `IssuedByUser` and `IssuedByKey`, `account.Event` loses `IssuerUserID`, and the security log's `LogEntryView` loses `issuer_user_id`, since every issue now comes from the admin channel. A temporary password is no longer checked against its issuer when it is spent.
+
+- Store: a store that writes a temporary password field by field stops writing `IssuedByUser` and `IssuedByKey`; one that keeps the whole value needs nothing. `accesstest.StoreContract` no longer checks them. Old log entries keep their stored bytes, and the log view no longer shows the issuer.
+- A temporary password an admin session or key issued over HTTP before this release stays valid until it expires (24 hours by default, at most 7 days), without the issuer check. To void one early, issue a fresh temporary password for that account on the admin socket, which replaces it.
+
 ### What else changes
 
+- `Service.AdmitsSecurityLog(ctx, p)` answers whether `SecurityLog` admits `p`, with the same refusal, asking the `Policy` and reading no store, so an app that relays `accounts` events sends each one only to a recipient it admits ([Reading the log](security-log.md#reading-the-log)).
 - `accesshttp.Config.Audit` receives an event for every refusal made once a credential was read, on every route, where it received one only for the setup, sign-in, step-up, registration, invite, password and single sign-on routes. A route outside those flows names its events after itself, such as `authKeyCreate.failure` ([HTTP handlers](configuration.md#http-handlers)). A sink that counts every kind it receives also counts the new ones.
 - The log lines of `gate`, `accesshttp`, the session and key verifiers and the single sign-on key set name a failed call's error by its Go type as `err_class`, in place of `err` or `error`, the error's text, which a store's driver fills with connection strings and record data. An alert or a search that reads `err` or `error` on these lines reads `err_class`.
 - The refusal of an invalid `Rules.Scopes` entry names its position, and of an invalid `Rules.Provisioning.Role` names the field, where both quoted the value.

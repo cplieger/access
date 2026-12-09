@@ -89,12 +89,7 @@ func (a *recordingAccount) RemovePassword(_ context.Context, _ account.Client, _
 	return account.Issued{}, nil
 }
 
-func (a *recordingAccount) CreateUser(_ context.Context, _ account.Actor, in account.NewUser) (*access.User, error) {
-	a.record("authAdminUserCreate", in.Password)
-	return &access.User{ID: 2}, nil
-}
-
-func newService(t *testing.T) (*account.Service, *access.Authenticator) {
+func newService(t *testing.T) (*account.Service, *access.Authenticator, *accesstest.MemStore) {
 	t.Helper()
 	mem := accesstest.NewMemStore()
 	authn, err := access.New(mem, access.Config{})
@@ -121,7 +116,7 @@ func newService(t *testing.T) (*account.Service, *access.Authenticator) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
-	return svc, authn
+	return svc, authn, mem
 }
 
 // secretKeys are the request keys that carry a password or a token.
@@ -140,9 +135,19 @@ type secretCase struct {
 // secret-bearing request route; errs is handed every refusal.
 func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler, *recordingAccount, map[string]secretCase) {
 	t.Helper()
-	svc, authn := newService(t)
-	_, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice", Password: access.NewSecret(secretsPassword), Role: access.RoleAdmin})
+	svc, authn, mem := newService(t)
+	alice, err := svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice", Role: access.RoleAdmin})
 	if err != nil {
+		t.Fatal(err)
+	}
+	hasher, err := access.NewHasher(access.HasherConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alice.PasswordHash, err = hasher.Hash(t.Context(), secretsPassword); err != nil {
+		t.Fatal(err)
+	}
+	if err := mem.UpdateUser(t.Context(), alice); err != nil {
 		t.Fatal(err)
 	}
 	cfg := authn.Cookie()
@@ -166,7 +171,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 	}
 	// required is the route's own: a setup token is optional (Rules decides
 	// whether setup needs one), an absent current password is account's to
-	// refuse, and an admin may create a user with no password.
+	// refuse.
 	cases := map[string]secretCase{
 		"authSetupPassword":        {body: map[string]string{"token": "tok-setup", "username": "bob", "password": "pw-setup"}, want: []string{"tok-setup", "pw-setup"}, required: []string{"password"}},
 		"authSetupPasskeyBegin":    {body: map[string]string{"token": "tok-passkey", "username": "bob"}, want: []string{"tok-passkey"}},
@@ -178,7 +183,6 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		"authStepUpPassword":       {cookie: session, body: map[string]string{"password": "pw-stepup"}, want: []string{"pw-stepup"}, required: []string{"password"}},
 		"authPasswordSet":          {cookie: session, body: map[string]string{"current_password": "pw-current", "password": "pw-next"}, want: []string{"pw-current", "pw-next"}, required: []string{"password"}},
 		"authPasswordRemove":       {cookie: session, body: map[string]string{"current_password": "pw-removed"}, want: []string{"pw-removed"}},
-		"authAdminUserCreate":      {cookie: session, body: map[string]string{"username": "dave", "password": "pw-created", "role": "user"}, want: []string{"pw-created"}},
 	}
 	for _, rt := range h.Routes() {
 		if rt.Request == nil {

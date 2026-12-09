@@ -366,7 +366,7 @@ func txScenarios() []txScenario {
 		{name: "key_create_user", world: scoped, prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			k := w.usersKey(t)
 			return func(ctx context.Context) error {
-					_, err := w.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made", Password: access.NewSecret(goodPassword)})
+					_, err := w.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "made"})
 					return err
 				}, func(t *testing.T) {
 					u, found, _ := w.mem.UserByUsername(t.Context(), "made")

@@ -44,7 +44,7 @@ func TestKeyManagesUsers(t *testing.T) {
 	w := newAdminWorld(t, options{}, account.RolePolicy{})
 	k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
 	ctx := t.Context()
-	u1, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "Una", Password: access.NewSecret(goodPassword)})
+	u1, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "Una"})
 	if err != nil || u1.Role != access.RoleUser || u1.Username != "una" {
 		t.Fatalf("CreateUser from the key = %+v, %v; want RoleUser una", u1, err)
 	}
@@ -54,9 +54,6 @@ func TestKeyManagesUsers(t *testing.T) {
 	}
 	if _, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "two words"}); !errors.As(err, new(*account.UsernameError)) {
 		t.Errorf("an invalid name from the key = %v, want *UsernameError", err)
-	}
-	if _, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "pw", Password: access.NewSecret("password")}); !errors.As(err, new(*access.PasswordError)) {
-		t.Errorf("a weak password from the key = %v, want *access.PasswordError", err)
 	}
 	u2, err := w.f.svc.CreateUser(ctx, account.As(k.p), account.NewUser{Username: "victor"})
 	if err != nil {
@@ -272,10 +269,11 @@ func TestKeyChainStaysUser(t *testing.T) {
 	for _, keysAdminOnly := range []bool{false, true} {
 		w := newAdminWorld(t, options{}, account.RolePolicy{KeysAdminOnly: keysAdminOnly})
 		k := w.key(t, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-		u, err := w.f.svc.CreateUser(t.Context(), account.As(k.p), account.NewUser{Username: "uma", Password: access.NewSecret(goodPassword)})
+		u, err := w.f.svc.CreateUser(t.Context(), account.As(k.p), account.NewUser{Username: "uma"})
 		if err != nil {
 			t.Fatalf("CreateUser from the key = %v", err)
 		}
+		givePassword(t, w.f.mem, w.f.cfg.Hasher, u, goodPassword)
 		in, err := completed(w.f.svc.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "uma", Password: access.NewSecret(goodPassword)}))
 		if err != nil {
 			t.Fatalf("PasswordLogin(uma) = %v", err)

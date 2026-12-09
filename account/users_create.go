@@ -8,19 +8,18 @@ import (
 
 // NewUser is the input of CreateUser.
 type NewUser struct {
-	Password access.Secret // zero creates a user with no sign-in method
 	Username string
 	Role     access.Role // empty is access.RoleUser
 }
 
-// CreateUser creates a user for an admin principal, a ManageUsersScope key
-// or an out-of-band actor; a plain principal is access.ErrHTTPSRequired.
-// The username rule, the password rule when in.Password is set (zero: no
-// sign-in method) and Policy (OpCreateUser, ViaActor) on the user set read
-// inside the creating Update apply to all three. The hash runs first and
-// authorises nothing: a key is re-read inside the Update (key_not_current),
-// needs its current secret (key_retiring), creates a RoleUser only
-// (admin_target), and appends a created attribution with its LineageIDs.
+// CreateUser creates a user with no sign-in method, which SetTemporaryPassword
+// then gives a way in, for an admin principal, a ManageUsersScope key or an
+// out-of-band actor; a plain principal is access.ErrHTTPSRequired. The
+// username rule and Policy (OpCreateUser, ViaActor) on the user set read
+// inside the creating Update apply to all three. A key is re-read inside the
+// Update (key_not_current), needs its current secret (key_retiring), creates
+// a RoleUser only (admin_target), and appends a created attribution with its
+// LineageIDs.
 func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.User, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
 	if err != nil {
@@ -33,17 +32,13 @@ func (s *Service) CreateUser(ctx context.Context, a Actor, in NewUser) (*access.
 	if err != nil {
 		return nil, err
 	}
-	hash, err := s.initialPassword(ctx, r, username, in.Password)
-	if err != nil {
-		return nil, err
-	}
 	role := in.Role
 	if role == "" {
 		role = access.RoleUser
 	}
 	now := s.now()
 	base := access.User{
-		Username: username, PasswordHash: hash, Role: role, Enabled: true,
+		Username: username, Role: role, Enabled: true,
 		WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now,
 	}
 	var user access.User
@@ -90,16 +85,4 @@ func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 		return nil
 	}
 	return s.attribute(ctx, tx, user.ID, access.AttributionCreated, ua.key)
-}
-
-// initialPassword checks and hashes a new user's optional password; the
-// zero Secret is no password and the zero Hash.
-func (s *Service) initialPassword(ctx context.Context, r opRules, username string, pw access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	if pw.IsZero() {
-		return access.Hash{}, nil
-	}
-	if err := s.checkPassword(ctx, r, username, pw); err != nil {
-		return access.Hash{}, err
-	}
-	return s.hasher.Hash(ctx, pw.Reveal())
 }

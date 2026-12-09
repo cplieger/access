@@ -132,8 +132,8 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		if !slices.Equal(kinds, []account.EventKind{account.EventOIDCLinked, account.EventSignedIn}) {
 			t.Fatalf("events = %v, want oidc_linked then signed_in", kinds)
 		}
-		if ev := evs[0]; ev.UserID != alice.ID || ev.IssuerUserID != 0 || ev.KeyID != 0 {
-			t.Errorf("oidc_linked = %+v, want alice's, issued out of band", ev)
+		if ev := evs[0]; ev.UserID != alice.ID || ev.KeyID != 0 {
+			t.Errorf("oidc_linked = %+v, want alice's", ev)
 		}
 		if ev := evs[1]; ev.Method != access.MethodOIDC || ev.UserID != alice.ID {
 			t.Errorf("signed_in = %+v, want alice by oidc", ev)
@@ -151,26 +151,6 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		typed := strings.NewReplacer("0", "o", "1", "l").Replace(strings.ToLower(strings.ReplaceAll(secret, "-", " ")))
 		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "Alice", typed); err != nil {
 			t.Errorf("the secret typed %q for Alice = %v, want linked", typed, err)
-		}
-	})
-	// oidc_linked names the record's issuer.
-	t.Run("issuer_named", func(t *testing.T) {
-		t.Parallel()
-		f, root, alice := adminLinkFixture(t, pwOptions{}, nil)
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		secret := issueFor(t, f, account.As(f.sessionPrincipal(t, admin, time.Now())), alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
-			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
-		}
-		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
-		p, key := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
-		secret = issueFor(t, f, account.As(p), bob, account.TemporaryPasswordOptions{}).Password.Reveal()
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "bob-sub"), "bob", secret); err != nil {
-			t.Fatalf("LinkPendingOIDCByAdmin(bob) = %v", err)
-		}
-		evs := eventsOf(f.events, account.EventOIDCLinked)
-		if len(evs) != 2 || evs[0].IssuerUserID != admin.ID || evs[0].KeyID != 0 || evs[1].KeyID != key.ID || evs[1].IssuerUserID != 0 {
-			t.Errorf("oidc_linked = %+v, want admin's issue, then the key's", evs)
 		}
 	})
 	// An unknown name, a wrong secret, an expired one, the account's
@@ -328,25 +308,6 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); err != nil {
 			t.Errorf("alice's own link after the attacker's failures = %v, want linked", err)
 		}
-	})
-	// A match re-checks the record's issuer; a failure deletes
-	// the record and answers as a wrong secret.
-	t.Run("issuer_recheck", func(t *testing.T) {
-		t.Parallel()
-		f, _, alice := adminLinkFixture(t, pwOptions{}, nil)
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		secret := issueFor(t, f, account.As(f.sessionPrincipal(t, admin, time.Now())), alice, account.TemporaryPasswordOptions{}).Password.Reveal()
-		admin.Role = access.RoleUser
-		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
-			t.Fatalf("UpdateUser: %v", err)
-		}
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-sub"), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("the link after its issuer was demoted = %v, want ErrInvalidCredentials", err)
-		}
-		if _, found := tempRecord(t, f.mem, alice.ID); found {
-			t.Error("a failed issuer re-check left the record")
-		}
-		requireUnlinked(t, f, alice)
 	})
 	// A conflict is refused, never merged, writing nothing.
 	t.Run("identity_taken", func(t *testing.T) {
@@ -644,33 +605,6 @@ func TestAdminRelinkOIDC(t *testing.T) {
 			})
 		}
 	})
-	// A ManageUsersScope key relinks a regular user and is refused
-	// for an admin; a relink by a key whose key is then revoked no longer
-	// links.
-	t.Run("key", func(t *testing.T) {
-		t.Parallel()
-		f, root, alice := setup(t, account.SSOOnly, nil)
-		p, key := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		linkIdentity(t, f.mem, admin, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "admin"})
-		if _, err := f.svc.AdminRelinkOIDC(t.Context(), account.As(p), admin.ID, account.TemporaryPasswordOptions{}); reason(err) != "admin_target" {
-			t.Errorf("a key relinking an admin = %v, want admin_target", err)
-		}
-		issued, err := f.svc.AdminRelinkOIDC(t.Context(), account.As(p), alice.ID, account.TemporaryPasswordOptions{})
-		if err != nil {
-			t.Fatalf("AdminRelinkOIDC by a key = %v", err)
-		}
-		if rec, _ := tempRecord(t, f.mem, alice.ID); rec.IssuedByKey != key.ID {
-			t.Errorf("IssuedByKey = %d, want %d", rec.IssuedByKey, key.ID)
-		}
-		if err := f.mem.DeleteAPIKey(t.Context(), access.KeyRef{ID: key.ID, UserID: root.ID}); err != nil {
-			t.Fatalf("DeleteAPIKey: %v", err)
-		}
-		if err := f.adminLink(t, localClient, f.pendingFor(t, "alice-new"), "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("the secret after its key was revoked = %v, want ErrInvalidCredentials", err)
-		}
-		requireUnlinked(t, f, alice)
-	})
 	// With keep_keys the target's keys stay, with revoke_passkeys its
 	// passkeys go, and with neither the keys go and the passkeys stay.
 	t.Run("options", func(t *testing.T) {
@@ -706,33 +640,15 @@ func TestAdminRelinkOIDC(t *testing.T) {
 			})
 		}
 	})
-	// The issue's self_recovery refusal, the owner protection
-	// and the plain refusal, each before anything is written.
-	t.Run("refusals", func(t *testing.T) {
+	// An owner's link is replaced on the admin channel too.
+	t.Run("owner", func(t *testing.T) {
 		t.Parallel()
-		f, root, alice := setup(t, account.SSOOnly, nil)
+		f, root, _ := setup(t, account.SSOOnly, nil)
 		linkIdentity(t, f.mem, storedUser(t, f.mem, root.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "root"})
-		self := f.sessionPrincipal(t, root, time.Now())
-		if _, err := f.svc.AdminRelinkOIDC(t.Context(), account.As(self), root.ID, account.TemporaryPasswordOptions{}); reason(err) != account.ReasonSelfRecovery {
-			t.Errorf("relinking oneself = %v, want self_recovery", err)
+		if _, err := f.svc.AdminRelinkOIDC(t.Context(), socket, root.ID, account.TemporaryPasswordOptions{}); err != nil {
+			t.Fatalf("relinking the owner on the admin channel = %v, want nil", err)
 		}
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		if _, err := f.svc.AdminRelinkOIDC(t.Context(), account.As(f.sessionPrincipal(t, admin, time.Now())), root.ID, account.TemporaryPasswordOptions{}); reason(err) != "owner_target" {
-			t.Errorf("a non-owner admin relinking the owner = %v, want owner_target", err)
-		}
-		plainRoot := f.sessionPrincipal(t, root, time.Now())
-		plainRoot.Secure = false
-		if _, err := f.svc.AdminRelinkOIDC(t.Context(), account.As(plainRoot), alice.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Errorf("a plain relink = %v, want access.ErrHTTPSRequired", err)
-		}
-		for _, u := range []*access.User{root, alice} {
-			if storedUser(t, f.mem, u.ID).OIDC.IsZero() {
-				t.Errorf("a refused relink unlinked %s", u.Username)
-			}
-			if _, found := tempRecord(t, f.mem, u.ID); found {
-				t.Errorf("a refused relink stored a record for %s", u.Username)
-			}
-		}
+		requireUnlinked(t, f, root)
 	})
 }
 

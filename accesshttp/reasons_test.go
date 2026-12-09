@@ -33,7 +33,6 @@ var wantOwnReasons = []string{
 	// Proofs and second factors.
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",
-	"linked",
 	"mixed_credentials",
 	"full_sign_in",
 	"oidc_assurance", "oidc_multi_factor_unset",

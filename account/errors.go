@@ -163,7 +163,6 @@ const (
 	ReasonExpiryAfterParent  = "expiry_after_parent"
 	ReasonLineageTooDeep     = "lineage_too_deep"
 	ReasonPermissionNotAdmin = "permission_not_admin"
-	ReasonSelfRecovery       = "self_recovery" // an issue or reset of a principal's own factors
 	ReasonOtherUser          = "other_user"
 	ReasonTargetNotEligible  = "target_not_eligible"
 	ReasonUnknownOperation   = "unknown_operation"
@@ -198,7 +197,6 @@ func PolicyReasons() []string {
 		ReasonExpiryAfterParent,
 		ReasonLineageTooDeep,
 		ReasonPermissionNotAdmin,
-		ReasonSelfRecovery,
 		ReasonOtherUser,
 		ReasonTargetNotEligible,
 		ReasonUnknownOperation,

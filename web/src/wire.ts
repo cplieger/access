@@ -263,15 +263,13 @@ export const parseNewKeyRequest: Validator<NewKeyRequest> = object({
   expires_in_days: opt(int),
 });
 
-/** Without a password the user has no sign-in method. */
+/** The account is created with no sign-in method; the admin socket issues its temporary password. */
 export interface NewUserRequest {
   readonly username: string;
-  readonly password?: string;
   readonly role: Role;
 }
 export const parseNewUserRequest: Validator<NewUserRequest> = object({
   username: req(str),
-  password: opt(str),
   role: req(role),
 });
 
@@ -428,20 +426,6 @@ export interface InviteRequest {
 export const parseInviteRequest: Validator<InviteRequest> = object({
   role: req(role),
   hours: opt(int),
-});
-
-export interface TemporaryPasswordOptions {
-  /** Its lifetime: 24 hours when absent, at most 168. */
-  readonly ttl_hours?: number;
-  /** Also delete the user's passkeys, for a lost device that held them. */
-  readonly revoke_passkeys?: boolean;
-  /** Keep the user's API keys, which the issue otherwise revokes. */
-  readonly keep_keys?: boolean;
-}
-export const parseTemporaryPasswordOptions: Validator<TemporaryPasswordOptions> = object({
-  ttl_hours: opt(int),
-  revoke_passkeys: opt(bool),
-  keep_keys: opt(bool),
 });
 
 // Responses.
@@ -1044,25 +1028,6 @@ export const parseTokenResponse: Validator<TokenResponse> = object({
   expires_at: req(time),
 });
 
-/** password is the secret, XXXX-XXXX-XXXX-XXXX, shown once. */
-export interface TemporaryPasswordResponse {
-  readonly password: string;
-  readonly expires_at: string;
-  /** The address to name; else the admin's own origin. */
-  readonly https_origin?: string;
-  /** Single sign-on only keeps the user's methods: the copy is the admin link's. */
-  readonly dormant: boolean;
-  /** The user's own password was kept beside it (dormant only). */
-  readonly password_kept: boolean;
-}
-export const parseTemporaryPasswordResponse: Validator<TemporaryPasswordResponse> = object({
-  password: req(str),
-  expires_at: req(time),
-  https_origin: opt(str),
-  dormant: req(bool),
-  password_kept: req(bool),
-});
-
 /** One live invite; it carries neither the token nor its hash. */
 export interface TokenView {
   readonly purpose: TokenPurpose;
@@ -1119,8 +1084,6 @@ export interface LogEntryView {
   readonly session_ids?: readonly string[];
   readonly key_id?: number;
   readonly passkey_id?: number;
-  /** The issuing user of a withdrawn temporary password or of one an admin link spent. */
-  readonly issuer_user_id?: number;
   /** An sso_mode_changed entry's new and old mode. */
   readonly sso_mode?: SSOMode;
   readonly previous_sso_mode?: SSOMode;
@@ -1141,7 +1104,6 @@ export const parseLogEntryView: Validator<LogEntryView> = object({
   session_ids: opt(strings),
   key_id: opt(id),
   passkey_id: opt(id),
-  issuer_user_id: opt(id),
   sso_mode: opt(ssoMode),
   previous_sso_mode: opt(ssoMode),
   method: opt(method),
@@ -1289,7 +1251,6 @@ export const REASONS = [
   "second_factor_held",
   "totp_needs_password",
   "enable_without_second_factor",
-  "linked",
   "mixed_credentials",
   "full_sign_in",
   "oidc_assurance",
@@ -1310,7 +1271,6 @@ export const REASONS = [
   "expiry_after_parent",
   "lineage_too_deep",
   "permission_not_admin",
-  "self_recovery",
   "other_user",
   "target_not_eligible",
   "unknown_operation",

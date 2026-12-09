@@ -66,7 +66,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			return s.adminLinkPend(ctx, tx, j, u, &v, &link, set.Binding)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			return s.adminLinkIn(ctx, tx, j, u, &v.rec, &link)
+			return s.adminLinkIn(ctx, tx, j, u, &link)
 		},
 		fill: func(sess *access.Session) { sess.MultiFactor = v.multiFactor },
 	})
@@ -77,11 +77,10 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 	return in, nil
 }
 
-// adminLinkVerify is what an admin link's verify found: the named user, the
-// record hash its secret matched, and the record its success Update re-read.
+// adminLinkVerify is what an admin link's verify found: the named user and
+// the record hash its secret matched.
 type adminLinkVerify struct {
 	verified access.Hash
-	rec      access.TemporaryPassword
 	userID   int64
 	// multiFactor is Rules.proves on the link's claims under the Rules
 	// adminLinkPend read.
@@ -145,14 +144,12 @@ func (s *Service) adminLinkHash(ctx context.Context, canonical string, v *adminL
 
 // adminLinkUserIn is the head of the admin link's success Update: the
 // verified record re-read, then a user who is no owner, under SSOOnly; any
-// other answer is ErrInvalidCredentials, writing nothing. It keeps the
-// record in v.
+// other answer is ErrInvalidCredentials, writing nothing.
 func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify) (*access.User, error) {
-	u, rec, err := s.liveTemporaryIn(ctx, tx, v.userID, v.verified)
+	u, _, err := s.liveTemporaryIn(ctx, tx, v.userID, v.verified)
 	if err != nil {
 		return nil, err
 	}
-	v.rec = rec
 	mode, err := storedMode(ctx, tx)
 	switch {
 	case err != nil:
@@ -164,20 +161,12 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 }
 
 // adminLinkPend decides, after the record re-read, whether the admin link
-// of link's identity to u goes on: the issuer re-check, whose failure deletes
-// v's record and answers as a wrong secret; then, under the Rules at binding
-// read in tx, link's cookie unlapsed (errPendingEnded), its proof fresh
+// of link's identity to u goes on, under the Rules at binding read in tx:
+// link's cookie unlapsed (errPendingEnded), its proof fresh
 // (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
 // ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken. It sets
 // v.multiFactor under those Rules.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, v *adminLinkVerify, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
-	current, err := s.temporaryIssuerCurrent(ctx, tx, &v.rec, u)
-	switch {
-	case err != nil:
-		return nil, nil, err
-	case !current:
-		return nil, ErrInvalidCredentials, tx.DeleteTemporaryPassword(ctx, u.ID)
-	}
 	rules, err := s.commitRules(binding)
 	if err != nil {
 		return nil, err, nil
@@ -209,9 +198,9 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 }
 
 // adminLinkIn is the admin link's write for u: the link to link's
-// identity, rec spent, and EventOIDCLinked naming rec's issuer. The account's other local methods stay as the mode keeps
-// them, dormant.
-func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, rec *access.TemporaryPassword, link *pendingLink) error {
+// identity, the temporary password spent, and EventOIDCLinked. The
+// account's other local methods stay as the mode keeps them, dormant.
+func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink) error {
 	u.OIDC, u.UpdatedAt = link.identity(), s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
@@ -219,17 +208,20 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
 		return err
 	}
-	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: u.ID, IssuerUserID: rec.IssuedByUser, KeyID: rec.IssuedByKey})
+	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: u.ID})
 	return nil
 }
 
 // AdminRelinkOIDC is AdminUnlinkOIDC then SetTemporaryPassword on userID in
-// one Update, under both their Policies and checks, so a refusal of either
-// writes nothing; an unlinked user is ErrNotFound. The issue sees the
-// unlinked row: under SSOOnly it keeps the dormant methods beside a record
-// for the admin link, and under the other modes it replaces them.
+// one Update, for an out-of-band actor only (out_of_band_only before any
+// store call), under both their Policies, so a refusal of either writes
+// nothing; an unlinked user is ErrNotFound. It replaces a link that is the
+// account's only method, since the temporary password it leaves is the
+// way back in. The issue sees the unlinked row: under SSOOnly it keeps the
+// dormant methods beside a record for the admin link, and under the other
+// modes it replaces them.
 func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in TemporaryPasswordOptions) (IssuedTemporaryPassword, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	r, iss, err := s.prepareIssue(ctx, a, userID, in)
+	r, iss, err := s.prepareIssue(ctx, a, in)
 	if err != nil {
 		return IssuedTemporaryPassword{}, err
 	}
@@ -238,8 +230,7 @@ func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in
 		if unlinkErr != nil {
 			return unlinkErr
 		}
-		ua, _, issueErr := s.issueTargetIn(ctx, tx, j, a, userID)
-		if issueErr != nil {
+		if _, issueErr := s.adminTargetIn(ctx, tx, OpSetTemporaryPassword, a, userID); issueErr != nil {
 			return issueErr
 		}
 		mode, modeErr := storedMode(ctx, tx)
@@ -249,7 +240,7 @@ func (s *Service) AdminRelinkOIDC(ctx context.Context, a Actor, userID int64, in
 		if writeErr := s.unlinkWriteIn(ctx, tx, j, a, target); writeErr != nil {
 			return writeErr
 		}
-		return s.issueWriteIn(ctx, tx, j, a, &ua, target, iss, mode)
+		return s.issueWriteIn(ctx, tx, j, a, target, iss, mode)
 	})
 	if err != nil {
 		return IssuedTemporaryPassword{}, err

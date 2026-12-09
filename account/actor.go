@@ -64,6 +64,15 @@ func (a Actor) OutOfBandChannel() (string, bool) { //nolint:gocritic // hugePara
 func (a Actor) isZero() bool      { return a.kind == actorAnonymous } //nolint:gocritic // hugeParam: as Principal
 func (a Actor) isOutOfBand() bool { return a.kind == actorOutOfBand } //nolint:gocritic // hugeParam: as Principal
 
+// outOfBandOnly is the head of an admin-channel verb, before any store
+// call: any actor but an out-of-band one is refused for op.
+func outOfBandOnly(op Operation, a Actor) error { //nolint:gocritic // hugeParam: as Principal
+	if a.isOutOfBand() {
+		return nil
+	}
+	return &PolicyError{Op: op, Reason: ReasonOutOfBandOnly}
+}
+
 // user returns a principal actor's user, never nil when ok.
 func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam: as Principal
 	if a.kind != actorPrincipal || a.principal.User == nil {

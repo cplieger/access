@@ -391,7 +391,7 @@ func endForbiddenSessions(ctx context.Context, tx Tx, u *access.User) ([]string,
 
 // withdrawDormant deletes, inside tx, userID's temporary password when it
 // is Dormant, for a change that makes the user's methods usable, and
-// journals EventTemporaryPasswordWithdrawn with its issuer.
+// journals EventTemporaryPasswordWithdrawn.
 func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID int64, actor EventActor) error {
 	rec, found, err := tx.TemporaryPasswordByUserID(ctx, userID)
 	if err != nil || !found || !rec.Dormant {
@@ -400,10 +400,7 @@ func (s *Service) withdrawDormant(ctx context.Context, tx Tx, j *journal, userID
 	if err := tx.DeleteTemporaryPassword(ctx, userID); err != nil {
 		return err
 	}
-	j.add(Event{
-		Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID,
-		IssuerUserID: rec.IssuedByUser, KeyID: rec.IssuedByKey, Actor: actor,
-	})
+	j.add(Event{Kind: EventTemporaryPasswordWithdrawn, At: s.now(), UserID: userID, Actor: actor})
 	return nil
 }
 

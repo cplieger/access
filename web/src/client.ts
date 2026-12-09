@@ -28,7 +28,6 @@ import {
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
   parseTokenResponse,
-  parseTemporaryPasswordResponse,
   parseTokenView,
   parseUserView,
   parseWebAuthnSignals,
@@ -37,8 +36,6 @@ import type {
   CeremonyResponse,
   InviteAcceptRequest,
   InviteRequest,
-  TemporaryPasswordOptions,
-  TemporaryPasswordResponse,
   KeyCreatedResponse,
   KeyView,
   LoginRequest,
@@ -284,19 +281,8 @@ export interface AuthClient {
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
   adminApplySSO(mode: SSOMode): Promise<ApiResult<void>>;
   adminDeleteUser(id: number): Promise<ApiResult<void>>;
-  /** Removes the user's identity-provider link and ends all their sessions. */
+  /** Removes the user's identity-provider link and ends all their sessions; refused as auth_last_method when the link is the only way in. */
   adminUnlinkOIDC(id: number): Promise<ApiResult<void>>;
-  /** Unlinks the user and issues the temporary password the admin link takes, in one step. */
-  adminRelinkOIDC(
-    id: number,
-    options: TemporaryPasswordOptions,
-  ): Promise<ApiResult<TemporaryPasswordResponse>>;
-  adminTemporaryPassword(
-    id: number,
-    options: TemporaryPasswordOptions,
-  ): Promise<ApiResult<TemporaryPasswordResponse>>;
-  /** Deletes the user's authenticator app and recovery code and ends their sessions; password and passkeys stay. */
-  adminResetSecondFactor(id: number): Promise<ApiResult<void>>;
   adminInvite(r: InviteRequest): Promise<ApiResult<TokenResponse>>;
   adminTokens(): Promise<ApiResult<readonly TokenView[]>>;
   adminKeys(): Promise<ApiResult<readonly KeyView[]>>;
@@ -481,15 +467,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminApplySSO: (mode) => empty("PUT", p("/sso"), { mode }),
     adminDeleteUser: (id) => empty("DELETE", p(`/users/${String(id)}`)),
     adminUnlinkOIDC: (id) => empty("DELETE", p(`/users/${String(id)}/oidc`)),
-    adminRelinkOIDC: (id, options) =>
-      json("POST", p(`/users/${String(id)}/oidc/relink`), parseTemporaryPasswordResponse, {
-        body: options,
-      }),
-    adminTemporaryPassword: (id, options) =>
-      json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
-        body: options,
-      }),
-    adminResetSecondFactor: (id) => empty("DELETE", p(`/users/${String(id)}/second-factor`)),
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),
     adminKeys: () => json("GET", p("/admin/apikeys"), keyList),

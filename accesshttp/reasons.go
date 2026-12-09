@@ -42,7 +42,6 @@ const (
 	// ReasonEnableWithoutSecondFactor is auth_second_factor_required: an
 	// admin turning the rule on holds no usable second factor.
 	ReasonEnableWithoutSecondFactor = "enable_without_second_factor"
-	ReasonLinked                    = "linked" // auth_sso_only: a temporary password for a linked account
 	// ReasonMixedCredentials is auth_bad_request: a session cookie and a
 	// Bearer credential on one request.
 	ReasonMixedCredentials = failreason.MixedCredentials
@@ -66,7 +65,7 @@ var ownReasons = []string{
 	ReasonReenableNeedsOtherMethod, ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonLinked, ReasonMixedCredentials, ReasonFullSignIn,
+	ReasonEnableWithoutSecondFactor, ReasonMixedCredentials, ReasonFullSignIn,
 	ReasonOIDCAssurance, ReasonOIDCMultiFactorUnset,
 }
 

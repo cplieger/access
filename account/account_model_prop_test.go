@@ -316,19 +316,20 @@ func requireErr(rt *rapid.T, what string, err, want error) {
 func (m *accountModel) createUser(rt *rapid.T) {
 	role := rapid.SampledFrom([]access.Role{access.RoleUser, access.RoleAdmin}).Draw(rt, "role")
 	var pw string
-	var secret access.Secret
 	if rapid.Bool().Draw(rt, "withPassword") {
 		pw = m.newPassword()
-		secret = access.NewSecret(pw)
 	}
 	actor := socket
 	if admins := m.sessionsWhere(adminSession); len(admins) > 0 && rapid.Bool().Draw(rt, "bySession") {
 		actor = account.As(m.principal(rt, rapid.SampledFrom(admins).Draw(rt, "admin")))
 	}
 	name := fmt.Sprintf("user%d", m.next())
-	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Password: secret, Role: role})
+	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Role: role})
 	if err != nil {
 		rt.Fatalf("CreateUser(%s, %s) = %v", name, role, err)
+	}
+	if pw != "" {
+		givePassword(m.t, m.f.mem, modelHasher{}, u, pw)
 	}
 	m.users[u.ID] = &modelUser{name: name, password: pw, role: role, id: u.ID, enabled: true}
 }

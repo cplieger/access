@@ -381,12 +381,12 @@ var refutedReasons = func() []refutedReason {
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
 		"authSetupPassword", "authSetupPasskeyFinish", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
-		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminOIDCRelink",
-		"authAdminTemporaryPassword", "authAdminSecondFactorReset", "authAdminTokens", "authAdminSecurityLog")
+		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink",
+		"authAdminTokens", "authAdminSecurityLog")
 	add(access.CodeForbidden, "owner_role", ownerRoleRefuted,
-		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
+		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
-		"authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
+		"authAdminOIDCUnlink")
 	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
 	return out

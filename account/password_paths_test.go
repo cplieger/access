@@ -44,13 +44,6 @@ var passwordPaths = []passwordPath{
 			return err
 		}
 	}},
-	{name: "CreateUser", arrange: func(t *testing.T, f *sfFixture) func(string) error {
-		mustOwner(t, f.mem, "root")
-		return func(pw string) error {
-			_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("cli"), account.NewUser{Username: "alice", Password: access.NewSecret(pw)})
-			return err
-		}
-	}},
 	{name: "SetPassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)

@@ -422,8 +422,6 @@ const (
 	AttributionInviteAccepted AttributionAction = "invite_accepted" // a key-issued invite created the user
 	AttributionEnabled        AttributionAction = "enabled"         // UpdateUser by a key re-enabled the user
 	AttributionDisabled       AttributionAction = "disabled"        // UpdateUser by a key disabled the user
-	// AttributionTemporaryPasswordSet is SetTemporaryPassword by a key.
-	AttributionTemporaryPasswordSet AttributionAction = "temporary_password_set"
 )
 
 // KeyAttribution is one append-only record that a key acted on a user. It
@@ -492,28 +490,22 @@ func (c RecoveryCode) LogValue() slog.Value {
 	)
 }
 
-// TemporaryPassword is an admin-issued, single-use password, one per user,
-// kept apart from [User.PasswordHash], so a store that drops it fails
-// closed. IssuedByUser is the issuing admin and IssuedByKey the issuing API
-// key; both are zero for an out-of-band issue. Dormant marks one issued
-// while the user's local methods were dormant, whose one use is the admin
-// link.
+// TemporaryPassword is a single-use password an admin issued on the admin
+// channel, one per user, kept apart from [User.PasswordHash], so a store
+// that drops it fails closed. Dormant marks one issued while the user's
+// local methods were dormant, whose one use is the admin link.
 type TemporaryPassword struct {
-	CreatedAt    time.Time
-	ExpiresAt    time.Time
-	Hash         Hash `json:"-"`
-	UserID       int64
-	IssuedByUser int64
-	IssuedByKey  int64
-	Dormant      bool
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Hash      Hash `json:"-"`
+	UserID    int64
+	Dormant   bool
 }
 
 // LogValue emits every field but Hash.
-func (p TemporaryPassword) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a TemporaryPassword value too
+func (p TemporaryPassword) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("user_id", p.UserID),
-		slog.Int64("issued_by_user", p.IssuedByUser),
-		slog.Int64("issued_by_key", p.IssuedByKey),
 		slog.Bool("dormant", p.Dormant),
 		slog.Time("created_at", p.CreatedAt),
 		slog.Time("expires_at", p.ExpiresAt),

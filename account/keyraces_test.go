@@ -279,7 +279,7 @@ var (
 	createUserWrite = keyWrite{
 		name: "CreateUser", scope: scopeUsers,
 		run: func(t *testing.T, e *raceEnv) error {
-			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie", Password: access.NewSecret(goodPassword)})
+			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie"})
 			return err
 		},
 		produced: func(t *testing.T, e *raceEnv) int {

@@ -45,9 +45,7 @@ func adminScenarios() map[scenarioKey]scenario {
 	}
 	aliceID := func(t *testing.T, e *env) string { return e.userID(t, "alice") }
 	missing := func(*testing.T, *env) string { return missingUserID }
-	newUser := func(name, password string) string {
-		return `{"username":"` + name + `","password":"` + password + `","role":"user"}`
-	}
+	newUser := func(name string) string { return `{"username":"` + name + `","role":"user"}` }
 	enable := `{"enabled":false}`
 
 	for _, name := range []string{"authAdminUsers", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"} {
@@ -60,17 +58,10 @@ func adminScenarios() map[scenarioKey]scenario {
 	}}
 
 	const create = "authAdminUserCreate"
-	out[scenarioKey{create, access.CodeForbidden}] = byAlice(create, newUser("carol", testPassword))
-	out[scenarioKey{create, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := byRoot(create, missing, newUser("carol", testPassword))(t, e)
-		e.holdBudget(t)
-		return r
-	}}
-	out[scenarioKey{create, access.CodeUnavailable}] = closing(envOptions{}, byRoot(create, missing, newUser("carol", testPassword)))
-	out[scenarioKey{create, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(create, missing, newUser("", testPassword))}
-	out[scenarioKey{create, access.CodeUsernameTaken}] = scenario{arrange: byRoot(create, missing, newUser("alice", testPassword))}
-	out[scenarioKey{create, access.CodePasswordRejected}] = scenario{arrange: byRoot(create, missing, newUser("carol", "short"))}
-	out[scenarioKey{create, access.CodeBreachCheckUnavailable}] = scenario{opts: breachDown, arrange: byRoot(create, missing, newUser("carol", testPassword))}
+	out[scenarioKey{create, access.CodeForbidden}] = byAlice(create, newUser("carol"))
+	out[scenarioKey{create, access.CodeUnavailable}] = closing(envOptions{}, byRoot(create, missing, newUser("carol")))
+	out[scenarioKey{create, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(create, missing, newUser(""))}
+	out[scenarioKey{create, access.CodeUsernameTaken}] = scenario{arrange: byRoot(create, missing, newUser("alice"))}
 
 	const update, del = "authAdminUserUpdate", "authAdminUserDelete"
 	out[scenarioKey{update, access.CodeForbidden}] = byAlice(update, enable)
@@ -91,43 +82,15 @@ func adminScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{unlinkOIDC, access.CodeForbidden}] = byAlice(unlinkOIDC, "")
 	out[scenarioKey{unlinkOIDC, access.CodeUnavailable}] = closing(envOptions{}, byRoot(unlinkOIDC, aliceID, ""))
 	out[scenarioKey{unlinkOIDC, access.CodeNotFound}] = scenario{arrange: byRoot(unlinkOIDC, aliceID, "")}
-
-	const temp = "authAdminTemporaryPassword"
-	out[scenarioKey{temp, access.CodeForbidden}] = byAlice(temp, `{}`)
-	out[scenarioKey{temp, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := byRoot(temp, aliceID, `{}`)(t, e)
-		e.holdBudget(t)
-		return r
-	}}
-	out[scenarioKey{temp, access.CodeUnavailable}] = closing(envOptions{}, byRoot(temp, aliceID, `{}`))
-	out[scenarioKey{temp, access.CodeBadRequest}] = scenario{arrange: byRoot(temp, aliceID, `{"ttl_hours":169}`)}
-	out[scenarioKey{temp, access.CodeNotFound}] = scenario{arrange: byRoot(temp, missing, `{}`)}
-	out[scenarioKey{temp, access.CodeSSOOnly}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := byRoot(temp, aliceID, `{}`)(t, e)
-		e.keepDormant(t, "alice")
-		return r
-	}}
-
-	const relink = "authAdminOIDCRelink"
-	linkedAlice := func(t *testing.T, e *env) string {
-		e.linkUser(t, "alice", idpIdentity(testIssuer))
+	// alice's link is her only way in once her password is gone.
+	out[scenarioKey{unlinkOIDC, access.CodeLastMethod}] = scenario{arrange: byRoot(unlinkOIDC, func(t *testing.T, e *env) string {
+		alice := e.user(t, "alice")
+		alice.PasswordHash, alice.OIDC = access.Hash{}, idpIdentity(testIssuer)
+		if err := e.mem.UpdateUser(t.Context(), alice); err != nil {
+			t.Fatalf("UpdateUser(alice): %v", err)
+		}
 		return e.userID(t, "alice")
-	}
-	out[scenarioKey{relink, access.CodeForbidden}] = byAlice(relink, `{}`)
-	out[scenarioKey{relink, access.CodeBusy}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		r := byRoot(relink, linkedAlice, `{}`)(t, e)
-		e.holdBudget(t)
-		return r
-	}}
-	out[scenarioKey{relink, access.CodeUnavailable}] = closing(envOptions{}, byRoot(relink, linkedAlice, `{}`))
-	out[scenarioKey{relink, access.CodeBadRequest}] = scenario{arrange: byRoot(relink, linkedAlice, `{"ttl_hours":169}`)}
-	out[scenarioKey{relink, access.CodeNotFound}] = scenario{arrange: byRoot(relink, aliceID, `{}`)}
-
-	const reset = "authAdminSecondFactorReset"
-	out[scenarioKey{reset, access.CodeForbidden}] = byAlice(reset, "")
-	out[scenarioKey{reset, access.CodeUnavailable}] = closing(envOptions{}, byRoot(reset, aliceID, ""))
-	// alice holds no TOTP and no recovery code.
-	out[scenarioKey{reset, access.CodeNotFound}] = scenario{arrange: byRoot(reset, aliceID, "")}
+	}, "")}
 
 	const invite = "authAdminInvite"
 	inviteBody := func(n int) string { return `{"role":"user","hours":` + strconv.Itoa(n) + `}` }

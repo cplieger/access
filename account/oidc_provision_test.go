@@ -406,15 +406,16 @@ func (p togglePolicy) Authorize(ctx context.Context, d account.Decision) error {
 	return account.RolePolicy{}.Authorize(ctx, d)
 }
 
-// TestAdminUnlinkOIDC: an admin or OutOfBand removes a link
-// with no last-method guard, ending every session of the user.
+// TestAdminUnlinkOIDC: an admin or OutOfBand removes a link from an
+// account that keeps its password, ending every session of the user
+// (TestAdminUnlinkKeepsLastMethod pins the refusal without one).
 func TestAdminUnlinkOIDC(t *testing.T) {
 	t.Parallel()
 	setup := func(t *testing.T, policy account.Policy) (*oidcFixture, *access.User, *access.User) {
 		t.Helper()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{options: keyOptions(options{}, policy)})
-		root := mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, nil, "alice", "")
+		root := passwordOwner(t, f.pwFixture, "root")
+		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		linkIdentity(t, f.mem, alice, f.rig.identity())
 		return f, root, alice
 	}
@@ -426,7 +427,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 		a, b := putSession(t, f.mem, sso), putSession(t, f.mem, liveSession(t, alice))
 		p := f.sessionPrincipal(t, root, time.Now())
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(p), alice.ID); err != nil {
-			t.Fatalf("AdminUnlinkOIDC of an OIDC-only user = %v, want nil: no last-method guard", err)
+			t.Fatalf("AdminUnlinkOIDC of a user keeping a password = %v, want nil", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; !got.IsZero() {
 			t.Errorf("link = %+v, want none", got)
@@ -498,7 +499,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
-		owner := mustOwner(t, f.mem, "owner")
+		owner := passwordOwner(t, f.pwFixture, "owner")
 		linkIdentity(t, f.mem, owner, f.rig.identity())
 		if err := f.svc.AdminUnlinkOIDC(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), owner.ID); reason(err) != account.ReasonOutOfBandOnly {
 			t.Errorf("the owner's own AdminUnlinkOIDC = %v, want out_of_band_only", err)

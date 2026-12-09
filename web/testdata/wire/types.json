@@ -472,10 +472,6 @@
       "name": "username"
     },
     {
-      "name": "password",
-      "optional": true
-    },
-    {
       "name": "role",
       "values": [
         "admin",
@@ -1018,10 +1014,6 @@
           "optional": true
         },
         {
-          "name": "issuer_user_id",
-          "optional": true
-        },
-        {
           "name": "trusted",
           "optional": true
         }
@@ -1434,38 +1426,6 @@
     {
       "name": "current_code",
       "optional": true
-    }
-  ],
-  "TemporaryPasswordOptions": [
-    {
-      "name": "ttl_hours",
-      "optional": true
-    },
-    {
-      "name": "revoke_passkeys",
-      "optional": true
-    },
-    {
-      "name": "keep_keys",
-      "optional": true
-    }
-  ],
-  "TemporaryPasswordResponse": [
-    {
-      "name": "expires_at"
-    },
-    {
-      "name": "password"
-    },
-    {
-      "name": "https_origin",
-      "optional": true
-    },
-    {
-      "name": "dormant"
-    },
-    {
-      "name": "password_kept"
     }
   ],
   "TicketRequest": [

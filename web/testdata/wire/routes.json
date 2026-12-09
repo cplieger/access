@@ -637,7 +637,7 @@
     "path": "{prefix}/users",
     "kind": "json",
     "array": false,
-    "doc": "Creates an account."
+    "doc": "Creates an account with no sign-in method."
   },
   {
     "request": "UserUpdateRequest",
@@ -697,37 +697,7 @@
     "path": "{prefix}/users/{id}/oidc",
     "kind": "json",
     "array": false,
-    "doc": "Unlinks an account's single sign-on identity."
-  },
-  {
-    "request": "TemporaryPasswordOptions",
-    "response": "TemporaryPasswordResponse",
-    "name": "authAdminOIDCRelink",
-    "method": "POST",
-    "path": "{prefix}/users/{id}/oidc/relink",
-    "kind": "json",
-    "array": false,
-    "doc": "Unlinks an account's single sign-on identity, issues it a temporary password and answers it once."
-  },
-  {
-    "request": "TemporaryPasswordOptions",
-    "response": "TemporaryPasswordResponse",
-    "name": "authAdminTemporaryPassword",
-    "method": "POST",
-    "path": "{prefix}/users/{id}/temporary-password",
-    "kind": "json",
-    "array": false,
-    "doc": "Issues an account a temporary password and answers it once."
-  },
-  {
-    "request": null,
-    "response": null,
-    "name": "authAdminSecondFactorReset",
-    "method": "DELETE",
-    "path": "{prefix}/users/{id}/second-factor",
-    "kind": "json",
-    "array": false,
-    "doc": "Deletes an account's authenticator app and recovery code and ends its sessions."
+    "doc": "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in."
   },
   {
     "request": "InviteRequest",

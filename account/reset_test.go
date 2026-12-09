@@ -130,17 +130,12 @@ func TestResetSecondFactor(t *testing.T) {
 	t.Run("nothing_held", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
+		mustOwner(t, f.mem, "root")
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sess := putSession(t, f.mem, liveSession(t, u))
 		putFailure(t, f, u, access.MethodTOTP, false)
-		for name, a := range map[string]account.Actor{
-			"out_of_band": account.OutOfBand("cli"),
-			"admin":       account.As(f.sessionPrincipal(t, root, time.Now())),
-		} {
-			if err := f.svc.ResetSecondFactor(t.Context(), a, u.ID); !errors.Is(err, account.ErrNotFound) {
-				t.Errorf("%s: a reset of a user holding no second factor = %v, want ErrNotFound", name, err)
-			}
+		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("a reset of a user holding no second factor = %v, want ErrNotFound", err)
 		}
 		if got := sessionsOf(t, f.mem, u.ID); len(got) != 1 || got[0].ID != sess.ID {
 			t.Errorf("sessions = %+v, want alice's one session kept", got)
@@ -155,26 +150,18 @@ func TestResetSecondFactor(t *testing.T) {
 			t.Errorf("a reset of a missing user = %v, want ErrNotFound", err)
 		}
 	})
-	// A refused actor's refusal comes before the existence
-	// answer, so a refusal never tells a held factor from none.
+	// A Policy refusal comes before the existence answer, so a refusal
+	// never tells a held factor from none.
 	t.Run("refusal_before_existence", func(t *testing.T) {
 		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		bob := mustUser(t, f.mem, "bob", access.RoleUser)
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
+		f := issueFixture(t, account.Rules{}, refuseAll{})
 		held := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		storeTOTP(t, f.mem, held)
 		none := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
-		bp := account.As(f.sessionPrincipal(t, bob, time.Now()))
 		for name, id := range map[string]int64{"held": held.ID, "none": none.ID, "missing": 1 << 40} {
-			if err := f.svc.ResetSecondFactor(t.Context(), bp, id); reason(err) != account.ReasonNotAdmin {
-				t.Errorf("a regular user's reset of %s = %v, want not_admin", name, err)
+			if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), id); reason(err) != "refuse_all" {
+				t.Errorf("a refused reset of %s = %v, want refuse_all", name, err)
 			}
-		}
-		key := account.As(f.keyPrincipal(t, root, scopeUsers))
-		if err := f.svc.ResetSecondFactor(t.Context(), key, admin.ID); reason(err) != account.ReasonAdminTarget {
-			t.Errorf("a key's reset of an admin holding nothing = %v, want admin_target", err)
 		}
 		if _, found := totpRecord(t, f.mem, held.ID); !found {
 			t.Error("a refused reset deleted the TOTP record")
@@ -182,10 +169,11 @@ func TestResetSecondFactor(t *testing.T) {
 	})
 }
 
-// TestResetSecondFactorWho checks the actors: Admidio
-// GHSA-rh3w-4ccx-prf9 (an inverted reset authorization let a non-admin
-// strip an admin's TOTP), a test per role, and snipe-it
-// GHSA-mr8g-2mj4-pcq2 (admin-only and never self-targeted).
+// TestResetSecondFactorWho checks the admin channel's reset of an owner
+// and a regular user alike: Admidio GHSA-rh3w-4ccx-prf9 (an inverted reset
+// authorization let a non-admin strip an admin's TOTP) and snipe-it
+// GHSA-mr8g-2mj4-pcq2 (never self-targeted) cannot arise, since no
+// principal reaches the reset (TestRecoveryVerbsOutOfBandOnly).
 func TestResetSecondFactorWho(t *testing.T) {
 	t.Parallel()
 	enrolled := func(t *testing.T, f *sfFixture, name string, role access.Role) *access.User {
@@ -195,121 +183,34 @@ func TestResetSecondFactorWho(t *testing.T) {
 		storeRecoveryCode(t, f.mem, u)
 		return u
 	}
-	t.Run("self", func(t *testing.T) {
+	t.Run("owner_and_user", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		storeTOTP(t, f.mem, root)
-		for name, p := range map[string]access.Principal{
-			"session": f.sessionPrincipal(t, root, time.Now()),
-			"key":     f.keyPrincipal(t, root, scopeUsers),
-		} {
-			if err := f.svc.ResetSecondFactor(t.Context(), account.As(p), root.ID); reason(err) != account.ReasonSelfRecovery {
-				t.Errorf("%s: a reset of oneself = %v, want self_recovery", name, err)
+		alice := enrolled(t, f, "alice", access.RoleUser)
+		for _, u := range []*access.User{root, alice} {
+			if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), u.ID); err != nil {
+				t.Errorf("an out-of-band reset of %s = %v, want nil", u.Username, err)
+			}
+			if !secondFactorGone(t, f.mem, u) {
+				t.Errorf("the reset left %s's records", u.Username)
 			}
 		}
-		if _, found := totpRecord(t, f.mem, root.ID); !found {
-			t.Error("a refused self reset deleted the TOTP record")
+		if evs := eventsOf(f.events, account.EventSecondFactorReset); len(evs) != 2 || evs[0].Actor.OutOfBand != "cli" || evs[1].Actor.OutOfBand != "cli" {
+			t.Errorf("second_factor_reset = %+v, want two by the cli channel", evs)
 		}
 	})
-	t.Run("roles", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		admin := enrolled(t, f, "admin", access.RoleAdmin)
-		bob := enrolled(t, f, "bob", access.RoleUser)
-		alice := enrolled(t, f, "alice", access.RoleUser)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.sessionPrincipal(t, bob, time.Now())), admin.ID); reason(err) != account.ReasonNotAdmin {
-			t.Errorf("a regular user's reset of an admin = %v, want not_admin", err)
-		}
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.sessionPrincipal(t, bob, time.Now())), alice.ID); reason(err) != account.ReasonNotAdmin {
-			t.Errorf("a regular user's reset of a regular user = %v, want not_admin", err)
-		}
-		if secondFactorGone(t, f.mem, admin) || secondFactorGone(t, f.mem, alice) {
-			t.Fatal("a refused reset deleted a record")
-		}
-		p := f.sessionPrincipal(t, admin, time.Now())
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(p), alice.ID); err != nil {
-			t.Fatalf("an admin's reset of a regular user = %v, want nil", err)
-		}
-		if evs := eventsOf(f.events, account.EventSecondFactorReset); len(evs) != 1 || evs[0].Actor.SessionID != p.SessionID {
-			t.Errorf("second_factor_reset = %+v, want one by the admin's session", evs)
-		}
-		if !secondFactorGone(t, f.mem, alice) {
-			t.Error("the admin's reset left alice's records")
-		}
-	})
-	// Only another owner or OutOfBand resets an owner.
-	t.Run("owner_target", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		storeTOTP(t, f.mem, root)
-		second := mustOwner(t, f.mem, "second")
-		storeTOTP(t, f.mem, second)
-		admin := mustUser(t, f.mem, "admin", access.RoleAdmin)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.sessionPrincipal(t, admin, time.Now())), root.ID); reason(err) != account.ReasonOwnerTarget {
-			t.Errorf("an admin's reset of an owner = %v, want owner_target", err)
-		}
-		if _, found := totpRecord(t, f.mem, root.ID); !found {
-			t.Error("the refused reset deleted the owner's TOTP record")
-		}
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.sessionPrincipal(t, second, time.Now())), root.ID); err != nil {
-			t.Errorf("another owner's reset of an owner = %v, want nil", err)
-		}
-		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), second.ID); err != nil {
-			t.Errorf("an out-of-band reset of an owner = %v, want nil", err)
-		}
-	})
-	// A manage_users key resets a regular user only (admin_target).
-	t.Run("key", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		admin := enrolled(t, f, "admin", access.RoleAdmin)
-		alice := enrolled(t, f, "alice", access.RoleUser)
-		p, key := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(p), admin.ID); reason(err) != account.ReasonAdminTarget {
-			t.Errorf("a key's reset of an admin = %v, want admin_target", err)
-		}
-		if secondFactorGone(t, f.mem, admin) {
-			t.Error("the refused key reset deleted the admin's records")
-		}
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(p), alice.ID); err != nil {
-			t.Fatalf("a key's reset of a regular user = %v, want nil", err)
-		}
-		if evs := eventsOf(f.events, account.EventSecondFactorReset); len(evs) != 1 || evs[0].Actor.KeyID != key.ID {
-			t.Errorf("second_factor_reset = %+v, want one by key %d", evs, key.ID)
-		}
-	})
-	// SingleOwnerPolicy allows OutOfBand only.
 	t.Run("single_owner", func(t *testing.T) {
 		t.Parallel()
 		f := issueFixture(t, account.Rules{}, account.SingleOwnerPolicy{})
 		owner := mustOwner(t, f.mem, "owner")
 		storeTOTP(t, f.mem, owner)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.sessionPrincipal(t, owner, time.Now())), owner.ID); reason(err) != account.ReasonSelfRecovery {
-			t.Errorf("the owner's own reset = %v, want self_recovery", err)
-		}
 		if err := f.svc.ResetSecondFactor(t.Context(), account.OutOfBand("cli"), owner.ID); err != nil {
 			t.Errorf("an out-of-band reset of the owner = %v, want nil", err)
 		}
 		if !secondFactorGone(t, f.mem, owner) {
 			t.Error("the out-of-band reset left the owner's TOTP record")
-		}
-	})
-	// A plain principal is refused before anything is written.
-	t.Run("plain", func(t *testing.T) {
-		t.Parallel()
-		f := issueFixture(t, account.Rules{}, nil)
-		root := mustOwner(t, f.mem, "root")
-		alice := enrolled(t, f, "alice", access.RoleUser)
-		sess := liveSession(t, root)
-		if err := f.svc.ResetSecondFactor(t.Context(), account.As(f.plainPrincipalOf(t, &sess)), alice.ID); !errors.Is(err, access.ErrHTTPSRequired) {
-			t.Errorf("a plain reset = %v, want access.ErrHTTPSRequired", err)
-		}
-		if secondFactorGone(t, f.mem, alice) {
-			t.Error("the plain reset deleted alice's records")
 		}
 	})
 }
