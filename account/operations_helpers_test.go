@@ -655,7 +655,7 @@ func publicOperations() []operation {
 			pending := account.PendingCookie(t, w.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("confirm-")}})
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, err := w.svc.OIDCStartConfirm(w.client, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					_, err := w.svc.OIDCStartConfirm(w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
 					return err
 				},
 				want: none,
@@ -679,7 +679,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.CreatePendingOIDC(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), name)
+					in, err = w.svc.CreatePendingOIDC(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending), name)
 					return err
 				},
 				want: func() []account.Event {
@@ -700,7 +700,7 @@ func publicOperations() []operation {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
-					in, err = w.svc.LinkPendingOIDCByAdmin(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), target.Username, issued.Password)
+					in, err = w.svc.LinkPendingOIDCByAdmin(ctx, w.client, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending), target.Username, issued.Password)
 					return err
 				},
 				want: func() []account.Event {
@@ -965,7 +965,7 @@ func recentOperations() []operation {
 			pending := linkCookie(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, p)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
 					return err
 				},
 				want: events(account.Event{Kind: account.EventOIDCLinked, UserID: u.ID, Actor: actorOf(p)}),

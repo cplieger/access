@@ -429,20 +429,20 @@ func pendingFor(claims wiring.OIDCClaims, r *Rules, now time.Time) pendingLink {
 	return p
 }
 
-// CreatePendingOIDC creates an account named username for the identity in
-// r's pending cookie, signs it in and clears the cookie on w, admitted as
-// OIDCStart is, under the Rules at its commit. No cookie, one of another
-// provider or browser session, or one lapsed by the commit is ErrNotFound,
-// and claims OIDCAdmission refuses ErrNotAdmitted, both clearing it; claims
-// that cannot decide it or the role are ErrConfirmRequired. It needs the
-// callback's offer, Provisioning now and a stored user
-// (ErrProvisioningDisabled), and asks the Policy.
-func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// CreatePendingOIDC creates an account named username for attempt, the
+// identity in r's pending cookie, signs it in and clears the cookie on w,
+// admitted as OIDCStart is, under the Rules at its commit. No cookie, one of
+// another provider or browser session, or one lapsed by the commit is
+// ErrNotFound, and claims OIDCAdmission refuses ErrNotAdmitted, both
+// clearing it; another attempt is ErrNotFound with it kept. Undecidable
+// claims are ErrConfirmRequired. It needs the callback's offer, Provisioning
+// now and a stored user (ErrProvisioningDisabled), and asks the Policy.
+func (s *Service) CreatePendingOIDC(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt, username string) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
 		return SignedIn{}, err
 	}
-	link, err := s.currentPending(w, r, &set, c.Presented)
+	link, err := s.currentAttempt(w, r, &set, c.Presented, attempt)
 	switch {
 	case err != nil:
 		return SignedIn{}, err
@@ -548,15 +548,15 @@ func sessionActor(u *access.User, sess *access.Session) Actor {
 	return As(access.Principal{User: u, Method: sess.AuthMethod, SessionID: sess.ID, AuthTime: sess.AuthTime, StepUpTime: sess.StepUpTime})
 }
 
-// LinkPendingOIDC links the identity in r's pending cookie to p's own user
-// (a secure full session within RecentAuth, no limiter) in one Update that
-// decides on the Rules read there (linkPendingIn) and rotates p's session
-// into Issued; only a commit clears the cookie on w. It answers ErrNotFound
-// as CreatePendingOIDC does, a cookie set under another session than p's
-// included, then linkPendingIn's refusals. A dormant link moves p's
-// session onto MethodOIDC, AuthTime kept, and ends the user's other local
-// sessions and pending sign-ins.
-func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// LinkPendingOIDC links attempt, the identity in r's pending cookie, to
+// p's own user (a secure full session within RecentAuth, no limiter) in one
+// Update that decides on the Rules read there (linkPendingIn) and rotates
+// p's session into Issued; only a commit clears the cookie on w. It answers
+// ErrNotFound as CreatePendingOIDC does, a cookie set under another session
+// than p's included, then linkPendingIn's refusals. A dormant link moves
+// p's session onto MethodOIDC, AuthTime kept, and ends the user's other
+// local sessions and pending sign-ins.
+func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt PendingAttempt) (Issued, Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	rules, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return Issued{}, Me{}, err
@@ -564,7 +564,7 @@ func (s *Service) LinkPendingOIDC(ctx context.Context, p access.Principal, w htt
 	if rules.oidcOff != nil {
 		return Issued{}, Me{}, rules.oidcOff
 	}
-	link, err := s.currentPending(w, r, &rules.oidc, p.SessionTokenHash())
+	link, err := s.currentAttempt(w, r, &rules.oidc, p.SessionTokenHash(), attempt)
 	if err != nil {
 		return Issued{}, Me{}, err
 	}

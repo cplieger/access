@@ -221,7 +221,7 @@ func pendingView(t testing.TB, s *account.Service, c account.Client, cookie *htt
 func createPending(t testing.TB, s *account.Service, c account.Client, cookie *http.Cookie, name string) (account.SignedIn, *http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	in, err := s.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), cookie), name)
+	in, err := s.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(s, cookie), name)
 	return in, pendingCookieOf(s, rec), err
 }
 
@@ -260,7 +260,7 @@ func (g *oidcRig) confirmCallbackAs(t testing.TB, s *account.Service, pending *h
 	rec := httptest.NewRecorder()
 	r := startRequest(t)
 	r.AddCookie(pending)
-	authURL, err := s.OIDCStartConfirm(presenting(startClient, p), rec, r)
+	authURL, err := s.OIDCStartConfirm(presenting(startClient, p), rec, r, account.AttemptIn(s, r))
 	if err != nil {
 		t.Fatalf("OIDCStartConfirm: %v", err)
 	}

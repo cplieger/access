@@ -133,11 +133,12 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	// create posts name with cookie, none when nil, with bob stored.
 	create := func(t *testing.T, e *env, cookie *http.Cookie, name string) *http.Request {
 		e.createUser(t, "bob", access.RoleUser)
-		r := request(e.route(t, route), jsonBody(t, PendingCreateRequest{Username: name}))
+		var cookies []*http.Cookie
 		if cookie != nil {
-			r.AddCookie(cookie)
+			cookies = append(cookies, cookie)
 		}
-		return r
+		body := PendingCreateRequest{Attempt: e.attemptOf(t, cookies...), Username: name}
+		return request(e.route(t, route), jsonBody(t, body), cookies...)
 	}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return create(t, e, offer(t, e), "alice_2")
@@ -319,7 +320,7 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		b := newBrowser(t, e.notLinkedCookie(t))
 		rt := e.route(t, "authOIDCStartConfirm")
 		var started OIDCStartResponse
-		if w := b.send(rt, request(rt, "")); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &started) != nil {
+		if w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e)))); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &started) != nil {
 			t.Fatalf("confirm start = %d %s, want 200", w.Code, w.Body.String())
 		}
 		cb := authorize(t, e.idp, started.URL)
@@ -434,11 +435,11 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 	// confirmPost is the confirm start's post, holding the pending cookie
 	// of a sign-in at e's IdP when withPending.
 	confirmPost := func(t *testing.T, e *env, withPending bool) *http.Request {
-		r := request(e.route(t, confirm), "")
+		var cookies []*http.Cookie
 		if withPending {
-			r.AddCookie(e.notLinkedCookie(t))
+			cookies = append(cookies, e.notLinkedCookie(t))
 		}
-		return r
+		return request(e.route(t, confirm), attemptBody(t, e.attemptOf(t, cookies...)), cookies...)
 	}
 	out[scenarioKey{confirm, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -501,7 +502,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 		if withPending {
 			e.linkConfirmedIn(t, b)
 		}
-		return b.with(request(e.route(t, linkRoute), ""))
+		return b.with(request(e.route(t, linkRoute), attemptBody(t, b.attempt(t, e))))
 	}
 	withIdP := func(t *testing.T, e *env) { e.useIdP(t, accesstest.IdPOptions{}, nil) }
 	out[scenarioKey{linkRoute, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {

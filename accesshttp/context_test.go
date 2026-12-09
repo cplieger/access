@@ -119,14 +119,14 @@ func passthroughCases() []passthroughCase {
 			e.signInFlow(t, b, idp, "")
 			e.confirmIn(t, b)
 			rt := e.route(t, "authOIDCLinkPending")
-			return b.send(rt, request(rt, ""))
+			return b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		}},
 		{name: "oidc_create_pending", route: "authOIDCCreatePending", opts: provisioning, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 			rt := e.route(t, "authOIDCCreatePending")
-			r := request(rt, jsonBody(t, PendingCreateRequest{Username: "alice_2"}))
-			r.AddCookie(e.notLinkedCookie(t))
+			pending := e.notLinkedCookie(t)
+			r := request(rt, jsonBody(t, PendingCreateRequest{Attempt: e.attemptOf(t, pending), Username: "alice_2"}), pending)
 			return serve(t, e, "authOIDCCreatePending", r)
 		}},
 		{name: "oidc_link_by_admin", route: "authOIDCLinkByAdmin", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

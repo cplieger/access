@@ -120,7 +120,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		var in account.SignedIn
 		err := heldWrite(t, w.fs, func(ctx context.Context) error {
 			var err error
-			in, err = w.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), "picked")
+			in, err = w.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie), "picked")
 			return err
 		}, during)
 		left := pendingCookieOf(w.svc, rec)
@@ -315,7 +315,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		cookie := pf.linkable(t, p)
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, w.fs, func(ctx context.Context) error {
-			_, _, err := w.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie))
+			_, _, err := w.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie))
 			return err
 		}, func() { w.live.edit(withdraw) })
 		if left := pendingCookieOf(w.svc, rec); !errors.Is(err, account.ErrNotAdmitted) || left == nil || left.MaxAge >= 0 {
@@ -340,7 +340,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), "alice", secret)
+			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
 			return err
 		}, during)
 		left := pendingCookieOf(f.svc, rec)

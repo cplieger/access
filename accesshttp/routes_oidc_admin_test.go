@@ -35,11 +35,12 @@ func (e *env) issueForAdminLink(t testing.TB, idp bool) access.Secret {
 func (e *env) adminLink(t testing.TB, name, secret string, pending bool) *http.Request {
 	t.Helper()
 	rt := e.route(t, "authOIDCLinkByAdmin")
-	r := request(rt, jsonBody(t, PendingLinkByAdminRequest{Username: name, TemporaryPassword: secret}))
+	var cookies []*http.Cookie
 	if pending {
-		r.AddCookie(e.confirmedCookie(t))
+		cookies = append(cookies, e.confirmedCookie(t))
 	}
-	return r
+	body := PendingLinkByAdminRequest{Attempt: e.attemptOf(t, cookies...), Username: name, TemporaryPassword: secret}
+	return request(rt, jsonBody(t, body), cookies...)
 }
 
 // TestRouteAuthOIDCLinkByAdmin checks the admin-consent link on the wire,

@@ -243,7 +243,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			sess := liveSession(t, alice)
 			p, _ := f.principalOf(t, &sess)
 			cookie := pendingWith(t, f.svc, f.rig.identity(), tc.claims, p)
-			_, _, err := f.svc.LinkPendingOIDC(t.Context(), p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie))
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 			linked := storedUser(t, f.mem, alice.ID).OIDC
 			if tc.want == nil {
 				if err != nil || linked != f.rig.identity() {
@@ -327,7 +327,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		mustOwner(t, f.mem, "owner")
 		cookie := pendingWith(t, f.svc, f.rig.identity(), withoutEvidence, access.Principal{})
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), "carol")
+			_, err := f.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "carol")
 			return err
 		}, ruleOn(live))
 		refusedAssurance(t, "CreatePendingOIDC with the rule turned on while it waited", err)
@@ -340,7 +340,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 		issued := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{})
 		cookie := pendingWith(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}, withoutEvidence, access.Principal{})
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), "alice", issued.Password)
+			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", issued.Password)
 			return err
 		}, ruleOn(live))
 		refusedAssurance(t, "LinkPendingOIDCByAdmin with the rule turned on while it waited", err)

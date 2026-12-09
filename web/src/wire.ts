@@ -368,18 +368,32 @@ export const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<Second
   }),
 );
 
+/** The confirm start's and the link's body: the attempt oidcPending answered. */
+export interface PendingAttemptRequest {
+  readonly attempt: string;
+}
+export const parsePendingAttemptRequest: Validator<PendingAttemptRequest> = object({
+  attempt: req(str),
+});
+
 export interface PendingCreateRequest {
+  /** PendingLinkResponse.attempt of the identity the page shows. */
+  readonly attempt: string;
   readonly username: string;
 }
 export const parsePendingCreateRequest: Validator<PendingCreateRequest> = object({
+  attempt: req(str),
   username: req(str),
 });
 
 export interface PendingLinkByAdminRequest {
+  /** PendingLinkResponse.attempt of the identity the page shows. */
+  readonly attempt: string;
   readonly username: string;
   readonly temporary_password: string;
 }
 export const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = object({
+  attempt: req(str),
   username: req(str),
   temporary_password: req(str),
 });
@@ -784,6 +798,11 @@ export const parseRecoveryCodeResponse: Validator<RecoveryCodeResponse> = object
 });
 
 export interface PendingLinkResponse {
+  /**
+   * Names this identity. Every write on it sends it back, and answers auth_not_found once a newer
+   * provider sign-in in the browser replaced it.
+   */
+  readonly attempt: string;
   readonly issuer: string;
   readonly username_hint?: string;
   readonly email?: string;
@@ -795,6 +814,7 @@ export interface PendingLinkResponse {
   readonly fresh: boolean;
 }
 export const parsePendingLinkResponse: Validator<PendingLinkResponse> = object({
+  attempt: req(str),
   issuer: req(str),
   username_hint: opt(str),
   email: opt(str),

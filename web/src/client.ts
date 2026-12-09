@@ -49,6 +49,7 @@ import type {
   PasswordChangeRequest,
   PasswordRemoveRequest,
   PasswordRequest,
+  PendingAttemptRequest,
   PendingCreateRequest,
   PendingLinkByAdminRequest,
   PendingLinkResponse,
@@ -179,7 +180,7 @@ export interface AuthClient {
   oidcStartLink(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcStartStepUp(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
-  oidcStartConfirm(): Promise<ApiResult<OIDCStartResponse>>;
+  oidcStartConfirm(r: PendingAttemptRequest): Promise<ApiResult<OIDCStartResponse>>;
   /**
    * Recover an account by single sign-on: go to the answer's URL, which returns with
    * oidc=not_linked and the identity waiting for oidcLinkByAdmin. It creates and signs in no account.
@@ -192,7 +193,7 @@ export interface AuthClient {
   oidcCreatePending(r: PendingCreateRequest): Promise<ApiResult<SignedInResponse>>;
   /** Under sso "only": link the pending identity to an account with its admin's temporary password. */
   oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<ApiResult<SignedInResponse>>;
-  oidcLinkPending(): Promise<ApiResult<MeResponse>>;
+  oidcLinkPending(r: PendingAttemptRequest): Promise<ApiResult<MeResponse>>;
   oidcUnlink(): Promise<ApiResult<void>>;
   /**
    * Creates the account the invite names: signed in, or a pending enrol under "Require a second
@@ -396,7 +397,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     logout: () => empty("POST", p("/logout")),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
-    oidcStartConfirm: () => json("POST", o("/start/confirm"), parseOIDCStartResponse),
+    oidcStartConfirm: (r) => json("POST", o("/start/confirm"), parseOIDCStartResponse, { body: r }),
     oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
@@ -404,7 +405,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/oidc/pending/create"), parseSignedInResponse, { body: r }),
     oidcLinkByAdmin: (r) =>
       json("POST", p("/oidc/pending/link"), parseSignedInResponse, { body: r }),
-    oidcLinkPending: () => json("POST", p("/oidc/link"), parseMeResponse),
+    oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
       json("POST", p("/invite/password"), parseSignInOutcome, { body: r }),

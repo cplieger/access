@@ -115,6 +115,23 @@ func PendingCookie(t testing.TB, s *Service, st PendingState) *http.Cookie {
 	return cookies[0]
 }
 
+// PendingCookieWithout is PendingCookie for st with the sealed member
+// named member removed, as an earlier release's cookie lacks it.
+func PendingCookieWithout(t testing.TB, s *Service, st PendingState, member string) *http.Cookie {
+	t.Helper()
+	cookie := PendingCookie(t, s, st)
+	members := PendingMembers(t, s, cookie)
+	delete(members, member)
+	payload, err := json.Marshal(members)
+	if err != nil {
+		t.Fatalf("marshal the pending members: %v", err)
+	}
+	if cookie.Value, err = s.pendingSealer.Seal(pendingLinkPurpose, payload, s.now().Add(pendingLinkLifetime)); err != nil {
+		t.Fatalf("seal the pending members: %v", err)
+	}
+	return cookie
+}
+
 // PendingMembers is the JSON object cookie, a pending cookie of s, seals,
 // each member as sealed.
 func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]json.RawMessage {
@@ -128,6 +145,23 @@ func PendingMembers(t testing.TB, s *Service, cookie *http.Cookie) map[string]js
 		t.Fatalf("the pending cookie's payload %s: %v", payload, err)
 	}
 	return members
+}
+
+// AttemptOf is the attempt cookie, a pending cookie of s, names; "" when
+// it is nil or does not open.
+func AttemptOf(s *Service, cookie *http.Cookie) PendingAttempt {
+	r := httptest.NewRequest(http.MethodGet, "https://app.example/", http.NoBody)
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	return AttemptIn(s, r)
+}
+
+// AttemptIn is the attempt r's pending cookie of s names; "" when it
+// carries none that opens.
+func AttemptIn(s *Service, r *http.Request) PendingAttempt {
+	p, _ := s.openPending(r)
+	return p.Attempt
 }
 
 // AllowanceUsed is how many untrusted slots the current interval has taken.

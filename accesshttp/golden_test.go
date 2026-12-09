@@ -101,6 +101,9 @@ const goldenAssertion = `{"id":"Y3JlZA","rawId":"Y3JlZA","type":"public-key","au
 	`"response":{"authenticatorData":"YXV0aA","clientDataJSON":"Y2xpZW50","signature":"c2ln","userHandle":"aGFuZGxl"},` +
 	`"clientExtensionResults":{}}`
 
+// goldenAttempt is a pending attempt's name: 128 bits, unpadded base64url.
+const goldenAttempt = "S2l6UvVgV3m0Z-1qT3_fXA"
+
 // fixtures is every wire file the tests write, request fixtures first.
 func fixtures() []fixture {
 	return []fixture{
@@ -109,7 +112,8 @@ func fixtures() []fixture {
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},
 		{name: "SetPasswordRequest", request: true, value: SetPasswordRequest{Ticket: "fixture-ticket", Password: "fixture-password"}},
-		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Username: "alice", TemporaryPassword: "fixture-temporary-password"}},
+		{name: "PendingLinkByAdminRequest", request: true, value: PendingLinkByAdminRequest{Attempt: goldenAttempt, Username: "alice", TemporaryPassword: "fixture-temporary-password"}},
+		{name: "PendingAttemptRequest", request: true, value: PendingAttemptRequest{Attempt: goldenAttempt}},
 		{name: "StepUpCodeRequest", request: true, value: StepUpCodeRequest{Code: "123456"}},
 		{name: "TOTPFinishRequest", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456", CurrentCode: "654321"}},
 		{name: "TOTPFinishRequest.noCurrent", absent: "current_code", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456"}},
@@ -128,7 +132,7 @@ func fixtures() []fixture {
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob", Role: access.RoleUser}},
 		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
-		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Username: "alice_2"}},
+		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
 		{name: "SSORequest", request: true, value: SSORequest{Mode: account.SSONameForLinked}},
 		{name: "InviteRequest", request: true, value: InviteRequest{Username: "carol", Role: access.RoleUser, Hours: 72}},
@@ -168,8 +172,8 @@ func fixtures() []fixture {
 		{name: "RecoveryCodeIssuedResponse.none", absent: "recovery_code", value: RecoveryCodeIssuedResponse{}},
 		{name: "RecoveryCodeResponse", value: RecoveryCodeResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS"}},
 		{name: "OIDCStartResponse", value: OIDCStartResponse{URL: "https://idp.example.com/authorize?state=x"}},
-		{name: "PendingLinkResponse", value: PendingLinkResponse{Issuer: "https://idp.example.com", UsernameHint: "alice", Email: "alice@example.com", CanCreate: true, SuggestedUsername: "alice_2", Fresh: true}},
-		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Issuer: "https://idp.example.com", UsernameHint: "alice"}},
+		{name: "PendingLinkResponse", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice", Email: "alice@example.com", CanCreate: true, SuggestedUsername: "alice_2", Fresh: true}},
+		{name: "PendingLinkResponse.noCreate", absent: "suggested_username", value: PendingLinkResponse{Attempt: goldenAttempt, Issuer: "https://idp.example.com", UsernameHint: "alice"}},
 		{name: "MeResponse", value: MeResponse{
 			User: goldenUser(), Methods: goldenMethods(), CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
 			Session: CurrentSessionView{ID: "s1", Method: access.MethodPasskey, AuthTime: goldenTime, StepUpTime: goldenLater, IdleDeadline: goldenTime, AbsoluteDeadline: goldenLater},

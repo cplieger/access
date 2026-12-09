@@ -43,7 +43,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 			t.Error("PendingOIDC reads a proof signed in after now as fresh")
 		}
 		rec := httptest.NewRecorder()
-		_, _, err := f.svc.LinkPendingOIDC(t.Context(), p, rec, pendingRequest(t.Context(), cookie))
+		_, _, err := f.svc.LinkPendingOIDC(t.Context(), p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 		if !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("LinkPendingOIDC with the clock behind the confirm = %v, want ErrConfirmRequired", err)
 		}
@@ -60,7 +60,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		start := clock.now()
 		cookie := pendingOf(t, f.svc, id)
 		clock.set(start.Add(-2 * time.Minute))
-		_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "alice", secret)
+		_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
 		if !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("LinkPendingOIDCByAdmin with the clock behind the confirm = %v, want ErrConfirmRequired", err)
 		}
@@ -76,7 +76,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		cookie := linkCookie(t, f.svc, id, p)
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, _, err := f.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		}, func() { clock.add(11 * time.Minute) })
 		if left := pendingCookieOf(f.svc, rec); !errors.Is(err, account.ErrNotFound) || left == nil || left.MaxAge >= 0 {
@@ -92,7 +92,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		cookie := notLinked(t, f.svc, localClient, f.signInFlow(t))
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), "picked")
+			_, err := f.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "picked")
 			return err
 		}, func() { clock.add(11 * time.Minute) })
 		if left := pendingCookieOf(f.svc, rec); !errors.Is(err, account.ErrNotFound) || left == nil || left.MaxAge >= 0 {
@@ -107,7 +107,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		p, _ := f.principalOf(t, &sess)
 		cookie := linkCookie(t, f.svc, id, p)
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, _, err := f.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		}, func() { clock.add(6 * time.Minute) })
 		if !errors.Is(err, access.ErrRecentAuthRequired) {
@@ -122,7 +122,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		p, _ := f.principalOf(t, &sess)
 		cookie := linkCookie(t, f.svc, id, p)
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, _, err := f.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		}, func() { clock.add(9 * time.Minute) })
 		if err != nil {

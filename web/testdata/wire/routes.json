@@ -200,7 +200,7 @@
     "doc": "Answers the identity provider URL that steps up the current session."
   },
   {
-    "request": null,
+    "request": "PendingAttemptRequest",
     "response": "OIDCStartResponse",
     "name": "authOIDCStartConfirm",
     "method": "POST",
@@ -270,7 +270,7 @@
     "doc": "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in."
   },
   {
-    "request": null,
+    "request": "PendingAttemptRequest",
     "response": "MeResponse",
     "name": "authOIDCLinkPending",
     "method": "POST",

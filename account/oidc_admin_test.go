@@ -52,7 +52,7 @@ func issueFor(t *testing.T, f *oidcFixture, a account.Actor, u *access.User, in 
 // ended attempt clear it.
 func (f *oidcFixture) adminLink(t testing.TB, c account.Client, cookie *http.Cookie, name, secret string) error {
 	rec := httptest.NewRecorder()
-	_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), cookie), name, access.NewSecret(secret))
+	_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), name, access.NewSecret(secret))
 	if left := pendingCookieOf(f.svc, rec); err != nil && left != nil && !errors.Is(err, account.ErrNotAdmitted) && !errors.Is(err, account.ErrNotFound) {
 		t.Errorf("a refused admin link (%v) set the pending cookie %v, want it kept", err, left)
 	}
@@ -100,7 +100,8 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		id := access.OIDCIdentity{Issuer: oidcIssuer, Subject: "alice-sub"}
 		mark := len(f.events.all())
 		rec := httptest.NewRecorder()
-		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), pendingOf(t, f.svc, id)), "alice", issued.Password)
+		pending := pendingOf(t, f.svc, id)
+		in, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", issued.Password)
 		if err != nil {
 			t.Fatalf("LinkPendingOIDCByAdmin = %v", err)
 		}
@@ -377,7 +378,7 @@ func TestLinkPendingOIDCByAdmin(t *testing.T) {
 		f := newPK(t, pwOptions{})
 		mustOwner(t, f.mem, "root")
 		cookie := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "x"})
-		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), "root", access.NewSecret("x")); !errors.Is(err, account.ErrOIDCUnavailable) {
+		if _, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), localClient, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie), "root", access.NewSecret("x")); !errors.Is(err, account.ErrOIDCUnavailable) {
 			t.Errorf("LinkPendingOIDCByAdmin with OIDC unwired = %v, want ErrOIDCUnavailable", err)
 		}
 	})

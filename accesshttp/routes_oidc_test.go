@@ -626,8 +626,8 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil {
 			t.Fatalf("status %d body %q, want 200 PendingLinkResponse", w.Code, w.Body.String())
 		}
-		want := PendingLinkResponse{Issuer: testIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail}
-		if got != want {
+		want := PendingLinkResponse{Attempt: got.Attempt, Issuer: testIssuer, UsernameHint: accesstest.DefaultIdPUsername, Email: accesstest.DefaultIdPEmail}
+		if got != want || len(got.Attempt) != 22 {
 			t.Errorf("pending %+v, want %+v", got, want)
 		}
 		if len(w.Result().Cookies()) != 0 {
@@ -638,7 +638,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		e, b := notLinked(t)
 		e.confirmIn(t, b)
 		rt := e.route(t, "authOIDCLinkPending")
-		w := b.send(rt, request(rt, ""))
+		w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		var me MeResponse
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil {
 			t.Fatalf("status %d body %q, want 200 MeResponse", w.Code, w.Body.String())
@@ -686,8 +686,9 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		}
 		e.confirmIn(t, b)
 		rt := e.route(t, "authOIDCLinkPending")
+		body := attemptBody(t, b.attempt(t, e))
 		inUpdate.Store(true)
-		w := b.send(rt, request(rt, ""))
+		w := b.send(rt, request(rt, body))
 		inUpdate.Store(false)
 		if errs := e.errs.all(); w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeUnavailable {
 			t.Errorf("status %d errors %+v, want 503 auth_unavailable", w.Code, errs)
@@ -699,7 +700,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 			t.Errorf("alice linked to %+v by a rolled-back link", got)
 		}
 		single.Store(true)
-		w = b.send(rt, request(rt, ""))
+		w = b.send(rt, request(rt, body))
 		var me MeResponse
 		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &me) != nil || !me.Methods.OIDCLinked {
 			t.Errorf("retry with reads outside the Update failing: status %d body %q, want 200 with the committed view", w.Code, w.Body.String())
@@ -710,7 +711,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		e.confirmIn(t, b)
 		e.linkUser(t, "alice", otherIdentity)
 		rt := e.route(t, "authOIDCLinkPending")
-		w := b.send(rt, request(rt, ""))
+		w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		if errs := e.errs.all(); w.Code != http.StatusConflict || len(errs) != 1 || errs[0].Code != access.CodeAlreadyLinked {
 			t.Errorf("status %d errors %+v, want 409 auth_already_linked", w.Code, errs)
 		}

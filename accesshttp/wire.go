@@ -25,14 +25,23 @@ type TokenRequest struct {
 	Token string `json:"token"`
 }
 
+// PendingAttemptRequest is authOIDCStartConfirm's and authOIDCLinkPending's
+// body: the attempt authOIDCPending answered for the identity the page
+// shows.
+type PendingAttemptRequest struct {
+	Attempt string `json:"attempt"`
+}
+
 // PendingCreateRequest is authOIDCCreatePending's body.
 type PendingCreateRequest struct {
+	Attempt  string `json:"attempt"`
 	Username string `json:"username"`
 }
 
-// PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the account's
-// name and the temporary password an admin issued it.
+// PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the attempt, the
+// account's name and the temporary password an admin issued it.
 type PendingLinkByAdminRequest struct {
+	Attempt           string `json:"attempt"`
 	Username          string `json:"username"`
 	TemporaryPassword string `json:"temporary_password"`
 }
@@ -385,6 +394,9 @@ type OIDCStartResponse struct {
 
 // PendingLinkResponse is the identity a pending link would attach.
 type PendingLinkResponse struct {
+	// Attempt names this identity; every write on it sends it back and is
+	// refused auth_not_found once a newer sign-in replaced it.
+	Attempt      string `json:"attempt"`
 	Issuer       string `json:"issuer"`
 	UsernameHint string `json:"username_hint,omitempty"`
 	Email        string `json:"email,omitempty"`

@@ -118,6 +118,10 @@ type PendingCeremony struct {
 // a not-linked callback left in the pending cookie; it never holds the
 // identity's subject.
 type PendingLinkView struct {
+	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC,
+	// LinkPendingOIDCByAdmin and OIDCStartConfirm act only on the attempt
+	// they are given.
+	Attempt      PendingAttempt
 	Issuer       string
 	UsernameHint string // preferred_username as sent, display only
 	Email        string // only when email_verified

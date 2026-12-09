@@ -518,7 +518,7 @@ func TestAdminUnlinkOIDC(t *testing.T) {
 			t.Errorf("UnlinkOIDC by a key = %v, want ErrSessionRequired", err)
 		}
 		pending := pendingOf(t, f.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "other"})
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), key, httptest.NewRecorder(), pendingRequest(t.Context(), pending)); !errors.Is(err, account.ErrSessionRequired) {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), key, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("LinkPendingOIDC by a key = %v, want ErrSessionRequired", err)
 		}
 	})

@@ -52,12 +52,14 @@ func anonymousCalls() map[string]anonymousCall {
 		},
 		"CreatePendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), anonymousPending(t, f)), "newcomer")
+			pending := anonymousPending(t, f)
+			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "newcomer")
 			return rec, err
 		},
 		"LinkPendingOIDCByAdmin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), anonymousPending(t, f)), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
+			pending := anonymousPending(t, f)
+			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
 			return rec, err
 		},
 	}

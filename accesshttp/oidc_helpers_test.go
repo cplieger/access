@@ -194,7 +194,44 @@ const (
 	pendingCallbackRemote = "198.51.100.72:4000"
 	confirmStartRemote    = "198.51.100.73:4000"
 	confirmCallbackRemote = "198.51.100.74:4000"
+	attemptReadRemote     = "198.51.100.75:4000"
 )
+
+// noAttempt is a well-formed attempt no pending cookie names, sent where a
+// request holds no pending identity to read one from.
+const noAttempt = "AAAAAAAAAAAAAAAAAAAAAA"
+
+// attemptOf is the attempt authOIDCPending answers on a request carrying
+// cookies, as a page reads it before a write on the pending identity, from
+// an address whose request window no test spends; noAttempt when it
+// answers none.
+func (e *env) attemptOf(t testing.TB, cookies ...*http.Cookie) string {
+	t.Helper()
+	rt := e.route(t, "authOIDCPending")
+	r := get(rt, "")
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	r.RemoteAddr = attemptReadRemote
+	w := do(rt, r)
+	var v PendingLinkResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Attempt == "" {
+		return noAttempt
+	}
+	return v.Attempt
+}
+
+// attempt is attemptOf with b's cookies.
+func (b *browser) attempt(t testing.TB, e *env) string {
+	t.Helper()
+	return e.attemptOf(t, b.jar.Cookies(b.app)...)
+}
+
+// attemptBody is a PendingAttemptRequest naming attempt.
+func attemptBody(t testing.TB, attempt string) string {
+	t.Helper()
+	return jsonBody(t, PendingAttemptRequest{Attempt: attempt})
+}
 
 // notLinkedCookie runs a sign-in flow at the IdP useIdP last started for an
 // identity no account is linked to, and answers the pending cookie its
@@ -238,7 +275,7 @@ func (e *env) linkConfirmedIn(t testing.TB, b *browser) {
 func (e *env) confirmIn(t testing.TB, b *browser) *http.Cookie {
 	t.Helper()
 	rt := e.route(t, "authOIDCStartConfirm")
-	r := request(rt, "")
+	r := request(rt, attemptBody(t, b.attempt(t, e)))
 	r.RemoteAddr = confirmStartRemote
 	w := b.send(rt, r)
 	var out OIDCStartResponse

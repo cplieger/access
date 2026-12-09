@@ -198,7 +198,7 @@ func TestLinkPendingChargesNothing(t *testing.T) {
 	}
 	r := pendingRequest(t.Context(), pending)
 	r.RemoteAddr = netip.AddrPortFrom(localClient.IP(), 4000).String()
-	if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), r); err != nil {
+	if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), r, account.AttemptIn(f.svc, r)); err != nil {
 		t.Errorf("LinkPendingOIDC from an address whose window is spent = %v, want linked", err)
 	}
 }

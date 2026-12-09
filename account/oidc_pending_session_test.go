@@ -142,7 +142,7 @@ func TestPendingLinkSession(t *testing.T) {
 		_, left, err := createPending(t, f.svc, in, pending, "carol")
 		requirePendingEnded(t, "a creation after a sign-in", left, err)
 		rec := httptest.NewRecorder()
-		_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), pending))
+		_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending))
 		requirePendingEnded(t, "a link after a sign-in", pendingCookieOf(f.svc, rec), err)
 		requireUnlinked(t, f, alice)
 		if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
@@ -207,7 +207,7 @@ func TestPendingLinkSession(t *testing.T) {
 		rec := httptest.NewRecorder()
 		r := startRequest(t)
 		r.AddCookie(pending)
-		_, err := f.svc.OIDCStartConfirm(presenting(startClient, prBob), rec, r)
+		_, err := f.svc.OIDCStartConfirm(presenting(startClient, prBob), rec, r, account.AttemptIn(f.svc, r))
 		requirePendingEnded(t, "a confirm started from bob's session", pendingCookieOf(f.svc, rec), err)
 		cb := f.rig.confirmFlowAs(t, f.svc, pending, prAlice)
 		_, renewed, err := finishPending(t, f.svc, presenting(localClient, prBob), cb)

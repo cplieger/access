@@ -71,8 +71,8 @@ func (s stubAccount) OIDCStartStepUp(c account.Client, p access.Principal, w htt
 	return stubbed(s, "OIDCStartStepUp", func() (string, error) { return s.accountAPI.OIDCStartStepUp(c, p, w, r, redirect) })
 }
 
-func (s stubAccount) OIDCStartConfirm(c account.Client, w http.ResponseWriter, r *http.Request) (string, error) {
-	return stubbed(s, "OIDCStartConfirm", func() (string, error) { return s.accountAPI.OIDCStartConfirm(c, w, r) })
+func (s stubAccount) OIDCStartConfirm(c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (string, error) {
+	return stubbed(s, "OIDCStartConfirm", func() (string, error) { return s.accountAPI.OIDCStartConfirm(c, w, r, attempt) })
 }
 
 func (s stubAccount) OIDCStartRecover(c account.Client, w http.ResponseWriter, r *http.Request) (string, error) {
@@ -90,24 +90,26 @@ func (s stubAccount) PendingOIDC(c account.Client, r *http.Request) (account.Pen
 	return stubbed(s, "PendingOIDC", func() (account.PendingLinkView, error) { return s.accountAPI.PendingOIDC(c, r) })
 }
 
-func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error) {
+func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
 	if ok, err := s.answer("LinkPendingOIDC"); ok {
 		return account.Issued{}, account.Me{}, err
 	}
-	return s.accountAPI.LinkPendingOIDC(ctx, p, w, r)
+	return s.accountAPI.LinkPendingOIDC(ctx, p, w, r, attempt)
 }
 
 func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
 	return stubbed(s, "AcceptInviteOIDCBegin", func() (string, error) { return s.accountAPI.AcceptInviteOIDCBegin(ctx, c, w, r, token) })
 }
 
-func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string) (account.SignedIn, error) {
-	return stubbed(s, "CreatePendingOIDC", func() (account.SignedIn, error) { return s.accountAPI.CreatePendingOIDC(ctx, c, w, r, username) })
+func (s stubAccount) CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt, username string) (account.SignedIn, error) {
+	return stubbed(s, "CreatePendingOIDC", func() (account.SignedIn, error) {
+		return s.accountAPI.CreatePendingOIDC(ctx, c, w, r, attempt, username)
+	})
 }
 
-func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, username string, secret access.Secret) (account.SignedIn, error) {
+func (s stubAccount) LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt, username string, secret access.Secret) (account.SignedIn, error) {
 	return stubbed(s, "LinkPendingOIDCByAdmin", func() (account.SignedIn, error) {
-		return s.accountAPI.LinkPendingOIDCByAdmin(ctx, c, w, r, username, secret)
+		return s.accountAPI.LinkPendingOIDCByAdmin(ctx, c, w, r, attempt, username, secret)
 	})
 }
 

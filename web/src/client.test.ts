@@ -138,7 +138,7 @@ const bindings: Readonly<Record<string, Binding>> = {
   authLogout: { method: "logout", call: (c) => c.logout() },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
-  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c) => c.oidcStartConfirm() },
+  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
   authOIDCStartRecover: { method: "oidcStartRecover", call: (c) => c.oidcStartRecover() },
   authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
   authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
@@ -147,7 +147,7 @@ const bindings: Readonly<Record<string, Binding>> = {
     call: (c, b) => c.oidcCreatePending(b),
   },
   authOIDCLinkByAdmin: { method: "oidcLinkByAdmin", call: (c, b) => c.oidcLinkByAdmin(b) },
-  authOIDCLinkPending: { method: "oidcLinkPending", call: (c) => c.oidcLinkPending() },
+  authOIDCLinkPending: { method: "oidcLinkPending", call: (c, b) => c.oidcLinkPending(b) },
   authOIDCUnlink: { method: "oidcUnlink", call: (c) => c.oidcUnlink() },
   authInviteAcceptPassword: {
     method: "inviteAcceptPassword",
@@ -563,7 +563,10 @@ describe("queries", () => {
   // setting is missing answers auth_oidc_unavailable; the client reads both reasons as AuthReasons.
   it("single sign-on's oidc_assurance and oidc_multi_factor_unset reasons are AuthReasons", async () => {
     const assurance = { code: "auth_second_factor_required", error: "x", reason: "oidc_assurance" };
-    const created = await stub(403, assurance).client.oidcCreatePending({ username: "carol" });
+    const created = await stub(403, assurance).client.oidcCreatePending({
+      attempt: "S2l6UvVgV3m0Z-1qT3_fXA",
+      username: "carol",
+    });
     expect(created).toMatchObject({ ok: false, status: 403, code: "auth_second_factor_required" });
     if (!created.ok) {
       expect(authReason(created)).toBe("oidc_assurance");
