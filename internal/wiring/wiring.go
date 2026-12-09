@@ -167,13 +167,14 @@ type OIDCOps struct {
 // value, so a changed value needs a new flow frame version.
 type OIDCIntent string
 
-// The five intents.
+// The six intents.
 const (
 	OIDCSignIn  OIDCIntent = "signin"
 	OIDCLink    OIDCIntent = "link"    // from a session; links on return
 	OIDCStepUp  OIDCIntent = "stepup"  // from a session; re-proves on return
 	OIDCInvite  OIDCIntent = "invite"  // from an invite; creates the account on return
 	OIDCConfirm OIDCIntent = "confirm" // from a pending identity; re-proves it on return
+	OIDCRecover OIDCIntent = "recover" // from the recovery screen; holds the identity on return
 )
 
 // OIDCBegin is what a flow is begun for. SessionID, SessionDigest and

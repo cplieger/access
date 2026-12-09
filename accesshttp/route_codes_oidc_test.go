@@ -467,6 +467,19 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return confirmPost(t, e, false)
 	}}
+	const recovery = "authOIDCStartRecover"
+	recoveryPost := func(t *testing.T, e *env) *http.Request { return request(e.route(t, recovery), "") }
+	out[scenarioKey{recovery, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.spendRequest(t)
+		return recoveryPost(t, e)
+	}}
+	out[scenarioKey{recovery, access.CodeUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.shutdown(t)
+		return recoveryPost(t, e)
+	}}
+	out[scenarioKey{recovery, access.CodeOIDCUnavailable}] = scenario{arrange: recoveryPost}
 	const pending = "authOIDCPending"
 	pendingGet := func(t *testing.T, e *env) *http.Request { return get(e.route(t, pending), "") }
 	out[scenarioKey{pending, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {

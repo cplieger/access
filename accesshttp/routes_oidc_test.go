@@ -61,6 +61,49 @@ func TestOIDCSignInCallback(t *testing.T) {
 	e.requireTrustedDevice(t, "alice", cookieNamed(w, device))
 }
 
+// TestRecoverMounted: authOIDCStartRecover answers the provider URL, and
+// its callback lands on SignInPath with the pending marker and the pending
+// cookie alone under provisioning too, a fresh identity for the admin link
+// (the standard's rule 6.4) and no account or session.
+func TestRecoverMounted(t *testing.T) {
+	e := newEnv(t, envOptions{rules: provisionOn})
+	idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+	users, err := e.mem.UserCount(t.Context())
+	if err != nil {
+		t.Fatalf("UserCount: %v", err)
+	}
+	b := newBrowser(t)
+	rt := e.route(t, "authOIDCStartRecover")
+	if rt.Method != http.MethodPost || rt.Path != "/api/auth/oidc/start/recover" || rt.Class != ClassPublic {
+		t.Errorf("route %s %s class %v, want POST /api/auth/oidc/start/recover, public", rt.Method, rt.Path, rt.Class)
+	}
+	w := b.send(rt, request(rt, ""))
+	var out OIDCStartResponse
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || out.URL == "" {
+		t.Fatalf("start = %d %q, want 200 OIDCStartResponse", w.Code, w.Body.String())
+	}
+	if set := setCookies(t, w); len(set) != 1 || set[e.flowCookieName()] == nil {
+		t.Errorf("start set %v, want the flow cookie alone", w.Result().Cookies())
+	}
+	w = e.callback(t, b, authorize(t, idp, out.URL))
+	if loc := location(t, w); loc != "/signin?oidc=not_linked" {
+		t.Errorf("callback Location %q, want /signin?oidc=not_linked", loc)
+	}
+	set := setCookies(t, w)
+	session, device := e.names()
+	if c := set[e.pendingCookieName()]; c == nil || c.MaxAge <= 0 || set[session] != nil || set[device] != nil {
+		t.Errorf("callback set %v, want the pending cookie and no session or device cookie", w.Result().Cookies())
+	}
+	if n, err := e.mem.UserCount(t.Context()); err != nil || n != users {
+		t.Errorf("UserCount after the recovery = %d, %v; want %d", n, err, users)
+	}
+	pending := e.route(t, "authOIDCPending")
+	got := decoded[PendingLinkResponse](t, e, b.send(pending, get(pending, "")), http.StatusOK)
+	if !got.Fresh || got.CanCreate {
+		t.Errorf("pending %+v, want fresh with no creation offered", got)
+	}
+}
+
 func TestCallbackRedirects(t *testing.T) {
 	stale := accesstest.IdPOptions{AuthTimeOffset: -time.Hour}
 	// session runs one link or step-up flow from alice's session back to

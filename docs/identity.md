@@ -51,9 +51,9 @@ A conflict is refused, never merged. An identity linked to another account answe
 
 Under `SSOOnly` an unlinked account other than an owner's has no local session to link from.
 
-1. An admin issues the account a temporary password with `SetTemporaryPassword` on the admin channel.
-2. The person signs in at the identity provider and reaches the pending screen.
-3. The pending screen has the provider sign the person in again (`authOIDCStartConfirm`), because a link takes a fresh proof that the person at the provider is there now.
+1. An admin issues the account a temporary password with `SetTemporaryPassword` on the admin channel, or replaces a lost link with `AdminRelinkOIDC` there.
+2. The person starts single sign-on from the recovery screen (`authOIDCStartRecover`), and the provider signs them in again. Its callback holds the identity as the pending one and lands on the pending screen. It never creates an account, even with `Rules.Provisioning` on, and never signs anyone in, so an identity a sign-in would turn into a new account still reaches the account the admin chose. An identity already linked to an account is refused with `auth_identity_taken`.
+3. A pending identity reached through a sign-in instead is confirmed first: the pending screen has the provider sign the person in again (`authOIDCStartConfirm`), because a link takes a fresh proof that the person at the provider is there now.
 4. The person chooses "Link to an existing account" and enters the account's name and the temporary password. `LinkPendingOIDCByAdmin` (`authOIDCLinkByAdmin`) links the identity, spends the password and signs in by SSO.
 
 The account's own password never works here, only a live temporary password. Every failure gives one answer, and failures count against the pending identity, so a stranger's guesses never lock the account. The account keeps its dormant password, which a later loosening brings back.

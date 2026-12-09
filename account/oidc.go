@@ -44,6 +44,19 @@ func (s *Service) OIDCStart(c Client, w http.ResponseWriter, r *http.Request, re
 	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: redirect})
 }
 
+// OIDCStartRecover begins a recovery from c, admitted as OIDCStart is: the
+// provider signs the person in again, and the callback holds the identity
+// as the pending one for LinkPendingOIDCByAdmin, never provisioning an
+// account or signing anyone in, whatever Rules.Provisioning says. An
+// identity linked to an account is ErrOIDCIdentityTaken there.
+func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Request) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	_, set, err := s.admitOIDC(c)
+	if err != nil {
+		return "", err
+	}
+	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCRecover})
+}
+
 // OIDCStartLink begins linking a single sign-on identity to p's user from
 // p's session, admitted as OIDCStartStepUp is and with p's session also
 // signed in within RecentAuth (else access.ErrRecentAuthRequired) before
@@ -111,10 +124,10 @@ func (s *Service) AcceptInviteOIDCBegin(ctx context.Context, c Client, w http.Re
 // what r's credential verified as, zero for none. A sign-in signs in the
 // linked or a provisioned user (disabled, or unlinked in a single-user app:
 // ErrInvalidCredentials), else answers OutcomeNotLinked, setting the pending
-// cookie on w (ErrPendingTooLarge); a link or step-up commits only on p, the
-// session it began on (another or none: ErrSessionRequired); a refused token
-// is ErrNotAdmitted. A failed link or step-up whose flow opened answers its
-// redirect, any other failure "".
+// cookie on w (ErrPendingTooLarge), as a recovery does (OIDCStartRecover); a
+// link or step-up commits only on p, the session it began on (another or
+// none: ErrSessionRequired); a refused token is ErrNotAdmitted. A failed
+// link or step-up whose flow opened answers its redirect, any other "".
 func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (out OIDCOutcome, failureRedirect string, err error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	rules, set, err := s.admitOIDC(c)
 	if err != nil {
@@ -136,8 +149,8 @@ func (s *Service) OIDCFinish(ctx context.Context, c Client, p access.Principal, 
 
 // failureTarget is where a failed callback of flow returns: a link's or a
 // step-up's own redirect, a page of the session it began from; "" for a
-// sign-in, an invite or a confirm, and for the zero flow Finish answers
-// before the flow cookie opened.
+// sign-in, an invite, a confirm or a recovery, and for the zero flow Finish
+// answers before the flow cookie opened.
 func failureTarget(flow wiring.OIDCFlow) string { //nolint:gocritic // hugeParam: the flow Finish returned, read once
 	if flow.Intent == wiring.OIDCLink || flow.Intent == wiring.OIDCStepUp {
 		return flow.Redirect
@@ -171,6 +184,8 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 		done, err = s.oidcInvite(ctx, r, c, access.NewHash(string(flow.InviteHash)), claims, admitted)
 	case wiring.OIDCConfirm:
 		done, err = s.oidcConfirm(ctx, &r, c, w, req, &flow, &claims, admitted)
+	case wiring.OIDCRecover:
+		done, err = s.oidcRecover(ctx, r, c, claims, admitted)
 	default:
 		return oidcResult{}, fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, flow.Intent)
 	}
@@ -179,6 +194,26 @@ func (s *Service) oidcComplete(ctx context.Context, r opRules, c Client, p acces
 	}
 	done.out.Redirect = flow.Redirect
 	return done, nil
+}
+
+// oidcRecover is a recovery callback for claims under r: a refused identity
+// is ErrNotAdmitted, one linked to an account ErrOIDCIdentityTaken, and any
+// other the pending identity, its proof forced by the flow and no creation
+// offered.
+func (s *Service) oidcRecover(ctx context.Context, r opRules, c Client, claims wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and claims
+	if !admitted {
+		return oidcResult{}, s.refuseIdentity(ctx, c, claims.Identity)
+	}
+	_, linked, err := userByOIDC(ctx, s.store, claims.Identity)
+	switch {
+	case err != nil:
+		return oidcResult{}, storeErr(err)
+	case linked:
+		return oidcResult{}, ErrOIDCIdentityTaken
+	}
+	link := pendingFor(claims, &r.Rules, s.now())
+	link.Forced = true
+	return oidcResult{out: OIDCOutcome{Kind: OutcomeNotLinked}, pending: link}, nil
 }
 
 // notAdmitted is the EventOIDCNotAdmitted entry of a refused token about

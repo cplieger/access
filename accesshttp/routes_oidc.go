@@ -52,6 +52,15 @@ func serveOIDCStartConfirm(h *Handler, c *call) error {
 	return nil
 }
 
+func serveOIDCStartRecover(h *Handler, c *call) error {
+	authURL, err := h.acct.OIDCStartRecover(c.client, c.w, c.r)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
+	return nil
+}
+
 // serveInviteAcceptOIDC begins an invite's acceptance by OIDC; the
 // invite's hash travels sealed in the flow cookie.
 func serveInviteAcceptOIDC(h *Handler, c *call) error {

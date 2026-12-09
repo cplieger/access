@@ -230,6 +230,16 @@
     "doc": "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked."
   },
   {
+    "request": null,
+    "response": "OIDCStartResponse",
+    "name": "authOIDCStartRecover",
+    "method": "POST",
+    "path": "{oidcPrefix}/start/recover",
+    "kind": "json",
+    "array": false,
+    "doc": "Answers the identity provider URL that recovers an account: the identity waits to be linked by an admin's temporary password, and no account is created or signed in."
+  },
+  {
     "request": "TokenRequest",
     "response": "OIDCStartResponse",
     "name": "authInviteAcceptOIDC",

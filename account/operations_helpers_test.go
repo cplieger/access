@@ -620,6 +620,12 @@ func publicOperations() []operation {
 				return err
 			}, want: none}
 		}},
+		{name: "OIDCStartRecover", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+			return opCall{run: func(context.Context) error {
+				_, err := w.svc.OIDCStartRecover(w.client, httptest.NewRecorder(), startRequest(t))
+				return err
+			}, want: none}
+		}},
 		{name: "OIDCStartLink", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(context.Context) error {
 				_, err := w.svc.OIDCStartLink(w.client, p, httptest.NewRecorder(), startRequest(t), "/settings")

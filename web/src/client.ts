@@ -188,6 +188,11 @@ export interface AuthClient {
   oidcStartStepUp(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
   oidcStartConfirm(): Promise<ApiResult<OIDCStartResponse>>;
+  /**
+   * Recover an account by single sign-on: go to the answer's URL, which returns with
+   * oidc=not_linked and the identity waiting for oidcLinkByAdmin. It creates and signs in no account.
+   */
+  oidcStartRecover(): Promise<ApiResult<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
   inviteAcceptOIDC(r: TokenRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcPending(): Promise<ApiResult<PendingLinkResponse>>;
@@ -400,6 +405,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
     oidcStartConfirm: () => json("POST", o("/start/confirm"), parseOIDCStartResponse),
+    oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
