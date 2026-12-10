@@ -312,7 +312,7 @@ func TestRulesValidate(t *testing.T) {
 		{},
 		{RecentAuth: time.Minute, MaxSessionsPerUser: 50, Breach: account.BreachFailClosed},
 		{Provisioning: account.Provisioning{Enabled: true}, OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
-		{Provisioning: account.Provisioning{Role: access.RoleAdmin, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}},
+		{Provisioning: account.Provisioning{Role: access.RoleUser, RoleClaim: "groups", AdminValues: []string{"ops"}, SyncRole: true}},
 		{Scopes: []string{"read", "manage_users", "files:write"}},
 		{KeyRotationOverlap: time.Minute},
 		{KeyRotationOverlap: 24 * time.Hour},

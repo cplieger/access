@@ -505,8 +505,9 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 
 // CheckRules reports whether r would pass every operation's Rules check,
 // and refuses a registration mode while the stored SSO mode is SSOOnly,
-// rules that would hold wired single sign-on off for want of
-// Rules.OIDCMultiFactor while the rules in force do not, and rules that
+// rules that would hold single sign-on configured and on now (Config.OIDC
+// resolves a provider) off for want of Rules.OIDCMultiFactor while the
+// rules in force do not, and rules that
 // would take the break-glass path from an enabled owner who holds it or
 // turn RequireSecondFactor on while one lacks it, each a *RulesError on
 // the field that does. An app calls it before it publishes a settings
@@ -520,8 +521,8 @@ func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocr
 		return err
 	}
 	current := s.rulesFn()
-	if r.multiFactorUnset() && wiring.OIDCWired(s.oidc) && !current.multiFactorUnset() {
-		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on wired needs the provider's multi-factor claim"}
+	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
 	if err := s.breakGlassRulesIn(ctx, s.store, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
