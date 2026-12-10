@@ -263,14 +263,3 @@ func (s *Service) appliedRule() sessionrule.Policy { return rulePolicy(s.applied
 func rulePolicy(p SessionPolicy) sessionrule.Policy {
 	return sessionrule.Policy{Idle: p.Timeouts.Idle, Absolute: p.Timeouts.Absolute, SecondFactor: p.RequireSecondFactor}
 }
-
-// appliedRulesIn is r under the second-factor rule tx records, r's own
-// while none is recorded: a credential change decides under the rule access
-// applied, in the same store order as the write that applies it.
-func appliedRulesIn(ctx context.Context, tx Tx, r opRules) (opRules, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	p, set, err := tx.SessionPolicy(ctx)
-	if set {
-		r.RequireSecondFactor = p.RequireSecondFactor
-	}
-	return r, err
-}

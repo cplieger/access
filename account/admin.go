@@ -169,9 +169,11 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // the user as committed. One Update asks OpSetRole, then OpSetEnabled with
 // the role applied, so a refusal answers before ErrNotFound. A key acts on
 // RoleUser only (admin_target) and enables only with its current secret
-// (key_retiring). A role change revokes the sessions, a disable every session,
-// key and key-issued token; an enable restores none and approves a waiting
-// user. A user the change leaves usable loses any Dormant temporary password.
+// (key_retiring). An owner is enabled only while it holds the break-glass
+// path (owner_needs_break_glass). A role change revokes the sessions, a
+// disable every session, key and key-issued token; an enable restores none
+// and approves a waiting user. A user the change leaves usable loses any
+// Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -190,7 +192,7 @@ func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int
 	var res userUpdate
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		res = userUpdate{}
-		if updErr := s.updateUser(ctx, tx, j, op, As(p), userID, ch, &res); updErr != nil {
+		if updErr := s.updateUser(ctx, tx, j, r, op, As(p), userID, ch, &res); updErr != nil {
 			return updErr
 		}
 		s.addUserUpdate(j, userID, eventActor(As(p)), &res)
@@ -218,7 +220,7 @@ type userUpdate struct {
 	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
 }
 
-func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, op Operation, a Actor, userID int64, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	ua, err := s.userAdminIn(ctx, tx, j, op, a)
 	if err != nil {
 		return err
@@ -249,7 +251,7 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, op Operatio
 	if !found {
 		return refuse(ErrNotFound)
 	}
-	if applyErr := s.applyUserChange(ctx, tx, &ua, target, ch, res); applyErr != nil {
+	if applyErr := s.applyUserChange(ctx, tx, r, &ua, target, ch, res); applyErr != nil {
 		return applyErr
 	}
 	mode, err := storedMode(ctx, tx)
@@ -288,8 +290,10 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 }
 
 // applyUserChange writes the fields that differ from target's stored
-// values, with their revocations and a key's attribution, inside tx.
-func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error {
+// values, with their revocations and a key's attribution, inside tx. An
+// enable grants an owner its authority again, so an owner lacking the
+// break-glass path is refused as a promotion is.
+func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
 	res.user = target.Clone()
@@ -303,6 +307,9 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		target.Enabled = *ch.Enabled
 		res.approved = target.Enabled && target.WaitingApproval
 		target.WaitingApproval = false
+	}
+	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
+		return err
 	}
 	target.UpdatedAt = s.now()
 	endRecoveries(target)
@@ -322,6 +329,19 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, ua *userAdmin, tar
 		action = access.AttributionDisabled
 	}
 	return s.attribute(ctx, tx, target.ID, action, ua.key)
+}
+
+// guardOwnerEnable refuses an enable (moved) that makes target, an owner,
+// enabled while it lacks the break-glass path.
+func (s *Service) guardOwnerEnable(ctx context.Context, tx Tx, r opRules, target *access.User, moved bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	if !moved || !isOwner(target) {
+		return nil
+	}
+	path, err := s.ownerPathIn(ctx, tx, r, target)
+	if err != nil || path {
+		return err
+	}
+	return refuse(&PolicyError{Op: OpSetEnabled, Reason: ReasonOwnerNeedsBreakGlass})
 }
 
 // revokeForChange deletes userID's sessions after a role change or a

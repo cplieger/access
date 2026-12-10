@@ -45,3 +45,30 @@ func TestBreakGlassMounted(t *testing.T) {
 		})
 	}
 }
+
+// TestEnablingAnOwnerMounted checks the standard's rule 1.4 "at every
+// ownership change" through the mounted handler: enabling a disabled owner
+// that lacks the break-glass path, here an enabled password, answers 403
+// auth_forbidden with reason owner_needs_break_glass and leaves it
+// disabled.
+func TestEnablingAnOwnerMounted(t *testing.T) {
+	const update = "authAdminUserUpdate"
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	ann := e.user(t, "alice")
+	ann.Role, ann.Owner, ann.Enabled, ann.PasswordHash = access.RoleAdmin, true, false, access.Hash{}
+	if err := e.mem.UpdateUser(t.Context(), ann); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	before := len(e.errs.all())
+	w := do(e.route(t, update), e.at(t, update, e.userID(t, "alice"), `{"enabled":true}`, root))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status %d, want 403: %s", w.Code, w.Body.String())
+	}
+	if errs := e.errs.all()[before:]; len(errs) != 1 || errs[0].Code != access.CodeForbidden || errs[0].Reason != account.ReasonOwnerNeedsBreakGlass {
+		t.Errorf("errors %+v, want auth_forbidden with reason owner_needs_break_glass", errs)
+	}
+	if e.user(t, "alice").Enabled {
+		t.Error("the refused enable stored the owner enabled")
+	}
+}

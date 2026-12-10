@@ -461,7 +461,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
 	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
+		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
 		with(access.CodeBadRequest, ReasonNoChange),
 	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),

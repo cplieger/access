@@ -166,7 +166,7 @@ func TestOwnerNeedsBreakGlassToBeMade(t *testing.T) {
 		{name: "passkey_only", holds: []access.Method{access.MethodPasskey}, refusedOff: true, refuse: true},
 		{name: "password_only", holds: []access.Method{access.MethodPassword}, refuse: true},
 		{name: "password_and_passkey", holds: []access.Method{access.MethodPassword, access.MethodPasskey}, refuse: true},
-		{name: "password_and_code", holds: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodRecoveryCode}},
+		{name: "password_and_code", holds: []access.Method{access.MethodPassword, access.MethodRecoveryCode}},
 		{name: "password_and_totp", holds: []access.Method{access.MethodPassword, access.MethodTOTP}},
 	} {
 		for _, on := range []bool{false, true} {
@@ -487,28 +487,117 @@ func TestRuleOnWaitsForTheOwnersPath(t *testing.T) {
 
 // TestCredentialChangeReadsTheAppliedRule: the standard's rule 1.4, its
 // break-glass paragraph ("at every credential or ownership change"). A
-// credential change decides under the rule the store records, so the
-// Rules a source answers before that rule's write commits change nothing:
-// with the rule recorded on, a host reset of an owner's only second factor
-// is refused and writes nothing; once the rule off is recorded, it passes.
+// credential change decides under the rule on while the store records it
+// or Config.Rules answers it: a host reset of an owner's only second factor
+// is refused and writes nothing under either, and passes once both are off.
 func TestCredentialChangeReadsTheAppliedRule(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, secondFactorRule(true), pwOptions{})
-	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-	_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
-	f.set(secondFactorRule(false))
-	err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID)
-	if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
-		t.Fatalf("the host reset under the recorded rule = %v, want ErrOwnerNeedsBreakGlass", err)
+	t.Run("recorded_on_configured_off", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, secondFactorRule(true), pwOptions{})
+		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
+		f.set(secondFactorRule(false))
+		err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID)
+		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+			t.Fatalf("the host reset under the recorded rule = %v, want ErrOwnerNeedsBreakGlass", err)
+		}
+		if _, found, err := f.mem.TOTPByUserID(t.Context(), root.u.ID); err != nil || !found {
+			t.Fatalf("root's TOTP record after the refused reset: found %t, %v; want it kept", found, err)
+		}
+		if err := verify(t, f.fixture, token); err != nil {
+			t.Fatalf("the verification that applies the rule off = %v", err)
+		}
+		if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); err != nil {
+			t.Errorf("the host reset once the rule off is recorded = %v, want it", err)
+		}
+	})
+	// Sign-in asks what Config.Rules asks, so a rule configured on and not
+	// yet recorded already needs the owner's second factor at break-glass.
+	t.Run("configured_on_recorded_off", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, secondFactorRule(false), pwOptions{})
+		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		f.set(secondFactorRule(true))
+		if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+			t.Fatalf("the host reset under the configured rule = %v, want ErrOwnerNeedsBreakGlass", err)
+		}
+		if p, set := storedPolicy(t, f.fixture); !set || p.RequireSecondFactor {
+			t.Fatalf("recorded policy = %+v, %t; want the rule still recorded off", p, set)
+		}
+	})
+}
+
+// TestEnablingAnOwnerChecksItsPath checks the standard's rule 1.4, "at
+// every credential or ownership change": enabling an owner again grants
+// owner authority as a promotion does, so either grant is refused inside
+// its change, writing nothing, while the account lacks the break-glass
+// path. The path is judged under the second-factor rule while Config.Rules
+// or the store's record holds it on, since sign-in asks what Config.Rules
+// asks and the record is what the change is ordered against.
+func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
+	t.Parallel()
+	grants := map[string]struct {
+		owner bool // ann is an owner before the grant, and disabled
+		grant func(t *testing.T, f *sfFixture, by access.Principal, ann *access.User) error
+	}{
+		"enable": {owner: true, grant: func(t *testing.T, f *sfFixture, by access.Principal, ann *access.User) error {
+			on := true
+			_, err := f.svc.UpdateUser(t.Context(), by, ann.ID, account.UserChange{Enabled: &on})
+			return err
+		}},
+		"promote": {grant: func(t *testing.T, f *sfFixture, _ access.Principal, ann *access.User) error {
+			_, err := f.svc.SetOwner(t.Context(), socket, ann.ID, true)
+			return err
+		}},
 	}
-	if _, found, err := f.mem.TOTPByUserID(t.Context(), root.u.ID); err != nil || !found {
-		t.Fatalf("root's TOTP record after the refused reset: found %t, %v; want it kept", found, err)
-	}
-	if err := verify(t, f.fixture, token); err != nil {
-		t.Fatalf("the verification that applies the rule off = %v", err)
-	}
-	if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); err != nil {
-		t.Errorf("the host reset once the rule off is recorded = %v, want it", err)
+	for _, tc := range []struct {
+		name                 string
+		holds                []access.Method
+		recorded, configured bool
+		refused              bool
+	}{
+		{name: "password_rule_off", holds: []access.Method{access.MethodPassword}},
+		{name: "password_rule_on", holds: []access.Method{access.MethodPassword}, recorded: true, configured: true, refused: true},
+		{name: "password_rule_configured_on", holds: []access.Method{access.MethodPassword}, configured: true, refused: true},
+		{name: "password_rule_recorded_on", holds: []access.Method{access.MethodPassword}, recorded: true, refused: true},
+		{name: "password_and_totp_rule_on", holds: []access.Method{access.MethodPassword, access.MethodTOTP}, recorded: true, configured: true},
+		{name: "passkey_rule_off", holds: []access.Method{access.MethodPasskey}, refused: true},
+	} {
+		for name, g := range grants {
+			t.Run(name+"_"+tc.name, func(t *testing.T) {
+				t.Parallel()
+				f := newSF(t, secondFactorRule(tc.recorded), pwOptions{})
+				root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+				ann := storeHolding(t, f, "ann", g.owner, tc.holds...).u
+				if g.owner {
+					ann.Enabled = false
+					if err := f.mem.UpdateUser(t.Context(), ann); err != nil {
+						t.Fatalf("UpdateUser: %v", err)
+					}
+				}
+				by := f.sessionPrincipal(t, root.u, time.Now())
+				f.set(secondFactorRule(tc.configured))
+				before := len(logOf(t, f.mem))
+				err := g.grant(t, f, by, ann)
+				stored := storedUser(t, f.mem, ann.ID)
+				if !tc.refused {
+					if err != nil || !stored.Owner || !stored.Enabled {
+						t.Errorf("the grant = %v, stored %+v; want an enabled owner", err, stored)
+					}
+					return
+				}
+				if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != account.ReasonOwnerNeedsBreakGlass {
+					t.Fatalf("the grant = %v, want a *PolicyError with reason owner_needs_break_glass", err)
+				}
+				if stored.Owner != g.owner || stored.Enabled != !g.owner {
+					t.Errorf("a refused grant stored owner %t, enabled %t", stored.Owner, stored.Enabled)
+				}
+				if after := len(logOf(t, f.mem)); after != before {
+					t.Errorf("a refused grant journalled %d entries", after-before)
+				}
+			})
+		}
 	}
 }
 

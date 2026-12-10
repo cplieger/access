@@ -65,10 +65,10 @@ func singleUserFit(users []access.User) (*access.User, error) {
 // markOwners is New's owner marking. A single-user store must fit
 // (singleUserFit), and its one enabled admin alone keeps the flag. A
 // multi-user store with users and no owner marks its earliest enabled admin,
-// preferring one holding the break-glass path, and with none logs an ERROR
-// naming the host remediation; New starts either way. Each flag written is
-// journalled by actorMigration, and a flag that already holds is not
-// written.
+// preferring one holding the break-glass path. An owner it marks without
+// the path is journalled so and logged as an ERROR naming the host
+// remediation; New starts either way. Each flag written is journalled by
+// actorMigration, and a flag that already holds is not written.
 func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:gocritic // hugeParam: New's one Rules value
 	var bare *access.User
 	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal) error {
@@ -95,7 +95,7 @@ func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules
 		if fitErr != nil {
 			return nil, refuse(fitErr)
 		}
-		return nil, s.leaveOneFlag(ctx, tx, j, users, owner.ID)
+		return s.leaveOneFlag(ctx, tx, j, r, users, owner.ID)
 	}
 	if slices.ContainsFunc(users, func(u access.User) bool { return isOwner(&u) }) {
 		return nil, nil
@@ -111,16 +111,28 @@ func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules
 }
 
 // leaveOneFlag sets the owner flag on ownerID and clears it on every other
-// user, writing only the flags that differ.
-func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, users []access.User, ownerID int64) error {
+// user, writing only the flags that differ. bare is the owner it flagged
+// when that owner lacks the break-glass path under r.
+func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, r opRules, users []access.User, ownerID int64) (bare *access.User, err error) { //nolint:gocritic // hugeParam: New's one Rules value
 	for i := range users {
-		if want := users[i].ID == ownerID; users[i].Owner != want {
-			if err := s.writeOwner(ctx, tx, j, &users[i], want, OutOfBand(actorMigration), true); err != nil {
-				return err
+		want := users[i].ID == ownerID
+		if users[i].Owner == want {
+			continue
+		}
+		path := true
+		if want {
+			if path, err = s.breakGlassIn(ctx, tx, r, &users[i]); err != nil {
+				return nil, err
 			}
 		}
+		if err := s.writeOwner(ctx, tx, j, &users[i], want, OutOfBand(actorMigration), path); err != nil {
+			return nil, err
+		}
+		if !path {
+			bare = &users[i]
+		}
 	}
-	return nil
+	return bare, nil
 }
 
 // pickOwner is the enabled admin with the earliest CreatedAt, ties by
@@ -264,7 +276,7 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return target.Clone(), false, nil
 	}
 	if owner {
-		path, pathErr := s.breakGlassIn(ctx, tx, r, target)
+		path, pathErr := s.ownerPathIn(ctx, tx, r, target)
 		switch {
 		case pathErr != nil:
 			return nil, false, pathErr

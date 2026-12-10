@@ -3,6 +3,8 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/capture"
 )
 
 // singleAllowAll declares one account and allows every decision, so only
@@ -119,10 +122,11 @@ func TestNewSingleUserStore(t *testing.T) {
 		})
 	}
 	for _, tc := range []struct {
-		name  string
-		owner access.User
+		name   string
+		detail string
+		owner  access.User
 	}{
-		{name: "oidc_only_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
+		{name: "oidc_only_admin", detail: account.LogDetailOwnerNeedsBreakGlass, owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
 		{name: "password_admin", owner: access.User{Username: "a", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,8 +137,8 @@ func TestNewSingleUserStore(t *testing.T) {
 				t.Fatalf("New = %v", err)
 			}
 			entries := ownerEntries(t, f.mem)
-			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a"}) || len(entries) != 1 || entries[0].Detail != "" {
-				t.Errorf("owners %v, entries %+v; want a marked with one plain owner_set", got, entries)
+			if got := ownerNames(t, f.mem); !slices.Equal(got, []string{"a"}) || len(entries) != 1 || entries[0].Detail != tc.detail {
+				t.Errorf("owners %v, entries %+v; want a marked with one owner_set of detail %q", got, entries, tc.detail)
 			}
 		})
 	}
@@ -174,6 +178,68 @@ func TestNewSingleUserStore(t *testing.T) {
 			t.Errorf("a second start wrote %v and journalled %d entries, want no user write and no entry", ws, len(logOf(t, f.mem))-before)
 		}
 	})
+}
+
+// TestSingleUserMigrationJournalsThePath checks the standard's rule 1.4
+// "at a migration": in a single-user app, New marks the one admin as owner,
+// journals whether it holds the break-glass path (a password, with an
+// authenticator app or a recovery code under the second-factor rule; a
+// passkey never, WebAuthn Level 3, RP ID), logs one ERROR naming the host
+// remediation when it does not, and BreakGlass reports it.
+func TestSingleUserMigrationJournalsThePath(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		holds   []access.Method
+		rule    bool
+		lacking bool
+	}{
+		{name: "passkey_only", holds: []access.Method{access.MethodPasskey}, lacking: true},
+		{name: "password_rule_off", holds: []access.Method{access.MethodPassword}},
+		{name: "password_rule_on", holds: []access.Method{access.MethodPassword}, rule: true, lacking: true},
+		{name: "password_and_totp_rule_on", holds: []access.Method{access.MethodPassword, access.MethodTOTP}, rule: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(tc.rule), pwOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
+			admin := storeHolding(t, f, "a", false, tc.holds...).u
+			errs := remediationErrors(f.logs, admin.ID)
+			svc, err := restart(t, f.fixture)
+			if err != nil {
+				t.Fatalf("New = %v", err)
+			}
+			want := ""
+			if tc.lacking {
+				want = account.LogDetailOwnerNeedsBreakGlass
+			}
+			entries := ownerEntries(t, f.mem)
+			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Event.UserID != admin.ID || entries[0].Detail != want {
+				t.Errorf("owner entries = %+v, want one owner_set of the admin with detail %q", entries, want)
+			}
+			if got, want := remediationErrors(f.logs, admin.ID)-errs, map[bool]int{true: 1}[tc.lacking]; got != want {
+				t.Errorf("ERROR records naming the remediation = %d, want %d", got, want)
+			}
+			wantLacking := []int64(nil)
+			if tc.lacking {
+				wantLacking = []int64{admin.ID}
+			}
+			if got, err := svc.BreakGlass(t.Context(), f.mem); err != nil || !slices.Equal(got, wantLacking) {
+				t.Errorf("BreakGlass = %v, %v; want %v", got, err, wantLacking)
+			}
+		})
+	}
+}
+
+// remediationErrors counts the ERROR records naming userID and the admin
+// socket's temporary password.
+func remediationErrors(rec *capture.Recorder, userID int64) int {
+	n := 0
+	for _, r := range rec.Records("") {
+		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "temporary password at the admin socket") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
+			n++
+		}
+	}
+	return n
 }
 
 // TestServiceOwner: Owner answers the one enabled

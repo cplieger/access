@@ -23,18 +23,15 @@ The break-glass address is the app's own HTTPS port at its IP address, which an 
 access checks the path inside the write that commits each change:
 
 - A removal that takes it from an owner who holds it, a `RemovePassword`, a `RemoveTOTP` or an out-of-band `ResetSecondFactor`, answers `account.ErrOwnerNeedsBreakGlass` (409 `auth_last_method`, reason `owner_needs_break_glass`) and writes nothing, whatever passkeys the owner holds. Removing a passkey or a single sign-on link never takes it.
-- `SetOwner` refuses to make an owner of an account that lacks it (`owner_needs_break_glass`).
-- `Service.CheckRules` refuses a save that would take it from an owner who holds it, or that turns `RequireSecondFactor` on while any owner lacks it, as a `*RulesError` naming the field. The store write that applies the rule turned on reads the owners again inside it: while one lacks the path, that write records the rule still off with the rest of the change, logs an ERROR naming the owner, and the next sweep retries. A credential change decides under the rule that write recorded, so a factor reset on the admin socket and the rule turned on never both commit.
+- `SetOwner` refuses to make an owner of an account that lacks it, and `UpdateUser` refuses to enable an owner that lacks it, each as a `*PolicyError` with reason `owner_needs_break_glass` (403 `auth_forbidden`).
+- `Service.CheckRules` refuses a save that would take it from an owner who holds it, or that turns `RequireSecondFactor` on while any owner lacks it, as a `*RulesError` naming the field. The store write that applies the rule turned on reads the owners again inside it: while one lacks the path, that write records the rule still off with the rest of the change, logs an ERROR naming the owner, and the next sweep retries. A credential or ownership change decides with the rule on while your `Rules` or that write's record holds it on, reading the record inside its own write, so a factor reset on the admin socket and the rule turned on never both commit, and no change leaves an owner without the second factor sign-in asks for.
 - An owner's temporary password replacement offers only a password, never a passkey.
-- First setup creates its owner with the path, and `account.New`, marking an owner in a multi-user store with none, prefers the enabled admin created first that holds it. In a single-user app it marks the one admin and journals and logs nothing about a missing path, which is access's gap; `Service.BreakGlass` still reports it.
+- First setup creates its owner with the path, and `account.New`, marking an owner in a multi-user store with none, prefers the enabled admin created first that holds it. An owner it marks without the path, there or as a single-user app's one admin, is journalled with `Detail` `owner_needs_break_glass` and logged as an ERROR naming the host remediation.
+- While `RequireSecondFactor` is on, a password sign-in of an account holding a recovery code and no authenticator app or passkey asks for the code at its second step (`Methods` `["recovery_code"]`) on every device, and the code leads to enrolling a new factor, so a recovery code is a break-glass second factor wherever the account signs in.
 
 An owner that already lacks the path, as an earlier release or `account.New` could leave one, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
 
-Three more cases are access's gaps:
-
-- `BreakGlass` counts a recovery code, but a password sign-in offers the code only beside an authenticator app or a passkey the owner holds. An owner holding a password and a recovery code alone is sent to enrol an authenticator app from a known device, without the code, and is refused `enrol_needs_known_device` from any other.
-- It counts an authenticator app record without opening it, so a record sealed under another key, as after a restore under the wrong key file, counts though it verifies no code.
-- `UpdateUser` enabling a disabled owner again does not check the path, so an owner whose second factor was reset on the admin socket while disabled comes back without it; `BreakGlass` then reports it.
+One more case is access's gap: `BreakGlass` counts an authenticator app record without opening it, so a record sealed under another key, as after a restore under the wrong key file, counts though it verifies no code.
 
 ## The SSO mode
 

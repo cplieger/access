@@ -20,9 +20,16 @@ Under an `account.Service`, a changed session timeout, through `TimeoutSource` o
 
 ### 3. Expect turning the second-factor rule on to end weaker sessions at once
 
-The store write that applies `Rules.RequireSecondFactor` turned on deletes every session without `access.Session.MultiFactor` and journals, for each user it ended sessions of, a `user_sessions_revoked` entry with `Detail` `second_factor_rule` and no actor; turning the rule off again restores none ([Requiring a second factor](totp.md#requiring-a-second-factor)). While an enabled owner lacks the break-glass path, that write records the rest of the change with the rule still off, logs an ERROR naming the owner and `Service.BreakGlass` reports the owner; the next sweep retries, so show your readiness condition. A password sign-in that began before the rule applied and proved one factor stores no session and is refused 403 `auth_second_factor_required`; show your second-factor message. A credential change, `ResetSecondFactor` on the admin channel included, decides under the rule that write recorded, not the value your `Rules` answer at that moment.
+The store write that applies `Rules.RequireSecondFactor` turned on deletes every session without `access.Session.MultiFactor` and journals, for each user it ended sessions of, a `user_sessions_revoked` entry with `Detail` `second_factor_rule` and no actor; turning the rule off again restores none ([Requiring a second factor](totp.md#requiring-a-second-factor)). While an enabled owner lacks the break-glass path, that write records the rest of the change with the rule still off, logs an ERROR naming the owner and `Service.BreakGlass` reports the owner; the next sweep retries, so show your readiness condition. A password sign-in that began before the rule applied and proved one factor stores no session and is refused 403 `auth_second_factor_required`; show your second-factor message. A credential or ownership change, `ResetSecondFactor` on the admin channel included, decides with the rule on while your `Rules` or that write's record holds it on, so it never leaves an owner without the second factor sign-in asks for.
 
 - The sweep's `sweep finished` log line loses its `second_factor_sessions` attribute.
+
+### 4. Offer the recovery code at password sign-in
+
+Under `Rules.RequireSecondFactor`, a password sign-in of a user holding no authenticator app or passkey but a recovery code answers `Pending` with `Next` `NextSecondFactor` and `Methods` `["recovery_code"]` on every device, where it answered `NextEnrol` on a known device and 403 `auth_second_factor_required` with reason `enrol_needs_known_device` elsewhere ([Requiring a second factor](totp.md#requiring-a-second-factor)). The code then answers the Recovered `NextEnrol` it answers at any recovery. Show the recovery-code input when the second step lists only `recovery_code`, then the enrolment.
+
+- `UpdateUser` enabling an owner that lacks the break-glass path is refused with a `*PolicyError` with reason `owner_needs_break_glass` (403 `auth_forbidden`), as `SetOwner` refuses a promotion, and `UpdateUser`'s answers list the reason; show the host remediation there as you do for the promotion.
+- In a single-user app, `account.New` journals `owner_set` with `Detail` `owner_needs_break_glass` and logs its ERROR naming the host remediation when the one admin it marks owner lacks the path, as it does in a multi-user store.
 
 ## Upgrading to v1.0.0-dev.29
 

@@ -424,6 +424,50 @@ func TestEveryFirstFactorUnderTheRule(t *testing.T) {
 	}
 }
 
+// TestPasswordSignInOffersTheRecoveryCode checks the saved recovery code of
+// NIST SP 800-63B-4 §4.2.1.1 as the standard's rule 1.4 break-glass path:
+// under the rule, a password user holding a recovery code and no
+// authenticator app or passkey is asked for the code at the second step,
+// from a known and from an unknown device alike, and the code leads to
+// enrolling a factor that signs in with a second factor proven. With the
+// rule off the password signs in alone.
+func TestPasswordSignInOffersTheRecoveryCode(t *testing.T) {
+	t.Parallel()
+	for _, known := range []bool{true, false} {
+		t.Run(map[bool]string{true: "known_device", false: "unknown_device"}[known], func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(true), pwOptions{})
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			storeKnownRecoveryCode(t, f, u)
+			c := clientAt(1)
+			if known {
+				c.Device = f.knownDevice("alice")
+			}
+			out, err := f.step1(t.Context(), c, "alice", goodPassword)
+			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodRecoveryCode).Ticket
+			out, err = f.svc.SignInWithRecoveryCode(t.Context(), c, ticket, knownRecoveryShown)
+			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
+			in, _, err := pendingEnrolTOTP(t, f, c, next)
+			if err != nil || in.User == nil || in.User.ID != u.ID {
+				t.Fatalf("PendingTOTPFinish = %v, want alice signed in", err)
+			}
+			if sess := storedSession(t, f.mem, u.ID, in.Session.ID); !sess.MultiFactor {
+				t.Error("the recovered sign-in's session holds no proven second factor")
+			}
+		})
+	}
+	t.Run("rule_off", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, secondFactorRule(false), pwOptions{})
+		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		storeKnownRecoveryCode(t, f, u)
+		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+		if err != nil || out.Pending != nil || out.SignedIn.Token.IsZero() {
+			t.Fatalf("PasswordLogin = %+v, %v, want the password to sign in alone", out.Pending, err)
+		}
+	})
+}
+
 // TestKnownDeviceAtStepOne checks the known-device rule: only a cookie a
 // sign-in sealed lets an existing account enrol its first factor.
 func TestKnownDeviceAtStepOne(t *testing.T) {
