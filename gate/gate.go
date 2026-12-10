@@ -81,7 +81,7 @@ type Gate struct {
 type row struct {
 	g     *Gate
 	next  http.Handler
-	serve http.Handler // next behind the row's cross-origin check and class
+	serve http.Handler // next behind the row's plain refusal, cross-origin check and class
 	route Route
 }
 
@@ -132,11 +132,27 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 		rw.serve = http.HandlerFunc(rw.public)
 	}
 	if crossChecked(rt) {
-		rw.serve = crossorigin.Guard(rw.serve, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rw.serve = rw.securedOnly(crossorigin.Guard(rw.serve, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			g.refuse(w, r, "", access.NewError(access.CodeCrossOrigin, "", errCrossOrigin))
-		}), g.cfg.Origins, true)
+		}), g.cfg.Origins, true))
 	}
 	return rw
+}
+
+// securedOnly serves next for a secure request and answers a plain one
+// with Authenticate's refusal before the origin check next runs, so the
+// transport is decided first (the standard's rule 5.1); Authenticate
+// refuses it before reading any credential and logs the unlisted-proxy
+// WARN.
+func (rw *row) securedOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !rw.g.cfg.Authenticator.ClientAddr(r).Secure {
+			_, err := rw.g.cfg.Authenticator.Authenticate(r)
+			rw.g.unauthenticated(w, r, &rw.route, err)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // register adds rw to mux, returning the panic ServeMux raises for a

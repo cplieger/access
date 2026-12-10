@@ -364,6 +364,46 @@ func TestPlainRefusedEveryClass(t *testing.T) {
 	}
 }
 
+// TestPlainDecidedBeforeOrigin pins standard rule 5.1's order on a gate
+// write: the transport is decided before rule 11.3's origin check, so a
+// plain request on an unsafe Session or Scoped row gets 403
+// auth_https_required, never auth_cross_origin, whether it proves no
+// origin or a cross-site one, its handler never runs, and no audit event
+// is written (rule 10.5). ASVS 5.0 V12.2.1.
+func TestPlainDecidedBeforeOrigin(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	log := &auditLog{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn, Audit: log.record}, classRoutes, s)
+	creds := map[string]cred{"none": noCred, "session": sessionCred, "key_read": keyReadCred}
+	origins := map[string]cred{"no_origin": nonBrowser, "cross_site": crossSite}
+	for _, rt := range classRoutes {
+		if rt.Method == http.MethodGet || rt.Class == gate.Public {
+			continue
+		}
+		for who, c := range creds {
+			for how, o := range origins {
+				t.Run(rt.Name+"_"+who+"_"+how, func(t *testing.T) {
+					t.Parallel()
+					a := doPlain(t, f, g, rt.Method, rt.Path, c, o)
+					if a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired {
+						t.Errorf("plain %s %s as %s, %s = %d %q, want 403 auth_https_required", rt.Method, rt.Path, who, how, a.status, a.code)
+					}
+					if _, ran := s.principal(rt.Name); ran {
+						t.Errorf("%s's handler ran for a plain request", rt.Name)
+					}
+				})
+			}
+		}
+	}
+	t.Cleanup(func() {
+		if ev := log.all(); len(ev) != 0 {
+			t.Errorf("audit %+v, want none", ev)
+		}
+	})
+}
+
 // TestMixedCredentialsEveryRow pins standard rule 3.7 on every
 // authenticating row: a request carrying the session cookie and a Bearer
 // key, whichever of them is live, answers 400 auth_bad_request with reason

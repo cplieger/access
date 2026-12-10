@@ -47,12 +47,13 @@ type censusPrincipal struct {
 	fault  access.Code // what the Authenticator refuses a fault principal with
 	recent bool        // a session inside RecentAuth
 	admin  bool        // the principal's user is an admin
+	public bool        // a fault refused on a public route too
 }
 
 // guardAnswer is the census cell for p on d: the code the guard refuses
 // with, or "" when p passes it.
 func (p *censusPrincipal) guardAnswer(d *Descriptor) access.Code {
-	if d.Class == ClassPublic {
+	if d.Class == ClassPublic && !p.public {
 		return ""
 	}
 	if p.fault != "" {
@@ -194,7 +195,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 	key := func(username string, scopes ...string) func(*http.Request) {
 		minted++
 		k := c.mintKey(t, username, account.NewKey{Label: username + " " + strconv.Itoa(minted), Scopes: scopes})
-		return func(r *http.Request) { bearer(r, k.Plaintext) }
+		return func(r *http.Request) { withBearer(r, k.Plaintext) }
 	}
 	agent := func(scopes string) func(*http.Request) {
 		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
@@ -224,11 +225,11 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		return func(r *http.Request) { r.Header.Set("X-Agent-Fault", how) }
 	}
 	c.faults = []censusPrincipal{
-		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { bearer(r, access.NewSecret("not-a-key")) }},
+		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { withBearer(r, access.NewSecret("not-a-key")) }},
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
 		{name: "agent_store_down", fault: access.CodeUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
-		{name: "cookie_and_key", fault: access.CodeBadRequest, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
+		{name: "cookie_and_key", fault: access.CodeBadRequest, public: true, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
 	}
 	return c
 }

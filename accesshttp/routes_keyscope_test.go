@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -26,13 +27,13 @@ func TestKeyScopeRoutes(t *testing.T) {
 		k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
 		sibling := e.mintKey(t, "root", account.NewKey{Label: "agent"})
 		id := strconv.FormatInt(sibling.Key.ID, 10)
-		if w := do(e.route(t, "authKeys"), bearer(e.at(t, "authKeys", "", ""), k.Plaintext)); w.Code != http.StatusOK {
+		if w := do(e.route(t, "authKeys"), withBearer(e.at(t, "authKeys", "", ""), k.Plaintext)); w.Code != http.StatusOK {
 			t.Errorf("GET /apikeys by key = %d %s", w.Code, w.Body)
 		}
-		if w := do(e.route(t, "authKeyRename"), bearer(e.at(t, "authKeyRename", id, jsonBody(t, NameRequest{Name: "deploy"})), k.Plaintext)); w.Code != http.StatusNoContent {
+		if w := do(e.route(t, "authKeyRename"), withBearer(e.at(t, "authKeyRename", id, jsonBody(t, NameRequest{Name: "deploy"})), k.Plaintext)); w.Code != http.StatusNoContent {
 			t.Errorf("PUT /apikeys/{id} by key = %d %s", w.Code, w.Body)
 		}
-		if w := do(e.route(t, "authKeyRevoke"), bearer(e.at(t, "authKeyRevoke", id, ""), k.Plaintext)); w.Code != http.StatusNoContent {
+		if w := do(e.route(t, "authKeyRevoke"), withBearer(e.at(t, "authKeyRevoke", id, ""), k.Plaintext)); w.Code != http.StatusNoContent {
 			t.Errorf("DELETE /apikeys/{id} by key = %d %s", w.Code, w.Body)
 		}
 	})
@@ -41,7 +42,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 		e := newEnv(t, allScopes)
 		e.rootSession(t)
 		k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{"read"}})
-		w := do(e.route(t, "authKeys"), bearer(e.at(t, "authKeys", "", ""), k.Plaintext))
+		w := do(e.route(t, "authKeys"), withBearer(e.at(t, "authKeys", "", ""), k.Plaintext))
 		e.requireRefused(t, w, access.CodeScopeRequired)
 	})
 	t.Run("readiness_by_admin_key", func(t *testing.T) {
@@ -49,7 +50,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 		e := newEnv(t, allScopes)
 		e.rootSession(t)
 		k := e.mintKey(t, "root", account.NewKey{Label: "ops", Scopes: []string{scopeAdminName}})
-		if w := do(e.route(t, "authAdminSSOReadiness"), bearer(e.at(t, "authAdminSSOReadiness", "", ""), k.Plaintext)); w.Code != http.StatusOK {
+		if w := do(e.route(t, "authAdminSSOReadiness"), withBearer(e.at(t, "authAdminSSOReadiness", "", ""), k.Plaintext)); w.Code != http.StatusOK {
 			t.Errorf("GET /sso/readiness by an AdminScope key = %d %s", w.Code, w.Body)
 		}
 	})
@@ -66,13 +67,15 @@ func TestKeyScopeRoutes(t *testing.T) {
 }
 
 // TestMixedCredentialsMounted pins standard rule 3.7 on the mounted
-// handler: every route that authenticates answers a request carrying the
-// session cookie and a Bearer key 400 auth_bad_request with reason
-// mixed_credentials and the challenge error="invalid_request" (RFC 6750
-// sec. 2 and sec. 3.1), lists the code, writes no session activity and
-// audits the refusal under that reason.
+// handler: every route, the public ones included, since each reads the
+// session cookie, answers a request carrying the session cookie and a
+// Bearer key 400 auth_bad_request with reason mixed_credentials and the
+// challenge error="invalid_request" (RFC 6750 sec. 2 and sec. 3.1), lists
+// the code, writes no session activity, ends no session, sets no cookie
+// and audits the refusal under that reason.
 func TestMixedCredentialsMounted(t *testing.T) {
 	e := newEnv(t, allScopes)
+	e.useIdP(t, accesstest.IdPOptions{}, nil)
 	e.createUser(t, "root", access.RoleAdmin)
 	cookie := e.sessionCookie(t, "root")
 	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
@@ -87,13 +90,15 @@ func TestMixedCredentialsMounted(t *testing.T) {
 	before := activity(t)
 	checked := 0
 	for _, rt := range e.h.Routes() {
-		if rt.Class == ClassPublic {
-			continue
-		}
 		checked++
 		t.Run(rt.Name, func(t *testing.T) {
 			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
-			r := bearer(requestAt(testOrigin, path, rt, censusBody(t, rt), cookie), key.Plaintext)
+			r := withBearer(requestAt(testOrigin, path, rt, censusBody(t, rt), cookie), key.Plaintext)
+			if rt.Name == "authOIDCCallback" {
+				// A callback that would sign in: its own flow cookie and state.
+				b := newBrowser(t, cookie)
+				r = withBearer(b.with(authorize(t, e.idp, e.startSignIn(t, b, ""))), key.Plaintext)
+			}
 			audits := len(e.audits.all())
 			errs := len(e.errs.all())
 			w := do(rt, r)
@@ -113,10 +118,13 @@ func TestMixedCredentialsMounted(t *testing.T) {
 			if got := activity(t); !got.Equal(before) {
 				t.Errorf("LastActivity %v, want unchanged %v", got, before)
 			}
+			if set := w.Result().Cookies(); len(set) != 0 {
+				t.Errorf("Set-Cookie %v, want none", set)
+			}
 		})
 	}
-	if checked < 40 {
-		t.Errorf("%d authenticating routes checked, want every one", checked)
+	if checked < 70 {
+		t.Errorf("%d routes checked, want every one", checked)
 	}
 }
 
@@ -158,7 +166,7 @@ func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 		t.Run(rt.Name, func(t *testing.T) {
 			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
 			errs := len(e.errs.all())
-			w := do(rt, bearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), key.Plaintext))
+			w := do(rt, withBearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), key.Plaintext))
 			got := e.errs.all()[errs:]
 			if w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != "person_required" {
 				t.Fatalf("status %d, refusals %+v; want one 403 person_required", w.Code, got)
@@ -189,7 +197,7 @@ func TestAdminKeyRevokeGuardsTarget(t *testing.T) {
 		t.Helper()
 		req := e.at(t, "authAdminKeyRevoke", strconv.FormatInt(id, 10), "", r...)
 		if len(r) == 0 {
-			req = bearer(req, actor.Plaintext)
+			req = withBearer(req, actor.Plaintext)
 		}
 		return do(e.route(t, "authAdminKeyRevoke"), req)
 	}

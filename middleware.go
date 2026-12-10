@@ -116,7 +116,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	if !ca.Secure {
 		return Principal{}, ErrHTTPSRequired
 	}
-	if a.mixedCredentials(r) {
+	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
 		return Principal{}, failreason.Wrap(ErrMixedCredentials, failreason.MixedCredentials)
 	}
 	if a.bypassed() {
@@ -189,15 +189,6 @@ func (a *Authenticator) Recheck(ctx context.Context, p Principal) (Principal, er
 	}
 	q.IP, q.Secure = p.IP, p.Secure
 	return grant(q)
-}
-
-// mixedCredentials reports whether r carries a cookie of the session's name,
-// any count or value, and an Authorization line of the Bearer scheme, any
-// position or token: RFC 6750 sec. 2 allows one method per request, and
-// counting each credential's carrier rather than its verifier's answer keeps
-// a planted cookie or a second header line from choosing the principal.
-func (a *Authenticator) mixedCredentials(r *http.Request) bool {
-	return len(r.CookiesNamed(a.cfg.Cookie.CookieName())) > 0 && bearer.Sent(r.Header)
 }
 
 // warnUnlistedProxy logs when ca is not Secure but r's first

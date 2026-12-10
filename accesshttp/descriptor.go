@@ -494,14 +494,14 @@ var opAnswers = map[string]answers{
 
 // guardAnswers is what a class's guard can answer: the Authenticator's
 // refusals on every class that authenticates, auth_https_required for
-// every plain request among them, then the class predicate's. A key class has a scope set (classFor), so a non-key
-// principal there is refused for the scope, never for want of a session.
+// every plain request among them, then the class predicate's. A key class
+// has a scope set (classFor), so a non-key principal there is refused for
+// the scope, never for want of a session.
 func guardAnswers(c Class) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired).
-		with(access.CodeBadRequest, ReasonMixedCredentials)
+	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
 	switch c {
 	case ClassSession:
 		as = append(as, none(access.CodePersonRequired)...)
@@ -517,11 +517,12 @@ func guardAnswers(c Class) answers {
 }
 
 // transportAnswers is what the transport can answer before or around the
-// operation: method, origin, body, path, query and limiter refusals. A
-// plain request's refusal is listed with its operation's (opAnswers), which
-// prepare answers first on every route but State.
+// operation: method, origin, mixed-credentials, body, path, query and
+// limiter refusals. A plain request's refusal is listed with its
+// operation's (opAnswers), which mount answers first on every route but
+// State.
 func (s *routeSpec) transportAnswers() answers {
-	as := none(access.CodeMethodNotAllowed)
+	as := none(access.CodeMethodNotAllowed).with(access.CodeBadRequest, ReasonMixedCredentials)
 	if s.method != http.MethodGet {
 		as = append(as, none(access.CodeCrossOrigin)...)
 	}

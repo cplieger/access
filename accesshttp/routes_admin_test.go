@@ -49,7 +49,7 @@ var allScopes = scoped(scopeAdminName, scopeUsersName, scopeKeysName)
 func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, testOrigin+"/", http.NoBody)
-	p, err := e.authn.Authenticate(bearer(r, key))
+	p, err := e.authn.Authenticate(withBearer(r, key))
 	if err != nil {
 		t.Fatalf("Authenticate(key): %v", err)
 	}
@@ -340,7 +340,7 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		alice := e.sessionCookie(t, "alice")
 		for _, name := range []string{"authAdminTokens", "authAdminUsers"} {
-			keyW := do(e.route(t, name), bearer(e.post(t, name, ""), k3.Plaintext))
+			keyW := do(e.route(t, name), withBearer(e.post(t, name, ""), k3.Plaintext))
 			e.requireRefused(t, keyW, access.CodeScopeRequired)
 			e.requireRefused(t, do(e.route(t, name), e.post(t, name, "", alice)), access.CodeForbidden)
 		}
@@ -366,7 +366,7 @@ func TestKeyNeverMints(t *testing.T) {
 		"authAdminInvite":     `{"username":"invitee","role":"user"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := do(e.route(t, name), bearer(e.post(t, name, body), key.Plaintext))
+			w := do(e.route(t, name), withBearer(e.post(t, name, body), key.Plaintext))
 			e.requireRefused(t, w, access.CodePersonRequired)
 		})
 	}
@@ -386,10 +386,10 @@ func TestKeyPermissionRoutes(t *testing.T) {
 		keys[scope] = e.mintKey(t, "root", account.NewKey{Label: scope, Scopes: []string{scope}}).Plaintext
 	}
 	mint := func(scope string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authKeyCreate"), bearer(e.post(t, "authKeyCreate", keyBody(t, "child")), keys[scope]))
+		return do(e.route(t, "authKeyCreate"), withBearer(e.post(t, "authKeyCreate", keyBody(t, "child")), keys[scope]))
 	}
 	create := func(scope, name string) *httptest.ResponseRecorder {
-		return do(e.route(t, "authAdminUserCreate"), bearer(e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: name})), keys[scope]))
+		return do(e.route(t, "authAdminUserCreate"), withBearer(e.post(t, "authAdminUserCreate", jsonBody(t, NewUserRequest{Username: name})), keys[scope]))
 	}
 	t.Run("create_keys_mints", func(t *testing.T) {
 		w := mint(scopeKeysName)
@@ -424,7 +424,7 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 	e.createUser(t, "bob", access.RoleUser)
 	key := e.mintKey(t, "root", account.NewKey{Label: "ops", Scopes: []string{scopeUsersName}, ExpiresIn: time.Hour})
 	send := func(name, id, body string) *httptest.ResponseRecorder {
-		return do(e.route(t, name), bearer(e.at(t, name, id, body), key.Plaintext))
+		return do(e.route(t, name), withBearer(e.at(t, name, id, body), key.Plaintext))
 	}
 	rootID, aliceID := e.userID(t, "root"), e.userID(t, "alice")
 
@@ -807,18 +807,18 @@ func TestAdminSecurityLog(t *testing.T) {
 		scopedEnv.rootSession(t)
 		admin := scopedEnv.mintKey(t, "root", account.NewKey{Label: "admin", Scopes: []string{scopeAdminName}})
 		read := scopedEnv.mintKey(t, "root", account.NewKey{Label: "read", Scopes: []string{"read"}})
-		decoded[SecurityLogView](t, scopedEnv, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, ""), admin.Plaintext)), http.StatusOK)
-		scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, ""), read.Plaintext)), access.CodeScopeRequired)
+		decoded[SecurityLogView](t, scopedEnv, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, ""), admin.Plaintext)), http.StatusOK)
+		scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, ""), read.Plaintext)), access.CodeScopeRequired)
 		// Standard rule 3.11: a key reads no feed of its own user's or its
 		// own entries without the admin scope.
 		own := scopedEnv.mintKey(t, "alice", account.NewKey{Label: "own", Scopes: []string{"read"}})
 		for _, q := range []string{"user=" + strconv.FormatInt(scopedEnv.user(t, "alice").ID, 10), "actor_key=" + strconv.FormatInt(own.Key.ID, 10)} {
-			scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), bearer(scopedEnv.securityLog(t, q), own.Plaintext)), access.CodeScopeRequired)
+			scopedEnv.requireRefused(t, do(scopedEnv.route(t, "authAdminSecurityLog"), withBearer(scopedEnv.securityLog(t, q), own.Plaintext)), access.CodeScopeRequired)
 		}
 
 		open := newEnv(t, envOptions{})
 		open.rootSession(t)
 		k := open.mintKey(t, "root", account.NewKey{Label: "ci"})
-		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), bearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
+		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), withBearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
 	})
 }

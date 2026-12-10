@@ -644,8 +644,8 @@ func (e *env) mintKey(t testing.TB, name string, in account.NewKey) account.Crea
 	return created
 }
 
-// bearer is r carrying key as its Bearer credential.
-func bearer(r *http.Request, key access.Secret) *http.Request {
+// withBearer is r carrying key as its Bearer credential.
+func withBearer(r *http.Request, key access.Secret) *http.Request {
 	r.Header.Set("Authorization", "Bearer "+key.Reveal())
 	return r
 }
@@ -795,7 +795,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.aliceSession(t)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		r := bearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
+		r := withBearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
 		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
 }

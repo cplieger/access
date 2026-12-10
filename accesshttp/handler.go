@@ -7,8 +7,10 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/refusal"
 )
 
@@ -44,10 +46,12 @@ func queryOf[T any](c *call) T {
 	return q
 }
 
-// mount wraps s.serve with Cache-Control: no-store on every response and,
-// on an unsafe method, its own cross-origin check, so the route does not
-// rely on the app's. It resolves the client once on entry, so the guard,
-// account's Client, the audit event and the ErrorWriter read one answer.
+// mount wraps s.serve with Cache-Control: no-store on every response,
+// then the plain refusal on every route but State, then, on an unsafe
+// method, its own cross-origin check, so the route does not rely on the
+// app's and the transport is decided first (the standard's rule 5.1). It
+// resolves the client once on entry, so the guard, account's Client, the
+// audit event and the ErrorWriter read one answer.
 func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.serve(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)})
@@ -57,9 +61,26 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, errCrossOrigin)
 		}), h.acct.Origins, d.Class != ClassPublic)
 	}
+	if !s.plainOK {
+		next = h.securedOnly(next, s, d)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r, _ = h.acct.Authenticator().ResolveClient(r)
 		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// securedOnly serves next for a secure request and answers a plain one
+// with Authenticate's refusal, which comes before Authenticate reads any
+// credential and logs the unlisted-proxy WARN.
+func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c := h.client(r); !c.Secure {
+			_, err := h.acct.Authenticator().Authenticate(r)
+			h.fail(&call{w: w, r: r, spec: s, desc: d, client: c}, err)
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
 }
@@ -79,12 +100,14 @@ func (h *Handler) serve(c *call) {
 	}
 }
 
-// prepare refuses a plain request on every route but State,
-// before anything is read, then runs the class guard, then parses the path
-// value and the query.
+// prepare refuses a secure request carrying the session cookie beside a
+// Bearer credential on every route, since client reads that cookie on
+// every route (the standard's rule 3.7), then runs the class guard, then
+// parses the path value and the query.
 func (h *Handler) prepare(c *call) error {
-	if !c.client.Secure && !c.spec.plainOK {
-		return access.ErrHTTPSRequired
+	session := h.acct.Authenticator().Cookie()
+	if c.client.Secure && bearer.Mixed(c.r, session.CookieName()) {
+		return failreason.Wrap(access.ErrMixedCredentials, failreason.MixedCredentials)
 	}
 	r, p, guardErr := h.guard(c.r, c.desc)
 	c.r, c.p = r, p

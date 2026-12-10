@@ -565,7 +565,7 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		return scenario{opts: refused, arrange: func(t *testing.T, e *env) *http.Request {
 			e.rootSession(t)
 			k := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeKeysName}})
-			return bearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
+			return withBearer(e.at(t, name, strconv.FormatInt(k.Key.ID, 10), body), k.Plaintext)
 		}}
 	}
 	out[scenarioKey{"authKeys", access.CodeForbidden}] = byKey("authKeys", "")
