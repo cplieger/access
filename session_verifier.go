@@ -14,18 +14,12 @@ import (
 )
 
 func init() {
-	sessionrule.Install = func(authn any, required func() bool, sweep func(context.Context) error) {
-		a := authenticatorOf("Install", authn)
-		a.sessions.multiFactor.Store(&required)
-		var p *func(context.Context) error
-		if sweep != nil {
-			p = &sweep
-		}
-		a.limits.sweep.Store(p)
+	sessionrule.Install = func(authn any, verify func(context.Context) sessionrule.Policy, applied func() sessionrule.Policy) {
+		authenticatorOf("Install", authn).sessions.source.Store(&policySource{verify: verify, applied: applied})
 	}
-	sessionrule.Apply = func(ctx context.Context, authn any) {
-		a := authenticatorOf("Apply", authn)
-		a.limits.apply(ctx, a.cfg.timeouts(), a.cfg.log(), true)
+	sessionrule.Configured = func(authn any) (idle, absolute time.Duration) {
+		ts := authenticatorOf("Configured", authn).cfg.timeouts()
+		return ts.Idle, ts.Absolute
 	}
 }
 
@@ -48,16 +42,20 @@ var (
 // sessionVerifier authenticates a request by its one session cookie. [New]
 // builds it over the Authenticator's own configuration.
 type sessionVerifier struct {
-	store  AuthenticatorStore
-	cfg    *Config
-	limits *sessionLimits
+	store AuthenticatorStore
+	cfg   *Config
 	// now is the verifier's only clock.
 	now func() time.Time
-	// multiFactor reports whether every session must have proved two
-	// factors: account's rule, installed through sessionrule.Install; nil
-	// until then.
-	multiFactor atomic.Pointer[func() bool]
-	warn        warnlimit.Limiter
+	// source is account's applied policy, installed through
+	// sessionrule.Install; nil until then.
+	source atomic.Pointer[policySource]
+	warn   warnlimit.Limiter
+}
+
+// policySource is the pair sessionrule.Install installs.
+type policySource struct {
+	verify  func(context.Context) sessionrule.Policy
+	applied func() sessionrule.Policy
 }
 
 // verify grants the session the request's one session cookie names. No
@@ -97,7 +95,7 @@ func (v *sessionVerifier) recheck(ctx context.Context, p *Principal) (Principal,
 // resolve reads the session stored under hash and its user, and refuses
 // either at now. Every check runs before the caller writes any activity.
 func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time) (*Session, *User, SessionTimeouts, error) {
-	ts := v.limits.apply(ctx, v.cfg.timeouts(), v.cfg.log(), false)
+	ts, secondFactor := v.policy(ctx)
 	sess, found, err := v.store.SessionByHash(ctx, hash)
 	if err != nil {
 		return nil, nil, ts, fmt.Errorf("%w: %w", ErrAuthBackend, err)
@@ -109,7 +107,7 @@ func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time)
 	if ValidateSession(sess, ts, now) != nil {
 		return nil, nil, ts, failreason.Wrap(errSessionExpired, failreason.SessionExpired)
 	}
-	if !sess.MultiFactor && v.multiFactorRequired() {
+	if !sess.MultiFactor && secondFactor {
 		return nil, nil, ts, failreason.Wrap(errSessionExpired, failreason.SecondFactorRule)
 	}
 	user, found, err := v.store.UserByID(ctx, sess.UserID)
@@ -123,10 +121,29 @@ func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time)
 	return sess, user, ts, nil
 }
 
-// multiFactorRequired is the installed rule's answer now.
-func (v *sessionVerifier) multiFactorRequired() bool {
-	required := v.multiFactor.Load()
-	return required != nil && (*required)()
+// policy is the timeouts and second-factor rule one verification runs
+// under: the installed source's, or with none the configured timeouts and no
+// rule.
+func (v *sessionVerifier) policy(ctx context.Context) (SessionTimeouts, bool) {
+	src := v.source.Load()
+	if src == nil {
+		return v.cfg.timeouts(), false
+	}
+	return fromRule(src.verify(ctx))
+}
+
+// applied is policy's timeouts, writing nothing.
+func (v *sessionVerifier) applied() SessionTimeouts {
+	src := v.source.Load()
+	if src == nil {
+		return v.cfg.timeouts()
+	}
+	ts, _ := fromRule(src.applied())
+	return ts
+}
+
+func fromRule(p sessionrule.Policy) (SessionTimeouts, bool) {
+	return SessionTimeouts{Idle: p.Idle, Absolute: p.Absolute}, p.SecondFactor
 }
 
 // activityDue reports whether this request writes sess's activity: once the

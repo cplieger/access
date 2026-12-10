@@ -12,6 +12,12 @@ This release closes more gaps the security standard names. Work through the step
 
 - Store: a store that implements `account.Store` adds `SessionPolicyStore` (`SessionPolicy` and `SetSessionPolicy`), one record with a set bit stored beside it, never derived from it, committed and rolled back with its `Update` and kept across a reopen. `accesstest.StoreContract` checks it under rule 27 (`rule_27_session_policy`). A store that keeps whole values in one map needs only the two methods.
 
+### 2. Expect a lowered session timeout to shorten existing sessions
+
+Under an `account.Service`, a changed session timeout, through `TimeoutSource` or a release of your app that changes a static `IdleTimeout` or `AbsTimeout`, applies in one store write that records it ([Authenticator configuration](configuration.md#authenticator-configuration)). A lowered timeout lowers every live session's `IdleCap` and `AbsoluteCap` to it and ends the sessions it expires in that write, with an `EventSessionsExpired` event; raising it back revives none. A raised timeout writes only the record and reaches the sessions created after it, as before. Until the write commits, every verification and `Authenticator.Timeouts` keep the applied timeouts, and a restart applies the same write. The first start on this release writes the timeouts in force as every stored session's caps where they are lower, so a session an earlier release stored stops following later raises. `TimeoutSource` and `Config.Rules` are read at every session verification, so they must not block. Tell your users that a lowered limit can end their session at once and a raised one applies from their next sign-in.
+
+- `account.New` returns the store's error when that first write fails.
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
@@ -78,7 +84,7 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 
 ### 10. Expect a raised session limit to reach new sessions only
 
-`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. A raise applies only once the `account.Service` has run a sweep under the previous timeouts: the first verification or sign-in that reads it runs that sweep, and until it commits, or while the store refuses it, `Authenticator.Timeouts` and every verification keep the previous timeouts. So lowering a timeout and raising it back in a running app no longer revives the sessions the sweep deletes. A restart before that sweep, a session expiring while it runs and an absolute timeout lowered then raised back still let a session outlive the previous timeouts ([Authenticator configuration](configuration.md#authenticator-configuration)). A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap. A session an earlier release stored holds no cap and follows the timeouts in force until it ends.
+`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. v1.0.0-dev.30 applies a changed timeout in one recorded write ([step 2](#2-expect-a-lowered-session-timeout-to-shorten-existing-sessions)). A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap.
 
 ### 11. Send the role claim on every single sign-on sign-in under `SyncRole`
 

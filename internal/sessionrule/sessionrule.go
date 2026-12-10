@@ -1,19 +1,29 @@
-// Package sessionrule lets account install its second-factor rule and its
-// expired-session sweep into an access.Authenticator, which cannot import
-// account. It imports only context, so both sides can import it.
+// Package sessionrule lets account install the session policy it applied
+// into an access.Authenticator, which cannot import account. It imports only
+// context and time, so both sides can import it.
 package sessionrule
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
-// Install makes authn, an *access.Authenticator, refuse every session whose
-// sign-in proved no second factor while required reports true, and apply a
-// raised session timeout only once sweep has deleted every session the
-// applied ones expired (a nil sweep applies a raise at once), replacing
-// whatever was installed before. Package access sets it at init.
-var Install func(authn any, required func() bool, sweep func(context.Context) error)
+// Policy is a session policy: the idle and absolute timeouts, and whether
+// every session must have proved a second factor.
+type Policy struct {
+	Idle, Absolute time.Duration
+	SecondFactor   bool
+}
 
-// Apply applies a raised session timeout authn, an *access.Authenticator,
-// has not yet applied, waiting for any transition in progress, so a session
-// created next takes the raised timeouts as its caps. Package access sets
-// it at init.
-var Apply func(ctx context.Context, authn any)
+// Install makes authn, an *access.Authenticator, verify every session under
+// the policy an account.Service applied, replacing whatever was installed
+// before. A verification calls verify once: it applies a configured policy
+// that differs from the applied one when no other apply runs, never waiting,
+// and answers the applied policy. applied answers it, writing nothing.
+// Package access sets it at init.
+var Install func(authn any, verify func(context.Context) Policy, applied func() Policy)
+
+// Configured answers the session timeouts authn, an *access.Authenticator,
+// is configured with now: Config.TimeoutSource over the static ones. Package
+// access sets it at init.
+var Configured func(authn any) (idle, absolute time.Duration)

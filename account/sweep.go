@@ -182,8 +182,8 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 }
 
 // sweepSessions deletes the sessions expired at now in calls of at most
-// MaxSweepBatch, reading Authenticator.Timeouts() before each call so a
-// timeout lowered during a long drain applies from the next call, and emits
+// MaxSweepBatch, applying the configured session policy before each call so
+// a timeout lowered during a long drain applies from the next call, and emits
 // each call's EventSessionsExpired before the next call. It calls again
 // while a call returns a full batch; a failed call or an ended ctx ends the
 // leg, earlier calls' events standing. It returns how many sessions it
@@ -191,7 +191,8 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error) {
 	deleted := 0
 	for {
-		refs, err := s.store.CleanupExpiredSessions(ctx, now, s.authn.Timeouts(), MaxSweepBatch)
+		p := s.applyPolicyLogged(ctx, true)
+		refs, err := s.store.CleanupExpiredSessions(ctx, now, p.Timeouts, MaxSweepBatch)
 		if err != nil {
 			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errclass.Of(err))
 			return deleted, err
@@ -211,17 +212,6 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error)
 			return deleted, err
 		}
 	}
-}
-
-// sweepExpired is the expired-session leg on its own, which the
-// Authenticator runs before it applies a raised timeout: ErrServiceClosed
-// once Shutdown began, else sweepSessions' error.
-func (s *Service) sweepExpired(ctx context.Context) error {
-	if s.closed.Load() {
-		return ErrServiceClosed
-	}
-	_, err := s.sweepSessions(ctx, s.now())
-	return err
 }
 
 // sweepWeakSessions ends, while Rules.RequireSecondFactor holds, every

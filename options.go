@@ -42,14 +42,15 @@ type Config struct {
 	// [New] logs one Info line when it is set; each request that finds it on
 	// after one that found it off, the first included, logs a WARN.
 	Bypass func() bool
-	// TimeoutSource is read on every verification, so a hot-reloaded value
-	// applies without a new Authenticator, within each session's own
-	// IdleCap and AbsoluteCap. A lowered value applies at once; under an
-	// account.Service a raised one applies only once that Service's sweep
-	// under the previous values commits, and a process started after the
-	// raise applies it with no sweep. Each non-positive field falls back to
-	// IdleTimeout or AbsTimeout, and ActivityThrottle's clamp applies to the
-	// idle timeout.
+	// TimeoutSource is read on every verification and must not block. Each
+	// non-positive field falls back to IdleTimeout or AbsTimeout, and
+	// ActivityThrottle's clamp applies to the idle timeout. With no
+	// account.Service a value applies whole at once. Under one, a value that
+	// differs from the policy the Service applied applies once the Service's
+	// write recording it commits: a lowered value lowers every live session's
+	// IdleCap and AbsoluteCap and ends the sessions it expires in that write,
+	// and a raised one reaches only sessions created after it. Until that
+	// write commits every verification keeps the applied timeouts.
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
 	// [Authenticator.ClientAddr]. Its answer's Via says how the request

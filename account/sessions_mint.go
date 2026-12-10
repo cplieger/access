@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -26,16 +25,17 @@ type draft struct {
 	token     access.Secret
 	presented access.Hash // Client.Presented, the session a full sign-in replaces
 	session   access.Session
+	// capIdle and capAbsolute are Rules.SessionCaps' answer, zero for none.
+	capIdle, capAbsolute time.Duration
 }
 
 // newDraft builds the session of op's method that createSession writes for
 // c: a 128-bit hex ID, a fresh token, c's transport, the sanitised user
 // agent, c's IP, op.multiFactor, AuthTime now, or for MethodOIDC proofTime
-// of op.authTime (a passkey operation's fill sets its own), and as its caps
-// the Authenticator's timeouts once a raise it has read applies, each
-// lowered to a positive value one Rules.SessionCaps call returns. A cap only
-// lowers a limit (access.SessionDeadlines), so no later raise lengthens the
-// session past the timeouts of its creation.
+// of op.authTime (a passkey operation's fill sets its own), and the positive
+// values one Rules.SessionCaps call returns. It first applies a changed
+// session policy, waiting for one being applied, so the session that store
+// writes takes it.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
@@ -58,18 +58,10 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
 	}
-	sessionrule.Apply(ctx, s.authn)
-	ts := s.authn.Timeouts()
-	d.session.IdleCap, d.session.AbsoluteCap = ts.Idle, ts.Absolute
 	if r.SessionCaps != nil {
-		idle, absolute := r.SessionCaps(ctx, c, op.method)
-		if idle > 0 {
-			d.session.IdleCap = min(d.session.IdleCap, idle)
-		}
-		if absolute > 0 {
-			d.session.AbsoluteCap = min(d.session.AbsoluteCap, absolute)
-		}
+		d.capIdle, d.capAbsolute = r.SessionCaps(ctx, c, op.method)
 	}
+	d.limit(s.applyPolicyLogged(ctx, true).Timeouts)
 	return d
 }
 
@@ -86,13 +78,28 @@ func proofTime(at, now time.Time) time.Time {
 	return at
 }
 
-// store writes d's session for userID inside tx. It first deletes the
-// session replace names, then, under Rules.MaxSessionsPerUser, the user's
-// least recently active sessions until one more fits, and returns both for
-// the caller's EventSessionRevoked entries (the zero ref for no
-// replacement).
+// limit sets d's caps to ts, each lowered to its Rules.SessionCaps value.
+// A cap only lowers a limit (access.SessionDeadlines), so no later raise
+// lengthens the session past the timeouts of its creation.
+func (d *draft) limit(ts access.SessionTimeouts) {
+	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.capIdle, ts.Idle), lowered(d.capAbsolute, ts.Absolute)
+}
+
+// store writes d's session for userID inside tx, its caps from the session
+// policy tx records (newDraft's when none is recorded), so a policy applied
+// since newDraft reaches it. It first deletes the session replace names,
+// then, under Rules.MaxSessionsPerUser, the user's least recently active
+// sessions until one more fits, and returns both for the caller's
+// EventSessionRevoked entries (the zero ref for no replacement).
 func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	d.session.UserID = userID
+	p, set, err := tx.SessionPolicy(ctx)
+	if err != nil {
+		return access.SessionRef{}, nil, err
+	}
+	if set {
+		d.limit(p.Timeouts)
+	}
 	if replaced, err = d.replace(ctx, tx); err != nil {
 		return access.SessionRef{}, nil, err
 	}
