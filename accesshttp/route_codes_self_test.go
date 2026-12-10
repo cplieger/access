@@ -1,7 +1,6 @@
 package accesshttp
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"strconv"
@@ -109,21 +108,6 @@ func (e *env) registerFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.
 		between()
 	}
 	return finish(e.route(t, "authPasskeyRegisterFinish"), pc.ID, body, cookie)
-}
-
-// passkeySession signs name in with dev through the Service and returns
-// the session cookie, whose AuthMethod is passkey.
-func (e *env) passkeySession(t testing.TB, dev *accesstest.PasskeyDevice) *http.Cookie {
-	t.Helper()
-	pc, err := e.svc.PasskeyLoginBegin(t.Context(), account.Client{Secure: true}, testOriginOf(t))
-	if err != nil {
-		t.Fatalf("PasskeyLoginBegin: %v", err)
-	}
-	in, err := e.svc.PasskeyLoginFinish(t.Context(), account.Client{Secure: true}, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
-	if err != nil {
-		t.Fatalf("PasskeyLoginFinish: %v", err)
-	}
-	return e.cookie(in.Token)
 }
 
 // closing is a scenario whose request is built, then the Service closes.

@@ -35,11 +35,6 @@ func storeInvite(t *testing.T, s account.Store, role access.Role, edit func(*acc
 	return plaintext
 }
 
-// inviteHash is the stored hash of an invite's plaintext, as the flow seals it.
-func inviteHash(token access.Secret) []byte {
-	return []byte(access.HexSHA256(token.Reveal()))
-}
-
 // inviteUsable reports whether token is still stored.
 func inviteUsable(t *testing.T, s account.Store, token access.Secret) bool {
 	t.Helper()

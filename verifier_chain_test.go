@@ -212,7 +212,7 @@ func (f chainFixture) storedSession(t *testing.T, token string) *Session {
 }
 
 // addUserKey stores a new enabled user with one key and returns the key.
-func (f chainFixture) addUserKey(t *testing.T) (key string, userID int64) {
+func (f chainFixture) addUserKey(t *testing.T) string {
 	t.Helper()
 	ctx := t.Context()
 	user := &User{Username: "bob", Role: RoleUser, Enabled: true}
@@ -226,7 +226,7 @@ func (f chainFixture) addUserKey(t *testing.T) (key string, userID int64) {
 	if err := f.store.CreateAPIKey(ctx, &Key{UserID: user.ID, KeyHash: k.Hash, KeyPrefix: k.DisplayPrefix}); err != nil {
 		t.Fatal(err)
 	}
-	return k.Plaintext.Reveal(), user.ID
+	return k.Plaintext.Reveal()
 }
 
 // withSession adds the default session cookie carrying token to r.
