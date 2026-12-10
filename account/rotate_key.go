@@ -11,8 +11,8 @@ import (
 // RotateAPIKey gives key id a new secret and keeps the rest of it. The old secret
 // verifies for Rules.KeyRotationOverlap or until the new one's first use, and a
 // rotation while it still verifies keeps it and its deadline. a is OutOfBand,
-// reaching every key, or a full session within RecentAuth, reaching its own user's
-// keys and rotating into Issued; a plain one is access.ErrHTTPSRequired and any
+// reaching every key, or a full session within a recent full sign-in
+// (RequireRecentFullAuth), reaching its own user's keys and rotating into Issued; a plain one is access.ErrHTTPSRequired and any
 // other actor ErrSessionRequired before any read. An unreachable key is ErrNotFound;
 // then Policy (OpRotateKey) decides on the key's user as stored, an expired key is
 // a refused key_expired, and one EventKeyRotated follows the commit.
@@ -69,8 +69,8 @@ func (s *Service) RotateAPIKey(ctx context.Context, a Actor, id int64) (RotatedK
 }
 
 // admitRotation is RotateAPIKey's actor check, before any store call: the
-// operation's Rules, and for a principal a full session within
-// Rules().RecentAuth, which it returns; an out-of-band actor gets the zero
+// operation's Rules, and for a principal a full session within a recent
+// full sign-in, which it returns; an out-of-band actor gets the zero
 // Principal.
 func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	r, err := s.beginOver(a.secure())
@@ -81,8 +81,11 @@ func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //
 		return r, access.Principal{}, nil
 	}
 	p, _ := a.Principal()
-	if sessErr := s.recentSession(r, p); sessErr != nil {
+	if sessErr := requireSession(p); sessErr != nil {
 		return opRules{}, access.Principal{}, sessErr
+	}
+	if authErr := s.recentFullAuth(r, p); authErr != nil {
+		return opRules{}, access.Principal{}, authErr
 	}
 	return r, p, nil
 }

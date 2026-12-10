@@ -43,7 +43,7 @@ func unconfirmedIn(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcF
 func linkFrom(t *testing.T, f *oidcFixture, pr access.Principal, cookie *http.Cookie) (*http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), cookie))
+	_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 	return pendingCookieOf(f.svc, rec), err
 }
 
@@ -266,7 +266,7 @@ func TestOIDCConfirm(t *testing.T) {
 		clock.set(later)
 		requireStale(t, f, pr, renewed)
 		rec := httptest.NewRecorder()
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), renewed)); !errors.Is(err, account.ErrConfirmRequired) {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), renewed), account.AttemptOf(f.svc, renewed)); !errors.Is(err, account.ErrConfirmRequired) {
 			t.Fatalf("LinkPendingOIDC once RecentAuth passed since the callback = %v, want ErrConfirmRequired", err)
 		}
 		requireUnlinked(t, f, u)
@@ -298,33 +298,15 @@ func TestOIDCConfirm(t *testing.T) {
 	})
 	// An invite's callback forced the provider sign-in, so in the browser
 	// session it ran in its proof links with no confirm.
-	t.Run("invite_record_fresh", func(t *testing.T) {
+	t.Run("confirm_keeps_the_offer", func(t *testing.T) {
 		t.Parallel()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		mustOwner(t, f.mem, "owner")
-		u := passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		cookie := notLinked(t, f.svc, presenting(localClient, pr), f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleUser, nil)))
-		if v := pendingView(t, f.svc, presenting(localClient, pr), cookie); !v.Fresh {
-			t.Errorf("pending view %+v, want the invite's forced sign-in fresh", v)
-		}
-		if _, err := linkFrom(t, f, pr, cookie); err != nil {
-			t.Errorf("LinkPendingOIDC of the invite's identity = %v, want linked", err)
-		}
-	})
-	t.Run("confirm_keeps_the_invite", func(t *testing.T) {
-		t.Parallel()
-		f := newOIDCFixture(t, newOIDCRig(t, accesstest.IdPOptions{}), pwOptions{})
-		mustOwner(t, f.mem, "owner")
-		passwordUser(t, f.mem, f.hasher, accesstest.DefaultIdPUsername, goodPassword)
-		cookie := notLinked(t, f.svc, localClient, f.rig.inviteFlow(t, f.svc, storeInvite(t, f.mem, access.RoleAdmin, nil)))
+		f, _, cookie := offerUnder(t, accesstest.IdPOptions{}, account.Rules{Provisioning: account.Provisioning{Enabled: true}})
 		renewed := f.confirmed(t, cookie)
 		if v := pendingView(t, f.svc, localClient, renewed); !v.CanCreate || v.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" {
-			t.Errorf("pending view %+v, want the invite's offer and suggested name kept", v)
+			t.Errorf("pending view %+v, want the offer and suggested name kept", v)
 		}
-		in, _, err := createPending(t, f.svc, localClient, renewed, "carol")
-		if err != nil || in.User.Role != access.RoleAdmin {
-			t.Fatalf("CreatePendingOIDC after the confirm = %+v, %v; want the invite's admin", in.User, err)
+		if _, _, err := createPending(t, f.svc, localClient, renewed, "carol"); err != nil {
+			t.Fatalf("CreatePendingOIDC after the confirm = %v, want created", err)
 		}
 	})
 }
@@ -341,7 +323,7 @@ func TestOIDCStartConfirmRefusals(t *testing.T) {
 		if pending != nil {
 			r.AddCookie(pending)
 		}
-		_, err := s.OIDCStartConfirm(c, rec, r)
+		_, err := s.OIDCStartConfirm(c, rec, r, account.AttemptIn(s, r))
 		return rec, err
 	}
 	noFlow := func(t *testing.T, rec *httptest.ResponseRecorder) {

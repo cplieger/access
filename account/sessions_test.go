@@ -157,6 +157,51 @@ func TestRevokeSession(t *testing.T) {
 	})
 }
 
+// TestRotationEndsOldTokenStreams pins the standard's rule 2.7: a step-up
+// replaces the session's token in one write, so a long-lived request
+// holding the principal of the old token fails its next Recheck, and the
+// new token's principal passes it.
+func TestRotationEndsOldTokenStreams(t *testing.T) {
+	t.Parallel()
+	f := newPW(t, pwOptions{})
+	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	old := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
+	stepped, err := f.svc.StepUpPassword(t.Context(), localClient, old, access.NewSecret(goodPassword))
+	if err != nil {
+		t.Fatalf("StepUpPassword = %v", err)
+	}
+	if _, err := f.authn.Recheck(t.Context(), old); !errors.Is(err, access.ErrUnauthenticated) {
+		t.Errorf("Recheck of the pre-rotation principal = %v, want ErrUnauthenticated", err)
+	}
+	fresh, err := f.authenticate(t.Context(), stepped.Token)
+	if err != nil {
+		t.Fatalf("Authenticate(rotated token) = %v", err)
+	}
+	if q, err := f.authn.Recheck(t.Context(), fresh); err != nil || q.SessionID != old.SessionID {
+		t.Errorf("Recheck of the rotated principal = %+v, %v; want session %s", q, err, old.SessionID)
+	}
+}
+
+// TestRevokeOneSessionNeedsOnlyItself pins the standard's rule 2.8: ending
+// one session needs only a session, so a session past Rules.RecentAuth ends
+// another of its user's sessions and then itself.
+func TestRevokeOneSessionNeedsOnlyItself(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, options{})
+	u := mustUser(t, f.mem, "alice", access.RoleUser)
+	stale := f.sessionPrincipal(t, u, time.Now().Add(-24*time.Hour))
+	other := f.sessionPrincipal(t, u, time.Now())
+	if err := f.svc.RevokeSession(t.Context(), stale, other.SessionID); err != nil {
+		t.Fatalf("RevokeSession of another own session from a stale one = %v, want it ended", err)
+	}
+	if err := f.svc.RevokeSession(t.Context(), stale, stale.SessionID); err != nil {
+		t.Fatalf("RevokeSession of itself from a stale session = %v, want it ended", err)
+	}
+	if ss := sessionsOf(t, f.mem, u.ID); len(ss) != 0 {
+		t.Errorf("sessions = %d, want none", len(ss))
+	}
+}
+
 func TestRevokeOtherSessions(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})

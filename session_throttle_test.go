@@ -197,7 +197,7 @@ func TestThrottleClampsToSessionIdleCap(t *testing.T) {
 func TestKeyTouchThrottle(t *testing.T) {
 	t.Parallel()
 	f := newChainFixture(t)
-	other, _ := f.addUserKey(t)
+	other := f.addUserKey(t)
 	a := mustAuthenticator(t, f.store, Config{ActivityThrottle: 30 * time.Minute})
 	clock := &testClock{at: sessionT0}
 	setVerifierClock(a, clock)

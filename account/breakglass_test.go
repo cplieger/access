@@ -1,0 +1,404 @@
+package account_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+)
+
+// heldAccount is an admin a break-glass test stored, with the TOTP secret
+// and the passkey it was given.
+type heldAccount struct {
+	u       *access.User
+	secret  []byte
+	passkey int64
+}
+
+// storeHolding stores an enabled admin named name, an owner when owner,
+// holding each method of holds: a password of goodPassword, a TOTP record,
+// a recovery code, a passkey under the fixture's relying party, a single
+// sign-on link.
+func storeHolding(t *testing.T, f *sfFixture, name string, owner bool, holds ...access.Method) heldAccount {
+	t.Helper()
+	pw := f.hasher
+	if !slices.Contains(holds, access.MethodPassword) {
+		pw = nil
+	}
+	u := passwordUser(t, f.mem, pw, name, goodPassword)
+	u.Role, u.Owner = access.RoleAdmin, owner
+	if slices.Contains(holds, access.MethodOIDC) {
+		u.OIDC = access.OIDCIdentity{Issuer: "https://idp.example", Subject: name}
+	}
+	if err := f.mem.UpdateUser(t.Context(), u); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	h := heldAccount{u: u}
+	if slices.Contains(holds, access.MethodTOTP) {
+		h.secret = sealTOTP(t, f.mem, f.sealer, u)
+	}
+	if slices.Contains(holds, access.MethodRecoveryCode) {
+		storeRecoveryCode(t, f.mem, u)
+	}
+	if slices.Contains(holds, access.MethodPasskey) {
+		h.passkey = addPasskey(t, f.mem, u, f.rp.ID()).ID
+	}
+	return h
+}
+
+// lacking is BreakGlass read through the fixture's Store.
+func lacking(t *testing.T, f *sfFixture) []int64 {
+	t.Helper()
+	ids, err := f.svc.BreakGlass(t.Context(), f.mem)
+	if err != nil {
+		t.Fatalf("BreakGlass = %v", err)
+	}
+	return ids
+}
+
+// secondFactorRule is the rules a break-glass test runs under: the
+// second-factor rule on or off.
+func secondFactorRule(on bool) account.Rules {
+	return account.Rules{RequireSecondFactor: on, HTTPSOrigin: testHTTPSOrigin}
+}
+
+// TestOwnerKeepsBreakGlass checks the standard's rule 1.4 and 5.2:
+// WebAuthn Level 3 refuses an IP address as a relying-party ID, so on the
+// break-glass address only a password signs an owner in, with an
+// authenticator app or a recovery code while a second factor is required.
+// A change that would take that path from an owner is refused inside its
+// change, writing nothing, whatever passkeys the owner holds; the same
+// change on an admin who is no owner passes, so a non-owner may go
+// passkey-only.
+func TestOwnerKeepsBreakGlass(t *testing.T) {
+	t.Parallel()
+	all := []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodPasskey}
+	for _, tc := range []struct {
+		remove    func(t *testing.T, f *sfFixture, h heldAccount) error
+		name      string
+		holds     []access.Method
+		refusedOn bool // refused with the second-factor rule on
+		refused   bool // refused with it off as well
+	}{
+		{name: "remove_password", holds: all, refused: true, refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
+			_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), access.NewSecret(goodPassword))
+			return err
+		}},
+		{name: "remove_totp_with_no_code", holds: all, refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+		}},
+		{name: "remove_totp_keeping_a_code", holds: append([]access.Method{access.MethodRecoveryCode}, all...), remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+		}},
+		{name: "host_second_factor_reset", holds: append([]access.Method{access.MethodRecoveryCode}, all...), refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
+			return f.svc.ResetSecondFactor(t.Context(), socket, h.u.ID)
+		}},
+		{name: "remove_passkey", holds: all, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), h.passkey, account.ProofCode(codeNow(h.secret)))
+		}},
+		{name: "host_unlink", holds: append([]access.Method{access.MethodOIDC}, all...), remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
+			return f.svc.AdminUnlinkOIDC(t.Context(), socket, h.u.ID)
+		}},
+	} {
+		for _, on := range []bool{false, true} {
+			for _, owner := range []bool{true, false} {
+				name := tc.name
+				if on {
+					name += "_rule_on"
+				}
+				if !owner {
+					name += "_not_owner"
+				}
+				t.Run(name, func(t *testing.T) {
+					t.Parallel()
+					f := newSF(t, secondFactorRule(on), pwOptions{})
+					if !owner {
+						storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+					}
+					h := storeHolding(t, f, "ann", owner, tc.holds...)
+					before := len(logOf(t, f.mem))
+					err := tc.remove(t, f, h)
+					want := owner && (tc.refused || on && tc.refusedOn)
+					switch {
+					case !want && err != nil:
+						t.Fatalf("the change = %v, want it made", err)
+					case !want:
+						return
+					case !errors.Is(err, account.ErrOwnerNeedsBreakGlass) || !errors.Is(err, account.ErrLastMethod):
+						t.Fatalf("the change = %v, want ErrOwnerNeedsBreakGlass matching ErrLastMethod", err)
+					}
+					if after := len(logOf(t, f.mem)); after != before {
+						t.Errorf("a refused change journalled %d entries", after-before)
+					}
+					if u := storedUser(t, f.mem, h.u.ID); u.PasswordHash.IsZero() {
+						t.Error("a refused change removed the password")
+					}
+					if _, found := totpRecord(t, f.mem, h.u.ID); !found {
+						t.Error("a refused change removed the TOTP record")
+					}
+				})
+			}
+		}
+	}
+}
+
+// TestOwnerNeedsBreakGlassToBeMade checks the standard's rule 1.4 for
+// ownership: a promotion grants the break-glass duty, so an admin is made
+// an owner only while it holds a password that signs in, with an
+// authenticator app or a recovery code while a second factor is required;
+// a passkey counts for nothing (WebAuthn Level 3, RP ID).
+func TestOwnerNeedsBreakGlassToBeMade(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name               string
+		holds              []access.Method
+		refusedOff, refuse bool
+	}{
+		{name: "passkey_only", holds: []access.Method{access.MethodPasskey}, refusedOff: true, refuse: true},
+		{name: "password_only", holds: []access.Method{access.MethodPassword}, refuse: true},
+		{name: "password_and_passkey", holds: []access.Method{access.MethodPassword, access.MethodPasskey}, refuse: true},
+		{name: "password_and_code", holds: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodRecoveryCode}},
+		{name: "password_and_totp", holds: []access.Method{access.MethodPassword, access.MethodTOTP}},
+	} {
+		for _, on := range []bool{false, true} {
+			name := tc.name
+			if on {
+				name += "_rule_on"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				f := newSF(t, secondFactorRule(on), pwOptions{})
+				h := storeHolding(t, f, "ann", false, tc.holds...)
+				got, err := f.svc.SetOwner(t.Context(), socket, h.u.ID, true)
+				if want := tc.refusedOff || on && tc.refuse; !want {
+					if err != nil || !got.Owner {
+						t.Errorf("SetOwner = %v, %v; want an owner", got, err)
+					}
+					return
+				}
+				if reason(err) != account.ReasonOwnerNeedsBreakGlass {
+					t.Errorf("SetOwner = %v, want owner_needs_break_glass", err)
+				}
+				if storedUser(t, f.mem, h.u.ID).Owner {
+					t.Error("a refused SetOwner wrote the flag")
+				}
+			})
+		}
+	}
+}
+
+// TestOwnerLackingPathMayAddCredentials checks the standard's rule 1.4 for
+// an install whose owner lacks the break-glass path: the check refuses
+// only a change that takes the path from an owner who holds it, so the
+// owner adds a password and then a second factor one change at a time,
+// BreakGlass reporting it until the path is whole, and a removal from it
+// is decided by the last-method guard alone.
+func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
+	t.Parallel()
+	t.Run("password_then_totp", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, secondFactorRule(true), pwOptions{})
+		h := storeHolding(t, f, "root", true, access.MethodOIDC)
+		if got := lacking(t, f); !slices.Equal(got, []int64{h.u.ID}) {
+			t.Fatalf("BreakGlass = %v, want the owner with no password", got)
+		}
+		pr := f.sessionPrincipal(t, h.u, time.Now())
+		if _, err := f.svc.SetPassword(t.Context(), localClient, pr, access.Secret{}, access.NewSecret(goodPassword)); err != nil {
+			t.Fatalf("SetPassword = %v, want the first password set", err)
+		}
+		if got := lacking(t, f); !slices.Equal(got, []int64{h.u.ID}) {
+			t.Fatalf("BreakGlass after the password = %v, want the owner, who has no second factor yet", got)
+		}
+		pr = f.sessionPrincipal(t, h.u, time.Now())
+		e, err := f.svc.BeginTOTP(t.Context(), pr)
+		if err != nil {
+			t.Fatalf("BeginTOTP = %v", err)
+		}
+		if _, err := f.svc.FinishTOTP(t.Context(), clientAt(1), pr, account.TOTPFinish{Ticket: e.Ticket, Code: codeNow(secretOf(t, e))}); err != nil {
+			t.Fatalf("FinishTOTP = %v", err)
+		}
+		if got := lacking(t, f); len(got) != 0 {
+			t.Errorf("BreakGlass after the enrolment = %v, want none", got)
+		}
+	})
+	t.Run("removal_left_to_the_last_method_guard", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, secondFactorRule(true), pwOptions{})
+		h := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodPasskey)
+		if got := lacking(t, f); !slices.Equal(got, []int64{h.u.ID}) {
+			t.Fatalf("BreakGlass = %v, want the owner with a password and no second factor usable at an IP address", got)
+		}
+		pr := f.sessionPrincipal(t, h.u, time.Now())
+		if _, err := f.svc.RemovePassword(t.Context(), localClient, pr, access.NewSecret(goodPassword)); err != nil {
+			t.Fatalf("RemovePassword of an owner already lacking the path = %v, want it removed", err)
+		}
+		pr = f.sessionPrincipal(t, h.u, time.Now())
+		err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.SecondFactorProof{})
+		if !errors.Is(err, account.ErrLastMethod) || errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+			t.Errorf("RemovePasskey of the last method = %v, want ErrLastMethod alone", err)
+		}
+	})
+}
+
+// TestBreakGlassReportsOwners checks the read behind the standard's rule
+// 1.4 "MUST show the host remediation": BreakGlass names each enabled
+// owner without a password that signs in plus, while a second factor is
+// required, an authenticator app or a recovery code unlocked in a trust
+// context; a live temporary password counts whole, and a passkey, an
+// admin who is no owner and a disabled owner never count. It reads
+// through the Store or the caller's own Update alike.
+func TestBreakGlassReportsOwners(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, secondFactorRule(true), pwOptions{})
+	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+	pk := storeHolding(t, f, "pk", true, access.MethodPasskey)
+	locked := storeHolding(t, f, "locked", true, access.MethodPassword, access.MethodTOTP)
+	lockedPW := storeHolding(t, f, "lockedpw", true, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode)
+	temp := storeHolding(t, f, "temp", true, access.MethodPasskey)
+	storeHolding(t, f, "admin", false, access.MethodPasskey)
+	off := storeHolding(t, f, "off", true, access.MethodPasskey)
+	off.u.Enabled = false
+	if err := f.mem.UpdateUser(t.Context(), off.u); err != nil {
+		t.Fatalf("UpdateUser: %v", err)
+	}
+	for _, trusted := range []bool{false, true} {
+		lockMethod(t, f, locked.u.Username, access.MethodTOTP, trusted)
+		lockPassword(t, f.mem, f.svc, lockedPW.u, trusted)
+	}
+	lockMethod(t, f, root.u.Username, access.MethodTOTP, false)
+	issueTemp(t, f, socket, temp.u)
+	want := []int64{pk.u.ID, locked.u.ID, lockedPW.u.ID}
+	slices.Sort(want)
+	if got := lacking(t, f); !slices.Equal(got, want) {
+		t.Errorf("BreakGlass = %v, want %v", got, want)
+	}
+	var inside []int64
+	err := f.mem.Update(t.Context(), func(tx account.Tx) error {
+		var readErr error
+		inside, readErr = f.svc.BreakGlass(t.Context(), tx)
+		return readErr
+	})
+	if err != nil || !slices.Equal(inside, want) {
+		t.Errorf("BreakGlass inside an Update = %v, %v; want %v", inside, err, want)
+	}
+	f.set(secondFactorRule(false))
+	if want := []int64{pk.u.ID, lockedPW.u.ID}; !slices.Equal(lacking(t, f), want) {
+		t.Errorf("BreakGlass with the rule off = %v, want %v, a password alone being the path", lacking(t, f), want)
+	}
+}
+
+// TestCheckRulesKeepsBreakGlass checks the standard's rule 1.4 at a
+// settings save: turning RequireSecondFactor on checks every owner, not
+// only the one saving, for a password with an authenticator app or a
+// recovery code, a passkey not counting, and a save that takes the path
+// from an owner who holds it is refused naming the field; a save of an
+// install whose owner already lacks it, with the rule already on, passes.
+func TestCheckRulesKeepsBreakGlass(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, secondFactorRule(false), pwOptions{})
+	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodPasskey)
+	field := func(err error) string {
+		if re, ok := errors.AsType[*account.RulesError](err); ok {
+			return re.Field
+		}
+		return ""
+	}
+	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+		t.Errorf("turning the rule on while the owner holds no second factor usable at an IP address = %v, want a RulesError on RequireSecondFactor", err)
+	}
+	off := secondFactorRule(false)
+	off.DisablePasswordLogin = true
+	if err := f.svc.CheckRules(t.Context(), off); field(err) != "DisablePasswordLogin" {
+		t.Errorf("turning password sign-in off = %v, want a RulesError on DisablePasswordLogin", err)
+	}
+	sealTOTP(t, f.mem, f.sealer, root.u)
+	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); err != nil {
+		t.Errorf("turning the rule on once the owner holds TOTP = %v, want nil", err)
+	}
+	f.set(secondFactorRule(true))
+	noTOTP := secondFactorRule(true)
+	noTOTP.DisableTOTP = true
+	if err := f.svc.CheckRules(t.Context(), noTOTP); field(err) != "DisableTOTP" {
+		t.Errorf("turning TOTP off under the rule = %v, want a RulesError on DisableTOTP", err)
+	}
+	storeHolding(t, f, "pk", true, access.MethodPasskey)
+	other := secondFactorRule(true)
+	other.MaxSessionsPerUser = 3
+	if err := f.svc.CheckRules(t.Context(), other); err != nil {
+		t.Errorf("an unrelated save while an owner already lacks the path = %v, want nil", err)
+	}
+	f.set(secondFactorRule(false))
+	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+		t.Errorf("turning the rule on while another owner is passkey-only = %v, want a RulesError on RequireSecondFactor", err)
+	}
+}
+
+// TestBreakGlassDecidedInTheCommit checks the standard's rule 1.4 "inside
+// the change that commits it": a removal admitted before its proof is
+// verified is decided again in its own Update, so an owner who gained the
+// path meanwhile keeps it.
+func TestBreakGlassDecidedInTheCommit(t *testing.T) {
+	t.Parallel()
+	t.Run("password_after_totp_enrolled", func(t *testing.T) {
+		t.Parallel()
+		var meanwhile func()
+		f := newSF(t, secondFactorRule(true), pwOptions{hooks: account.Hooks{AfterVerify: func(context.Context) { meanwhile() }}})
+		h := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodPasskey)
+		meanwhile = func() { sealTOTP(t, f.mem, f.sealer, h.u) }
+		_, err := f.svc.RemovePassword(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()), access.NewSecret(goodPassword))
+		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+			t.Errorf("RemovePassword once a TOTP was enrolled during it = %v, want ErrOwnerNeedsBreakGlass", err)
+		}
+		if storedUser(t, f.mem, h.u.ID).PasswordHash.IsZero() {
+			t.Error("the removal committed")
+		}
+	})
+	t.Run("totp_after_code_gone", func(t *testing.T) {
+		t.Parallel()
+		var meanwhile func()
+		f := newSF(t, secondFactorRule(true), pwOptions{hooks: account.Hooks{CodeCounted: func(context.Context) { meanwhile() }}})
+		h := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode, access.MethodPasskey)
+		meanwhile = func() {
+			if err := f.mem.DeleteRecoveryCode(t.Context(), h.u.ID); err != nil {
+				t.Errorf("DeleteRecoveryCode: %v", err)
+			}
+		}
+		err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+			t.Errorf("RemoveTOTP once the recovery code went during it = %v, want ErrOwnerNeedsBreakGlass", err)
+		}
+		if _, found := totpRecord(t, f.mem, h.u.ID); !found {
+			t.Error("the removal committed")
+		}
+	})
+}
+
+// TestOwnerTOTPRemovableReadsBreakGlass checks that an owner's own view
+// tells the truth the removal will answer (the standard's rule 1.4): an
+// authenticator app that is the owner's one second factor usable at an IP
+// address reads as not removable, and one beside a recovery code does.
+func TestOwnerTOTPRemovableReadsBreakGlass(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		holds []access.Method
+		want  bool
+	}{
+		{name: "totp_alone", holds: []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodPasskey}},
+		{name: "totp_beside_a_code", holds: []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodPasskey, access.MethodRecoveryCode}, want: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, secondFactorRule(true), pwOptions{})
+			h := storeHolding(t, f, "root", true, tc.holds...)
+			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, h.u, time.Now()))
+			if err != nil || me.Methods.TOTP.Removable != tc.want {
+				t.Errorf("Me().Methods.TOTP.Removable = %t, %v; want %t", me.Methods.TOTP.Removable, err, tc.want)
+			}
+		})
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestOIDCUnavailable(t *testing.T) {
 				name string
 			}{
 				{name: "LinkPendingOIDC", call: func() error {
-					_, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending))
+					_, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(p.svc, pending))
 					return err
 				}},
 				{name: "SSOReadiness", call: func() error {
@@ -184,14 +185,14 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "link_pending", run: func() error {
-			issued, _, err := p.svc.LinkPendingOIDC(ctx, linker, httptest.NewRecorder(), pendingRequest(ctx, linkPending))
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, linker, httptest.NewRecorder(), pendingRequest(ctx, linkPending), account.AttemptOf(p.svc, linkPending))
 			if err != nil {
 				return err
 			}
 			return signedIn(issued.Token)
 		}},
 		{name: "create_pending", run: func() error {
-			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, createPendingCookie), "newcomer")
+			_, err := p.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, createPendingCookie), account.AttemptOf(p.svc, createPendingCookie), "newcomer")
 			return err
 		}},
 		{name: "sso_readiness", run: func() error { _, err := p.svc.SSOReadiness(ctx, socket, account.SSOForLinked); return err }},
@@ -329,5 +330,78 @@ func TestProvisionName_OIDCCore5_1(t *testing.T) {
 				t.Errorf("users after a sign-in with no name = %d, %v; want the owner alone", n, err)
 			}
 		})
+	}
+}
+
+// TestOIDCRefusedWhileClaimUnset: the standard's rules 12.1 and 12.5 under
+// rule 1.4: while a second factor is required and no multi-factor claim is
+// set, wired single sign-on fails closed. Every single sign-on operation,
+// a callback begun before the claim was cleared included, answers
+// ErrOIDCMultiFactorUnset, which matches ErrOIDCUnavailable and names the
+// setting; no view offers single sign-on, SSOReadiness reports the
+// condition, and an owner still signs in locally.
+func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
+	t.Parallel()
+	rig := newOIDCRig(t, accesstest.IdPOptions{})
+	held := account.Rules{RequireSecondFactor: true, Provisioning: account.Provisioning{Enabled: true}}
+	claim := account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
+	set := held
+	set.OIDCMultiFactor = claim
+	f := newSF(t, set, pwOptions{edit: rig.withOIDC})
+	sealTOTP(t, f.mem, f.sealer, passwordOwner(t, f.pwFixture, "root"))
+	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	linkIdentity(t, f.mem, alice, rig.identity())
+	pr := f.sessionPrincipal(t, alice, time.Now())
+	begun := rig.signInFlow(t, f.svc)
+	f.set(held)
+	unset := func(t *testing.T, op string, err error) {
+		t.Helper()
+		if !errors.Is(err, account.ErrOIDCMultiFactorUnset) || !errors.Is(err, account.ErrOIDCUnavailable) || !strings.Contains(err.Error(), "Rules.OIDCMultiFactor") {
+			t.Errorf("%s = %v, want ErrOIDCMultiFactorUnset naming Rules.OIDCMultiFactor", op, err)
+		}
+	}
+	for name, call := range anonymousCalls() {
+		_, err := call(t, f.fixture, localClient)
+		unset(t, name, err)
+	}
+	for name, call := range sessionCalls() {
+		_, err := call(t, f.fixture, localClient, pr)
+		unset(t, name, err)
+	}
+	ctx := t.Context()
+	_, err := complete(t, f.svc, localClient, begun)
+	unset(t, "OIDCFinish of a flow begun with the claim set", err)
+	pending := anonymousPending(t, f.fixture)
+	_, _, err = f.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(f.svc, pending))
+	unset(t, "LinkPendingOIDC", err)
+	rd, err := f.svc.SSOReadiness(ctx, socket, account.SSOForLinked)
+	if err != nil {
+		t.Fatalf("SSOReadiness = %v", err)
+	}
+	unset(t, "SSOReadiness's Refusal", rd.Refusal)
+	unset(t, "ApplySSO", f.svc.ApplySSO(ctx, socket, account.SSOForLinked))
+	if mode, stored, err := f.svc.SSO(ctx); err != nil || stored {
+		t.Errorf("SSO = %v, %t, %v; want the mode never set", mode, stored, err)
+	}
+	me, err := f.svc.Me(ctx, pr)
+	if err != nil {
+		t.Fatalf("Me = %v", err)
+	}
+	if me.Methods.OIDCAvailable || me.CanLinkOIDC {
+		t.Errorf("Me offers single sign-on (OIDCAvailable %t, CanLinkOIDC %t), want neither", me.Methods.OIDCAvailable, me.CanLinkOIDC)
+	}
+	st, err := f.svc.State(ctx, localClient)
+	if err != nil {
+		t.Fatalf("State = %v", err)
+	}
+	if st.OIDCProvider != "" {
+		t.Errorf("State names the provider %q, want none", st.OIDCProvider)
+	}
+	if out, err := f.step1(ctx, localClient, "root", goodPassword); err != nil || out.Pending == nil {
+		t.Errorf("the owner's password sign-in = %+v, %v; want its TOTP step", out, err)
+	}
+	f.set(set)
+	if _, err := f.svc.OIDCStart(localClient, httptest.NewRecorder(), startRequest(t), "/home"); err != nil {
+		t.Errorf("OIDCStart once the claim is set = %v, want nil", err)
 	}
 }

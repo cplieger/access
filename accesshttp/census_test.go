@@ -87,7 +87,7 @@ func (p *censusPrincipal) guardAnswer(d *Descriptor) access.Code {
 			return access.CodeScopeRequired
 		}
 	}
-	return access.CodeSessionRequired
+	return access.CodePersonRequired
 }
 
 // census is a handler whose operations it counts and, while stub is set,
@@ -200,6 +200,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		return func(r *http.Request) { r.Header.Set("X-Agent", scopes) }
 	}
 	kimKey := key("kim", scopeAdminName)
+	mixedCookie, mixedKey := cookie(c.storedSession(t, "root", 0, 0)), key("root", censusScopes...)
 	kim := c.user(t, "kim")
 	kim.Role = access.RoleUser
 	if err := c.mem.UpdateUser(t.Context(), kim); err != nil {
@@ -227,6 +228,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
 		{name: "agent_store_down", fault: access.CodeUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
+		{name: "cookie_and_key", fault: access.CodeBadRequest, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
 	}
 	return c
 }
@@ -240,7 +242,7 @@ func (e *env) storedSession(t testing.TB, name string, authAge, activeAge time.D
 	now := time.Now()
 	s := &access.Session{
 		ID: hex.EncodeToString(randomBytes(16)), UserID: e.user(t, name).ID, TokenHash: hash, AuthMethod: access.MethodPassword,
-		CreatedAt: now.Add(-activeAge), LastActivity: now.Add(-activeAge), AuthTime: now.Add(-authAge),
+		CreatedAt: now.Add(-activeAge), LastActivity: now.Add(-activeAge), AuthTime: now.Add(-authAge), MultiFactor: true,
 	}
 	if err := e.mem.CreateSession(t.Context(), s); err != nil {
 		t.Fatalf("CreateSession: %v", err)
@@ -260,8 +262,6 @@ func censusPathValue(t testing.TB, rt Route) string {
 	switch specNamed(t, rt.Name).pathID {
 	case pathSession:
 		return strings.Repeat("ab", sessionIDLen/2)
-	case pathMethod:
-		return string(access.MethodPassword)
 	default:
 		return "999999"
 	}

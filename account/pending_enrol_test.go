@@ -84,12 +84,15 @@ func pendingEnrolPasskey(t *testing.T, f *sfFixture, c account.Client, ticket ac
 	return signedInOf(t, out), err
 }
 
-// signedInOf is out's sign-in; a finish that made its account wait fails
-// the test.
+// signedInOf is out's sign-in; a finish that made its account wait, or
+// that answered a temporary password's replacement, fails the test.
 func signedInOf(t testing.TB, out account.EnrolmentResult) account.SignedIn {
 	t.Helper()
-	if out.Waiting != nil {
+	switch {
+	case out.Waiting != nil:
 		t.Fatalf("the finish made %q wait for approval, want a sign-in", out.Waiting.User.Username)
+	case out.CredentialSet != nil:
+		t.Fatalf("the finish set %q's credential with no session, want a sign-in", out.CredentialSet.User.Username)
 	}
 	return out.SignedIn
 }

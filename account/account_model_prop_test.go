@@ -316,19 +316,20 @@ func requireErr(rt *rapid.T, what string, err, want error) {
 func (m *accountModel) createUser(rt *rapid.T) {
 	role := rapid.SampledFrom([]access.Role{access.RoleUser, access.RoleAdmin}).Draw(rt, "role")
 	var pw string
-	var secret access.Secret
 	if rapid.Bool().Draw(rt, "withPassword") {
 		pw = m.newPassword()
-		secret = access.NewSecret(pw)
 	}
 	actor := socket
 	if admins := m.sessionsWhere(adminSession); len(admins) > 0 && rapid.Bool().Draw(rt, "bySession") {
 		actor = account.As(m.principal(rt, rapid.SampledFrom(admins).Draw(rt, "admin")))
 	}
 	name := fmt.Sprintf("user%d", m.next())
-	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Password: secret, Role: role})
+	u, err := m.f.svc.CreateUser(m.t.Context(), actor, account.NewUser{Username: name, Role: role})
 	if err != nil {
 		rt.Fatalf("CreateUser(%s, %s) = %v", name, role, err)
+	}
+	if pw != "" {
+		givePassword(m.t, m.f.mem, modelHasher{}, u, pw)
 	}
 	m.users[u.ID] = &modelUser{name: name, password: pw, role: role, id: u.ID, enabled: true}
 }
@@ -405,12 +406,11 @@ func (m *accountModel) redeemTemp(rt *rapid.T) {
 		return
 	}
 	pw := m.newPassword()
-	in, err := completed(m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw)))
-	if err != nil {
-		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want a session", u.name, in.Session, err)
+	set, err := m.f.svc.SetCredentialPassword(m.t.Context(), c, out.Pending.Ticket, access.NewSecret(pw))
+	if err != nil || set.CredentialSet == nil {
+		rt.Fatalf("SetCredentialPassword(%s) = %+v, %v; want the credential set with no session", u.name, set, err)
 	}
 	u.password = pw
-	m.sessions = append(m.sessions, modelSession{token: in.Token, userID: u.id})
 }
 
 // replaySpent presents a temporary password already spent, burned,
@@ -652,14 +652,14 @@ func (m *accountModel) rotateKey(rt *rapid.T) {
 }
 
 // applySSO stores a mode out of band: SSOOnly needs an owner holding a
-// password; it ends every non-owner's local sessions, and leaving it
-// withdraws each dormant temporary password.
+// password or a live temporary password; it ends every non-owner's local
+// sessions, and leaving it withdraws each dormant temporary password.
 func (m *accountModel) applySSO(rt *rapid.T) {
 	to := rapid.SampledFrom([]account.SSOMode{account.SSOAlongside, account.SSOForLinked, account.SSOOnly}).Draw(rt, "mode")
 	err := m.f.svc.ApplySSO(m.t.Context(), socket, to)
-	if to == account.SSOOnly && m.owner().password == "" {
-		if reasonOf(err) != account.ReasonOwnerNeedsLocalMethod {
-			rt.Fatalf("ApplySSO(only) with an owner holding no password = %v, want owner_needs_local_method", err)
+	if to == account.SSOOnly && m.owner().password == "" && m.owner().temp.IsZero() {
+		if reasonOf(err) != account.ReasonOwnerNeedsBreakGlass {
+			rt.Fatalf("ApplySSO(only) with an owner holding no password = %v, want owner_needs_break_glass", err)
 		}
 		return
 	}

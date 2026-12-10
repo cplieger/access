@@ -1,13 +1,13 @@
 # Identity and single sign-on
 
-This page explains who keeps a way in when your app uses single sign-on (SSO): owners, the SSO mode, linking, admission, role sync, offboarding and an outage. Read it before you turn on SSO for a multi-user app, or before you change how its accounts sign in. [OIDC sign-in](oidc.md) explains the protocol side.
+This page explains who keeps a way in when your app uses single sign-on (SSO): owners, break-glass sign-in, the SSO mode, linking, admission, multi-factor evidence, role sync, invites, offboarding and an outage. Read it before you turn on SSO for a multi-user app, or before you change how its accounts sign in. [OIDC sign-in](oidc.md) explains the protocol side.
 
 ## Owners
 
 An owner is an enabled admin that carries `access.User.Owner`. Owners are the break-glass accounts: they keep their password and passkeys under every SSO mode, so they can sign in while the identity provider is down or misconfigured.
 
 - First setup creates its account as an owner. `account.New` marks one in a store that has users and none, as [Owners](configuration.md#owners) describes.
-- `Service.SetOwner` (`authAdminOwner`) adds or removes an owner, from an owner's session within `Rules.RecentAuth` or an out-of-band caller such as an admin socket. A new owner needs a password or passkey it signs in with.
+- `Service.SetOwner` (`authAdminOwner`) adds or removes an owner, from an owner's session within `Rules.RecentAuth` or an out-of-band caller such as an admin socket. A new owner needs the break-glass path below (`owner_needs_break_glass`).
 - At least one enabled owner always exists. The last one cannot be demoted, disabled, deleted or have the flag removed (`last_owner`).
 - Only an owner or an out-of-band caller may change an owner's account: its role, enabled state, password, temporary password, second factor, link or owner flag, or delete it. Anyone else gets `owner_target`. An owner's role never changes while it is an owner (`owner_role`).
 - An account created again after a deletion is never an owner.
@@ -16,9 +16,29 @@ Keep two owners, and give at least one of them no SSO link, as Microsoft's [emer
 
 A single-user app has one account, its owner, and accepts no other SSO identity. Any other identity answers as invalid credentials, with no pending link, so nothing reveals whether the owner exists.
 
+### Break-glass sign-in
+
+The break-glass address is the app's own HTTPS port at its IP address, which an admin opens while the proxy or the identity provider is down. WebAuthn refuses an IP address as a relying-party ID ([WebAuthn Level 3, RP ID](https://www.w3.org/TR/webauthn-3/#rp-id)), so no passkey signs in there. Every owner therefore keeps the break-glass path: a password that signs in (held, allowed by your rules and not locked in both trust contexts) or a live temporary password, and while `Rules.RequireSecondFactor` is on an authenticator app or a recovery code, either one not locked in both trust contexts, with TOTP wired and on. A passkey never counts, and an account that is no owner may sign in by passkey alone.
+
+access checks the path inside the write that commits each change:
+
+- A removal that takes it from an owner who holds it, a `RemovePassword`, a `RemoveTOTP` or an out-of-band `ResetSecondFactor`, answers `account.ErrOwnerNeedsBreakGlass` (409 `auth_last_method`, reason `owner_needs_break_glass`) and writes nothing, whatever passkeys the owner holds. Removing a passkey or a single sign-on link never takes it.
+- `SetOwner` refuses to make an owner of an account that lacks it (`owner_needs_break_glass`).
+- `Service.CheckRules` refuses a save that would take it from an owner who holds it, or that turns `RequireSecondFactor` on while any owner lacks it, as a `*RulesError` naming the field. It reads the owners before your save, outside the save's write, so a factor reset on the admin socket that commits between the check and the save is not refused, which is access's gap.
+- An owner's temporary password replacement offers only a password, never a passkey.
+- First setup creates its owner with the path, and `account.New`, marking an owner in a multi-user store with none, prefers the enabled admin created first that holds it. In a single-user app it marks the one admin and journals and logs nothing about a missing path, which is access's gap; `Service.BreakGlass` still reports it.
+
+An owner that already lacks the path, as an earlier release or `account.New` could leave one, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
+
+Three more cases are access's gaps:
+
+- `BreakGlass` counts a recovery code, but a password sign-in offers the code only beside an authenticator app or a passkey the owner holds. An owner holding a password and a recovery code alone is sent to enrol an authenticator app from a known device, without the code, and is refused `enrol_needs_known_device` from any other.
+- It counts an authenticator app record without opening it, so a record sealed under another key, as after a restore under the wrong key file, counts though it verifies no code.
+- `UpdateUser` enabling a disabled owner again does not check the path, so an owner whose second factor was reset on the admin socket while disabled comes back without it; `BreakGlass` then reports it.
+
 ## The SSO mode
 
-The store holds one SSO mode for every account but the owners, so no reload of your settings can change it. `Service.ApplySSO` (`authAdminSSOApply`) changes it, for an owner's secure session within `Rules.RecentAuth` or an out-of-band caller. [The SSO mode](configuration.md#the-sso-mode) lists the operations.
+The store holds one SSO mode for every account but the owners, so no reload of your settings can change it. `Service.ApplySSO` (`authAdminSSOApply`) changes it, for an owner's secure session whose last full sign-in is within `Rules.RecentAuth` (a step-up by an authenticator-app code alone is not one) or an out-of-band caller. [The SSO mode](configuration.md#the-sso-mode) lists the operations.
 
 | Mode | A linked account | An account with no link |
 | --- | --- | --- |
@@ -51,9 +71,9 @@ A conflict is refused, never merged. An identity linked to another account answe
 
 Under `SSOOnly` an unlinked account other than an owner's has no local session to link from.
 
-1. An admin issues the account a temporary password with `SetTemporaryPassword` (`authAdminTemporaryPassword`).
-2. The person signs in at the identity provider and reaches the pending screen.
-3. The pending screen has the provider sign the person in again (`authOIDCStartConfirm`), because a link takes a fresh proof that the person at the provider is there now.
+1. An admin issues the account a temporary password with `SetTemporaryPassword` on the admin channel, or replaces a lost link with `AdminRelinkOIDC` there.
+2. The person starts single sign-on from the recovery screen (`authOIDCStartRecover`), and the provider signs them in again. Its callback holds the identity as the pending one and lands on the pending screen. It never creates an account, even with `Rules.Provisioning` on, and never signs anyone in, so an identity a sign-in would turn into a new account still reaches the account the admin chose. An identity already linked to an account is refused with `auth_identity_taken`.
+3. A pending identity reached through a sign-in instead is confirmed first: the pending screen has the provider sign the person in again (`authOIDCStartConfirm`), because a link takes a fresh proof that the person at the provider is there now.
 4. The person chooses "Link to an existing account" and enters the account's name and the temporary password. `LinkPendingOIDCByAdmin` (`authOIDCLinkByAdmin`) links the identity, spends the password and signs in by SSO.
 
 The account's own password never works here, only a live temporary password. Every failure gives one answer, and failures count against the pending identity, so a stranger's guesses never lock the account. The account keeps its dormant password, which a later loosening brings back.
@@ -61,23 +81,42 @@ The account's own password never works here, only a live temporary password. Eve
 ### Unlinking
 
 - A user unlinks from Account under the last-method guard, which counts only local methods the mode allows. A linked account other than an owner's therefore cannot unlink itself under `SSOForLinked` or `SSOOnly`.
-- `AdminUnlinkOIDC` (`authAdminOIDCUnlink`) removes a link made by mistake, or one to a provider account that was deleted or given to someone else. It needs no remaining method, and it ends every session of the account. Under `SSOForLinked` the unlinked account signs in with its own methods again, so an admin unlink brings them back for that one account. Under `SSOOnly` it signs in again only through the admin link.
-- `AdminRelinkOIDC` (`authAdminOIDCRelink`) unlinks and issues a temporary password in one change, for an identity that changed hands.
+- `AdminUnlinkOIDC` (`authAdminOIDCUnlink`) removes a link made by mistake, and ends every session of the account. It keeps the last-method guard for every caller, the admin socket included: an unlink that would leave the account no way to sign in now is refused with `account.ErrLastMethod` (409 `auth_last_method`) and writes nothing. Under `SSOForLinked` the unlinked account signs in with its own methods again, so an admin unlink brings them back for that one account. Under `SSOOnly` it signs in again only through the admin link.
+- `AdminRelinkOIDC` unlinks and issues a temporary password in one change, for an identity that changed hands or a provider account that was deleted, the link the account's only way in included, since the temporary password it leaves is the way back. It runs only for an `account.OutOfBand` caller, such as your admin socket, as `SetTemporaryPassword` does; any other actor is refused `out_of_band_only`, and no HTTP route serves it.
 
 ## Who may sign in
 
 `Rules.OIDCAdmission` names a claim, such as `groups`, and the values that admit an identity. The callback checks it at every SSO sign-in, link, invite acceptance, step-up and confirm, owners' included, before anything is written. Every write that creates or links an account, or signs one in, checks it again in the transaction that writes, and the pending screen's create, its link from a local session and its admin link do so on the claims the callback verified, under the rule as it stands then, so a rule tightened while a sign-in is pending, or while the write waits, refuses them; a rule that names a claim the callback did not carry sends the person back to the provider ([The pending link](oidc.md#the-pending-link)). The claim may be a string or an array of strings. Any other shape is refused, including Microsoft Entra's group overage, where `_claim_names` replaces the groups. A refused identity is `account.ErrNotAdmitted`, whether it is linked to an account, to a disabled one or to none, in a single-user app too, so the answer says nothing about the accounts the app holds. The callback's redirect carries it as `auth_error=auth_forbidden`, with no reason, so the person gets no pending screen, and the log appends one `oidc_not_admitted`, naming the account only when the identity is linked to one. A person removed from the group at the provider is refused at their next SSO sign-in.
+
+### Multi-factor evidence
+
+While `Rules.RequireSecondFactor` is on, a single sign-on counts as two factors only on the provider's own evidence of it, read by that provider's own values (OpenID Connect Core 1.0 section 2). `Rules.OIDCMultiFactor` names the claim, `amr` (an array of strings, with values such as [RFC 8176](https://www.rfc-editor.org/rfc/rfc8176)'s `mfa`) or `acr` (a string), and the values your provider gives a multi-factor sign-in. Every SSO sign-in, link, invite acceptance and step-up, owners' included, needs a token holding one of them, checked again in the transaction that writes, and the pending screen's create, its link from a local session and its admin link decide on the evidence the callback verified, under the rule as it stands then. A token without it is `account.ErrOIDCAssurance`, which matches `ErrSecondFactorRequired` and answers 403 `auth_second_factor_required` with reason `oidc_assurance`; the callback's redirect carries `auth_error=auth_second_factor_required`, and nothing is written. An `amr` sent as a string and an `acr` sent as an array are no evidence. A group proves admission, not a second factor, so `Validate` refuses any other claim. With the rule off, a token without the evidence is not refused, and each session records whether its token carried it (`access.Session.MultiFactor`), so turning the rule on later ends only the sessions that lacked it.
+
+What each provider sends, from its own documentation:
+
+- Authelia puts `mfa` in `amr` when the person used more than one factor ([Authentication Method Reference Values](https://www.authelia.com/reference/guides/authentication-method-references/)): `{Claim: "amr", AllowedValues: []string{"mfa"}}`.
+- authentik puts `mfa` in `amr` when a multi-factor device completed the sign-in, beside `pwd` for a password; a passwordless WebAuthn sign-in sends `user` and no `mfa` ([its ID-token code](https://github.com/goauthentik/authentik/blob/main/authentik/providers/oauth2/id_token.py)): `{Claim: "amr", AllowedValues: []string{"mfa"}}`.
+- Keycloak names in `acr` the level of authentication the flow reached, through the realm's ACR to LoA mapping. Map the level whose flow asks for OTP or WebAuthn to a name, make that name the client's default ACR value, and list it: `{Claim: "acr", AllowedValues: []string{"<that name>"}}` ([Server Administration Guide](https://www.keycloak.org/docs/latest/server_admin/index.html)). Keycloak's `amr` holds only the reference values you set on the flow's steps, through its AMR protocol mapper.
+- Google puts `mfa` in `amr` when more than one factor was used, but sends `amr` only to a published, verified app that turned on authentication strength claims and asks for the claim in the `claims` request parameter ([Security bundle](https://developers.google.com/identity/siwg/security-bundle)), which access does not send, so a Google provider cannot meet the rule.
+
+While the rule is on and `OIDCMultiFactor` names no claim, wired single sign-on is off: every SSO operation, the callback of a flow begun before included, answers `account.ErrOIDCMultiFactorUnset`, which matches `ErrOIDCUnavailable` and answers `auth_oidc_unavailable` with reason `oidc_multi_factor_unset`; `State` offers no provider, the last-method guard counts no link, and `SSOReadiness` reports it as its `Refusal`, naming the setting. `account.New` starts in that state, so an install upgraded with the rule on keeps local sign-in, as in [An identity-provider outage](#an-identity-provider-outage). `Service.CheckRules` refuses a save that would enter it, turning the rule on or clearing the claim while single sign-on is wired, with a `*RulesError` for `OIDCMultiFactor`, and accepts any other save of an install already in it.
 
 ### Provisioning and role sync
 
 `Rules.Provisioning` is off by default. With `Enabled`, an admitted identity with no account gets one at its first SSO sign-in, with `Role`. When the name is taken, the pending screen offers "Create a new account" under a name the person picks, and the account takes the role the rules give when it is created.
 
 - `RoleClaim` and `AdminValues` make an identity whose claim holds an admin value an admin.
-- `SyncRole` applies that mapping again at each SSO sign-in. A sync that changes the role ends every other session of the user in the same write, as an admin's role change does, and its `role_synced` entry names the ended sessions; one that keeps the role ends none. A missing or unreadable claim keeps the role and appends `role_sync_skipped`. An owner's role never changes. While `SyncRole` is on, the provider owns the role: a change in the app holds only until the next sign-in, and `UserMethodsView.role_from_provider` lets the Users screen say so.
+- `SyncRole` applies that mapping again at each SSO sign-in. A sync that changes the role ends every other session of the user in the same write, as an admin's role change does, and its `role_synced` entry names the ended sessions; one that keeps the role ends none. A claim that is missing, null or not a string or an array of strings asserts no privilege, so it maps to `Role` like a claim without an admin value: with `Role` left at `user`, a linked admin signing in without it becomes a user and their other sessions end. A `Role` of `admin` grants admin on such a claim, so keep `Role` at `user` under `SyncRole`. The admin link's sign-in (`LinkPendingOIDCByAdmin`) and a single sign-on step-up do not sync, so they keep the account's role even when the provider no longer asserts it. Both are access's gaps. An owner's role never changes. While `SyncRole` is on, the provider owns the role: a change in the app holds only until the next sign-in, and `UserMethodsView.role_from_provider` lets the Users screen say so.
 
 Use a claim the provider asserts, such as a group, never a profile field the user can edit at the provider.
 
-An invite accepted by SSO creates the account with the invite's role and needs no provisioning, since the invite is the admin's consent. Under `SyncRole` that role holds until the first sync.
+An invite accepted by SSO creates the account the invite names, with the invite's role, and needs no provisioning, since the invite is the admin's consent. Under `SyncRole` that role holds until the first sync.
+
+## Invites
+
+An invite names the account it creates. `Service.CreateInvite(ctx, p, account.NewUser{Username, Role}, ttl)` (`authAdminInvite`, body `{"username", "role", "hours"?}`) applies the username rule every creation path applies, then refuses a name an account holds with `account.ErrUsernameTaken` (409 `auth_username_taken`), inside the write that stores the invite: the admin can list the accounts anyway. The stored token keeps the name (`access.OneTimeToken.Username`), and the admin token list shows it (`TokenView.username`).
+
+Acceptance takes no name. `AcceptInvitePassword` (`authInviteAcceptPassword`, body `{"token", "password"}`) and an invite accepted by SSO create the account under the invite's name, with its role. An invite whose name an account took after it was issued answers exactly as a spent or expired one, `access.ErrTokenInvalid` (401 `auth_token_invalid`), and creates nothing, so the person holding the link learns nothing about the accounts the app holds (ASVS 5.0 6.3.8). The invite is read before the password is hashed, and by single sign-on at the start and again at the callback, and a name taken while the acceptance waits for its write answers the same as an invite spent then. Issue a new invite under another name.
 
 ## Offboarding and deletion
 
@@ -87,7 +126,7 @@ Disabling is the revocation. Delete an account only when the person must lose it
 
 ## An identity-provider outage
 
-Owners sign in locally while the provider is down. A provider that is wired but unavailable leaves the mode in force, so every other account waits for it. While `Config.OIDC`'s `current` still returns a provider, an owner may loosen the mode to `SSOAlongside`, which brings back every dormant local method, of linked and unlinked accounts alike. While it returns nil, as for a provider whose issuer was down when the app started, `ApplySSO` refuses every mode with `account.ErrOIDCUnavailable` (`auth_oidc_unavailable`), and `SSOReadiness` reports it as its `Refusal`, so set the stored mode to `SSOAlongside` with the app stopped instead. Review both kinds of account in `SSOReadiness`'s counts, and disable those that should not come back, before you loosen.
+Owners sign in locally while the provider is down. A provider that could not be reached fails `oidc.NewProvider` with an `*access.OIDCDiscoveryError`, whose `Status` is the HTTP status the discovery document or the key set answered, 0 when no answer came, so the settings screen can say "the provider answered 503" or "the provider could not be reached" without logging the provider's text ([The provider](oidc.md#the-provider)). A provider that is wired but unavailable leaves the mode in force, so every other account waits for it. While `Config.OIDC`'s `current` still returns a provider, an owner may loosen the mode to `SSOAlongside`, which brings back every dormant local method, of linked and unlinked accounts alike. While it returns nil, as for a provider whose issuer was down when the app started, `ApplySSO` refuses every mode with `account.ErrOIDCUnavailable` (`auth_oidc_unavailable`), and `SSOReadiness` reports it as its `Refusal`, so set the stored mode to `SSOAlongside` with the app stopped instead. The same holds while `RequireSecondFactor` is on and `Rules.OIDCMultiFactor` names no claim ([Multi-factor evidence](#multi-factor-evidence)), which naming the claim ends. Review both kinds of account in `SSOReadiness`'s counts, and disable those that should not come back, before you loosen.
 
 ## Turning single sign-on off
 

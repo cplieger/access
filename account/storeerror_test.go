@@ -70,7 +70,6 @@ func isWrite(name string) bool {
 // read in the same Update rules out.
 var storeRefusals = map[string]map[string]error{
 	"SetupWithPassword":          {"CreateInitialUser": account.ErrSetupComplete},
-	"SetupPasskeyFinish":         {"CreateInitialUser": account.ErrSetupComplete},
 	"AcceptInvitePassword":       {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPassword":           {"CreateUser": account.ErrUsernameTaken},
 	"RegisterPasskeyFinish":      {"CreateUser": account.ErrUsernameTaken},
@@ -83,6 +82,11 @@ var storeRefusals = map[string]map[string]error{
 	"PendingPasskeyFinish":       {"CreatePasskey": account.ErrDuplicateCredential},
 	"SetCredentialPasskeyFinish": {"CreatePasskey": account.ErrDuplicateCredential},
 }
+
+// refusalAnswers is the refusal an operation answers in place of the store
+// sentinel storeRefusals declares, where the two differ: an invite whose
+// name was taken answers as a spent one (ASVS 5.0 V6.3.8).
+var refusalAnswers = map[string]error{"AcceptInvitePassword": access.ErrTokenInvalid}
 
 var storeSentinels = []error{account.ErrNotFound, account.ErrUsernameTaken, account.ErrOIDCIdentityTaken, account.ErrDuplicateCredential, account.ErrSetupComplete}
 
@@ -146,8 +150,12 @@ func TestStoreRefusalsDeclared(t *testing.T) {
 						}
 						exercised[op.name][write] = true
 						mu.Unlock()
-						if !errors.Is(err, sentinel) || errors.Is(err, access.ErrAuthBackend) {
-							t.Errorf("%s returning %v = %v, want it as it is", write, sentinel, err)
+						want := sentinel
+						if answer, ok := refusalAnswers[op.name]; ok {
+							want = answer
+						}
+						if !errors.Is(err, want) || want != sentinel && errors.Is(err, sentinel) || errors.Is(err, access.ErrAuthBackend) {
+							t.Errorf("%s returning %v = %v, want %v alone", write, sentinel, err, want)
 						}
 					case errors.Is(err, sentinel):
 						t.Errorf("%s returning %v = %v, want no match", write, sentinel, err)

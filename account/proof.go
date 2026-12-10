@@ -118,11 +118,14 @@ func (s *Service) guardSecondFactor(ctx context.Context, tx Tx, r opRules, u *ac
 	return refuse(ErrLastSecondFactor)
 }
 
-// removable reports whether a removal of gone would pass both guards, the
-// last-method guard for a passkey and the second-factor guard; a store
-// error is returned as it is.
+// removable reports whether a removal of gone would pass its guards, the
+// last-method guard for a passkey, the second-factor guard and the
+// break-glass guard; a store error is returned as it is.
 func (s *Service) removable(ctx context.Context, tx Tx, r opRules, u *access.User, gone credential) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	err := s.guardSecondFactor(ctx, tx, r, u, gone)
+	if err == nil {
+		err = s.guardBreakGlass(ctx, tx, r, u, gone.method)
+	}
 	if err == nil && gone.method == access.MethodPasskey {
 		err = s.guardLastMethod(ctx, tx, r, u, gone)
 	}

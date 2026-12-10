@@ -146,9 +146,7 @@ func TestNoSecretInLogs(t *testing.T) {
 	_, err = f.svc.SignInWithRecoveryCode(ctx, localClient, ticket(localClient, "root", ownerPw), enrolled.RecoveryCode.Reveal())
 	scan.refused(t, "a spent recovery code", err)
 
-	alicePw := `al1ce "pass<&>/ word-horse`
-	scan.add("alice's password", alicePw)
-	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice", Password: access.NewSecret(alicePw)})
+	alice, err := f.svc.CreateUser(ctx, socket, account.NewUser{Username: "alice"})
 	if err != nil {
 		t.Fatalf("CreateUser = %v", err)
 	}
@@ -163,11 +161,14 @@ func TestNoSecretInLogs(t *testing.T) {
 	scan.refused(t, "the temporary password as the new one", err)
 	chosen := `ch0sen "pass<&>/ word-staple`
 	scan.add("alice's chosen password", chosen)
-	bySet, err := completed(f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen)))
-	if err != nil {
+	if _, err := f.svc.SetCredentialPassword(ctx, other, set, access.NewSecret(chosen)); err != nil {
 		t.Fatalf("SetCredentialPassword = %v", err)
 	}
-	scan.signedIn("a set-credential", bySet)
+	byChosen, err := completed(f.svc.PasswordLogin(ctx, other, creds("alice", chosen)))
+	if err != nil {
+		t.Fatalf("PasswordLogin with the chosen password = %v", err)
+	}
+	scan.signedIn("a sign-in after the set-credential", byChosen)
 	_, err = f.svc.PasswordLogin(ctx, other, creds("alice", issued.Password.Reveal()))
 	scan.refused(t, "a spent temporary password", err)
 

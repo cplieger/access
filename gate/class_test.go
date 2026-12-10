@@ -2,10 +2,14 @@ package gate_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -54,8 +58,8 @@ func TestClasses(t *testing.T) {
 	}{
 		{"/pub", map[string]access.Code{"session": ok, "key_read": ok, "key_none": ok, "bypass": ok, "agent": ok}},
 		{"/sess", map[string]access.Code{
-			"session": ok, "key_read": access.CodeSessionRequired, "key_none": access.CodeSessionRequired,
-			"bypass": access.CodeSessionRequired, "agent": access.CodeSessionRequired,
+			"session": ok, "key_read": access.CodePersonRequired, "key_none": access.CodePersonRequired,
+			"bypass": access.CodePersonRequired, "agent": access.CodePersonRequired,
 		}},
 		{"/key", map[string]access.Code{
 			"session": access.CodeKeyRequired, "key_read": ok, "key_none": ok,
@@ -202,8 +206,8 @@ func TestVerifierErrorLogs(t *testing.T) {
 		if a.status != http.StatusServiceUnavailable || a.code != access.CodeUnavailable {
 			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeUnavailable)
 		}
-		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "agent: verifier broke") {
-			t.Errorf("logs = %q, want one ERROR naming the route and the error", logs)
+		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "err_class=*errors.errorString") {
+			t.Errorf("logs = %q, want one ERROR naming the route and the error's class", logs)
 		}
 	})
 	// ErrorFor maps RequireRecentAuth's refusal, which no row lists: a
@@ -259,7 +263,7 @@ func TestCrossOrigin(t *testing.T) {
 	if a := do(t, f, g, http.MethodPost, "/sess", sessionCred, func(_ *fixture, r *http.Request) { r.Header.Set("Sec-Fetch-Site", "same-origin") }); a.status != http.StatusOK {
 		t.Errorf("same-origin POST /sess = %d %q, want 200", a.status, a.code)
 	}
-	if a := do(t, f, g, http.MethodPost, "/scoped", keyReadCred); a.status != http.StatusOK {
+	if a := do(t, f, g, http.MethodPost, "/scoped", keyReadCred, nonBrowser); a.status != http.StatusOK {
 		t.Errorf("Bearer POST /scoped = %d %q, want 200", a.status, a.code)
 	}
 	if a := do(t, f, g, http.MethodGet, "/sess", sessionCred, crossSite); a.status != http.StatusOK {
@@ -310,5 +314,132 @@ func TestPrincipal(t *testing.T) {
 	}
 	if p, ok := gate.Principal(t.Context()); ok || p.User != nil {
 		t.Errorf("Principal(a context the gate never saw) = %+v, %t, want none", p, ok)
+	}
+}
+
+// countedBody counts the Read calls made on it.
+type countedBody struct{ reads *atomic.Int64 }
+
+func (b countedBody) Read([]byte) (int, error) {
+	b.reads.Add(1)
+	return 0, io.EOF
+}
+
+func (countedBody) Close() error { return nil }
+
+// TestPlainRefusedEveryClass: every authenticating row answers a plain
+// request 403 auth_https_required whatever credential it carries, before
+// the app's handler runs and without one Read of the body, so no
+// credential is taken over plain HTTP. Standard rule 5.1; ASVS 5.0
+// V12.2.1; RFC 6750 sec. 5.2.
+func TestPlainRefusedEveryClass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn}, classRoutes, s)
+	creds := map[string]cred{"none": noCred, "session": sessionCred, "key_read": keyReadCred, "agent": agentCred}
+	for _, rt := range classRoutes {
+		if rt.Class == gate.Public {
+			continue
+		}
+		for who, c := range creds {
+			t.Run(rt.Name+"_"+who, func(t *testing.T) {
+				t.Parallel()
+				reads := &atomic.Int64{}
+				r := httptest.NewRequestWithContext(t.Context(), rt.Method, "http://example.com"+rt.Path, countedBody{reads})
+				r.Header.Set("Sec-Fetch-Site", "same-origin")
+				c(f, r)
+				a := serve(t, g, r)
+				if a.status != http.StatusForbidden || a.code != access.CodeHTTPSRequired {
+					t.Errorf("plain %s %s as %s = %d %q, want 403 auth_https_required", rt.Method, rt.Path, who, a.status, a.code)
+				}
+				if n := reads.Load(); n != 0 {
+					t.Errorf("%d reads of the body, want none", n)
+				}
+				if _, ran := s.principal(rt.Name); ran {
+					t.Errorf("%s's handler ran for a plain request", rt.Name)
+				}
+			})
+		}
+	}
+}
+
+// TestMixedCredentialsEveryRow pins standard rule 3.7 on every
+// authenticating row: a request carrying the session cookie and a Bearer
+// key, whichever of them is live, answers 400 auth_bad_request with reason
+// mixed_credentials and the challenge error="invalid_request" (RFC 6750
+// sec. 2 and sec. 3.1), its handler never runs, and the row's Codes list
+// the code; a Public row reads neither credential.
+func TestMixedCredentialsEveryRow(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn}, classRoutes, s)
+	pairs := map[string][]cred{
+		"live_both":       {sessionCred, keyReadCred},
+		"gone_session":    {goneCred, keyReadCred},
+		"expired_session": {expiredCred, keyNoneCred},
+		"unknown_key":     {sessionCred, unknownKey},
+	}
+	for _, rt := range classRoutes {
+		for name, creds := range pairs {
+			t.Run(rt.Name+"_"+name, func(t *testing.T) {
+				t.Parallel()
+				a := do(t, f, g, rt.Method, rt.Path, creds...)
+				if rt.Class == gate.Public {
+					if a.status != http.StatusOK {
+						t.Errorf("%s %s = %d %q, want the Public row served", rt.Method, rt.Path, a.status, a.code)
+					}
+					return
+				}
+				var body refusalBody
+				_ = json.Unmarshal([]byte(a.body), &body)
+				if a.status != http.StatusBadRequest || body.Code != access.CodeBadRequest || body.Reason != "mixed_credentials" {
+					t.Errorf("%s %s = %d %q, want 400 auth_bad_request reason mixed_credentials", rt.Method, rt.Path, a.status, a.body)
+				}
+				if got, want := a.header.Get("WWW-Authenticate"), `Bearer realm="access", error="invalid_request"`; got != want {
+					t.Errorf("WWW-Authenticate = %q, want %q", got, want)
+				}
+				if _, ran := s.principal(rt.Name); ran {
+					t.Errorf("%s's handler ran", rt.Name)
+				}
+				if !slices.Contains(gate.Codes(rt), access.CodeBadRequest) {
+					t.Errorf("Codes(%s) = %v, want auth_bad_request listed", rt.Name, gate.Codes(rt))
+				}
+			})
+		}
+	}
+}
+
+// TestKeyOnSessionRowPersonRequired: a key on a Session row is refused with
+// 403 person_required before its handler runs (the standard's rule 4.3;
+// RFC 9110 sec. 15.5.4), the row's Codes list it, and the audit records
+// gate.forbidden with that reason.
+func TestKeyOnSessionRowPersonRequired(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	s := &served{}
+	l := &auditLog{}
+	g := mustGate(t, gate.Config{Authenticator: f.authn, Audit: l.record}, classRoutes, s)
+	for _, rt := range classRoutes {
+		if rt.Class != gate.Session {
+			continue
+		}
+		for who, c := range map[string]cred{"key_read": keyReadCred, "key_none": keyNoneCred} {
+			before := len(l.all())
+			a := do(t, f, g, rt.Method, rt.Path, c)
+			if a.status != http.StatusForbidden || a.code != "person_required" {
+				t.Errorf("%s %s as %s = %d %q, want 403 person_required", rt.Method, rt.Path, who, a.status, a.code)
+			}
+			if _, ran := s.principal(rt.Name); ran {
+				t.Errorf("%s's handler ran for a key", rt.Name)
+			}
+			if ev := l.all()[before:]; len(ev) != 1 || ev[0].Kind != "gate.forbidden" || ev[0].Reason != "person_required" {
+				t.Errorf("%s as %s: audit %+v, want one gate.forbidden with reason person_required", rt.Name, who, ev)
+			}
+		}
+		if !slices.Contains(gate.Codes(rt), access.Code("person_required")) {
+			t.Errorf("Codes(%s) = %v, want person_required listed", rt.Name, gate.Codes(rt))
+		}
 	}
 }

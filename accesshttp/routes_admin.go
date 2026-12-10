@@ -4,19 +4,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
-// serveAdminUserCreate creates a user; an empty password creates one with
-// no sign-in method.
 func serveAdminUserCreate(h *Handler, c *call) error {
 	req, err := decodeJSON[NewUserRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
-	password := access.NewSecret(req.Password)
-	u, err := h.acct.CreateUser(c.r.Context(), account.As(c.p), account.NewUser{Password: password, Username: req.Username, Role: req.Role})
+	u, err := h.acct.CreateUser(c.r.Context(), account.As(c.p), account.NewUser{Username: req.Username, Role: req.Role})
 	if err != nil {
 		return err
 	}
@@ -127,63 +123,12 @@ func serveAdminOIDCUnlink(h *Handler, c *call) error {
 	return nil
 }
 
-// serveAdminSecondFactorReset deletes a user's TOTP and recovery code.
-func serveAdminSecondFactorReset(h *Handler, c *call) error {
-	if err := h.acct.ResetSecondFactor(c.r.Context(), account.As(c.p), c.id); err != nil {
-		return err
-	}
-	c.done()
-	return nil
-}
-
-// serveAdminTemporaryPassword issues a temporary password and answers it
-// once.
-func serveAdminTemporaryPassword(h *Handler, c *call) error {
-	req, err := decodeJSON[TemporaryPasswordOptions](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	issued, err := h.acct.SetTemporaryPassword(c.r.Context(), account.As(c.p), c.id, temporaryPasswordOptions(req))
-	if err != nil {
-		return err
-	}
-	writeTemporaryPassword(c, issued)
-	return nil
-}
-
-func temporaryPasswordOptions(req TemporaryPasswordOptions) account.TemporaryPasswordOptions {
-	return account.TemporaryPasswordOptions{TTL: units(req.TTLHours, time.Hour), RevokePasskeys: req.RevokePasskeys, KeepKeys: req.KeepKeys}
-}
-
-// writeTemporaryPassword answers issued once.
-func writeTemporaryPassword(c *call, issued account.IssuedTemporaryPassword) {
-	c.answer(TemporaryPasswordResponse{
-		ExpiresAt: issued.ExpiresAt, Password: issued.Password.Reveal(),
-		HTTPSOrigin: issued.HTTPSOrigin, Dormant: issued.Dormant, PasswordKept: issued.PasswordKept,
-	})
-}
-
-// serveAdminOIDCRelink unlinks a user and issues the temporary password the
-// admin link takes, answered as serveAdminTemporaryPassword answers.
-func serveAdminOIDCRelink(h *Handler, c *call) error {
-	req, err := decodeJSON[TemporaryPasswordOptions](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	issued, err := h.acct.AdminRelinkOIDC(c.r.Context(), account.As(c.p), c.id, temporaryPasswordOptions(req))
-	if err != nil {
-		return err
-	}
-	writeTemporaryPassword(c, issued)
-	return nil
-}
-
 func serveAdminInvite(h *Handler, c *call) error {
 	req, err := decodeJSON[InviteRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
-	it, err := h.acct.CreateInvite(c.r.Context(), c.p, req.Role, units(req.Hours, time.Hour))
+	it, err := h.acct.CreateInvite(c.r.Context(), c.p, account.NewUser{Username: req.Username, Role: req.Role}, units(req.Hours, time.Hour))
 	if err != nil {
 		return err
 	}

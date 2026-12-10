@@ -226,7 +226,7 @@ func mintOf(scopes ...string) keyWrite {
 var inviteWrite = keyWrite{
 	name: "CreateInvite", scope: scopeUsers,
 	run: func(t *testing.T, e *raceEnv) error {
-		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, access.RoleUser, 0)
+		tok, err := e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err == nil {
 			e.issued = tok
 		}
@@ -253,7 +253,7 @@ var inviteWrite = keyWrite{
 				t.Errorf("after change %d K's tokens are %d, want the invite it issued, refused at redemption", change, len(toks))
 			}
 		}
-		if _, err := e.f.accept(t, e.issued.Plaintext, "joiner"); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := e.f.accept(t, e.issued.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("redeeming K's invite after change %d = %v, want access.ErrTokenInvalid", change, err)
 		}
 	},
@@ -279,7 +279,7 @@ var (
 	createUserWrite = keyWrite{
 		name: "CreateUser", scope: scopeUsers,
 		run: func(t *testing.T, e *raceEnv) error {
-			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie", Password: access.NewSecret(goodPassword)})
+			_, err := e.f.svc.CreateUser(t.Context(), account.As(e.k.p), account.NewUser{Username: "newbie"})
 			return err
 		},
 		produced: func(t *testing.T, e *raceEnv) int {
@@ -489,15 +489,15 @@ var acceptWrite = keyWrite{
 	setup: func(t *testing.T, e *raceEnv) {
 		t.Helper()
 		var err error
-		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, access.RoleUser, 0); err != nil {
+		if e.issued, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "joiner", Role: access.RoleUser}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
-		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, access.RoleUser, 0); err != nil {
+		if e.spare, err = e.f.svc.CreateInvite(t.Context(), e.k.p, account.NewUser{Username: "spare", Role: access.RoleUser}, 0); err != nil {
 			t.Fatalf("CreateInvite from K = %v", err)
 		}
 	},
 	run: func(t *testing.T, e *raceEnv) error {
-		_, err := e.f.accept(t, e.issued.Plaintext, "joiner")
+		_, err := e.f.accept(t, e.issued.Plaintext)
 		return err
 	},
 	produced: func(t *testing.T, e *raceEnv) int {

@@ -36,6 +36,7 @@ import {
   parseRequestCeremonyResponse,
   parseSecurityLogView,
   parseSessionView,
+  parseSignInOutcome,
   parseStateResponse,
   parseUserView,
 } from "./wire.js";
@@ -217,8 +218,8 @@ describe("wire fixtures", () => {
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
       "CeremonyResponse.creation",
+      "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
-      "NewUserRequest.noPassword",
       "PasskeyRegisteredResponse.none",
       "PasswordChangeRequest.noCurrent",
       "PendingLinkResponse.noCreate",
@@ -226,12 +227,11 @@ describe("wire fixtures", () => {
       "RegistrationOutcome.pending",
       "RegistrationOutcome.waiting",
       "SecondFactorProof.passkey",
-      "SetupPasskeyBeginRequest.noToken",
       "SetupPasswordRequest.noToken",
+      "SignInOutcome.credentialSet",
       "SignInOutcome.pending",
       "SignedInResponse.noCode",
       "TOTPFinishRequest.noCurrent",
-      "TemporaryPasswordResponse.noOrigin",
     ]);
   });
 
@@ -282,9 +282,21 @@ describe("wire fixtures", () => {
     },
   );
 
-  it("refuses a NewUserRequest whose password is not a string", () => {
-    const f = { ...(fixture("NewUserRequest.noPassword") as object), password: 7 };
+  // The security standard's rule 6.4: an admin never chooses a user's password, so the body
+  // takes none, as accesshttp's strict decoder refuses one.
+  it("refuses a NewUserRequest that carries a password", () => {
+    const f = { ...(fixture("NewUserRequest") as object), password: "chosen-by-the-admin" };
     expect(validatorFor("NewUserRequest")(f)).toBeUndefined();
+  });
+
+  // ASVS 5.0 V6.3.8: the invite names its account, so acceptance takes no username and the
+  // invite cannot go without one.
+  it("refuses an InviteAcceptRequest that carries a username and an InviteRequest without one", () => {
+    const accept = { ...(fixture("InviteAcceptRequest") as object), username: "chosen-at-accept" };
+    expect(validatorFor("InviteAcceptRequest")(accept)).toBeUndefined();
+    expect(
+      validatorFor("InviteRequest")(without(fixture("InviteRequest"), "username")),
+    ).toBeUndefined();
   });
 });
 
@@ -893,5 +905,12 @@ describe("WaitingApproval", () => {
     expect(
       parseRegistrationOutcome({ waiting_approval: true, recovery_code: "C" }),
     ).toBeUndefined();
+  });
+
+  // Go's RegistrationOutcome has no credential_set arm: a registration replaces no temporary
+  // password.
+  it("refuses credential_set on a registration", () => {
+    expect(parseRegistrationOutcome({ credential_set: {} })).toBeUndefined();
+    expect(parseSignInOutcome({ credential_set: {} })).toEqual({ credential_set: {} });
   });
 });

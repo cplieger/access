@@ -116,99 +116,12 @@ func newRecoveryWorld(t *testing.T) *recoveryWorld {
 }
 
 // TestManageUsersKeyRecovery pins what a manage_users key may recover.
-// RFC 6749 §3.3: a key acts within its granted scope only. The grant is
-// the recovery of an ordinary user, never an admin's or an owner's, and
-// never a step only the person may take.
+// RFC 6749 §3.3: a key acts within its granted scope only. The grant
+// recovers no one, since recovery runs on the admin channel
+// (TestRecoveryVerbsOutOfBandOnly), and never takes a step only the person
+// may take.
 func TestManageUsersKeyRecovery(t *testing.T) {
 	t.Parallel()
-	t.Run("ordinary_user", func(t *testing.T) {
-		t.Parallel()
-		w := newRecoveryWorld(t)
-		issued, err := w.f.svc.SetTemporaryPassword(t.Context(), account.As(w.kp), w.alice.ID, account.TemporaryPasswordOptions{})
-		if err != nil {
-			t.Fatalf("SetTemporaryPassword from K = %v", err)
-		}
-		if rec, _ := tempRecord(t, w.f.mem, w.alice.ID); rec.IssuedByKey != w.k.Key.ID || rec.IssuedByUser != 0 {
-			t.Errorf("issuer = key %d, user %d; want key %d", rec.IssuedByKey, rec.IssuedByUser, w.k.Key.ID)
-		}
-		if evs := eventsOf(w.f.events, account.EventTemporaryPasswordSet); len(evs) != 1 || evs[0].Actor.KeyID != w.k.Key.ID {
-			t.Errorf("temporary_password_set = %+v, want one naming K", evs)
-		}
-		out, err := w.f.step1(t.Context(), localClient, "alice", issued.Password.Reveal())
-		pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		w2 := newRecoveryWorld(t)
-		if err := w2.f.svc.ResetSecondFactor(t.Context(), account.As(w2.kp), w2.alice.ID); err != nil {
-			t.Fatalf("ResetSecondFactor from K = %v", err)
-		}
-		if !secondFactorGone(t, w2.f.mem, w2.alice) {
-			t.Error("K's reset left alice's TOTP record or recovery code")
-		}
-		if evs := eventsOf(w2.f.events, account.EventSecondFactorReset); len(evs) != 1 || evs[0].Actor.KeyID != w2.k.Key.ID {
-			t.Errorf("second_factor_reset = %+v, want one naming K", evs)
-		}
-	})
-	for _, target := range []string{"admin", "owner"} {
-		t.Run(target+"_target", func(t *testing.T) {
-			t.Parallel()
-			w := newRecoveryWorld(t)
-			u := w.admin
-			if target == "owner" {
-				u = w.second
-			}
-			before := storedUser(t, w.f.mem, u.ID)
-			if _, err := w.f.svc.SetTemporaryPassword(t.Context(), account.As(w.kp), u.ID, account.TemporaryPasswordOptions{}); !errors.Is(err, account.ErrPolicyRefused) {
-				t.Errorf("SetTemporaryPassword from K for an %s = %v, want ErrPolicyRefused", target, err)
-			}
-			if err := w.f.svc.ResetSecondFactor(t.Context(), account.As(w.kp), u.ID); !errors.Is(err, account.ErrPolicyRefused) {
-				t.Errorf("ResetSecondFactor from K for an %s = %v, want ErrPolicyRefused", target, err)
-			}
-			if _, found := tempRecord(t, w.f.mem, u.ID); found || secondFactorGone(t, w.f.mem, u) {
-				t.Errorf("a refused recovery of an %s wrote a record or deleted its second factor", target)
-			}
-			if after := storedUser(t, w.f.mem, u.ID); !after.PasswordHash.Equal(before.PasswordHash) || after.Role != before.Role || after.Owner != before.Owner {
-				t.Errorf("the %s after the refusals = %+v, want it unchanged", target, after)
-			}
-		})
-	}
-	// A rotated key's superseded secret still verifies, but restores no
-	// way in.
-	t.Run("retiring_key", func(t *testing.T) {
-		t.Parallel()
-		w := newRecoveryWorld(t)
-		if _, err := w.f.svc.RotateAPIKey(t.Context(), account.OutOfBand("cli"), w.k.Key.ID); err != nil {
-			t.Fatalf("RotateAPIKey = %v", err)
-		}
-		old, err := w.f.bearer(t, w.k.Plaintext)
-		if err != nil {
-			t.Fatalf("the superseded secret in its overlap = %v, want it verified", err)
-		}
-		if _, err := w.f.svc.SetTemporaryPassword(t.Context(), account.As(old), w.alice.ID, account.TemporaryPasswordOptions{}); reason(err) != account.ReasonKeyRetiring {
-			t.Errorf("SetTemporaryPassword from the superseded secret = %v, want key_retiring", err)
-		}
-		if err := w.f.svc.ResetSecondFactor(t.Context(), account.As(old), w.alice.ID); reason(err) != account.ReasonKeyRetiring {
-			t.Errorf("ResetSecondFactor from the superseded secret = %v, want key_retiring", err)
-		}
-		if _, found := tempRecord(t, w.f.mem, w.alice.ID); found || secondFactorGone(t, w.f.mem, w.alice) {
-			t.Error("a retiring key's recovery wrote")
-		}
-	})
-	t.Run("issuer_revoked", func(t *testing.T) {
-		t.Parallel()
-		w := newRecoveryWorld(t)
-		issued, err := w.f.svc.SetTemporaryPassword(t.Context(), account.As(w.kp), w.alice.ID, account.TemporaryPasswordOptions{})
-		if err != nil {
-			t.Fatalf("SetTemporaryPassword from K = %v", err)
-		}
-		if err := w.f.svc.RevokeAnyAPIKey(t.Context(), account.OutOfBand("cli"), w.k.Key.ID); err != nil {
-			t.Fatalf("RevokeAnyAPIKey = %v", err)
-		}
-		if _, err := w.f.step1(t.Context(), localClient, "alice", issued.Password.Reveal()); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("a temporary password whose issuing key is revoked = %v, want ErrInvalidCredentials", err)
-		}
-		if _, found := tempRecord(t, w.f.mem, w.alice.ID); found {
-			t.Error("the refused redemption left the record")
-		}
-	})
 	// An admin's key holding every scope still meets ErrSessionRequired
 	// on the person's own credentials and sessions.
 	t.Run("person_only", func(t *testing.T) {
@@ -272,4 +185,52 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 			t.Error("a key's refused person-only call changed its user's credentials")
 		}
 	})
+}
+
+// TestRevokeAnyKeyGuardsTarget: an admin key MUST NOT revoke an owner's or
+// another admin's key (the standard's rule 3.12; ASVS 5.0 V8.2.2,
+// data-level authorization). A key admitted under AdminScope revokes its
+// own user's keys and a regular user's; an admin session and an
+// out-of-band actor revoke any.
+func TestRevokeAnyKeyGuardsTarget(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, keyOptions(options{}, nil))
+	owner := mustOwner(t, f.mem, "olga")
+	admin := mustUser(t, f.mem, "root", access.RoleAdmin)
+	other := mustUser(t, f.mem, "bea", access.RoleAdmin)
+	alice := mustUser(t, f.mem, "alice", access.RoleUser)
+	socket := account.OutOfBand("admin-socket")
+	actor := f.mint(t, socket, admin.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeAdmin}})
+	keyOf := func(u *access.User) minted {
+		return f.mint(t, socket, u.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{"read"}})
+	}
+	held := func(u *access.User, id int64) bool {
+		return slices.Contains(keyIDs(keysOf(t, f.mem, u.ID)), id)
+	}
+	for _, u := range []*access.User{owner, other} {
+		k := keyOf(u)
+		before := len(eventsOf(f.events, account.EventKeyRevoked))
+		err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID)
+		if !errors.Is(err, account.ErrPolicyRefused) || reason(err) != account.ReasonAdminTarget {
+			t.Errorf("an admin key revoking %s's key = %v, want admin_target", u.Username, err)
+		}
+		if !held(u, k.key.ID) || len(eventsOf(f.events, account.EventKeyRevoked)) != before {
+			t.Errorf("the refused revocation of %s's key wrote", u.Username)
+		}
+	}
+	for _, u := range []*access.User{alice, admin} {
+		k := keyOf(u)
+		if err := f.svc.RevokeAnyAPIKey(t.Context(), account.As(actor.p), k.key.ID); err != nil || held(u, k.key.ID) {
+			t.Errorf("an admin key revoking %s's key = %v, held %v; want revoked", u.Username, err, held(u, k.key.ID))
+		}
+	}
+	session := f.sessionPrincipal(t, admin, time.Now())
+	for name, a := range map[string]account.Actor{"admin_session": account.As(session), "out_of_band": socket} {
+		for _, u := range []*access.User{owner, other} {
+			k := keyOf(u)
+			if err := f.svc.RevokeAnyAPIKey(t.Context(), a, k.key.ID); err != nil || held(u, k.key.ID) {
+				t.Errorf("%s revoking %s's key = %v, held %v; want revoked", name, u.Username, err, held(u, k.key.ID))
+			}
+		}
+	}
 }

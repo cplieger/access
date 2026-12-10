@@ -1,9 +1,9 @@
 package accesshttp
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"sync/atomic"
 	"testing"
 
@@ -33,12 +33,26 @@ func pendingAfter(t *testing.T, o envOptions, arrange func(e *env)) (*env, *brow
 }
 
 // TestPendingAnswerIsNeutral: two callbacks, one whose hint
-// matches a user and one matching nobody, give identical status and body;
-// the server never looks a user up by the hint for this answer.
+// matches a user and one matching nobody, give identical status and body
+// but for each attempt's own random name; the server never looks a user up
+// by the hint for this answer.
 func TestPendingAnswerIsNeutral(t *testing.T) {
 	_, _, freeStatus, freeBody := pendingAfter(t, envOptions{}, nil)
 	_, _, heldStatus, heldBody := pendingAfter(t, envOptions{}, func(e *env) { e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser) })
-	if freeStatus != http.StatusOK || heldStatus != freeStatus || !bytes.Equal(heldBody, freeBody) {
+	// members is body's members with its attempt, checked as 128 bits of
+	// unpadded base64url, removed.
+	members := func(body []byte) map[string]any {
+		var m map[string]any
+		if err := json.Unmarshal(body, &m); err != nil {
+			t.Fatalf("pending body %s: %v", body, err)
+		}
+		if a, _ := m["attempt"].(string); len(a) != 22 {
+			t.Errorf("pending attempt %v, want 22 base64url characters", m["attempt"])
+		}
+		delete(m, "attempt")
+		return m
+	}
+	if freeStatus != http.StatusOK || heldStatus != freeStatus || !reflect.DeepEqual(members(heldBody), members(freeBody)) {
 		t.Errorf("hint held: %d %s; hint free: %d %s; want the same 200 body", heldStatus, heldBody, freeStatus, freeBody)
 	}
 	var got PendingLinkResponse
@@ -61,11 +75,11 @@ func TestPendingCreate(t *testing.T) {
 		t.Errorf("pending %+v, want can_create with %s_2", offer, accesstest.DefaultIdPUsername)
 	}
 	rt := e.route(t, "authOIDCCreatePending")
-	w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: "root"})))
+	w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: offer.Attempt, Username: "root"})))
 	if w.Code != http.StatusConflict || cookieNamed(w, e.pendingCookieName()) != nil {
 		t.Fatalf("a taken pick: status %d body %s cookies %v, want 409 with the pending cookie kept", w.Code, w.Body.String(), w.Result().Cookies())
 	}
-	w = b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: offer.SuggestedUsername})))
+	w = b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: offer.Attempt, Username: offer.SuggestedUsername})))
 	var in SignedInResponse
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &in) != nil || in.User.Username != offer.SuggestedUsername || !in.User.OIDCLinked {
 		t.Fatalf("a free pick: status %d body %s, want 200 SignedInResponse for %s, linked", w.Code, w.Body.String(), offer.SuggestedUsername)
@@ -115,7 +129,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	create := func(t *testing.T, e *env, b *browser) (int, access.Error, *http.Cookie) {
 		t.Helper()
 		rt := e.route(t, "authOIDCCreatePending")
-		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: "picked"})))
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: b.attempt(t, e), Username: "picked"})))
 		errs := e.errs.all()
 		var last access.Error
 		if len(errs) != 0 {
@@ -149,7 +163,7 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 		e.linkConfirmedIn(t, b)
 		shift()
 		rt := e.route(t, "authOIDCLinkPending")
-		w := b.send(rt, request(rt, ""))
+		w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		got := e.requireRefused(t, w, access.CodeForbidden)
 		if pc := cookieNamed(w, e.pendingCookieName()); got.Reason != ReasonNotAdmitted || pc == nil || pc.MaxAge >= 0 || !e.user(t, "alice").OIDC.IsZero() {
 			t.Errorf("link: %s/%s, pending cookie %v; want not_admitted with the cookie cleared and nothing linked", got.Code, got.Reason, pc)
@@ -157,9 +171,10 @@ func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	})
 	t.Run("other_issuer", func(t *testing.T) {
 		e, b, _ := pendingUnder(t, provisionOn, nil, nil)
+		shown := b.attempt(t, e)
 		e.useIdP(t, accesstest.IdPOptions{URL: "https://sso.example.org"}, nil)
 		rt := e.route(t, "authOIDCCreatePending")
-		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: "picked"})))
+		w := b.send(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: shown, Username: "picked"})))
 		e.requireRefused(t, w, access.CodeNotFound)
 		if pc := cookieNamed(w, e.pendingCookieName()); pc == nil || pc.MaxAge >= 0 {
 			t.Errorf("pending cookie %v, want another provider's link cleared", pc)

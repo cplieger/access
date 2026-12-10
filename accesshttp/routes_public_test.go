@@ -112,29 +112,6 @@ func TestRouteAuthSetupPassword(t *testing.T) {
 	})
 }
 
-func TestRouteAuthSetupPasskeyBegin(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, passkeys)
-		id, options := e.begin(t, "authSetupPasskeyBegin", "", setupPasskeyBody(t, ""))
-		var opts struct {
-			RP struct{ ID string } `json:"rp"`
-		}
-		if id == "" || json.Unmarshal(options, &opts) != nil || opts.RP.ID != testRPID {
-			t.Errorf("ceremony %q options %s, want an ID and creation options for %s", id, options, testRPID)
-		}
-	})
-}
-
-func TestRouteAuthSetupPasskeyFinish(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		e := newEnv(t, passkeys)
-		session := e.requireSignedIn(t, do(e.route(t, "authSetupPasskeyFinish"), e.setupFinish(t, "", nil, nil)), "owner")
-		if p := e.principal(t, session); p.User.Role != access.RoleAdmin || p.Method != access.MethodPasskey {
-			t.Errorf("principal %+v, want an admin signed in by passkey", p)
-		}
-	})
-}
-
 func TestRouteAuthLoginPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
@@ -215,7 +192,7 @@ func TestRouteAuthLogout(t *testing.T) {
 func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), "invitee", testPassword))), "invitee")
+		e.requireLoggedIn(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))), "invitee")
 		if u := e.user(t, "invitee"); u.Role != access.RoleUser {
 			t.Errorf("role %s, want the invite's user", u.Role)
 		}
@@ -223,10 +200,10 @@ func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 	t.Run("single_owner", func(t *testing.T) {
 		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		token, hash := access.GenerateOpaqueToken()
-		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "invitee", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatalf("CreateOneTimeToken: %v", err)
 		}
-		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, "invitee", testPassword)))
+		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, testPassword)))
 		if errs := e.errs.all(); w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeForbidden {
 			t.Errorf("status %d errors %+v, want 403 auth_forbidden", w.Code, errs)
 		}
@@ -239,11 +216,6 @@ type finishCounting struct {
 	calls atomic.Int32
 }
 
-func (f *finishCounting) SetupPasskeyFinish(ctx context.Context, c account.Client, id string, body io.Reader) (account.SignedIn, error) {
-	f.calls.Add(1)
-	return f.accountAPI.SetupPasskeyFinish(ctx, c, id, body)
-}
-
 func (f *finishCounting) PasskeyLoginFinish(ctx context.Context, c account.Client, id string, body io.Reader) (account.SignedIn, error) {
 	f.calls.Add(1)
 	return f.accountAPI.PasskeyLoginFinish(ctx, c, id, body)
@@ -254,7 +226,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 	e := newEnv(t, with(passkeys, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { counting.accountAPI = s; return counting }}))
 	e.createUser(t, "alice", access.RoleUser)
 	tooLarge := []byte(longBody(access.MaxPasskeyResponseBytes + 1))
-	for _, name := range []string{"authSetupPasskeyFinish", "authLoginPasskeyFinish"} {
+	for _, name := range []string{"authLoginPasskeyFinish"} {
 		t.Run(name, func(t *testing.T) {
 			before, calls := len(e.errs.all()), counting.calls.Load()
 			w := do(e.route(t, name), finish(e.route(t, name), "any", tooLarge))
@@ -297,11 +269,6 @@ func (c *tokenCounting) SetupWithPassword(ctx context.Context, cl account.Client
 	return c.accountAPI.SetupWithPassword(ctx, cl, in)
 }
 
-func (c *tokenCounting) SetupPasskeyBegin(ctx context.Context, cl account.Client, in account.SetupPasskey) (account.PendingCeremony, error) {
-	c.calls.Add(1)
-	return c.accountAPI.SetupPasskeyBegin(ctx, cl, in)
-}
-
 func (c *tokenCounting) AcceptInvitePassword(ctx context.Context, cl account.Client, in account.AcceptInvite) (account.LoginResult, error) {
 	c.calls.Add(1)
 	return c.accountAPI.AcceptInvitePassword(ctx, cl, in)
@@ -319,8 +286,7 @@ func TestTokenOnlyInBody(t *testing.T) {
 	inviteToken := e.invite(t)
 	bodies := map[string]string{
 		"authSetupPassword":        setupPasswordBody(t, setupToken),
-		"authSetupPasskeyBegin":    setupPasskeyBody(t, setupToken),
-		"authInviteAcceptPassword": inviteBody(t, inviteToken, "invitee", testPassword),
+		"authInviteAcceptPassword": inviteBody(t, inviteToken, testPassword),
 		"authInviteAcceptOIDC":     jsonBody(t, TokenRequest{Token: inviteToken.Reveal()}),
 	}
 	for _, rt := range e.h.Routes() {
@@ -368,7 +334,7 @@ func TestRefusedAdmissionHashesNothing(t *testing.T) {
 		{"setup_token_missing", tokenRequired, "authSetupPassword", func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") }, true, access.CodeSetupTokenRequired},
 		{"setup_rate_limited", limited, "authSetupPassword", func(t *testing.T, e *env) string { e.spendAttempt(t); return setupPasswordBody(t, "") }, true, access.CodeRateLimited},
 		{"invite_token_invalid", envOptions{}, "authInviteAcceptPassword", func(t *testing.T, _ *env) string {
-			return inviteBody(t, access.NewSecret("not-an-invite"), "invitee", testPassword)
+			return inviteBody(t, access.NewSecret("not-an-invite"), testPassword)
 		}, true, access.CodeTokenInvalid},
 	}
 	for _, tc := range cases {

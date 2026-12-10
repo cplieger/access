@@ -29,15 +29,12 @@ var (
 	keyIssuing = map[string]retiringRequest{
 		"authKeyCreate": {body: func(t testing.TB) string { return keyBody(t, "child", scopeKeysName) }},
 		"authAdminUserCreate": {body: func(t testing.TB) string {
-			return jsonBody(t, NewUserRequest{Username: "carol", Password: testPassword})
+			return jsonBody(t, NewUserRequest{Username: "carol"})
 		}},
-		"authAdminInvite": {body: literal(`{"role":"user"}`)},
+		"authAdminInvite": {body: literal(`{"username":"invitee","role":"user"}`)},
 		// Its disable and role-only bodies stay open: account's TestGuardRetiringKeyDisableAllowed.
-		"authAdminUserUpdate":        {target: "dave", body: literal(`{"enabled":true}`)},
-		"authAdminTemporaryPassword": {target: "alice", body: literal(`{}`)},
-		"authAdminOIDCUnlink":        {target: "alice", body: literal("")},
-		"authAdminOIDCRelink":        {target: "alice", body: literal(`{}`)},
-		"authAdminSecondFactorReset": {target: "alice", body: literal("")},
+		"authAdminUserUpdate": {target: "dave", body: literal(`{"enabled":true}`)},
+		"authAdminOIDCUnlink": {target: "alice", body: literal("")},
 	}
 	keyGrantsNothing = map[string]string{
 		"authAdminUserDelete": "deleting an account leaves no way in",

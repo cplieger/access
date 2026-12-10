@@ -173,7 +173,7 @@ func (e *env) cookie(token access.Secret) *http.Cookie {
 func (e *env) invite(t testing.TB) access.Secret {
 	t.Helper()
 	e.createUser(t, "root", access.RoleAdmin)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), access.RoleUser, 0)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.sessionCookie(t, "root")), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -194,9 +194,9 @@ func (v vanishing) drop(ctx context.Context, p access.Principal) {
 	_ = v.mem.DeleteUser(ctx, p.User.ID)
 }
 
-func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request) (account.Issued, account.Me, error) {
+func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r)
+	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r, attempt)
 }
 
 func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {

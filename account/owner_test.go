@@ -1,7 +1,6 @@
 package account_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -10,7 +9,6 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -68,20 +66,25 @@ var (
 	t0       = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 )
 
-// TestNewMarksOwner: on an existing store, New marks the enabled
-// admin with the earliest CreatedAt, preferring one holding a local method,
-// journals owner_set by "migration", and never reads IDs.
-func TestNewMarksOwner(t *testing.T) {
+// TestMigrationPrefersBreakGlass checks the standard's rule 1.4 at a
+// migration: on an existing store, New marks the enabled admin with the
+// earliest CreatedAt that holds the break-glass path, a passkey not
+// counting (WebAuthn Level 3, RP ID), journals owner_set by "migration"
+// and never reads IDs; with no admin holding the path it still marks the
+// earliest, journals the condition, logs one ERROR naming the host
+// remediation and starts, and BreakGlass reports that owner.
+func TestMigrationPrefersBreakGlass(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		users      []access.User
+		passkeys   []string // the users given a passkey under the relying party
 		name       string
 		wantOwners []string
 		wantDetail string
-		wantWarn   int
+		wantErrors int
 	}{
 		{
-			name: "earliest_admin_with_a_local_method",
+			name: "earliest_admin_with_the_path",
 			users: []access.User{
 				{Username: "ex", Role: access.RoleAdmin, PasswordHash: someHash, CreatedAt: t0},
 				{Username: "bare", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(time.Hour)},
@@ -92,24 +95,41 @@ func TestNewMarksOwner(t *testing.T) {
 			wantOwners: []string{"local"},
 		},
 		{
-			name: "no_admin_holds_a_local_method",
+			name: "passkey_admin_passed_over",
+			users: []access.User{
+				{Username: "pk", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0},
+				{Username: "pw", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash, CreatedAt: t0.Add(time.Hour)},
+			},
+			passkeys:   []string{"pk"},
+			wantOwners: []string{"pw"},
+		},
+		{
+			name: "no_admin_holds_the_path",
 			users: []access.User{
 				{Username: "sso", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}},
 				{Username: "later", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(time.Hour)},
+				{Username: "pk", Role: access.RoleAdmin, Enabled: true, CreatedAt: t0.Add(2 * time.Hour)},
 			},
+			passkeys:   []string{"pk"},
 			wantOwners: []string{"sso"},
-			wantDetail: account.LogDetailOwnerNeedsLocalMethod,
-			wantWarn:   1,
+			wantDetail: account.LogDetailOwnerNeedsBreakGlass,
+			wantErrors: 1,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, options{})
+			p := newPK(t, pwOptions{})
+			f := p.fixture
+			byName := map[string]*access.User{}
 			for i := range tc.users {
-				storeUser(t, f.mem, tc.users[i])
+				byName[tc.users[i].Username] = storeUser(t, f.mem, tc.users[i])
 			}
-			warn := warnings(f.logs)
-			if _, err := restart(t, f); err != nil {
+			for _, name := range tc.passkeys {
+				addPasskey(t, f.mem, byName[name], p.rp.ID())
+			}
+			errs := errorLogs(f.logs)
+			svc, err := restart(t, f)
+			if err != nil {
 				t.Fatalf("New = %v", err)
 			}
 			if got := ownerNames(t, f.mem); !slices.Equal(got, tc.wantOwners) {
@@ -119,8 +139,15 @@ func TestNewMarksOwner(t *testing.T) {
 			if len(entries) != 1 || entries[0].Event.Kind != account.EventOwnerSet || entries[0].Event.Actor.OutOfBand != "migration" || entries[0].Detail != tc.wantDetail {
 				t.Errorf("owner entries = %+v, want one owner_set by migration with detail %q", entries, tc.wantDetail)
 			}
-			if got := warnings(f.logs) - warn; got != tc.wantWarn {
-				t.Errorf("WARN records = %d, want %d", got, tc.wantWarn)
+			if got := errorLogs(f.logs) - errs; got != tc.wantErrors {
+				t.Errorf("ERROR records = %d, want %d", got, tc.wantErrors)
+			}
+			wantLacking := []int64(nil)
+			if tc.wantDetail != "" {
+				wantLacking = []int64{byName[tc.wantOwners[0]].ID}
+			}
+			if got, err := svc.BreakGlass(t.Context(), f.mem); err != nil || !slices.Equal(got, wantLacking) {
+				t.Errorf("BreakGlass = %v, %v; want %v", got, err, wantLacking)
 			}
 			if _, err := restart(t, f); err != nil {
 				t.Fatalf("second New = %v", err)
@@ -166,40 +193,26 @@ func TestNewMarksOwner(t *testing.T) {
 }
 
 // TestSetupMarksOwner: setup creates its account as an owner in
-// the Update that creates it, on the password and the passkey path.
+// the Update that creates it.
 func TestSetupMarksOwner(t *testing.T) {
 	t.Parallel()
-	t.Run("password", func(t *testing.T) {
-		t.Parallel()
-		f := newFixture(t, options{rules: noSetupToken})
-		in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
-		if err != nil {
-			t.Fatalf("SetupWithPassword = %v", err)
-		}
-		if !in.User.Owner || !stored(t, f, in.User.ID).Owner {
-			t.Error("the password setup account is not an owner")
-		}
-	})
-	t.Run("passkey", func(t *testing.T) {
-		t.Parallel()
-		p := newPK(t, pwOptions{rules: noSetupToken})
-		id, body := p.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-		in, err := p.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("SetupPasskeyFinish = %v", err)
-		}
-		if !in.User.Owner || !stored(t, p.fixture, in.User.ID).Owner {
-			t.Error("the passkey setup account is not an owner")
-		}
-	})
+	f := newFixture(t, options{rules: noSetupToken})
+	in, err := completed(f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
+	if err != nil {
+		t.Fatalf("SetupWithPassword = %v", err)
+	}
+	if !in.User.Owner || !stored(t, f, in.User.ID).Owner {
+		t.Error("the password setup account is not an owner")
+	}
 }
 
 // TestSetOwner: SetOwner under OpSetOwner for an owner
-// principal or OutOfBand; an owner needs an enabled admin holding a usable
-// password or passkey; the last enabled owner stays one.
+// principal or OutOfBand; an owner needs an enabled admin holding the
+// break-glass path, a passkey not counting; the last enabled owner stays
+// one.
 func TestSetOwner(t *testing.T) {
 	t.Parallel()
-	t.Run("needs_a_local_method", func(t *testing.T) {
+	t.Run("needs_the_break_glass_path", func(t *testing.T) {
 		t.Parallel()
 		p := newPK(t, pwOptions{})
 		owner := mustOwner(t, p.mem, "owner")
@@ -214,10 +227,10 @@ func TestSetOwner(t *testing.T) {
 			reason string
 		}{
 			{name: "password_admin", user: access.User{Username: "pw", Role: access.RoleAdmin, Enabled: true, PasswordHash: someHash}},
-			{name: "no_method", reason: account.ReasonOwnerNeedsLocalMethod, user: access.User{Username: "bare", Role: access.RoleAdmin, Enabled: true}},
-			{name: "oidc_only", reason: account.ReasonOwnerNeedsLocalMethod, user: access.User{Username: "sso", Role: access.RoleAdmin, Enabled: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
-			{name: "role_user", reason: account.ReasonOwnerNeedsLocalMethod, user: access.User{Username: "plain", Role: access.RoleUser, Enabled: true, PasswordHash: someHash}},
-			{name: "disabled_admin", reason: account.ReasonOwnerNeedsLocalMethod, user: access.User{Username: "off", Role: access.RoleAdmin, PasswordHash: someHash}},
+			{name: "no_method", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "bare", Role: access.RoleAdmin, Enabled: true}},
+			{name: "oidc_only", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "sso", Role: access.RoleAdmin, Enabled: true, OIDC: access.OIDCIdentity{Issuer: "https://idp.example", Subject: "s"}}},
+			{name: "role_user", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "plain", Role: access.RoleUser, Enabled: true, PasswordHash: someHash}},
+			{name: "disabled_admin", reason: account.ReasonOwnerNeedsBreakGlass, user: access.User{Username: "off", Role: access.RoleAdmin, PasswordHash: someHash}},
 		} {
 			u := storeUser(t, p.mem, tc.user)
 			got, err := p.svc.SetOwner(t.Context(), account.As(pr), u.ID, true)
@@ -228,8 +241,8 @@ func TestSetOwner(t *testing.T) {
 				t.Errorf("%s: a refused SetOwner wrote the flag", tc.name)
 			}
 		}
-		if _, err := p.svc.SetOwner(t.Context(), account.As(pr), passkeyOnly.ID, true); err != nil {
-			t.Errorf("a passkey-only admin: SetOwner = %v, want an owner", err)
+		if _, err := p.svc.SetOwner(t.Context(), account.As(pr), passkeyOnly.ID, true); reason(err) != account.ReasonOwnerNeedsBreakGlass {
+			t.Errorf("a passkey-only admin: SetOwner = %v, want owner_needs_break_glass", err)
 		}
 	})
 	t.Run("who_may_call", func(t *testing.T) {

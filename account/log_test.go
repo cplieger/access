@@ -70,7 +70,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRoleChanged,
 		account.EventUserCreated, account.EventInviteIssued, account.EventMethodLocked, account.EventMethodReenabled,
 		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRoleSynced,
-		account.EventRoleSyncSkipped, account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
+		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,
 		account.EventRecoveryCodeIssued, account.EventRecoveryCodeUsed, account.EventRecoveryCodeReplaced,
 		account.EventUserApproved, account.EventRegistrationExpired,
@@ -214,10 +214,6 @@ func stateVariants() []operation {
 				},
 				want: events(account.Event{Kind: account.EventOwnerRemoved, UserID: target.ID, Actor: actorOf(p)}),
 			}
-		}},
-		// An unreadable role claim changes no role and is journalled.
-		{name: "OIDCFinish_role_sync_skipped", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			return oidcSignInCall(t, w, w.rig, account.Event{Kind: account.EventRoleSyncSkipped, Role: access.RoleUser})
 		}},
 		// A changed role ends the user's other sessions and names them.
 		{name: "OIDCFinish_role_synced", class: classPublic, rules: syncRoles, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
@@ -695,7 +691,7 @@ func mustPrincipal(t *testing.T, f *fixture, token access.Secret) access.Princip
 
 // clientOperations take a Client, whose IP their entries record.
 var clientOperations = []string{
-	"SetupWithPassword", "SetupPasskeyFinish", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
+	"SetupWithPassword", "PasswordLogin", "PasskeyLoginFinish", "OIDCFinish",
 	"AcceptInvitePassword", "CreatePendingOIDC", "LinkPendingOIDCByAdmin", "StepUpPassword", "StepUpPasskeyFinish", "SetPassword", "RemovePassword",
 	"SignInWithCode", "SecondFactorPasskeyFinish", "StepUpCode", "SignInWithRecoveryCode", "PendingTOTPFinish", "PendingPasskeyFinish",
 	"SetCredentialPassword", "SetCredentialPasskeyFinish", "RegisterPassword", "RegisterPasskeyFinish",
@@ -789,29 +785,6 @@ func TestLockEntryWrittenBySweep(t *testing.T) {
 		sweepFailures(t, p.svc)
 		if got, ev := logOf(t, p.mem), eventsOf(p.events, account.EventMethodLocked); len(got) != 1 || len(ev) != 1 {
 			t.Errorf("after two healthy sweeps: log %+v, events %+v; want the lock once in each", got, ev)
-		}
-	})
-	t.Run("reenable_before_sweep", func(t *testing.T) {
-		t.Parallel()
-		fs := newFaultStore()
-		p := newPW(t, pwOptions{store: fs})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		p.failN(t, clientAt(1), "alice", account.FailureCap)
-		q := labeledPrincipal(t, p.fixture, u, access.MethodPasskey)
-		fs.resetRecord()
-		if err := p.svc.ReenableMethod(t.Context(), q, access.MethodPassword); err != nil {
-			t.Fatalf("ReenableMethod = %v", err)
-		}
-		var kinds []account.EventKind
-		updates := map[int]bool{}
-		for _, c := range fs.recorded() {
-			if c.name == "AppendLog" {
-				kinds = append(kinds, account.EventKind(c.arg))
-				updates[c.update] = true
-			}
-		}
-		if want := []account.EventKind{account.EventMethodLocked, account.EventMethodReenabled}; !slices.Equal(kinds, want) || len(updates) != 1 {
-			t.Errorf("appends = %v in %d Updates, want %v in one", kinds, len(updates), want)
 		}
 	})
 	t.Run("own_lock_cleared_by_success", func(t *testing.T) {
@@ -1009,6 +982,17 @@ func TestEveryLoggedKindHasAProducer(t *testing.T) {
 			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			p.failN(t, clientAt(1), "alice", account.FailureCap)
 			sweepFailures(t, p.svc)
+			note(logOf(t, p.mem))
+		})
+		t.Run("rebind", func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{})
+			u := mustUser(t, p.mem, "alice", access.RoleUser)
+			p.failN(t, clientAt(1), "alice", account.FailureCap)
+			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+			if _, err := p.setPassword(t.Context(), pr, "", newPassword); err != nil {
+				t.Fatalf("a first SetPassword = %v", err)
+			}
 			note(logOf(t, p.mem))
 		})
 		t.Run("registration_sweep", func(t *testing.T) {

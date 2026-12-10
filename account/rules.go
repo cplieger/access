@@ -106,17 +106,22 @@ type Rules struct {
 	// SessionCaps returns per-session limits for a session about to be
 	// created for c by sign-in method m, read once before the change that
 	// creates it, so a password sign-in that then pends wastes one call; a
-	// step-up never calls it. A positive value caps that limit for the
+	// step-up never calls it. A positive value lowers that limit for the
 	// session's whole life (Session.IdleCap, Session.AbsoluteCap; kept on
-	// rotation); zero or less, or a nil func, means no cap.
+	// rotation), never above the timeout in force then; zero or less, or a
+	// nil func, leaves the session that timeout.
 	SessionCaps func(ctx context.Context, c Client, m access.Method) (idle, absolute time.Duration)
 	// KeyPrefix starts every minted key's plaintext; see access.GenerateAPIKey.
 	KeyPrefix string
 	// HTTPSOrigin is the app's HTTPS address, "https://host[:port]", which
 	// State answers on a plain request so its screen can link there, and a
-	// temporary-password issue answers beside the secret. It grants nothing;
-	// Validate checks only its form. Empty means none.
+	// temporary-password issue answers beside the secret. With Origins it is
+	// what Service.Origins answers; Validate checks only its form. Empty
+	// means none.
 	HTTPSOrigin string
+	// Origins are the app's other public addresses, each an https origin in
+	// HTTPSOrigin's canonical form, such as the URL a reverse proxy serves.
+	Origins []string
 	// ForbiddenWords join the username in the password context check.
 	ForbiddenWords []string
 	// Scopes is the key-scope vocabulary; CreateAPIKey refuses any other.
@@ -125,6 +130,13 @@ type Rules struct {
 	// OIDCAdmission gates every OIDC sign-in, link, invite acceptance and
 	// step-up, owners' included. The zero value admits every identity.
 	OIDCAdmission OIDCAdmission
+	// OIDCMultiFactor is the provider's evidence of a multi-factor sign-in:
+	// Claim "amr" (an array of strings) or "acr" (a string), and the values
+	// that provider gives such a sign-in. While RequireSecondFactor is on,
+	// every OIDC sign-in, link, invite acceptance and step-up, owners'
+	// included, needs a token holding one of them (ErrOIDCAssurance), and
+	// single sign-on is off with the zero value (ErrOIDCMultiFactorUnset).
+	OIDCMultiFactor OIDCAdmission
 	// Provisioning creates an account at an admitted identity's first
 	// OIDC sign-in, and maps its role. The zero value is off; a
 	// single-user Policy refuses it on.
@@ -161,8 +173,11 @@ type Rules struct {
 	// The zero value offers TOTP where Config.TOTP wires it.
 	DisableTOTP bool
 	// RequireSecondFactor makes every password sign-in prove a second
-	// factor, or bind one first; passkey and OIDC sign-ins meet it already.
-	// It needs Config.TOTP or Config.Passkeys set. The zero value is off.
+	// factor, or bind one first; a passkey sign-in meets it already, and an
+	// OIDC one on OIDCMultiFactor's evidence. While it is on, a session
+	// whose sign-in did not (access.Session.MultiFactor) no longer
+	// authenticates and the sweep ends it. It needs Config.TOTP or
+	// Config.Passkeys set. The zero value is off.
 	RequireSecondFactor bool
 	// RevokeKeysOnCredentialChange deletes the user's API keys and their
 	// tokens when SetPassword sets or changes the password. Disable and
@@ -228,9 +243,9 @@ const (
 )
 
 // Validate checks every bounded field, KeyPrefix, Scopes, OIDCAdmission,
-// Provisioning, Registration and HTTPSOrigin's form. The error is a
-// *RulesError naming the field, which matches ErrRulesInvalid. The zero
-// Rules are valid.
+// OIDCMultiFactor, Provisioning, Registration, and HTTPSOrigin's and
+// Origins' form. The error is a *RulesError naming the field, which matches
+// ErrRulesInvalid. The zero Rules are valid.
 func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the value Config.Rules returns
 	switch {
 	case r.RecentAuth != 0 && r.RecentAuth < minRecentAuth:
@@ -247,9 +262,9 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 	if err := access.ValidateKeyPrefix(r.KeyPrefix); err != nil {
 		return &RulesError{Field: "KeyPrefix", Reason: err.Error(), Err: err}
 	}
-	for _, scope := range r.Scopes {
+	for i, scope := range r.Scopes {
 		if !scopetoken.Valid(scope) {
-			return &RulesError{Field: "Scopes", Reason: fmt.Sprintf("%q is not an RFC 6750 scope-token", scope)}
+			return &RulesError{Field: "Scopes", Reason: fmt.Sprintf("entry %d is not an RFC 6750 scope-token", i)}
 		}
 	}
 	if err := r.validateOIDC(); err != nil {
@@ -261,18 +276,33 @@ func (r Rules) Validate() error { //nolint:gocritic // hugeParam: Rules is the v
 	return r.validateOrigin()
 }
 
-// validateOrigin is Validate's HTTPSOrigin check: its form.
+// originForm is the reason a value is not an origin Validate accepts.
+const originForm = "not an https origin in its canonical form, https://host or https://host:port"
+
+// validateOrigin is Validate's HTTPSOrigin and Origins check: their form.
 func (r *Rules) validateOrigin() error {
 	if r.HTTPSOrigin != "" && !isHTTPSOrigin(r.HTTPSOrigin) {
-		return &RulesError{Field: "HTTPSOrigin", Reason: "not an https origin in its canonical form, https://host or https://host:port"}
+		return &RulesError{Field: "HTTPSOrigin", Reason: originForm}
+	}
+	for i, o := range r.Origins {
+		if !isHTTPSOrigin(o) {
+			return &RulesError{Field: "Origins", Reason: fmt.Sprintf("entry %d is %s", i, originForm)}
+		}
 	}
 	return nil
 }
 
-// validateOIDC is Validate's OIDCAdmission and Provisioning checks.
+// validateOIDC is Validate's OIDCAdmission, OIDCMultiFactor and
+// Provisioning checks.
 func (r *Rules) validateOIDC() error {
 	if err := r.OIDCAdmission.Validate(); err != nil {
 		return &RulesError{Field: "OIDCAdmission", Reason: err.Error(), Err: err}
+	}
+	if err := r.OIDCMultiFactor.Validate(); err != nil {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: err.Error(), Err: err}
+	}
+	if c := r.OIDCMultiFactor.Claim; c != "" && c != claimAMR && c != claimACR {
+		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "the Claim is not amr or acr"}
 	}
 	if err := r.Provisioning.Validate(); err != nil {
 		return &RulesError{Field: "Provisioning", Reason: err.Error(), Err: err}

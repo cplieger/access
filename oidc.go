@@ -3,7 +3,15 @@ package access
 import (
 	"errors"
 	"strconv"
+
+	"github.com/cplieger/access/internal/oidcfail"
 )
+
+func init() {
+	oidcfail.Discovery = func(status int, cause error) error {
+		return &OIDCDiscoveryError{Status: status, cause: cause}
+	}
+}
 
 // MaxOIDCRedirectBytes is the longest return path a single sign-on begin
 // accepts; a longer one is [ErrOIDCRedirectTooLong].
@@ -13,7 +21,8 @@ const MaxOIDCRedirectBytes = 512
 var (
 	// ErrOIDCDiscovery reports a provider that could not be reached: a
 	// connection or TLS failure, a timeout, a redirect or an answer other
-	// than 200. A retry can succeed.
+	// than 200. A retry can succeed. A failed fetch of the discovery
+	// document or the JWK Set is an [*OIDCDiscoveryError] that matches it.
 	ErrOIDCDiscovery = errors.New("access: OIDC provider discovery failed")
 	// ErrOIDCProviderInvalid reports a provider that answered with a
 	// discovery document or JWK Set access will not use. Only the provider's
@@ -82,6 +91,34 @@ func (e *OIDCExchangeError) Error() string {
 
 // Unwrap answers [ErrOIDCExchange].
 func (*OIDCExchangeError) Unwrap() error { return ErrOIDCExchange }
+
+// OIDCDiscoveryError is a fetch of a provider's discovery document or JWK
+// Set that failed. Its text is [ErrOIDCDiscovery]'s and the status alone,
+// never a URL, host or transport text; errors.Is and errors.As still reach
+// the transport's error, such as context.DeadlineExceeded.
+type OIDCDiscoveryError struct {
+	cause error
+	// Status is the HTTP status of an answer other than 200, a redirect's
+	// included, and 0 when no answer came or a 200 answer's body could not
+	// be read.
+	Status int
+}
+
+func (e *OIDCDiscoveryError) Error() string {
+	if e.Status == 0 {
+		return ErrOIDCDiscovery.Error()
+	}
+	return ErrOIDCDiscovery.Error() + ": HTTP " + strconv.Itoa(e.Status)
+}
+
+// Unwrap answers [ErrOIDCDiscovery] and the transport's error, when one
+// ended the fetch.
+func (e *OIDCDiscoveryError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{ErrOIDCDiscovery}
+	}
+	return []error{ErrOIDCDiscovery, e.cause}
+}
 
 // OIDCCallback is what the provider sent on its redirect to the callback
 // (RFC 6749 sections 4.1.2 and 4.1.2.1), decoded once by the caller.

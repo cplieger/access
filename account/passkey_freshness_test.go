@@ -143,18 +143,6 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		}
 		requireAuthTime(t, f, out.Session, issued)
 	})
-	t.Run("setup", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		issued := pinned(f)
-		id, body := f.beginSetup(t, setupToken(t, f.svc), accesstest.NewPasskeyDevice(t))
-		later(f, issued, 2*time.Minute)
-		out, err := f.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("SetupPasskeyFinish: %v", err)
-		}
-		requireAuthTime(t, f, out.Session, issued)
-	})
 	t.Run("registration", func(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
@@ -210,22 +198,5 @@ func TestPasskeyChallengeTime(t *testing.T) {
 			t.Fatalf("PendingPasskeyFinish: %v", err)
 		}
 		requireAuthTime(t, f, signedInOf(t, out).Session, issued)
-	})
-	t.Run("set_credential", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
-		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		issued := pinned(f)
-		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
-		if err != nil {
-			t.Fatalf("SetCredentialPasskeyBegin: %v", err)
-		}
-		body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
-		later(f, issued, 2*time.Minute)
-		out, err := f.svc.SetCredentialPasskeyFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("SetCredentialPasskeyFinish: %v", err)
-		}
-		requireAuthTime(t, f, out.Session, issued)
 	})
 }

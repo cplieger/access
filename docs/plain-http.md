@@ -7,8 +7,8 @@ A request is plain when the `ClientAddr.Secure` your resolver answers is false, 
 ## What a plain request gets
 
 - `Authenticate` refuses every plain request with `access.ErrHTTPSRequired`, 403 `auth_https_required`, before the bypass and before any verifier: it reads no session, writes no activity and revokes nothing ([Session cookie](configuration.md#session-cookie)). Every authenticating row of the gate answers it, and every cookie is `__Host-<Name>` with Secure, so a browser never sends one over plain HTTP.
-- Every `accesshttp` route but `authState` and `authLogout` answers a plain request 403 `auth_https_required` before it reads its body, its session or its key, sets no cookie and calls no identity provider; its `Codes` list the code. `authState` answers what the sign-in screen needs (below), and `authLogout` only ends the session it is given.
-- Every `account` operation that takes a `Client`, a `Principal` or an `Actor` refuses a plain one with `access.ErrHTTPSRequired` before any other check, limiter charge or store read, so a refused plain request costs nothing and its answer does not depend on its input. An operation that takes both a `Client` and a `Principal` needs both to be secure. `State` and `Logout` are the two exceptions. An `OutOfBand` actor has no transport and is never refused; the zero `Actor` and the zero `Principal` read plain.
+- Every `accesshttp` route but `authState` answers a plain request 403 `auth_https_required` before it reads its body, its session or its key, sets no cookie and calls no identity provider; its `Codes` list the code. `authLogout` is refused too, so a session cookie sent in clear ends nothing. An unsafe route and an unsafe gate row check the request's origin first ([The classes](gate.md#the-classes)), so a plain request that does not prove its origin gets 403 `auth_cross_origin` instead, still before anything is read; this is access's gap. `authState` answers what the sign-in screen needs (below), and no route reads a plain request's session or device cookie, so `State` gets a `Client` with neither.
+- Every `account` operation that takes a `Client`, a `Principal` or an `Actor` refuses a plain one with `access.ErrHTTPSRequired` before any other check, limiter charge or store read, so a refused plain request costs nothing and its answer does not depend on its input. An operation that takes both a `Client` and a `Principal` needs both to be secure. `State` is the one exception, and `Logout` takes only a token hash, so its caller decides the transport. An `OutOfBand` actor has no transport and is never refused; the zero `Actor` and the zero `Principal` read plain.
 
 `accesshttp` and the gate translate `access.ErrHTTPSRequired` into the code and keep no table of their own. A plain request is never counted as a failed sign-in and sends no audit event, so a TLS proxy missing from your trusted proxies does not lock anyone out.
 
@@ -16,7 +16,7 @@ A request is plain when the `ClientAddr.Secure` your resolver answers is false, 
 
 Serve your app's own port over HTTPS too, with a self-signed certificate when it has no other. That is the admin's way in while the reverse proxy is down: `https://<address>:<port>`, past the browser's certificate warning, signs in as the proxy's address does. A client that reached the app over plain HTTP, a LAN script or a Prometheus scraper with an API key included, moves to an HTTPS address.
 
-Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to. It grants nothing, and `Rules.Validate` checks only its form.
+Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to, and list your app's other public addresses in `Rules.Origins`. `Rules.Validate` checks only their form. Both are origins an unsafe request may name in its `Origin` header when its browser sends no `Sec-Fetch-Site` ([Rules](configuration.md#rules)); they grant nothing else.
 
 ## What the screens learn
 
@@ -26,15 +26,15 @@ Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to. It gran
 - `password_login` and `passkeys` are each offered and admitted over this transport, so both are false over plain HTTP.
 - `oidc_provider` is the single sign-on provider's display name, the mapped `oidc.Config.Name`, present whenever single sign-on is wired and its provider is built, over either transport. It names the provider and does not say single sign-on is offered: the provider button shows only when `oidc_provider` is present and `https_required` does not list `oidc`. When `oidc_provider` is absent, copy says "single sign-on".
 - `https_required` lists what HTTPS would add, from `password`, `setup`, `passkeys` and `oidc` in that order: only a method the app offers, and `setup` only while setup is still required. It is `[]` on a secure request.
-- `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. It is a link only, and nothing trusts it ([Rules](configuration.md#rules)).
+- `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. On the screen it is a link only ([Rules](configuration.md#rules)).
 
 A plain screen therefore shows no form: it says "This app needs HTTPS" and links to `https_origin` when present. `looksLikeTemporaryPassword` in [`@cplieger/access`](../web/README.md) lets a screen refuse to send a value it recognises as a temporary password ([Keeping it off plain HTTP](totp.md#keeping-it-off-plain-http)).
 
 ## Recent auth and the fresh sign-in
 
-An action that needs recent auth, such as `authPasswordSet`, answers 403 `auth_recent_auth_required` once the session's sign-in is older than `Rules.RecentAuth`, and the client asks for a step-up. `access.RequireRecentAuth` refuses a principal whose `Secure` is false, one an app's own code built, with `access.ErrHTTPSRequired`, so plain HTTP never satisfies a recent sign-in ([Guards](primitives.md#guards)).
+An action that needs recent auth, such as `authPasswordSet`, answers 403 `auth_recent_auth_required` once the session's sign-in is older than `Rules.RecentAuth`, and the client asks for a step-up. `access.RequireRecentAuth` and `access.RequireRecentFullAuth` refuse a principal whose `Secure` is false, one an app's own code built, with `access.ErrHTTPSRequired`, so plain HTTP never satisfies a recent sign-in ([Guards](primitives.md#guards)).
 
-A fresh sign-in replaces the session its request presented. `accesshttp` puts the hash of the session cookie it read in `Client.Presented`, and a full sign-in deletes that session before it counts the user's sessions against `Rules.MaxSessionsPerUser`, when the session is the signing-in user's. Its `session_revoked` entry carries `signed_in_again` ([The security log](security-log.md)). The user then holds one session for that browser, and a session on another device survives the limit. An app that calls `account` directly sets `Client.Presented` the same way, from `CookieConfig.ReadCookie`.
+A fresh sign-in replaces the session its request presented. `accesshttp` puts the hash of the session cookie it read in `Client.Presented`, and a full sign-in deletes that session before it counts the user's sessions against `Rules.MaxSessionsPerUser`, whatever account the session belongs to. Its `session_revoked` entry, under that session's account, carries `signed_in_again` ([The security log](security-log.md)). The user then holds one session for that browser, a session on another device survives the limit, and signing in as another account on that browser signs the previous one out of it. An app that calls `account` directly sets `Client.Presented` the same way, from `CookieConfig.ReadCookie`.
 
 ## Sessions signed in over plain HTTP
 

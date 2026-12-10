@@ -2,8 +2,11 @@ package accesshttp
 
 import (
 	"context"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -150,6 +153,67 @@ func TestCrossOriginRefused(t *testing.T) {
 			}
 			if w.Header().Get("Set-Cookie") != "" {
 				t.Errorf("Set-Cookie %q on a refused request", w.Header().Get("Set-Cookie"))
+			}
+		})
+	}
+}
+
+// foreignText is what a store's driver puts in its errors: a connection
+// string with its credentials.
+const foreignText = "postgres://access:hunter2@db.internal/auth" // gitleaks:allow (test fixture)
+
+// driverError is a driver's own error type.
+type driverError struct{ msg string }
+
+func (e *driverError) Error() string { return e.msg }
+
+// foreignAccount answers every password sign-in with a driver's error,
+// joined to the request's context error once the request has ended.
+type foreignAccount struct{ accountAPI }
+
+func (foreignAccount) PasswordLogin(ctx context.Context, _ account.Client, _ account.Credentials) (account.LoginResult, error) {
+	err := error(&driverError{msg: "pq: dial " + foreignText})
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		err = fmt.Errorf("%w: %w", err, ctxErr)
+	}
+	return account.LoginResult{}, err
+}
+
+// OWASP Logging Cheat Sheet, "Data to exclude": a contract break, and a
+// request its client ended, log the error's class and never its text, which
+// a driver fills with connection strings.
+func TestContractBreakLogsNoErrorText(t *testing.T) {
+	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return foreignAccount{s} }})
+	rt := e.route(t, "authLoginPassword")
+	body := jsonBody(t, LoginRequest{Username: "alice", Password: testPassword})
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		r               *http.Request
+		name, msg, want string
+	}{
+		{request(rt, body), "contract_break", "contract break", "*accesshttp.driverError"},
+		{request(rt, body).WithContext(ended), "request_ended", "request ended", "context_canceled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(e.logs.Records(tc.msg))
+			do(rt, tc.r)
+			recs := e.logs.Records(tc.msg)[before:]
+			if len(recs) != 1 {
+				t.Fatalf("%d %q records, want one", len(recs), tc.msg)
+			}
+			var class string
+			recs[0].Attrs(func(a slog.Attr) bool {
+				if a.Key == "err_class" {
+					class = a.Value.String()
+				}
+				if strings.Contains(a.Value.String(), "hunter2") {
+					t.Errorf("attribute %s holds the driver's text", a.Key)
+				}
+				return true
+			})
+			if class != tc.want {
+				t.Errorf("err_class %q, want %q", class, tc.want)
 			}
 		})
 	}

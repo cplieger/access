@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -27,11 +28,14 @@ type draft struct {
 	session   access.Session
 }
 
-// newDraft builds the session of op's method that createSession
-// writes for c: a 128-bit hex ID, a fresh token, c's transport, the sanitised
-// user agent, c's IP, the per-session caps from one Rules.SessionCaps call,
-// keeping only positive values, and AuthTime now, or for MethodOIDC
-// proofTime of op.authTime; a passkey operation's fill sets its own.
+// newDraft builds the session of op's method that createSession writes for
+// c: a 128-bit hex ID, a fresh token, c's transport, the sanitised user
+// agent, c's IP, op.multiFactor, AuthTime now, or for MethodOIDC proofTime
+// of op.authTime (a passkey operation's fill sets its own), and as its caps
+// the Authenticator's timeouts once a raise it has read applies, each
+// lowered to a positive value one Rules.SessionCaps call returns. A cap only
+// lowers a limit (access.SessionDeadlines), so no later raise lengthens the
+// session past the timeouts of its creation.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
@@ -49,14 +53,22 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 		CreatedAt:    now,
 		LastActivity: now,
 		AuthTime:     authTime,
+		MultiFactor:  op.multiFactor,
 	}}
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
 	}
+	sessionrule.Apply(ctx, s.authn)
+	ts := s.authn.Timeouts()
+	d.session.IdleCap, d.session.AbsoluteCap = ts.Idle, ts.Absolute
 	if r.SessionCaps != nil {
 		idle, absolute := r.SessionCaps(ctx, c, op.method)
-		d.session.IdleCap = max(idle, 0)
-		d.session.AbsoluteCap = max(absolute, 0)
+		if idle > 0 {
+			d.session.IdleCap = min(d.session.IdleCap, idle)
+		}
+		if absolute > 0 {
+			d.session.AbsoluteCap = min(d.session.AbsoluteCap, absolute)
+		}
 	}
 	return d
 }
@@ -77,49 +89,52 @@ func proofTime(at, now time.Time) time.Time {
 // store writes d's session for userID inside tx. It first deletes the
 // session replace names, then, under Rules.MaxSessionsPerUser, the user's
 // least recently active sessions until one more fits, and returns both for
-// the caller's EventSessionRevoked entries ("" for no replacement).
-func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced string, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// the caller's EventSessionRevoked entries (the zero ref for no
+// replacement).
+func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (replaced access.SessionRef, evicted []string, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	d.session.UserID = userID
 	if replaced, err = d.replace(ctx, tx); err != nil {
-		return "", nil, err
+		return access.SessionRef{}, nil, err
 	}
 	if r.MaxSessionsPerUser > 0 {
 		sessions, err := tx.SessionsByUserID(ctx, userID)
 		if err != nil {
-			return "", nil, err
+			return access.SessionRef{}, nil, err
 		}
 		slices.SortFunc(sessions, func(a, b access.Session) int {
 			return cmp.Or(a.LastActivity.Compare(b.LastActivity), strings.Compare(a.ID, b.ID))
 		})
 		for i := 0; len(sessions)-i >= r.MaxSessionsPerUser; i++ {
 			if err := tx.DeleteSession(ctx, access.SessionRef{ID: sessions[i].ID, UserID: userID}); err != nil {
-				return "", nil, err
+				return access.SessionRef{}, nil, err
 			}
 			evicted = append(evicted, sessions[i].ID)
 		}
 	}
 	sess := d.session
 	if err := tx.CreateSession(ctx, &sess); err != nil {
-		return "", nil, err
+		return access.SessionRef{}, nil, err
 	}
 	return replaced, evicted, nil
 }
 
-// replace deletes the session d.presented names when it is a session of d's
-// user, and returns its ID: a fresh sign-in ends the session it was made
-// from, so a sniffed token dies with it.
-func (d *draft) replace(ctx context.Context, tx Tx) (string, error) {
+// replace deletes the session d.presented names, whatever its user, and
+// returns it: a fresh sign-in ends the session it was made from, so a
+// sniffed token dies with it and an account switch leaves the previous
+// account signed out of that browser (ASVS 5.0 V7.2.4).
+func (d *draft) replace(ctx context.Context, tx Tx) (access.SessionRef, error) {
 	if d.presented.IsZero() {
-		return "", nil
+		return access.SessionRef{}, nil
 	}
 	old, found, err := sessionByHash(ctx, tx, d.presented)
-	if err != nil || !found || old.UserID != d.session.UserID {
-		return "", err
+	if err != nil || !found {
+		return access.SessionRef{}, err
 	}
-	if err := tx.DeleteSession(ctx, access.SessionRef{ID: old.ID, UserID: old.UserID}); err != nil {
-		return "", err
+	ref := access.SessionRef{ID: old.ID, UserID: old.UserID}
+	if err := tx.DeleteSession(ctx, ref); err != nil {
+		return access.SessionRef{}, err
 	}
-	return old.ID, nil
+	return ref, nil
 }
 
 // admission is an anonymous operation's gate: its own refusals, then its
@@ -186,7 +201,8 @@ type sessionOp struct {
 	replaces access.Secret
 	// bind, when set, runs after pend lets the sign-in complete and writes
 	// what the sign-in binds to its user, sess being the session the Update
-	// then writes, nil for a user who waits for approval.
+	// then writes, nil for a user who waits for approval and under
+	// credentialOnly.
 	bind func(tx Tx, j *journal, u *access.User, sess *access.Session) error
 	// fill sets the session fields prepare or op.in decided, after each run
 	// of op.in.
@@ -199,6 +215,15 @@ type sessionOp struct {
 	// the provider stated none; newDraft reads it for that method only.
 	authTime time.Time
 	method   access.Method
+	// multiFactor is whether the operation's proof is two factors: a
+	// passkey, or a password with a second step or an enrolment. A single
+	// sign-on operation's fill sets the session's from the decision of its
+	// Update instead.
+	multiFactor bool
+	// credentialOnly commits the operation's writes with no session: a
+	// temporary password's replacement is followed by a normal sign-in
+	// (OWASP Forgot Password Cheat Sheet, "User Resets Password").
+	credentialOnly bool
 }
 
 // createSession is signIn for an operation with no pend.
@@ -224,10 +249,11 @@ func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp
 // complete runs op: the admission, prepare, Rules.SessionCaps once with c,
 // then one change holding op.in, op.pend, op.bind, op.fill and the session
 // write (draft.store). A completed sign-in succeeds the reservation and gets
-// deviceCookie's cookie. A sign-in pend holds back, and one whose user waits
-// for approval and so gets no session, cancel it; a pend refusal answering as
-// a wrong secret fails it. A prepare error cancels it; an Update error, or a
-// commit whose op.in gave no user (the zero completion), fails it.
+// deviceCookie's cookie. A sign-in pend holds back, one whose user waits for
+// approval and so gets no session, and an op.credentialOnly write cancel it;
+// a pend refusal answering as a wrong secret fails it. A prepare error
+// cancels it; an Update error, or a commit whose op.in gave no user (the zero
+// completion), fails it.
 func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := op.admitAndPrepare()
 	if err != nil {
@@ -258,7 +284,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 			res.Cancel()
 		}
 		return completion{}, refused
-	case entry != nil || user.WaitingApproval:
+	case entry != nil || op.sessionless(user):
 		if res != nil {
 			res.Cancel()
 		}
@@ -272,13 +298,16 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 
 // heldBack is complete's answer for a sign-in op.pend held back with entry,
 // its ticket stored in slot, in op.replaces' place, or minted; or, with
-// entry nil, for user waiting for approval.
+// entry nil, for user's op.credentialOnly write or user waiting for
+// approval.
 func (s *Service) heldBack(op *sessionOp, slot *pendingSlot, user *access.User, entry *pending) (completion, error) {
 	var (
 		minted *Pending
 		err    error
 	)
 	switch {
+	case entry == nil && op.credentialOnly:
+		return completion{CredentialSet: &CredentialSet{User: user.Clone()}}, nil
 	case entry == nil:
 		return completion{waiting: user.Clone()}, nil
 	case slot != nil:
@@ -319,8 +348,8 @@ func (op *sessionOp) admitAndPrepare() (*ratelimit.Reservation, error) {
 // writeSession is complete's change, from c's address: op.in, op.pend,
 // op.bind and op.fill, then d's session for the user op.in returned, with the
 // replacement, the evictions and the entries; or, when op.pend holds the
-// sign-in back or the user waits for approval, op.announce's entries with no
-// session.
+// sign-in back, the user waits for approval or op.credentialOnly is set,
+// op.announce's entries with no session.
 func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	err = s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		user, entry, refused = nil, nil, nil
@@ -343,10 +372,10 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 
 // completeIn is writeSession's part after op.pend let u's sign-in complete:
 // op.bind, then d's session (storeSession), or for a user who waits for
-// approval op.announce's entries alone.
+// approval and an op.credentialOnly write op.announce's entries alone.
 func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, op *sessionOp, d *draft, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	sess := &d.session
-	if u.WaitingApproval {
+	if op.sessionless(u) {
 		sess = nil
 	}
 	if op.bind != nil {
@@ -361,6 +390,12 @@ func (s *Service) completeIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		op.announce(j, u, nil)
 	}
 	return nil
+}
+
+// sessionless reports whether op's change for u commits with no session: u
+// waits for approval, or op is credentialOnly.
+func (op *sessionOp) sessionless(u *access.User) bool {
+	return u.WaitingApproval || op.credentialOnly
 }
 
 // hold runs op.pend for u with full, when set, and journals op.announce's
@@ -389,8 +424,8 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 		return err
 	}
 	j.created(&d.session)
-	if replaced != "" {
-		j.addDetail(Event{Kind: EventSessionRevoked, At: s.now(), UserID: u.ID, SessionIDs: []string{replaced}}, LogDetailSignedInAgain)
+	if replaced.ID != "" {
+		j.addDetail(Event{Kind: EventSessionRevoked, At: s.now(), UserID: replaced.UserID, SessionIDs: []string{replaced.ID}}, LogDetailSignedInAgain)
 	}
 	if len(evicted) > 0 {
 		j.add(Event{Kind: EventSessionRevoked, At: s.now(), UserID: u.ID, SessionIDs: evicted})

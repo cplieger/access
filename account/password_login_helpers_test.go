@@ -181,6 +181,25 @@ func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw stri
 	return u
 }
 
+// passwordHasher is the Hash half of access.Hasher and the model's hasher.
+type passwordHasher interface {
+	Hash(ctx context.Context, password string) (access.Hash, error)
+}
+
+// givePassword stores pw, hashed by h, as u's password, as an account
+// created with no sign-in method gets one on the admin channel.
+func givePassword(t testing.TB, s account.Store, h passwordHasher, u *access.User, pw string) {
+	t.Helper()
+	hash, err := h.Hash(t.Context(), pw)
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	u.PasswordHash = hash
+	if err := s.UpdateUser(t.Context(), u); err != nil {
+		t.Fatalf("UpdateUser(%s): %v", u.Username, err)
+	}
+}
+
 // clientAt is an untrusted secure client from the i-th /64 of 2001:db8::/32.
 func clientAt(i int) account.Client {
 	ip := netip.MustParseAddr(fmt.Sprintf("2001:db8:%x:%x::1", i>>16, i&0xffff))

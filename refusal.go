@@ -34,7 +34,7 @@ const (
 	CodeInvalidCredentials      Code = "auth_invalid_credentials" //nolint:gosec // G101: an error code, not a credential
 	CodeKeyInvalid              Code = "auth_key_invalid"
 	CodeRecentAuthRequired      Code = "auth_recent_auth_required"
-	CodeSessionRequired         Code = "auth_session_required"
+	CodePersonRequired          Code = "person_required"
 	CodeScopeRequired           Code = "auth_scope_required"
 	CodeKeyRequired             Code = "auth_key_required"
 	CodeHTTPSRequired           Code = "auth_https_required"
@@ -62,7 +62,6 @@ const (
 	CodeLastMethod              Code = "auth_last_method"
 	CodeIdentityTaken           Code = "auth_identity_taken"
 	CodeAlreadyLinked           Code = "auth_already_linked"
-	CodeMethodNotLocked         Code = "auth_method_not_locked"
 	CodeCrossOrigin             Code = "auth_cross_origin"
 	CodeDuplicateCredential     Code = "auth_duplicate_credential" //nolint:gosec // G101: an error code, not a credential
 	CodeUnknownScope            Code = "auth_unknown_scope"
@@ -93,7 +92,7 @@ var codeTable = [...]codeRow{
 	{CodeInvalidCredentials, "The credentials are not valid.", http.StatusUnauthorized},
 	{CodeKeyInvalid, "The API key is not valid.", http.StatusUnauthorized},
 	{CodeRecentAuthRequired, "Confirm it is you to continue.", http.StatusForbidden},
-	{CodeSessionRequired, "A signed-in session is required.", http.StatusForbidden},
+	{CodePersonRequired, "This needs a person's signed-in session.", http.StatusForbidden},
 	{CodeScopeRequired, "The key lacks the required scope.", http.StatusForbidden},
 	{CodeKeyRequired, "This route needs an API key.", http.StatusForbidden},
 	{CodeHTTPSRequired, "This needs HTTPS.", http.StatusForbidden},
@@ -121,7 +120,6 @@ var codeTable = [...]codeRow{
 	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict},
 	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict},
 	{CodeAlreadyLinked, "An identity is already linked. Unlink it first.", http.StatusConflict},
-	{CodeMethodNotLocked, "That sign-in method is not locked.", http.StatusConflict},
 	{CodeCrossOrigin, "Cross-origin requests are refused.", http.StatusForbidden},
 	{CodeDuplicateCredential, "That passkey is already registered.", http.StatusConflict},
 	{CodeUnknownScope, "A requested scope is unknown.", http.StatusBadRequest},
@@ -192,18 +190,23 @@ func NewError(code Code, reason string, err error) Error {
 	return e
 }
 
-// ErrorFor maps an error [Authenticator.Authenticate] or [RequireRecentAuth]
-// returned to its refusal. Its Reason is empty, so the answer names no
-// stored state, except for [ErrRecentAuthRequired] the reason the refusal
-// carries. It reports false for any other error.
+// ErrorFor maps an error [Authenticator.Authenticate], [RequireRecentAuth]
+// or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
+// so the answer names no stored state, except for [ErrRecentAuthRequired]
+// the reason the refusal carries and for [ErrMixedCredentials]
+// mixed_credentials. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
 		return Error{}, false
 	}
 	var reason string
-	if code == CodeRecentAuthRequired {
+	switch code {
+	case CodeRecentAuthRequired:
 		reason = failreason.Of(err)
+	case CodeBadRequest:
+		reason = failreason.MixedCredentials
+	default:
 	}
 	return NewError(code, reason, err), true
 }
@@ -211,6 +214,9 @@ func ErrorFor(err error) (Error, bool) {
 func authenticationCode(err error) (Code, bool) {
 	if errors.Is(err, ErrHTTPSRequired) {
 		return CodeHTTPSRequired, true
+	}
+	if errors.Is(err, ErrMixedCredentials) {
+		return CodeBadRequest, true
 	}
 	if errors.Is(err, ErrRecentAuthRequired) {
 		return CodeRecentAuthRequired, true

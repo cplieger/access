@@ -1,19 +1,21 @@
 package accesshttp
 
 import (
+	"cmp"
 	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/failreason"
 )
 
-// emit fills the event's address from the request's Client and hands it
-// to Config.Audit; a route with no audit kind emits nothing.
+// emit prefixes the event's kind with the route's audit prefix, or its
+// name where it has none, fills its address from the request's Client and
+// hands it to Config.Audit.
 func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // hugeParam: one event, built per request
-	if h.audit == nil || c.spec.audit == "" {
+	if h.audit == nil {
 		return
 	}
-	e.Kind = c.spec.audit + "." + e.Kind
+	e.Kind = cmp.Or(c.spec.audit, c.spec.name) + "." + e.Kind
 	if ip := c.client.IP(); ip.IsValid() {
 		e.IP = ip.String()
 	}
@@ -35,7 +37,7 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:go
 	if reason == "" {
 		reason = strings.TrimPrefix(string(e.Code), "auth_")
 	}
-	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: c.p.Method, Reason: reason, UserID: principalUser(c.p), KeyID: c.p.KeyID})
+	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: c.p.Method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: c.p.KeyID})
 }
 
 // auditSuccess emits a sign-in or a step-up that account committed; u,

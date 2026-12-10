@@ -32,7 +32,7 @@ var accountSentinels = []struct {
 	{name: "invalid_credentials", err: account.ErrInvalidCredentials, code: access.CodeInvalidCredentials},
 	{name: "recent_auth", err: access.ErrRecentAuthRequired, code: access.CodeRecentAuthRequired},
 	{name: "https_required", err: access.ErrHTTPSRequired, code: access.CodeHTTPSRequired},
-	{name: "session_required", err: account.ErrSessionRequired, code: access.CodeSessionRequired},
+	{name: "person_required", err: account.ErrSessionRequired, code: access.CodePersonRequired},
 	{name: "scope_required", err: account.ErrScopeRequired, code: access.CodeScopeRequired},
 	{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: account.ReasonAdminTarget}, code: access.CodeForbidden},
 	{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: access.CodeRateLimited},
@@ -62,7 +62,6 @@ var accountSentinels = []struct {
 	{name: "last_method", err: account.ErrLastMethod, code: access.CodeLastMethod},
 	{name: "identity_taken", err: account.ErrOIDCIdentityTaken, code: access.CodeIdentityTaken},
 	{name: "already_linked", err: account.ErrAlreadyLinked, code: access.CodeAlreadyLinked},
-	{name: "method_not_locked", err: account.ErrMethodNotLocked, code: access.CodeMethodNotLocked},
 	{name: "duplicate_credential", err: account.ErrDuplicateCredential, code: access.CodeDuplicateCredential},
 	{name: "unknown_scope", err: account.ErrUnknownScope, code: access.CodeUnknownScope},
 	{name: "passkeys_unavailable", err: account.ErrPasskeysUnavailable, code: access.CodePasskeysUnavailable},
@@ -72,6 +71,7 @@ var accountSentinels = []struct {
 	{name: "unknown_credential", err: access.ErrUnknownCredential, code: access.CodeUnknownCredential},
 	{name: "unclassified", err: errStubbed},
 	{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: access.CodeOIDCUnavailable},
+	{name: "oidc_multi_factor_unset", err: account.ErrOIDCMultiFactorUnset, code: access.CodeOIDCUnavailable},
 	{name: "oidc_exchange", err: access.ErrOIDCExchange, code: access.CodeOIDCFailed},
 	{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: access.CodeOIDCFailed},
 	{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: access.CodeOIDCFailed},
@@ -86,7 +86,9 @@ var accountSentinels = []struct {
 	{name: "code_malformed_sentinel", err: account.ErrCodeMalformed, code: access.CodeBadRequest},
 	{name: "proof_required", err: account.ErrSecondFactorProofRequired, code: access.CodeBadRequest},
 	{name: "last_second_factor", err: account.ErrLastSecondFactor, code: access.CodeLastMethod},
+	{name: "owner_needs_break_glass", err: account.ErrOwnerNeedsBreakGlass, code: access.CodeLastMethod},
 	{name: "second_factor_held", err: account.ErrSecondFactorHeld, code: access.CodeSecondFactorRequired},
+	{name: "oidc_assurance", err: account.ErrOIDCAssurance, code: access.CodeSecondFactorRequired},
 	{name: "password_required", err: account.ErrPasswordRequired, code: access.CodeForbidden},
 	{name: "second_factor_required", err: account.ErrSecondFactorRequired, code: access.CodeSecondFactorRequired},
 	{name: "enrol_needs_known_device", err: account.ErrEnrolNeedsKnownDevice, code: access.CodeSecondFactorRequired},
@@ -361,7 +363,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 }
 
 // malformedPathValue is a path value each path kind refuses.
-var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz", pathMethod: string(access.MethodAPIKey)}
+var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz"}
 
 // bodyLimit is the body cap s reads under, 0 for a bodiless route.
 func bodyLimit(s *routeSpec) int {

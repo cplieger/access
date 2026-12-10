@@ -13,7 +13,7 @@ import (
 // access.Codes() order.
 var authenticating = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired,
+	access.CodeHTTPSRequired, access.CodeBadRequest,
 }
 
 func codesWith(extra ...access.Code) []access.Code {
@@ -35,14 +35,14 @@ func TestCodes(t *testing.T) {
 	t.Parallel()
 	want := map[string][]access.Code{
 		"pub":         {access.CodeMethodNotAllowed},
-		"sess":        codesWith(access.CodeSessionRequired),
-		"sess_post":   codesWith(access.CodeSessionRequired, access.CodeCrossOrigin),
+		"sess":        codesWith(access.CodePersonRequired),
+		"sess_post":   codesWith(access.CodePersonRequired, access.CodeCrossOrigin),
 		"key":         codesWith(access.CodeKeyRequired),
 		"key_scoped":  codesWith(access.CodeKeyRequired, access.CodeScopeRequired),
 		"scoped":      codesWith(access.CodeScopeRequired, access.CodeForbidden),
 		"scoped_post": codesWith(access.CodeScopeRequired, access.CodeForbidden, access.CodeCrossOrigin),
-		"passive":     codesWith(access.CodeSessionRequired),
-		"active":      codesWith(access.CodeSessionRequired),
+		"passive":     codesWith(access.CodePersonRequired),
+		"active":      codesWith(access.CodePersonRequired),
 	}
 	for _, r := range classRoutes {
 		if got := gate.Codes(r); !slices.Equal(got, want[r.Name]) {
@@ -77,6 +77,7 @@ func TestCodes(t *testing.T) {
 		{g: bg},
 		{g: g, creds: []cred{sessionCred, crossSite}},
 		{g: g, creds: []cred{sessionCred}, plain: true},
+		{g: g, creds: []cred{sessionCred, keyReadCred}},
 	}
 	for _, r := range classRoutes {
 		t.Run(r.Name, func(t *testing.T) {

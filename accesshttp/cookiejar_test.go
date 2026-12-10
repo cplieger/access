@@ -206,6 +206,29 @@ func TestCookieJarCoexistence(t *testing.T) {
 	})
 }
 
+// TestCookieNamesAreTheSetOnes: CookieConfig.Names is exactly the set of
+// cookies a password sign-in with its device cookie, a single sign-on flow
+// and a pending link set, the session cookie first, so a plain listener
+// that refuses those names refuses every cookie access sets.
+func TestCookieNamesAreTheSetOnes(t *testing.T) {
+	for name, o := range map[string]envOptions{"default": {}, "own_name": ownCookie} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, o)
+			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			e.createUser(t, "alice", access.RoleUser)
+			set := e.cookieWalk(t, idp, testOrigin).set
+			cfg := e.authn.Cookie()
+			names := cfg.Names()
+			if len(names) == 0 || names[0] != cfg.CookieName() {
+				t.Fatalf("Names() = %q, want the session cookie %q first", names, cfg.CookieName())
+			}
+			if got, want := slices.Sorted(slices.Values(names)), slices.Sorted(maps.Keys(set)); !slices.Equal(got, want) {
+				t.Errorf("Names() = %q, want the names the flows set, %q", got, want)
+			}
+		})
+	}
+}
+
 // plainOrigins are the plain-HTTP hosts an app's port can be reached at:
 // loopback and a LAN address.
 var plainOrigins = []string{"http://localhost", "http://192.168.1.77:9847"}
@@ -265,10 +288,12 @@ func TestCookiesHTTPSOnly(t *testing.T) {
 }
 
 // sessionCookieCases are the passthrough cases whose answer sets a session
-// cookie: all but the refused sign-in and the key-authenticated mint,
-// which has no session to rotate.
+// cookie: all but the refused sign-in, the key-authenticated mint, which
+// has no session to rotate, and a temporary password's replacements, which
+// issue none.
 func sessionCookieCases() []passthroughCase {
-	return slices.DeleteFunc(passthroughCases(), func(c passthroughCase) bool { return c.want != "" || c.name == "key_mint_key" })
+	sessionless := []string{"key_mint_key", "set_credential_password", "set_credential_passkey"}
+	return slices.DeleteFunc(passthroughCases(), func(c passthroughCase) bool { return c.want != "" || slices.Contains(sessionless, c.name) })
 }
 
 // TestSessionCookieLifetimeHTTP pins each cookie's lifetime on a secure

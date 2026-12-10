@@ -2,7 +2,7 @@
 
 This page explains authenticator-app codes, the recovery code, `RequireSecondFactor`, the admin's reset and the temporary password. Read it before you wire TOTP or choose how users recover an account.
 
-A second factor is a passkey, or a time-based one-time password from an authenticator app: TOTP, [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238). A password sign-in asks for one when the user holds an authenticator app. Under `RequireSecondFactor`, every password sign-in proves a held code or passkey, or binds one first. Passkey sign-ins and single sign-on never ask, since a passkey is already two factors and the identity provider owns the second factor of a single sign-on.
+A second factor is a passkey, or a time-based one-time password from an authenticator app: TOTP, [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238). A password sign-in asks for one when the user holds an authenticator app. Under `RequireSecondFactor`, every password sign-in proves a held code or passkey, or binds one first. Passkey sign-ins and single sign-on never ask, since a passkey is already two factors and the identity provider owns the second factor of a single sign-on; under `RequireSecondFactor` a single sign-on counts only on the provider's evidence of it ([Multi-factor evidence](identity.md#multi-factor-evidence)).
 
 ## Setting up TOTP
 
@@ -33,7 +33,7 @@ Enrolling needs a full session signed in within `Rules.RecentAuth`, a secure req
 
 `RemoveTOTP` (`authTOTPRemove`) needs a proof of a current second factor: a code, or a passkey assertion. A user cannot remove their last usable second factor while `RequireSecondFactor` is on. A record that is dormant, because TOTP is unwired or turned off, is removed under recent auth alone. `MethodsView.totp` tells the screen whether the record is `usable` and `removable`.
 
-A user whose password sign-in asks for a second factor steps up with a code or a passkey, never with the password alone. `StepUpCode` (`authStepUpCode`) takes a code, and `MethodsView.password_step_up` tells `withStepUp` whether to offer the password.
+A user whose password sign-in asks for a second factor steps up with a code or a passkey, never with the password alone. `StepUpCode` (`authStepUpCode`) takes a code, and `MethodsView.password_step_up` tells `withStepUp` whether to offer the password. A code is one factor, so its step-up sets the session's `StepUpTime` and keeps its `AuthTime`: it renews a recent sign-in and is never a full sign-in. Creating or rotating a key, applying a single sign-on mode, `CheckSecondFactorReady` and every app action guarded by `RequireRecentFullAuth` answer such a session `auth_recent_auth_required` with the reason `full_sign_in`, and `withStepUp` then offers the password, a passkey or single sign-on, never the code.
 
 ## Signing in with a second factor
 
@@ -45,7 +45,7 @@ A correct password from a user who holds a usable TOTP answers a pending sign-in
 
 Turning `Rules.DisablePasswordLogin` on ends such a pending sign-in: its next step answers 401 `auth_token_invalid`, and the person signs in another way.
 
-Each wrong code counts against the account in the code's own failure record, before the code is compared. After 100 consecutive failures the authenticator app is locked for that account in that trust context, as a password is. A correct code clears the count of its own trust context only. The person signed in another way re-enables it with `ReenableMethod`. The first refused second step of a ticket appends `second_factor_failed` to the [security log](security-log.md), because someone holding the right password failed it.
+Each wrong code counts against the account in the code's own failure record, before the code is compared. After 100 consecutive failures the authenticator app is locked for that account in that trust context, as a password is. A correct code clears the count of its own trust context only. A locked authenticator app comes back only bound again, which ends its lock in both trust contexts: a new enrolment through `FinishTOTP`, whose proof is a code of the old app and so comes from a browser where it is not locked, or the enrolment a recovery-code sign-in leads to. The first refused second step of a ticket appends `second_factor_failed` to the [security log](security-log.md), because someone holding the right password failed it.
 
 A record whose sealer key is gone cannot check any code. It answers 503 `auth_second_factor_unavailable`, is logged at ERROR and counts as no failure. The user's way back is the recovery code or an admin's reset.
 
@@ -54,12 +54,12 @@ A record whose sealer key is gone cannot check any code. It answers 503 `auth_se
 A user whose password sign-in asks for a second factor holds one recovery code, the saved recovery code of [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) section 4.2.1.1. That is a password user with a usable TOTP, or, under `RequireSecondFactor`, with a usable passkey. The code holds 80 random bits, shown as `XXXX-XXXX-XXXX-XXXX` in [Crockford's base32](https://www.crockford.com/base32.html), and is stored only as a salted hash from the password hasher.
 
 - A change that leaves such a user with no recovery code issues one. That is a `FinishTOTP`, the enrolment that ends a pending sign-in, and, under `RequireSecondFactor`, a passkey added from Account or a first password. The answer of that change carries it once, in `recovery_code`.
-- At a pending sign-in, `SignInWithRecoveryCode` accepts it in place of the lost factor and answers a new pending step that enrols a new authenticator app or passkey. Only that enrolment spends the code, deletes the lost TOTP, binds the new factor and shows a new recovery code in `SignedInResponse.recovery_code`. An abandoned recovery leaves the old code and the old TOTP in place.
+- At a pending sign-in, `SignInWithRecoveryCode` accepts it in place of the lost factor and answers a new pending step that enrols a new authenticator app or passkey. Only that enrolment spends the code, deletes the lost TOTP, ends every other session of the user, binds the new factor and shows a new recovery code in `SignedInResponse.recovery_code`, all in one write. An abandoned recovery leaves the old code and the old TOTP in place.
 - `RegenerateRecoveryCode` (`authRecoveryCodeRegenerate`) replaces it, with a proof of a current second factor.
-- Each wrong code counts against the account in the recovery code's own failure record, before the code is compared, and 100 consecutive failures lock it in that trust context. A correct code clears that context's count, even when the enrolment after it is abandoned.
+- Each wrong code counts against the account in the recovery code's own failure record, before the code is compared, and 100 consecutive failures lock it in that trust context. A correct code clears that context's count, even when the enrolment after it is abandoned. A locked code comes back only as a new one, from `RegenerateRecoveryCode`, which ends the lock in both trust contexts.
 - On input, dashes, spaces and letter case do not matter, `O` reads as `0`, and `I` and `L` read as `1`. A value holding any other character is refused as malformed and is not counted.
 
-A passkey-only user gets no recovery code, since no step accepts one without a password. That user's recovery is an admin's temporary password, described below. NIST section 4.2.1 allows such a method when the service documents its risk analysis. Here an admin hands the secret over by hand, and it lives 24 hours by default. It is spent when a correct entry opens the next step, and its issue is logged and can be notified. Ask passkey-only users to register a second passkey, as the FIDO Alliance advises.
+A passkey-only user gets no recovery code, since no step accepts one without a password. That user's recovery is an admin's temporary password, described below. An owner is never passkey-only: it keeps a password and, under `RequireSecondFactor`, an authenticator app or a recovery code ([Break-glass sign-in](identity.md#break-glass-sign-in)). NIST section 4.2.1 allows such a method when the service documents its risk analysis. Here an admin hands the secret over by hand, and it lives 24 hours by default. It is spent when a correct entry opens the next step, and its issue is logged and can be notified. Ask passkey-only users to register a second passkey, as the FIDO Alliance advises.
 
 ## Requiring a second factor
 
@@ -67,33 +67,35 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 - A user who holds no second factor reaches the enrolment step at their next password sign-in, from a known device only: a browser whose device cookie a sign-in sealed. From a new browser, step 1 answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. A stolen password then cannot bind the thief's own authenticator, and the person asks an admin for a temporary password.
 - Setup, invite acceptance and registration by password create the account only when the second factor is bound, so an abandoned enrolment leaves nothing behind.
-- Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
-- Sessions that exist when the rule turns on keep their life.
+- A single sign-on, an owner's included, needs the provider's multi-factor evidence that `Rules.OIDCMultiFactor` names, and with single sign-on wired and no claim named, single sign-on is off until you name one ([Multi-factor evidence](identity.md#multi-factor-evidence)).
+- Before your settings screen saves the rule on, call `Service.CheckSecondFactorReady`. It refuses with `auth_recent_auth_required`, reason `full_sign_in`, unless the admin's last full sign-in is within `Rules.RecentAuth`, and then with reason `enable_without_second_factor` unless the admin making the change holds a usable second factor.
+- From the moment `Config.Rules` answers the rule on, a session whose sign-in proved no second factor no longer authenticates: a password sign-in with no second step, or a single sign-on without `OIDCMultiFactor`'s evidence (`access.Session.MultiFactor` false). The Authenticator answers it 401 `auth_session_expired`, and the next sweep deletes it with a `user_sessions_revoked` entry whose `Detail` is `second_factor_rule`. Until that sweep runs the session is only refused, so turning the rule off again first makes it authenticate again; this is access's gap, and a sweep runs every `CleanupInterval`. A passkey sign-in, a password sign-in finished by a code, a passkey or an enrolment, and a single sign-on with the evidence keep their sessions. A sign-in begun before the change meets the rule in force when it finishes, and a step-up keeps its session's record.
+- With the rule off, a password sign-in still asks for a usable TOTP or passkey the user holds.
 
 ## The admin's reset
 
-`ResetSecondFactor` (`authAdminSecondFactorReset`) is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions and pending sign-ins, clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
+`ResetSecondFactor` is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions and pending sign-ins, clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
 
-- An admin, an API key with `ManageUsersScope` on a regular user, or an out-of-band caller such as an admin socket may reset. A key presenting the secret a rotation superseded is refused with `key_retiring`. Only another owner or an out-of-band caller resets an owner, and `SingleOwnerPolicy` allows the out-of-band caller only.
-- Nobody resets their own second factor this way. They remove it from Account with a current factor, or a single owner uses the admin socket.
+- It runs only for an `account.OutOfBand` caller, such as your admin socket. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`, because erasing a factor over HTTP removes its holder's protection without their proof. No HTTP route serves it.
+- Your `Policy` still decides `OpResetSecondFactor` for the out-of-band caller, and the user that caller names may be an owner.
+- A person removes their own second factor from Account with a current factor.
 - A user holding neither record answers `ErrNotFound`, and nothing is written.
 
 For a lost device that held passkeys, issue a temporary password with `RevokePasskeys` set.
 
 ## The temporary password
 
-An admin makes a user, or lets one back in, with a temporary password. `SetTemporaryPassword` (`authAdminTemporaryPassword`) issues one and answers it once. The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
+An admin makes a user, or lets one back in, with a temporary password, on the admin channel only. `SetTemporaryPassword` issues one and answers it once, for the admin to hand to the person. The person enters it on the ordinary sign-in form, and the sign-in answers a pending step that sets their own credential, never a session.
 
-The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX`: 64 random bits and the low 16 bits of their CRC-32. The check protects nothing. It lets the sign-in screen recognise a temporary password without asking the server. It lives 24 hours by default and 7 days at most, and one an API key issued expires no later than the key.
+The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX`: 64 random bits and the low 16 bits of their CRC-32. The check protects nothing. It lets the sign-in screen recognise a temporary password without asking the server. It lives 24 hours by default and 7 days at most.
 
 ### Issuing
 
-- An admin, an API key with `ManageUsersScope` on a regular user, or an out-of-band caller may issue one. Owners are issued one only by another owner or an out-of-band caller, and `SingleOwnerPolicy` allows the out-of-band caller only.
-- Nobody issues one for themselves. The refusal's reason is `self_recovery`.
-- Issuing is refused over plain HTTP, as every credential operation is ([HTTPS only](plain-http.md)). The admin socket issues as an out-of-band caller, with no transport.
-- Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, and ends their sessions, pending sign-ins and locks. `KeepKeys` keeps the keys, and `RevokePasskeys` also deletes the passkeys.
-- Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant. So does a disabled owner, which the mode does not count as an owner. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling the account, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.
-- Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with 403 `auth_sso_only` and reason `linked`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
+- It runs only for an `account.OutOfBand` caller, such as your admin socket, which crosses no network. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`: an admin over HTTP never chooses, issues or receives another user's credential. No HTTP route serves it.
+- Your `Policy` still decides `OpSetTemporaryPassword` for the out-of-band caller, and the user that caller names may be an owner.
+- Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, and ends their sessions, pending sign-ins and the locks of what it clears. `KeepKeys` keeps the keys, and `RevokePasskeys` also deletes the passkeys.
+- Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant, with any lock they hold. So does a disabled owner, which the mode does not count as an owner. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling the account, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.
+- Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with `account.ErrSSOLinked`, which matches `ErrSSOOnly`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
 
 The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it with the secret, so the holder signs in on the HTTPS address.
 
@@ -101,10 +103,10 @@ The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it
 
 - The sign-in form checks a live temporary password first, normalised as a recovery code is. A correct one is spent when it opens the pending step that follows, so it opens that step only once.
 - The pending step that follows offers `password` and `passkey`. `SetCredentialPassword` (`authLoginSetPassword`) checks the chosen password as every password write does, and refuses the temporary password itself with reason `is_temporary_password`. Every check reads the chosen password NFC-normalised, as it is hashed, so a spelling with other code points for the same characters, such as U+212A KELVIN SIGN for `K`, is refused as the temporary password too. `SetCredentialPasskeyBegin` and `SetCredentialPasskeyFinish` register a passkey instead.
+- The step writes the new credential and signs nobody in: it answers `account.CredentialSet` (`credential_set` on the wire) with no session and no cookie, and the person then signs in with the new credential as anyone does, its second factor included. The credential is the account's from that write, so a person who leaves before signing in signs in with it later.
 - The pending step is one grant. Its finish, a new issue, `SetPassword`, and a role, owner or enabled-state change each end every copy of its ticket, a request already under way included: such a copy answers 401 `auth_token_invalid` and sets nothing. A user promoted after the issue therefore finishes no recovery under the new role.
-- Under `RequireSecondFactor`, the chosen password is written only with the second factor the next step enrols. An abandoned enrolment leaves the account with no password, and the person needs a new temporary password.
+- Under `RequireSecondFactor`, the chosen password is written only with the second factor the next step enrols, and that enrolment's finish answers `CredentialSet` with the recovery code it issued in place of a session. An abandoned enrolment leaves the account with no password, and the person needs a new temporary password.
 - Under `Rules.DisablePasswordLogin`, the form still accepts a live temporary password, and the next step offers only `passkey`. An app whose recovery verb issues a temporary password while password sign-in is off turns it back on with the issue, so the secret leads to a password.
-- An issuer that is gone, disabled or no longer allowed to issue makes the secret fail as a wrong password, and the record is deleted. One issued out of band has no issuer to check.
 
 ### Keeping it off plain HTTP
 
@@ -126,7 +128,7 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## Notifications
 
-NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced. access stores no address and sends nothing. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
+NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else. access stores no address and sends nothing. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
 
 - `password_set`, `password_changed`, `password_removed`
 - `totp_added`, `totp_replaced`, `totp_removed`
@@ -134,5 +136,8 @@ NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an auth
 - `recovery_code_issued`, `recovery_code_used`, `recovery_code_replaced`
 - `second_factor_reset`
 - `temporary_password_set`, `temporary_password_used`, `temporary_password_withdrawn`
+- `oidc_linked`, `oidc_unlinked`
+- `key_minted`, `key_rotated`
+- `user_sessions_revoked`, `session_revoked`, `user_disabled` and `role_changed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the sweep's `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A role change ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `role_synced`, whose sessions the person's own single sign-on sign-in ends.
 
 An app with no channel does not meet NIST SP 800-63B-4 section 4.6.

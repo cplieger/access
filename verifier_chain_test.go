@@ -212,7 +212,7 @@ func (f chainFixture) storedSession(t *testing.T, token string) *Session {
 }
 
 // addUserKey stores a new enabled user with one key and returns the key.
-func (f chainFixture) addUserKey(t *testing.T) (key string, userID int64) {
+func (f chainFixture) addUserKey(t *testing.T) string {
 	t.Helper()
 	ctx := t.Context()
 	user := &User{Username: "bob", Role: RoleUser, Enabled: true}
@@ -226,7 +226,7 @@ func (f chainFixture) addUserKey(t *testing.T) (key string, userID int64) {
 	if err := f.store.CreateAPIKey(ctx, &Key{UserID: user.ID, KeyHash: k.Hash, KeyPrefix: k.DisplayPrefix}); err != nil {
 		t.Fatal(err)
 	}
-	return k.Plaintext.Reveal(), user.ID
+	return k.Plaintext.Reveal()
 }
 
 // withSession adds the default session cookie carrying token to r.
@@ -316,12 +316,11 @@ func TestVerifierChainOrder(t *testing.T) {
 		t.Parallel()
 		f := newChainFixture(t)
 		var calls atomic.Int32
-		a := mustAuthenticator(t, f.store, Config{Verifier: agentVerifier{token: agentToken, calls: &calls}})
-		r := bearerRequest(agentToken)
-		r.AddCookie(&http.Cookie{Name: defaultSecureCookieName, Value: f.session})
-		p, err := a.Authenticate(r)
+		grantAll := Principal{User: &User{Username: "agent", Role: RoleAdmin, Enabled: true}, Method: "agent_key"}
+		a := mustAuthenticator(t, f.store, Config{Verifier: stubVerifier{p: grantAll, ok: true, calls: &calls}})
+		p, err := a.Authenticate(withSession(bearerRequest(""), f.session))
 		if err != nil || !p.IsSession() {
-			t.Fatalf("Authenticate(session cookie + agent key) = (%+v, %v), want the session principal", p, err)
+			t.Fatalf("Authenticate(session cookie, a verifier granting everything after it) = (%+v, %v), want the session principal", p, err)
 		}
 		if calls.Load() != 0 {
 			t.Errorf("custom verifier called %d times after a session grant, want 0", calls.Load())
@@ -462,44 +461,6 @@ func TestPresentedButUnusable(t *testing.T) {
 			t.Errorf("answer = %d %s, want 401 auth_session_expired", status, code)
 		}
 	})
-	t.Run("stale cookie and a valid key grants the key", func(t *testing.T) {
-		t.Parallel()
-		f := newChainFixture(t)
-		a := mustAuthenticator(t, f.store, Config{})
-		p, err := a.Authenticate(withSession(bearerRequest(f.key), stale(t, f)))
-		if err != nil || p.KeyID != f.keyID {
-			t.Errorf("Authenticate = (%+v, %v), want the key's principal", p, err)
-		}
-	})
-	t.Run("stale cookie and a refused key", func(t *testing.T) {
-		t.Parallel()
-		f := newChainFixture(t)
-		a := mustAuthenticator(t, f.store, Config{})
-		unknown, err := GenerateAPIKey("ak_")
-		if err != nil {
-			t.Fatal(err)
-		}
-		r := func() *http.Request { return withSession(bearerRequest(unknown.Plaintext.Reveal()), stale(t, f)) }
-		if _, err := a.Authenticate(r()); !errors.Is(err, ErrInvalidCredential) || errors.Is(err, ErrUnauthenticated) {
-			t.Errorf("Authenticate error = %v, want ErrInvalidCredential alone", err)
-		}
-		if status, code := answer(t, a, r()); status != http.StatusUnauthorized || code != CodeKeyInvalid {
-			t.Errorf("answer = %d %s, want 401 auth_key_invalid", status, code)
-		}
-	})
-	t.Run("stale cookie and a key store outage", func(t *testing.T) {
-		t.Parallel()
-		f := newChainFixture(t)
-		f.store.keyErr = errors.New("db down")
-		a := mustAuthenticator(t, f.store, Config{})
-		r := func() *http.Request { return withSession(bearerRequest(f.key), stale(t, f)) }
-		if _, err := a.Authenticate(r()); !errors.Is(err, ErrAuthBackend) || !errors.Is(err, f.store.keyErr) {
-			t.Errorf("Authenticate error = %v, want ErrAuthBackend wrapping the store's error", err)
-		}
-		if status, code := answer(t, a, r()); status != http.StatusServiceUnavailable || code != "auth_unavailable" {
-			t.Errorf("answer = %d %s, want 503 auth_unavailable", status, code)
-		}
-	})
 	for name, ans := range map[string]userAnswer{
 		"missing":  {},
 		"nil":      {found: true},
@@ -518,11 +479,6 @@ func TestPresentedButUnusable(t *testing.T) {
 			}
 			if n := f.store.activities.Load(); n != 0 {
 				t.Errorf("store saw %d activity writes, want 0", n)
-			}
-			other, otherID := f.addUserKey(t)
-			p, err := a.Authenticate(withSession(bearerRequest(other), f.session))
-			if err != nil || p.User == nil || p.User.ID != otherID || p.Method != MethodAPIKey {
-				t.Errorf("Authenticate(session + another user's key) = (%+v, %v), want the key's principal", p, err)
 			}
 		})
 	}

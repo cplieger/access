@@ -3,7 +3,6 @@ package accesshttp
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -19,7 +18,7 @@ func serveOIDCStartSignIn(h *Handler, c *call) error {
 }
 
 func serveOIDCStartLink(h *Handler, c *call) error {
-	req, err := sessionFlowRequest(c)
+	req, err := decodeJSON[RedirectRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
@@ -32,7 +31,7 @@ func serveOIDCStartLink(h *Handler, c *call) error {
 }
 
 func serveOIDCStartStepUp(h *Handler, c *call) error {
-	req, err := sessionFlowRequest(c)
+	req, err := decodeJSON[RedirectRequest](c.w, c.r)
 	if err != nil {
 		return err
 	}
@@ -45,10 +44,20 @@ func serveOIDCStartStepUp(h *Handler, c *call) error {
 }
 
 func serveOIDCStartConfirm(h *Handler, c *call) error {
-	if err := sameOriginFetch(c); err != nil {
+	attempt, err := decodeAttempt(c)
+	if err != nil {
 		return err
 	}
-	authURL, err := h.acct.OIDCStartConfirm(c.client, c.w, c.r)
+	authURL, err := h.acct.OIDCStartConfirm(c.client, c.w, c.r, attempt)
+	if err != nil {
+		return err
+	}
+	c.answer(OIDCStartResponse{URL: authURL})
+	return nil
+}
+
+func serveOIDCStartRecover(h *Handler, c *call) error {
+	authURL, err := h.acct.OIDCStartRecover(c.client, c.w, c.r)
 	if err != nil {
 		return err
 	}
@@ -59,9 +68,6 @@ func serveOIDCStartConfirm(h *Handler, c *call) error {
 // serveInviteAcceptOIDC begins an invite's acceptance by OIDC; the
 // invite's hash travels sealed in the flow cookie.
 func serveInviteAcceptOIDC(h *Handler, c *call) error {
-	if err := sameOriginFetch(c); err != nil {
-		return err
-	}
 	req, err := decodeJSON[TokenRequest](c.w, c.r)
 	if err != nil {
 		return err
@@ -76,25 +82,6 @@ func serveInviteAcceptOIDC(h *Handler, c *call) error {
 	}
 	c.answer(OIDCStartResponse{URL: authURL})
 	return nil
-}
-
-// sameOriginFetch refuses a Sec-Fetch-Site other than same-origin, which
-// the provider's begin refuses for every intent but sign-in; the check is
-// the handler's own, because CrossOriginProtection admits "none".
-func sameOriginFetch(c *call) error {
-	if site, sent := c.r.Header["Sec-Fetch-Site"]; sent && !slices.Equal(site, []string{"same-origin"}) {
-		return errCrossOrigin
-	}
-	return nil
-}
-
-// sessionFlowRequest is a link or step-up start's body, read once
-// sameOriginFetch admits the request.
-func sessionFlowRequest(c *call) (RedirectRequest, error) {
-	if err := sameOriginFetch(c); err != nil {
-		return RedirectRequest{}, err
-	}
-	return decodeJSON[RedirectRequest](c.w, c.r)
 }
 
 // serveOIDCCallback answers every outcome with a redirect, so it returns
@@ -170,7 +157,7 @@ func serveOIDCPending(h *Handler, c *call) error {
 		return err
 	}
 	c.answer(PendingLinkResponse{
-		Issuer: v.Issuer, UsernameHint: v.UsernameHint, Email: v.Email,
+		Attempt: string(v.Attempt), Issuer: v.Issuer, UsernameHint: v.UsernameHint, Email: v.Email,
 		CanCreate: v.CanCreate, SuggestedUsername: v.SuggestedUsername, Fresh: v.Fresh,
 	})
 	return nil
@@ -181,7 +168,11 @@ func serveOIDCCreatePending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, req.Username)
+	attempt, err := requireAttempt(req.Attempt)
+	if err != nil {
+		return err
+	}
+	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, attempt, req.Username)
 	if err != nil {
 		return err
 	}
@@ -194,12 +185,16 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	attempt, err := requireAttempt(req.Attempt)
+	if err != nil {
+		return err
+	}
 	secret, err := requireSecret("temporary_password", req.TemporaryPassword)
 	if err != nil {
 		return err
 	}
 	c.username = canonical(req.Username)
-	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, req.Username, secret)
+	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, attempt, req.Username, secret)
 	if err != nil {
 		return err
 	}
@@ -210,13 +205,35 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 // serveOIDCLinkPending answers the view the link committed with, so no
 // later read can fail after the cookies are set.
 func serveOIDCLinkPending(h *Handler, c *call) error {
-	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.p, c.w, c.r)
+	attempt, err := decodeAttempt(c)
+	if err != nil {
+		return err
+	}
+	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.p, c.w, c.r, attempt)
 	if err != nil {
 		return err
 	}
 	h.setIssued(c.w, is)
 	c.answer(meResponse(&me))
 	return nil
+}
+
+// decodeAttempt is the attempt a PendingAttemptRequest body names.
+func decodeAttempt(c *call) (account.PendingAttempt, error) {
+	req, err := decodeJSON[PendingAttemptRequest](c.w, c.r)
+	if err != nil {
+		return "", err
+	}
+	return requireAttempt(req.Attempt)
+}
+
+// requireAttempt is a decoded attempt member; an empty one is refused by
+// its name, as a missing one is.
+func requireAttempt(attempt string) (account.PendingAttempt, error) {
+	if attempt == "" {
+		return "", fieldRefused("attempt")
+	}
+	return account.PendingAttempt(attempt), nil
 }
 
 func serveOIDCUnlink(h *Handler, c *call) error {

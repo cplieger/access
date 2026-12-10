@@ -25,10 +25,10 @@ func (s *Service) setCredentialTicket(ticket access.Secret, c Client) (opRules, 
 	return r, entry, nil
 }
 
-// SetCredentialPassword completes ticket's NextSetCredential sign-in with a
-// password the user chose: with Rules.RequireSecondFactor off it writes it
-// and signs in; on, it writes nothing and puts a NextEnrol sign-in holding
-// it in the ticket's place. Refusals, in order: stepTicket's; no live
+// SetCredentialPassword completes ticket's NextSetCredential step with a
+// password the user chose: with Rules.RequireSecondFactor off it writes it and
+// answers CredentialSet; on, it writes nothing and puts a NextEnrol sign-in
+// holding it in the ticket's place. Refusals, in order: stepTicket's; no live
 // NextSetCredential ticket, access.ErrTokenInvalid; password not listed or
 // sign-in off, ErrPasswordLoginDisabled; the limiter's; *access.PasswordError
 // (PasswordIsTemporary, then checkPassword's), keeping the ticket; the
@@ -43,9 +43,10 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	}
 	var hash access.Hash
 	out, err := s.signIn(ctx, r, c, &sessionOp{
-		method:   access.MethodPassword,
-		gate:     admission{limit: s.stepAttempt(c, &entry)},
-		replaces: ticket,
+		method:         access.MethodPassword,
+		credentialOnly: true,
+		gate:           admission{limit: s.stepAttempt(c, &entry)},
+		replaces:       ticket,
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error
 			hash, prepErr = s.chosenPassword(ctx, r, &entry, password)
@@ -58,11 +59,11 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 			}
 			return s.stagePassword(ctx, tx, r, &entry, u, hash)
 		},
-		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
+		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
 				return spendErr
 			}
-			return s.writeChosenIn(ctx, tx, j, u, hash, EventActor{UserID: u.ID, SessionID: sess.ID})
+			return s.writeChosenIn(ctx, tx, j, u, hash, EventActor{UserID: u.ID})
 		},
 	})
 	return s.setAnswered(ticket, &entry, out, err)
@@ -118,13 +119,17 @@ func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, entry *pe
 }
 
 // writeChosenIn writes hash as u's password inside tx, deleting any
-// temporary password, and journals EventPasswordSet by actor.
+// temporary password and ending the password's locks (rebindIn), and
+// journals EventPasswordSet by actor.
 func (s *Service) writeChosenIn(ctx context.Context, tx Tx, j *journal, u *access.User, hash access.Hash, actor EventActor) error {
 	u.PasswordHash, u.UpdatedAt = hash, s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
 	}
 	if err := tx.DeleteTemporaryPassword(ctx, u.ID); err != nil {
+		return err
+	}
+	if err := s.rebindIn(ctx, tx, j, u, access.MethodPassword, actor); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventPasswordSet, At: s.now(), UserID: u.ID, Method: access.MethodPassword, Actor: actor})
@@ -142,10 +147,10 @@ func (s *Service) writeStagedIn(ctx context.Context, tx Tx, j *journal, entry *p
 }
 
 // setAnswered settles a NextSetCredential step's answer in the cache: a
-// sign-in drops the user's tickets; a replacement has already taken the old
-// ticket's place (replaceTicket); a refusal no retry of the ticket can pass
-// (access.ErrTokenInvalid, an empty enrolment set, a transport the
-// replacement refuses) drops it.
+// written credential drops the user's tickets; a replacement has already
+// taken the old ticket's place (replaceTicket); a refusal no retry of the
+// ticket can pass (access.ErrTokenInvalid, an empty enrolment set, a
+// transport the replacement refuses) drops it.
 func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	switch {
 	case err == nil && out.Pending != nil:
@@ -201,46 +206,45 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	return PendingCeremony{ID: id, Options: options}, nil
 }
 
-// SetCredentialPasskeyFinish completes the NextSetCredential pending
-// sign-in ceremonyID's ticket names by registering the passkey in body, as
-// a MethodPassword session, AuthTime the challenge's issuance, under either
-// setting of Rules.RequireSecondFactor, since a passkey meets it. An unknown,
-// spent or expired ceremony is access.ErrCeremonyInvalid; then
-// SetCredentialPasskeyBegin's ticket refusals, the limiter's, the
-// registration's, ErrDuplicateCredential, and a user the ticket no longer
-// signs in, ending it.
-func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// SetCredentialPasskeyFinish completes the NextSetCredential step
+// ceremonyID's ticket names by registering the passkey in body, with no
+// session, under either setting of Rules.RequireSecondFactor, since a
+// passkey meets it. An unknown, spent or expired ceremony is
+// access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's ticket
+// refusals, the limiter's, the registration's, ErrDuplicateCredential, and
+// a user the ticket no longer signs in, ending it.
+func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	cer, ok := s.pending.take(ceremonyID, purposeSetPasskey, s.now())
 	if !ok {
 		if _, err := s.beginOver(c.Secure); err != nil {
-			return SignedIn{}, err
+			return CredentialSet{}, err
 		}
-		return SignedIn{}, access.ErrCeremonyInvalid
+		return CredentialSet{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	switch {
 	case err != nil:
-		return SignedIn{}, err
+		return CredentialSet{}, err
 	case !slices.Contains(entry.ticket.methods, access.MethodPasskey), entry.user.ID != cer.user.ID:
-		return SignedIn{}, access.ErrTokenInvalid
+		return CredentialSet{}, access.ErrTokenInvalid
 	}
 	set, on := r.passkeyOps()
 	if !on {
-		return SignedIn{}, ErrPasskeysUnavailable
+		return CredentialSet{}, ErrPasskeysUnavailable
 	}
 	var cred access.PasskeyCredential
 	out, signErr := s.signIn(ctx, r, c, &sessionOp{
-		method: access.MethodPassword,
-		gate:   admission{limit: s.stepAttempt(c, &entry)},
+		method:         access.MethodPassword,
+		credentialOnly: true,
+		gate:           admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(*ratelimit.Reservation) error {
 			var regErr error
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())
 			return regErr
 		},
-		in:   func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
-		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
-		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
+		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
 				return spendErr
 			}
@@ -248,10 +252,13 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			if addErr != nil {
 				return addErr
 			}
-			j.add(Event{Kind: EventPasskeyAdded, At: pk.CreatedAt, UserID: u.ID, PasskeyID: pk.ID, Actor: EventActor{UserID: u.ID, SessionID: sess.ID}})
+			j.add(Event{Kind: EventPasskeyAdded, At: pk.CreatedAt, UserID: u.ID, PasskeyID: pk.ID, Actor: EventActor{UserID: u.ID}})
 			return nil
 		},
 	})
 	answered, err := s.setAnswered(ticket, &entry, out, signErr)
-	return answered.SignedIn, err
+	if err != nil {
+		return CredentialSet{}, err
+	}
+	return *answered.CredentialSet, nil
 }

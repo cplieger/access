@@ -253,7 +253,7 @@ func (v viaTx) TemporaryPasswordByUserID(ctx context.Context, userID int64) (acc
 	})
 }
 
-func (v viaTx) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error { //nolint:gocritic // hugeParam: account.TemporaryPasswordStore's signature
+func (v viaTx) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
 	return v.s.Update(ctx, func(tx account.Tx) error { return tx.SetTemporaryPassword(ctx, rec) })
 }
 

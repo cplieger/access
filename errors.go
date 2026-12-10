@@ -3,8 +3,10 @@ package access
 import "errors"
 
 // Errors of authentication. A verifier's or the [Authenticator]'s refusal
-// carries one of the first three or [ErrHTTPSRequired]; the rest are
-// details or the answers of [RequireRecentAuth] and [Authenticator.Recheck].
+// carries one of the first three, [ErrHTTPSRequired] or
+// [ErrMixedCredentials]; the rest are
+// details or the answers of [RequireRecentAuth], [RequireRecentFullAuth] and
+// [Authenticator.Recheck].
 var (
 	// ErrUnauthenticated means no usable credential. It is bare when none
 	// was presented, and wraps [ErrSessionExpired] or [ErrSessionNotFound]
@@ -16,7 +18,8 @@ var (
 	// ErrAuthBackend means a store failed while authenticating; the error
 	// wraps the store's.
 	ErrAuthBackend = errors.New("access: authentication backend failed")
-	// ErrRecentAuthRequired is [RequireRecentAuth]'s refusal.
+	// ErrRecentAuthRequired is [RequireRecentAuth]'s and
+	// [RequireRecentFullAuth]'s refusal.
 	ErrRecentAuthRequired = errors.New("access: recent authentication required")
 	// ErrNotRecheckable is the answer for a principal no verifier can
 	// re-validate.
@@ -28,6 +31,11 @@ var (
 	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
 	// error, so it stops the chain.
 	ErrHTTPSRequired = errors.New("access: HTTPS required")
+	// ErrMixedCredentials refuses a request carrying both a session cookie
+	// and a Bearer credential, whose principal would be ambiguous:
+	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
+	// error, so it stops the chain.
+	ErrMixedCredentials = errors.New("access: a session cookie and a Bearer credential on one request")
 )
 
 // InvalidCredentialError is the detail of [ErrInvalidCredential]; the error

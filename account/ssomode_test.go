@@ -266,12 +266,12 @@ func TestSSOOnlyRefusesPasswordInvite(t *testing.T) {
 	t.Parallel()
 	f, _ := modeFixture(t, pwOptions{})
 	token, rec := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	rec.Role = access.RoleUser
+	rec.Role, rec.Username = access.RoleUser, "carol"
 	if err := f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	storeMode(t, f.mem, account.SSOOnly)
-	in := account.AcceptInvite{Token: token, Username: "carol", Password: access.NewSecret(goodPassword)}
+	in := account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}
 	if _, err := f.svc.AcceptInvitePassword(t.Context(), localClient, in); !errors.Is(err, account.ErrSSOOnly) {
 		t.Errorf("AcceptInvitePassword under only = %v, want ErrSSOOnly", err)
 	}
@@ -433,21 +433,21 @@ func TestSSOStateRefusals(t *testing.T) {
 		passwordOwner(t, f.pwFixture, "root")
 		checkStateRefusal(t, f, socket, account.SSOForLinked, account.ErrPolicyRefused, account.ReasonSingleOwner)
 	})
-	t.Run("acting_owner_without_local_method", func(t *testing.T) {
+	t.Run("acting_owner_without_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, pwOptions{})
 		bare := mustOwner(t, f.mem, "bare")
 		pr, _ := f.signedInVia(t, bare, access.MethodOIDC)
-		checkStateRefusal(t, f, account.As(pr), account.SSOOnly, account.ErrPolicyRefused, account.ReasonOwnerNeedsLocalMethod)
+		checkStateRefusal(t, f, account.As(pr), account.SSOOnly, account.ErrPolicyRefused, account.ReasonOwnerNeedsBreakGlass)
 		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOForLinked); err != nil {
-			t.Errorf("for_linked needs no local method of the owner: %v", err)
+			t.Errorf("for_linked needs no break-glass path of the owner: %v", err)
 		}
 	})
-	t.Run("no_owner_with_local_method", func(t *testing.T) {
+	t.Run("no_owner_with_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
 		mustOwner(t, f.mem, "bare")
-		checkStateRefusal(t, f, socket, account.SSOOnly, account.ErrPolicyRefused, account.ReasonOwnerNeedsLocalMethod)
+		checkStateRefusal(t, f, socket, account.SSOOnly, account.ErrPolicyRefused, account.ReasonOwnerNeedsBreakGlass)
 	})
 	t.Run("out_of_band_with_one_owner_holding_one", func(t *testing.T) {
 		t.Parallel()
@@ -662,7 +662,7 @@ func TestRefusedApplySSOSurvivesRestart(t *testing.T) {
 	f := newOIDCFixture(t, rigFor(t, "subject-y"), pwOptions{})
 	mustOwner(t, f.mem, "bare")
 	storeMode(t, f.mem, account.SSOForLinked)
-	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOOnly); reasonOf(err) != account.ReasonOwnerNeedsLocalMethod {
+	if err := f.svc.ApplySSO(t.Context(), socket, account.SSOOnly); reasonOf(err) != account.ReasonOwnerNeedsBreakGlass {
 		t.Fatalf("ApplySSO(only) = %v", err)
 	}
 	svc, err := restart(t, f.fixture)
@@ -770,12 +770,12 @@ func TestSSOReadinessCounts(t *testing.T) {
 
 // Loosening and
 // SetOwner(true) withdraw a Dormant record, a passkey-only holder's
-// included, journalling its issuer.
+// included.
 func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 	t.Parallel()
 	record := func(t *testing.T, f *oidcFixture, u *access.User, dormant bool) {
 		t.Helper()
-		rec := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), IssuedByUser: 41, IssuedByKey: 42, Dormant: dormant}
+		rec := access.TemporaryPassword{UserID: u.ID, Hash: access.NewHash("x"), CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour), Dormant: dormant}
 		if err := f.mem.SetTemporaryPassword(t.Context(), rec); err != nil {
 			t.Fatalf("SetTemporaryPassword: %v", err)
 		}
@@ -804,8 +804,8 @@ func TestDormantTemporaryPasswordWithdrawn(t *testing.T) {
 			t.Errorf("records held: dormant %t, live %t; want the dormant one withdrawn", held(t, f, passkeyOnly), held(t, f, live))
 		}
 		ev := eventsOf(f.events, account.EventTemporaryPasswordWithdrawn)
-		if len(ev) != 1 || ev[0].UserID != passkeyOnly.ID || ev[0].IssuerUserID != 41 || ev[0].KeyID != 42 || ev[0].Actor.OutOfBand != "admin-socket" {
-			t.Errorf("withdrawn events = %+v, want one for pk by the socket with its issuer", ev)
+		if len(ev) != 1 || ev[0].UserID != passkeyOnly.ID || ev[0].Actor.OutOfBand != "admin-socket" {
+			t.Errorf("withdrawn events = %+v, want one for pk by the socket", ev)
 		}
 	})
 	t.Run("set_owner", func(t *testing.T) {
@@ -857,26 +857,24 @@ func TestSetOwnerFalseUnderMode(t *testing.T) {
 // break-glass when admission refuses it.
 func TestSetOwnerUnderMode(t *testing.T) {
 	t.Parallel()
-	// A linked admin's dormant passkey qualifies under SSOOnly, and
+	// A linked admin's dormant password qualifies under SSOOnly, and
 	// becomes usable with the flag.
-	t.Run("dormant_passkey_qualifies", func(t *testing.T) {
+	t.Run("dormant_password_qualifies", func(t *testing.T) {
 		t.Parallel()
 		f, root := modeFixture(t, pwOptions{})
-		bob := mustUser(t, f.mem, "bob", access.RoleAdmin)
-		dev := accesstest.NewPasskeyDevice(t)
-		f.enrol(t, bob, dev)
+		bob := storedAdmin(t, f, "bob")
 		linkIdentity(t, f.mem, storedUser(t, f.mem, bob.ID), access.OIDCIdentity{Issuer: oidcIssuer, Subject: "bob"})
 		storeMode(t, f.mem, account.SSOOnly)
-		if _, err := f.signIn(t.Context(), t, localClient, dev); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Fatalf("bob's passkey before the flag = %v, want ErrInvalidCredentials", err)
+		if _, err := f.login(t.Context(), localClient, "bob", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("bob's password before the flag = %v, want ErrInvalidCredentials", err)
 		}
 		pr, _ := f.signedInVia(t, root, access.MethodPassword)
 		if _, err := f.svc.SetOwner(t.Context(), account.As(pr), bob.ID, true); err != nil {
 			t.Fatalf("SetOwner(bob, true) under SSOOnly = %v, want nil", err)
 		}
-		in, err := f.signIn(t.Context(), t, localClient, dev)
+		in, err := f.login(t.Context(), clientAt(2), "bob", goodPassword)
 		if err != nil || in.User == nil || in.User.ID != bob.ID {
-			t.Errorf("bob's passkey after the flag = %+v, %v; want bob signed in", in.User, err)
+			t.Errorf("bob's password after the flag = %+v, %v; want bob signed in", in.User, err)
 		}
 	})
 	// SetOwner(false) on a linked owner with a live password
@@ -934,10 +932,13 @@ func TestSetOwnerUnderMode(t *testing.T) {
 			t.Fatalf("SetTemporaryPassword(socket) = %v", err)
 		}
 		out, err := f.step1(t.Context(), localClient, "boss", issued.Password.Reveal())
-		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
-		in, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
-		if err != nil || in.SignedIn.User == nil || in.SignedIn.User.ID != boss.ID {
-			t.Errorf("SetCredentialPassword = %+v, %v; want boss signed in", in, err)
+		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword)
+		set, err := f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(newPassword))
+		if err != nil || set.CredentialSet == nil || set.CredentialSet.User.ID != boss.ID {
+			t.Fatalf("SetCredentialPassword = %+v, %v; want boss's password set", set, err)
+		}
+		if in, err := f.login(t.Context(), clientAt(2), "boss", newPassword); err != nil || in.User == nil || in.User.ID != boss.ID {
+			t.Errorf("boss's sign-in with the new password = %+v, %v; want boss signed in", in.User, err)
 		}
 	})
 }
@@ -995,7 +996,7 @@ func TestLinkUnderMode(t *testing.T) {
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
 			pr, _ := f.principalOf(t, &sess)
 			cookie := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
-			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie))
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		},
 	}

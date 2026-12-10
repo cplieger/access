@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/crossorigin"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
 )
 
@@ -29,7 +30,6 @@ type call struct {
 	desc      *Descriptor
 	query     reflect.Value // the decoded Query struct; invalid when the route has none
 	sessionID string        // pathSession
-	method    access.Method // pathMethod
 	username  string        // the canonical username the audit names; "" when refused
 	client    account.Client
 	p         access.Principal
@@ -55,7 +55,7 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	if s.method != http.MethodGet {
 		next = crossorigin.Guard(next, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, errCrossOrigin)
-		}))
+		}), h.acct.Origins, d.Class != ClassPublic)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r, _ = h.acct.Authenticator().ResolveClient(r)
@@ -79,7 +79,7 @@ func (h *Handler) serve(c *call) {
 	}
 }
 
-// prepare refuses a plain request on every route but State and Logout,
+// prepare refuses a plain request on every route but State,
 // before anything is read, then runs the class guard, then parses the path
 // value and the query.
 func (h *Handler) prepare(c *call) error {
@@ -107,16 +107,43 @@ func (h *Handler) fail(c *call, err error) {
 	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
 }
 
-// refusal maps err for c's route through routeError and audits it; a
-// contract break is logged at ERROR and answered auth_unavailable.
+// refusal maps err for c's route through routeError and audits it unless
+// it came before any credential was read; a contract break is logged at
+// ERROR and answered auth_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	e, broken := routeError(err, c.spec.cer, c.desc.Codes)
 	if broken {
 		h.logBreak(c, err, e.Code)
 		e = access.NewError(access.CodeUnavailable, "", err)
 	}
-	h.auditFailure(c, err, e)
+	if !beforeCredential(c, err, e.Code) {
+		h.auditFailure(c, err, e)
+	}
 	return e
+}
+
+// beforeCredential reports a refusal made before any credential was read,
+// which the standard's rule 10.5 leaves to the app's request log: the
+// cross-origin, method and plain refusals, a request carrying no
+// credential, and on a public route a malformed request, whose credential
+// is in the part it could not read.
+func beforeCredential(c *call, err error, code access.Code) bool {
+	switch code {
+	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired:
+		return true
+	case access.CodeBadRequest, access.CodeBodyTooLarge:
+		return c.desc.Class == ClassPublic && malformed(err)
+	default:
+		return false
+	}
+}
+
+// malformed reports a refusal of the request's path value, query or body
+// itself, before the route reads what it carries.
+func malformed(err error) bool {
+	_, refused := errors.AsType[*requestError](err)
+	_, tooLarge := errors.AsType[*http.MaxBytesError](err)
+	return refused || tooLarge || errors.Is(err, access.ErrPasskeyResponseTooLarge)
 }
 
 // logBreak logs an unmapped or unlisted err. An error carrying the
@@ -125,10 +152,10 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 func (h *Handler) logBreak(c *call, err error, code access.Code) {
 	ctx := c.r.Context()
 	if ctxErr := ctx.Err(); ctxErr != nil && errors.Is(err, ctxErr) {
-		h.log().DebugContext(ctx, "accesshttp: request ended", "route", c.desc.Name, "err", err.Error())
+		h.log().DebugContext(ctx, "accesshttp: request ended", "route", c.desc.Name, "err_class", errclass.Of(err))
 		return
 	}
-	h.log().ErrorContext(ctx, "accesshttp: contract break", "route", c.desc.Name, "code", string(code), "err", err.Error())
+	h.log().ErrorContext(ctx, "accesshttp: contract break", "route", c.desc.Name, "code", string(code), "err_class", errclass.Of(err))
 }
 
 // answer writes v as the route's success body.

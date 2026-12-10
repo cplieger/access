@@ -1,7 +1,6 @@
 package accesshttp
 
 import (
-	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -33,36 +32,9 @@ func TestInviteAcceptOIDC(t *testing.T) {
 		if c := cookieNamed(w, session.CookieName()); c == nil || c.Value == "" {
 			t.Errorf("cookies %v, want a session cookie", w.Result().Cookies())
 		}
-		u := e.user(t, accesstest.DefaultIdPUsername)
+		u := e.user(t, "invitee")
 		if u.OIDC != idpIdentity(testIssuer) || u.Role != access.RoleUser {
-			t.Errorf("created %+v, want a RoleUser linked to the IdP's identity", u)
-		}
-	})
-	t.Run("taken_name_offers_a_pick", func(t *testing.T) {
-		t.Parallel()
-		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
-		token := e.invite(t)
-		b := newBrowser(t)
-		w := e.callback(t, b, authorize(t, idp, e.startInvite(t, b, token)))
-		if loc := location(t, w); loc != "/signin?oidc=not_linked" {
-			t.Fatalf("Location %q, want not_linked", loc)
-		}
-		rt := e.route(t, "authOIDCPending")
-		w = b.send(rt, get(rt, ""))
-		var offer PendingLinkResponse
-		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &offer) != nil || !offer.CanCreate || offer.SuggestedUsername != accesstest.DefaultIdPUsername+"_2" {
-			t.Fatalf("pending %d %s, want 200 can_create with %s_2", w.Code, w.Body.String(), accesstest.DefaultIdPUsername)
-		}
-		create := e.route(t, "authOIDCCreatePending")
-		w = b.send(create, request(create, jsonBody(t, PendingCreateRequest{Username: offer.SuggestedUsername})))
-		var in SignedInResponse
-		if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &in) != nil || in.User.Username != offer.SuggestedUsername || !in.User.OIDCLinked {
-			t.Fatalf("create %d %s, want 200 SignedInResponse for %s, linked", w.Code, w.Body.String(), offer.SuggestedUsername)
-		}
-		if got := e.user(t, offer.SuggestedUsername); got.Role != access.RoleUser || got.OIDC != idpIdentity(testIssuer) {
-			t.Errorf("created %+v, want the invite's RoleUser linked to the identity", got)
+			t.Errorf("created %+v, want the invite's RoleUser linked to the IdP's identity", u)
 		}
 		e.wantInviteSpent(t, token)
 	})
@@ -87,7 +59,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		rt := e.route(t, "authOIDCCreatePending")
-		w := do(rt, request(rt, jsonBody(t, PendingCreateRequest{Username: "x"})))
+		w := do(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: noAttempt, Username: "x"})))
 		if errs := e.errs.all(); w.Code != http.StatusNotFound || len(errs) != 1 || errs[0].Code != access.CodeNotFound {
 			t.Errorf("status %d errors %+v, want 404 auth_not_found", w.Code, errs)
 		}

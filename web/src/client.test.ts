@@ -82,16 +82,6 @@ const CREATION = "CeremonyResponse.creation";
 const bindings: Readonly<Record<string, Binding>> = {
   authState: { method: "state", call: (c) => c.state() },
   authSetupPassword: { method: "setupPassword", call: (c, b) => c.setupPassword(b) },
-  authSetupPasskeyBegin: {
-    method: "setupPasskeyBegin",
-    call: (c, b) => c.setupPasskeyBegin(b),
-    answer: CREATION,
-  },
-  authSetupPasskeyFinish: {
-    method: "setupPasskeyFinish",
-    call: (c) => c.setupPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
   authLoginPassword: { method: "loginPassword", call: (c, b) => c.loginPassword(b) },
   authLoginCode: {
     method: "loginCode",
@@ -148,7 +138,8 @@ const bindings: Readonly<Record<string, Binding>> = {
   authLogout: { method: "logout", call: (c) => c.logout() },
   authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
   authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
-  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c) => c.oidcStartConfirm() },
+  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
+  authOIDCStartRecover: { method: "oidcStartRecover", call: (c) => c.oidcStartRecover() },
   authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
   authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
   authOIDCCreatePending: {
@@ -156,7 +147,7 @@ const bindings: Readonly<Record<string, Binding>> = {
     call: (c, b) => c.oidcCreatePending(b),
   },
   authOIDCLinkByAdmin: { method: "oidcLinkByAdmin", call: (c, b) => c.oidcLinkByAdmin(b) },
-  authOIDCLinkPending: { method: "oidcLinkPending", call: (c) => c.oidcLinkPending() },
+  authOIDCLinkPending: { method: "oidcLinkPending", call: (c, b) => c.oidcLinkPending(b) },
   authOIDCUnlink: { method: "oidcUnlink", call: (c) => c.oidcUnlink() },
   authInviteAcceptPassword: {
     method: "inviteAcceptPassword",
@@ -175,7 +166,6 @@ const bindings: Readonly<Record<string, Binding>> = {
   },
   authMe: { method: "me", call: (c) => c.me() },
   authProfile: { method: "updateProfile", call: (c, b) => c.updateProfile(b) },
-  authMethodReenable: { method: "reenableMethod", call: (c) => c.reenableMethod("password") },
   authStepUpPassword: { method: "stepUpPassword", call: (c, b) => c.stepUpPassword(b) },
   authStepUpCode: {
     method: "stepUpCode",
@@ -227,15 +217,6 @@ const bindings: Readonly<Record<string, Binding>> = {
   authAdminUserUpdate: { method: "adminUpdateUser", call: (c, b) => c.adminUpdateUser(7, b) },
   authAdminOwner: { method: "adminSetOwner", call: (c, b) => c.adminSetOwner(7, b) },
   authAdminOIDCUnlink: { method: "adminUnlinkOIDC", call: (c) => c.adminUnlinkOIDC(7) },
-  authAdminOIDCRelink: { method: "adminRelinkOIDC", call: (c, b) => c.adminRelinkOIDC(7, b) },
-  authAdminSecondFactorReset: {
-    method: "adminResetSecondFactor",
-    call: (c) => c.adminResetSecondFactor(7),
-  },
-  authAdminTemporaryPassword: {
-    method: "adminTemporaryPassword",
-    call: (c, b) => c.adminTemporaryPassword(7, b),
-  },
   authAdminSSOReadiness: {
     method: "adminSSOReadiness",
     call: (c) => c.adminSSOReadiness("for_linked"),
@@ -267,8 +248,7 @@ function expectedPath(r: WireRoute): string {
   return r.path
     .replace("{prefix}", PREFIX)
     .replace("{oidcPrefix}", OIDC_PREFIX)
-    .replace("{id}", "7")
-    .replace("{method}", "password");
+    .replace("{id}", "7");
 }
 
 function responseBody(r: WireRoute, b: Binding): unknown {
@@ -344,8 +324,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(76);
-    expect(jsonRoutes).toHaveLength(76);
+    expect(methods).toHaveLength(71);
+    expect(jsonRoutes).toHaveLength(71);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -367,6 +347,21 @@ describe("the route table", () => {
   it("has no two routes on one method and path", () => {
     const keys = routes.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  // The security standard's rule 6.4 and ASVS 5.0 V6.4.6: no HTTP call issues, chooses or
+  // receives another user's credential or erases their second factor.
+  // NIST SP 800-63B-4 sec. 3.2.2: a locked authenticator is usable again only once bound again.
+  it("offers no call that unlocks a method", () => {
+    const { client } = stub(204);
+    expect("reenableMethod" in client).toBe(false);
+  });
+
+  it("offers no admin call that issues a credential or resets a second factor", () => {
+    const { client } = stub(204);
+    for (const name of ["adminTemporaryPassword", "adminResetSecondFactor", "adminRelinkOIDC"]) {
+      expect(name in client, name).toBe(false);
+    }
   });
 });
 
@@ -420,7 +415,7 @@ describe.each(jsonRoutes)("$name", (route) => {
 
   // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
   // any credential; the client hands that refusal back as it came, sending the request once.
-  if (route.name !== "authState" && route.name !== "authLogout") {
+  if (route.name !== "authState") {
     it(`${b.method} returns a plain request's auth_https_required refusal, sent once`, async () => {
       const body = { code: "auth_https_required", error: "auth_https_required" };
       const { client, sent } = stub(403, body);
@@ -552,6 +547,38 @@ describe("queries", () => {
     }
   });
 
+  // RFC 6750 §2: a request carrying the session cookie and a Bearer key is refused 400
+  // auth_bad_request; the client reads its reason as a known AuthReason.
+  it("me gives a cookie-and-key refusal's mixed_credentials reason as an AuthReason", async () => {
+    const body = { code: "auth_bad_request", error: "x", reason: "mixed_credentials" };
+    const result = await stub(400, body).client.me();
+    expect(result).toMatchObject({ ok: false, status: 400, code: "auth_bad_request", body });
+    if (!result.ok) {
+      expect(authReason(result)).toBe("mixed_credentials");
+    }
+  });
+
+  // OpenID Connect Core 1.0 §2: a provider token without the configured multi-factor evidence
+  // (amr or acr) is refused auth_second_factor_required, and single sign-on held off while that
+  // setting is missing answers auth_oidc_unavailable; the client reads both reasons as AuthReasons.
+  it("single sign-on's oidc_assurance and oidc_multi_factor_unset reasons are AuthReasons", async () => {
+    const assurance = { code: "auth_second_factor_required", error: "x", reason: "oidc_assurance" };
+    const created = await stub(403, assurance).client.oidcCreatePending({
+      attempt: "S2l6UvVgV3m0Z-1qT3_fXA",
+      username: "carol",
+    });
+    expect(created).toMatchObject({ ok: false, status: 403, code: "auth_second_factor_required" });
+    if (!created.ok) {
+      expect(authReason(created)).toBe("oidc_assurance");
+    }
+    const unset = { code: "auth_oidc_unavailable", error: "x", reason: "oidc_multi_factor_unset" };
+    const started = await stub(400, unset).client.oidcStartLink({});
+    expect(started).toMatchObject({ ok: false, status: 400, code: "auth_oidc_unavailable" });
+    if (!started.ok) {
+      expect(authReason(started)).toBe("oidc_multi_factor_unset");
+    }
+  });
+
   it("adminTokens sends GET /tokens", async () => {
     const s = stub(200, [fixture("TokenView")]);
     await s.client.adminTokens();
@@ -562,13 +589,13 @@ describe("queries", () => {
 });
 
 describe("path parameters", () => {
-  it("encodes a session ID or method as one path segment", async () => {
+  it("encodes a session ID as one path segment", async () => {
     const s = stub(204);
     await s.client.revokeSession("a/b?c#d");
-    await s.client.reenableMethod("../x");
+    await s.client.revokeSession("../x");
     expect(s.sent.map((r) => r.url.pathname)).toEqual([
       `${PREFIX}/sessions/a%2Fb%3Fc%23d`,
-      `${PREFIX}/methods/..%2Fx/reenable`,
+      `${PREFIX}/sessions/..%2Fx`,
     ]);
     expect(s.sent.every((r) => r.url.search === "")).toBe(true);
   });
@@ -584,7 +611,7 @@ describe.each([
   ["setupPassword", (c: AuthClient) => c.setupPassword({ username: "u", password: "p" })],
   [
     "inviteAcceptPassword",
-    (c: AuthClient) => c.inviteAcceptPassword({ token: "t", username: "u", password: "p" }),
+    (c: AuthClient) => c.inviteAcceptPassword({ token: "t", password: "p" }),
   ],
 ] as const)("%s()", (_, call) => {
   it.each([
@@ -596,6 +623,38 @@ describe.each([
 
   it("refuses a bare SignedInResponse", async () => {
     expect((await call(stub(200, fixture("SignedInResponse")).client)).ok).toBe(false);
+  });
+});
+
+// The standard's rule 6.5: a temporary password allows one replacement and then a normal
+// sign-in, so each step that writes the replacement answers credential_set, with its recovery
+// code when it bound a second factor, and never a session.
+describe.each([
+  ["loginSetPassword", "SignInOutcome", (c: AuthClient) => c.loginSetPassword("t", "p")],
+  [
+    "loginSetPasskeyFinish",
+    "SignInOutcome",
+    (c: AuthClient) => c.loginSetPasskeyFinish(CEREMONY, credential),
+  ],
+  ["pendingTOTPFinish", "EnrolmentOutcome", (c: AuthClient) => c.pendingTOTPFinish("t", "123456")],
+  [
+    "pendingPasskeyFinish",
+    "EnrolmentOutcome",
+    (c: AuthClient) => c.pendingPasskeyFinish(CEREMONY, credential),
+  ],
+] as const)("%s()", (_, type, call) => {
+  it("decodes the credential_set arm, with and without its recovery code", async () => {
+    const withCode = fixture(`${type}.credentialSet`);
+    expect(withCode).toEqual({ credential_set: { recovery_code: "ABCD-EFGH-JKMN-PQRS" } });
+    expect(await call(stub(200, withCode).client)).toMatchObject({ ok: true, data: withCode });
+    const bare = { credential_set: {} };
+    expect(await call(stub(200, bare).client)).toMatchObject({ ok: true, data: bare });
+  });
+
+  it("refuses credential_set beside a session", async () => {
+    const both = { ...(fixture(type) as object), credential_set: {} };
+    expect((await call(stub(200, both).client)).ok).toBe(false);
+    expect((await call(stub(200, { credential_set: true }).client)).ok).toBe(false);
   });
 });
 

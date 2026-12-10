@@ -29,23 +29,25 @@ Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passiv
 | Class | Admits | Refuses |
 | --- | --- | --- |
 | `Public` | every request, with nothing read | nothing. A revoked or unknown credential reaches it as no credential does |
-| `Session` | a full session | anything else: 403 `auth_session_required` |
+| `Session` | a full session | anything else: 403 `person_required` |
 | `Key` | an API key, and when the row has a `Scope`, one `Allow` admits | a principal that is not an API key, a custom verifier's included: 403 `auth_key_required`, before `Allow` runs. A key `Allow` refuses: 403 `auth_scope_required` |
 | `Scoped` | a principal `Allow` admits | an API key: 403 `auth_scope_required`. Any other principal: 403 `auth_forbidden` |
 
 `Config.Allow` decides a `Scoped` row and a `Key` row with a `Scope`, for sessions and keys alike, so a scope lattice or a role cap is yours to write. Left nil, it admits a full session, and an API key holding the row's scope. The gate never compares scopes itself.
 
-Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, and 403 `auth_https_required` for any plain request, before a credential is read ([HTTPS only](plain-http.md)). A store failure is 503 `auth_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `auth_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request.
+Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, 403 `auth_https_required` for any plain request, before a credential is read ([HTTPS only](plain-http.md)), and 400 `auth_bad_request` with reason `mixed_credentials` for a request carrying both the session cookie and a Bearer credential ([A cookie and a key on one request](#a-cookie-and-a-key-on-one-request)). A store failure is 503 `auth_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `auth_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. Each line names the route and the error's Go type as `err_class`, never the error's text, which a store driver fills with connection strings. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request.
 
 API keys are read from the `Authorization: Bearer` header only.
 
-A `Session` or `Scoped` row whose method is not GET checks the request with Go's `http.CrossOriginProtection` first, as every unsafe auth route does, and refuses a cross-site browser request with 403 `auth_cross_origin`. A client sending a Bearer key sends no `Sec-Fetch-Site` or `Origin` header, so it passes. A `Key` row admits no session, so it needs no check.
+A `Session` or `Scoped` row whose method is not GET first checks that the request came from your app's own origin, as every unsafe auth route does, and refuses any other with 403 `auth_cross_origin` before its credential is read. It passes a request carrying `Sec-Fetch-Site: same-origin`, which every current browser sends on a same-origin fetch ([Fetch Metadata](https://www.w3.org/TR/fetch-metadata/)), and refuses `same-site`, `none` and `cross-site`. With no `Sec-Fetch-Site`, it passes one `Origin` header equal to an origin `Config.Origins` answers, compared by scheme, host and port after `access.ParseOrigin` folds case and drops a default port ([RFC 6454 section 5](https://www.rfc-editor.org/rfc/rfc6454#section-5)); with `Config.Origins` nil, none does. An app that runs `account` sets `Config.Origins` to `Service.Origins`, so its rows admit the origins the auth routes admit ([Rules](configuration.md#rules)). A request carrying neither header passes only with an `Authorization: Bearer` credential, which a browser never attaches by itself, so a client outside a browser that sends a key needs no header; one that writes through the session cookie sends `Sec-Fetch-Site: same-origin`. Because this check comes first, a plain request to such a row that does not prove its origin gets `auth_cross_origin`, not `auth_https_required`; this is access's gap. A `Key` row admits no session, so it needs no check.
 
 An admitted request runs its handler with the principal in its context: `gate.Principal(r.Context())` returns it, and reports false on a `Public` row.
 
+A handler that refuses the request itself, such as a person asking for another person's file, answers with `gate.Refuse(w, r, e)` and returns. It records the refusal and answers it in one call, so the two cannot diverge: `Config.Audit` gets a `gate.forbidden` event first ([The audit](#the-audit)), then your `ErrorWriter` gets `e` behind the same `Cache-Control: no-store`, challenge and `Retry-After` headers as every gate refusal. An `auth_scope_required` challenge names no scope, since the scope your handler checked is its own. `Refuse` panics on a request no gate row served, a wiring fault the first such request shows.
+
 ## A cookie and a key on one request
 
-`Authenticate` reads the session cookie first, so a request carrying both a session cookie and a Bearer key is the session's. A `Key` row refuses it with `auth_key_required`. A browser tool that tests a key with `fetch` sends the page's cookie along unless it sets `credentials: "omit"`.
+A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is refused on every authenticating row with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, as [RFC 6750 section 2](https://www.rfc-editor.org/rfc/rfc6750#section-2) allows one way of sending a token per request. `Authenticate` refuses it with `access.ErrMixedCredentials` after the plain-request check and before the bypass and every verifier, whatever either value is: an unknown or empty cookie, a second cookie of the same name, a key no store holds and a Bearer value for your custom verifier are all refused, so neither credential is read and neither can choose the principal. A browser tool that tests a key with `fetch` sets `credentials: "omit"`, or the page's cookie goes along and the request is refused. A `Public` row reads neither credential and serves the request. Two `accesshttp` routes that read the session cookie without authenticating do not refuse such a request yet, which is access's gap: `authLogout` ends the cookie's session, and the single sign-on callback, `authOIDCCallback`, goes on as for a request with no session.
 
 ## Matching
 
@@ -78,26 +80,27 @@ The gate never serves the auth routes, so nothing authenticates an auth route tw
 `gate.Codes(route)` lists every code a row can answer, in `access.Codes()` order, and `gate.MountCodes()` what the gate answers outside any row, which is `auth_not_found`. Your app's error union is every row's `Codes` and `MountCodes()`.
 
 - Every row: `auth_method_not_allowed`.
-- Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_session_required`, `auth_https_required` and `auth_unavailable`.
-- `Session`: `auth_cross_origin` when its method is not GET.
+- Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_https_required`, `auth_unavailable` and `auth_bad_request`.
+- `Session`: `person_required`, and `auth_cross_origin` when its method is not GET.
 - `Key`: `auth_key_required`, and `auth_scope_required` with a `Scope`.
 - `Scoped`: `auth_scope_required` and `auth_forbidden`, and `auth_cross_origin` when its method is not GET.
 
 ## The challenge
 
-Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with the code and the row's scope, so every 401 carries a `WWW-Authenticate` header, where `R` is `Config.Realm`:
+Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with the refusal and the row's scope, so every 401 carries a `WWW-Authenticate` header, where `R` is `Config.Realm`:
 
 - `auth_key_invalid`: `Bearer realm="R", error="invalid_token"`, the only answer that tells a client to discard its token;
 - `auth_scope_required`: `Bearer realm="R", error="insufficient_scope", scope="S"`, naming the row's scope;
+- `auth_bad_request` with reason `mixed_credentials`: `Bearer realm="R", error="invalid_request"`, [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)'s code for a request that sends its token more than one way;
 - every other 401, and `auth_key_required`: `Bearer realm="R"`, as [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) gives a request that carries no Bearer token.
 
 Your `ErrorWriter` adds any header of its own, such as a `Link` to your API description.
 
 ## The audit
 
-Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
+Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential and for each refusal your handlers make through `gate.Refuse`. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
 
-`gate.failure` is a 401 for a credential that was presented. Its `Reason` is one of:
+`gate.failure` is a 401 for a credential that was presented, or the 400 of a cookie and a key on one request. Its `Reason` is one of:
 
 | Reason | The credential |
 | --- | --- |
@@ -108,13 +111,14 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `session_expired` | a session cookie past its idle or absolute limit |
 | `session_unknown` | a session cookie no stored session has |
 | `credential_invalid` | a credential your custom verifier refused |
+| `mixed_credentials` | a session cookie and a Bearer credential on one request, neither of them read |
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
-`gate.forbidden` is a 403. Its `Reason` is `session_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses, and `cross_origin` for a cross-site request.
+`gate.forbidden` is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses. A refusal your handler makes through `gate.Refuse` is a `gate.forbidden` event too, whatever its status, a 404 that hides another person's record included; its `Reason` is the one you give, or your code without the `auth_` prefix when you give none, and on a `Public` row it names no principal.
 
-On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, and `IP` is the client address `Authenticator.ClientAddr` resolves.
+On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, a `gate.forbidden` event for a session names it by `SessionID`, and `IP` is the client address `Authenticator.ClientAddr` resolves.
 
-A request with no credential (`auth_required`), a plain request refused with `auth_https_required` and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins.
+A request with no credential (`auth_required`), a plain request refused with `auth_https_required`, a cross-origin request refused with `auth_cross_origin`, a path no row has (404) or a method its rows do not serve (405), and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins. Each of these but the 503 is refused before any credential is read, and your request log records it with its status and code.
 
-The reason is for your records only. A client sees `auth_key_invalid` or `auth_session_expired` with an empty `Reason`, and an unknown key, an expired key and a retired previous secret get byte-identical answers, so a refusal never tells a key holder which keys exist.
+A 401's reason is for your records only. A client sees `auth_key_invalid` or `auth_session_expired` with an empty `Reason`, and an unknown key, an expired key and a retired previous secret get byte-identical answers, so a refusal never tells a key holder which keys exist.

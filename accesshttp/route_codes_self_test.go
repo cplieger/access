@@ -1,7 +1,6 @@
 package accesshttp
 
 import (
-	"bytes"
 	"context"
 	"net/http"
 	"strconv"
@@ -27,7 +26,7 @@ func (e *env) aliceSession(t testing.TB) *http.Cookie {
 	return e.sessionCookie(t, "alice")
 }
 
-// at is a same-origin request for name with id as its {id} or {method}.
+// at is a same-origin request for name with id as its {id}.
 func (e *env) at(t testing.TB, name, id, body string, cookies ...*http.Cookie) *http.Request {
 	t.Helper()
 	return requestFor(e.route(t, name), id, body, cookies...)
@@ -111,21 +110,6 @@ func (e *env) registerFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.
 	return finish(e.route(t, "authPasskeyRegisterFinish"), pc.ID, body, cookie)
 }
 
-// passkeySession signs name in with dev through the Service and returns
-// the session cookie, whose AuthMethod is passkey.
-func (e *env) passkeySession(t testing.TB, dev *accesstest.PasskeyDevice) *http.Cookie {
-	t.Helper()
-	pc, err := e.svc.PasskeyLoginBegin(t.Context(), account.Client{Secure: true}, testOriginOf(t))
-	if err != nil {
-		t.Fatalf("PasskeyLoginBegin: %v", err)
-	}
-	in, err := e.svc.PasskeyLoginFinish(t.Context(), account.Client{Secure: true}, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
-	if err != nil {
-		t.Fatalf("PasskeyLoginFinish: %v", err)
-	}
-	return e.cookie(in.Token)
-}
-
 // closing is a scenario whose request is built, then the Service closes.
 func closing(opts envOptions, build func(t *testing.T, e *env) *http.Request) scenario {
 	return scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
@@ -182,17 +166,6 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 	})
 	out[scenarioKey{"authProfile", access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authProfile", profile(t, "two\nlines"), e.aliceSession(t))
-	}}
-
-	const reenable = "authMethodReenable"
-	out[scenarioKey{reenable, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.at(t, reenable, string(access.MethodPassword), "", e.aliceSession(t))
-	}}
-	out[scenarioKey{reenable, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
-		return e.at(t, reenable, string(access.MethodPasskey), "", e.aliceSession(t))
-	})
-	out[scenarioKey{reenable, access.CodeMethodNotLocked}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		return e.at(t, reenable, string(access.MethodPasskey), "", e.aliceSession(t))
 	}}
 
 	const stepUp = "authStepUpPassword"
@@ -470,6 +443,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	// alice is signed in, which it would hold at enrol_needs_known_device.
 	rule := &atomic.Bool{}
 	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: with(passkeys, flag(rule, func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin })), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
+		e.provedTwoFactors(t, "alice")
 		rule.Store(true)
 		e.holdBudget(t)
 	})}
@@ -537,6 +511,10 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{create, access.CodeUnknownScope}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, create, keyBody(t, "ci", "unlisted"), e.aliceSession(t))
 	}}
+	out[scenarioKey{create, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.aliceSession(t)
+		return e.post(t, create, keyBody(t, "ci"), e.codeSteppedUp(t, "alice"))
+	}}
 	renameOwn := func(name string) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			cookie := e.aliceSession(t)
@@ -557,6 +535,11 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", cookie)
 	}
 	out[scenarioKey{rotate, access.CodeSessionExpired}] = scenario{opts: ends, arrange: rotateOwn}
+	out[scenarioKey{rotate, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.aliceSession(t)
+		k := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice"))
+	}}
 	out[scenarioKey{rotate, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: rotateOwn}
 	out[scenarioKey{rotate, access.CodeUnavailable}] = closing(envOptions{}, rotateOwn)
 	out[scenarioKey{rotate, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {

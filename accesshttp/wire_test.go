@@ -141,11 +141,11 @@ func TestViewsCarryEveryField(t *testing.T) {
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
 	me := account.Me{
 		User: user, Methods: methods, CanLinkOIDC: true, SSOOnly: true, SingleUser: true,
-		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
+		Current: account.CurrentSession{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
 	}
 	wantMe := MeResponse{
 		User: wantUser, Methods: wantMethods, CanLinkOIDC: true, SSOOnly: true, Owner: true, SingleUser: true,
-		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
+		Session: CurrentSessionView{ID: "sess", Method: access.MethodPasskey, AuthTime: at(1), StepUpTime: at(4), IdleDeadline: at(2), AbsoluteDeadline: at(3)},
 	}
 	wantSignedIn := SignedInResponse{User: wantUser, SessionID: "sess", RecoveryCode: "ABCD-EFGH-JKMN-PQRS", CloneWarning: true}
 	listed := account.ListedUser{User: *user, KeyLineage: []int64{3, 5}, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, TemporaryPasswordExpiresAt: at(4)}
@@ -164,12 +164,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3),
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4),
 	}
 	timeouts := access.SessionTimeouts{Idle: 4 * time.Hour, Absolute: 10 * time.Hour}
 	wantSession := SessionView{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", Method: access.MethodPasskey,
-		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true,
+		CreatedAt: at(1), LastActivity: at(2), AuthTime: at(3), StepUpTime: at(4), IdleDeadline: at(6), AbsoluteDeadline: at(11), Current: true,
 	}
 	state := account.State{
 		SetupRequired: true, PasswordLogin: true, Passkeys: true, OIDCProvider: "Authelia", Secure: true, HTTPSOrigin: "https://app.example.com",
@@ -195,10 +195,10 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantRotated := wantKey
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
 	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
-		Purpose: access.PurposeInvite, Role: access.RoleUser, IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
+		Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
 	}}
 	wantToken := TokenView{
-		Purpose: access.PurposeInvite, Role: access.RoleUser, IssuedByKey: 5, IssuerLineage: []int64{3, 5},
+		Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, IssuerLineage: []int64{3, 5},
 		CreatedAt: at(1), ExpiresAt: at(5),
 	}
 	logPage := account.LogPage{
@@ -208,7 +208,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			Event: account.Event{
 				At: at(1), Kind: account.EventSSOModeChanged, Method: access.MethodPasskey, Role: access.RoleUser,
 				SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Seq: 11, Trusted: true,
-				IssuerUserID: 6, SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
+				SSOMode: account.SSOOnly, PreviousSSOMode: account.SSOForLinked,
 				Actor: account.EventActor{SessionID: "sess", OutOfBand: "cli", UserID: 3, KeyID: 4},
 			},
 		}},
@@ -217,7 +217,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantLogPage := SecurityLogView{
 		Entries: []LogEntryView{{
 			Seq: 11, At: at(2), OccurredAt: at(1), Class: account.LogClassChange, Kind: "sso_mode_changed",
-			IssuerUserID: 6, SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
+			SSOMode: account.SSONameOnly, PreviousSSOMode: account.SSONameForLinked,
 			IP: "192.0.2.9", Method: access.MethodPasskey, Role: access.RoleUser, Detail: "d",
 			SessionIDs: []string{"s1", "s2"}, UserID: 7, KeyID: 5, PasskeyID: 2, Trusted: true,
 			Actor: LogActorView{SessionID: "sess", OutOfBand: "cli", Label: "laptop", UserAgent: "Firefox", KeySuffix: "wxyz", UserID: 3, KeyID: 4},

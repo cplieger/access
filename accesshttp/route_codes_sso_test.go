@@ -34,6 +34,10 @@ func ssoScenarios() map[scenarioKey]scenario {
 		return r
 	}}
 	out[scenarioKey{apply, access.CodeBadRequest}] = scenario{arrange: byRoot(apply, `{"mode":"nope"}`)}
+	out[scenarioKey{apply, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.rootSession(t)
+		return e.at(t, apply, "", body, e.codeSteppedUp(t, "root"))
+	}}
 	return out
 }
 
@@ -49,7 +53,7 @@ func TestSSOReadinessRefusalIsApplysAnswer(t *testing.T) {
 		want    ReadinessRefusal
 	}{
 		{name: "provider_off", mode: "for_linked", want: ReadinessRefusal{Code: access.CodeOIDCUnavailable}},
-		{name: "owner_without_local_method", mode: "only", want: ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsLocalMethod}, arrange: func(t *testing.T, e *env) {
+		{name: "owner_without_local_method", mode: "only", want: ReadinessRefusal{Code: access.CodeForbidden, Reason: account.ReasonOwnerNeedsBreakGlass}, arrange: func(t *testing.T, e *env) {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			root := e.user(t, "root")
 			root.PasswordHash = access.Hash{}

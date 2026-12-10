@@ -77,10 +77,10 @@ func fastHasher(t testing.TB) *access.Hasher {
 	return h
 }
 
-// accept redeems an invite for name with goodPassword.
-func (f *fixture) accept(t testing.TB, token access.Secret, name string) (account.SignedIn, error) {
+// accept redeems an invite with goodPassword.
+func (f *fixture) accept(t testing.TB, token access.Secret) (account.SignedIn, error) {
 	t.Helper()
-	return completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Username: name, Password: access.NewSecret(goodPassword)}))
+	return completed(f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: token, Password: access.NewSecret(goodPassword)}))
 }
 
 func TestUpdateUser(t *testing.T) {
@@ -322,11 +322,11 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			op1 := w.f.sessionPrincipal(t, holder, time.Now())
 			root := w.f.mint(t, account.As(op1), holder.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers, scopeKeys}})
 			child := w.f.mint(t, account.As(root.p), holder.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
-			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, access.RoleUser, 0)
+			invite, err := w.f.svc.CreateInvite(t.Context(), child.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite from the child = %v", err)
 			}
-			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, access.RoleUser, 0); err != nil {
+			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
 			session := seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
@@ -350,7 +350,7 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			if len(live) != 1 || !live[0].Hash.Equal(session.Hash) {
 				t.Errorf("after the %s %d tokens live, want only the session-issued invite", op, len(live))
 			}
-			if _, err := w.f.accept(t, invite.Plaintext, "invited"); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := w.f.accept(t, invite.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("the child's invite after the %s = %v, want access.ErrTokenInvalid", op, err)
 			}
 			updates := map[int]bool{}
@@ -380,7 +380,7 @@ func TestSingleOwnerRefusesAdminOps(t *testing.T) {
 		},
 		"DeleteUser": func() error { return w.f.svc.DeleteUser(t.Context(), w.pr, w.alice.ID) },
 		"CreateInvite": func() error {
-			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, access.RoleUser, 0)
+			_, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			return err
 		},
 	}

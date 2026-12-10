@@ -107,6 +107,17 @@
       "arm": "signed_in"
     },
     {
+      "name": "credential_set",
+      "fields": [
+        {
+          "name": "recovery_code",
+          "optional": true
+        }
+      ],
+      "optional": true,
+      "arm": "credential_set"
+    },
+    {
       "name": "recovery_code",
       "optional": true,
       "arm": "waiting_approval"
@@ -122,13 +133,13 @@
       "name": "token"
     },
     {
-      "name": "username"
-    },
-    {
       "name": "password"
     }
   ],
   "InviteRequest": [
+    {
+      "name": "username"
+    },
     {
       "name": "role",
       "values": [
@@ -250,6 +261,10 @@
       "fields": [
         {
           "name": "auth_time",
+          "optional": true
+        },
+        {
+          "name": "step_up_time",
           "optional": true
         },
         {
@@ -457,10 +472,6 @@
       "name": "username"
     },
     {
-      "name": "password",
-      "optional": true
-    },
-    {
       "name": "role",
       "values": [
         "admin",
@@ -569,12 +580,23 @@
       "name": "password"
     }
   ],
+  "PendingAttemptRequest": [
+    {
+      "name": "attempt"
+    }
+  ],
   "PendingCreateRequest": [
+    {
+      "name": "attempt"
+    },
     {
       "name": "username"
     }
   ],
   "PendingLinkByAdminRequest": [
+    {
+      "name": "attempt"
+    },
     {
       "name": "username"
     },
@@ -583,6 +605,9 @@
     }
   ],
   "PendingLinkResponse": [
+    {
+      "name": "attempt"
+    },
     {
       "name": "issuer"
     },
@@ -630,7 +655,7 @@
             "auth_invalid_credentials",
             "auth_key_invalid",
             "auth_recent_auth_required",
-            "auth_session_required",
+            "person_required",
             "auth_scope_required",
             "auth_key_required",
             "auth_https_required",
@@ -658,7 +683,6 @@
             "auth_last_method",
             "auth_identity_taken",
             "auth_already_linked",
-            "auth_method_not_locked",
             "auth_cross_origin",
             "auth_duplicate_credential",
             "auth_unknown_scope",
@@ -1003,10 +1027,6 @@
           "optional": true
         },
         {
-          "name": "issuer_user_id",
-          "optional": true
-        },
-        {
           "name": "trusted",
           "optional": true
         }
@@ -1040,6 +1060,10 @@
     },
     {
       "name": "auth_time",
+      "optional": true
+    },
+    {
+      "name": "step_up_time",
       "optional": true
     },
     {
@@ -1086,15 +1110,6 @@
     },
     {
       "name": "password"
-    }
-  ],
-  "SetupPasskeyBeginRequest": [
-    {
-      "name": "token",
-      "optional": true
-    },
-    {
-      "name": "username"
     }
   ],
   "SetupPasswordRequest": [
@@ -1230,6 +1245,17 @@
       ],
       "optional": true,
       "arm": "pending"
+    },
+    {
+      "name": "credential_set",
+      "fields": [
+        {
+          "name": "recovery_code",
+          "optional": true
+        }
+      ],
+      "optional": true,
+      "arm": "credential_set"
     }
   ],
   "SignedInResponse": [
@@ -1406,38 +1432,6 @@
       "optional": true
     }
   ],
-  "TemporaryPasswordOptions": [
-    {
-      "name": "ttl_hours",
-      "optional": true
-    },
-    {
-      "name": "revoke_passkeys",
-      "optional": true
-    },
-    {
-      "name": "keep_keys",
-      "optional": true
-    }
-  ],
-  "TemporaryPasswordResponse": [
-    {
-      "name": "expires_at"
-    },
-    {
-      "name": "password"
-    },
-    {
-      "name": "https_origin",
-      "optional": true
-    },
-    {
-      "name": "dormant"
-    },
-    {
-      "name": "password_kept"
-    }
-  ],
   "TicketRequest": [
     {
       "name": "ticket"
@@ -1479,6 +1473,10 @@
       ],
       "optional": true,
       "open": true
+    },
+    {
+      "name": "username",
+      "optional": true
     },
     {
       "name": "issuer_lineage",

@@ -20,12 +20,14 @@ import (
 )
 
 // RFC 9700 §4.12 and RFC 9110 §15.4.8: a 307 or 308 resends the POST body,
-// which carries the code, the PKCE verifier and the client secret, so the
-// token call follows no redirect whatever the app's CheckRedirect says. The
-// app's transport, with its TLS settings, and its Timeout still carry it.
+// which carries the code, the PKCE verifier and the client secret, and a
+// 301, 302 or 303 sends the client on to an address the provider picked
+// (RFC 9110 §15.4.2 to §15.4.4), so the token call follows no redirect
+// whatever the app's CheckRedirect says. The app's transport, with its TLS
+// settings, and its Timeout still carry it.
 func TestTokenExchangeFollowsNoRedirect(t *testing.T) {
 	t.Parallel()
-	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
 		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			t.Parallel()
 			var moved, front atomic.Int32

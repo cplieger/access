@@ -12,7 +12,7 @@ access is built for a Go service that owns its login pages and its database.
 
 - Every sign-in path, password, passkey, OIDC, invite, self-registration and first-user setup, runs through one admission path, which checks the rate limits before any password is hashed.
 - Passwords hash with Argon2id at OWASP's parameters. When every `Hasher` is given the same `HashBudget`, that bound is process-wide. With no `HashBudget`, each `Hasher` has its own budget of four derivations. An unknown username costs the same work as a wrong password.
-- Repeated wrong passwords lock the method durably: after 100 consecutive failures for one account, method and trust context, that method is locked in that context until the user, signed in another way, re-enables it. A browser that signed in before keeps its own context, so a stranger's guesses do not lock the account's holder out.
+- Repeated wrong passwords lock the method durably: after 100 consecutive failures for one account, method and trust context, that method is locked in that context until it is bound again: a new password, authenticator app or recovery code, which ends its locks in every context. A browser that signed in before keeps its own context, so a stranger's guesses do not lock the account's holder out.
 - Your store keeps only the SHA-256 hash of each 256-bit random session token. The session cookie holds only the token, and the cookies that carry state are sealed with AES-256-GCM.
 - A password sign-in from a user with an authenticator app asks for its code or a passkey before any session exists, and under `RequireSecondFactor` every password sign-in proves or binds a second factor. A recovery code or an admin's single-use temporary password lets a person back in.
 - Passkey ceremonies accept only your exact origin by default.
@@ -127,7 +127,7 @@ func main() {
 	for _, rt := range routes.Routes() {
 		mux.Handle(rt.Method+" "+rt.Path, rt.Handler)
 	}
-	app, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError},
+	app, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError, Origins: svc.Origins},
 		[]gate.Route{{Name: "me", Method: http.MethodGet, Path: "/api/me", Class: gate.Session}},
 		map[string]http.Handler{"me": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			p, _ := gate.Principal(r.Context()) // the session the gate admitted
@@ -190,7 +190,7 @@ access hardens the building blocks, and the security of your service depends on 
 - Each password hash has its own random salt. Password hashes, API keys and tokens are compared in constant time.
 - The default cookie carries the `__Host-` prefix with the Secure, HttpOnly and SameSite=Lax attributes, `Path=/` and no `Domain`, on every request.
 - API keys are read from the `Authorization: Bearer` header only, never from a URL query parameter.
-- Every unsafe-method route applies Go's `http.CrossOriginProtection` itself, whatever your own middleware does.
+- Every unsafe-method route checks that the request came from your app's own origin itself, whatever your own middleware does: `Sec-Fetch-Site: same-origin`, or an `Origin` that exactly matches one of your configured origins.
 - `Config.Bypass` grants a synthetic admin user, whose ID is 0 and names no stored user, to every request while its callback returns true. `account` refuses every write made under it. Keep it off in production.
 - When hosts you do not control share your relying-party domain, keep the default exact origin. [Passkeys](docs/webauthn.md#the-origin-policy) explains `AllowSubdomains` and `Origins`.
 - Three rules stay with you. Guard every route of your own with `access/gate`, set `ClientAddr.Secure` from where TLS ends ([Authenticator configuration](docs/configuration.md#authenticator-configuration)), and keep the store contract. [Implementing the store](docs/storage.md) states the contract, and `accesstest.StoreContract` checks it.
@@ -206,7 +206,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 
 - Several processes over one store. Every read-check-write decision runs inside one store transaction, but the rate limiter's windows, the pending passkey ceremonies and the pending sign-ins and enrolments live in the process, so run one process per store.
 - Page rendering. The browser client renders nothing.
-- A CSRF token, because Go's `http.CrossOriginProtection` refuses cross-origin state-changing requests without needing one.
+- A CSRF token, because every unsafe route refuses a request that does not prove it came from your app's own origin, without needing one.
 - OIDC token refresh, a registry of several providers, back-channel logout and the userinfo endpoint.
 - WebAuthn metadata-service verification, attestation conveyance, filtering authenticators by AAGUID, and the passkey well-known endpoints.
 - Role hierarchies and permission sets. Each user has one role, and `HasRole` passes when it matches the role a route needs or when the user is an admin.

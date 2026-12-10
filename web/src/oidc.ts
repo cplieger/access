@@ -81,13 +81,24 @@ export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkRespons
 /**
  * Asks the IdP to sign the pending identity in again, so a link may use it: navigate to the
  * answer's URL, which returns to the sign-in page with oidc=confirmed and the renewed pending
- * state. Run it when pendingLink answers fresh false, or a submit answers confirm_required.
+ * state, under the same attempt. Run it when pendingLink answers fresh false, or a submit answers
+ * confirm_required. attempt is pendingLink's answer for the identity the page shows; another
+ * attempt's answers auth_not_found.
  */
-export function confirmPendingLink(c: AuthClient): Promise<ApiResult<OIDCStartResponse>> {
-  return c.oidcStartConfirm();
+export function confirmPendingLink(
+  c: AuthClient,
+  attempt: string,
+): Promise<ApiResult<OIDCStartResponse>> {
+  return c.oidcStartConfirm({ attempt });
 }
 
-/** Links the pending IdP identity to the signed-in user and returns the updated user. */
-export function completePendingLink(c: AuthClient): Promise<ApiResult<MeResponse>> {
-  return c.oidcLinkPending();
+/**
+ * Links the pending IdP identity named by attempt, pendingLink's answer, to the signed-in user and
+ * returns the updated user; another attempt's answers auth_not_found.
+ */
+export function completePendingLink(
+  c: AuthClient,
+  attempt: string,
+): Promise<ApiResult<MeResponse>> {
+  return c.oidcLinkPending({ attempt });
 }

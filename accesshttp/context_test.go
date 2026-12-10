@@ -99,9 +99,6 @@ func passthroughCases() []passthroughCase {
 		{name: "setup_password", route: "authSetupPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			return serve(t, e, "authSetupPassword", e.post(t, "authSetupPassword", setupPasswordBody(t, "")))
 		}},
-		{name: "setup_passkey", route: "authSetupPasskeyFinish", opts: passkeys, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			return serve(t, e, "authSetupPasskeyFinish", e.setupFinish(t, "", nil, nil))
-		}},
 		{name: "login_password", route: "authLoginPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.createUser(t, "alice", access.RoleUser)
 			return serve(t, e, "authLoginPassword", e.post(t, "authLoginPassword", signInBody(t, "alice")))
@@ -122,14 +119,14 @@ func passthroughCases() []passthroughCase {
 			e.signInFlow(t, b, idp, "")
 			e.confirmIn(t, b)
 			rt := e.route(t, "authOIDCLinkPending")
-			return b.send(rt, request(rt, ""))
+			return b.send(rt, request(rt, attemptBody(t, b.attempt(t, e))))
 		}},
 		{name: "oidc_create_pending", route: "authOIDCCreatePending", opts: provisioning, run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
 			rt := e.route(t, "authOIDCCreatePending")
-			r := request(rt, jsonBody(t, PendingCreateRequest{Username: "alice_2"}))
-			r.AddCookie(e.notLinkedCookie(t))
+			pending := e.notLinkedCookie(t)
+			r := request(rt, jsonBody(t, PendingCreateRequest{Attempt: e.attemptOf(t, pending), Username: "alice_2"}), pending)
 			return serve(t, e, "authOIDCCreatePending", r)
 		}},
 		{name: "oidc_link_by_admin", route: "authOIDCLinkByAdmin", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
@@ -137,7 +134,7 @@ func passthroughCases() []passthroughCase {
 			return serve(t, e, "authOIDCLinkByAdmin", e.adminLink(t, "alice", secret.Reveal(), true))
 		}},
 		{name: "invite_accept", route: "authInviteAcceptPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {
-			body := inviteBody(t, e.invite(t), "bob", testPassword)
+			body := inviteBody(t, e.invite(t), testPassword)
 			return serve(t, e, "authInviteAcceptPassword", e.post(t, "authInviteAcceptPassword", body))
 		}},
 		{name: "step_up_password", route: "authStepUpPassword", run: func(t *testing.T, e *env) *httptest.ResponseRecorder {

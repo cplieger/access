@@ -78,8 +78,8 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 			w := e.sessionFlow(t, b, idp, route, "/settings", func() {
 				b.jar.SetCookies(b.app, []*http.Cookie{e.sessionCookie(t, "bob")})
 			})
-			if loc := location(t, w); loc != "/settings?auth_error=auth_session_required" {
-				t.Errorf("callback Location %q, want /settings?auth_error=auth_session_required", loc)
+			if loc := location(t, w); loc != "/settings?auth_error=person_required" {
+				t.Errorf("callback Location %q, want /settings?auth_error=person_required", loc)
 			}
 			session, device := e.names()
 			if cookieNamed(w, session) != nil || cookieNamed(w, device) != nil {
@@ -104,8 +104,8 @@ func TestOIDCCallbackInitiatingSession(t *testing.T) {
 			}
 			cb := authorize(t, idp, e.startSession(t, b, route, "/settings"))
 			w := e.callbackWithoutSession(t, b, cb)
-			if loc := location(t, w); loc != "/settings?auth_error=auth_session_required" {
-				t.Errorf("callback Location %q, want /settings?auth_error=auth_session_required", loc)
+			if loc := location(t, w); loc != "/settings?auth_error=person_required" {
+				t.Errorf("callback Location %q, want /settings?auth_error=person_required", loc)
 			}
 			for _, c := range w.Result().Cookies() {
 				if c.MaxAge >= 0 {

@@ -36,7 +36,7 @@ const (
 	EventUserCreated         EventKind = "user_created"
 	EventInviteIssued        EventKind = "invite_issued"
 	EventMethodLocked        EventKind = "method_locked"    // a failure counter reached the cap; reported by the sweep, or by the Update that clears an unreported lock
-	EventMethodReenabled     EventKind = "method_reenabled" // ReenableMethod, or a correct secret, cleared a reported lock, after its commit
+	EventMethodReenabled     EventKind = "method_reenabled" // a binding of the method ended a lock, or a correct secret its own reported one, after its commit
 	EventOwnerSet            EventKind = "owner_set"
 	EventOwnerRemoved        EventKind = "owner_removed"
 	EventSSOModeChanged      EventKind = "sso_mode_changed"
@@ -54,13 +54,11 @@ const (
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
 	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended, and EventRoleSyncSkipped one it
-	// left because the claim was unreadable.
-	EventRoleSynced      EventKind = "role_synced"
-	EventRoleSyncSkipped EventKind = "role_sync_skipped"
-	EventTOTPAdded       EventKind = "totp_added"
-	EventTOTPReplaced    EventKind = "totp_replaced"
-	EventTOTPRemoved     EventKind = "totp_removed"
+	// the user's sessions the change ended.
+	EventRoleSynced   EventKind = "role_synced"
+	EventTOTPAdded    EventKind = "totp_added"
+	EventTOTPReplaced EventKind = "totp_replaced"
+	EventTOTPRemoved  EventKind = "totp_removed"
 	// EventRecoveryCodeIssued is a recovery code a binding issued,
 	// EventRecoveryCodeUsed one a pending enrolment's finish spent, and
 	// EventRecoveryCodeReplaced one RegenerateRecoveryCode drew in place of
@@ -123,7 +121,6 @@ var eventKinds = [...]struct {
 	{EventTemporaryPasswordUsed, LogClassSession},
 	{EventOIDCNotAdmitted, LogClassSession},
 	{EventRoleSynced, LogClassChange},
-	{EventRoleSyncSkipped, LogClassChange},
 	{EventTOTPAdded, LogClassChange},
 	{EventTOTPReplaced, LogClassChange},
 	{EventTOTPRemoved, LogClassChange},
@@ -163,22 +160,16 @@ type Event struct {
 	Kind   EventKind
 	Method access.Method // sign-in, step-up, lock, re-enable and a refused second step
 	// Role is the new role of an EventRoleChanged or EventRoleSynced, the
-	// kept one of an EventRoleSyncSkipped, the created user's of an
-	// EventUserCreated and the invite's of an EventInviteIssued.
+	// created user's of an EventUserCreated and the invite's of an
+	// EventInviteIssued.
 	Role       access.Role
 	SessionIDs []string // sessions ended or rotated
 	Actor      EventActor
 	UserID     int64 // the account the event is about (target)
-	// KeyID is the key of a key event, the issuing key of an
-	// invite-accepting EventUserCreated whose token a key issued, and of a
-	// temporary password an EventTemporaryPasswordWithdrawn withdrew or an
-	// admin link's EventOIDCLinked spent.
+	// KeyID is the key of a key event, and the issuing key of an
+	// invite-accepting EventUserCreated whose token a key issued.
 	KeyID     int64
 	PasskeyID int64 // passkey events
-	// IssuerUserID is the user whose session issued the temporary password
-	// of an EventTemporaryPasswordWithdrawn or an admin link's
-	// EventOIDCLinked; it and KeyID are zero for one issued out of band.
-	IssuerUserID int64
 	// SSOMode and PreviousSSOMode are an EventSSOModeChanged's new and old
 	// stored mode.
 	SSOMode, PreviousSSOMode SSOMode

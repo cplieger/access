@@ -32,7 +32,8 @@ import (
 )
 
 // TestOpCodesFromProducers holds opAnswers against each route's serve
-// function: every error chain it can return or hand (*Handler).refusal,
+// function, with prepare's plain refusal on every route not plainOK:
+// every error chain it can return or hand (*Handler).refusal,
 // followed through the module up to the app's Policy and mapped through
 // classify, answers a listed code and Reason, or one in its code's open
 // family, or is refuted; every listed code, reason and open
@@ -72,6 +73,9 @@ func TestOpCodesFromProducers(t *testing.T) {
 				t.Errorf("%s can return %s, which the error table does not name", s.name, chainString(c))
 			}
 		})
+		if !s.plainOK {
+			addProduced(produced, access.CodeHTTPSRequired, "", "prepare")
+		}
 		listed := listedAnswers(s)
 		for code, reasons := range produced {
 			rs, ok := listed[code]
@@ -375,16 +379,18 @@ var refutedReasons = func() []refutedReason {
 		}
 	}
 	add(access.CodeForbidden, "single_owner", singleOwnerRefuted,
-		"authSetupPassword", "authSetupPasskeyFinish", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
+		"authSetupPassword", "authRegisterPassword", "authRegisterPasskeyBegin", "authRegisterPasskeyFinish",
 		"authKeys", "authKeyCreate", "authKeyRename", "authKeyRotate", "authKeyRevoke", "authAdminKeys", "authAdminKeyRevoke",
-		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink", "authAdminOIDCRelink",
-		"authAdminTemporaryPassword", "authAdminSecondFactorReset", "authAdminTokens", "authAdminSecurityLog")
+		"authAdminUsers", "authAdminUserDelete", "authAdminOwner", "authAdminSSOReadiness", "authAdminOIDCUnlink",
+		"authAdminTokens", "authAdminSecurityLog")
 	add(access.CodeForbidden, "owner_role", ownerRoleRefuted,
-		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
+		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
-		"authAdminOIDCUnlink", "authAdminOIDCRelink", "authAdminTemporaryPassword", "authAdminSecondFactorReset")
+		"authAdminOIDCUnlink")
 	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
+	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+		"authOIDCStartConfirm")
 	return out
 }()
 
@@ -407,12 +413,12 @@ var refuted = []struct {
 	{route: "authKeyCreate", code: access.CodeNotFound, invariant: "serveKeyCreate passes account.As(c.p), which is never out of band, so admitMinter picks OpCreateOwnKey and the ErrNotFound arm for OpCreateKeyFor in authorizeMint cannot run"},
 	{route: "authOIDCStartSignIn", code: access.CodeBadRequest, invariant: "the sign-in query decode's signInTarget replaces a redirect over access.MaxOIDCRedirectBytes with /, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
 	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts, and the engine's begin skips its Sec-Fetch-Site check for a sign-in"},
-	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
-	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "sessionFlowRequest refuses a Sec-Fetch-Site other than same-origin before the start, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
-	{route: "authOIDCStartConfirm", code: access.CodeBadRequest, invariant: "OIDCStartConfirm begins the confirm intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
-	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "serveOIDCStartConfirm refuses a Sec-Fetch-Site other than same-origin before OIDCStartConfirm, whose subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
-	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "serveInviteAcceptOIDC refuses a Sec-Fetch-Site other than same-origin before AcceptInviteOIDCBegin, whose request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
-	{route: "authOIDCCallback", code: access.CodeUsernameTaken, invariant: "oidcInvite reads the name inside the Update that creates the account and commits nothing when it is taken, so acceptIn's ErrUsernameTaken refusal of a store's CreateUser cannot fire on the callback under a serialisable Update"},
+	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
+	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
+	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
+	{route: "authOIDCStartRecover", code: access.CodeBadRequest, invariant: "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
+	{route: "authOIDCStartRecover", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartRecover's request is the recovery intent with no session, user, invite or subject, which checkBegin accepts"},
+	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm and its assertedIn refusal cannot run there"},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
 	{route: "authSetupPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
@@ -420,12 +426,12 @@ var refuted = []struct {
 	{route: "authRegisterPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "countRecoveryIn mints its NextEnrol with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginSetPassword", code: access.CodeSecondFactorRequired, invariant: "stagePassword mints its NextEnrol with unknownDevice false, since a temporary password is the issuer's trust and its step 1 reads no device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
-	{route: "authSetupPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authOIDCLinkByAdmin", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
+	{route: "authOIDCCreatePending", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authRegisterPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authLoginSetPassword", leaf: modulePath + ".ErrHashInvalid", invariant: "chosenPassword verifies against the ticket's temporary-password hash, which step 1 verified on the same Hasher, whose parameters never change, so Verify's costlier-hash ErrHashInvalid arm cannot fire there"},
@@ -436,6 +442,7 @@ var refuted = []struct {
 	{route: "authOIDCStartStepUp", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authInviteAcceptOIDC", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 	{route: "authOIDCStartConfirm", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
+	{route: "authOIDCStartRecover", leaf: modulePath + "/oidc.ErrConfigInvalid", invariant: oidcConfigRefuted},
 }
 
 const modulePath = "github.com/cplieger/access"
@@ -460,6 +467,7 @@ var producerErrors = map[string]error{
 	modulePath + ".InvalidCredentialError":               &access.InvalidCredentialError{Err: access.ErrAccountDisabled},
 	modulePath + ".ErrHashBusy":                          access.ErrHashBusy,
 	modulePath + ".ErrHTTPSRequired":                     access.ErrHTTPSRequired,
+	modulePath + ".ErrMixedCredentials":                  access.ErrMixedCredentials,
 	modulePath + ".ErrBreachCheckUnavailable":            access.ErrBreachCheckUnavailable,
 	modulePath + ".ErrAuthBackend":                       access.ErrAuthBackend,
 	modulePath + ".ErrTokenInvalid":                      access.ErrTokenInvalid,
@@ -491,12 +499,12 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrLastMethod":                account.ErrLastMethod,
 	modulePath + "/account.ErrOIDCIdentityTaken":         account.ErrOIDCIdentityTaken,
 	modulePath + "/account.ErrAlreadyLinked":             account.ErrAlreadyLinked,
-	modulePath + "/account.ErrMethodNotLocked":           account.ErrMethodNotLocked,
 	modulePath + "/account.ErrDuplicateCredential":       account.ErrDuplicateCredential,
 	modulePath + "/account.ErrUnknownScope":              account.ErrUnknownScope,
 	modulePath + "/account.ErrPasskeysUnavailable":       account.ErrPasskeysUnavailable,
 	modulePath + ".ErrCeremonyInvalid":                   access.ErrCeremonyInvalid,
 	modulePath + "/account.ErrOIDCUnavailable":           account.ErrOIDCUnavailable,
+	modulePath + "/account.ErrOIDCMultiFactorUnset":      account.ErrOIDCMultiFactorUnset,
 	modulePath + "/account.ErrSessionGone":               account.ErrSessionGone,
 	modulePath + "/account.ErrPendingTooLarge":           account.ErrPendingTooLarge,
 	modulePath + "/account.ErrConfirmRequired":           account.ErrConfirmRequired,
@@ -512,7 +520,9 @@ var producerErrors = map[string]error{
 	modulePath + "/account.MalformedError":               &account.MalformedError{Field: "code"},
 	modulePath + "/account.ErrSecondFactorProofRequired": account.ErrSecondFactorProofRequired,
 	modulePath + "/account.ErrLastSecondFactor":          account.ErrLastSecondFactor,
+	modulePath + "/account.ErrOwnerNeedsBreakGlass":      account.ErrOwnerNeedsBreakGlass,
 	modulePath + "/account.ErrSecondFactorHeld":          account.ErrSecondFactorHeld,
+	modulePath + "/account.ErrOIDCAssurance":             account.ErrOIDCAssurance,
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,
 	modulePath + "/account.ErrTOTPDisabled":              account.ErrTOTPDisabled,
 	modulePath + "/account.ErrSecondFactorUnavailable":   account.ErrSecondFactorUnavailable,

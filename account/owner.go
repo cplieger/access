@@ -65,8 +65,10 @@ func singleUserFit(users []access.User) (*access.User, error) {
 // markOwners is New's owner marking. A single-user store must fit
 // (singleUserFit), and its one enabled admin alone keeps the flag. A
 // multi-user store with users and no owner marks its earliest enabled admin,
-// preferring one with a local method. Each flag written is journalled by
-// actorMigration, and a flag that already holds is not written.
+// preferring one holding the break-glass path, and with none logs an ERROR
+// naming the host remediation; New starts either way. Each flag written is
+// journalled by actorMigration, and a flag that already holds is not
+// written.
 func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:gocritic // hugeParam: New's one Rules value
 	var bare *access.User
 	err := s.change(ctx, by(OutOfBand(actorMigration)), func(tx Tx, j *journal) error {
@@ -75,14 +77,14 @@ func (s *Service) markOwners(ctx context.Context, r opRules) error { //nolint:go
 		return err
 	})
 	if err == nil && bare != nil {
-		s.logger().Warn("account: the owner holds no password or passkey; add one from a single sign-on session, or, if admission refuses it, issue it a temporary password at the admin socket",
+		s.logger().Error("account: the owner lacks the break-glass path, a password with an authenticator app or a recovery code; issue it a temporary password at the admin socket",
 			"user_id", bare.ID)
 	}
 	return err
 }
 
 // markOwnersIn is markOwners inside tx. bare is the owner it marked when
-// that owner holds no local method.
+// that owner lacks the break-glass path.
 func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules) (bare *access.User, err error) { //nolint:gocritic // hugeParam: New's one Rules value
 	users, err := tx.ListUsers(ctx)
 	if err != nil || len(users) == 0 {
@@ -98,14 +100,14 @@ func (s *Service) markOwnersIn(ctx context.Context, tx Tx, j *journal, r opRules
 	if slices.ContainsFunc(users, func(u access.User) bool { return isOwner(&u) }) {
 		return nil, nil
 	}
-	pick, local, err := s.pickOwner(ctx, tx, r, users)
+	pick, path, err := s.pickOwner(ctx, tx, r, users)
 	if err != nil {
 		return nil, err
 	}
-	if !local {
+	if !path {
 		bare = pick
 	}
-	return bare, s.writeOwner(ctx, tx, j, pick, true, OutOfBand(actorMigration), local)
+	return bare, s.writeOwner(ctx, tx, j, pick, true, OutOfBand(actorMigration), path)
 }
 
 // leaveOneFlag sets the owner flag on ownerID and clears it on every other
@@ -122,9 +124,9 @@ func (s *Service) leaveOneFlag(ctx context.Context, tx Tx, j *journal, users []a
 }
 
 // pickOwner is the enabled admin with the earliest CreatedAt, ties by
-// username, preferring one that holds a local method; local reports
-// whether the pick holds one. IDs are never read: a store may reuse them.
-func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, local bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// username, preferring one that holds the break-glass path; path reports
+// whether the pick holds it. IDs are never read: a store may reuse them.
+func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []access.User) (pick *access.User, path bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	var admins []*access.User
 	for i := range users {
 		if users[i].Enabled && users[i].Role == access.RoleAdmin {
@@ -138,7 +140,7 @@ func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []acces
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.Username, b.Username))
 	})
 	for _, u := range admins {
-		ok, err := s.holdsLocalMethod(ctx, tx, r, u)
+		ok, err := s.breakGlassIn(ctx, tx, r, u)
 		if err != nil || ok {
 			return u, ok, err
 		}
@@ -146,21 +148,10 @@ func (s *Service) pickOwner(ctx context.Context, tx Tx, r opRules, users []acces
 	return admins[0], false, nil
 }
 
-// holdsLocalMethod reports whether u holds a password or a passkey it signs
-// in with as an owner: held, allowed by r and unlocked, OIDC left out.
-func (s *Service) holdsLocalMethod(ctx context.Context, tx Tx, r opRules, u *access.User) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	st := MethodState{Rules: r.Rules, RPID: r.rpID()}
-	avail, err := s.availability(ctx, tx, st, u, credential{})
-	if err != nil {
-		return false, err
-	}
-	return avail.HasPassword || avail.PasskeyCount > 0, nil
-}
-
 // writeOwner stores u with its owner flag set to owner and journals
-// owner_set or owner_removed by a. An owner_set whose owner holds no local
-// method carries LogDetailOwnerNeedsLocalMethod.
-func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, local bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
+// owner_set or owner_removed by a. An owner_set whose owner lacks the
+// break-glass path (path false) carries LogDetailOwnerNeedsBreakGlass.
+func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.User, owner bool, a Actor, path bool) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	u.Owner = owner
 	u.UpdatedAt = s.now()
 	endRecoveries(u)
@@ -173,8 +164,8 @@ func (s *Service) writeOwner(ctx context.Context, tx Tx, j *journal, u *access.U
 		return nil
 	}
 	ev.Kind = EventOwnerSet
-	if !local {
-		j.addDetail(ev, LogDetailOwnerNeedsLocalMethod)
+	if !path {
+		j.addDetail(ev, LogDetailOwnerNeedsBreakGlass)
 		return nil
 	}
 	j.add(ev)
@@ -216,9 +207,9 @@ func (s *Service) Owner(ctx context.Context) (*access.User, error) {
 
 // SetOwner sets userID's owner flag for an owner's full session within
 // Rules().RecentAuth, or an out-of-band actor, under Policy (OpSetOwner),
-// and returns the user as committed. An owner needs an enabled admin with a
-// password or passkey it signs in with (owner_needs_local_method), and the
-// last enabled owner stays (last_owner). A refusal answers before existence
+// and returns the user as committed. An owner needs an enabled admin
+// holding the break-glass path, a passkey not counting
+// (owner_needs_break_glass), and the last enabled owner stays (last_owner). A refusal answers before existence
 // and writes nothing, as does the flag it already has. A new owner's
 // dormant temporary password is withdrawn, and an ex-owner now a dormant
 // user loses its sessions of a local method and its pending sign-ins.
@@ -273,12 +264,12 @@ func (s *Service) setOwnerIn(ctx context.Context, tx Tx, j *journal, r opRules, 
 		return target.Clone(), false, nil
 	}
 	if owner {
-		local, localErr := s.holdsLocalMethod(ctx, tx, r, target)
+		path, pathErr := s.breakGlassIn(ctx, tx, r, target)
 		switch {
-		case localErr != nil:
-			return nil, false, localErr
-		case !local || !target.Enabled || target.Role != access.RoleAdmin:
-			return nil, false, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsLocalMethod})
+		case pathErr != nil:
+			return nil, false, pathErr
+		case !path || !target.Enabled || target.Role != access.RoleAdmin:
+			return nil, false, refuse(&PolicyError{Op: OpSetOwner, Reason: ReasonOwnerNeedsBreakGlass})
 		}
 	}
 	if writeErr := s.writeOwner(ctx, tx, j, target, owner, a, true); writeErr != nil {

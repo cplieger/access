@@ -281,7 +281,10 @@ func newAppWorld(t *testing.T, pol account.Policy) *appWorld {
 	w.oidcFixture = newOIDCFixture(t, rigFor(t, "owner-subject"), pwOptions{
 		store: w.fs,
 		rules: func() account.Rules { return *w.rules.Load() },
-		edit:  func(c *account.Config) { c.Policy = pol },
+		edit: func(c *account.Config) {
+			c.Policy = pol
+			c.TOTP = account.TOTPConfig{Sealer: access.NewEphemeralSealer(), Issuer: testIssuer}
+		},
 	})
 	w.owner = passwordOwner(t, w.pwFixture, "root")
 	linkIdentity(t, w.mem, w.owner, w.rig.identity())
@@ -354,7 +357,7 @@ func TestSingleAndMultiUser(t *testing.T) {
 func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
 	plaintext, invite := access.NewOneTimeToken(access.PurposeInvite, time.Hour, time.Now())
-	invite.Role = access.RoleUser
+	invite.Role, invite.Username = access.RoleUser, "newbie"
 	if err := w.mem.CreateOneTimeToken(t.Context(), invite); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
@@ -371,11 +374,11 @@ func rowCreatingAccounts(t *testing.T, ap appPolicy) {
 			return err
 		}},
 		{name: "invite", run: func() error {
-			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, access.RoleUser, 0)
+			_, err := w.svc.CreateInvite(t.Context(), w.ownerP, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			return err
 		}},
 		{name: "accept_a_stored_invite", run: func() error {
-			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Username: "newbie", Password: access.NewSecret(goodPassword)})
+			_, err := w.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: plaintext, Password: access.NewSecret(goodPassword)})
 			return err
 		}},
 		{name: "enable_a_disabled_account", run: func() error {
@@ -559,12 +562,14 @@ func rowAnonymousBounds(t *testing.T, ap appPolicy) {
 }
 
 // rowSameEverywhere: the rows the table marks the same answer alike under
-// every Policy: RequireSecondFactor and OIDCAdmission are valid settings,
-// TOTP stays an owner's choice, and the owner mints its own key.
+// every Policy: RequireSecondFactor with its OIDCMultiFactor claim, for an
+// owner holding a password and TOTP, and OIDCAdmission, are valid
+// settings, TOTP stays an owner's choice, and the owner mints its own key.
 func rowSameEverywhere(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
+	storeTOTP(t, w.mem, w.owner)
 	for name, r := range map[string]account.Rules{
-		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin},
+		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 	} {
 		if err := w.svc.CheckRules(t.Context(), r); err != nil {
@@ -615,9 +620,11 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		allowed(t, "single: an out-of-band issue for the owner", err)
 		m, bob, carol := multiWorld(t)
 		_, err = m.svc.SetTemporaryPassword(t.Context(), account.As(m.ownerP), bob.User.ID, account.TemporaryPasswordOptions{})
-		allowed(t, "multi: an admin's issue for bob", err)
+		refusedFor(t, "multi: the owner's issue for bob", err, account.ReasonOutOfBandOnly)
 		_, err = m.svc.SetTemporaryPassword(t.Context(), account.As(carol), m.owner.ID, account.TemporaryPasswordOptions{})
-		refusedFor(t, "multi: an issue for the owner by an admin who is no owner", err, account.ReasonOwnerTarget)
+		refusedFor(t, "multi: an admin's issue for the owner", err, account.ReasonOutOfBandOnly)
+		_, err = m.svc.SetTemporaryPassword(t.Context(), socket, bob.User.ID, account.TemporaryPasswordOptions{})
+		allowed(t, "multi: an out-of-band issue for bob", err)
 		_, err = m.svc.SetTemporaryPassword(t.Context(), socket, m.owner.ID, account.TemporaryPasswordOptions{})
 		allowed(t, "multi: an out-of-band issue for the owner", err)
 	})
@@ -630,8 +637,9 @@ func TestPolicyRowsSingleAndMulti(t *testing.T) {
 		m, bob, carol := multiWorld(t)
 		storeTOTP(t, m.mem, bob.User)
 		storeTOTP(t, m.mem, m.owner)
-		allowed(t, "multi: an admin's reset of bob", m.svc.ResetSecondFactor(t.Context(), account.As(m.ownerP), bob.User.ID))
-		refusedFor(t, "multi: a reset of the owner by an admin who is no owner", m.svc.ResetSecondFactor(t.Context(), account.As(carol), m.owner.ID), account.ReasonOwnerTarget)
+		refusedFor(t, "multi: the owner's reset of bob", m.svc.ResetSecondFactor(t.Context(), account.As(m.ownerP), bob.User.ID), account.ReasonOutOfBandOnly)
+		refusedFor(t, "multi: an admin's reset of the owner", m.svc.ResetSecondFactor(t.Context(), account.As(carol), m.owner.ID), account.ReasonOutOfBandOnly)
+		allowed(t, "multi: an out-of-band reset of bob", m.svc.ResetSecondFactor(t.Context(), socket, bob.User.ID))
 		allowed(t, "multi: an out-of-band reset of the owner", m.svc.ResetSecondFactor(t.Context(), socket, m.owner.ID))
 	})
 	t.Run("delete_disable_demote", func(t *testing.T) {

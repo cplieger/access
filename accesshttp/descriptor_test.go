@@ -24,14 +24,14 @@ var wantClasses = map[string]struct {
 	scoped Class
 	scope  string // "admin", "users" or "keys"
 }{
-	"authState": {open: ClassPublic}, "authSetupPassword": {open: ClassPublic}, "authSetupPasskeyBegin": {open: ClassPublic},
-	"authSetupPasskeyFinish": {open: ClassPublic}, "authLoginPassword": {open: ClassPublic}, "authLoginPasskeyBegin": {open: ClassPublic},
+	"authState": {open: ClassPublic}, "authSetupPassword": {open: ClassPublic},
+	"authLoginPassword": {open: ClassPublic}, "authLoginPasskeyBegin": {open: ClassPublic},
 	"authLoginPasskeyFinish": {open: ClassPublic}, "authLogout": {open: ClassPublic}, "authOIDCStartSignIn": {open: ClassPublic},
-	"authOIDCStartLink": {open: ClassRecentAuth}, "authOIDCStartStepUp": {open: ClassSession}, "authOIDCStartConfirm": {open: ClassPublic}, "authOIDCCallback": {open: ClassPublic},
+	"authOIDCStartLink": {open: ClassRecentAuth}, "authOIDCStartStepUp": {open: ClassSession}, "authOIDCStartConfirm": {open: ClassPublic}, "authOIDCStartRecover": {open: ClassPublic}, "authOIDCCallback": {open: ClassPublic},
 	"authOIDCPending": {open: ClassPublic}, "authOIDCCreatePending": {open: ClassPublic}, "authOIDCLinkByAdmin": {open: ClassPublic}, "authOIDCLinkPending": {open: ClassRecentAuth}, "authOIDCUnlink": {open: ClassRecentAuth},
 	"authInviteAcceptPassword": {open: ClassPublic}, "authInviteAcceptOIDC": {open: ClassPublic},
 	"authRegisterPassword": {open: ClassPublic}, "authRegisterPasskeyBegin": {open: ClassPublic}, "authRegisterPasskeyFinish": {open: ClassPublic}, "authMe": {open: ClassSession},
-	"authProfile": {open: ClassSession}, "authMethodReenable": {open: ClassRecentAuth}, "authStepUpPassword": {open: ClassSession},
+	"authProfile": {open: ClassSession}, "authStepUpPassword": {open: ClassSession},
 	"authStepUpPasskeyBegin": {open: ClassSession}, "authStepUpPasskeyFinish": {open: ClassSession}, "authPasswordSet": {open: ClassRecentAuth},
 	"authPasswordRemove":    {open: ClassRecentAuth},
 	"authLoginRecoveryCode": {open: ClassPublic}, "authPendingTOTPBegin": {open: ClassPublic}, "authPendingTOTPFinish": {open: ClassPublic},
@@ -43,27 +43,24 @@ var wantClasses = map[string]struct {
 	"authPasskeyRegisterFinish": {open: ClassRecentAuth}, "authPasskeyRename": {open: ClassSession}, "authPasskeyRemove": {open: ClassRecentAuth},
 	"authWebAuthnSignals": {open: ClassSession}, "authSessions": {open: ClassSession}, "authSessionRename": {open: ClassSession},
 	"authSessionRevoke": {open: ClassSession}, "authSessionsRevokeOthers": {open: ClassRecentAuth},
-	"authKeys":                   {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyCreate":              {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
-	"authKeyRename":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyRotate":              {open: ClassRecentAuth},
-	"authKeyRevoke":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authAdminUsers":             {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminUserCreate":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserUpdate":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserDelete":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCUnlink":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCRelink":        {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminTemporaryPassword": {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminSecondFactorReset": {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOwner":             {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminSSOReadiness":      {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSSOApply":          {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminInvite":            {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminKeys":              {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminKeyRevoke":         {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminTokens":            {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSecurityLog":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authKeys":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
+	"authKeyRename":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyRotate":         {open: ClassRecentAuth},
+	"authKeyRevoke":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authAdminUsers":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminUserCreate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserUpdate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserDelete":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOIDCUnlink":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOwner":        {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminSSOReadiness": {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSSOApply":     {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminInvite":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminKeys":         {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminKeyRevoke":    {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminTokens":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSecurityLog":  {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
 }
 
 // scopeSets is each of the three scopes empty and set.
@@ -122,7 +119,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 			t.Errorf("%s Query = %v, want %v", d.Name, d.Query, want[d.Name])
 		}
 	}
-	for _, name := range []string{"authSetupPassword", "authSetupPasskeyBegin", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
+	for _, name := range []string{"authSetupPassword", "authInviteAcceptPassword", "authInviteAcceptOIDC", "authOIDCStartLink", "authOIDCStartStepUp"} {
 		if d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"}); d.Query != nil {
 			t.Errorf("%s Query = %v, want nil", name, d.Query)
 		}
@@ -132,8 +129,8 @@ func TestDescriptorQueryTable(t *testing.T) {
 func TestCodesOrder(t *testing.T) {
 	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable}
 	refusals := map[Class][]access.Code{
-		ClassSession:       {access.CodeSessionRequired},
-		ClassRecentAuth:    {access.CodeSessionRequired, access.CodeRecentAuthRequired},
+		ClassSession:       {access.CodePersonRequired},
+		ClassRecentAuth:    {access.CodePersonRequired, access.CodeRecentAuthRequired},
 		ClassKeyScope:      {access.CodeScopeRequired},
 		ClassKeyPermission: {access.CodeRecentAuthRequired, access.CodeScopeRequired},
 	}
@@ -173,7 +170,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authMethodReenable", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminSecondFactorReset", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -359,8 +356,8 @@ func takesCall(fn *ast.FuncDecl) bool {
 }
 
 // TestRoutePathParams holds each route's path parameter to its ServeMux
-// pattern's one {name} wildcard, typed as the ID the wire names that
-// resource by in its view, or as a sign-in method.
+// pattern's one {id} wildcard, typed as the ID the wire names that
+// resource by in its view.
 func TestRoutePathParams(t *testing.T) {
 	idType := func(v any) reflect.Type {
 		f, _ := reflect.TypeOf(v).FieldByName("ID")
@@ -368,7 +365,7 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	byCollection := map[string]reflect.Type{
 		"users": idType(UserView{}), "passkeys": idType(PasskeyView{}), "apikeys": idType(KeyView{}),
-		"sessions": idType(SessionView{}), "methods": reflect.TypeFor[access.Method](),
+		"sessions": idType(SessionView{}),
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -387,13 +384,13 @@ func TestRoutePathParams(t *testing.T) {
 			}
 			continue
 		}
-		if len(wildcards) != 1 || wildcards[0] != s.pathID.key() {
-			t.Errorf("%s path %s has wildcards %v, want its parameter %q alone", s.name, s.path, wildcards, s.pathID.key())
+		if len(wildcards) != 1 || wildcards[0] != pathKey {
+			t.Errorf("%s path %s has wildcards %v, want its parameter %q alone", s.name, s.path, wildcards, pathKey)
 			continue
 		}
 		want := byCollection[collection]
 		if got := s.pathID.typ(); got == nil || got != want {
-			t.Errorf("%s parameter %s is typed %v, want %v", s.name, s.pathID.key(), got, want)
+			t.Errorf("%s parameter %s is typed %v, want %v", s.name, pathKey, got, want)
 		}
 	}
 }

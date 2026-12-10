@@ -463,8 +463,8 @@ func TestStepUpCode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpCode = %v", err)
 		}
-		if is.Session.AuthMethod != access.MethodTOTP || time.Since(is.Session.AuthTime) > time.Minute || is.Session.ID != pr.SessionID {
-			t.Errorf("session = %+v, want p's session at AuthTime now by totp", is.Session)
+		if is.Session.AuthMethod != access.MethodTOTP || !is.Session.AuthTime.Equal(pr.AuthTime) || time.Since(is.Session.StepUpTime) > time.Minute || is.Session.ID != pr.SessionID {
+			t.Errorf("session = %+v, want p's session by totp at StepUpTime now, AuthTime kept", is.Session)
 		}
 		if is.Token.IsZero() || is.DeviceCookie.IsZero() {
 			t.Error("a step-up answered no token or no device cookie")

@@ -105,9 +105,12 @@ func (u User) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value re
 type Session struct {
 	CreatedAt    time.Time
 	LastActivity time.Time
-	// AuthTime is the last primary sign-in or step-up: for single sign-on
-	// the provider's auth_time, zero when it stated none.
-	AuthTime   time.Time
+	// AuthTime is the last full sign-in: a sign-in, or a step-up by
+	// anything but a TOTP code alone; for single sign-on the provider's
+	// auth_time, zero when it stated none.
+	AuthTime time.Time
+	// StepUpTime is the last step-up of any kind, zero for none.
+	StepUpTime time.Time
 	ID         string // 128-bit random hex; stable across a token rotation
 	TokenHash  Hash   `json:"-"`
 	AuthMethod Method
@@ -119,6 +122,9 @@ type Session struct {
 	// limits; a zero or negative cap is none. [SessionDeadlines] applies them.
 	IdleCap     time.Duration
 	AbsoluteCap time.Duration
+	// MultiFactor is whether the sign-in that made the session proved two
+	// factors; a rotation keeps it.
+	MultiFactor bool
 }
 
 // LogValue emits the session's identity and times, never the hash.
@@ -130,6 +136,8 @@ func (s Session) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value
 		slog.Time("created_at", s.CreatedAt),
 		slog.Time("last_activity", s.LastActivity),
 		slog.Time("auth_time", s.AuthTime),
+		slog.Time("step_up_time", s.StepUpTime),
+		slog.Bool("multi_factor", s.MultiFactor),
 	)
 }
 
@@ -376,6 +384,9 @@ type OneTimeToken struct {
 	Hash      Hash `json:"-"`
 	Purpose   TokenPurpose
 	Role      Role // PurposeInvite only: the role the invited account receives
+	// Username is the canonical name of the account a PurposeInvite token
+	// creates; empty for every other purpose.
+	Username string
 	// IssuedByKey is the API key whose principal issued this invite; 0 when
 	// a session or an out-of-band actor issued it. A key-issued token
 	// expires no later than that key, dies with it, and is re-checked
@@ -393,8 +404,8 @@ func (t OneTimeToken) LogValue() slog.Value { //nolint:gocritic // hugeParam: a 
 }
 
 // NewOneTimeToken mints a 256-bit token expiring ttl after now. Store only
-// the record; hand out only the plaintext. IssuedByKey and Role are left
-// for the issuer to set.
+// the record; hand out only the plaintext. IssuedByKey, Role and Username
+// are left for the issuer to set.
 func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{
@@ -414,8 +425,6 @@ const (
 	AttributionInviteAccepted AttributionAction = "invite_accepted" // a key-issued invite created the user
 	AttributionEnabled        AttributionAction = "enabled"         // UpdateUser by a key re-enabled the user
 	AttributionDisabled       AttributionAction = "disabled"        // UpdateUser by a key disabled the user
-	// AttributionTemporaryPasswordSet is SetTemporaryPassword by a key.
-	AttributionTemporaryPasswordSet AttributionAction = "temporary_password_set"
 )
 
 // KeyAttribution is one append-only record that a key acted on a user. It
@@ -484,28 +493,22 @@ func (c RecoveryCode) LogValue() slog.Value {
 	)
 }
 
-// TemporaryPassword is an admin-issued, single-use password, one per user,
-// kept apart from [User.PasswordHash], so a store that drops it fails
-// closed. IssuedByUser is the issuing admin and IssuedByKey the issuing API
-// key; both are zero for an out-of-band issue. Dormant marks one issued
-// while the user's local methods were dormant, whose one use is the admin
-// link.
+// TemporaryPassword is a single-use password an admin issued on the admin
+// channel, one per user, kept apart from [User.PasswordHash], so a store
+// that drops it fails closed. Dormant marks one issued while the user's
+// local methods were dormant, whose one use is the admin link.
 type TemporaryPassword struct {
-	CreatedAt    time.Time
-	ExpiresAt    time.Time
-	Hash         Hash `json:"-"`
-	UserID       int64
-	IssuedByUser int64
-	IssuedByKey  int64
-	Dormant      bool
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Hash      Hash `json:"-"`
+	UserID    int64
+	Dormant   bool
 }
 
 // LogValue emits every field but Hash.
-func (p TemporaryPassword) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a TemporaryPassword value too
+func (p TemporaryPassword) LogValue() slog.Value {
 	return slog.GroupValue(
 		slog.Int64("user_id", p.UserID),
-		slog.Int64("issued_by_user", p.IssuedByUser),
-		slog.Int64("issued_by_key", p.IssuedByKey),
 		slog.Bool("dormant", p.Dormant),
 		slog.Time("created_at", p.CreatedAt),
 		slog.Time("expires_at", p.ExpiresAt),

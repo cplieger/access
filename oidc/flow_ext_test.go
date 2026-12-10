@@ -43,7 +43,8 @@ var (
 	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", SessionDigest: []byte("digest-2"), UserID: 9, Redirect: "/keys?new=1"}
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 	// confirm re-proves the default IdP's subject.
-	confirm = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Redirect: "/"}
+	confirm  = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Redirect: "/"}
+	recovery = wiring.OIDCBegin{Intent: wiring.OIDCRecover, Redirect: "/"}
 )
 
 func configFor(idp *accesstest.IdP) oidc.Config {
@@ -601,7 +602,7 @@ func flowProviderErrors(t *testing.T) {
 // authorize request, and Core 1.0 §2's auth_time, required once max_age is
 // sent, no earlier than the second the flow began.
 func flowReauthentication(t *testing.T) {
-	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm} {
+	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm, recovery} {
 		t.Run(string(req.Intent), func(t *testing.T) {
 			t.Parallel()
 			t.Run("fresh", func(t *testing.T) {
@@ -694,7 +695,7 @@ func flowReauthentication(t *testing.T) {
 func flowBeginGuard(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm} {
+	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm, recovery} {
 		for _, site := range []string{"cross-site", "same-site", "none"} {
 			t.Run(string(req.Intent)+"_"+site, func(t *testing.T) {
 				t.Parallel()
@@ -735,6 +736,8 @@ func flowBeginGuard(t *testing.T) {
 			"invite with no hash":  {Intent: wiring.OIDCInvite},
 			"invite with a user":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, SessionID: "s", UserID: 1},
 			"invite hash too long": {Intent: wiring.OIDCInvite, InviteHash: make([]byte, oidc.MaxInviteHashBytes+1)},
+			"recovery with a user": {Intent: wiring.OIDCRecover, SessionID: "s", SessionDigest: []byte("d"), UserID: 1},
+			"recovery with a hash": {Intent: wiring.OIDCRecover, InviteHash: invite.InviteHash},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))
@@ -1847,17 +1850,18 @@ func TestBeginConfirm(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		p := mustProvider(t, configFor(idp))
 		for name, req := range map[string]wiring.OIDCBegin{
-			"no subject":           {Intent: wiring.OIDCConfirm},
-			"subject over 255":     {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256)},
-			"control byte":         {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce"},
-			"delete byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce"},
-			"not ASCII":            {Intent: wiring.OIDCConfirm, Subject: "alicé"},
-			"with a session":       {Intent: wiring.OIDCConfirm, Subject: "alice", SessionID: "s", UserID: 1},
-			"with a user":          {Intent: wiring.OIDCConfirm, Subject: "alice", UserID: 1},
-			"with an invite":       {Intent: wiring.OIDCConfirm, Subject: "alice", InviteHash: invite.InviteHash},
-			"sign-in with subject": {Intent: wiring.OIDCSignIn, Subject: "alice"},
-			"step-up with subject": {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Subject: "alice"},
-			"invite with subject":  {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
+			"no subject":            {Intent: wiring.OIDCConfirm},
+			"subject over 255":      {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256)},
+			"control byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce"},
+			"delete byte":           {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce"},
+			"not ASCII":             {Intent: wiring.OIDCConfirm, Subject: "alicé"},
+			"with a session":        {Intent: wiring.OIDCConfirm, Subject: "alice", SessionID: "s", UserID: 1},
+			"with a user":           {Intent: wiring.OIDCConfirm, Subject: "alice", UserID: 1},
+			"with an invite":        {Intent: wiring.OIDCConfirm, Subject: "alice", InviteHash: invite.InviteHash},
+			"sign-in with subject":  {Intent: wiring.OIDCSignIn, Subject: "alice"},
+			"step-up with subject":  {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Subject: "alice"},
+			"invite with subject":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},
+			"recovery with subject": {Intent: wiring.OIDCRecover, Subject: "alice"},
 		} {
 			if _, set, err := newBrowser(t).begin(p, req, nil); !errors.Is(err, access.ErrOIDCFlowInvalid) || len(set) != 0 {
 				t.Errorf("%s: Begin = %v with %d cookies, want ErrOIDCFlowInvalid and none", name, err, len(set))

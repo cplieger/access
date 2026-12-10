@@ -24,7 +24,8 @@ func setupAgedSession(t *testing.T, age time.Duration) (*countingStore, string) 
 }
 
 // TestTimeoutSource_ResolvedPerVerify confirms the source is consulted on
-// every verification, so a changed value takes effect immediately: the same
+// every verification, so with no account sweep installed a changed value
+// takes effect immediately: the same
 // 30-minute-old session is refused under a 10-minute source idle and accepted
 // once the source grows it to 1h. The refusal writes no activity, so it
 // cannot refresh the session and mask the second assertion.

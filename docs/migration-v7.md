@@ -115,7 +115,7 @@ Every derivation now draws on a `HashBudget` (`NewHashBudget`, `HashCost`, `ErrH
 
 | auth v6 | access |
 | --- | --- |
-| `CSRFToken`, `VerifyCSRFToken` | [`http.CrossOriginProtection`](https://pkg.go.dev/net/http#CrossOriginProtection) |
+| `CSRFToken`, `VerifyCSRFToken` | the cross-origin check of every unsafe auth route and `access/gate` row ([Guarding your own routes](gate.md#the-classes)) |
 | `RotateSessionToken` | `account` rotates sessions through `SessionStore.RotateSession` |
 | `ValidateSession` | has no OIDC expiry arm, and applies a session's own caps through `SessionDeadlines` |
 | `CookieConfig.TrustForwardedHeaders` | the `ClientAddr.Secure` your resolver answers, on which `Authenticate` refuses a plain request |

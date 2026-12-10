@@ -112,7 +112,8 @@
 //     its own business. bbolt's db.Update reports durability with its
 //     commit.
 //  11. Time. Stored time.Time values round-trip to at least millisecond
-//     precision, and a zero Session.AuthTime reads back zero.
+//     precision, and a zero Session.AuthTime or Session.StepUpTime reads
+//     back zero.
 //  12. Errors. Caller faults use only the sentinels of this package.
 //     Everything else is a backend error. context.Canceled and
 //     context.DeadlineExceeded pass through wrapped.
@@ -173,10 +174,9 @@
 //     ascending ID is append order whatever the clock says. CreateAPIKey
 //     appends the ID it assigns to the LineageIDs it was given, so a stored
 //     key's path ends with its own ID. Key.LineageIDs,
-//     KeyAttribution.KeyLineage, OneTimeToken.IssuedByKey and
-//     TemporaryPassword's IssuedByKey and IssuedByUser outlive the keys and
-//     users they name, and account refuses an issuer it cannot find, so a
-//     reused ID would let a later key or user stand in for a revoked one. bbolt's per-bucket NextSequence keeps the
+//     KeyAttribution.KeyLineage and OneTimeToken.IssuedByKey outlive the
+//     keys they name, and account refuses an issuer it cannot find, so a
+//     reused ID would let a later key stand in for a revoked one. bbolt's per-bucket NextSequence keeps the
 //     rule, because the sequence commits with the row and only SetSequence
 //     lowers it; an allocator that takes the highest live ID plus one, or
 //     the lowest free one, breaks it, and such a store keeps a high-water
@@ -203,7 +203,7 @@
 //     TOTP, RecoveryCode, TemporaryPassword, [FailureCount], [LogEntry],
 //     and the structs they embed or hold,
 //     OIDCIdentity, [FailureRef], [Event] and [EventActor]) reads back as it
-//     was written, by a create or an update, apart from what the store
+//     was written, by a create, an update or a rotation, apart from what the store
 //     assigns (IDs, the LineageIDs
 //     append of rule 17, Event.Seq of rule 22). The record fields
 //     carry `json:"-"`, and Hash's MarshalJSON writes "[redacted]" ("" for

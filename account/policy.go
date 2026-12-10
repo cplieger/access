@@ -22,9 +22,10 @@ const (
 	OpCreateOwnKey  Operation = "create_own_key"  // a session or a key mints a key for its own user
 	OpRotateKey     Operation = "rotate_key"      // a new secret for Target's key, by OutOfBand or Target's own session
 	OpSetOwner      Operation = "set_owner"       // Target's owner flag, to Decision.Owner
-	// OpSetTemporaryPassword issues Target a temporary password.
+	// OpSetTemporaryPassword issues Target a temporary password, out of
+	// band only.
 	OpSetTemporaryPassword Operation = "set_temporary_password"
-	OpResetSecondFactor    Operation = "reset_second_factor" // delete Target's TOTP and recovery code
+	OpResetSecondFactor    Operation = "reset_second_factor" // delete Target's TOTP and recovery code, out of band only
 	OpUnlinkOIDC           Operation = "unlink_oidc"         // remove Target's identity-provider link for them
 	// OpApplySSO is a change of the stored SSO mode. account decides it
 	// itself, owners and out-of-band actors only, and asks no Policy; it
@@ -68,7 +69,9 @@ type Decision struct {
 // Policy decides who may change the user set and mint credentials. An
 // OutOfBand actor reaches it for OpCreateUser, OpCreateKeyFor,
 // OpManageAllKeys, OpRotateKey, OpSetOwner, OpSetTemporaryPassword,
-// OpResetSecondFactor and OpUnlinkOIDC, so an app's own Policy decides each.
+// OpResetSecondFactor and OpUnlinkOIDC, so an app's own Policy decides each;
+// account refuses any other actor OpSetTemporaryPassword and
+// OpResetSecondFactor itself.
 // OpRotateKey's Target is the key's user as stored. account applies the
 // owner protections itself, after Authorize allows, whatever the Policy.
 type Policy interface {
@@ -107,7 +110,9 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 		return outOfBandOn(d, enabled)
 	case OpRotateKey:
 		return p.rotateKey(d, actor, isPrincipal)
-	case OpManageAllKeys, OpSetTemporaryPassword, OpResetSecondFactor, OpUnlinkOIDC:
+	case OpSetTemporaryPassword, OpResetSecondFactor:
+		return outOfBandOnly(d.Op, d.Actor)
+	case OpManageAllKeys, OpUnlinkOIDC:
 		if d.Actor.isOutOfBand() {
 			return nil
 		}

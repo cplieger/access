@@ -113,7 +113,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		next := recoveryOf(t, f, alice)
 		requireEnded(t, f, resume(), alice, 0)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, next, access.NewSecret(chosenPassword))
-		requireSignedIn(t, out, err, alice.ID)
+		requireCredentialSet(t, f, out, err, alice.ID)
 	})
 	// SetPassword revokes the temporary password; removing that password
 	// again leaves the account as the copy found it.
@@ -138,17 +138,15 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		}
 		requireEnded(t, f, resume(), alice, 1)
 	})
-	// A manage_users key's issue to a user, finished after the user became
-	// an admin.
+	// An issue to a user, finished after the user became an admin.
 	t.Run("promotion", func(t *testing.T) {
 		t.Parallel()
-		f, h := heldFixture(t, account.Rules{Scopes: []string{scopeUsers}}, func(c *account.Config) { c.ManageUsersScope = scopeUsers })
+		f, h := heldFixture(t, account.Rules{}, nil)
 		root := mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		key, _ := f.keyPrincipalFor(t, f.authn, root, time.Time{}, nil, scopeUsers)
-		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.As(key), alice.ID, account.TemporaryPasswordOptions{})
+		issued, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), alice.ID, account.TemporaryPasswordOptions{})
 		if err != nil {
-			t.Fatalf("the key's SetTemporaryPassword = %v", err)
+			t.Fatalf("SetTemporaryPassword = %v", err)
 		}
 		out, err := f.step1(t.Context(), localClient, "alice", issued.Password.Reveal())
 		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket)
@@ -162,10 +160,10 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
 		mustOwner(t, f.mem, "root")
-		alice := mustUser(t, f.mem, "alice", access.RoleAdmin)
-		addPasskey(t, f.mem, alice, rpID)
-		resume := copied(t, f, h, recoveryOf(t, f, alice))
-		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, true); err != nil {
+		alice := mustOwner(t, f.mem, "alice")
+		out, err := f.step1(t.Context(), localClient, "alice", issueTemp(t, f, account.OutOfBand("cli"), alice))
+		resume := copied(t, f, h, pending(t, out, err, account.NextSetCredential, access.MethodPassword).Ticket)
+		if _, err := f.svc.SetOwner(t.Context(), account.OutOfBand("cli"), alice.ID, false); err != nil {
 			t.Fatalf("SetOwner = %v", err)
 		}
 		requireEnded(t, f, resume(), alice, 0)
@@ -184,8 +182,8 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		}
 		requireEnded(t, f, resume(), alice, 0)
 	})
-	// A passkey set on the ticket signs in and writes no password, so only
-	// the finish's own spend refuses the copy.
+	// A passkey set on the ticket writes no password, so only the finish's
+	// own spend refuses the copy.
 	t.Run("finished_once", func(t *testing.T) {
 		t.Parallel()
 		f, h := heldFixture(t, account.Rules{}, nil)
@@ -198,7 +196,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 		}
 		requireEnded(t, f, resume(), alice, 0)
 	})
-	// Every finish that signs a temporary password's ticket in stores the
+	// Every finish that completes a temporary password's ticket stores the
 	// user's generation raised, the password-setting ones included.
 	t.Run("finish_spends", func(t *testing.T) {
 		t.Parallel()
@@ -209,15 +207,14 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			finish func(t *testing.T, f *sfFixture, ticket access.Secret) error
 		}{
 			{"set_password", account.Rules{}, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-				_, err := completed(f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)))
+				_, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
 				return err
 			}},
 			{"staged_totp", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-				_, _, err := pendingEnrolTOTP(t, f, localClient, staged(t, f, ticket))
-				return err
+				return pendingEnrolTOTPRaw(t, f, localClient, staged(t, f, ticket))
 			}},
 			{"staged_passkey", on, func(t *testing.T, f *sfFixture, ticket access.Secret) error {
-				_, err := pendingEnrolPasskey(t, f, localClient, staged(t, f, ticket), accesstest.NewPasskeyDevice(t))
+				_, err := pendingEnrolPasskeyRaw(t, f, localClient, staged(t, f, ticket), accesstest.NewPasskeyDevice(t))
 				return err
 			}},
 		} {
@@ -229,7 +226,7 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 				ticket := recoveryOf(t, f, alice)
 				minted := storedUser(t, f.mem, alice.ID).RecoveryGeneration
 				if err := tc.finish(t, f, ticket); err != nil {
-					t.Fatalf("the finish = %v, want a session", err)
+					t.Fatalf("the finish = %v, want the credential set", err)
 				}
 				if got := storedUser(t, f.mem, alice.ID).RecoveryGeneration; got <= minted {
 					t.Errorf("RecoveryGeneration after the finish = %d, want above %d", got, minted)

@@ -53,7 +53,8 @@ export type SetPasskeyOutcome =
 
 /**
  * A passkey enrolment's answer, pendingPasskey's and signUpWithPasskey's: the sign-in it
- * completed or the account it made wait for approval, or why no passkey was bound.
+ * completed, the temporary password's replacement it wrote or the account it made wait for
+ * approval, or why no passkey was bound.
  */
 export type PasskeyEnrolmentOutcome =
   | { readonly kind: "answered"; readonly result: EnrolmentOutcome }
@@ -423,7 +424,7 @@ export async function loginSecondPasskey(
   return res.ok ? { kind: "answered", result: res.data } : assertionRefused(res, got);
 }
 
-/** Registers a passkey in place of the temporary password that minted ticket, signing in. */
+/** Registers a passkey in place of the temporary password that minted ticket: credential_set, no session. */
 export async function loginSetPasskey(c: AuthClient, ticket: string): Promise<SetPasskeyOutcome> {
   const made = await create(await c.loginSetPasskeyBegin({ ticket }));
   if (made.kind !== "credential") {
@@ -433,7 +434,7 @@ export async function loginSetPasskey(c: AuthClient, ticket: string): Promise<Se
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
 }
 
-/** Registers a passkey as a pending sign-in's enrolment for ticket, completing the sign-in. */
+/** Registers a passkey as a pending sign-in's enrolment for ticket, completing it. */
 export async function pendingPasskey(
   c: AuthClient,
   ticket: string,
@@ -492,27 +493,6 @@ export async function signUpWithPasskey(
   }
   const res = await c.registerPasskeyFinish(made.ceremony, made.json);
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
-}
-
-/** Creates the first user with a passkey; a create-leg duplicate is a failed InvalidStateError here. */
-export async function setupWithPasskey(
-  c: AuthClient,
-  r: { readonly token?: string; readonly username: string },
-): Promise<PasskeySignInOutcome> {
-  const made = await create(await c.setupPasskeyBegin(r));
-  if (made.kind === "duplicate") {
-    return { kind: "failed", error: "InvalidStateError" };
-  }
-  if (made.kind !== "credential") {
-    return made;
-  }
-  const res = await c.setupPasskeyFinish(made.ceremony, made.json);
-  if (res.ok) {
-    return { kind: "signed-in", result: res.data };
-  }
-  return authCode(res) === "auth_ceremony_invalid"
-    ? { kind: "ceremony-expired" }
-    : { kind: "failed", error: res };
 }
 
 export async function stepUpWithPasskey(c: AuthClient): Promise<StepUpOutcome> {

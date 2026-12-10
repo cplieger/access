@@ -128,6 +128,14 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropRPIDStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"PasskeyCredential.RPID"},
 	},
+	"drops-token-username": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropTokenUsernameStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"OneTimeToken.Username"},
+	},
+	"rotation-drops-multi-factor": {
+		make:  memVariant(func(m *MemStore) account.Store { return &rotationDropsMultiFactorStore{m} }),
+		fails: []string{"rule_20_fidelity/rotate_read"}, mention: []string{"Rotation.Next.MultiFactor"},
+	},
 	"idlecap-lost-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = dropIdleCaps }),
 		fails: []string{"rule_20_fidelity/reopen", "via_tx/rule_20_fidelity/reopen"}, mention: []string{"Session.IdleCap"}, only: true,
@@ -265,6 +273,10 @@ var variants = map[string]variant{
 	"fills-zero-auth-time": {
 		make:  memVariant(func(m *MemStore) account.Store { return &fillAuthTimeStore{m} }),
 		fails: []string{"rule_11_time/zero_auth_time"}, mention: []string{"Session.AuthTime after CreateSession", "Session.AuthTime after RotateSession"},
+	},
+	"drops-step-up-time": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropStepUpTimeStore{m} }),
+		fails: []string{"rule_11_time", "rule_11_time/zero_auth_time"}, mention: []string{"Session.StepUpTime =", "Session.StepUpTime after RotateSession"},
 	},
 }
 
@@ -597,6 +609,15 @@ func (s *dropLabelStore) CreateSession(ctx context.Context, sess *access.Session
 	return s.MemStore.CreateSession(ctx, &cp)
 }
 
+// rotationDropsMultiFactorStore rotates every session without its
+// MultiFactor, as a store writing a rotation field by field may.
+type rotationDropsMultiFactorStore struct{ *MemStore }
+
+func (s *rotationDropsMultiFactorStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	rot.Next.MultiFactor = false
+	return s.MemStore.RotateSession(ctx, rot)
+}
+
 // fillAuthTimeStore writes a session whose AuthTime is zero with its
 // CreatedAt instead, as a store that maps the zero time to a default does.
 type fillAuthTimeStore struct{ *MemStore }
@@ -616,6 +637,22 @@ func (s *fillAuthTimeStore) RotateSession(ctx context.Context, rot account.Rotat
 	return s.MemStore.RotateSession(ctx, rot)
 }
 
+// dropStepUpTimeStore writes every session without its StepUpTime, as a
+// store that serializes a session field by field and misses the new one
+// does.
+type dropStepUpTimeStore struct{ *MemStore }
+
+func (s *dropStepUpTimeStore) CreateSession(ctx context.Context, sess *access.Session) error {
+	cp := *sess
+	cp.StepUpTime = time.Time{}
+	return s.MemStore.CreateSession(ctx, &cp)
+}
+
+func (s *dropStepUpTimeStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	rot.Next.StepUpTime = time.Time{}
+	return s.MemStore.RotateSession(ctx, rot)
+}
+
 // dropRPIDStore writes every passkey without its RPID.
 type dropRPIDStore struct{ *MemStore }
 
@@ -625,6 +662,15 @@ func (s *dropRPIDStore) CreatePasskey(ctx context.Context, p *access.PasskeyCred
 	err := s.MemStore.CreatePasskey(ctx, cp)
 	p.ID = cp.ID
 	return err
+}
+
+// dropTokenUsernameStore writes every one-time token without its
+// Username, as a store writing a token field by field may.
+type dropTokenUsernameStore struct{ *MemStore }
+
+func (s *dropTokenUsernameStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
+	tok.Username = ""
+	return s.MemStore.CreateOneTimeToken(ctx, tok)
 }
 
 // dropIdleCaps is a medium that never wrote Session.IdleCap to disk.

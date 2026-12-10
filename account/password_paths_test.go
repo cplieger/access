@@ -35,19 +35,12 @@ var passwordPaths = []passwordPath{
 	}},
 	{name: "AcceptInvitePassword", arrange: func(t *testing.T, f *sfFixture) func(string) error {
 		root := mustOwner(t, f.mem, "root")
-		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), access.RoleUser, 0)
+		inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, root, time.Now()), account.NewUser{Username: "alice", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		return func(pw string) error {
-			_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "alice", Password: access.NewSecret(pw)})
-			return err
-		}
-	}},
-	{name: "CreateUser", arrange: func(t *testing.T, f *sfFixture) func(string) error {
-		mustOwner(t, f.mem, "root")
-		return func(pw string) error {
-			_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("cli"), account.NewUser{Username: "alice", Password: access.NewSecret(pw)})
+			_, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(pw)})
 			return err
 		}
 	}},

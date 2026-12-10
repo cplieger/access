@@ -10,9 +10,9 @@ const (
 	// MethodLocked is a password attempt on a record already locked by the
 	// failure cap; the client still sees ErrInvalidCredentials.
 	MethodLocked = "method_locked"
-	// ReenableNeedsOtherMethod is ReenableMethod refused for a session that
-	// signed in with the method being re-enabled.
-	ReenableNeedsOtherMethod = "reenable_needs_other_method"
+	// FullSignIn is a recent-sign-in refusal that a step-up by a code alone
+	// cannot cure; it is also the refusal's public Reason.
+	FullSignIn = "full_sign_in"
 	// KeyUnknown is a Bearer value no stored key has as either secret. The
 	// verifiers' reasons are audit-only: the client sees the sentinel, so a
 	// refusal never tells a key holder which keys exist.
@@ -28,8 +28,14 @@ const (
 	SessionExpired = "session_expired"
 	// SessionUnknown is a session cookie no stored session has.
 	SessionUnknown = "session_unknown"
+	// SecondFactorRule is a session whose sign-in proved no second factor
+	// while the app requires one.
+	SecondFactorRule = "second_factor_rule"
 	// CredentialInvalid is a custom verifier's refusal.
 	CredentialInvalid = "credential_invalid" //nolint:gosec // G101: a refusal reason, not a credential
+	// MixedCredentials is a request carrying both a session cookie and a
+	// Bearer credential; it is also the refusal's public Reason.
+	MixedCredentials = "mixed_credentials" //nolint:gosec // G101: a refusal reason, not a credential
 )
 
 type reasoned struct {

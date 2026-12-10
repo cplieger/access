@@ -97,42 +97,46 @@ describe("readOIDCReturn", () => {
   }
 });
 
+// OWASP Transaction Authorization Cheat Sheet ("what you see is what you sign"): each write on a
+// pending identity sends back the attempt the page read, so it acts on that identity only.
 describe("pendingLink and completePendingLink", () => {
-  it("read the pending identity and link it", async () => {
+  it("read the pending identity and link it, naming the attempt read", async () => {
     const s = fakeServer({
       "GET /api/auth/oidc/pending": ok("PendingLinkResponse"),
       "POST /api/auth/oidc/link": ok("MeResponse"),
     });
-    expect(await pendingLink(s.client)).toMatchObject({
-      ok: true,
-      data: fixture("PendingLinkResponse"),
-    });
-    expect(await completePendingLink(s.client)).toMatchObject({
+    const read = await pendingLink(s.client);
+    expect(read).toMatchObject({ ok: true, data: fixture("PendingLinkResponse") });
+    if (!read.ok) {
+      return;
+    }
+    expect(await completePendingLink(s.client, read.data.attempt)).toMatchObject({
       ok: true,
       data: fixture("MeResponse"),
     });
-    expect(s.sent.map((x) => x.route)).toEqual([
-      "GET /api/auth/oidc/pending",
-      "POST /api/auth/oidc/link",
+    expect(s.sent.map((x) => [x.route, x.body])).toEqual([
+      ["GET /api/auth/oidc/pending", undefined],
+      ["POST /api/auth/oidc/link", fixture("PendingAttemptRequest")],
     ]);
   });
 });
 
 describe("confirmPendingLink", () => {
-  it("posts no body to the confirm start and returns the IdP URL", async () => {
+  it("posts the attempt read to the confirm start and returns the IdP URL", async () => {
     const s = fakeServer({ "POST /api/auth/oidc/start/confirm": ok("OIDCStartResponse") });
-    expect(await confirmPendingLink(s.client)).toMatchObject({
+    const { attempt } = fixture("PendingLinkResponse") as { attempt: string };
+    expect(await confirmPendingLink(s.client, attempt)).toMatchObject({
       ok: true,
       data: fixture("OIDCStartResponse"),
     });
     expect(s.sent.map((x) => [x.route, x.body])).toEqual([
-      ["POST /api/auth/oidc/start/confirm", undefined],
+      ["POST /api/auth/oidc/start/confirm", { attempt }],
     ]);
   });
 
   it("returns the not-found refusal of a pending identity that is gone", async () => {
     const s = fakeServer({ "POST /api/auth/oidc/start/confirm": refusal(404, "auth_not_found") });
-    expect(await confirmPendingLink(s.client)).toMatchObject({
+    expect(await confirmPendingLink(s.client, "S2l6UvVgV3m0Z-1qT3_fXA")).toMatchObject({
       ok: false,
       status: 404,
       code: "auth_not_found",
@@ -141,6 +145,15 @@ describe("confirmPendingLink", () => {
 });
 
 describe("PendingLinkResponse", () => {
+  it("requires the attempt", async () => {
+    const { attempt: _attempt, ...withoutAttempt } = fixture("PendingLinkResponse") as Record<
+      string,
+      unknown
+    >;
+    const s = fakeServer({ "GET /api/auth/oidc/pending": { status: 200, body: withoutAttempt } });
+    expect(await pendingLink(s.client)).toMatchObject({ ok: false });
+  });
+
   it("requires fresh", async () => {
     const { fresh: _fresh, ...withoutFresh } = fixture("PendingLinkResponse") as Record<
       string,

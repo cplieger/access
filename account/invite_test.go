@@ -41,7 +41,7 @@ func usernameTaken(t *testing.T, f *fixture, name string) bool {
 func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	t.Parallel()
 	w := newAdminWorld(t, options{}, nil)
-	inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, "", 0)
+	inv, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "Newcomer"}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -49,16 +49,9 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 		run  func() error
 		want func(error) bool
 	}{
-		"taken_username": {
-			run: func() error {
-				_, err := w.f.accept(t, inv.Plaintext, "alice")
-				return err
-			},
-			want: func(err error) bool { return errors.Is(err, account.ErrUsernameTaken) },
-		},
 		"refused_password": {
 			run: func() error {
-				_, err := w.f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "newcomer", Password: access.NewSecret("short")})
+				_, err := w.f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret("short")})
 				return err
 			},
 			want: func(err error) bool { return errors.As(err, new(*access.PasswordError)) },
@@ -66,7 +59,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 		"backend_error": {
 			run: func() error {
 				w.fs.failCall("CreateSession")
-				_, err := w.f.accept(t, inv.Plaintext, "newcomer")
+				_, err := w.f.accept(t, inv.Plaintext)
 				return err
 			},
 			want: func(err error) bool { return errors.Is(err, access.ErrAuthBackend) },
@@ -85,18 +78,18 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	}
 	t.Run("policy", func(t *testing.T) {
 		g := newAdminWorld(t, options{}, refuseInvited{})
-		ginv, err := g.f.svc.CreateInvite(t.Context(), g.pr, access.RoleUser, 0)
+		ginv, err := g.f.svc.CreateInvite(t.Context(), g.pr, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
-		if _, err := g.f.accept(t, ginv.Plaintext, "newcomer"); reason(err) != "no_invites" {
+		if _, err := g.f.accept(t, ginv.Plaintext); reason(err) != "no_invites" {
 			t.Errorf("a refused acceptance = %v, want the Policy's no_invites", err)
 		}
 		if _, found, _ := g.f.mem.OneTimeTokenByHash(t.Context(), hashOf(ginv)); !found {
 			t.Error("the Policy's refusal consumed the invite")
 		}
 	})
-	in, err := w.f.accept(t, inv.Plaintext, "Newcomer")
+	in, err := w.f.accept(t, inv.Plaintext)
 	if err != nil {
 		t.Fatalf("the invite after its refusals = %v", err)
 	}
@@ -109,7 +102,7 @@ func TestInviteRefusalsLeaveTokenUsable(t *testing.T) {
 	if evs := eventsOf(w.f.events, account.EventUserCreated); len(evs) != 1 || evs[0].KeyID != 0 || evs[0].UserID != in.User.ID {
 		t.Errorf("EventUserCreated = %+v, want one with no key", evs)
 	}
-	if _, err := w.f.accept(t, inv.Plaintext, "again"); !errors.Is(err, access.ErrTokenInvalid) {
+	if _, err := w.f.accept(t, inv.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("the spent invite = %v, want access.ErrTokenInvalid", err)
 	}
 }
@@ -121,7 +114,7 @@ func TestAcceptInviteOtherPurposeToken(t *testing.T) {
 	if err := w.f.mem.CreateOneTimeToken(t.Context(), rec); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
-	in := account.AcceptInvite{Token: plaintext, Username: "newcomer", Password: access.NewSecret("short")}
+	in := account.AcceptInvite{Token: plaintext, Password: access.NewSecret("short")}
 	if _, err := w.f.svc.AcceptInvitePassword(t.Context(), localClient, in); !errors.Is(err, access.ErrTokenInvalid) {
 		t.Errorf("a setup token presented as an invite = %v, want access.ErrTokenInvalid before the password rules", err)
 	}
@@ -157,7 +150,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("expiry_cap", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, access.RoleUser, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
@@ -170,7 +163,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 		}
 		open := newKeyIssuer(t, 0)
 		now := open.clock.now()
-		inv, err = open.f.svc.CreateInvite(t.Context(), open.k.p, access.RoleUser, 0)
+		inv, err = open.f.svc.CreateInvite(t.Context(), open.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil || !inv.ExpiresAt.Equal(now.Add(7*24*time.Hour)) {
 			t.Errorf("an unexpiring key's default invite = %v, %v; want 7 days", inv.ExpiresAt, err)
 		}
@@ -228,13 +221,13 @@ func TestKeyIssuedTokens(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ki := newKeyIssuer(t, time.Hour)
-			inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, access.RoleUser, 0)
+			inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
 			svc := change(t, ki)
 			sessions := len(sessionsOf(t, ki.f.mem, ki.root.ID))
-			_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "joiner", Password: access.NewSecret(goodPassword)})
+			_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 			if !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("redeeming after %s = %v, want access.ErrTokenInvalid", name, err)
 			}
@@ -255,13 +248,13 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("scope_emptied_reads_no_key", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, access.RoleUser, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		svc := restart("")(t, ki)
 		ki.fs.refuseCall("ListAPIKeys", errFault)
-		_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Username: "joiner", Password: access.NewSecret(goodPassword)})
+		_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("redeeming with no ManageUsersScope while key reads fail = %v, want access.ErrTokenInvalid with no key read", err)
 		}
@@ -269,11 +262,11 @@ func TestKeyIssuedTokens(t *testing.T) {
 	t.Run("accepted", func(t *testing.T) {
 		t.Parallel()
 		ki := newKeyIssuer(t, time.Hour)
-		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, access.RoleUser, 0)
+		inv, err := ki.f.svc.CreateInvite(t.Context(), ki.k.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
-		in, err := ki.f.accept(t, inv.Plaintext, "joiner")
+		in, err := ki.f.accept(t, inv.Plaintext)
 		if err != nil {
 			t.Fatalf("accept = %v", err)
 		}
@@ -311,7 +304,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		}
 		var tokens []account.IssuedToken
 		for _, p := range []access.Principal{k, k2} {
-			inv, err := w.f.svc.CreateInvite(ctx, p, access.RoleUser, 0)
+			inv, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
@@ -321,7 +314,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 			tokens = append(tokens, inv)
 		}
 		seeded, seededRec := access.NewOneTimeToken(access.PurposeInvite, 2*time.Hour, time.Now())
-		seededRec.IssuedByKey, seededRec.Role = kc.Key.ID, access.RoleUser
+		seededRec.IssuedByKey, seededRec.Role, seededRec.Username = kc.Key.ID, access.RoleUser, "late"
 		if err := w.f.mem.CreateOneTimeToken(ctx, seededRec); err != nil {
 			t.Fatalf("CreateOneTimeToken: %v", err)
 		}
@@ -340,7 +333,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 					return err
 				},
 				"CreateInvite": func() error {
-					_, err := w.f.svc.CreateInvite(ctx, p, access.RoleUser, 0)
+					_, err := w.f.svc.CreateInvite(ctx, p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 					return err
 				},
 				"CreateAPIKey": func() error {
@@ -365,7 +358,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 		}
 		for i, tok := range tokens {
 			w.fs.resetRecord()
-			if _, err := w.f.accept(t, tok.Plaintext, "late"); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := w.f.accept(t, tok.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("token %d at T = %v, want access.ErrTokenInvalid", i, err)
 			}
 			if ws := writesOf(w.fs); len(ws) != 0 {
@@ -373,7 +366,7 @@ func TestKeyExpiryRefusesEveryUse(t *testing.T) {
 			}
 		}
 		w.fs.resetRecord()
-		if _, err := w.f.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: seeded, Username: "late", Password: access.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := w.f.svc.AcceptInvitePassword(ctx, localClient, account.AcceptInvite{Token: seeded, Password: access.NewSecret(goodPassword)}); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("the seeded invite of expired K at T = %v, want access.ErrTokenInvalid", err)
 		}
 		if ws := writesOf(w.fs); !slices.Equal(ws, []string{"ConsumeOneTimeToken"}) {

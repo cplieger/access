@@ -20,25 +20,28 @@ type SetupPasswordRequest struct {
 	Password string `json:"password"`
 }
 
-// SetupPasskeyBeginRequest is authSetupPasskeyBegin's body.
-type SetupPasskeyBeginRequest struct {
-	Token    string `json:"token,omitempty"`
-	Username string `json:"username"`
-}
-
 // TokenRequest is authInviteAcceptOIDC's body.
 type TokenRequest struct {
 	Token string `json:"token"`
 }
 
+// PendingAttemptRequest is authOIDCStartConfirm's and authOIDCLinkPending's
+// body: the attempt authOIDCPending answered for the identity the page
+// shows.
+type PendingAttemptRequest struct {
+	Attempt string `json:"attempt"`
+}
+
 // PendingCreateRequest is authOIDCCreatePending's body.
 type PendingCreateRequest struct {
+	Attempt  string `json:"attempt"`
 	Username string `json:"username"`
 }
 
-// PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the account's
-// name and the temporary password an admin issued it.
+// PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the attempt, the
+// account's name and the temporary password an admin issued it.
 type PendingLinkByAdminRequest struct {
+	Attempt           string `json:"attempt"`
 	Username          string `json:"username"`
 	TemporaryPassword string `json:"temporary_password"`
 }
@@ -110,7 +113,6 @@ type RedirectRequest struct {
 // InviteAcceptRequest is authInviteAcceptPassword's body.
 type InviteAcceptRequest struct {
 	Token    string `json:"token"`
-	Username string `json:"username"`
 	Password string `json:"password"`
 }
 
@@ -149,10 +151,11 @@ type NewKeyRequest struct {
 	ExpiresInDays int      `json:"expires_in_days,omitempty"` // 0 = never
 }
 
-// NewUserRequest is authAdminUserCreate's body.
+// NewUserRequest is authAdminUserCreate's body. It takes no password: an
+// admin never chooses one, and a member the strict decode does not know is
+// refused unknown_field.
 type NewUserRequest struct {
 	Username string      `json:"username"`
-	Password string      `json:"password,omitempty"` // empty: no sign-in method
 	Role     access.Role `json:"role"`
 }
 
@@ -194,10 +197,11 @@ type ReadinessRefusal struct {
 	Reason string      `json:"reason,omitempty"`
 }
 
-// InviteRequest is authAdminInvite's body.
+// InviteRequest is authAdminInvite's body: the account the invite names.
 type InviteRequest struct {
-	Role  access.Role `json:"role"`
-	Hours int         `json:"hours,omitempty"`
+	Username string      `json:"username"`
+	Role     access.Role `json:"role"`
+	Hours    int         `json:"hours,omitempty"`
 }
 
 // StateResponse is authState's answer: account.State on the wire, and the
@@ -265,27 +269,20 @@ type TemporaryPasswordView struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// TemporaryPasswordOptions is authAdminTemporaryPassword's and
-// authAdminOIDCRelink's body, account.TemporaryPasswordOptions on the wire.
-type TemporaryPasswordOptions struct {
-	TTLHours       int  `json:"ttl_hours,omitempty"` // 0 is 24 hours; at most 168
-	RevokePasskeys bool `json:"revoke_passkeys,omitempty"`
-	KeepKeys       bool `json:"keep_keys,omitempty"`
-}
-
-// TemporaryPasswordResponse is account.IssuedTemporaryPassword on the wire.
-type TemporaryPasswordResponse struct {
-	ExpiresAt    time.Time `json:"expires_at"`
-	Password     string    `json:"password"` // XXXX-XXXX-XXXX-XXXX, shown once
-	HTTPSOrigin  string    `json:"https_origin,omitempty"`
-	Dormant      bool      `json:"dormant"`
-	PasswordKept bool      `json:"password_kept"`
-}
-
 // SignInOutcome is a sign-in step's answer, in which exactly one arm is set.
 type SignInOutcome struct {
-	SignedIn *SignedInResponse `json:"signed_in,omitempty"`
-	Pending  *Pending          `json:"pending,omitempty"`
+	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
+	Pending       *Pending               `json:"pending,omitempty"`
+	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
+}
+
+// CredentialSetResponse is account.CredentialSet: a temporary password's
+// replacement is written and no session is issued, so the person signs in
+// with the new credential next.
+type CredentialSetResponse struct {
+	// RecoveryCode is the recovery code the replacement's binding issued,
+	// shown once; absent when it issued none.
+	RecoveryCode string `json:"recovery_code,omitempty"`
 }
 
 // Pending is account.Pending: the client continues with the newest
@@ -320,11 +317,13 @@ type SignedInResponse struct {
 }
 
 // EnrolmentOutcome is a pending enrolment finish's and a passkey
-// registration's answer, in which exactly one arm is set: signed_in, or
-// waiting_approval for an account a registration made wait for approval,
-// which holds no session.
+// registration's answer, in which exactly one arm is set: signed_in,
+// credential_set for a temporary password's replacement, or
+// waiting_approval for an account a registration made wait for approval;
+// the last two hold no session.
 type EnrolmentOutcome struct {
-	SignedIn *SignedInResponse `json:"signed_in,omitempty"`
+	SignedIn      *SignedInResponse      `json:"signed_in,omitempty"`
+	CredentialSet *CredentialSetResponse `json:"credential_set,omitempty"`
 	// RecoveryCode is the recovery code the waiting account's binding
 	// issued, shown once; absent when it issued none.
 	RecoveryCode string `json:"recovery_code,omitempty" arm:"waiting_approval"`
@@ -395,6 +394,9 @@ type OIDCStartResponse struct {
 
 // PendingLinkResponse is the identity a pending link would attach.
 type PendingLinkResponse struct {
+	// Attempt names this identity; every write on it sends it back and is
+	// refused auth_not_found once a newer sign-in replaced it.
+	Attempt      string `json:"attempt"`
 	Issuer       string `json:"issuer"`
 	UsernameHint string `json:"username_hint,omitempty"`
 	Email        string `json:"email,omitempty"`
@@ -442,7 +444,10 @@ type TOTPView struct {
 type CurrentSessionView struct {
 	// AuthTime is absent for a single sign-on session whose provider stated
 	// no sign-in time, which counts as not recent.
-	AuthTime         time.Time     `json:"auth_time,omitzero"`
+	AuthTime time.Time `json:"auth_time,omitzero"`
+	// StepUpTime is the last step-up, an authenticator-app code's included;
+	// absent for none. AuthTime is the last full sign-in.
+	StepUpTime       time.Time     `json:"step_up_time,omitzero"`
 	IdleDeadline     time.Time     `json:"idle_deadline"`
 	AbsoluteDeadline time.Time     `json:"absolute_deadline"`
 	ID               string        `json:"id"`
@@ -493,6 +498,9 @@ type SessionView struct {
 	// AuthTime is absent for a single sign-on session whose provider stated
 	// no sign-in time, which counts as not recent.
 	AuthTime time.Time `json:"auth_time,omitzero"`
+	// StepUpTime is the last step-up, an authenticator-app code's included;
+	// absent for none. AuthTime is the last full sign-in.
+	StepUpTime time.Time `json:"step_up_time,omitzero"`
 	// IdleDeadline and AbsoluteDeadline are access.SessionDeadlines of the
 	// session under the Authenticator's timeouts.
 	IdleDeadline     time.Time     `json:"idle_deadline"`
@@ -540,8 +548,9 @@ type TokenResponse struct {
 type TokenView struct {
 	CreatedAt time.Time           `json:"created_at"`
 	ExpiresAt time.Time           `json:"expires_at"`
-	Purpose   access.TokenPurpose `json:"purpose"`        // "invite"
-	Role      access.Role         `json:"role,omitempty"` // invite only
+	Purpose   access.TokenPurpose `json:"purpose"`            // "invite"
+	Role      access.Role         `json:"role,omitempty"`     // invite only
+	Username  string              `json:"username,omitempty"` // invite only: the account it creates
 	// IssuerLineage is the issuing key's LineageIDs, root first; omitted for
 	// a token no key issued.
 	IssuerLineage []int64 `json:"issuer_lineage,omitempty"`
@@ -581,10 +590,7 @@ type LogEntryView struct {
 	UserID          int64               `json:"user_id,omitempty"`
 	KeyID           int64               `json:"key_id,omitempty"`
 	PasskeyID       int64               `json:"passkey_id,omitempty"`
-	// IssuerUserID is the issuing user of a withdrawn temporary password or
-	// of one an admin link spent.
-	IssuerUserID int64 `json:"issuer_user_id,omitempty"`
-	Trusted      bool  `json:"trusted,omitempty"`
+	Trusted         bool                `json:"trusted,omitempty"`
 }
 
 // LogActorView is who made a logged change, with the display data the
@@ -693,7 +699,7 @@ func sessionView(s *access.Session, t access.SessionTimeouts, current string) Se
 	idle, absolute := access.SessionDeadlines(s, t)
 	return SessionView{
 		ID: s.ID, Label: s.Label, UserAgent: s.UserAgent, LastIP: s.LastIP, Method: s.AuthMethod,
-		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime,
+		CreatedAt: s.CreatedAt, LastActivity: s.LastActivity, AuthTime: s.AuthTime, StepUpTime: s.StepUpTime,
 		IdleDeadline: idle, AbsoluteDeadline: absolute, Current: s.ID == current,
 	}
 }
@@ -715,7 +721,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		Purpose: t.Purpose, Role: t.Role, IssuedByKey: t.IssuedByKey,
+		Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
 		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }
@@ -738,7 +744,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	v := LogEntryView{
 		Seq: int64(ev.Seq), At: e.At, OccurredAt: ev.At, Class: e.Class, Kind: string(ev.Kind), //nolint:gosec // G115: rule 22 bounds Seq at 2^53 - 1
 		UserID: ev.UserID, SessionIDs: ev.SessionIDs, KeyID: ev.KeyID, PasskeyID: ev.PasskeyID,
-		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail, IssuerUserID: ev.IssuerUserID,
+		Method: ev.Method, Role: ev.Role, Trusted: ev.Trusted, Detail: e.Detail,
 		Actor: LogActorView{
 			UserID: ev.Actor.UserID, SessionID: ev.Actor.SessionID, KeyID: ev.Actor.KeyID, OutOfBand: ev.Actor.OutOfBand,
 			Label: e.ActorLabel, UserAgent: e.ActorUserAgent, KeySuffix: e.ActorKeySuffix,
@@ -778,7 +784,7 @@ func meResponse(m *account.Me) MeResponse {
 		User:    userView(m.User),
 		Methods: methodsView(m.Methods),
 		Session: CurrentSessionView{
-			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime,
+			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,
 		},
 		CanLinkOIDC: m.CanLinkOIDC,

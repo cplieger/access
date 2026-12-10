@@ -25,9 +25,6 @@ var (
 	ErrInvalidCredentials    = errors.New("account: invalid credentials")
 	ErrPasswordLoginDisabled = errors.New("account: password sign-in is disabled")
 	ErrAlreadyLinked         = errors.New("account: an identity provider account is already linked")
-	// ErrMethodNotLocked is ReenableMethod on a method locked in neither
-	// trust context.
-	ErrMethodNotLocked = errors.New("account: method is not locked")
 	// ErrSessionRequired is an operation for a session reached by any other
 	// principal, and RequireKeyScope or RequireKeyPermission refusing an
 	// empty scope.
@@ -64,7 +61,15 @@ var (
 	ErrLastMethod          = errors.New("account: the last sign-in method cannot be removed")
 	ErrPasskeysUnavailable = errors.New("account: passkeys are not available")
 	ErrOIDCUnavailable     = errors.New("account: OIDC is not available")
-	ErrSessionGone         = errors.New("account: the session no longer exists")
+	// ErrOIDCMultiFactorUnset is single sign-on held off while
+	// Rules.RequireSecondFactor is on and Rules.OIDCMultiFactor names no
+	// claim; it matches ErrOIDCUnavailable.
+	ErrOIDCMultiFactorUnset = fmt.Errorf("account: single sign-on is off until Rules.OIDCMultiFactor names the provider's multi-factor claim: %w", ErrOIDCUnavailable)
+	// ErrOIDCAssurance is a single sign-on token without the multi-factor
+	// evidence Rules.OIDCMultiFactor names, where Rules.RequireSecondFactor
+	// needs it; it matches ErrSecondFactorRequired.
+	ErrOIDCAssurance = fmt.Errorf("account: the identity provider asserted no multi-factor sign-in: %w", ErrSecondFactorRequired)
+	ErrSessionGone   = errors.New("account: the session no longer exists")
 	// ErrPendingTooLarge is a not-linked callback whose pending link does
 	// not fit its cookie; no cookie is set.
 	ErrPendingTooLarge = errors.New("account: the pending link does not fit its cookie")
@@ -86,6 +91,9 @@ var (
 	// ErrSecondFactorProofRequired is a change that needs a current second
 	// factor, sent with no proof; nothing is counted for it.
 	ErrSecondFactorProofRequired = errors.New("account: a current second factor is required")
+	// ErrOwnerNeedsBreakGlass is a removal that would take the break-glass
+	// path (BreakGlass) from an owner who holds it; it matches ErrLastMethod.
+	ErrOwnerNeedsBreakGlass = fmt.Errorf("account: an owner keeps a password with an authenticator app or a recovery code for break-glass sign-in: %w", ErrLastMethod)
 	// ErrLastSecondFactor is a removal Rules.RequireSecondFactor refuses,
 	// since it leaves a user who holds a second factor none they can use;
 	// it matches ErrLastMethod.
@@ -155,7 +163,6 @@ const (
 	ReasonExpiryAfterParent  = "expiry_after_parent"
 	ReasonLineageTooDeep     = "lineage_too_deep"
 	ReasonPermissionNotAdmin = "permission_not_admin"
-	ReasonSelfRecovery       = "self_recovery" // an issue or reset of a principal's own factors
 	ReasonOtherUser          = "other_user"
 	ReasonTargetNotEligible  = "target_not_eligible"
 	ReasonUnknownOperation   = "unknown_operation"
@@ -168,10 +175,10 @@ const (
 	ReasonViaWithActor       = "via_with_actor"
 	// The owner protections account applies after the Policy, for every
 	// Policy.
-	ReasonOwnerTarget           = "owner_target"             // a principal that is no owner acting on an owner
-	ReasonOwnerRole             = "owner_role"               // a role change of an owner
-	ReasonLastOwner             = "last_owner"               // a change that leaves no enabled owner
-	ReasonOwnerNeedsLocalMethod = "owner_needs_local_method" // an owner must be an enabled admin with a usable password or passkey
+	ReasonOwnerTarget          = "owner_target"            // a principal that is no owner acting on an owner
+	ReasonOwnerRole            = "owner_role"              // a role change of an owner
+	ReasonLastOwner            = "last_owner"              // a change that leaves no enabled owner
+	ReasonOwnerNeedsBreakGlass = "owner_needs_break_glass" // an owner must be an enabled admin holding the break-glass path (BreakGlass)
 	// ReasonRegistrationEnabled is SSOOnly refused while Rules.Registration
 	// is on: under it, people join only through the identity provider.
 	ReasonRegistrationEnabled = "registration_enabled"
@@ -190,7 +197,6 @@ func PolicyReasons() []string {
 		ReasonExpiryAfterParent,
 		ReasonLineageTooDeep,
 		ReasonPermissionNotAdmin,
-		ReasonSelfRecovery,
 		ReasonOtherUser,
 		ReasonTargetNotEligible,
 		ReasonUnknownOperation,
@@ -204,7 +210,7 @@ func PolicyReasons() []string {
 		ReasonOwnerTarget,
 		ReasonOwnerRole,
 		ReasonLastOwner,
-		ReasonOwnerNeedsLocalMethod,
+		ReasonOwnerNeedsBreakGlass,
 		ReasonRegistrationEnabled,
 	}
 }

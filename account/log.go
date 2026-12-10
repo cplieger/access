@@ -16,14 +16,18 @@ const (
 )
 
 // The library's LogEntry.Detail values: one on a session_revoked entry, one
-// on an owner_set entry.
+// on a user_sessions_revoked entry, one on an owner_set entry.
 const (
 	// LogDetailSignedInAgain is the session a fresh sign-in replaced: the
 	// one its request presented (Client.Presented).
 	LogDetailSignedInAgain = "signed_in_again"
-	// LogDetailOwnerNeedsLocalMethod is an owner New marked that holds no
-	// password or passkey it signs in with.
-	LogDetailOwnerNeedsLocalMethod = ReasonOwnerNeedsLocalMethod
+	// LogDetailSecondFactorRule is the sessions the sweep ended because
+	// their sign-in proved no second factor while
+	// Rules.RequireSecondFactor holds.
+	LogDetailSecondFactorRule = "second_factor_rule"
+	// LogDetailOwnerNeedsBreakGlass is an owner New marked in a multi-user
+	// store that lacks the break-glass path (BreakGlass).
+	LogDetailOwnerNeedsBreakGlass = ReasonOwnerNeedsBreakGlass
 )
 
 // LogClasses returns every class, in this order.

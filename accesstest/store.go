@@ -847,7 +847,7 @@ func (t *memTx) TemporaryPasswordByUserID(_ context.Context, userID int64) (acce
 	return rec, ok, nil
 }
 
-func (t *memTx) SetTemporaryPassword(_ context.Context, rec access.TemporaryPassword) error { //nolint:gocritic // hugeParam: account.TemporaryPasswordStore's signature
+func (t *memTx) SetTemporaryPassword(_ context.Context, rec access.TemporaryPassword) error {
 	t.s.temporary[rec.UserID] = rec
 	return nil
 }
@@ -1210,7 +1210,7 @@ func (m *MemStore) TemporaryPasswordByUserID(ctx context.Context, userID int64) 
 }
 
 // SetTemporaryPassword implements [account.TemporaryPasswordStore].
-func (m *MemStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error { //nolint:gocritic // hugeParam: account.TemporaryPasswordStore's signature
+func (m *MemStore) SetTemporaryPassword(ctx context.Context, rec access.TemporaryPassword) error {
 	return m.write(func(tx *memTx) (bool, error) { return true, tx.SetTemporaryPassword(ctx, rec) })
 }
 

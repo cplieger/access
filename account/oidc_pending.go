@@ -3,8 +3,10 @@ package account
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,9 +31,9 @@ const (
 // the pending cookie seals it.
 type pendingLink struct {
 	// Claims are the verified values, at the callback, of the claims the
-	// Rules then named (OIDCAdmission.Claim, Provisioning.RoleClaim); a nil
-	// value records a claim absent or of another shape. They never reach a
-	// log line, an error or an event.
+	// Rules then named (OIDCAdmission.Claim, OIDCMultiFactor.Claim,
+	// Provisioning.RoleClaim); a nil value records a claim absent or of
+	// another shape. They never reach a log line, an error or an event.
 	Claims map[string][]string `json:"claims,omitempty"`
 	// Narrowed is set when Claims keep only the values the callback's Rules
 	// list, the whole claims not fitting the cookie: those Rules' prints.
@@ -40,10 +42,7 @@ type pendingLink struct {
 	// AuthTime is proofTime of the callback's verified auth_time
 	// in Unix seconds, nil when the provider stated none: the sign-in time
 	// of a session made from the link. The epoch is a stated 0.
-	AuthTime *int64 `json:"auth_time,omitempty"`
-	// Invite is the stored hash of the invite CreatePendingOIDC accepts, set
-	// instead when an invite's callback found its name taken.
-	Invite       string `json:"invite,omitempty"`
+	AuthTime     *int64 `json:"auth_time,omitempty"`
 	Issuer       string `json:"iss"`
 	Subject      string `json:"sub"`
 	UsernameHint string `json:"hint,omitempty"`  // preferred_username as sent, display only
@@ -51,6 +50,9 @@ type pendingLink struct {
 	// Suggested is the default name for CreatePendingOIDC, set only when it
 	// may create one; it may be taken too.
 	Suggested string `json:"suggested,omitempty"`
+	// Attempt names the provider sign-in that left the link (newAttempt); a
+	// confirm's callback keeps it, as the same attempt renewed.
+	Attempt PendingAttempt `json:"attempt"`
 	// Binding is the provider binding (wiring.OIDCOps.Binding) of the
 	// callback that set the cookie.
 	Binding []byte `json:"binding"`
@@ -64,15 +66,26 @@ type pendingLink struct {
 	// but its name was taken.
 	Offer bool `json:"offer,omitempty"`
 	// Forced is set when the callback's flow made the provider sign the
-	// person in again (prompt=login, max_age=0): a confirm, or an invite.
+	// person in again (prompt=login, max_age=0): a confirm or a recovery.
 	Forced bool `json:"forced,omitempty"`
+}
+
+// PendingAttempt names one pending identity: PendingLinkView.Attempt, which
+// each write on the pending identity takes back, so a page acts only on the
+// identity it showed.
+type PendingAttempt string
+
+// newAttempt is a fresh PendingAttempt: 128 random bits, base64url with no
+// padding.
+func newAttempt() PendingAttempt {
+	b := make([]byte, 16)
+	rand.Read(b) // never returns an error (Go 1.24+); it crashes instead
+	return PendingAttempt(base64.RawURLEncoding.EncodeToString(b))
 }
 
 func (p *pendingLink) identity() access.OIDCIdentity {
 	return access.OIDCIdentity{Issuer: p.Issuer, Subject: p.Subject}
 }
-
-func (p *pendingLink) invite() access.Hash { return access.NewHash(p.Invite) }
 
 // authTime is p.AuthTime as a time, zero when the provider stated none.
 func (p *pendingLink) authTime() time.Time {
@@ -83,9 +96,9 @@ func (p *pendingLink) authTime() time.Time {
 }
 
 // canCreate reports whether CreatePendingOIDC may create an account for p
-// under r, as its first check decides.
+// under r.
 func (p *pendingLink) canCreate(r *Rules) bool {
-	return p.Invite != "" || p.Offer && r.Provisioning.Enabled
+	return p.Offer && r.Provisioning.Enabled
 }
 
 // fresh reports whether p's proof links now under recentAuth: a forced
@@ -98,11 +111,11 @@ func (p *pendingLink) fresh(now time.Time, recentAuth time.Duration) bool {
 	return p.Forced && !at.Before(now.Add(-recentAuth)) && !at.After(now)
 }
 
-// pendingClaimNames are the claims r's OIDCAdmission and Provisioning
-// read, each once.
+// pendingClaimNames are the claims r's OIDCAdmission, OIDCMultiFactor and
+// Provisioning read, each once.
 func pendingClaimNames(r *Rules) []string {
 	var names []string
-	for _, name := range []string{r.OIDCAdmission.Claim, r.Provisioning.RoleClaim} {
+	for _, name := range []string{r.OIDCAdmission.Claim, r.OIDCMultiFactor.Claim, r.Provisioning.RoleClaim} {
 		if name != "" && !slices.Contains(names, name) {
 			names = append(names, name)
 		}
@@ -127,8 +140,9 @@ func pendingClaimsOf(claims wiring.OIDCClaims, r *Rules) map[string][]string { /
 // narrowing is the prints of the decisions a pending link's claims were
 // narrowed for.
 type narrowing struct {
-	Admit []byte `json:"admit"`
-	Role  []byte `json:"role"`
+	Admit       []byte `json:"admit"`
+	MultiFactor []byte `json:"mfa"`
+	Role        []byte `json:"role"`
 }
 
 // admitFor is n's admission print, nil when n is nil: nothing narrowed.
@@ -137,6 +151,14 @@ func (n *narrowing) admitFor() []byte {
 		return nil
 	}
 	return n.Admit
+}
+
+// multiFactorFor is n's multi-factor print, nil when n is nil.
+func (n *narrowing) multiFactorFor() []byte {
+	if n == nil {
+		return nil
+	}
+	return n.MultiFactor
 }
 
 // roleFor is n's role-mapping print, nil when n is nil: nothing narrowed.
@@ -161,25 +183,28 @@ func valuesPrint(claim string, values []string) []byte {
 	return h.Sum(nil)
 }
 
+// admitPrint is the print of a, the admission or the multi-factor rule.
 func admitPrint(a *OIDCAdmission) []byte { return valuesPrint(a.Claim, a.AllowedValues) }
 
 func rolePrint(p *Provisioning) []byte { return valuesPrint(p.RoleClaim, p.AdminValues) }
 
 // narrow keeps in p.Claims only the values r lists for each claim, which
-// decide r's admission and role mapping as the whole claims do, and records
-// r's prints in p.Narrowed.
+// decide r's admission, multi-factor evidence and role mapping as the whole
+// claims do, and records r's prints in p.Narrowed.
 func (p *pendingLink) narrow(r *Rules) {
+	lists := func(a *OIDCAdmission, name, v string) bool {
+		return name == a.Claim && slices.Contains(a.AllowedValues, v)
+	}
 	for name, values := range p.Claims {
 		if values == nil {
 			continue
 		}
 		p.Claims[name] = slices.DeleteFunc(slices.Clone(values), func(v string) bool {
-			admits := name == r.OIDCAdmission.Claim && slices.Contains(r.OIDCAdmission.AllowedValues, v)
 			maps := name == r.Provisioning.RoleClaim && slices.Contains(r.Provisioning.AdminValues, v)
-			return !admits && !maps
+			return !lists(&r.OIDCAdmission, name, v) && !lists(&r.OIDCMultiFactor, name, v) && !maps
 		})
 	}
-	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), Role: rolePrint(&r.Provisioning)}
+	p.Narrowed = &narrowing{Admit: admitPrint(&r.OIDCAdmission), MultiFactor: admitPrint(&r.OIDCMultiFactor), Role: rolePrint(&r.Provisioning)}
 }
 
 // claimFor is claim as p carries it, in the shape a rule on it reads; false
@@ -198,17 +223,34 @@ func (p *pendingLink) claimFor(claim string, narrowedFor, current []byte) (wirin
 }
 
 // admittedUnder reports whether r's OIDCAdmission admits p's carried
-// claims; ErrConfirmRequired when they cannot decide it.
+// claims, then for an admitted identity OIDCMultiFactor's decision
+// (Rules.assured); ErrConfirmRequired when they cannot decide either.
 func (p *pendingLink) admittedUnder(r *Rules) (bool, error) {
-	a := &r.OIDCAdmission
-	if a.Claim == "" {
-		return true, nil
+	if a := &r.OIDCAdmission; a.Claim != "" {
+		claims, ok := p.claimFor(a.Claim, p.Narrowed.admitFor(), admitPrint(a))
+		switch {
+		case !ok:
+			return false, ErrConfirmRequired
+		case a.admit(claims) != nil:
+			return false, nil
+		}
 	}
-	claims, ok := p.claimFor(a.Claim, p.Narrowed.admitFor(), admitPrint(a))
-	if !ok {
-		return false, ErrConfirmRequired
+	var evidence wiring.OIDCClaims
+	if mf := &r.OIDCMultiFactor; r.RequireSecondFactor && mf.Claim != "" {
+		var ok bool
+		if evidence, ok = p.claimFor(mf.Claim, p.Narrowed.multiFactorFor(), admitPrint(mf)); !ok {
+			return false, ErrConfirmRequired
+		}
 	}
-	return a.admit(claims) == nil, nil
+	return true, r.assured(evidence)
+}
+
+// provesUnder is Rules.proves on p's carried claims; false for claims not
+// carried for r's OIDCMultiFactor.
+func (p *pendingLink) provesUnder(r *Rules) bool {
+	mf := &r.OIDCMultiFactor
+	claims, ok := p.claimFor(mf.Claim, p.Narrowed.multiFactorFor(), admitPrint(mf))
+	return ok && r.proves(claims)
 }
 
 // roleUnder is the role r's Provisioning maps p's carried claims to;
@@ -222,8 +264,7 @@ func (p *pendingLink) roleUnder(r *Rules) (access.Role, error) {
 			return "", ErrConfirmRequired
 		}
 	}
-	role, _ := pr.role(claims)
-	return role, nil
+	return pr.role(claims), nil
 }
 
 // pendingSession is what a pending link seals of presented, the hash of
@@ -243,12 +284,16 @@ func (s *Service) pendingCookie() access.CookieConfig {
 
 // issuePending seals p into the pending cookie on w, bound to binding and
 // to presented, the session cookie the callback's request carried, under r,
-// the Rules of the callback that named its claims. A link too large for the
-// cookie carries its claims narrowed for r; one that still does not fit
-// sets no cookie and is ErrPendingTooLarge.
+// the Rules of the callback that named its claims, with a new attempt
+// unless p keeps one. A link too large for the cookie carries its claims
+// narrowed for r; one that still does not fit sets no cookie and is
+// ErrPendingTooLarge.
 func (s *Service) issuePending(ctx context.Context, w http.ResponseWriter, binding []byte, presented access.Hash, p *pendingLink, r *Rules) error {
 	cfg, exp := s.pendingCookie(), s.now().Add(pendingLinkLifetime)
 	p.Binding, p.Session, p.Expires = binding, pendingSession(presented), exp.Unix()
+	if p.Attempt == "" {
+		p.Attempt = newAttempt()
+	}
 	sealed, size, err := s.sealPending(cfg, p, exp)
 	if errors.Is(err, ErrPendingTooLarge) && p.Claims != nil && p.Narrowed == nil {
 		p.narrow(r)
@@ -284,7 +329,8 @@ func (s *Service) sealPending(cfg access.CookieConfig, p *pendingLink, exp time.
 }
 
 // openPending is the pending link r's cookie seals; false when there is
-// none, it does not open, or it names no identity.
+// none, it does not open, or it names no identity or no attempt, as one an
+// earlier release sealed does.
 func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 	cfg := s.pendingCookie()
 	sealed := cfg.ReadCookie(r)
@@ -296,7 +342,7 @@ func (s *Service) openPending(r *http.Request) (pendingLink, bool) {
 		return pendingLink{}, false
 	}
 	var p pendingLink
-	if err := json.Unmarshal(payload, &p); err != nil || p.Issuer == "" || p.Subject == "" {
+	if err := json.Unmarshal(payload, &p); err != nil || p.Issuer == "" || p.Subject == "" || p.Attempt == "" {
 		return pendingLink{}, false
 	}
 	return p, true
@@ -317,6 +363,20 @@ func (s *Service) currentPending(w http.ResponseWriter, r *http.Request, set *wi
 		if w != nil {
 			s.clearPending(w)
 		}
+		return pendingLink{}, ErrNotFound
+	}
+	return p, nil
+}
+
+// currentAttempt is currentPending's link when attempt names it. Another
+// attempt's name, or none, is ErrNotFound with the cookie kept: it holds a
+// newer attempt that another page may still show.
+func (s *Service) currentAttempt(w http.ResponseWriter, r *http.Request, set *wiring.OIDCOps, presented access.Hash, attempt PendingAttempt) (pendingLink, error) {
+	p, err := s.currentPending(w, r, set, presented)
+	switch {
+	case err != nil:
+		return pendingLink{}, err
+	case subtle.ConstantTimeCompare([]byte(p.Attempt), []byte(attempt)) != 1:
 		return pendingLink{}, ErrNotFound
 	}
 	return p, nil
@@ -393,7 +453,7 @@ func (s *Service) PendingOIDC(c Client, r *http.Request) (PendingLinkView, error
 		return PendingLinkView{}, err
 	}
 	v := PendingLinkView{
-		Issuer: p.Issuer, UsernameHint: p.UsernameHint, Email: p.Email,
+		Attempt: p.Attempt, Issuer: p.Issuer, UsernameHint: p.UsernameHint, Email: p.Email,
 		CanCreate: p.canCreate(&rules.Rules), Fresh: p.fresh(s.now(), rules.RecentAuth),
 	}
 	if v.CanCreate {
@@ -411,17 +471,17 @@ func (s *Service) requireFresh(p *pendingLink, r *Rules) error {
 	return nil
 }
 
-// OIDCStartConfirm begins renewing the proof of the identity in r's pending
-// cookie, admitted as OIDCStart is; no cookie that opens, or another
-// provider's or browser session's (cleared on w), is ErrNotFound. The
-// provider is asked to sign the person in again, and oidcConfirm answers the
-// callback. It signs no one in.
-func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// OIDCStartConfirm begins renewing the proof of attempt, the identity in
+// r's pending cookie, admitted as OIDCStart is; no cookie that opens,
+// another provider's or browser session's (cleared on w), or another
+// attempt is ErrNotFound. The provider is asked to sign the person in
+// again, and oidcConfirm answers the callback. It signs no one in.
+func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt) (string, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, set, err := s.admitOIDC(c)
 	if err != nil {
 		return "", err
 	}
-	held, err := s.currentPending(w, r, &set, c.Presented)
+	held, err := s.currentAttempt(w, r, &set, c.Presented, attempt)
 	if err != nil {
 		return "", err
 	}
@@ -432,8 +492,8 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 // must hold flow.Subject and claims' identity, else ErrInvalidCredentials
 // with the cookie kept; an identity OIDCAdmission no longer admits is
 // ErrNotAdmitted with the cookie cleared. Else the link is sealed again with
-// claims' proof, hints and the claims r names, keeping its invite, offer and
-// suggested name.
+// claims' proof, hints and the claims r names, keeping its attempt, offer
+// and suggested name.
 func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
 	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
 	switch {
@@ -446,6 +506,6 @@ func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.
 		return oidcResult{}, s.refuseIdentity(ctx, c, held.identity())
 	}
 	p := pendingFor(*claims, &r.Rules, s.now())
-	p.Invite, p.Offer, p.Suggested, p.Forced = held.Invite, held.Offer, held.Suggested, true
+	p.Attempt, p.Offer, p.Suggested, p.Forced = held.Attempt, held.Offer, held.Suggested, true
 	return oidcResult{out: OIDCOutcome{Kind: OutcomeConfirmed}, pending: p}, nil
 }

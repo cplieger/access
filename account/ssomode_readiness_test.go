@@ -118,14 +118,14 @@ func TestSSOReadinessReaders(t *testing.T) {
 // ApplySSO's answer, and any other reader's is the out-of-band one.
 func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 	t.Parallel()
-	t.Run("acting_owner_without_local_method", func(t *testing.T) {
+	t.Run("acting_owner_without_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f, _ := modeFixture(t, adminScoped)
 		bare := mustOwner(t, f.mem, "bare")
 		pr, _ := f.signedInVia(t, bare, access.MethodOIDC)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(pr), account.SSOOnly)
-		if err != nil || !errors.Is(rd.Refusal, account.ErrPolicyRefused) || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsLocalMethod {
-			t.Fatalf("the owner's preview = %+v, %v; want owner_needs_local_method", rd, err)
+		if err != nil || !errors.Is(rd.Refusal, account.ErrPolicyRefused) || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsBreakGlass {
+			t.Fatalf("the owner's preview = %+v, %v; want owner_needs_break_glass", rd, err)
 		}
 		if err := f.svc.ApplySSO(t.Context(), account.As(pr), account.SSOOnly); err == nil || err.Error() != rd.Refusal.Error() {
 			t.Errorf("the owner's ApplySSO = %v, want exactly its preview %v", err, rd.Refusal)
@@ -140,14 +140,14 @@ func TestSSOReadinessRefusalIsTheReaders(t *testing.T) {
 			}
 		}
 	})
-	t.Run("no_owner_with_local_method", func(t *testing.T) {
+	t.Run("no_owner_with_break_glass", func(t *testing.T) {
 		t.Parallel()
 		f := newOIDCFixture(t, rigFor(t, "subject-y"), adminScoped)
 		bare := mustOwner(t, f.mem, "bare")
 		key, _ := f.keyPrincipalFor(t, f.authn, bare, time.Time{}, nil, scopeAdmin)
 		rd, err := f.svc.SSOReadiness(t.Context(), account.As(key), account.SSOOnly)
-		if err != nil || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsLocalMethod {
-			t.Errorf("a key's preview with no owner holding a local method = %+v, %v; want owner_needs_local_method", rd, err)
+		if err != nil || reasonOf(rd.Refusal) != account.ReasonOwnerNeedsBreakGlass {
+			t.Errorf("a key's preview with no owner holding the break-glass path = %+v, %v; want owner_needs_break_glass", rd, err)
 		}
 	})
 	t.Run("owner_passing", func(t *testing.T) {

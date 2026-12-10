@@ -62,10 +62,9 @@ func TestMount(t *testing.T) {
 	})
 	t.Run("cookie_and_key", func(t *testing.T) {
 		t.Parallel()
-		// The session verifier runs first, so the principal is the session.
 		a := do(t, f, outer, http.MethodGet, "/api/agent", sessionCred, keyReadCred)
-		if a.status != http.StatusForbidden || a.code != access.CodeKeyRequired {
-			t.Errorf("GET /api/agent with a cookie and a key = %d %q, want 403 %s", a.status, a.code, access.CodeKeyRequired)
+		if a.status != http.StatusBadRequest || a.code != access.CodeBadRequest {
+			t.Errorf("GET /api/agent with a cookie and a key = %d %q, want 400 %s", a.status, a.code, access.CodeBadRequest)
 		}
 	})
 }

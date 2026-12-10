@@ -182,23 +182,6 @@ func censusUserNaming(t *testing.T) {
 		{name: "DeleteUser", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
 			return w.svc.DeleteUser(t.Context(), p, id)
 		}},
-		{name: "SetTemporaryPassword", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
-			_, err := w.svc.SetTemporaryPassword(t.Context(), account.As(p), id, account.TemporaryPasswordOptions{})
-			return err
-		}},
-		{name: "AdminRelinkOIDC", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
-			if u, found, err := w.mem.UserByID(t.Context(), id); err == nil && found {
-				linkIdentity(t, w.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("relinked-")})
-			}
-			_, err := w.svc.AdminRelinkOIDC(t.Context(), account.As(p), id, account.TemporaryPasswordOptions{})
-			return err
-		}},
-		{name: "ResetSecondFactor", call: func(t *testing.T, w *opWorld, p access.Principal, id int64) error {
-			if u, found, err := w.mem.UserByID(t.Context(), id); err == nil && found {
-				storeTOTP(t, w.mem, u)
-			}
-			return w.svc.ResetSecondFactor(t.Context(), account.As(p), id)
-		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -235,7 +218,7 @@ func censusUserNaming(t *testing.T) {
 
 func TestKeyAuthorityEveryWrite(t *testing.T) {
 	t.Parallel()
-	want := []string{"AdminRelinkOIDC", "AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "ResetSecondFactor", "RevokeAPIKey", "RevokeAnyAPIKey", "SetTemporaryPassword", "UpdateUser"}
+	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "UpdateUser"}
 	var (
 		mu      sync.Mutex
 		reached []string

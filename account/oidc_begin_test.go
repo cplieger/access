@@ -32,6 +32,11 @@ func anonymousCalls() map[string]anonymousCall {
 			_, err := f.svc.OIDCStart(c, rec, startRequest(t), "/home")
 			return rec, err
 		},
+		"OIDCStartRecover": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
+			rec := httptest.NewRecorder()
+			_, err := f.svc.OIDCStartRecover(c, rec, startRequest(t))
+			return rec, err
+		},
 		"AcceptInviteOIDCBegin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			_, rec, err := inviteBegin(t, f.svc, c, storeInvite(t, f.mem, access.RoleUser, nil))
 			return rec, err
@@ -47,12 +52,14 @@ func anonymousCalls() map[string]anonymousCall {
 		},
 		"CreatePendingOIDC": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), anonymousPending(t, f)), "newcomer")
+			pending := anonymousPending(t, f)
+			_, err := f.svc.CreatePendingOIDC(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "newcomer")
 			return rec, err
 		},
 		"LinkPendingOIDCByAdmin": func(t *testing.T, f *fixture, c account.Client) (*httptest.ResponseRecorder, error) {
 			rec := httptest.NewRecorder()
-			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), anonymousPending(t, f)), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
+			pending := anonymousPending(t, f)
+			_, err := f.svc.LinkPendingOIDCByAdmin(t.Context(), c, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending), "alice", access.NewSecret("AAAA-AAAA-AAAA-AAAA"))
 			return rec, err
 		},
 	}
@@ -65,8 +72,8 @@ func anonymousPending(t *testing.T, f *fixture) *http.Cookie {
 	return account.PendingCookie(t, f.svc, account.PendingState{Identity: access.OIDCIdentity{Issuer: oidcIssuer, Subject: "pending-subject"}, Offer: true})
 }
 
-// TestOIDCAnonymousAdmission: the sign-in and invite begins, the callback
-// and the pending-link read, create and admin link answer
+// TestOIDCAnonymousAdmission: the sign-in, recovery and invite begins, the
+// callback and the pending-link read, create and admin link answer
 // ErrServiceClosed, then access.ErrHTTPSRequired for a plain Client, then
 // ErrOIDCUnavailable, each charging nothing, setting no cookie and leaving
 // the pending cookie as it is, and only then charge the IP's request

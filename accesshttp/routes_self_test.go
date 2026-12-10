@@ -159,47 +159,46 @@ func (s *failureNames) last() string {
 	return s.name
 }
 
-func TestRouteAuthMethodReenable(t *testing.T) {
-	t.Run("success", func(t *testing.T) {
-		spy := &failureNames{}
-		e := newEnv(t, with(passkeys, envOptions{edit: func(c *account.Config) { spy.Store = c.Store; c.Store = spy }}))
-		e.aliceSession(t)
-		cookie := e.passkeySession(t, e.enrol(t, "alice"))
-		me := func() MeResponse {
-			return decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", cookie)), http.StatusOK)
+// TestMethodReenableNotMounted: NIST SP 800-63B-4 sec. 3.2.2, a locked
+// authenticator is usable again only once it is bound again, so no route
+// unlocks one.
+func TestMethodReenableNotMounted(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	for _, rt := range e.h.Routes() {
+		if strings.Contains(rt.Path, "/methods/") || strings.HasSuffix(rt.Path, "/reenable") {
+			t.Errorf("route %s %s %s is mounted, want no route that unlocks a method", rt.Name, rt.Method, rt.Path)
 		}
-		me()
-		lock := account.FailureCount{Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}
-		lock.Name, lock.Method = spy.last(), access.MethodPassword
-		if err := e.mem.PutAuthFailure(t.Context(), lock); err != nil {
-			t.Fatalf("PutAuthFailure: %v", err)
-		}
-		if got := me().Methods.Locks; len(got) != 1 || got[0] != (MethodLockView{Method: access.MethodPassword, Untrusted: true}) {
-			t.Fatalf("locks %+v before the re-enable, want the seeded untrusted password lock", got)
-		}
-		e.requireStatus(t, do(e.route(t, "authMethodReenable"), e.at(t, "authMethodReenable", string(access.MethodPassword), "", cookie)), http.StatusNoContent)
-		if got := me().Methods.Locks; len(got) != 0 {
-			t.Errorf("locks %+v after the re-enable, want none", got)
-		}
-	})
-	// The Account unlock control: a TOTP lock unlocks from
-	// a session signed in another way.
-	t.Run("totp", func(t *testing.T) {
-		spy := &failureNames{}
-		e := newEnv(t, with(passkeys, totpOn, envOptions{edit: func(c *account.Config) { spy.Store = c.Store; c.Store = spy }}))
-		e.aliceSession(t)
-		cookie := e.passkeySession(t, e.enrol(t, "alice"))
-		decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", cookie)), http.StatusOK)
-		lock := account.FailureCount{Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}
-		lock.Name, lock.Method = spy.last(), access.MethodTOTP
-		if err := e.mem.PutAuthFailure(t.Context(), lock); err != nil {
-			t.Fatalf("PutAuthFailure: %v", err)
-		}
-		e.requireStatus(t, do(e.route(t, "authMethodReenable"), e.at(t, "authMethodReenable", string(access.MethodTOTP), "", cookie)), http.StatusNoContent)
-		if _, found, err := e.mem.AuthFailure(t.Context(), lock.FailureRef); err != nil || found {
-			t.Errorf("the TOTP lock after the re-enable: found %t, %v; want it cleared", found, err)
-		}
-	})
+	}
+}
+
+// TestRebindEndsLockMounted: NIST SP 800-63B-4 sec. 3.2.2. authMe lists a
+// lock until the method is bound again: a password change from a browser
+// where the password is not locked ends the other context's lock.
+func TestRebindEndsLockMounted(t *testing.T) {
+	spy := &failureNames{}
+	e := newEnv(t, envOptions{edit: func(c *account.Config) { spy.Store = c.Store; c.Store = spy }})
+	cookie := e.aliceSession(t)
+	me := func(c *http.Cookie) MeResponse {
+		return decoded[MeResponse](t, e, do(e.route(t, "authMe"), e.post(t, "authMe", "", c)), http.StatusOK)
+	}
+	me(cookie)
+	lock := account.FailureCount{Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}
+	lock.Name, lock.Method, lock.Trusted = spy.last(), access.MethodPassword, true
+	if err := e.mem.PutAuthFailure(t.Context(), lock); err != nil {
+		t.Fatalf("PutAuthFailure: %v", err)
+	}
+	if got := me(cookie).Methods.Locks; len(got) != 1 || got[0] != (MethodLockView{Method: access.MethodPassword, Trusted: true}) {
+		t.Fatalf("locks %+v before the change, want the seeded trusted password lock", got)
+	}
+	w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))
+	e.requireStatus(t, w, http.StatusOK)
+	next := cookieNamed(w, cookie.Name)
+	if next == nil {
+		t.Fatal("the change set no session cookie")
+	}
+	if got := me(next).Methods.Locks; len(got) != 0 {
+		t.Errorf("locks %+v after the change, want none", got)
+	}
 }
 
 func TestRouteAuthStepUpPassword(t *testing.T) {
@@ -237,6 +236,27 @@ func TestRouteAuthStepUpPasskeyFinish(t *testing.T) {
 		w := do(e.route(t, "authStepUpPasskeyFinish"), e.stepUpFinish(t, cookie, e.enrol(t, "alice"), nil, nil))
 		e.requireStatus(t, w, http.StatusNoContent)
 	})
+}
+
+// TestStepUpCeremonyBoundMounted: a passkey step-up begun on one session
+// cannot be finished on another session of the same user, so the
+// challenge is bound to the operation that requested it (WebAuthn Level 3
+// sec. 13.4.3). The other session is refused auth_ceremony_invalid and is
+// not rotated.
+func TestStepUpCeremonyBoundMounted(t *testing.T) {
+	e := newEnv(t, passkeys)
+	begun := e.aliceSession(t)
+	other := e.sessionCookie(t, "alice")
+	dev := e.enrol(t, "alice")
+	id, options := e.begin(t, "authStepUpPasskeyBegin", "", "", begun)
+	w := do(e.route(t, "authStepUpPasskeyFinish"), finish(e.route(t, "authStepUpPasskeyFinish"), id, dev.Assert(options), other))
+	e.requireRefused(t, w, access.CodeCeremonyInvalid)
+	if cookies := w.Result().Cookies(); len(cookies) != 0 {
+		t.Errorf("Set-Cookie %v, want none", cookies)
+	}
+	if !e.authenticates(t, other) {
+		t.Error("the other session no longer authenticates, want it untouched")
+	}
 }
 
 // signsIn reports whether name signs in with password.
@@ -776,7 +796,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		e.aliceSession(t)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
 		r := bearer(e.at(t, "authKeyRotate", strconv.FormatInt(key.Key.ID, 10), ""), key.Plaintext)
-		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodeSessionRequired)
+		e.requireRefused(t, do(e.route(t, "authKeyRotate"), r), access.CodePersonRequired)
 	})
 }
 

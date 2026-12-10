@@ -7,11 +7,12 @@ import (
 )
 
 // CheckSecondFactorReady is the check an app runs before it saves
-// Rules.RequireSecondFactor on: a plain c or p is access.ErrHTTPSRequired;
-// it answers nil only for a full session p whose user holds a usable TOTP
-// or a usable passkey by the current Rules, and
-// ErrEnableWithoutSecondFactor for any other p, a dormant factor counting
-// for nothing. It writes nothing.
+// Rules.RequireSecondFactor on: a plain c or p is access.ErrHTTPSRequired,
+// and a full session p without a recent full sign-in gets
+// RequireRecentFullAuth's refusal. It answers nil only for a full session p
+// whose user holds a usable TOTP or a usable passkey by the current Rules,
+// and ErrEnableWithoutSecondFactor for any other p, a dormant factor
+// counting for nothing. It writes nothing.
 func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access.Principal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
@@ -19,6 +20,9 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 	}
 	if requireSession(p) != nil {
 		return ErrEnableWithoutSecondFactor
+	}
+	if authErr := s.recentFullAuth(r, p); authErr != nil {
+		return authErr
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {

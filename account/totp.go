@@ -163,8 +163,8 @@ type enrolled struct {
 
 // storeEnrolment is FinishTOTP's change for p's user on its live session:
 // the password, the mode and the record it replaces re-read, the proof
-// committed, then the new record and its entry, then the issue rule with
-// code. A record its old secret's failures locked is gone, so they go too.
+// committed, then the new record, the method's locks ended (rebindIn) and its
+// entry, then the issue rule with code.
 func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, pr *proven, e enrolled, code *issuable) (Enrolled, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	u, _, err := s.ownSessionIn(ctx, tx, p)
 	switch {
@@ -193,8 +193,8 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	if setErr := tx.SetTOTP(ctx, access.TOTP{UserID: u.ID, Sealed: sealed, CreatedAt: s.stamp(), LastStep: e.step}); setErr != nil {
 		return Enrolled{}, setErr
 	}
-	if delErr := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP}); delErr != nil {
-		return Enrolled{}, delErr
+	if rebindErr := s.rebindIn(ctx, tx, j, u, access.MethodTOTP, eventActor(As(p))); rebindErr != nil {
+		return Enrolled{}, rebindErr
 	}
 	kind := EventTOTPAdded
 	if e.replacing {
@@ -206,11 +206,12 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 }
 
 // RemoveTOTP deletes p's own TOTP record and its failure records, for a
-// full session (none held: ErrNotFound). While TOTP is usable it takes a
-// proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
-// ErrLastSecondFactor for a user it would leave holding none. A record
-// TOTP no longer reads is removed with no proof, any sent ignored, but
-// only within RecentAuth (access.RequireRecentAuth's answers). The removal
+// full session (none held: ErrNotFound); an owner it would leave without the
+// break-glass path is ErrOwnerNeedsBreakGlass. While TOTP is usable it takes
+// a proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
+// ErrLastSecondFactor for a user it would leave holding none. A record TOTP
+// no longer reads is removed with no proof, any sent ignored, but only
+// within RecentAuth (access.RequireRecentAuth's answers). The removal
 // commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
@@ -228,6 +229,9 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	if heldErr := answer(requireHeld(ctx, s.store, u, gone)); heldErr != nil {
 		return heldErr
 	}
+	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
+		return guardErr
+	}
 	usable := s.totpOn(r)
 	pr, err := s.totpRemovalProof(ctx, r, c, p, u, proof, usable)
 	if err != nil {
@@ -241,8 +245,8 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 }
 
 // removeTOTPIn is RemoveTOTP's change on p's live session: the record
-// re-read, and while TOTP is usable the guard re-run and the proof
-// committed, then the deletion.
+// re-read and the break-glass guard re-run, and while TOTP is usable the
+// second-factor guard re-run and the proof committed, then the deletion.
 func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	gone := credential{method: access.MethodTOTP}
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
@@ -251,6 +255,9 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 	}
 	if heldErr := requireHeld(ctx, tx, cur, gone); heldErr != nil {
 		return heldErr
+	}
+	if guardErr := s.guardBreakGlass(ctx, tx, r, cur, gone.method); guardErr != nil {
+		return guardErr
 	}
 	if usable {
 		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
@@ -290,10 +297,11 @@ func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access
 }
 
 // StepUpCode re-proves p's user with a TOTP code and rotates p's session to
-// AuthTime now and AuthMethod MethodTOTP, with the device cookie in Issued.
-// A plain c or p is access.ErrHTTPSRequired, any but a full session
-// ErrSessionRequired, a TOTP that is not usable ErrTOTPDisabled and a
-// dormant user ErrSSOOnly. The code is counted and matched once, so a code
+// StepUpTime now and AuthMethod MethodTOTP, leaving AuthTime, the last full
+// sign-in, unchanged (access.RequireRecentFullAuth), with the device cookie
+// in Issued. A plain c or p is access.ErrHTTPSRequired, any but a full
+// session ErrSessionRequired, a TOTP that is not usable ErrTOTPDisabled and
+// a dormant user ErrSSOOnly. The code is counted and matched once, so a code
 // used here is code_reused anywhere else; a user with no record is
 // code_invalid.
 func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, code string) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once

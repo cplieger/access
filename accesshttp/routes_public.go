@@ -50,38 +50,6 @@ func serveSetupPassword(h *Handler, c *call) error {
 	return nil
 }
 
-func serveSetupPasskeyBegin(h *Handler, c *call) error {
-	req, err := decodeJSON[SetupPasskeyBeginRequest](c.w, c.r)
-	if err != nil {
-		return err
-	}
-	token := access.NewSecret(req.Token)
-	c.username = canonical(req.Username)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.SetupPasskeyBegin(c.r.Context(), c.client, account.SetupPasskey{Token: token, Username: req.Username, Origin: origin})
-	if err != nil {
-		return err
-	}
-	writeCeremony(c, pc)
-	return nil
-}
-
-func serveSetupPasskeyFinish(h *Handler, c *call) error {
-	body, err := readCredential(c.w, c.r)
-	if err != nil {
-		return err
-	}
-	out, err := h.acct.SetupPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
-	if err != nil {
-		return err
-	}
-	h.signedIn(c, out)
-	return nil
-}
-
 func serveLoginPassword(h *Handler, c *call) error {
 	req, err := decodeJSON[LoginRequest](c.w, c.r)
 	if err != nil {
@@ -101,11 +69,22 @@ func serveLoginPassword(h *Handler, c *call) error {
 }
 
 // loginOutcome answers a sign-in step: SignInOutcome's signed_in with the
-// session's cookies, or its pending with no cookie, since the ticket rides
-// the body only.
+// session's cookies, or its pending or credential_set with no cookie, since
+// the ticket rides the body only and a replacement signs nobody in.
 func (h *Handler) loginOutcome(c *call, out account.LoginResult) { //nolint:gocritic // hugeParam: account's own result, read once
+	if set := out.CredentialSet; set != nil {
+		c.answer(SignInOutcome{CredentialSet: h.credentialSet(c, set)})
+		return
+	}
 	signed, pending := h.signInArms(c, out)
 	c.answer(SignInOutcome{SignedIn: signed, Pending: pending})
+}
+
+// credentialSet audits set, a temporary password's replacement, and
+// answers its arm.
+func (h *Handler) credentialSet(c *call, set *account.CredentialSet) *CredentialSetResponse {
+	h.emit(c, access.AuditEvent{Kind: "credential_set", Username: set.User.Username, UserID: set.User.ID})
+	return &CredentialSetResponse{RecoveryCode: set.RecoveryCode.Reveal()}
 }
 
 // signInArms sets out's cookies and audits it, and returns its one arm.
@@ -171,8 +150,7 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	c.username = canonical(req.Username)
-	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password, Username: req.Username})
+	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password})
 	if err != nil {
 		return err
 	}

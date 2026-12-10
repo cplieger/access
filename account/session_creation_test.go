@@ -1,7 +1,6 @@
 package account_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -23,10 +22,12 @@ const rulesAgent = "rules-agent"
 // creationPath is one operation that creates a session. run arranges the
 // path's preconditions from localClient, then makes the creating call
 // from c, and returns the IDs of the sessions the signed-in user held
-// before it; nil for a user the call creates.
+// before it; nil for a user the call creates. multiFactor is whether its
+// proof is two factors, with no second factor required.
 type creationPath struct {
-	run  func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error)
-	name string
+	run         func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error)
+	name        string
+	multiFactor bool
 }
 
 // creationPaths are every operation that creates a session.
@@ -39,7 +40,7 @@ func creationPaths() []creationPath {
 			in, err := f.login(t.Context(), c, "alice", goodPassword)
 			return in, old, err
 		}},
-		{name: "passkey_login", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
+		{name: "passkey_login", multiFactor: true, run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, u, dev)
@@ -66,18 +67,13 @@ func creationPaths() []creationPath {
 			in, err := completed(f.svc.SetupWithPassword(t.Context(), c, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
-		{name: "setup_passkey", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
-			id, body := f.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-			in, err := f.svc.SetupPasskeyFinish(t.Context(), c, id, bytes.NewReader(body))
-			return in, nil, err
-		}},
 		{name: "invite", run: func(t *testing.T, f *oidcFixture, c account.Client) (account.SignedIn, []string, error) {
 			admin := mustUser(t, f.mem, "inviter", access.RoleAdmin)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), access.RoleUser, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 			if err != nil {
 				t.Fatalf("CreateInvite = %v", err)
 			}
-			in, err := completed(f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Username: "invitee", Password: access.NewSecret(goodPassword)}))
+			in, err := completed(f.svc.AcceptInvitePassword(t.Context(), c, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)}))
 			return in, nil, err
 		}},
 	}
@@ -114,6 +110,11 @@ func TestSessionRulesEveryCreationPath(t *testing.T) {
 			got := storedSession(t, f.mem, in.User.ID, in.Session.ID)
 			if got.IdleCap != 30*time.Minute || got.AbsoluteCap != 12*time.Hour {
 				t.Errorf("stored caps = %v and %v, want 30m and 12h", got.IdleCap, got.AbsoluteCap)
+			}
+			// The standard's rule 1.4: the session records whether its
+			// sign-in proved two factors.
+			if got.MultiFactor != p.multiFactor || in.Session.MultiFactor != p.multiFactor {
+				t.Errorf("stored MultiFactor %t, answered %t, want %t", got.MultiFactor, in.Session.MultiFactor, p.multiFactor)
 			}
 			if now := sessionIDsOf(t, f.fixture, in.User.ID); !slices.Equal(now, []string{in.Session.ID}) {
 				t.Errorf("sessions after the call = %v, want only the new %s", now, in.Session.ID)
@@ -216,23 +217,19 @@ func limitedPaths() []limitedPath {
 		_, err := e.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Token: tok, Username: name, Password: access.NewSecret(pw)})
 		return err
 	}
-	setupPasskey := func(e *limitEnv, t *testing.T, tok access.Secret, name string) error {
-		_, err := e.svc.SetupPasskeyBegin(t.Context(), localClient, account.SetupPasskey{Token: tok, Username: name, Origin: e.origin})
-		return err
-	}
 	forged := access.NewSecret(strings.Repeat("ab", 32))
 	invite := func(t *testing.T, e *limitEnv) access.Secret {
 		if e.inviter == nil {
 			e.inviter = mustUser(t, e.mem, "inviter", access.RoleAdmin)
 		}
-		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), access.RoleUser, 0)
+		inv, err := e.svc.CreateInvite(t.Context(), e.sessionPrincipal(t, e.inviter, time.Now()), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 		if err != nil {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		return inv.Plaintext
 	}
-	accept := func(e *limitEnv, t *testing.T, tok access.Secret, name, pw string) error {
-		_, err := e.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: tok, Username: name, Password: access.NewSecret(pw)})
+	accept := func(e *limitEnv, t *testing.T, tok access.Secret, pw string) error {
+		_, err := e.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: tok, Password: access.NewSecret(pw)})
 		return err
 	}
 	return []limitedPath{
@@ -274,44 +271,30 @@ func limitedPaths() []limitedPath {
 			},
 		},
 		{
-			name: "setup_passkey_begin",
-			valid: func(t *testing.T, e *limitEnv) error {
-				return setupPasskey(e, t, setupToken(t, e.svc), "owner")
-			},
-			refusals: []refusal{
-				{name: "user_present", want: is(account.ErrSetupComplete), call: func(t *testing.T, e *limitEnv) error {
-					return userPresent(t, e, func() error { return setupPasskey(e, t, access.Secret{}, "owner") })
-				}},
-				{name: "missing_token", want: is(account.ErrSetupTokenRequired), call: func(t *testing.T, e *limitEnv) error {
-					return setupPasskey(e, t, access.Secret{}, "owner")
-				}},
-				{name: "invalid_token", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
-					return setupPasskey(e, t, forged, "owner")
-				}},
-				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
-					return setupPasskey(e, t, setupToken(t, e.svc), "")
-				}},
-			},
-		},
-		{
 			name: "invite",
 			valid: func(t *testing.T, e *limitEnv) error {
-				return accept(e, t, invite(t, e), "invitee", goodPassword)
+				return accept(e, t, invite(t, e), goodPassword)
 			},
 			refusals: []refusal{
 				{name: "invalid_token", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
-					return accept(e, t, forged, "invitee", goodPassword)
+					return accept(e, t, forged, goodPassword)
 				}},
-				{name: "refused_name", want: isUsernameError, call: func(t *testing.T, e *limitEnv) error {
-					return accept(e, t, invite(t, e), "two words", goodPassword)
+				{name: "name_taken", want: is(access.ErrTokenInvalid), call: func(t *testing.T, e *limitEnv) error {
+					tok := invite(t, e)
+					u := mustUser(t, e.mem, "invitee", access.RoleUser)
+					err := accept(e, t, tok, goodPassword)
+					if delErr := e.mem.DeleteUser(t.Context(), u.ID); delErr != nil {
+						t.Fatalf("DeleteUser: %v", delErr)
+					}
+					return err
 				}},
 				{name: "refused_password", want: isPasswordError, call: func(t *testing.T, e *limitEnv) error {
-					return accept(e, t, invite(t, e), "invitee", "short")
+					return accept(e, t, invite(t, e), "short")
 				}},
 				{name: "policy", want: is(account.ErrPolicyRefused), call: func(t *testing.T, e *limitEnv) error {
 					e.invitesOff.Store(true)
 					defer e.invitesOff.Store(false)
-					return accept(e, t, invite(t, e), "invitee", goodPassword)
+					return accept(e, t, invite(t, e), goodPassword)
 				}},
 			},
 		},
@@ -375,7 +358,7 @@ func (e *noUserEnv) session(t *testing.T) access.Principal {
 // invite is a RoleUser invite p issues.
 func (e *noUserEnv) invite(t *testing.T, p access.Principal) account.IssuedToken {
 	t.Helper()
-	inv, err := e.svc.CreateInvite(t.Context(), p, access.RoleUser, 0)
+	inv, err := e.svc.CreateInvite(t.Context(), p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite = %v", err)
 	}
@@ -412,7 +395,7 @@ func noUserPaths() []noUserPath {
 		{name: "invite_consumed", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
 			inv := e.invite(t, e.session(t))
 			e.consumeAfterPeek(t, inv)
-			_, err := e.accept(t, inv.Plaintext, "invitee")
+			_, err := e.accept(t, inv.Plaintext)
 			return err
 		}},
 		{name: "invite_refused_issuer", made: invitee, refused: func(t *testing.T, e *noUserEnv) error {
@@ -422,7 +405,7 @@ func noUserPaths() []noUserPath {
 			inv := e.invite(t, k.p)
 			e.issuerOff.Store(true)
 			defer e.issuerOff.Store(false)
-			_, err := e.accept(t, inv.Plaintext, "invitee")
+			_, err := e.accept(t, inv.Plaintext)
 			return err
 		}},
 	}
@@ -442,7 +425,7 @@ func TestNoUserCommitKeepsSlotEveryPath(t *testing.T) {
 			if p.made(t, e) {
 				t.Fatalf("the %s call created what it was for", p.name)
 			}
-			_, err := e.accept(t, e.invite(t, e.session(t)).Plaintext, "second")
+			_, err := e.accept(t, e.invite(t, e.session(t)).Plaintext)
 			if _, ok := errors.AsType[*ratelimit.RefusedError](err); !ok {
 				t.Errorf("a valid acceptance from the same IP after the %s commit = %v, want *ratelimit.RefusedError: the commit kept its slot", p.name, err)
 			}
@@ -452,8 +435,9 @@ func TestNoUserCommitKeepsSlotEveryPath(t *testing.T) {
 
 // TestSessionCapsEveryCreation checks that SessionCaps is read at each
 // sign-in, so a change between two sign-ins changes only the second
-// session, and that the sweep ends a capped session at its capped deadline
-// beside an uncapped one, in one EventSessionsExpired.
+// session, which keeps the timeouts then in force, and that the sweep ends a
+// capped session at its capped deadline beside the other, in one
+// EventSessionsExpired.
 func TestSessionCapsEveryCreation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		week := 7 * 24 * time.Hour
@@ -484,8 +468,8 @@ func TestSessionCapsEveryCreation(t *testing.T) {
 		if s := storedSession(t, p.mem, u.ID, first.Session.ID); s.IdleCap != 30*time.Minute || s.AbsoluteCap != 12*time.Hour {
 			t.Errorf("the first session's caps = %v, %v after SessionCaps changed; want 30m and 12h kept", s.IdleCap, s.AbsoluteCap)
 		}
-		if s := storedSession(t, p.mem, u.ID, second.Session.ID); s.IdleCap != 0 || s.AbsoluteCap != 0 {
-			t.Errorf("the second session's caps = %v, %v; want none", s.IdleCap, s.AbsoluteCap)
+		if s := storedSession(t, p.mem, u.ID, second.Session.ID); s.IdleCap != week || s.AbsoluteCap != week {
+			t.Errorf("the second session's caps = %v, %v; want the week the timeouts gave", s.IdleCap, s.AbsoluteCap)
 		}
 
 		time.Sleep(29 * time.Minute)
@@ -499,7 +483,7 @@ func TestSessionCapsEveryCreation(t *testing.T) {
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		if ids := sessionIDsOf(t, p.fixture, u.ID); !slices.Equal(ids, []string{second.Session.ID}) {
-			t.Errorf("sessions past the capped idle deadline = %v, want only the uncapped %s", ids, second.Session.ID)
+			t.Errorf("sessions past the capped idle deadline = %v, want only the week-long %s", ids, second.Session.ID)
 		}
 		got := expiredEvents(p.fixture)
 		if len(got) != 1 || got[0].UserID != u.ID || !slices.Equal(got[0].SessionIDs, []string{first.Session.ID}) {
@@ -540,7 +524,8 @@ func TestSessionUserAgentStored(t *testing.T) {
 
 // OWASP Session Management Cheat Sheet, "Session Expiration": Rules.SessionCaps
 // may cap a session's idle limit above its absolute one. The sign-in keeps
-// both caps as given, and the absolute deadline is the one that ends it.
+// each cap lowered to the timeout in force, and the absolute deadline is the
+// one that ends it.
 func TestGuardSessionCapsEitherOrder(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{rules: rulesWith(func(r *account.Rules) {
@@ -554,8 +539,8 @@ func TestGuardSessionCapsEitherOrder(t *testing.T) {
 		t.Fatalf("sign-in under caps idle 2h, absolute 1h = %v, want a session", err)
 	}
 	s := storedSession(t, p.mem, u.ID, in.Session.ID)
-	if s.IdleCap != 2*time.Hour || s.AbsoluteCap != time.Hour {
-		t.Errorf("the session's caps = %v, %v; want 2h and 1h as SessionCaps gave them", s.IdleCap, s.AbsoluteCap)
+	if s.IdleCap != access.DefaultIdleTimeout || s.AbsoluteCap != time.Hour {
+		t.Errorf("the session's caps = %v, %v; want the 1h idle timeout and the 1h SessionCaps gave", s.IdleCap, s.AbsoluteCap)
 	}
 	s.LastActivity = s.CreatedAt.Add(59 * time.Minute)
 	if err := access.ValidateSession(&s, p.authn.Timeouts(), s.CreatedAt.Add(time.Hour+time.Second)); !errors.Is(err, access.ErrSessionExpired) {

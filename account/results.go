@@ -29,11 +29,22 @@ type Waiting struct {
 	RecoveryCode access.Secret
 }
 
+// CredentialSet is a temporary password's replacement, written with no
+// session: the person signs in with the new credential next.
+type CredentialSet struct {
+	User *access.User
+	// RecoveryCode is the recovery code the replacement's binding issued,
+	// shown only here; zero when it issued none.
+	RecoveryCode access.Secret
+}
+
 // EnrolmentResult is a pending enrolment finish's answer: Waiting when it created
-// an account that waits for approval, else SignedIn.
+// an account that waits for approval, CredentialSet when it completed a
+// temporary password's replacement, else SignedIn.
 type EnrolmentResult struct {
-	Waiting  *Waiting
-	SignedIn SignedIn
+	Waiting       *Waiting
+	CredentialSet *CredentialSet
+	SignedIn      SignedIn
 }
 
 // RegistrationResult is a password registration's answer: Pending under
@@ -107,6 +118,10 @@ type PendingCeremony struct {
 // a not-linked callback left in the pending cookie; it never holds the
 // identity's subject.
 type PendingLinkView struct {
+	// Attempt names this identity; CreatePendingOIDC, LinkPendingOIDC,
+	// LinkPendingOIDCByAdmin and OIDCStartConfirm act only on the attempt
+	// they are given.
+	Attempt      PendingAttempt
 	Issuer       string
 	UsernameHint string // preferred_username as sent, display only
 	Email        string // only when email_verified
@@ -114,8 +129,7 @@ type PendingLinkView struct {
 	// when CanCreate; it may be taken too.
 	SuggestedUsername string
 	// CanCreate reports whether CreatePendingOIDC may create an account for
-	// the identity: an invite offered one, or provisioning did at the
-	// callback and is on now.
+	// the identity: provisioning offered one at the callback and is on now.
 	CanCreate bool
 	// Fresh reports whether the identity's proof lets LinkPendingOIDC and
 	// LinkPendingOIDCByAdmin link it now; when false, OIDCStartConfirm
@@ -225,15 +239,16 @@ type TOTPState struct {
 	// off by Rules.DisableTOTP.
 	Usable bool
 	// Removable is whether RemoveTOTP would remove it: false with no
-	// record, and while the second-factor guard would refuse.
+	// record, and while the second-factor or the break-glass guard would
+	// refuse.
 	Removable bool
 }
 
 // CurrentSession is the caller's own session.
 type CurrentSession struct {
-	AuthTime, IdleDeadline, AbsoluteDeadline time.Time
-	ID                                       string
-	Method                                   access.Method
+	AuthTime, StepUpTime, IdleDeadline, AbsoluteDeadline time.Time
+	ID                                                   string
+	Method                                               access.Method
 }
 
 // Me is the signed-in user's own view.

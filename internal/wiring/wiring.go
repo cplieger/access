@@ -167,13 +167,14 @@ type OIDCOps struct {
 // value, so a changed value needs a new flow frame version.
 type OIDCIntent string
 
-// The five intents.
+// The six intents.
 const (
 	OIDCSignIn  OIDCIntent = "signin"
 	OIDCLink    OIDCIntent = "link"    // from a session; links on return
 	OIDCStepUp  OIDCIntent = "stepup"  // from a session; re-proves on return
 	OIDCInvite  OIDCIntent = "invite"  // from an invite; creates the account on return
 	OIDCConfirm OIDCIntent = "confirm" // from a pending identity; re-proves it on return
+	OIDCRecover OIDCIntent = "recover" // from the recovery screen; holds the identity on return
 )
 
 // OIDCBegin is what a flow is begun for. SessionID, SessionDigest and
@@ -204,7 +205,8 @@ type OIDCFlow struct {
 
 // OIDCClaims are what account reads from a verified ID token. Strings holds
 // every claim whose value is a string, as one element, or an array of
-// strings (OpenID Connect Core 1.0 §5.1).
+// strings (OpenID Connect Core 1.0 §5.1), but an amr only as an array and
+// an acr only as a string (OpenID Connect Core 1.0 §2).
 type OIDCClaims struct {
 	// AuthTime is the verified auth_time, when the End-User authenticated
 	// (OpenID Connect Core 1.0 §2); zero when HasAuthTime is false.

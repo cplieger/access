@@ -230,15 +230,14 @@ func (e *env) route(t testing.TB, name string) Route {
 }
 
 // request builds a same-origin request for rt with a JSON body (none when
-// body is empty) and the given cookies, its {id} 1 and its {method}
-// password.
+// body is empty) and the given cookies, its {id} 1.
 func request(rt Route, body string, cookies ...*http.Cookie) *http.Request {
-	return requestAt(testOrigin, strings.NewReplacer("{id}", "1", "{method}", "password").Replace(rt.Path), rt, body, cookies...)
+	return requestFor(rt, "1", body, cookies...)
 }
 
-// requestFor is request with id as rt's {id} or {method} path value.
+// requestFor is request with id as rt's {id} path value.
 func requestFor(rt Route, id, body string, cookies ...*http.Cookie) *http.Request {
-	return requestAt(testOrigin, strings.NewReplacer("{id}", id, "{method}", id).Replace(rt.Path), rt, body, cookies...)
+	return requestAt(testOrigin, strings.ReplaceAll(rt.Path, "{id}", id), rt, body, cookies...)
 }
 
 // requiredQueries is the query a route answers auth_bad_request without,
@@ -321,6 +320,23 @@ func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 	}
 	cfg := e.authn.Cookie()
 	return &http.Cookie{Name: cfg.CookieName(), Value: out.Token.Reveal()}
+}
+
+// provedTwoFactors marks every session of name as one whose sign-in proved
+// two factors, so it outlives the second-factor rule turning on.
+func (e *env) provedTwoFactors(t testing.TB, name string) {
+	t.Helper()
+	sessions, err := e.mem.SessionsByUserID(t.Context(), e.user(t, name).ID)
+	if err != nil {
+		t.Fatalf("SessionsByUserID: %v", err)
+	}
+	for _, s := range sessions {
+		next := s
+		next.MultiFactor = true
+		if err := e.mem.RotateSession(t.Context(), account.Rotation{ID: s.ID, UserID: s.UserID, ExpectHash: s.TokenHash, Next: next}); err != nil {
+			t.Fatalf("RotateSession: %v", err)
+		}
+	}
 }
 
 // specNamed returns the spec named name.

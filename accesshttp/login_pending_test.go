@@ -145,7 +145,7 @@ func TestTicketIsNoCredential(t *testing.T) {
 func (e *env) storedInvite(t testing.TB) access.Secret {
 	t.Helper()
 	e.createUser(t, "root", access.RoleAdmin)
-	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root", 0, 0)), access.RoleUser, 0)
+	issued, err := e.svc.CreateInvite(t.Context(), e.principal(t, e.storedSession(t, "root", 0, 0)), account.NewUser{Username: "invitee", Role: access.RoleUser}, 0)
 	if err != nil {
 		t.Fatalf("CreateInvite: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestDraftOutcome(t *testing.T) {
 	t.Parallel()
 	routes := map[string]func(t *testing.T, e *env) string{
 		"authSetupPassword":        func(t *testing.T, _ *env) string { return setupPasswordBody(t, "") },
-		"authInviteAcceptPassword": func(t *testing.T, e *env) string { return inviteBody(t, e.storedInvite(t), "bob", testPassword) },
+		"authInviteAcceptPassword": func(t *testing.T, e *env) string { return inviteBody(t, e.storedInvite(t), testPassword) },
 	}
 	for name, body := range routes {
 		t.Run(name+"/pending", func(t *testing.T) {

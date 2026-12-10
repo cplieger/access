@@ -1,7 +1,6 @@
 package account_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"sync/atomic"
@@ -25,25 +24,6 @@ func askedLater(r account.Rules, asked *atomic.Bool) account.Rules {
 // nothing and ends, so setup starts again with the token.
 func TestDeferredSetupRechecksToken(t *testing.T) {
 	t.Parallel()
-	t.Run("passkey_setup", func(t *testing.T) {
-		t.Parallel()
-		asked := &atomic.Bool{}
-		f := newSF(t, askedLater(account.Rules{}, asked), pwOptions{})
-		id, body := f.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-		asked.Store(true)
-		if _, err := f.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, account.ErrSetupTokenRequired) {
-			t.Errorf("SetupPasskeyFinish = %v, want ErrSetupTokenRequired", err)
-		}
-		requireNoUsers(t, f.mem)
-		if _, err := f.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
-			t.Errorf("the same ceremony's second finish = %v, want ErrCeremonyInvalid (the refusal ends it)", err)
-		}
-		dev := accesstest.NewPasskeyDevice(t)
-		id, body = f.beginSetup(t, setupToken(t, f.svc), dev)
-		if _, err := f.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body)); err != nil {
-			t.Errorf("a setup begun again with the token = %v, want the owner", err)
-		}
-	})
 	finishes := map[string]func(t *testing.T, f *sfFixture, ticket access.Secret) error{
 		"password_setup_totp_finish": func(t *testing.T, f *sfFixture, ticket access.Secret) error {
 			return pendingEnrolTOTPRaw(t, f, localClient, ticket)
@@ -106,10 +86,10 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 	})
 	t.Run("rule_still_tokenless", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, askedLater(account.Rules{}, &atomic.Bool{}), pwOptions{})
-		id, body := f.beginSetup(t, access.Secret{}, accesstest.NewPasskeyDevice(t))
-		if _, err := f.svc.SetupPasskeyFinish(t.Context(), localClient, id, bytes.NewReader(body)); err != nil {
-			t.Errorf("SetupPasskeyFinish = %v, want the owner", err)
+		f := newSF(t, askedLater(ruleOn, &atomic.Bool{}), pwOptions{})
+		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		if err := pendingEnrolTOTPRaw(t, f, localClient, ticket); err != nil {
+			t.Errorf("the draft's finish = %v, want the owner", err)
 		}
 	})
 }

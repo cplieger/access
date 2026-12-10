@@ -25,6 +25,21 @@ import (
 
 const goodPassword = "correct-horse-battery-7"
 
+// noSetupToken is a setup rule that asks no client for a token.
+func noSetupToken() account.Rules {
+	return account.Rules{SetupTokenRequired: func(context.Context, account.Client) bool { return false }}
+}
+
+// setupToken issues a setup token out of band.
+func setupToken(t testing.TB, svc *account.Service) access.Secret {
+	t.Helper()
+	tok, err := svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
+	if err != nil {
+		t.Fatalf("IssueSetupToken: %v", err)
+	}
+	return tok
+}
+
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
 	Via:       access.ViaDirect,
@@ -454,15 +469,15 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 			return got.User, err
 		}},
 		{name: "admin_create", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
-			return f.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: name, Password: access.NewSecret(goodPassword)})
+			return f.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: name})
 		}},
 		{name: "invite", create: func(t *testing.T, f *fixture, _ *oidcRig, name string) (*access.User, error) {
 			admin := mustUser(t, f.mem, "inviter", access.RoleAdmin)
-			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), access.RoleUser, 0)
+			inv, err := f.svc.CreateInvite(t.Context(), f.sessionPrincipal(t, admin, time.Now()), account.NewUser{Username: name, Role: access.RoleUser}, 0)
 			if err != nil {
-				t.Fatalf("CreateInvite = %v", err)
+				return nil, err
 			}
-			got, err := f.accept(t, inv.Plaintext, name)
+			got, err := f.accept(t, inv.Plaintext)
 			return got.User, err
 		}},
 		{name: "jit", refused: func(err error, _ string) bool { return errors.Is(err, errNotLinked) }, create: func(t *testing.T, f *fixture, rig *oidcRig, name string) (*access.User, error) {
@@ -551,20 +566,10 @@ func TestPasswordRuleBlocklist(t *testing.T) {
 		"username":  {password: "owner-owner-owner", reason: "contains_username"},
 		"forbidden": {password: "examplesite2026!", reason: "contains_forbidden_word"},
 	} {
-		for path, err := range map[string]error{
-			"setup": func() error {
-				_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(tc.password)})
-				return err
-			}(),
-			"admin_create": func() error {
-				_, err := f.svc.CreateUser(t.Context(), account.OutOfBand("socket"), account.NewUser{Username: "owner", Password: access.NewSecret(tc.password)})
-				return err
-			}(),
-		} {
-			var pe *access.PasswordError
-			if !errors.As(err, &pe) || string(pe.Reason) != tc.reason {
-				t.Errorf("%s %s: error = %v, want *access.PasswordError{%s}", path, name, err, tc.reason)
-			}
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(tc.password)})
+		var pe *access.PasswordError
+		if !errors.As(err, &pe) || string(pe.Reason) != tc.reason {
+			t.Errorf("setup %s: error = %v, want *access.PasswordError{%s}", name, err, tc.reason)
 		}
 	}
 	if n := userCount(t, f); n != 0 {
@@ -602,14 +607,18 @@ func TestBreachModes(t *testing.T) {
 	const breached = "this-one-leaked-2019"
 	create := func(t *testing.T, ctx context.Context, f *fixture, pw string) error {
 		t.Helper()
-		_, err := f.svc.CreateUser(ctx, account.OutOfBand("socket"), account.NewUser{Username: "user" + fmt.Sprint(userCount(t, f)), Password: access.NewSecret(pw)})
+		_, err := f.svc.RegisterPassword(ctx, localClient, account.Registration{Username: "user" + fmt.Sprint(userCount(t, f)), Password: access.NewSecret(pw)})
 		return err
 	}
+	// The owner makes sign-ups open, so every count below is one more
+	// than the sign-ups it made.
 	fixtureFor := func(t *testing.T, mode account.BreachMode, h *hibp) *fixture {
 		t.Helper()
-		return newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.Breach = mode }), edit: func(c *account.Config) {
+		f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.Breach, r.Registration = mode, account.RegistrationOpen }), edit: func(c *account.Config) {
 			c.Breach = &http.Client{Transport: h}
 		}})
+		mustOwner(t, f.mem, "owner")
+		return f
 	}
 	t.Run("off", func(t *testing.T) {
 		t.Parallel()
@@ -635,19 +644,28 @@ func TestBreachModes(t *testing.T) {
 			if err := create(t, t.Context(), f, goodPassword); err != nil {
 				t.Errorf("an unbreached password = %v, want accepted", err)
 			}
-			if n := userCount(t, f); n != 1 {
-				t.Errorf("users = %d, want 1", n)
+			if n := userCount(t, f); n != 2 {
+				t.Errorf("users = %d, want the owner and 1", n)
 			}
 		})
 	}
+	// The WARN names the failed step, never the transport's text or the
+	// request URL, whose path is a prefix of the password's hash (OWASP
+	// Logging Cheat Sheet, "Data to exclude").
 	t.Run("fail_open_unavailable", func(t *testing.T) {
 		t.Parallel()
-		f := fixtureFor(t, account.BreachFailOpen, &hibp{err: errors.New("connection refused")})
+		f := fixtureFor(t, account.BreachFailOpen, &hibp{err: errForeign})
 		if err := create(t, t.Context(), f, goodPassword); err != nil {
 			t.Errorf("an unjudged password under BreachFailOpen = %v, want accepted", err)
 		}
 		if n := warnings(f.logs); n != 1 {
 			t.Errorf("BreachFailOpen logged %d WARN lines, want 1", n)
+		}
+		requireNoForeignText(t, f.logs)
+		for _, r := range f.logs.Records("") {
+			if text := recordText(r); strings.Contains(text, "/range/") {
+				t.Errorf("the %s record %q holds the request URL", r.Level, text)
+			}
 		}
 	})
 	t.Run("fail_closed_unavailable", func(t *testing.T) {
@@ -657,8 +675,8 @@ func TestBreachModes(t *testing.T) {
 		if !errors.Is(err, account.ErrBreachCheckUnavailable) || !errors.Is(err, access.ErrBreachCheckUnavailable) {
 			t.Errorf("an unjudged password under BreachFailClosed = %v, want ErrBreachCheckUnavailable", err)
 		}
-		if n := userCount(t, f); n != 0 {
-			t.Errorf("users = %d, want 0", n)
+		if n := userCount(t, f); n != 1 {
+			t.Errorf("users = %d, want the owner only", n)
 		}
 	})
 	// A caller whose request ended is not the breach service failing, so
@@ -683,13 +701,13 @@ func TestBreachModes(t *testing.T) {
 			f := fixtureFor(t, account.BreachFailOpen, &hibp{breached: breached})
 			err := create(t, tc.ctx(t), f, goodPassword)
 			if !errors.Is(err, tc.want) {
-				t.Errorf("CreateUser on an ended context = %v, want %v", err, tc.want)
+				t.Errorf("RegisterPassword on an ended context = %v, want %v", err, tc.want)
 			}
 			if n := warnings(f.logs); n != 0 {
 				t.Errorf("an ended context logged %d WARN lines, want 0", n)
 			}
-			if n := userCount(t, f); n != 0 {
-				t.Errorf("users = %d, want no store write", n)
+			if n := userCount(t, f); n != 1 {
+				t.Errorf("users = %d, want the owner only: no store write", n)
 			}
 		})
 	}
@@ -700,19 +718,19 @@ func TestCreateUserOutOfBand(t *testing.T) {
 	ctx := t.Context()
 	f := newFixture(t, options{})
 	oob := account.OutOfBand("admin-socket")
-	u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "Alice", Password: access.NewSecret(goodPassword), Role: access.RoleAdmin})
+	u, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "Alice", Role: access.RoleAdmin})
 	if err != nil {
 		t.Fatalf("CreateUser(OutOfBand) = %v", err)
 	}
-	if u.Username != "alice" || u.Role != access.RoleAdmin || !u.Enabled || u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != access.WebAuthnHandleSize {
-		t.Errorf("created user = %+v, want an enabled admin alice with a password and a handle", u)
+	if u.Username != "alice" || u.Role != access.RoleAdmin || !u.Enabled || !u.PasswordHash.IsZero() || len(u.WebAuthnHandle) != access.WebAuthnHandleSize {
+		t.Errorf("created user = %+v, want an enabled admin alice with no password and a handle", u)
 	}
 	if evs := f.events.all(); len(evs) != 1 || evs[0].Kind != account.EventUserCreated || evs[0].UserID != u.ID || evs[0].Actor.OutOfBand != "admin-socket" {
 		t.Errorf("events = %+v, want one EventUserCreated from admin-socket", evs)
 	}
 	nopw, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "bob"})
 	if err != nil || !nopw.PasswordHash.IsZero() || nopw.Role != access.RoleUser {
-		t.Errorf("CreateUser(no password, no role) = %+v, %v, want a RoleUser with no password", nopw, err)
+		t.Errorf("CreateUser(no role) = %+v, %v, want a RoleUser with no password", nopw, err)
 	}
 	if _, err := f.svc.CreateUser(ctx, oob, account.NewUser{Username: "ALICE"}); !errors.Is(err, account.ErrUsernameTaken) {
 		t.Errorf("CreateUser(a taken name) = %v, want ErrUsernameTaken", err)
@@ -742,12 +760,12 @@ func TestCreateUserOutOfBand(t *testing.T) {
 		}
 	})
 	t.Run("anonymous", func(t *testing.T) {
-		// A Policy that allows everything and a hasher that answers only
-		// ErrHashBusy: the zero Actor carries no secure principal, so
-		// account refuses it as plain before any hash, Policy call or write.
+		// A Policy that allows everything: the zero Actor carries no secure
+		// principal, so account refuses it as plain before any Policy call
+		// or write.
 		pol := &recordingPolicy{}
-		g := newFixture(t, options{edit: func(c *account.Config) { withBusyHasher(t)(c); c.Policy = pol }})
-		_, err := g.svc.CreateUser(ctx, account.Actor{}, account.NewUser{Username: "hank", Password: access.NewSecret(goodPassword)})
+		g := newFixture(t, options{edit: func(c *account.Config) { c.Policy = pol }})
+		_, err := g.svc.CreateUser(ctx, account.Actor{}, account.NewUser{Username: "hank"})
 		if !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("CreateUser from the zero Actor = %v, want access.ErrHTTPSRequired", err)
 		}
@@ -763,7 +781,7 @@ func TestCreateUserOutOfBand(t *testing.T) {
 		if _, err := g.svc.SetupWithPassword(ctx, localClient, account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}); err != nil {
 			t.Fatalf("setup under SingleOwnerPolicy: %v", err)
 		}
-		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "second", Password: access.NewSecret(goodPassword)}); !errors.Is(err, account.ErrPolicyRefused) {
+		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "second"}); !errors.Is(err, account.ErrPolicyRefused) {
 			t.Errorf("a second user out of band under SingleOwnerPolicy = %v, want ErrPolicyRefused", err)
 		}
 		if _, err := g.svc.CreateUser(ctx, oob, account.NewUser{Username: "two words"}); !errors.As(err, new(*account.UsernameError)) {
@@ -851,8 +869,8 @@ func TestSessionMint(t *testing.T) {
 			t.Errorf("a %d-byte ASCII agent stored as %d bytes (%v), want %d", n, len(s.UserAgent), err, want)
 		}
 	}
-	if s.LastIP != "192.168.1.20" || s.UserID != u.ID || s.IdleCap != 0 || s.AbsoluteCap != 0 {
-		t.Errorf("session = %+v, want LastIP 192.168.1.20, the user, a full session and no caps", s)
+	if s.LastIP != "192.168.1.20" || s.UserID != u.ID || s.IdleCap != access.DefaultIdleTimeout || s.AbsoluteCap != access.DefaultAbsTimeout {
+		t.Errorf("session = %+v, want LastIP 192.168.1.20, the user, a full session and the timeouts in force as its caps", s)
 	}
 	none := c
 	none.Peer = netip.Addr{}
@@ -870,11 +888,14 @@ func TestSessionCapsAtCreation(t *testing.T) {
 		"capped": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
 			return 30 * time.Minute, 12 * time.Hour
 		}, wantIdle: 30 * time.Minute, wantAbs: 12 * time.Hour},
-		"nil":  {},
-		"zero": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) { return 0, 0 }},
+		"above_the_timeouts": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
+			return 2 * time.Hour, 48 * time.Hour
+		}, wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
+		"nil":  {wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
+		"zero": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) { return 0, 0 }, wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
 		"negative": {caps: func(context.Context, account.Client, access.Method) (time.Duration, time.Duration) {
 			return -time.Minute, -time.Hour
-		}},
+		}, wantIdle: access.DefaultIdleTimeout, wantAbs: access.DefaultAbsTimeout},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

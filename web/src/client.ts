@@ -28,7 +28,6 @@ import {
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
   parseTokenResponse,
-  parseTemporaryPasswordResponse,
   parseTokenView,
   parseUserView,
   parseWebAuthnSignals,
@@ -37,8 +36,6 @@ import type {
   CeremonyResponse,
   InviteAcceptRequest,
   InviteRequest,
-  TemporaryPasswordOptions,
-  TemporaryPasswordResponse,
   KeyCreatedResponse,
   KeyView,
   LoginRequest,
@@ -52,6 +49,7 @@ import type {
   PasswordChangeRequest,
   PasswordRemoveRequest,
   PasswordRequest,
+  PendingAttemptRequest,
   PendingCreateRequest,
   PendingLinkByAdminRequest,
   PendingLinkResponse,
@@ -64,7 +62,6 @@ import type {
   SecondFactorProof,
   SecurityLogView,
   SessionView,
-  SetupPasskeyBeginRequest,
   SetupPasswordRequest,
   SignInOutcome,
   SignedInResponse,
@@ -138,13 +135,6 @@ export interface AuthClient {
   state(): Promise<ApiResult<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<ApiResult<SignInOutcome>>;
-  setupPasskeyBegin(
-    r: SetupPasskeyBeginRequest,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
-  setupPasskeyFinish(
-    ceremony: string,
-    credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<SignedInResponse>>;
   loginPassword(r: LoginRequest): Promise<ApiResult<SignInOutcome>>;
   /** A pending sign-in's code step; continue with the answer's newest ticket. */
   loginCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
@@ -158,7 +148,7 @@ export interface AuthClient {
   ): Promise<ApiResult<SignInOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
   loginRecoveryCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
-  /** A set_credential step's password: signed_in, or pending enrol under "Require a second factor". */
+  /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
   loginSetPassword(ticket: string, password: string): Promise<ApiResult<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
@@ -170,7 +160,7 @@ export interface AuthClient {
   ): Promise<ApiResult<SignInOutcome>>;
   /** A pending enrolment's TOTP begin; the ticket keeps the secret for pendingTOTPFinish. */
   pendingTOTPBegin(r: TicketRequest): Promise<ApiResult<PendingTOTPBeginResponse>>;
-  /** Binds the authenticator pendingTOTPBegin showed and completes the sign-in. */
+  /** Binds the authenticator pendingTOTPBegin showed: signed in, or credential_set after a temporary password. */
   pendingTOTPFinish(ticket: string, code: string): Promise<ApiResult<EnrolmentOutcome>>;
   /** pendingPasskey's begin: a registration for the ticket's user. */
   pendingPasskeyBegin(
@@ -190,7 +180,12 @@ export interface AuthClient {
   oidcStartLink(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcStartStepUp(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
-  oidcStartConfirm(): Promise<ApiResult<OIDCStartResponse>>;
+  oidcStartConfirm(r: PendingAttemptRequest): Promise<ApiResult<OIDCStartResponse>>;
+  /**
+   * Recover an account by single sign-on: go to the answer's URL, which returns with
+   * oidc=not_linked and the identity waiting for oidcLinkByAdmin. It creates and signs in no account.
+   */
+  oidcStartRecover(): Promise<ApiResult<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
   inviteAcceptOIDC(r: TokenRequest): Promise<ApiResult<OIDCStartResponse>>;
   oidcPending(): Promise<ApiResult<PendingLinkResponse>>;
@@ -198,9 +193,13 @@ export interface AuthClient {
   oidcCreatePending(r: PendingCreateRequest): Promise<ApiResult<SignedInResponse>>;
   /** Under sso "only": link the pending identity to an account with its admin's temporary password. */
   oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<ApiResult<SignedInResponse>>;
-  oidcLinkPending(): Promise<ApiResult<MeResponse>>;
+  oidcLinkPending(r: PendingAttemptRequest): Promise<ApiResult<MeResponse>>;
   oidcUnlink(): Promise<ApiResult<void>>;
-  /** pending enrol under "Require a second factor", with the invite not yet spent. */
+  /**
+   * Creates the account the invite names: signed in, or a pending enrol under "Require a second
+   * factor", with the invite not yet spent. An invite whose name was taken since answers as a spent
+   * one, `auth_token_invalid`.
+   */
   inviteAcceptPassword(r: InviteAcceptRequest): Promise<ApiResult<SignInOutcome>>;
   /** Only while state().registration is not "off": signed in, pending enrol under the rule, or waiting. */
   registerPassword(r: RegisterPasswordRequest): Promise<ApiResult<RegistrationOutcome>>;
@@ -214,7 +213,6 @@ export interface AuthClient {
   ): Promise<ApiResult<EnrolmentOutcome>>;
   me(): Promise<ApiResult<MeResponse>>;
   updateProfile(r: ProfileRequest): Promise<ApiResult<MeResponse>>;
-  reenableMethod(method: string): Promise<ApiResult<void>>;
   stepUpPassword(r: PasswordRequest): Promise<ApiResult<void>>;
   /** Offered only while methods.totp.usable. */
   stepUpCode(code: string): Promise<ApiResult<void>>;
@@ -284,19 +282,9 @@ export interface AuthClient {
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
   adminApplySSO(mode: SSOMode): Promise<ApiResult<void>>;
   adminDeleteUser(id: number): Promise<ApiResult<void>>;
-  /** Removes the user's identity-provider link and ends all their sessions. */
+  /** Removes the user's identity-provider link and ends all their sessions; refused as auth_last_method when the link is the only way in. */
   adminUnlinkOIDC(id: number): Promise<ApiResult<void>>;
-  /** Unlinks the user and issues the temporary password the admin link takes, in one step. */
-  adminRelinkOIDC(
-    id: number,
-    options: TemporaryPasswordOptions,
-  ): Promise<ApiResult<TemporaryPasswordResponse>>;
-  adminTemporaryPassword(
-    id: number,
-    options: TemporaryPasswordOptions,
-  ): Promise<ApiResult<TemporaryPasswordResponse>>;
-  /** Deletes the user's authenticator app and recovery code and ends their sessions; password and passkeys stay. */
-  adminResetSecondFactor(id: number): Promise<ApiResult<void>>;
+  /** Names the account the invite creates; a name an account holds is `auth_username_taken`. */
   adminInvite(r: InviteRequest): Promise<ApiResult<TokenResponse>>;
   adminTokens(): Promise<ApiResult<readonly TokenView[]>>;
   adminKeys(): Promise<ApiResult<readonly KeyView[]>>;
@@ -380,10 +368,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     oidcPrefix,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
-    setupPasskeyBegin: (r) =>
-      json("POST", p("/setup/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
-    setupPasskeyFinish: (c, cred) =>
-      json("POST", p("/setup/passkey/finish"), parseSignedInResponse, finish(c, cred)),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),
     loginCode: (ticket, code) =>
       json("POST", p("/login/code"), parseSignInOutcome, { body: { ticket, code } }),
@@ -413,14 +397,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     logout: () => empty("POST", p("/logout")),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
-    oidcStartConfirm: () => json("POST", o("/start/confirm"), parseOIDCStartResponse),
+    oidcStartConfirm: (r) => json("POST", o("/start/confirm"), parseOIDCStartResponse, { body: r }),
+    oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
       json("POST", p("/oidc/pending/create"), parseSignedInResponse, { body: r }),
     oidcLinkByAdmin: (r) =>
       json("POST", p("/oidc/pending/link"), parseSignedInResponse, { body: r }),
-    oidcLinkPending: () => json("POST", p("/oidc/link"), parseMeResponse),
+    oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
       json("POST", p("/invite/password"), parseSignInOutcome, { body: r }),
@@ -432,7 +417,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("POST", p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => json("GET", p("/me"), parseMeResponse),
     updateProfile: (r) => json("PUT", p("/profile"), parseMeResponse, { body: r }),
-    reenableMethod: (m) => empty("POST", p(`/methods/${seg(m)}/reenable`)),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
@@ -481,15 +465,6 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminApplySSO: (mode) => empty("PUT", p("/sso"), { mode }),
     adminDeleteUser: (id) => empty("DELETE", p(`/users/${String(id)}`)),
     adminUnlinkOIDC: (id) => empty("DELETE", p(`/users/${String(id)}/oidc`)),
-    adminRelinkOIDC: (id, options) =>
-      json("POST", p(`/users/${String(id)}/oidc/relink`), parseTemporaryPasswordResponse, {
-        body: options,
-      }),
-    adminTemporaryPassword: (id, options) =>
-      json("POST", p(`/users/${String(id)}/temporary-password`), parseTemporaryPasswordResponse, {
-        body: options,
-      }),
-    adminResetSecondFactor: (id) => empty("DELETE", p(`/users/${String(id)}/second-factor`)),
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),
     adminKeys: () => json("GET", p("/admin/apikeys"), keyList),

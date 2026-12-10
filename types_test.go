@@ -221,7 +221,7 @@ func TestRecordPrinting(t *testing.T) {
 	tok := OneTimeToken{Purpose: PurposeInvite, IssuedByKey: 4242, Hash: NewHash(known)}
 	totp := TOTP{UserID: 4242, Sealed: "sealed-at-rest", LastStep: 1}
 	code := RecoveryCode{UserID: 4242, Hash: NewHash(known)}
-	temp := TemporaryPassword{UserID: 4242, Hash: NewHash(known), IssuedByUser: 1}
+	temp := TemporaryPassword{UserID: 4242, Hash: NewHash(known)}
 	values := map[string]any{
 		"User": u, "*User": &u,
 		"Session": s, "*Session": &s,
@@ -269,7 +269,7 @@ var recordFields = []string{
 	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
 	"access.Session.Label", "access.Session.LastIP",
 	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Scopes", "access.Key.LineageIDs",
-	"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.TOTP.Sealed",
+	"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.TOTP.Sealed",
 }
 
 // logAttrs returns a LogValue group's attributes by key.
@@ -332,12 +332,13 @@ func TestRecordLogValue(t *testing.T) {
 			name: "Session",
 			v: Session{
 				ID: "sid", UserID: 5, AuthMethod: MethodPasskey,
-				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour,
-				CreatedAt: at, LastActivity: at.Add(time.Minute), AuthTime: at.Add(2 * time.Minute), TokenHash: NewHash("h"),
+				IdleCap: 30 * time.Minute, AbsoluteCap: 12 * time.Hour, MultiFactor: true,
+				CreatedAt: at, LastActivity: at.Add(time.Minute), AuthTime: at.Add(2 * time.Minute), StepUpTime: at.Add(3 * time.Minute), TokenHash: NewHash("h"),
 			},
 			want: map[string]any{
 				"id": "sid", "user_id": int64(5), "auth_method": "passkey",
-				"created_at": at, "last_activity": at.Add(time.Minute), "auth_time": at.Add(2 * time.Minute),
+				"created_at": at, "last_activity": at.Add(time.Minute), "auth_time": at.Add(2 * time.Minute), "step_up_time": at.Add(3 * time.Minute),
+				"multi_factor": true,
 			},
 		},
 		{
@@ -366,14 +367,8 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "TemporaryPassword",
-			v: TemporaryPassword{
-				UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour),
-				IssuedByUser: 2, IssuedByKey: 3, Dormant: true,
-			},
-			want: map[string]any{
-				"user_id": int64(5), "issued_by_user": int64(2), "issued_by_key": int64(3), "dormant": true,
-				"created_at": at, "expires_at": at.Add(24 * time.Hour),
-			},
+			v:    TemporaryPassword{UserID: 5, Hash: NewHash("h"), CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour), Dormant: true},
+			want: map[string]any{"user_id": int64(5), "dormant": true, "created_at": at, "expires_at": at.Add(24 * time.Hour)},
 		},
 	}
 	for _, tc := range tests {

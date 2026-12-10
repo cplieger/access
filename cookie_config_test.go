@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -141,13 +142,39 @@ func TestCookieConfig_ReadCookie_ignoresUnprefixedCookie(t *testing.T) {
 	}
 }
 
+// TestCookieNames: Names answers the session cookie's name first, then the
+// name of each companion access derives, each as the browser stores it,
+// __Host-<base>_<suffix> (RFC 6265bis sec. 4.1.3.2).
+func TestCookieNames(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		cfg  CookieConfig
+		base string
+	}{
+		"named":   {cfg: CookieConfig{Name: "app_session", SameSite: http.SameSiteStrictMode}, base: "__Host-app_session"},
+		"default": {base: "__Host-auth_session"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.cfg.Names()
+			if len(got) == 0 || got[0] != tc.base {
+				t.Fatalf("Names() = %q, want %q first", got, tc.base)
+			}
+			want := []string{tc.base, tc.base + "_device", tc.base + "_oidc", tc.base + "_oidc_pending"}
+			if !slices.Equal(slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))) {
+				t.Errorf("Names() = %q, want the set %q", got, want)
+			}
+		})
+	}
+}
+
 func TestDeriveSuffix(t *testing.T) {
 	t.Parallel()
 	base := CookieConfig{
 		Name:     "sess",
 		SameSite: http.SameSiteStrictMode,
 	}
-	for _, suffix := range []string{"oidc", "oidc_pending", "device", "_", strings.Repeat("z", 16)} {
+	for _, suffix := range []string{"oidc", "oidc_pending", "device"} {
 		t.Run("valid_"+suffix, func(t *testing.T) {
 			t.Parallel()
 			d := base.Derive(suffix, http.SameSiteLaxMode)
@@ -176,7 +203,9 @@ func TestDeriveSuffix(t *testing.T) {
 			t.Errorf("zero config Derive(device) name = %q, want %q", got, "__Host-auth_session_device")
 		}
 	})
-	for _, suffix := range []string{"", strings.Repeat("z", 17), "OIDC", "oidc-x", "oidc.x", "a b", "dévice", "oidc\x00", "oidc1"} {
+	// A well-formed suffix access does not set is refused too, so Names
+	// lists every cookie Derive can name.
+	for _, suffix := range []string{"", "_", "session", "csrf", strings.Repeat("z", 16), strings.Repeat("z", 17), "OIDC", "oidc-x", "oidc.x", "a b", "dévice", "oidc\x00", "oidc1"} {
 		t.Run(fmt.Sprintf("invalid_%q", suffix), func(t *testing.T) {
 			t.Parallel()
 			defer func() {

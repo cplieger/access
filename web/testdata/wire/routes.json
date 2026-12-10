@@ -20,26 +20,6 @@
     "doc": "Creates the first account with a password and answers a session or a pending sign-in."
   },
   {
-    "request": "SetupPasskeyBeginRequest",
-    "response": "CeremonyResponse",
-    "name": "authSetupPasskeyBegin",
-    "method": "POST",
-    "path": "{prefix}/setup/passkey/begin",
-    "kind": "json",
-    "array": false,
-    "doc": "Starts the passkey registration that creates the first account."
-  },
-  {
-    "request": null,
-    "response": "SignedInResponse",
-    "name": "authSetupPasskeyFinish",
-    "method": "POST",
-    "path": "{prefix}/setup/passkey/finish",
-    "kind": "json",
-    "array": false,
-    "doc": "Finishes the first account's passkey registration and signs it in."
-  },
-  {
     "request": "LoginRequest",
     "response": "SignInOutcome",
     "name": "authLoginPassword",
@@ -97,7 +77,7 @@
     "path": "{prefix}/login/set-password",
     "kind": "json",
     "array": false,
-    "doc": "Sets the password chosen after a temporary password and answers a session or a pending sign-in."
+    "doc": "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in."
   },
   {
     "request": "TicketRequest",
@@ -117,7 +97,7 @@
     "path": "{prefix}/login/set-passkey/finish",
     "kind": "json",
     "array": false,
-    "doc": "Finishes the passkey registration that replaces a temporary password and signs in."
+    "doc": "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session."
   },
   {
     "request": "TicketRequest",
@@ -137,7 +117,7 @@
     "path": "{prefix}/pending/totp/finish",
     "kind": "json",
     "array": false,
-    "doc": "Enrols a pending sign-in's authenticator app with its first code and signs in."
+    "doc": "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session."
   },
   {
     "request": "TicketRequest",
@@ -157,7 +137,7 @@
     "path": "{prefix}/pending/passkey/finish",
     "kind": "json",
     "array": false,
-    "doc": "Finishes a pending sign-in's passkey registration and signs in."
+    "doc": "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session."
   },
   {
     "request": null,
@@ -220,7 +200,7 @@
     "doc": "Answers the identity provider URL that steps up the current session."
   },
   {
-    "request": null,
+    "request": "PendingAttemptRequest",
     "response": "OIDCStartResponse",
     "name": "authOIDCStartConfirm",
     "method": "POST",
@@ -228,6 +208,16 @@
     "kind": "json",
     "array": false,
     "doc": "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked."
+  },
+  {
+    "request": null,
+    "response": "OIDCStartResponse",
+    "name": "authOIDCStartRecover",
+    "method": "POST",
+    "path": "{oidcPrefix}/start/recover",
+    "kind": "json",
+    "array": false,
+    "doc": "Answers the identity provider URL that recovers an account: the identity waits to be linked by an admin's temporary password, and no account is created or signed in."
   },
   {
     "request": "TokenRequest",
@@ -280,7 +270,7 @@
     "doc": "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in."
   },
   {
-    "request": null,
+    "request": "PendingAttemptRequest",
     "response": "MeResponse",
     "name": "authOIDCLinkPending",
     "method": "POST",
@@ -358,16 +348,6 @@
     "kind": "json",
     "array": false,
     "doc": "Updates the signed-in account's profile."
-  },
-  {
-    "request": null,
-    "response": null,
-    "name": "authMethodReenable",
-    "method": "POST",
-    "path": "{prefix}/methods/{method}/reenable",
-    "kind": "json",
-    "array": false,
-    "doc": "Unlocks a sign-in method locked after repeated failures."
   },
   {
     "request": "PasswordRequest",
@@ -637,7 +617,7 @@
     "path": "{prefix}/users",
     "kind": "json",
     "array": false,
-    "doc": "Creates an account."
+    "doc": "Creates an account with no sign-in method."
   },
   {
     "request": "UserUpdateRequest",
@@ -697,37 +677,7 @@
     "path": "{prefix}/users/{id}/oidc",
     "kind": "json",
     "array": false,
-    "doc": "Unlinks an account's single sign-on identity."
-  },
-  {
-    "request": "TemporaryPasswordOptions",
-    "response": "TemporaryPasswordResponse",
-    "name": "authAdminOIDCRelink",
-    "method": "POST",
-    "path": "{prefix}/users/{id}/oidc/relink",
-    "kind": "json",
-    "array": false,
-    "doc": "Unlinks an account's single sign-on identity, issues it a temporary password and answers it once."
-  },
-  {
-    "request": "TemporaryPasswordOptions",
-    "response": "TemporaryPasswordResponse",
-    "name": "authAdminTemporaryPassword",
-    "method": "POST",
-    "path": "{prefix}/users/{id}/temporary-password",
-    "kind": "json",
-    "array": false,
-    "doc": "Issues an account a temporary password and answers it once."
-  },
-  {
-    "request": null,
-    "response": null,
-    "name": "authAdminSecondFactorReset",
-    "method": "DELETE",
-    "path": "{prefix}/users/{id}/second-factor",
-    "kind": "json",
-    "array": false,
-    "doc": "Deletes an account's authenticator app and recovery code and ends its sessions."
+    "doc": "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in."
   },
   {
     "request": "InviteRequest",
@@ -737,7 +687,7 @@
     "path": "{prefix}/invites",
     "kind": "json",
     "array": false,
-    "doc": "Creates an invite and answers its token once."
+    "doc": "Creates an invite for a named account and answers its token once."
   },
   {
     "request": null,
@@ -757,7 +707,7 @@
     "path": "{prefix}/admin/apikeys/{id}",
     "kind": "json",
     "array": false,
-    "doc": "Revokes any account's API key."
+    "doc": "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys."
   },
   {
     "request": null,

@@ -41,7 +41,7 @@ const maxSessionDigestBytes = 32
 // validSubject accepts for exactly the confirm intent.
 func checkBegin(req *wiring.OIDCBegin) error {
 	switch req.Intent {
-	case wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite, wiring.OIDCConfirm:
+	case wiring.OIDCSignIn, wiring.OIDCLink, wiring.OIDCStepUp, wiring.OIDCInvite, wiring.OIDCConfirm, wiring.OIDCRecover:
 	default:
 		return fmt.Errorf("%w: unknown intent %q", access.ErrOIDCFlowInvalid, req.Intent)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
 	"github.com/cplieger/access/internal/scopetoken"
+	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/keylock"
@@ -165,11 +166,18 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
+	sessionrule.Install(s.authn, s.secondFactorRequired, s.sweepExpired)
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)
 	return s, nil
 }
+
+// secondFactorRequired is Rules.RequireSecondFactor as Config.Rules answers
+// now: the session verifier refuses, and the sweep ends, a session whose
+// sign-in proved no second factor while it holds. An invalid Rules value
+// still answers its flag, so a refusal never waits on a valid save.
+func (s *Service) secondFactorRequired() bool { return s.rulesFn().RequireSecondFactor }
 
 // validateScopes refuses a set scope that is not one scope-token, and two
 // equal set scopes.
@@ -275,6 +283,26 @@ func (s *Service) Shutdown(ctx context.Context) error {
 // Authenticator returns Config.Authenticator.
 func (s *Service) Authenticator() *access.Authenticator { return s.authn }
 
+// Origins answers the origins an unsafe request may name in its Origin
+// header when it sends no Sec-Fetch-Site: Rules.HTTPSOrigin and
+// Rules.Origins as Config.Rules returns them now, none while they are
+// invalid. Give it to gate.Config.Origins so the app's rows admit what the
+// auth routes admit.
+func (s *Service) Origins() []access.Origin {
+	r, err := s.loadRules()
+	if err != nil {
+		return nil
+	}
+	var out []access.Origin
+	for _, raw := range append([]string{r.HTTPSOrigin}, r.Origins...) {
+		// An unset HTTPSOrigin is "", which ParseOrigin refuses.
+		if o, err := access.ParseOrigin(raw); err == nil {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 // AdminScope returns Config.AdminScope.
 func (s *Service) AdminScope() string { return s.adminScope }
 
@@ -297,6 +325,22 @@ func (s *Service) RequireRecentAuth(p access.Principal) error { //nolint:gocriti
 
 func (s *Service) recentAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	return access.RequireRecentAuth(p, r.RecentAuth, s.now())
+}
+
+// RequireRecentFullAuth is access.RequireRecentFullAuth with the current
+// Rules().RecentAuth and Config.Now, for an app's own change to how anyone
+// signs in, who the app believes a client is, or where a secret goes. An
+// invalid Rules() value is ErrRulesInvalid.
+func (s *Service) RequireRecentFullAuth(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	r, err := s.begin()
+	if err != nil {
+		return err
+	}
+	return s.recentFullAuth(r, p)
+}
+
+func (s *Service) recentFullAuth(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+	return access.RequireRecentFullAuth(p, r.RecentAuth, s.now())
 }
 
 // RequireKeyScope admits p to an operation that scope opens to keys beside
@@ -345,14 +389,15 @@ func (*Service) admitKey(p access.Principal, scope string, session func() error)
 }
 
 // admitPermission is RequireKeyPermission under scope for a's principal,
-// then the principal's user: the zero Actor and a principal naming no user
-// are ErrSessionRequired.
-func (s *Service) admitPermission(r opRules, a Actor, scope string) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+// a session answering recent instead of recentAuth, then the principal's
+// user: the zero Actor and a principal naming no user are
+// ErrSessionRequired.
+func (s *Service) admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
 	}
-	if err := s.admitKey(p, scope, func() error { return s.recentAuth(r, p) }); err != nil {
+	if err := s.admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
 		return access.Principal{}, err
 	}
 	if p.User == nil {
@@ -385,17 +430,17 @@ func (s *Service) loadRules() (opRules, error) {
 
 // commitRules is what a single sign-on write decides on, read again inside
 // its Update so a reload published while the write waited is the one it
-// commits under: invalid Rules, single sign-on now off (ErrOIDCUnavailable)
-// and a provider binding other than binding, the one the operation began on
-// (errPendingEnded), refuse. A Rules source outside the store can still
-// change between this read and the commit.
+// commits under: invalid Rules, single sign-on now off (oidcOff, matching
+// ErrOIDCUnavailable) and a provider binding other than binding, the one
+// the operation began on (errPendingEnded), refuse. A Rules source outside
+// the store can still change between this read and the commit.
 func (s *Service) commitRules(binding []byte) (opRules, error) {
 	r, err := s.loadRules()
 	switch {
 	case err != nil:
 		return opRules{}, err
-	case !r.oidcOn:
-		return opRules{}, ErrOIDCUnavailable
+	case r.oidcOff != nil:
+		return opRules{}, r.oidcOff
 	case !bytes.Equal(r.oidc.Binding, binding):
 		return opRules{}, errPendingEnded
 	}
@@ -405,30 +450,36 @@ func (s *Service) commitRules(binding []byte) (opRules, error) {
 // opRules is what one operation runs under, read once at its begin: the
 // Rules with their defaults, and the sets Config.Passkeys and Config.OIDC
 // resolved to, so one operation never mixes two relying parties or two
-// providers.
+// providers. oidcOff is why single sign-on is off, nil while it is on.
 type opRules struct {
+	oidcOff  error
 	passkeys wiring.PasskeyOps
 	oidc     wiring.OIDCOps
 	Rules
 	passkeysOn bool
-	oidcOn     bool
 }
 
 // operationRules resolves Config.Passkeys and Config.OIDC once for an
-// operation under r.
+// operation under r. Wired single sign-on is off, unresolved, while r
+// holds it off (ErrOIDCMultiFactorUnset).
 func (s *Service) operationRules(r Rules) opRules { //nolint:gocritic // hugeParam: as withDefaults
 	keys, keysOn := wiring.ResolvePasskeys(s.passkeys)
-	sso, ssoOn := wiring.ResolveOIDC(s.oidc)
-	return opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidc: sso, oidcOn: ssoOn}
+	out := opRules{Rules: r, passkeys: keys, passkeysOn: keysOn, oidcOff: ErrOIDCUnavailable}
+	if wiring.OIDCWired(s.oidc) && r.multiFactorUnset() {
+		out.oidcOff = ErrOIDCMultiFactorUnset
+	} else if sso, on := wiring.ResolveOIDC(s.oidc); on {
+		out.oidc, out.oidcOff = sso, nil
+	}
+	return out
 }
 
 // passkeyOps answers the operation's passkey set, false while passkeys are
 // unwired or off.
 func (r *opRules) passkeyOps() (wiring.PasskeyOps, bool) { return r.passkeys, r.passkeysOn }
 
-// oidcOps answers the operation's single sign-on set, false while single
-// sign-on is unwired or off.
-func (r *opRules) oidcOps() (wiring.OIDCOps, bool) { return r.oidc, r.oidcOn }
+// oidcOps answers the operation's single sign-on set, or oidcOff: an error
+// matching ErrOIDCUnavailable while single sign-on is unwired or off.
+func (r *opRules) oidcOps() (wiring.OIDCOps, error) { return r.oidc, r.oidcOff }
 
 // rpID is the operation's relying party ID, empty while passkeys are off.
 func (r *opRules) rpID() string { return r.passkeys.ID }

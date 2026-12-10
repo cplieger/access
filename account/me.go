@@ -51,7 +51,7 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p 
 		SingleUser:  s.singleUser,
 		SSOOnly:     mode.dormantFor(u),
 		Current: CurrentSession{
-			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime,
+			ID: p.SessionID, Method: p.Method, AuthTime: p.AuthTime, StepUpTime: p.StepUpTime,
 			IdleDeadline: p.IdleDeadline, AbsoluteDeadline: p.AbsoluteDeadline,
 		},
 	}, nil
@@ -89,7 +89,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 		PasskeyCount:      len(passkeys),
 		HasPassword:       !u.PasswordHash.IsZero(),
 		OIDCLinked:        !u.OIDC.IsZero(),
-		OIDCAvailable:     r.oidcOn,
+		OIDCAvailable:     r.oidcOff == nil,
 		PasskeysAvailable: r.passkeysOn,
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,

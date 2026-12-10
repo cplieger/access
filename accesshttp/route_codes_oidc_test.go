@@ -106,6 +106,21 @@ func admitContractors(r *account.Rules) {
 // provisionOn turns provisioning on.
 func provisionOn(r *account.Rules) { r.Provisioning = account.Provisioning{Enabled: true} }
 
+// mfaClaim names amr "mfa" as the provider's multi-factor evidence, which
+// no test IdP sends.
+func mfaClaim(r *account.Rules) {
+	r.OIDCMultiFactor = account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}
+}
+
+// secondFactorOn requires a second factor.
+func secondFactorOn(r *account.Rules) { r.RequireSecondFactor = true }
+
+// requireMFA requires a second factor, on mfaClaim's evidence.
+func requireMFA(r *account.Rules) {
+	mfaClaim(r)
+	secondFactorOn(r)
+}
+
 func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	const route = "authOIDCCreatePending"
 	// offer is the pending cookie of a sign-in whose name an account holds,
@@ -118,11 +133,12 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 	// create posts name with cookie, none when nil, with bob stored.
 	create := func(t *testing.T, e *env, cookie *http.Cookie, name string) *http.Request {
 		e.createUser(t, "bob", access.RoleUser)
-		r := request(e.route(t, route), jsonBody(t, PendingCreateRequest{Username: name}))
+		var cookies []*http.Cookie
 		if cookie != nil {
-			r.AddCookie(cookie)
+			cookies = append(cookies, cookie)
 		}
-		return r
+		body := PendingCreateRequest{Attempt: e.attemptOf(t, cookies...), Username: name}
+		return request(e.route(t, route), jsonBody(t, body), cookies...)
 	}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return create(t, e, offer(t, e), "alice_2")
@@ -147,14 +163,6 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return create(t, e, nil, "alice_2")
 	}}
-	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		token := e.invite(t)
-		e.createUser(t, accesstest.DefaultIdPUsername, access.RoleUser)
-		r := create(t, e, e.notLinkedInviteCookie(t, token), "alice_2")
-		e.revoke(t, storedHash(token))
-		return r
-	}}
 	out[scenarioKey{route, access.CodeIdentityTaken}] = scenario{opts: provisioning, arrange: func(t *testing.T, e *env) *http.Request {
 		r := create(t, e, offer(t, e), "alice_2")
 		e.linkUser(t, "bob", idpIdentity(testIssuer))
@@ -164,6 +172,11 @@ func addCreatePendingScenarios(out map[scenarioKey]scenario) {
 		return create(t, e, nil, "alice_2")
 	}}
 	out[scenarioKey{route, access.CodeOIDCFailed}] = ruleShift(provisionOn, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
+		r := create(t, e, offer(t, e), "alice_2")
+		shift()
+		return r
+	})
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(func(r *account.Rules) { provisionOn(r); mfaClaim(r) }, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
 		r := create(t, e, offer(t, e), "alice_2")
 		shift()
 		return r
@@ -227,6 +240,11 @@ func addAdminLinkScenarios(out map[scenarioKey]scenario) {
 		secret := e.issueForAdminLink(t, true)
 		return e.adminLink(t, "alice", secret.Reveal(), false)
 	}}
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
+		r := link(t, e, false)
+		shift()
+		return r
+	})
 }
 
 func addCallbackScenarios(out map[scenarioKey]scenario) {
@@ -239,7 +257,7 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 			}
 		})
 	}}
-	out[scenarioKey{route, access.CodeSessionRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodePersonRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
 		b := e.signedInBrowser(t, "alice")
 		cb := authorize(t, idp, e.startSession(t, b, "authOIDCStartLink", "/settings"))
@@ -288,6 +306,11 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		b := newBrowser(t)
 		return b.with(authorize(t, idp, e.startSignIn(t, b, "")))
 	}}
+	out[scenarioKey{route, access.CodeSecondFactorRequired}] = scenario{opts: envOptions{rules: requireMFA}, arrange: func(t *testing.T, e *env) *http.Request {
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := newBrowser(t)
+		return b.with(authorize(t, idp, e.startSignIn(t, b, "")))
+	}}
 	out[scenarioKey{route, access.CodeOIDCFailed}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return e.bareCallback(t)
@@ -297,7 +320,7 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		b := newBrowser(t, e.notLinkedCookie(t))
 		rt := e.route(t, "authOIDCStartConfirm")
 		var started OIDCStartResponse
-		if w := b.send(rt, request(rt, "")); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &started) != nil {
+		if w := b.send(rt, request(rt, attemptBody(t, b.attempt(t, e)))); w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &started) != nil {
 			t.Fatalf("confirm start = %d %s, want 200", w.Code, w.Body.String())
 		}
 		cb := authorize(t, e.idp, started.URL)
@@ -398,12 +421,6 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			return start(t, e, jsonBody(t, RedirectRequest{Redirect: "/" + strings.Repeat("a", 512)}))
 		}}
-		out[scenarioKey{route, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-			e.useIdP(t, accesstest.IdPOptions{}, nil)
-			r := start(t, e, jsonBody(t, RedirectRequest{}))
-			r.Header.Set("Sec-Fetch-Site", "none")
-			return r
-		}}
 		out[scenarioKey{route, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 			return start(t, e, jsonBody(t, RedirectRequest{}))
 		}}
@@ -418,11 +435,11 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 	// confirmPost is the confirm start's post, holding the pending cookie
 	// of a sign-in at e's IdP when withPending.
 	confirmPost := func(t *testing.T, e *env, withPending bool) *http.Request {
-		r := request(e.route(t, confirm), "")
+		var cookies []*http.Cookie
 		if withPending {
-			r.AddCookie(e.notLinkedCookie(t))
+			cookies = append(cookies, e.notLinkedCookie(t))
 		}
-		return r
+		return request(e.route(t, confirm), attemptBody(t, e.attemptOf(t, cookies...)), cookies...)
 	}
 	out[scenarioKey{confirm, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -436,12 +453,6 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 		e.shutdown(t)
 		return r
 	}}
-	out[scenarioKey{confirm, access.CodeCrossOrigin}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
-		e.useIdP(t, accesstest.IdPOptions{}, nil)
-		r := confirmPost(t, e, true)
-		r.Header.Set("Sec-Fetch-Site", "none")
-		return r
-	}}
 	out[scenarioKey{confirm, access.CodeOIDCUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return confirmPost(t, e, false)
 	}}
@@ -449,6 +460,19 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return confirmPost(t, e, false)
 	}}
+	const recovery = "authOIDCStartRecover"
+	recoveryPost := func(t *testing.T, e *env) *http.Request { return request(e.route(t, recovery), "") }
+	out[scenarioKey{recovery, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.spendRequest(t)
+		return recoveryPost(t, e)
+	}}
+	out[scenarioKey{recovery, access.CodeUnavailable}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		e.shutdown(t)
+		return recoveryPost(t, e)
+	}}
+	out[scenarioKey{recovery, access.CodeOIDCUnavailable}] = scenario{arrange: recoveryPost}
 	const pending = "authOIDCPending"
 	pendingGet := func(t *testing.T, e *env) *http.Request { return get(e.route(t, pending), "") }
 	out[scenarioKey{pending, access.CodeRateLimited}] = scenario{opts: limited, arrange: func(t *testing.T, e *env) *http.Request {
@@ -478,7 +502,7 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 		if withPending {
 			e.linkConfirmedIn(t, b)
 		}
-		return b.with(request(e.route(t, linkRoute), ""))
+		return b.with(request(e.route(t, linkRoute), attemptBody(t, b.attempt(t, e))))
 	}
 	withIdP := func(t *testing.T, e *env) { e.useIdP(t, accesstest.IdPOptions{}, nil) }
 	out[scenarioKey{linkRoute, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {
@@ -520,6 +544,13 @@ func addLinkScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{linkRoute, access.CodeOIDCFailed}] = ruleShift(nil, nil, admitStaff, func(t *testing.T, e *env, shift func()) *http.Request {
 		withIdP(t, e)
 		r := link(t, e, true)
+		shift()
+		return r
+	})
+	out[scenarioKey{linkRoute, access.CodeSecondFactorRequired}] = ruleShift(mfaClaim, nil, secondFactorOn, func(t *testing.T, e *env, shift func()) *http.Request {
+		withIdP(t, e)
+		r := link(t, e, true)
+		e.provedTwoFactors(t, "alice")
 		shift()
 		return r
 	})

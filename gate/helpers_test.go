@@ -202,6 +202,9 @@ var (
 	disabledKey  = withBearer(func(f *fixture) string { return f.keyDisabled })
 	disabledCred = withCookie(func(f *fixture) string { return f.disabledSession })
 	crossSite    = cred(func(_ *fixture, r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") })
+	// nonBrowser sends neither Sec-Fetch-Site nor Origin, as a client
+	// outside a browser does.
+	nonBrowser = cred(func(_ *fixture, r *http.Request) { r.Header.Del("Sec-Fetch-Site"); r.Header.Del("Origin") })
 )
 
 // answer is one response: its status, the code the ErrorWriter wrote and
@@ -293,6 +296,8 @@ func doPlain(t *testing.T, f *fixture, h http.Handler, method, target string, cr
 func doAt(t *testing.T, f *fixture, h http.Handler, method, url string, creds ...cred) answer {
 	t.Helper()
 	r := httptest.NewRequestWithContext(t.Context(), method, url, nil)
+	// A browser's same-origin fetch; a cred may replace or remove it.
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
 	for _, c := range creds {
 		c(f, r)
 	}

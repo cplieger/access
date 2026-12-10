@@ -43,6 +43,151 @@ func requireSignedIn(t *testing.T, out account.LoginResult, err error, userID in
 	return out.SignedIn
 }
 
+// requireCredentialSet requires out to be userID's written replacement,
+// with no session and no recovery code.
+func requireCredentialSet(t *testing.T, f *sfFixture, out account.LoginResult, err error, userID int64) {
+	t.Helper()
+	switch {
+	case err != nil:
+		t.Fatalf("the step = %v, want the credential set", err)
+	case out.Pending != nil || out.CredentialSet == nil:
+		t.Fatalf("the step = %+v, want the credential set", out)
+	}
+	requireReplaced(t, f, *out.CredentialSet, out.SignedIn, userID)
+	if !out.CredentialSet.RecoveryCode.IsZero() {
+		t.Error("a replacement binding no second factor was issued a recovery code")
+	}
+}
+
+// requireReplaced requires set to name userID, signed (the answer's other
+// arm) to be empty, and the store to hold no session of userID: the
+// replacement signs nobody in (the standard's rule 6.5).
+func requireReplaced(t *testing.T, f *sfFixture, set account.CredentialSet, signed account.SignedIn, userID int64) {
+	t.Helper()
+	if set.User == nil || set.User.ID != userID {
+		t.Errorf("the replacement names %+v, want user %d", set.User, userID)
+	}
+	if signed.User != nil || !signed.Token.IsZero() || !signed.DeviceCookie.IsZero() {
+		t.Errorf("the replacement answered a session %+v", signed)
+	}
+	if ss := sessionsOf(t, f.mem, userID); len(ss) != 0 {
+		t.Errorf("user %d holds %d sessions after the replacement, want none", userID, len(ss))
+	}
+	if evs := eventsOf(f.events, account.EventSignedIn); len(evs) != 0 {
+		t.Errorf("signed_in = %+v, want none", evs)
+	}
+}
+
+// TestTemporaryReplacementIssuesNoSession checks the standard's rule 6.5:
+// a temporary password allows one credential replacement and then a normal
+// sign-in, so every step that writes the replacement stores no session and
+// sets no cookie, and the new credential then signs in the usual way, with
+// the second factor the replacement bound (ASVS 5.0 V6.4.3; OWASP Forgot
+// Password Cheat Sheet: "Don't automatically log the user in").
+func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
+	t.Parallel()
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+	t.Run("password", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{})
+		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
+		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+		requireCredentialSet(t, f, out, err, alice.ID)
+		if storedUser(t, f.mem, alice.ID).PasswordHash.IsZero() {
+			t.Error("the replacement wrote no password")
+		}
+		requireBy(t, f, account.EventPasswordSet, alice.ID, "")
+		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("the spent ticket again = %v, want access.ErrTokenInvalid", err)
+		}
+		in, err := f.login(t.Context(), clientAt(2), "alice", chosenPassword)
+		if err != nil || in.User == nil || in.User.ID != alice.ID || in.Token.IsZero() {
+			t.Errorf("a normal sign-in with the new password = %+v, %v; want alice's session", in.User, err)
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		r    account.Rules
+	}{{"passkey_rule_off", account.Rules{}}, {"passkey_rule_on", rule}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, tc.r, pwOptions{})
+			alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
+			dev := accesstest.NewPasskeyDevice(t)
+			set, err := setPasskey(t, f, localClient, ticket, dev)
+			if err != nil {
+				t.Fatalf("SetCredentialPasskeyFinish = %v", err)
+			}
+			requireReplaced(t, f, set, account.SignedIn{}, alice.ID)
+			requireBy(t, f, account.EventPasskeyAdded, alice.ID, "")
+			pc, err := f.svc.PasskeyLoginBegin(t.Context(), clientAt(2), f.origin)
+			if err != nil {
+				t.Fatalf("PasskeyLoginBegin = %v", err)
+			}
+			in, err := f.svc.PasskeyLoginFinish(t.Context(), clientAt(2), pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
+			if err != nil || in.User == nil || in.User.ID != alice.ID {
+				t.Errorf("a normal sign-in with the new passkey = %+v, %v; want alice's session", in.User, err)
+			}
+		})
+	}
+	// Under the rule the enrolment finish writes the staged password, the
+	// factor and a recovery code, still with no session; the next sign-in
+	// asks the bound factor.
+	for _, tc := range []struct {
+		name   string
+		finish func(t *testing.T, f *sfFixture, ticket access.Secret) (account.EnrolmentResult, error)
+		next   []access.Method
+	}{
+		{"totp_enrolment", func(t *testing.T, f *sfFixture, ticket access.Secret) (account.EnrolmentResult, error) {
+			e, err := f.svc.PendingTOTPBegin(t.Context(), localClient, ticket)
+			if err != nil {
+				t.Fatalf("PendingTOTPBegin = %v", err)
+			}
+			return f.svc.PendingTOTPFinish(t.Context(), localClient, ticket, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
+		}, []access.Method{access.MethodTOTP, access.MethodRecoveryCode}},
+		{"passkey_enrolment", func(t *testing.T, f *sfFixture, ticket access.Secret) (account.EnrolmentResult, error) {
+			return pendingEnrolPasskeyRaw(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
+		}, []access.Method{access.MethodPasskey, access.MethodRecoveryCode}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, rule, pwOptions{})
+			alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
+			out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+			staged := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
+			done, err := tc.finish(t, f, staged.Ticket)
+			switch {
+			case err != nil:
+				t.Fatalf("the enrolment finish = %v, want the credential set", err)
+			case done.Waiting != nil || done.CredentialSet == nil:
+				t.Fatalf("the enrolment finish = %+v, want the credential set", done)
+			}
+			requireReplaced(t, f, *done.CredentialSet, done.SignedIn, alice.ID)
+			if done.CredentialSet.RecoveryCode.IsZero() {
+				t.Error("the finish binding a password and a second factor showed no recovery code")
+			}
+			if storedUser(t, f.mem, alice.ID).PasswordHash.IsZero() {
+				t.Error("the finish wrote no password")
+			}
+			next, err := f.step1(t.Context(), clientAt(2), "alice", chosenPassword)
+			pending(t, next, err, account.NextSecondFactor, tc.next...)
+		})
+	}
+	// A recovery code's enrolment is a second factor's recovery, not a
+	// temporary password's replacement: it still signs in.
+	t.Run("recovery_code_enrolment_signs_in", func(t *testing.T) {
+		t.Parallel()
+		f := newSF(t, account.Rules{}, pwOptions{})
+		alice, ticket, _ := recoveryTicket(t, f, localClient)
+		out, err := f.svc.SignInWithRecoveryCode(t.Context(), localClient, ticket, knownRecoveryShown)
+		p := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey)
+		in, _, err := pendingEnrolTOTP(t, f, localClient, p.Ticket)
+		if err != nil || in.User == nil || in.User.ID != alice.ID || in.Token.IsZero() {
+			t.Fatalf("the recovery's enrolment = %+v, %v; want alice's session", in.User, err)
+		}
+	})
+}
+
 // requireBy requires one event of kind for userID, by userID's own session
 // sessionID.
 func requireBy(t *testing.T, f *sfFixture, kind account.EventKind, userID int64, sessionID string) {
@@ -64,33 +209,18 @@ func requirePasswordError(t *testing.T, err error, reason access.PasswordRejecti
 
 // TestSetCredentialPassword sets the credential by password:
 // NIST SP 800-63B-4 §3.1.1.2's checks, the temporary password refused as the
-// new one, the rule off writing and signing in, the rule on staging the
-// password for the enrolment finish.
+// new one and spent with the replacement, the rule on staging the password
+// for the enrolment finish.
 func TestSetCredentialPassword(t *testing.T) {
 	t.Parallel()
-	// With the rule off, one Update writes PasswordHash, journals
-	// password_set by the user and creates the session; the ticket ends.
-	t.Run("rule_off_signs_in", func(t *testing.T) {
+	t.Run("temporary_password_spent", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		alice, secret, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
-		in := requireSignedIn(t, out, err, alice.ID)
-		if in.Session.AuthMethod != access.MethodPassword {
-			t.Errorf("the session = %s, want a password session", in.Session.AuthMethod)
-		}
-		requireBy(t, f, account.EventPasswordSet, alice.ID, in.Session.ID)
-		if !in.RecoveryCode.IsZero() {
-			t.Error("a password with no second factor was issued a recovery code")
-		}
-		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, access.ErrTokenInvalid) {
-			t.Errorf("the spent ticket again = %v, want access.ErrTokenInvalid", err)
-		}
+		requireCredentialSet(t, f, out, err, alice.ID)
 		if _, err := f.step1(t.Context(), clientAt(2), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("the temporary password after set-password = %v, want ErrInvalidCredentials", err)
-		}
-		if _, err := f.login(t.Context(), clientAt(3), "alice", chosenPassword); err != nil {
-			t.Errorf("the chosen password afterwards = %v, want a session", err)
 		}
 	})
 	// NIST SP 800-63B-4 §3.1.1.2: the chosen password meets checkPassword
@@ -107,7 +237,7 @@ func TestSetCredentialPassword(t *testing.T) {
 			t.Error("a refused password was written")
 		}
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
-		requireSignedIn(t, out, err, alice.ID)
+		requireCredentialSet(t, f, out, err, alice.ID)
 	})
 	// NIST SP 800-63B-4 §3.1.1.2: a value known to the issuer is a
 	// compromised value, so the temporary password itself, dashed or not,
@@ -124,7 +254,7 @@ func TestSetCredentialPassword(t *testing.T) {
 			t.Error("the temporary password was written as the password")
 		}
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
-		requireSignedIn(t, out, err, alice.ID)
+		requireCredentialSet(t, f, out, err, alice.ID)
 	})
 	// Only the one form the hash can match is verified against it, so
 	// no other password costs a second Argon2 run; and checkPassword refuses
@@ -142,7 +272,7 @@ func TestSetCredentialPassword(t *testing.T) {
 		}
 		other, _ := account.NewTemporaryPassword()
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, other)
-		requireSignedIn(t, out, err, alice.ID)
+		requireCredentialSet(t, f, out, err, alice.ID)
 		if got := len(f.counted.verified()); got != before+1 {
 			t.Errorf("an issued-shape password ran %d verifies, want one against the ticket's hash", got-before)
 		}
@@ -152,7 +282,7 @@ func TestSetCredentialPassword(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret("tree bird fish wolf"))
-		requireSignedIn(t, out, err, alice.ID)
+		requireCredentialSet(t, f, out, err, alice.ID)
 	})
 	// A ticket whose Methods lack password
 	// answers ErrPasswordLoginDisabled, writes nothing and keeps the ticket.
@@ -237,7 +367,7 @@ func TestSetCredentialPassword(t *testing.T) {
 		out, err := f.step1(t.Context(), localClient, "alice", shown.Reveal())
 		p := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey)
 		out, err = f.svc.SetCredentialPassword(t.Context(), localClient, p.Ticket, access.NewSecret(chosenPassword))
-		requireSignedIn(t, out, err, alice.ID)
+		requireCredentialSet(t, f, out, err, alice.ID)
 		if _, err := f.login(t.Context(), clientAt(2), "alice", chosenPassword); err != nil {
 			t.Errorf("the chosen password afterwards = %v, want a session", err)
 		}
@@ -274,39 +404,28 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 		}
 		return alice, next.Ticket
 	}
+	// Each binding the finish writes is journalled by the user, with no
+	// session, since the finish issues none.
 	t.Run("totp_finish_writes_it", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		alice, ticket := stage(t, f)
-		in, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
-		if err != nil {
+		if err := pendingEnrolTOTPRaw(t, f, localClient, ticket); err != nil {
 			t.Fatalf("PendingTOTPFinish = %v", err)
 		}
-		if in.RecoveryCode.IsZero() {
-			t.Error("the finish binding a password and a TOTP issued no recovery code")
-		}
 		for _, kind := range []account.EventKind{account.EventPasswordSet, account.EventTOTPAdded, account.EventRecoveryCodeIssued} {
-			requireBy(t, f, kind, alice.ID, in.Session.ID)
+			requireBy(t, f, kind, alice.ID, "")
 		}
-		out, err := f.step1(t.Context(), clientAt(2), "alice", chosenPassword)
-		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodRecoveryCode)
 	})
 	t.Run("passkey_finish_writes_it", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		alice, ticket := stage(t, f)
-		in, err := pendingEnrolPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
-		if err != nil {
+		if _, err := pendingEnrolPasskeyRaw(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t)); err != nil {
 			t.Fatalf("PendingPasskeyFinish = %v", err)
 		}
-		if in.RecoveryCode.IsZero() {
-			t.Error("the finish binding a password and a passkey issued no recovery code")
-		}
 		for _, kind := range []account.EventKind{account.EventPasswordSet, account.EventPasskeyAdded, account.EventRecoveryCodeIssued} {
-			requireBy(t, f, kind, alice.ID, in.Session.ID)
-		}
-		if u := storedUser(t, f.mem, alice.ID); u.PasswordHash.IsZero() {
-			t.Error("the passkey finish did not write the staged password")
+			requireBy(t, f, kind, alice.ID, "")
 		}
 	})
 	// Abandoned after set-password under the rule, the new password
@@ -368,7 +487,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 
 // setPasskey registers dev on ticket's NextSetCredential from c and answers
 // the finish.
-func setPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
+func setPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.CredentialSet, error) {
 	t.Helper()
 	pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), c, ticket, f.origin)
 	if err != nil {
@@ -378,8 +497,8 @@ func setPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secr
 }
 
 // TestSetCredentialPasskey sets the credential by passkey: a registered
-// passkey meets the rule, so the finish
-// signs in under either setting, journalling passkey_added by the user.
+// passkey meets the rule, so the finish writes it under either setting,
+// journalling passkey_added by the user.
 func TestSetCredentialPasskey(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -394,16 +513,15 @@ func TestSetCredentialPasskey(t *testing.T) {
 				methods = methods[1:]
 			}
 			alice, _, ticket := setCredentialTicket(t, f, localClient, methods...)
-			dev := accesstest.NewPasskeyDevice(t)
-			in, err := setPasskey(t, f, localClient, ticket, dev)
+			set, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyFinish = %v", err)
 			}
-			if in.User == nil || in.User.ID != alice.ID || in.Token.IsZero() {
-				t.Fatalf("the finish = %+v, want alice's session", in)
+			if set.User == nil || set.User.ID != alice.ID {
+				t.Fatalf("the finish = %+v, want alice's replacement", set)
 			}
-			requireBy(t, f, account.EventPasskeyAdded, alice.ID, in.Session.ID)
-			if !in.RecoveryCode.IsZero() {
+			requireBy(t, f, account.EventPasskeyAdded, alice.ID, "")
+			if !set.RecoveryCode.IsZero() {
 				t.Error("a passkey with no password was issued a recovery code (NIST SP 800-63B-4 §4.2.2)")
 			}
 			if u := storedUser(t, f.mem, alice.ID); !u.PasswordHash.IsZero() {
@@ -553,7 +671,7 @@ func TestReplacementNormalisedBeforeChecks(t *testing.T) {
 				t.Errorf("the temporary password with U+212A for K = %v, want PasswordError %s", err, access.PasswordIsTemporary)
 			} else {
 				out, err = f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
-				requireSignedIn(t, out, err, alice.ID)
+				requireCredentialSet(t, f, out, err, alice.ID)
 			}
 			spellings := []string{secret, strings.ReplaceAll(secret, "-", "")}
 			for i, typed := range spellings {

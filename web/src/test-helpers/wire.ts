@@ -16,6 +16,7 @@ import {
   parseNewUserRequest,
   parseOIDCStartResponse,
   parseOwnerRequest,
+  parsePendingAttemptRequest,
   parsePendingCreateRequest,
   parsePendingLinkByAdminRequest,
   parseReadiness,
@@ -30,7 +31,6 @@ import {
   parseSecondFactorProof,
   parseSecurityLogView,
   parseSessionView,
-  parseSetupPasskeyBeginRequest,
   parseSetupPasswordRequest,
   parseSignInOutcome,
   parseSignedInResponse,
@@ -47,8 +47,6 @@ import {
   parseTicketRequest,
   parseTokenRequest,
   parseTokenResponse,
-  parseTemporaryPasswordOptions,
-  parseTemporaryPasswordResponse,
   parseTokenView,
   parseUserUpdateRequest,
   parseUserView,
@@ -72,6 +70,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   NewUserRequest: parseNewUserRequest,
   OIDCStartResponse: parseOIDCStartResponse,
   OwnerRequest: parseOwnerRequest,
+  PendingAttemptRequest: parsePendingAttemptRequest,
   PendingCreateRequest: parsePendingCreateRequest,
   PendingLinkByAdminRequest: parsePendingLinkByAdminRequest,
   Readiness: parseReadiness,
@@ -87,7 +86,6 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   SecurityLogView: parseSecurityLogView,
   SessionView: parseSessionView,
   SetPasswordRequest: parseSetPasswordRequest,
-  SetupPasskeyBeginRequest: parseSetupPasskeyBeginRequest,
   SetupPasswordRequest: parseSetupPasswordRequest,
   Signals: parseWebAuthnSignals,
   SignInOutcome: parseSignInOutcome,
@@ -107,8 +105,6 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   TicketRequest: parseTicketRequest,
   TokenRequest: parseTokenRequest,
   TokenResponse: parseTokenResponse,
-  TemporaryPasswordOptions: parseTemporaryPasswordOptions,
-  TemporaryPasswordResponse: parseTemporaryPasswordResponse,
   TokenView: parseTokenView,
   UserUpdateRequest: parseUserUpdateRequest,
   UserView: parseUserView,
@@ -130,7 +126,7 @@ const files = import.meta.glob<unknown>("../../testdata/wire/*.json", {
   import: "default",
 });
 
-/** Every fixture, keyed by its file name without ".json" ("UserView", "NewUserRequest.noPassword"). */
+/** Every fixture, keyed by its file name without ".json" ("UserView", "SignedInResponse.noCode"). */
 export const fixtures: ReadonlyMap<string, unknown> = new Map(
   Object.entries(files).map(([path, value]) => [
     path.slice(path.lastIndexOf("/") + 1, -".json".length),

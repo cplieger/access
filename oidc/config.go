@@ -156,7 +156,7 @@ type Provider struct {
 
 // NewProvider refuses a cfg that fails Validate, then fetches discovery and the
 // JWK Set through cfg's client, following no redirect; no error names a URL. It
-// fails with access.ErrOIDCDiscovery when either could not be fetched or
+// fails with an *access.OIDCDiscoveryError when either could not be fetched or
 // answered other than 200, and with access.ErrOIDCProviderInvalid when the
 // provider answered with a body past 1 MiB, a document that is not one JSON
 // object, names another issuer, has no accepted algorithm or, naming the field,
@@ -186,13 +186,13 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 }
 
 // providerFailure is err from discovery under access.ErrOIDCProviderInvalid
-// when the provider answered with what discovery refuses, else under
-// access.ErrOIDCDiscovery.
+// when the provider answered with what discovery refuses, else err, the
+// *access.OIDCDiscoveryError of a provider that could not be reached.
 func providerFailure(err error) error {
 	if errors.Is(err, discovery.ErrDocument) || errors.Is(err, discovery.ErrKeys) {
 		return fmt.Errorf("%w: %w", access.ErrOIDCProviderInvalid, err)
 	}
-	return fmt.Errorf("%w: %w", access.ErrOIDCDiscovery, err)
+	return err
 }
 
 // Issuer returns cfg.IssuerURL, the issuer every ID token this provider

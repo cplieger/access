@@ -120,7 +120,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		var in account.SignedIn
 		err := heldWrite(t, w.fs, func(ctx context.Context) error {
 			var err error
-			in, err = w.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), "picked")
+			in, err = w.svc.CreatePendingOIDC(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie), "picked")
 			return err
 		}, during)
 		left := pendingCookieOf(w.svc, rec)
@@ -209,18 +209,13 @@ func TestDecisionsAtCommit(t *testing.T) {
 		}
 		requireNoAccount(t, w.oidcFixture)
 	})
-	t.Run("pending_invite_role_consumed", func(t *testing.T) {
+	t.Run("callback_invite_role_consumed", func(t *testing.T) {
 		t.Parallel()
 		w := newCommitWorld(t, account.Rules{}, accesstest.IdPOptions{}, noAdminInvites{})
-		passwordUser(t, w.mem, w.hasher, accesstest.DefaultIdPUsername, goodPassword)
 		token := storeInvite(t, w.mem, access.RoleUser, nil)
-		cookie := notLinked(t, w.svc, localClient, w.rig.inviteFlow(t, w.svc, token))
-		err := heldWrite(t, w.fs, func(ctx context.Context) error {
-			_, err := w.svc.CreatePendingOIDC(ctx, localClient, httptest.NewRecorder(), pendingRequest(ctx, cookie), "picked")
-			return err
-		}, func() { restoreInvite(t, w.mem, token, access.RoleAdmin) })
+		_, err := w.finishHeld(t, w.rig.inviteFlow(t, w.svc, token), func() { restoreInvite(t, w.mem, token, access.RoleAdmin) })
 		if pe, ok := errors.AsType[*account.PolicyError](err); !ok || pe.Reason != "no_admin_invites" {
-			t.Errorf("CreatePendingOIDC of an invite raised to admin during the write = %v, want the Policy's refusal of that role", err)
+			t.Errorf("the invite callback of an invite raised to admin during the write = %v, want the Policy's refusal of that role", err)
 		}
 		requireNoAccount(t, w.oidcFixture)
 		if !inviteUsable(t, w.mem, token) {
@@ -320,7 +315,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		cookie := pf.linkable(t, p)
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, w.fs, func(ctx context.Context) error {
-			_, _, err := w.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie))
+			_, _, err := w.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie))
 			return err
 		}, func() { w.live.edit(withdraw) })
 		if left := pendingCookieOf(w.svc, rec); !errors.Is(err, account.ErrNotAdmitted) || left == nil || left.MaxAge >= 0 {
@@ -345,7 +340,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		t.Helper()
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), "alice", secret)
+			_, err := f.svc.LinkPendingOIDCByAdmin(ctx, localClient, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie), "alice", secret)
 			return err
 		}, during)
 		left := pendingCookieOf(f.svc, rec)

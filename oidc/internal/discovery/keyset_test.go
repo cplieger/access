@@ -3,6 +3,7 @@ package discovery_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
 	"github.com/cplieger/access/oidc/internal/jwk"
@@ -36,19 +38,19 @@ func TestNewKeySet_Refusals(t *testing.T) {
 		want  error
 		reply reply
 	}{
-		"500":                {discovery.ErrFetch, reply{status: 500, body: `{"keys":[]}`}},
-		"404":                {discovery.ErrFetch, reply{status: 404}},
-		"204":                {discovery.ErrFetch, reply{status: 204}},
-		"transport error":    {discovery.ErrFetch, reply{err: errors.New("dial refused")}},
-		"body read error":    {discovery.ErrFetch, reply{status: 200, cutBody: true}},
+		"500":                {access.ErrOIDCDiscovery, reply{status: 500, body: `{"keys":[]}`}},
+		"404":                {access.ErrOIDCDiscovery, reply{status: 404}},
+		"204":                {access.ErrOIDCDiscovery, reply{status: 204}},
+		"transport error":    {access.ErrOIDCDiscovery, reply{err: errors.New("dial refused")}},
+		"body read error":    {access.ErrOIDCDiscovery, reply{status: 200, cutBody: true}},
 		"not JSON":           {discovery.ErrKeys, reply{status: 200, body: "<html>"}},
 		"no keys member":     {discovery.ErrKeys, reply{status: 200, body: `{}`}},
 		"empty set":          {discovery.ErrKeys, reply{status: 200, body: `{"keys":[]}`}},
 		"no usable key":      {discovery.ErrKeys, reply{status: 200, body: octOnly}},
 		"a private EC key":   {discovery.ErrKeys, reply{status: 200, body: jsonText(map[string]any{"keys": []any{map[string]any{"kty": "EC", "crv": "P-256", "x": "AA", "y": "AA", "d": "AA"}}})}},
-		"redirect":           {discovery.ErrFetch, reply{location: jwksURI}},
-		"redirect to http":   {discovery.ErrFetch, reply{location: "http://idp.example/jwks"}},
-		"redirect elsewhere": {discovery.ErrFetch, reply{location: "https://attacker.example/jwks"}},
+		"redirect":           {access.ErrOIDCDiscovery, reply{location: jwksURI}},
+		"redirect to http":   {access.ErrOIDCDiscovery, reply{location: "http://idp.example/jwks"}},
+		"redirect elsewhere": {access.ErrOIDCDiscovery, reply{location: "https://attacker.example/jwks"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -58,8 +60,8 @@ func TestNewKeySet_Refusals(t *testing.T) {
 			if ks != nil || !errors.Is(err, tc.want) {
 				t.Fatalf("NewKeySet = %v, %v; want nil, %v", ks, err, tc.want)
 			}
-			if errors.Is(err, discovery.ErrFetch) == errors.Is(err, discovery.ErrKeys) || errors.Is(err, discovery.ErrDocument) {
-				t.Errorf("NewKeySet = %v, want exactly one of ErrFetch and ErrKeys", err)
+			if errors.Is(err, access.ErrOIDCDiscovery) == errors.Is(err, discovery.ErrKeys) || errors.Is(err, discovery.ErrDocument) {
+				t.Errorf("NewKeySet = %v, want exactly one of ErrOIDCDiscovery and ErrKeys", err)
 			}
 			if got := idp.requests(); got != 1 {
 				t.Errorf("the JWKS saw %d requests, want 1: a redirect is never followed", got)
@@ -85,7 +87,7 @@ func TestNewKeySet_BodyPastCap(t *testing.T) {
 		t.Errorf("a set of exactly the cap: NewKeySet = %v, want nil", err)
 	}
 	err := build(bodycap.MaxBytes + 1)
-	if !errors.Is(err, discovery.ErrKeys) || errors.Is(err, discovery.ErrFetch) || !errors.Is(err, bodycap.ErrTooLarge) {
+	if !errors.Is(err, discovery.ErrKeys) || errors.Is(err, access.ErrOIDCDiscovery) || !errors.Is(err, bodycap.ErrTooLarge) {
 		t.Errorf("a set one byte past the cap: NewKeySet = %v, want ErrKeys alone, wrapping bodycap.ErrTooLarge", err)
 	}
 }
@@ -104,8 +106,8 @@ func TestNewKeySet_HangingJWKS(t *testing.T) {
 		defer release()
 		start := time.Now()
 		ks, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
-		if ks != nil || !errors.Is(err, discovery.ErrFetch) {
-			t.Fatalf("NewKeySet = %v, %v; want nil, ErrFetch", ks, err)
+		if ks != nil || !errors.Is(err, access.ErrOIDCDiscovery) {
+			t.Fatalf("NewKeySet = %v, %v; want nil, ErrOIDCDiscovery", ks, err)
 		}
 		if waited := time.Since(start); waited != 10*time.Second {
 			t.Errorf("NewKeySet waited %v, want the client's 10s timeout", waited)
@@ -120,8 +122,8 @@ func TestNewKeySet_ErrorOmitsURL(t *testing.T) {
 	idp := &jwksIdP{}
 	idp.serve(reply{err: errors.New("dial refused")})
 	_, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI + "?sig=query-secret", Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
-	if !errors.Is(err, discovery.ErrFetch) || strings.Contains(err.Error(), "query-secret") {
-		t.Fatalf("NewKeySet = %v; want ErrFetch without the URL's query", err)
+	if !errors.Is(err, access.ErrOIDCDiscovery) || strings.Contains(err.Error(), "query-secret") {
+		t.Fatalf("NewKeySet = %v; want ErrOIDCDiscovery without the URL's query", err)
 	}
 }
 
@@ -769,4 +771,80 @@ func TestKeySetWarnPastMaxStale(t *testing.T) {
 			t.Errorf("WARNs = %q, want one saying sign-ins through the provider are refused until a fetch succeeds", warns)
 		}
 	})
+}
+
+// OWASP Logging Cheat Sheet, "Data to exclude": a failed refetch's WARN, the
+// one while the cached set stays in use and the one past 7 days, names the
+// error's class and never its text, which a transport fills with addresses
+// and certificate names.
+func TestKeySet_RefetchWarnOmitsErrorText(t *testing.T) {
+	t.Parallel()
+	const secretText = "dial 10.0.0.7: proxy-user:hunter2" // gitleaks:allow (test fixture)
+	for name, past := range map[string]bool{"cached_set_in_use": false, "past_7_days": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				a, b := ecSigner(t, "a"), ecSigner(t, "b")
+				f := newFixture(t, a)
+				f.idp.serve(reply{err: errors.New(secretText)})
+				if past {
+					f.clock.advance(7 * 24 * time.Hour)
+					_, _ = f.keys.Verify(t.Context(), a.token(t))
+					synctest.Wait()
+				} else {
+					f.misses(t, b)
+				}
+				warns := f.log.warns()
+				if len(warns) != 1 || strings.Contains(warns[0], "hunter2") || !strings.Contains(warns[0], "err_class=*errors.errorString") {
+					t.Errorf("WARNs = %q, want one naming err_class and no transport text", warns)
+				}
+			})
+		})
+	}
+}
+
+// A JWK Set fetch that fails is an *access.OIDCDiscoveryError holding the
+// answer's status, a redirect's included, and 0 when no answer came, at the
+// first fetch and at a refetch, whose WARN names the status beside the
+// error's class (the security standard's rule 10.2: no upstream text).
+// Only a 200 answer is read (OpenID Connect Discovery 1.0 §4.2).
+func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		reply  reply
+		status int
+	}{
+		"503":       {reply{status: http.StatusServiceUnavailable}, http.StatusServiceUnavailable},
+		"404":       {reply{status: http.StatusNotFound}, http.StatusNotFound},
+		"redirect":  {reply{location: "https://idp.example/moved"}, http.StatusFound},
+		"transport": {reply{err: errors.New("dial tcp 10.0.0.7:443: connection refused")}, 0},
+	} {
+		t.Run("first_fetch_"+name, func(t *testing.T) {
+			t.Parallel()
+			idp := &jwksIdP{}
+			idp.serve(tc.reply)
+			_, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
+			de, ok := errors.AsType[*access.OIDCDiscoveryError](err)
+			if !ok || de.Status != tc.status {
+				t.Fatalf("NewKeySet = %v, want an *access.OIDCDiscoveryError with Status %d", err, tc.status)
+			}
+			if text := err.Error(); strings.Contains(text, "10.0.0.7") || strings.Contains(text, "idp.example") || strings.Contains(text, "connection refused") {
+				t.Errorf("Error() = %q, want no host or transport text", text)
+			}
+		})
+		t.Run("refetch_"+name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				a, b := ecSigner(t, "a"), ecSigner(t, "b")
+				f := newFixture(t, a)
+				f.idp.serve(tc.reply)
+				f.misses(t, b)
+				warns := f.log.warns()
+				want := fmt.Sprintf("status=%d", tc.status)
+				if len(warns) != 1 || !strings.Contains(warns[0], want) || strings.Contains(warns[0], "10.0.0.7") {
+					t.Errorf("WARNs = %q, want one naming %s and no transport text", warns, want)
+				}
+			})
+		})
+	}
 }

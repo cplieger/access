@@ -3,7 +3,6 @@ package account
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/cplieger/access"
@@ -19,9 +18,9 @@ var (
 	ErrProvisioningDisabled = errors.New("account: provisioning is disabled")
 )
 
-// OIDCAdmission gates every OIDC sign-in, link, invite acceptance and
-// step-up on a claim the provider asserts. The zero value admits every
-// identity.
+// OIDCAdmission is a rule on a claim the provider asserts, which
+// Rules.OIDCAdmission and Rules.OIDCMultiFactor each hold. The zero value
+// names no claim.
 type OIDCAdmission struct {
 	// Claim names the claim to read, e.g. "groups": a string or an array
 	// of strings. Any other shape, absent included, is not admitted.
@@ -54,6 +53,36 @@ func (a OIDCAdmission) admit(claims wiring.OIDCClaims) error { //nolint:gocritic
 	return ErrNotAdmitted
 }
 
+// The claims Rules.OIDCMultiFactor may name, from
+// OpenID Connect Core 1.0 section 2, and the RulesError Field of its refusals.
+const (
+	claimAMR             = "amr"
+	claimACR             = "acr"
+	fieldOIDCMultiFactor = "OIDCMultiFactor"
+)
+
+// multiFactorUnset reports whether r holds single sign-on off: the second
+// factor required and no multi-factor claim named.
+func (r *Rules) multiFactorUnset() bool {
+	return r.RequireSecondFactor && r.OIDCMultiFactor.Claim == ""
+}
+
+// assured is nil when r needs no second factor, or claims carry
+// r.OIDCMultiFactor's evidence; else ErrOIDCAssurance, also while r names
+// no claim.
+func (r *Rules) assured(claims wiring.OIDCClaims) error { //nolint:gocritic // hugeParam: as admit
+	if !r.RequireSecondFactor || r.proves(claims) {
+		return nil
+	}
+	return ErrOIDCAssurance
+}
+
+// proves reports whether claims carry the evidence r.OIDCMultiFactor names,
+// whatever RequireSecondFactor says, so a session records it for the rule.
+func (r *Rules) proves(claims wiring.OIDCClaims) bool { //nolint:gocritic // hugeParam: as admit
+	return r.OIDCMultiFactor.Claim != "" && r.OIDCMultiFactor.admit(claims) == nil
+}
+
 // Provisioning creates an account at the first OIDC sign-in of an admitted
 // identity with no linked account, in a multi-user app. The zero value is
 // off. Rules.OIDCAdmission decides which identities it may create.
@@ -68,10 +97,11 @@ type Provisioning struct {
 	AdminValues []string
 	Enabled     bool
 	// SyncRole re-applies the RoleClaim mapping at each OIDC sign-in of a
-	// linked non-owner, whether or not Enabled, while the claim is present
-	// and readable; an in-app role change holds until the next sign-in. A
-	// sync that changes the role ends the user's other sessions, as
-	// UpdateUser's role change does.
+	// linked non-owner, whether or not Enabled, a claim absent or of another
+	// shape mapping to Role, which grants admin when Role is RoleAdmin; an
+	// in-app role change holds until the next sign-in. A sync that changes
+	// the role ends the user's other sessions, as UpdateUser's role change
+	// does. LinkPendingOIDCByAdmin's sign-in and a step-up do not sync.
 	SyncRole bool
 }
 
@@ -80,7 +110,7 @@ type Provisioning struct {
 func (p Provisioning) Validate() error {
 	switch {
 	case p.Role != "" && p.Role != access.RoleUser && p.Role != access.RoleAdmin:
-		return fmt.Errorf("role %q is not a role", p.Role)
+		return errors.New("the role is not RoleUser, RoleAdmin or empty")
 	case p.RoleClaim == "" && len(p.AdminValues) != 0:
 		return errors.New("an AdminValues list needs a RoleClaim")
 	case p.RoleClaim == "" && p.SyncRole:
@@ -89,22 +119,15 @@ func (p Provisioning) Validate() error {
 	return nil
 }
 
-// role is the mapped role for claims. readable is false when RoleClaim is
-// set but absent or of another shape: role is then the base Role, which a
-// new account takes and a sync leaves unapplied.
-func (p Provisioning) role(claims wiring.OIDCClaims) (role access.Role, readable bool) { //nolint:gocritic // hugeParam: as Validate, and the claims are plain data
-	base := cmp.Or(p.Role, access.RoleUser)
-	if p.RoleClaim == "" {
-		return base, true
+// role is the mapped role for claims: RoleAdmin when RoleClaim holds an
+// admin value, else the base Role, a claim absent or of another shape
+// included, since it asserts no privilege
+// (OpenID Connect Core 1.0 section 5.1).
+func (p Provisioning) role(claims wiring.OIDCClaims) access.Role { //nolint:gocritic // hugeParam: as Validate, and the claims are plain data
+	if p.RoleClaim != "" && slices.ContainsFunc(claims.Strings[p.RoleClaim], func(v string) bool { return slices.Contains(p.AdminValues, v) }) {
+		return access.RoleAdmin
 	}
-	values, ok := claims.Strings[p.RoleClaim]
-	if !ok {
-		return base, false
-	}
-	if slices.ContainsFunc(values, func(v string) bool { return slices.Contains(p.AdminValues, v) }) {
-		return access.RoleAdmin, true
-	}
-	return base, true
+	return cmp.Or(p.Role, access.RoleUser)
 }
 
 // syncs reports whether p's role sync applies to u: SyncRole on, and u an

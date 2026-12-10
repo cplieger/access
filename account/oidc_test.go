@@ -313,7 +313,14 @@ func TestOIDCNotLinkedOneShape(t *testing.T) {
 		if err != nil || cookie == nil {
 			t.Fatalf("OIDCFinish = %v, pending cookie %v", err, cookie)
 		}
-		return out, pendingView(t, f.svc, localClient, cookie)
+		// Every attempt has its own random name, which tells nothing of
+		// the account; the rest of the view is compared.
+		v := pendingView(t, f.svc, localClient, cookie)
+		if len(v.Attempt) != 22 {
+			t.Fatalf("pending link attempt %q, want 128 bits as unpadded base64url", v.Attempt)
+		}
+		v.Attempt = ""
+		return out, v
 	}
 	off := rulesWith(func(*account.Rules) {})
 	want, wantView := outcome(t, accesstest.IdPOptions{}, off, "")
@@ -381,7 +388,7 @@ func (f *pendingFixture) linkable(t *testing.T, p access.Principal) *http.Cookie
 func (f *pendingFixture) linkPending(t *testing.T, p access.Principal, cookie *http.Cookie) (account.Issued, account.Me, *http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	is, me, err := f.svc.LinkPendingOIDC(t.Context(), p, rec, pendingRequest(t.Context(), cookie))
+	is, me, err := f.svc.LinkPendingOIDC(t.Context(), p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 	return is, me, pendingCookieOf(f.svc, rec), err
 }
 

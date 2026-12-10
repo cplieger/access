@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -81,16 +82,35 @@ func (c *CookieConfig) ReadCookie(r *http.Request) string {
 	return cookies[0].Value
 }
 
-const maxDeriveSuffix = 16
+// companions are the suffixes of the cookies access derives from the
+// session cookie (the device cookie, and the single sign-on flow and
+// pending-identity cookies), the only ones Derive accepts, so Names lists
+// every cookie access sets.
+var companions = []string{"device", "oidc", "oidc_pending"}
+
+// Names returns the name of every cookie access sets under c, the session
+// cookie's first, then each companion's, as CookieName gives them: the
+// names a listener that must see no access cookie, such as a plain one,
+// refuses.
+func (c CookieConfig) Names() []string {
+	names := make([]string, 0, 1+len(companions))
+	names = append(names, c.CookieName())
+	for _, suffix := range companions {
+		d := c.Derive(suffix, http.SameSiteLaxMode)
+		names = append(names, d.CookieName())
+	}
+	return names
+}
 
 // Derive returns the config for a companion cookie: the name
 // <base>_<suffix> and the given SameSite. The derived name always
-// differs from the base name. Derive panics unless suffix matches
-// ^[a-z_]{1,16}$ and sameSite is one Validate accepts (unset, Lax or Strict),
-// because both are fixed by the calling code.
+// differs from the base name. Derive panics unless suffix is one of the
+// companions access sets (device, oidc, oidc_pending) and sameSite is one
+// Validate accepts (unset, Lax or Strict), because both are fixed by the
+// calling code.
 func (c CookieConfig) Derive(suffix string, sameSite http.SameSite) CookieConfig {
-	if !validDeriveSuffix(suffix) {
-		panic(fmt.Sprintf("access: CookieConfig.Derive: suffix %q must match ^[a-z_]{1,16}$", suffix))
+	if !slices.Contains(companions, suffix) {
+		panic(fmt.Sprintf("access: CookieConfig.Derive: suffix %q is none of the companion cookies access sets (%s)", suffix, strings.Join(companions, ", ")))
 	}
 	if !validSameSite(sameSite) {
 		panic(fmt.Sprintf("access: CookieConfig.Derive: SameSite %d must be unset, Lax or Strict", sameSite))
@@ -99,18 +119,6 @@ func (c CookieConfig) Derive(suffix string, sameSite http.SameSite) CookieConfig
 		Name:     c.baseName() + "_" + suffix,
 		SameSite: sameSite,
 	}
-}
-
-func validDeriveSuffix(s string) bool {
-	if s == "" || len(s) > maxDeriveSuffix {
-		return false
-	}
-	for i := range len(s) {
-		if (s[i] < 'a' || s[i] > 'z') && s[i] != '_' {
-			return false
-		}
-	}
-	return true
 }
 
 // validSameSite reports whether s is unset, Lax or Strict. SameSiteDefaultMode

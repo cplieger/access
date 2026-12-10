@@ -47,3 +47,36 @@ func TestClaims_OIDCCore5_1_strings(t *testing.T) {
 		}
 	}
 }
+
+// TestClaims_OIDCCore2_amrACR checks the two claims that
+// OpenID Connect Core 1.0 §2 gives a shape of their own: amr is a JSON array
+// of strings and acr a string, so Strings holds each only in that shape, and
+// a token carrying either in another shape still verifies.
+func TestClaims_OIDCCore2_amrACR(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		claims map[string]any
+		want   map[string][]string
+		absent []string
+	}{
+		"specified_shapes": {claims: map[string]any{"amr": []string{"pwd", "mfa"}, "acr": "gold"}, want: map[string][]string{"amr": {"pwd", "mfa"}, "acr": {"gold"}}},
+		"amr_string":       {claims: map[string]any{"amr": "mfa"}, absent: []string{"amr"}},
+		"acr_array":        {claims: map[string]any{"acr": []string{"gold"}}, absent: []string{"acr"}},
+		"empty_amr":        {claims: map[string]any{"amr": []string{}}, want: map[string][]string{"amr": {}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := mustAccept(t, idToken(t, tc.claims), rulesFor(wiring.OIDCSignIn))
+			for claim, want := range tc.want {
+				if got, ok := c.Strings[claim]; !ok || !slices.Equal(got, want) {
+					t.Errorf("Strings[%s] = %q, %t; want %q, true", claim, got, ok, want)
+				}
+			}
+			for _, claim := range tc.absent {
+				if got, ok := c.Strings[claim]; ok {
+					t.Errorf("Strings[%s] = %q, want absent", claim, got)
+				}
+			}
+		})
+	}
+}
