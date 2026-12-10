@@ -297,10 +297,11 @@ func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access
 }
 
 // StepUpCode re-proves p's user with a TOTP code and rotates p's session to
-// AuthTime now and AuthMethod MethodTOTP, with the device cookie in Issued.
-// A plain c or p is access.ErrHTTPSRequired, any but a full session
-// ErrSessionRequired, a TOTP that is not usable ErrTOTPDisabled and a
-// dormant user ErrSSOOnly. The code is counted and matched once, so a code
+// StepUpTime now and AuthMethod MethodTOTP, leaving AuthTime, the last full
+// sign-in, unchanged (access.RequireRecentFullAuth), with the device cookie
+// in Issued. A plain c or p is access.ErrHTTPSRequired, any but a full
+// session ErrSessionRequired, a TOTP that is not usable ErrTOTPDisabled and
+// a dormant user ErrSSOOnly. The code is counted and matched once, so a code
 // used here is code_reused anywhere else; a user with no record is
 // code_invalid.
 func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, code string) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once

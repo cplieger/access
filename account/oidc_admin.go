@@ -14,9 +14,9 @@ import (
 // cookie, under SSOOnly, to the account username names by an admin-issued
 // temporary password and signs it in by OIDC. Before any count or hash it
 // needs the cookie and attempt, as CreatePendingOIDC reads them, a fresh
-// proof (else ErrConfirmRequired) and admission. A name, secret, account,
-// issuer or mode that cannot link is one ErrInvalidCredentials after one
-// hash, counted on c's IP and the identity; a verified secret then meets
+// proof (else ErrConfirmRequired) and admission. A name, secret, account
+// or mode that cannot link is one ErrInvalidCredentials after one hash,
+// counted on c's IP and the identity; a verified secret then meets
 // adminLinkPend's refusals. The name's lock spans all.
 func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.ResponseWriter, r *http.Request, attempt PendingAttempt, username string, secret access.Secret) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	rules, set, err := s.admitOIDC(c)
