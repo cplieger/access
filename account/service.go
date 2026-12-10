@@ -63,8 +63,12 @@ type Service struct {
 	totp       TOTPConfig
 	// applied is the session policy the store records, as the last
 	// committed apply wrote or read it.
-	applied     atomic.Pointer[SessionPolicy]
+	applied atomic.Pointer[SessionPolicy]
+	// held is the configured policy whose second-factor rule the last
+	// apply held off for an owner's missing break-glass path.
+	held        atomic.Pointer[SessionPolicy]
 	policyWarn  warnlimit.Limiter
+	heldLog     warnlimit.Limiter
 	interval    time.Duration
 	logMaxAge   time.Duration
 	logChanges  int
@@ -183,12 +187,6 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	go s.run(sweepCtx)
 	return s, nil
 }
-
-// secondFactorRequired is Rules.RequireSecondFactor as Config.Rules answers
-// now: the session verifier refuses, and the sweep ends, a session whose
-// sign-in proved no second factor while it holds. An invalid Rules value
-// still answers its flag, so a refusal never waits on a valid save.
-func (s *Service) secondFactorRequired() bool { return s.rulesFn().RequireSecondFactor }
 
 // validateScopes refuses a set scope that is not one scope-token, and two
 // equal set scopes.

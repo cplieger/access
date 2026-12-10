@@ -418,6 +418,13 @@ var refuted = []struct {
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
 	{route: "authOIDCStartRecover", code: access.CodeBadRequest, invariant: "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
 	{route: "authOIDCStartRecover", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartRecover's request is the recovery intent with no session, user, invite or subject, which checkBegin accepts"},
+	{route: "authLoginCode", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authLoginSecondPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authLoginSetPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authPendingTOTPFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authPendingPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authLoginPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
+	{route: "authRegisterPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
 	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm and its assertedIn refusal cannot run there"},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
@@ -446,6 +453,10 @@ var refuted = []struct {
 }
 
 const modulePath = "github.com/cplieger/access"
+
+// multiFactorRefuted is why a sign-in that proves two factors never meets
+// draft.store's refusal of a one-factor session under the recorded rule.
+const multiFactorRefuted = "the operation's sessionOp sets multiFactor true and its fill leaves it, so draft.store's refusal of a session without MultiFactor cannot fire"
 
 // noPendRefuted is why no passkey ceremony's finish mints a pending sign-in.
 const noPendRefuted = "the finish's sessionOp sets no pend, and only op.pend gives complete a pending sign-in to mint, so mintTicket's full-list refusal cannot fire there"
@@ -522,6 +533,7 @@ var producerErrors = map[string]error{
 	modulePath + "/account.ErrLastSecondFactor":          account.ErrLastSecondFactor,
 	modulePath + "/account.ErrOwnerNeedsBreakGlass":      account.ErrOwnerNeedsBreakGlass,
 	modulePath + "/account.ErrSecondFactorHeld":          account.ErrSecondFactorHeld,
+	modulePath + "/account.ErrSecondFactorRequired":      account.ErrSecondFactorRequired,
 	modulePath + "/account.ErrOIDCAssurance":             account.ErrOIDCAssurance,
 	modulePath + "/account.ErrPasswordRequired":          account.ErrPasswordRequired,
 	modulePath + "/account.ErrTOTPDisabled":              account.ErrTOTPDisabled,

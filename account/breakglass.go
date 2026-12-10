@@ -74,14 +74,19 @@ func factorStoredIn(ctx context.Context, tx Tx, userID int64, m access.Method) (
 }
 
 // guardBreakGlass is the break-glass check of every change that removes a
-// credential, run on u as tx read it, with tx the change's own Update for
-// the check that decides: a change that takes gone from an owner who holds
-// the path and leaves it without is a refused ErrOwnerNeedsBreakGlass. A
-// non-owner, and an owner already without the path, pass, so the host
-// remediation that adds a credential at a time is never refused.
+// credential, run on u as tx read it under the second-factor rule tx
+// records (appliedRulesIn), with tx the change's own Update for the check
+// that decides: a change that takes gone from an owner who holds the path
+// and leaves it without is a refused ErrOwnerNeedsBreakGlass. A non-owner,
+// and an owner already without the path, pass, so the host remediation
+// that adds a credential at a time is never refused.
 func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *access.User, gone ...access.Method) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if !isOwner(u) {
 		return nil
+	}
+	r, err := appliedRulesIn(ctx, tx, r)
+	if err != nil {
+		return err
 	}
 	held, err := s.breakGlassIn(ctx, tx, r, u)
 	if err != nil || !held {

@@ -18,6 +18,12 @@ Under an `account.Service`, a changed session timeout, through `TimeoutSource` o
 
 - `account.New` returns the store's error when that first write fails.
 
+### 3. Expect turning the second-factor rule on to end weaker sessions at once
+
+The store write that applies `Rules.RequireSecondFactor` turned on deletes every session without `access.Session.MultiFactor` and journals, for each user it ended sessions of, a `user_sessions_revoked` entry with `Detail` `second_factor_rule` and no actor; turning the rule off again restores none ([Requiring a second factor](totp.md#requiring-a-second-factor)). While an enabled owner lacks the break-glass path, that write records the rest of the change with the rule still off, logs an ERROR naming the owner and `Service.BreakGlass` reports the owner; the next sweep retries, so show your readiness condition. A password sign-in that began before the rule applied and proved one factor stores no session and is refused 403 `auth_second_factor_required`; show your second-factor message. A credential change, `ResetSecondFactor` on the admin channel included, decides under the rule that write recorded, not the value your `Rules` answer at that moment.
+
+- The sweep's `sweep finished` log line loses its `second_factor_sessions` attribute.
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
@@ -77,7 +83,7 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 
 ### 9. Sign everyone in once under the second-factor rule
 
-`access.Session` gains `MultiFactor`, whether the sign-in that made the session proved two factors: a passkey, a password finished by a code, a passkey or an enrolment, or a single sign-on carrying `Rules.OIDCMultiFactor`'s evidence. While `Rules.RequireSecondFactor` is on, the Authenticator refuses a session without it as `access.ErrSessionExpired` (401 `auth_session_expired`), from the first verification after `Config.Rules` answers the rule on, and the sweep deletes it with a `user_sessions_revoked` entry whose `Detail` is `second_factor_rule` (`account.LogDetailSecondFactorRule`). Every session an earlier release stored reads `MultiFactor` false, so with the rule on everyone signs in once after the upgrade.
+`access.Session` gains `MultiFactor`, whether the sign-in that made the session proved two factors: a passkey, a password finished by a code, a passkey or an enrolment, or a single sign-on carrying `Rules.OIDCMultiFactor`'s evidence. While `Rules.RequireSecondFactor` is on, the Authenticator refuses a session without it as `access.ErrSessionExpired` (401 `auth_session_expired`), from the first verification after `Config.Rules` answers the rule on, and it is deleted with a `user_sessions_revoked` entry whose `Detail` is `second_factor_rule` (`account.LogDetailSecondFactorRule`); v1.0.0-dev.30 deletes it in the write that applies the rule ([step 3](#3-expect-turning-the-second-factor-rule-on-to-end-weaker-sessions-at-once)). Every session an earlier release stored reads `MultiFactor` false, so with the rule on everyone signs in once after the upgrade.
 
 - A store that writes a session field by field writes `MultiFactor` in `CreateSession` and `RotateSession` and reads it back. A store that keeps the whole `Session` value needs nothing. `accesstest.StoreContract` checks it, a rotation's `Next` included.
 - `account.New` installs the rule into `Config.Authenticator`, so give each `Service` an Authenticator of its own. `Config.Rules` is read at each verification of a session without the flag while the rule is on, so it must not block.

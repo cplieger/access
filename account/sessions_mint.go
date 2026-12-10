@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -85,9 +86,16 @@ func (d *draft) limit(ts access.SessionTimeouts) {
 	d.session.IdleCap, d.session.AbsoluteCap = lowered(d.capIdle, ts.Idle), lowered(d.capAbsolute, ts.Absolute)
 }
 
+// errSecondFactorApplied is store's refusal of a session whose sign-in
+// proved one factor while tx records the second-factor rule on: the
+// sign-in began before the rule applied (the standard's rule 1.4). Its
+// correct first factor counts no failure, as a refusal after one never does.
+var errSecondFactorApplied = fmt.Errorf("account: the second-factor rule applied while this sign-in ran: %w", ErrSecondFactorRequired)
+
 // store writes d's session for userID inside tx, its caps from the session
 // policy tx records (newDraft's when none is recorded), so a policy applied
-// since newDraft reaches it. It first deletes the session replace names,
+// since newDraft reaches it, and refuses it with errSecondFactorApplied
+// while that policy requires a second factor d did not prove. It first deletes the session replace names,
 // then, under Rules.MaxSessionsPerUser, the user's least recently active
 // sessions until one more fits, and returns both for the caller's
 // EventSessionRevoked entries (the zero ref for no replacement).
@@ -98,6 +106,9 @@ func (d *draft) store(ctx context.Context, tx Tx, r opRules, userID int64) (repl
 		return access.SessionRef{}, nil, err
 	}
 	if set {
+		if p.RequireSecondFactor && !d.session.MultiFactor {
+			return access.SessionRef{}, nil, refuse(errSecondFactorApplied)
+		}
 		d.limit(p.Timeouts)
 	}
 	if replaced, err = d.replace(ctx, tx); err != nil {
@@ -356,7 +367,8 @@ func (op *sessionOp) admitAndPrepare() (*ratelimit.Reservation, error) {
 // op.bind and op.fill, then d's session for the user op.in returned, with the
 // replacement, the evictions and the entries; or, when op.pend holds the
 // sign-in back, the user waits for approval or op.credentialOnly is set,
-// op.announce's entries with no session.
+// op.announce's entries with no session. store's errSecondFactorApplied
+// rolls the change back and answers as refused.
 func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	err = s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		user, entry, refused = nil, nil, nil
@@ -374,6 +386,9 @@ func (s *Service) writeSession(ctx context.Context, r opRules, c Client, op *ses
 		user = u
 		return nil
 	})
+	if errors.Is(err, errSecondFactorApplied) {
+		return nil, nil, err, nil
+	}
 	return user, entry, refused, err
 }
 

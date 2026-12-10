@@ -510,7 +510,8 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 // would take the break-glass path from an enabled owner who holds it or
 // turn RequireSecondFactor on while one lacks it, each a *RulesError on
 // the field that does. An app calls it before it publishes a settings
-// write or a reload.
+// write or a reload. It reads outside that write; the store write that
+// applies RequireSecondFactor checks the owners again inside it.
 func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed

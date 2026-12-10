@@ -3,8 +3,13 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -400,5 +405,139 @@ func TestOwnerTOTPRemovableReadsBreakGlass(t *testing.T) {
 				t.Errorf("Me().Methods.TOTP.Removable = %t, %v; want %t", me.Methods.TOTP.Removable, err, tc.want)
 			}
 		})
+	}
+}
+
+// ruleHeldErrors are the ERROR records naming userID as the owner the
+// second-factor rule waits for.
+func ruleHeldErrors(f *sfFixture, userID int64) int {
+	n := 0
+	for _, r := range f.logs.Records("") {
+		if text := recordText(r); r.Level == slog.LevelError && strings.Contains(text, "second-factor rule waits") && strings.Contains(text, fmt.Sprintf("user_id=%d", userID)) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestRuleOnWaitsForTheOwnersPath: the standard's rule 1.4, its break-glass
+// paragraph ("The app MUST check, inside the change that commits it, that
+// every owner keeps that path ... when the setting is turned on"). The write
+// that applies the rule reads every enabled owner; while one lacks the path
+// it commits the rest of the policy with the rule off, logs an ERROR naming
+// the owner and keeps every session, and verifications do not write again.
+// The next sweep retries, and applies the rule once the owner holds the
+// path.
+func TestRuleOnWaitsForTheOwnersPath(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		src := newTimeoutSource(time.Hour, 24*time.Hour)
+		store := newFaultStore()
+		f := newSF(t, secondFactorRule(false), pwOptions{timeouts: src.get, store: store, edit: withInterval})
+		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		weak, err := f.login(t.Context(), localClient, "bob", goodPassword)
+		if err != nil {
+			t.Fatalf("bob's password sign-in = %v", err)
+		}
+		if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); err != nil {
+			t.Fatalf("the host reset of root's second factor with the rule off = %v, want it", err)
+		}
+		f.set(secondFactorRule(true))
+		src.set(30*time.Minute, 24*time.Hour)
+		if err := verify(t, f.fixture, weak.Token); err != nil {
+			t.Errorf("bob's session while the rule waits for root = %v, want it kept", err)
+		}
+		p, set := storedPolicy(t, f.fixture)
+		if want := (account.SessionPolicy{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour}}); !set || p != want {
+			t.Errorf("the stored policy while root lacks the path = %+v (set %t), want %+v", p, set, want)
+		}
+		if n := ruleHeldErrors(f, root.u.ID); n != 1 {
+			t.Errorf("ERRORs naming root = %d, want 1", n)
+		}
+		if got := lacking(t, f); !slices.Equal(got, []int64{root.u.ID}) {
+			t.Errorf("BreakGlass = %v, want root", got)
+		}
+		before := store.updates.Load()
+		if err := verify(t, f.fixture, weak.Token); err != nil {
+			t.Errorf("bob's session at the second verification = %v, want it kept", err)
+		}
+		if n := store.updates.Load() - before; n != 0 {
+			t.Errorf("the second verification ran %d Updates, want none: the held rule waits for the sweep", n)
+		}
+		tick()
+		if n := ruleHeldErrors(f, root.u.ID); n != 2 {
+			t.Errorf("ERRORs naming root after a sweep = %d, want 2: the sweep retries", n)
+		}
+		if _, found := storedOf(t, f.fixture, weak.Token); !found {
+			t.Error("bob's session after the sweep that still waits for root is gone, want it kept")
+		}
+		sealTOTP(t, f.mem, f.sealer, root.u)
+		tick()
+		if p, _ := storedPolicy(t, f.fixture); !p.RequireSecondFactor {
+			t.Errorf("the stored policy once root holds the path and a sweep ran = %+v, want the rule on", p)
+		}
+		if _, found := storedOf(t, f.fixture, weak.Token); found {
+			t.Error("bob's password-only session is stored after the rule applied, want it ended")
+		}
+		if n := len(sessionsOf(t, f.mem, bob.ID)); n != 0 {
+			t.Errorf("bob's sessions = %d, want none", n)
+		}
+	})
+}
+
+// TestCredentialChangeReadsTheAppliedRule: the standard's rule 1.4, its
+// break-glass paragraph ("at every credential or ownership change"). A
+// credential change decides under the rule the store records, so the
+// Rules a source answers before that rule's write commits change nothing:
+// with the rule recorded on, a host reset of an owner's only second factor
+// is refused and writes nothing; once the rule off is recorded, it passes.
+func TestCredentialChangeReadsTheAppliedRule(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, secondFactorRule(true), pwOptions{})
+	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+	_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
+	f.set(secondFactorRule(false))
+	err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID)
+	if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+		t.Fatalf("the host reset under the recorded rule = %v, want ErrOwnerNeedsBreakGlass", err)
+	}
+	if _, found, err := f.mem.TOTPByUserID(t.Context(), root.u.ID); err != nil || !found {
+		t.Fatalf("root's TOTP record after the refused reset: found %t, %v; want it kept", found, err)
+	}
+	if err := verify(t, f.fixture, token); err != nil {
+		t.Fatalf("the verification that applies the rule off = %v", err)
+	}
+	if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); err != nil {
+		t.Errorf("the host reset once the rule off is recorded = %v, want it", err)
+	}
+}
+
+// TestResetAndRuleOnConcurrent: the standard's rule 1.4, its break-glass
+// paragraph. A host reset of an owner's second factor and the write that
+// turns the rule on, run at once, never commit both: the store never
+// records the rule on while an enabled owner lacks the path.
+func TestResetAndRuleOnConcurrent(t *testing.T) {
+	t.Parallel()
+	for i := range 50 {
+		f := newSF(t, secondFactorRule(false), pwOptions{})
+		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); err != nil && !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+				t.Errorf("round %d: the host reset = %v", i, err)
+			}
+		})
+		wg.Go(func() {
+			f.set(secondFactorRule(true))
+			if err := verify(t, f.fixture, token); err != nil {
+				t.Errorf("round %d: the verification that applies the rule = %v", i, err)
+			}
+		})
+		wg.Wait()
+		p, _ := storedPolicy(t, f.fixture)
+		if got := lacking(t, f); p.RequireSecondFactor && len(got) > 0 {
+			t.Fatalf("round %d: the store records the rule on while owners %v lack the path", i, got)
+		}
 	}
 }
