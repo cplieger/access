@@ -260,6 +260,8 @@ func TestRuleOnRefusesWeakSessions(t *testing.T) {
 	if len(sessionsOf(t, f.mem, alice.ID)) != 1 {
 		t.Error("the verifier deleted the refused session, want it left to the sweep")
 	}
+	// Turning the rule off before the sweep restores the session: the
+	// refusal is not durable, access's gap against the standard's rule 1.4.
 	f.set(account.Rules{})
 	if _, err := f.authenticate(t.Context(), weak.Token); err != nil {
 		t.Errorf("Authenticate of the unswept session with the rule off = %v, want it", err)

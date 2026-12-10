@@ -12,8 +12,9 @@ import (
 
 // sessionLimits are the session timeouts an Authenticator has applied. A
 // configured value lowers a field at the read that finds it; it raises one
-// only once the installed sweep has deleted every session the applied
-// limits expired, so a raise never revives a session past them.
+// only once the installed sweep has run under the applied limits and
+// committed. The applied limits live in this process, and a session whose
+// applied deadline passes while that sweep runs survives it.
 type sessionLimits struct {
 	// sweep is account's expired-session sweep, installed through
 	// sessionrule.Install; nil until then, when every value applies whole.
@@ -44,8 +45,8 @@ func (l *sessionLimits) current(configured SessionTimeouts) SessionTimeouts {
 // configured once it commits. A read meeting another's transition keeps the
 // applied limits, or with wait set waits for it; a failed sweep, or a
 // lowering read during the sweep, keeps them too, and the next read retries.
-// A restart applies the limits it first reads whole: limits change through
-// a running app's save, which this process reads.
+// A new process applies the limits it first reads whole, so a raise saved
+// before a restart, or a release raising a static timeout, runs no sweep.
 func (l *sessionLimits) apply(ctx context.Context, configured SessionTimeouts, log *slog.Logger, wait bool) SessionTimeouts {
 	applied := l.current(configured)
 	if !raises(configured, applied) {

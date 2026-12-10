@@ -94,12 +94,13 @@ func (s *Service) guardBreakGlass(ctx context.Context, tx Tx, r opRules, u *acce
 }
 
 // BreakGlass returns, ascending, the IDs of the enabled owners lacking the
-// break-glass path under the current Rules (a password or live temporary
-// password, plus an authenticator app or recovery code under
-// RequireSecondFactor; never a passkey), read through tx: the Store or the
-// app's own Update. A non-empty answer is when the app shows the host
-// remediation, a temporary password from the admin channel, and does not
-// report itself ready. ErrServiceClosed, the Rules' error, or the store's.
+// break-glass path under the current Rules (a live temporary password, or a
+// password that signs in plus, under RequireSecondFactor, an authenticator
+// app or recovery code; never a passkey), read through tx: the Store or the
+// app's own Update. A recovery code counts, though password sign-in offers
+// it only beside a held authenticator app or passkey. While any lacks it,
+// the app shows the host remediation, an admin-channel temporary password,
+// and is not ready. ErrServiceClosed, the Rules' error, or the store's.
 func (s *Service) BreakGlass(ctx context.Context, tx Tx) ([]int64, error) {
 	r, err := s.begin()
 	if err != nil {

@@ -8,7 +8,7 @@ This release closes more gaps the security standard names. Work through the step
 
 ### 1. Expect a plain logout to be refused
 
-`authLogout` now refuses a plain request with 403 `auth_https_required`, as every other route but `authState` does, and its `Codes` list the code: a session cookie sent over plain HTTP ends nothing. `accesshttp` reads no session or device cookie from a plain request, so the `Client` it hands `State` there has no `Presented` and no `Device`. A browser never sends the Secure `__Host-` cookie over plain HTTP, so a sign-in screen sees no change. A client of yours that logs out over plain HTTP moves to the HTTPS address.
+`authLogout` now refuses a plain request with 403 `auth_https_required`, as every other route but `authState` does, and its `Codes` list the code: a session cookie sent over plain HTTP ends nothing. A plain request that does not prove its origin gets 403 `auth_cross_origin` first ([HTTPS only](plain-http.md)). `accesshttp` reads no session or device cookie from a plain request, so the `Client` it hands `State` there has no `Presented` and no `Device`. A browser never sends the Secure `__Host-` cookie over plain HTTP, so a sign-in screen sees no change. A client of yours that logs out over plain HTTP moves to the HTTPS address.
 
 ### 2. Send one credential per request
 
@@ -68,7 +68,7 @@ Under `Rules.RequireSecondFactor`, a single sign-on now counts as two factors on
 
 ### 10. Expect a raised session limit to reach new sessions only
 
-`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. A raise applies only once the `account.Service` has deleted every session the previous timeouts expired: the first verification or sign-in that reads it runs that deletion, and until it commits, or while the store refuses it, `Authenticator.Timeouts` and every verification keep the previous timeouts. So lowering a timeout and raising it back before the next sweep no longer revives the sessions the lowered one expired. A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap. A session an earlier release stored holds no cap and follows the timeouts in force until it ends.
+`account` now stores the idle and absolute timeouts in force when it creates a session as that session's `IdleCap` and `AbsoluteCap`, each lowered by `Rules.SessionCaps`, so raising a timeout through `TimeoutSource` never revives a session already past the old one, and lowering one still applies to every session at once. A raise applies only once the `account.Service` has run a sweep under the previous timeouts: the first verification or sign-in that reads it runs that sweep, and until it commits, or while the store refuses it, `Authenticator.Timeouts` and every verification keep the previous timeouts. So lowering a timeout and raising it back in a running app no longer revives the sessions the sweep deletes. A restart before that sweep, a session expiring while it runs and an absolute timeout lowered then raised back still let a session outlive the previous timeouts ([Authenticator configuration](configuration.md#authenticator-configuration)). A raised timeout reaches the sessions signed in after it; tell your users a longer limit applies from their next sign-in. `Rules.SessionCaps` returning a value above the timeout in force no longer raises the session's limit, and returning zero leaves the session the timeouts in force rather than no cap. A session an earlier release stored holds no cap and follows the timeouts in force until it ends.
 
 ### 11. Send the role claim on every single sign-on sign-in under `SyncRole`
 
@@ -97,14 +97,14 @@ An admin over HTTP no longer chooses, issues or receives another user's credenti
 
 ### 16. Expect an admin unlink to keep the last way in
 
-`AdminUnlinkOIDC` (`authAdminOIDCUnlink`) now applies the last-method guard for every actor, the admin socket included: an unlink that would leave the account no method able to sign in now answers `account.ErrLastMethod`, 403 `auth_last_method`, and writes nothing. Its `Codes` list `auth_last_method`. To replace a link that is the account's only way in, call `AdminRelinkOIDC` on your admin socket, which leaves a temporary password.
+`AdminUnlinkOIDC` (`authAdminOIDCUnlink`) now applies the last-method guard for every actor, the admin socket included: an unlink that would leave the account no method able to sign in now answers `account.ErrLastMethod`, 409 `auth_last_method`, and writes nothing. Its `Codes` list `auth_last_method`. To replace a link that is the account's only way in, call `AdminRelinkOIDC` on your admin socket, which leaves a temporary password.
 
 ### 17. Drop the temporary password's issuer
 
 `access.TemporaryPassword` loses `IssuedByUser` and `IssuedByKey`, `account.Event` loses `IssuerUserID`, and the security log's `LogEntryView` loses `issuer_user_id`, since every issue now comes from the admin channel. A temporary password is no longer checked against its issuer when it is spent.
 
 - Store: a store that writes a temporary password field by field stops writing `IssuedByUser` and `IssuedByKey`; one that keeps the whole value needs nothing. `accesstest.StoreContract` no longer checks them. Old log entries keep their stored bytes, and the log view no longer shows the issuer.
-- A temporary password an admin session or key issued over HTTP before this release stays valid until it expires (24 hours by default, at most 7 days), without the issuer check. To void one early, issue a fresh temporary password for that account on the admin socket, which replaces it.
+- A temporary password an admin session or key issued over HTTP before this release would stay valid until it expires (24 hours by default, at most 7 days), without the issuer check, so [step 24](#24-end-every-session-and-void-every-unused-temporary-password) deletes it.
 
 ### 18. Derive only the cookies access sets
 
@@ -133,6 +133,13 @@ First setup by passkey is removed: `Service.SetupPasskeyBegin`, `Service.SetupPa
 ### 23. Send the attempt with each pending write
 
 `PendingOIDC`'s `PendingLinkView.Attempt` (`attempt` in `authOIDCPending`'s `PendingLinkResponse`) names the pending identity a provider sign-in left, and each write on it takes that name back: `CreatePendingOIDC(ctx, c, w, r, attempt, username)`, `LinkPendingOIDCByAdmin(ctx, c, w, r, attempt, username, secret)`, `LinkPendingOIDC(ctx, p, w, r, attempt)` and `OIDCStartConfirm(c, w, r, attempt)` take an `account.PendingAttempt`. `PendingCreateRequest` and `PendingLinkByAdminRequest` gain a required `attempt`, and `authOIDCStartConfirm` and `authOIDCLinkPending`, which took no body, take a `PendingAttemptRequest` (`{"attempt": ...}`). In `@cplieger/access`, `oidcStartConfirm` and `oidcLinkPending` take that body, `confirmPendingLink(c, attempt)` and `completePendingLink(c, attempt)` take the attempt, and `oidcCreatePending` and `oidcLinkByAdmin` send it in their bodies. Send the attempt from the pending read that the screen shows: one a later sign-in in the browser replaced answers 404 `auth_not_found`, as a pending identity that ended does, and keeps the newer one, so read the pending state again. A confirm keeps the attempt. A body without it is refused with 400 `auth_bad_request`, reason `attempt`, so `authOIDCStartConfirm` and `authOIDCLinkPending` list `auth_bad_request` in their `Codes`. A pending identity left before the upgrade names no attempt and answers `auth_not_found`: the person signs in with the provider again ([The attempt a write names](oidc.md#the-attempt-a-write-names)).
+
+### 24. End every session and void every unused temporary password
+
+End every session and void every unused temporary password when you upgrade from an earlier release: a session's recorded sign-in times and a temporary password's issuer are not carried over. An earlier release set `AuthTime` at a step-up by an authenticator-app code, which this release reads as a full sign-in ([step 5](#5-ask-for-a-full-sign-in-where-a-codes-step-up-no-longer-counts-as-one)), and a temporary password an admin issued over HTTP is no longer checked against its issuer when it is spent ([step 17](#17-drop-the-temporary-passwords-issuer)), so one issued by an admin who lost that right since would still work.
+
+- Before the first start on this release, delete every stored session and every stored temporary password. Each person signs in once more.
+- Issue each person who still needs a temporary password a new one on your admin socket with `SetTemporaryPassword`, which runs only for an `account.OutOfBand` caller; set `KeepKeys` if their API keys should stay.
 
 ### What else changes
 

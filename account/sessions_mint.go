@@ -34,7 +34,8 @@ type draft struct {
 // of op.authTime (a passkey operation's fill sets its own), and as its caps
 // the Authenticator's timeouts once a raise it has read applies, each
 // lowered to a positive value one Rules.SessionCaps call returns. A cap only
-// lowers a limit (access.SessionDeadlines), so a later raise never revives it.
+// lowers a limit (access.SessionDeadlines), so no later raise lengthens the
+// session past the timeouts of its creation.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)

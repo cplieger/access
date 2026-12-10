@@ -25,8 +25,8 @@ const (
 	// their sign-in proved no second factor while
 	// Rules.RequireSecondFactor holds.
 	LogDetailSecondFactorRule = "second_factor_rule"
-	// LogDetailOwnerNeedsBreakGlass is an owner New marked that lacks the
-	// break-glass path (BreakGlass).
+	// LogDetailOwnerNeedsBreakGlass is an owner New marked in a multi-user
+	// store that lacks the break-glass path (BreakGlass).
 	LogDetailOwnerNeedsBreakGlass = ReasonOwnerNeedsBreakGlass
 )
 

@@ -24,11 +24,17 @@ access checks the path inside the write that commits each change:
 
 - A removal that takes it from an owner who holds it, a `RemovePassword`, a `RemoveTOTP` or an out-of-band `ResetSecondFactor`, answers `account.ErrOwnerNeedsBreakGlass` (409 `auth_last_method`, reason `owner_needs_break_glass`) and writes nothing, whatever passkeys the owner holds. Removing a passkey or a single sign-on link never takes it.
 - `SetOwner` refuses to make an owner of an account that lacks it (`owner_needs_break_glass`).
-- `Service.CheckRules` refuses a save that would take it from an owner who holds it, or that turns `RequireSecondFactor` on while any owner lacks it, as a `*RulesError` naming the field.
+- `Service.CheckRules` refuses a save that would take it from an owner who holds it, or that turns `RequireSecondFactor` on while any owner lacks it, as a `*RulesError` naming the field. It reads the owners before your save, outside the save's write, so a factor reset on the admin socket that commits between the check and the save is not refused, which is access's gap.
 - An owner's temporary password replacement offers only a password, never a passkey.
-- First setup creates its owner with the path, and `account.New`, marking an owner in a store with none, prefers the enabled admin created first that holds it.
+- First setup creates its owner with the path, and `account.New`, marking an owner in a multi-user store with none, prefers the enabled admin created first that holds it. In a single-user app it marks the one admin and journals and logs nothing about a missing path, which is access's gap; `Service.BreakGlass` still reports it.
 
 An owner that already lacks the path, as an earlier release or `account.New` could leave one, may still add a password and then a second factor one change at a time; a removal from it is decided by the last-method guard alone. `Service.BreakGlass(ctx, tx)` returns the IDs of the enabled owners lacking the path, read through your Store or your own transaction. While it answers any, show the host remediation, a temporary password issued at the admin socket, and do not report the app ready for break-glass sign-in. A restore hook calls it inside the install.
+
+Three more cases are access's gaps:
+
+- `BreakGlass` counts a recovery code, but a password sign-in offers the code only beside an authenticator app or a passkey the owner holds. An owner holding a password and a recovery code alone is sent to enrol an authenticator app from a known device, without the code, and is refused `enrol_needs_known_device` from any other.
+- It counts an authenticator app record without opening it, so a record sealed under another key, as after a restore under the wrong key file, counts though it verifies no code.
+- `UpdateUser` enabling a disabled owner again does not check the path, so an owner whose second factor was reset on the admin socket while disabled comes back without it; `BreakGlass` then reports it.
 
 ## The SSO mode
 
@@ -75,7 +81,7 @@ The account's own password never works here, only a live temporary password. Eve
 ### Unlinking
 
 - A user unlinks from Account under the last-method guard, which counts only local methods the mode allows. A linked account other than an owner's therefore cannot unlink itself under `SSOForLinked` or `SSOOnly`.
-- `AdminUnlinkOIDC` (`authAdminOIDCUnlink`) removes a link made by mistake, and ends every session of the account. It keeps the last-method guard for every caller, the admin socket included: an unlink that would leave the account no way to sign in now is refused with `account.ErrLastMethod` (403 `auth_last_method`) and writes nothing. Under `SSOForLinked` the unlinked account signs in with its own methods again, so an admin unlink brings them back for that one account. Under `SSOOnly` it signs in again only through the admin link.
+- `AdminUnlinkOIDC` (`authAdminOIDCUnlink`) removes a link made by mistake, and ends every session of the account. It keeps the last-method guard for every caller, the admin socket included: an unlink that would leave the account no way to sign in now is refused with `account.ErrLastMethod` (409 `auth_last_method`) and writes nothing. Under `SSOForLinked` the unlinked account signs in with its own methods again, so an admin unlink brings them back for that one account. Under `SSOOnly` it signs in again only through the admin link.
 - `AdminRelinkOIDC` unlinks and issues a temporary password in one change, for an identity that changed hands or a provider account that was deleted, the link the account's only way in included, since the temporary password it leaves is the way back. It runs only for an `account.OutOfBand` caller, such as your admin socket, as `SetTemporaryPassword` does; any other actor is refused `out_of_band_only`, and no HTTP route serves it.
 
 ## Who may sign in
@@ -100,7 +106,7 @@ While the rule is on and `OIDCMultiFactor` names no claim, wired single sign-on 
 `Rules.Provisioning` is off by default. With `Enabled`, an admitted identity with no account gets one at its first SSO sign-in, with `Role`. When the name is taken, the pending screen offers "Create a new account" under a name the person picks, and the account takes the role the rules give when it is created.
 
 - `RoleClaim` and `AdminValues` make an identity whose claim holds an admin value an admin.
-- `SyncRole` applies that mapping again at each SSO sign-in. A sync that changes the role ends every other session of the user in the same write, as an admin's role change does, and its `role_synced` entry names the ended sessions; one that keeps the role ends none. A claim that is missing, null or not a string or an array of strings asserts no privilege, so it maps to `Role` like a claim without an admin value: a linked admin signing in without it becomes a user and their other sessions end. An owner's role never changes. While `SyncRole` is on, the provider owns the role: a change in the app holds only until the next sign-in, and `UserMethodsView.role_from_provider` lets the Users screen say so.
+- `SyncRole` applies that mapping again at each SSO sign-in. A sync that changes the role ends every other session of the user in the same write, as an admin's role change does, and its `role_synced` entry names the ended sessions; one that keeps the role ends none. A claim that is missing, null or not a string or an array of strings asserts no privilege, so it maps to `Role` like a claim without an admin value: with `Role` left at `user`, a linked admin signing in without it becomes a user and their other sessions end. A `Role` of `admin` grants admin on such a claim, so keep `Role` at `user` under `SyncRole`. The admin link's sign-in (`LinkPendingOIDCByAdmin`) and a single sign-on step-up do not sync, so they keep the account's role even when the provider no longer asserts it. Both are access's gaps. An owner's role never changes. While `SyncRole` is on, the provider owns the role: a change in the app holds only until the next sign-in, and `UserMethodsView.role_from_provider` lets the Users screen say so.
 
 Use a claim the provider asserts, such as a group, never a profile field the user can edit at the provider.
 

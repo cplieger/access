@@ -98,9 +98,10 @@ type Provisioning struct {
 	Enabled     bool
 	// SyncRole re-applies the RoleClaim mapping at each OIDC sign-in of a
 	// linked non-owner, whether or not Enabled, a claim absent or of another
-	// shape mapping to Role; an in-app role change holds until the next
-	// sign-in. A sync that changes the role ends the user's other sessions,
-	// as UpdateUser's role change does.
+	// shape mapping to Role, which grants admin when Role is RoleAdmin; an
+	// in-app role change holds until the next sign-in. A sync that changes
+	// the role ends the user's other sessions, as UpdateUser's role change
+	// does. LinkPendingOIDCByAdmin's sign-in and a step-up do not sync.
 	SyncRole bool
 }
 
