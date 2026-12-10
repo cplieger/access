@@ -295,4 +295,10 @@
 //     commits. The set bit is stored beside the mode, never derived from
 //     it, so an SSOAlongside written reads set. Both commit and roll back
 //     with their Update (rule 5) and survive a close and a reopen (rule 20).
+//  27. The session policy. SessionPolicy answers the policy of the last
+//     committed SetSessionPolicy with set true, and the zero SessionPolicy
+//     with set false until one commits. The set bit is stored beside the
+//     value, never derived from it, so a zero policy written reads set. Both
+//     commit and roll back with their Update (rule 5) and survive a close
+//     and a reopen (rule 20).
 package account

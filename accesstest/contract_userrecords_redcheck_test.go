@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// recordVariants are the broken stores for rules 24 to 26 and the new
+// recordVariants are the broken stores for rules 24 to 27 and the new
 // record fields of rules 5 and 20.
 var recordVariants = map[string]variant{
 	"totp-delete-keeps-record": {
@@ -73,6 +73,22 @@ var recordVariants = map[string]variant{
 	"sso-set-lost-on-reopen": {
 		make:  mediumVariant(func(m *medium) { m.reload = dropSSOSet }),
 		fails: []string{"rule_26_sso_mode/reopen", "via_tx/rule_26_sso_mode/reopen"}, only: true,
+	},
+	"session-policy-set-noop": {
+		make:  memVariant(func(m *MemStore) account.Store { return &policySetNoopStore{m} }),
+		fails: []string{"rule_27_session_policy/set_zero", "rule_27_session_policy/each_policy", "rule_27_session_policy/rolls_back"}, only: true,
+	},
+	"session-policy-set-from-value": {
+		make:  memVariant(func(m *MemStore) account.Store { return &policySetFromValueStore{m} }),
+		fails: []string{"rule_27_session_policy/set_zero"}, only: true,
+	},
+	"session-policy-set-lost-on-reopen": {
+		make:  mediumVariant(func(m *medium) { m.reload = dropPolicySet }),
+		fails: []string{"rule_27_session_policy/reopen", "via_tx/rule_27_session_policy/reopen"}, only: true,
+	},
+	"tx-session-policy-not-rolled-back": {
+		make:  memVariant(func(m *MemStore) account.Store { return &txPolicyKeptStore{m} }),
+		fails: []string{"rule_27_session_policy/rolls_back", "via_tx/rule_27_session_policy/rolls_back"}, only: true,
 	},
 	"tx-totp-set-keeps-first": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txTOTPKeepsFirstStore{m} }),
@@ -297,6 +313,51 @@ func dropSSOSet(committed *state) *state {
 	s := committed.clone()
 	s.ssoSet = false
 	return s
+}
+
+// policySetNoopStore never stores a session policy.
+type policySetNoopStore struct{ *MemStore }
+
+func (*policySetNoopStore) SetSessionPolicy(context.Context, account.SessionPolicy) error {
+	return nil
+}
+
+// policySetFromValueStore keeps no set bit and reports any policy but the
+// zero one as set.
+type policySetFromValueStore struct{ *MemStore }
+
+func (s *policySetFromValueStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	p, _, err := s.MemStore.SessionPolicy(ctx)
+	return p, p != account.SessionPolicy{}, err
+}
+
+// dropPolicySet is a medium that never wrote the session policy's set bit
+// to disk.
+func dropPolicySet(committed *state) *state {
+	s := committed.clone()
+	s.policySet = false
+	return s
+}
+
+// txPolicyKeptStore publishes an Update's session policy even when the
+// Update fails, so a rolled-back SetSessionPolicy stays.
+type txPolicyKeptStore struct{ *MemStore }
+
+func (s *txPolicyKeptStore) Update(_ context.Context, fn func(account.Tx) error) error {
+	var p account.SessionPolicy
+	var set bool
+	err := s.write(func(tx *memTx) (bool, error) {
+		err := fn(tx)
+		p, set = tx.s.policy, tx.s.policySet
+		return true, err
+	})
+	if err != nil && set {
+		_ = s.write(func(tx *memTx) (bool, error) {
+			tx.s.policy, tx.s.policySet = p, set
+			return true, nil
+		})
+	}
+	return err
 }
 
 // blindRead names the one Tx read a txBlindStore answers as absent.

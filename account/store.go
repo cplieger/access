@@ -159,6 +159,24 @@ type SSOModeStore interface {
 	SetSSOMode(ctx context.Context, mode SSOMode) error
 }
 
+// SessionPolicy is the session policy a [Service] last applied to the
+// store's sessions: the timeouts every live session's caps are at or below,
+// and whether the second-factor rule was on. access writes it; no setting of
+// the app carries it.
+type SessionPolicy struct {
+	Timeouts            access.SessionTimeouts
+	RequireSecondFactor bool
+}
+
+// SessionPolicyStore holds the one stored [SessionPolicy] and whether one
+// was ever set (rule 27).
+type SessionPolicyStore interface {
+	// SessionPolicy answers the zero SessionPolicy and set false until a
+	// SetSessionPolicy commits.
+	SessionPolicy(ctx context.Context) (p SessionPolicy, set bool, err error)
+	SetSessionPolicy(ctx context.Context, p SessionPolicy) error
+}
+
 // AttributionStore holds the append-only key attribution records. It has
 // no update and no delete: a record goes only with its user, in
 // [UserStore.DeleteUser]'s cascade.
@@ -263,6 +281,7 @@ type Tx interface {
 	SecondFactorStore
 	TemporaryPasswordStore
 	SSOModeStore
+	SessionPolicyStore
 	AttributionStore
 	FailureStore
 	LogStore

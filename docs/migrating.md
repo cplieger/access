@@ -2,6 +2,16 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Upgrading to v1.0.0-dev.30
+
+This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Store the session policy access applied
+
+`account.Store` gains the role `SessionPolicyStore`: one `account.SessionPolicy` record, the session timeouts access last applied to the stored sessions and whether the second-factor rule was on, with a bit that says whether one was ever written ([Implementing the store](storage.md#the-contract-rules), rule 27). access writes it; no setting of your app carries it.
+
+- Store: a store that implements `account.Store` adds `SessionPolicyStore` (`SessionPolicy` and `SetSessionPolicy`), one record with a set bit stored beside it, never derived from it, committed and rolled back with its `Update` and kept across a reopen. `accesstest.StoreContract` checks it under rule 27 (`rule_27_session_policy`). A store that keeps whole values in one map needs only the two methods.
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

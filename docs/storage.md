@@ -1,10 +1,10 @@
 # Implementing the store
 
-access stores nothing itself. This page is for the developer writing the storage layer: the interfaces it implements, the transaction boundary, the 26 contract rules, how the store changes between versions and what each write costs. The [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the rules' exact wording, and `accesstest.StoreContract` tests every one of them. Where this page and the package documentation differ, the package documentation is right. Method signatures are on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
+access stores nothing itself. This page is for the developer writing the storage layer: the interfaces it implements, the transaction boundary, the 27 contract rules, how the store changes between versions and what each write costs. The [`account` package documentation](https://pkg.go.dev/github.com/cplieger/access/account) owns the rules' exact wording, and `accesstest.StoreContract` tests every one of them. Where this page and the package documentation differ, the package documentation is right. Method signatures are on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access).
 
 ## The interfaces
 
-A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
+A store implements `account.Store`: the roles `UserStore`, `SessionStore`, `PasskeyStore`, `KeyStore`, `TokenStore`, `SecondFactorStore`, `TemporaryPasswordStore`, `SSOModeStore`, `SessionPolicyStore`, `AttributionStore`, `FailureStore` and `LogStore`, grouped as `account.Tx` inside `Store.Update`, plus the `Sweeper` cleanups the background sweep calls.
 
 `access.New` takes an `AuthenticatorStore`, the read side it needs: session lookup and activity updates, user lookup by ID, API-key lookup by hash, and `TouchAPIKey`, which records the last use of a key's current secret. An `account.Store` satisfies it. `account.New` keys its one-live-Service rule on the `Store` value you pass, so that value must be comparable: pass a pointer to your store, not a struct that holds a slice, map or func. `account` records a passkey sign-in's custody itself, in one `Update` that keeps the larger sign count and either clone warning, so a store written for `account` needs nothing more.
 
@@ -55,6 +55,7 @@ Each rule below is one line of the package documentation's numbered list. `acces
 24. **Per-user records.** A user holds at most one TOTP record, one recovery code and one temporary password, each keyed by user ID. A set writes the whole record over the last, a delete is idempotent, and neither touches another user's. `ListTOTP(ctx, afterUserID, limit)` pages in ascending user ID strictly above `afterUserID`, so a walk that passes each page's last user ID meets every record once.
 25. **Waiting users.** `UsersWaiting(ctx, limit)` returns at most `limit` users whose `WaitingApproval` is set, oldest `CreatedAt` first and equal times by ascending ID.
 26. **The SSO mode.** `SSOMode` returns the stored mode and whether `SetSSOMode` ever committed, which a new store answers as `SSOAlongside`, unset. Store the bit beside the mode, a separate field or a nullable column, never derived from it: an owner who chose `SSOAlongside` reads set. Both survive a close and a reopen.
+27. **The session policy.** `SessionPolicy` returns the stored `account.SessionPolicy` and whether `SetSessionPolicy` ever committed, which a new store answers as the zero policy, unset. Store the bit beside the value, never derived from it: a zero policy written reads set. Both commit and roll back with their `Update` and survive a close and a reopen.
 
 ## The security log
 
@@ -83,6 +84,7 @@ Three records belong to one user each, under rule 24, and `DeleteUser` removes a
 - Keep the temporary password apart from `User.PasswordHash`. A store that drops the record fails closed: the person gets no sign-in, never a permanent password.
 - `User` carries two flags the store keeps like any other field (rule 20). `Owner` marks a break-glass account ([Identity and single sign-on](identity.md#owners)), and `WaitingApproval` marks a registration an admin has not approved. `RecoveryGeneration` is a counter `account` raises to end a temporary password's pending sign-ins; store it as written by `CreateUser` and by `UpdateUser`, never one of your own. `UsersWaiting` lists the waiting accounts, oldest first (rule 25), for the cap on waiting registrations and for the sweep that deletes them after 30 days.
 - `SSOMode` and `SetSSOMode` hold the one stored SSO mode and whether it was ever set (rule 26). No setting of your app carries it.
+- `SessionPolicy` and `SetSessionPolicy` hold the one session policy the Service last applied, its session timeouts and whether the second-factor rule was on, and whether one was ever applied (rule 27). No setting of your app carries it; access writes it.
 
 ## How the store changes between versions
 
