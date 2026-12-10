@@ -44,6 +44,12 @@ Every `accesshttp` route, its public ones included (`authLogout`, the single sig
 - The `Descriptor.Codes` of every public `accesshttp` route now list `auth_bad_request` with reason `mixed_credentials`, so an error union built from them gains it.
 - A plain request refused on an `accesshttp` route or a gate write now logs `Authenticate`'s rate-limited WARN when it claims HTTPS but is not secure, the line that names a TLS proxy missing from your trusted set.
 
+### 7. Record a key's use after your own admission
+
+`Authenticate` no longer writes an API key's `LastUsedAt`, so a key sent to a route that refuses it changes nothing, and a rotated key's new secret sent to a person-only route no longer ends the previous secret's overlap. Gate rows and `accesshttp` routes call the new `Authenticator.RecordUse(ctx, p)` once their class admits the request. A handler of yours that calls `Authenticate` itself calls `RecordUse(r.Context(), p)` after its own admission check and refuses the request on its error (`ErrAuthBackend`, when the first use of a rotated key's new secret cannot be written while the previous secret still verifies), or a rotated key's overlap runs to its end and the key's last use is never recorded ([API keys](primitives.md#api-keys)).
+
+- `accesshttp.Descriptor` gains `FullSignIn`, set on `authKeyCreate`, `authKeyRotate` and `authAdminSSOApply`: a session there without a recent full sign-in gets `auth_recent_auth_required` with reason `full_sign_in` at admission, so `withStepUp` asks for a password, passkey or single sign-on step-up and never a code. A session signed in and stepped up longer ago than `Rules.RecentAuth` got the reasonless refusal there before; the `Descriptor.Codes` of these routes are unchanged.
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

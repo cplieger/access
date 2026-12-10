@@ -24,7 +24,7 @@ The gate serves its rows and nothing else. A route with no row cannot be reached
 
 ## The classes
 
-Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passive` when the row sets `Passive`, so a polling route verifies a session without counting as activity. No principal passes a class implicitly: the bypass principal and a custom verifier's principal pass only where `Allow` admits them.
+Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passive` when the row sets `Passive`, so a polling route verifies a session without counting as activity. No principal passes a class implicitly: the bypass principal and a custom verifier's principal pass only where `Allow` admits them. Only once the row's class admits an API key does the gate record the key's use (`Authenticator.RecordUse`), so a key a row refuses changes nothing, a rotated key's overlap included; a failed first-use write while the previous secret still verifies is answered 503 `auth_unavailable`.
 
 | Class | Admits | Refuses |
 | --- | --- | --- |

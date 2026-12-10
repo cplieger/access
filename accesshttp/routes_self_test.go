@@ -774,7 +774,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
 			t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
 		}
-		e.keyPrincipal(t, access.NewSecret(rotated.Key))
+		e.keyUsed(t, access.NewSecret(rotated.Key))
 		sessionName, _ := e.names()
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
 		if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {

@@ -20,6 +20,7 @@ type accountAPI interface {
 	ManageUsersScope() string
 	CreateKeysScope() string
 	RequireRecentAuth(p access.Principal) error
+	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyScope(p access.Principal, scope string) error
 	RequireKeyPermission(p access.Principal, scope string) error
 

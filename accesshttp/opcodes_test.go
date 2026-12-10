@@ -172,7 +172,7 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 		serve := p.produced(t, p.serveFunc(t, s), s.cer, func(chain) {})
 		for _, dc := range scopeConfigs {
 			class, _ := s.classFor(&dc)
-			for code, rs := range slices.Concat(guardAnswers(class), s.transportAnswers()).reasons() {
+			for code, rs := range slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers()).reasons() {
 				anywhere[code] = mergeReasons(anywhere[code], rs)
 				if len(rs.listed) == 1 && !rs.open {
 					continue // its boundary case answers it, with that one reason

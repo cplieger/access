@@ -130,21 +130,26 @@ func TestMixedCredentialsMounted(t *testing.T) {
 
 // TestKeyOnPersonOnlyRoutePersonRequired: a key on a person-only route is
 // refused with 403 person_required before any effect (the standard's rule
-// 4.3; RFC 9110 sec. 15.5.4), even one holding every scope.
+// 4.3; RFC 9110 sec. 15.5.4), even one holding every scope. No effect
+// includes the key's recorded use: a rotated key's new secret sent there
+// leaves the previous secret verifying (rule 3.6).
 func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 	e := newEnv(t, allScopes)
 	e.createUser(t, "root", access.RoleAdmin)
 	e.sessionCookie(t, "root")
-	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: []string{scopeAdminName, scopeUsersName, scopeKeysName}})
+	scopes := []string{scopeAdminName, scopeUsersName, scopeKeysName}
+	key := e.mintKey(t, "root", account.NewKey{Label: "ci", Scopes: scopes})
+	old := e.mintKey(t, "root", account.NewKey{Label: "rotating", Scopes: scopes})
+	rotated, err := e.svc.RotateAPIKey(t.Context(), account.OutOfBand("test"), old.Key.ID)
+	if err != nil {
+		t.Fatalf("RotateAPIKey: %v", err)
+	}
 	state := func(t *testing.T) string {
 		t.Helper()
 		users, uErr := e.mem.ListUsers(t.Context())
 		keys, kErr := e.mem.ListAPIKeys(t.Context())
 		if uErr != nil || kErr != nil {
 			t.Fatalf("reading the store: %v, %v", uErr, kErr)
-		}
-		for i := range keys {
-			keys[i].LastUsedAt = time.Time{} // the key verifier's own touch
 		}
 		out := fmt.Sprintf("%+v %+v", users, keys)
 		for i := range users {
@@ -165,22 +170,27 @@ func TestKeyOnPersonOnlyRoutePersonRequired(t *testing.T) {
 		checked++
 		t.Run(rt.Name, func(t *testing.T) {
 			path := strings.ReplaceAll(rt.Path, "{id}", censusPathValue(t, rt))
-			errs := len(e.errs.all())
-			w := do(rt, withBearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), key.Plaintext))
-			got := e.errs.all()[errs:]
-			if w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != "person_required" {
-				t.Fatalf("status %d, refusals %+v; want one 403 person_required", w.Code, got)
+			for name, secret := range map[string]access.Secret{"key": key.Plaintext, "rotated_key_new_secret": rotated.Plaintext} {
+				errs := len(e.errs.all())
+				w := do(rt, withBearer(requestAt(testOrigin, path, rt, censusBody(t, rt)), secret))
+				got := e.errs.all()[errs:]
+				if w.Code != http.StatusForbidden || len(got) != 1 || got[0].Code != "person_required" {
+					t.Fatalf("%s: status %d, refusals %+v; want one 403 person_required", name, w.Code, got)
+				}
+				if after := state(t); after != before {
+					t.Errorf("%s: the store changed:\n%s\nwant\n%s", name, after, before)
+				}
 			}
 			if !slices.Contains(rt.Codes, access.Code("person_required")) {
 				t.Errorf("Codes %v, want person_required listed", rt.Codes)
-			}
-			if after := state(t); after != before {
-				t.Errorf("the store changed:\n%s\nwant\n%s", after, before)
 			}
 		})
 	}
 	if checked < 20 {
 		t.Errorf("%d person-only routes checked, want every one", checked)
+	}
+	if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
+		t.Errorf("the previous secret authenticates key %d, want %d: its overlap is still open", p.KeyID, old.Key.ID)
 	}
 }
 

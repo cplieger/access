@@ -159,8 +159,8 @@ func (f *fixture) addKey(t *testing.T, k *access.Key) (string, int64) {
 }
 
 // retire rotates alice's key id to a fresh secret, keeping old as its
-// previous secret until until.
-func (f *fixture) retire(t *testing.T, id int64, old string, until time.Time) {
+// previous secret until until, and returns the new secret.
+func (f *fixture) retire(t *testing.T, id int64, old string, until time.Time) string {
 	t.Helper()
 	g, err := access.GenerateAPIKey("ak_")
 	if err != nil {
@@ -170,6 +170,7 @@ func (f *fixture) retire(t *testing.T, id int64, old string, until time.Time) {
 	if err := f.store.UpdateAPIKeySecret(t.Context(), access.KeyRef{ID: id, UserID: f.userID}, sec); err != nil {
 		t.Fatal(err)
 	}
+	return g.Plaintext.Reveal()
 }
 
 // cred is one credential a request presents.

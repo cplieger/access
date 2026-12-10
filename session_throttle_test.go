@@ -138,25 +138,30 @@ func TestPassiveSkipsActivity(t *testing.T) {
 		f := newChainFixture(t)
 		a := mustAuthenticator(t, f.store, Config{})
 		// The key's first use is written even under Passive (TestPreviousSecret).
-		mustAuthenticate(t, a, bearerRequest(f.key))
-		used := f.store.writes()
+		used(t, a, bearerRequest(f.key))
+		first := f.store.writes()
 		var wg sync.WaitGroup
 		for range 32 {
 			wg.Go(func() {
 				if p, err := a.Authenticate(passive(withSession(bearerRequest(""), f.session))); err != nil || !p.IsSession() {
 					t.Errorf("passive session Authenticate = (%+v, %v), want the session", p, err)
 				}
-				if p, err := a.Authenticate(passive(bearerRequest(f.key))); err != nil || p.KeyID != f.keyID {
-					t.Errorf("passive key Authenticate = (%+v, %v), want the key", p, err)
+				r := passive(bearerRequest(f.key))
+				p, err := a.Authenticate(r)
+				if err == nil {
+					err = a.RecordUse(r.Context(), p)
+				}
+				if err != nil || p.KeyID != f.keyID {
+					t.Errorf("passive key Authenticate and RecordUse = (%+v, %v), want the key", p, err)
 				}
 			})
 		}
 		wg.Wait()
-		if n := f.store.writes() - used; n != 0 {
+		if n := f.store.writes() - first; n != 0 {
 			t.Errorf("passive requests made %d writes, want 0", n)
 		}
 		mustAuthenticate(t, a, withSession(bearerRequest(""), f.session))
-		mustAuthenticate(t, a, bearerRequest(f.key))
+		used(t, a, bearerRequest(f.key))
 		if a, k := f.store.activities.Load(), f.store.touches.Load(); a != 1 || k != 2 {
 			t.Errorf("active requests made (%d activity, %d touch) writes, want (1, 2): the first use and this one", a, k)
 		}
@@ -202,14 +207,14 @@ func TestKeyTouchThrottle(t *testing.T) {
 	clock := &testClock{at: sessionT0}
 	setVerifierClock(a, clock)
 	for range 3 {
-		mustAuthenticate(t, a, bearerRequest(f.key))
-		mustAuthenticate(t, a, bearerRequest(other))
+		used(t, a, bearerRequest(f.key))
+		used(t, a, bearerRequest(other))
 	}
 	if n := f.store.touches.Load(); n != 2 {
 		t.Errorf("touches within the window = %d, want 2 (one per key)", n)
 	}
 	clock.Set(sessionT0.Add(30 * time.Minute))
-	mustAuthenticate(t, a, bearerRequest(f.key))
+	used(t, a, bearerRequest(f.key))
 	if n := f.store.touches.Load(); n != 3 {
 		t.Errorf("touches after the window = %d, want 3", n)
 	}
@@ -275,7 +280,7 @@ func TestActivityDueFromStoredTime(t *testing.T) {
 				t.Parallel()
 				a, store, _, key := clockedKey(t, &Key{ID: 9, LastUsedAt: sessionT0.Add(-tc.age)}, cfg)
 				for range 3 {
-					mustAuthenticate(t, a, bearerRequest(key))
+					used(t, a, bearerRequest(key))
 				}
 				if n := store.touches.Load(); n != tc.touches {
 					t.Errorf("touches = %d, want %d", n, tc.touches)
@@ -285,10 +290,10 @@ func TestActivityDueFromStoredTime(t *testing.T) {
 		t.Run("a restarted Authenticator", func(t *testing.T) {
 			t.Parallel()
 			a, store, _, key := clockedKey(t, &Key{ID: 9}, cfg)
-			mustAuthenticate(t, a, bearerRequest(key))
+			used(t, a, bearerRequest(key))
 			restarted := mustAuthenticator(t, store, cfg)
 			setVerifierClock(restarted, &testClock{at: sessionT0.Add(time.Minute)})
-			mustAuthenticate(t, restarted, bearerRequest(key))
+			used(t, restarted, bearerRequest(key))
 			if n := store.touches.Load(); n != 1 {
 				t.Errorf("touches = %d, want 1 (the restarted Authenticator reads the touch the first made)", n)
 			}
@@ -323,9 +328,9 @@ func TestActivityRetriesAfterFailedWrite(t *testing.T) {
 		t.Parallel()
 		a, store, clock, key := clockedKey(t, &Key{ID: 9}, cfg)
 		store.writeFails.Store(1)
-		mustAuthenticate(t, a, bearerRequest(key))
+		used(t, a, bearerRequest(key))
 		clock.Set(retried)
-		mustAuthenticate(t, a, bearerRequest(key))
+		used(t, a, bearerRequest(key))
 		if n := store.touches.Load(); n != 2 {
 			t.Errorf("touches = %d, want 2 (failed, then retried)", n)
 		}

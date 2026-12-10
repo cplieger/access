@@ -11,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/gate"
@@ -481,5 +482,52 @@ func TestKeyOnSessionRowPersonRequired(t *testing.T) {
 		if !slices.Contains(gate.Codes(rt), access.Code("person_required")) {
 			t.Errorf("Codes(%s) = %v, want person_required listed", rt.Name, gate.Codes(rt))
 		}
+	}
+}
+
+// TestRefusedKeyKeepsItsOverlap: a rotated key's previous secret verifies
+// until the new secret is used (the standard's rule 3.6), and a key on a
+// Session row is refused before any effect (rule 4.3), so the new secret
+// sent there records no use and leaves the previous secret working; the
+// same secret admitted on a Key row records its first use, which ends the
+// overlap.
+func TestRefusedKeyKeepsItsOverlap(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	g := mustGate(t, gate.Config{Authenticator: f.authn}, classRoutes, &served{})
+	old, id := f.addKey(t, &access.Key{Label: "rotating"})
+	current := f.retire(t, id, old, time.Now().Add(time.Hour))
+	lastUsed := func() time.Time {
+		t.Helper()
+		k, found, err := f.store.APIKeyByHash(t.Context(), access.APIKeyHash(current))
+		if err != nil || !found {
+			t.Fatalf("APIKeyByHash = %t, %v", found, err)
+		}
+		return k.LastUsedAt
+	}
+	newSecret := withBearer(func(*fixture) string { return current })
+	oldSecret := withBearer(func(*fixture) string { return old })
+	for _, rt := range classRoutes {
+		if rt.Class != gate.Session {
+			continue
+		}
+		if a := do(t, f, g, rt.Method, rt.Path, newSecret); a.status != http.StatusForbidden || a.code != "person_required" {
+			t.Errorf("%s %s with the new secret = %d %q, want 403 person_required", rt.Method, rt.Path, a.status, a.code)
+		}
+	}
+	if at := lastUsed(); !at.IsZero() {
+		t.Errorf("LastUsedAt after refused uses = %v, want zero", at)
+	}
+	if a := do(t, f, g, http.MethodGet, "/key", oldSecret); a.status != http.StatusOK {
+		t.Errorf("GET /key with the previous secret after refused uses = %d %q, want 200: the overlap is open", a.status, a.code)
+	}
+	if a := do(t, f, g, http.MethodGet, "/key", newSecret); a.status != http.StatusOK {
+		t.Fatalf("GET /key with the new secret = %d %q, want 200", a.status, a.code)
+	}
+	if at := lastUsed(); at.IsZero() {
+		t.Error("LastUsedAt after an admitted use is zero, want it recorded")
+	}
+	if a := do(t, f, g, http.MethodGet, "/key", oldSecret); a.status != http.StatusUnauthorized {
+		t.Errorf("GET /key with the previous secret after the admitted use = %d %q, want 401", a.status, a.code)
 	}
 }

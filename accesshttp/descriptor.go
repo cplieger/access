@@ -50,6 +50,12 @@ type Descriptor struct {
 	Codes   []access.Code
 	Passive bool // verification does not count as activity
 	Array   bool // Response is a JSON array of Response
+	// FullSignIn marks a route whose operation needs a recent full sign-in
+	// of a session (account.Service.RequireRecentFullAuth): its guard
+	// answers a session without one auth_recent_auth_required with reason
+	// full_sign_in, so the client asks for a full sign-in and not a code.
+	// A key's admission keeps its class's check.
+	FullSignIn bool
 }
 
 // scopeRule names the Account scope that opens a route to keys; the zero
@@ -156,6 +162,7 @@ type routeSpec struct {
 	tokenBody                bool // a token is accepted only in the body
 	limited                  bool // its admission charges the IP's request window before anything else
 	plainOK                  bool // served over plain HTTP: it takes, presents and issues no credential
+	fullSignIn               bool // Descriptor.FullSignIn
 }
 
 // Names more than one spec shares, and the sign-in start's, which the query
@@ -229,16 +236,16 @@ var specs = []routeSpec{
 	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke},
 	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys.", success: http.StatusOK, scope: scopeOwnKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
-	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", serve: serveKeyCreate},
+	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate},
 	{name: "authKeyRename", method: http.MethodPut, path: "/apikeys/{id}", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename},
-	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", serve: serveKeyRotate},
+	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate},
 	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke},
 	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
 	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate},
 	{name: "authAdminUserUpdate", method: http.MethodPut, path: "/users/{id}", doc: "Changes an account's role or whether it is enabled.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate},
 	{name: "authAdminOwner", method: http.MethodPut, path: "/users/{id}/owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner},
 	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
-	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", serve: serveAdminSSOApply},
+	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply},
 	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete},
 	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
 	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
@@ -496,21 +503,26 @@ var opAnswers = map[string]answers{
 // refusals on every class that authenticates, auth_https_required for
 // every plain request among them, then the class predicate's. A key class
 // has a scope set (classFor), so a non-key principal there is refused for
-// the scope, never for want of a session.
-func guardAnswers(c Class) answers {
+// the scope, never for want of a session. On a fullSignIn route a
+// session's recent-auth refusal carries full_sign_in.
+func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
 	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
+	recent := none(access.CodeRecentAuthRequired)
+	if fullSignIn {
+		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)
+	}
 	switch c {
 	case ClassSession:
 		as = append(as, none(access.CodePersonRequired)...)
 	case ClassRecentAuth:
-		as = append(as, none(access.CodePersonRequired, access.CodeRecentAuthRequired)...)
+		as = slices.Concat(as, none(access.CodePersonRequired), recent)
 	case ClassKeyScope:
 		as = append(as, none(access.CodeScopeRequired)...)
 	case ClassKeyPermission:
-		as = append(as, none(access.CodeScopeRequired, access.CodeRecentAuthRequired)...)
+		as = slices.Concat(as, none(access.CodeScopeRequired), recent)
 	default:
 	}
 	return as
@@ -602,7 +614,7 @@ func Descriptors(cfg DescriptorConfig) []Descriptor { //nolint:gocritic // hugeP
 // answers is every code the route can answer under class, with its
 // reasons: its guard's, its transport's and its operation's.
 func (s *routeSpec) answers(class Class) answers {
-	return slices.Concat(guardAnswers(class), s.transportAnswers(), opAnswers[s.op])
+	return slices.Concat(guardAnswers(class, s.fullSignIn), s.transportAnswers(), opAnswers[s.op])
 }
 
 func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
@@ -616,19 +628,20 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		kind = KindRedirect
 	}
 	return Descriptor{
-		Name:     s.name,
-		Method:   s.method,
-		Path:     path,
-		Class:    class,
-		Scope:    scope,
-		Passive:  s.passive,
-		Kind:     kind,
-		Request:  s.request,
-		Query:    s.query,
-		Response: s.response,
-		Array:    s.array,
-		Codes:    s.answers(class).codes(),
-		Doc:      s.doc,
+		Name:       s.name,
+		Method:     s.method,
+		Path:       path,
+		Class:      class,
+		Scope:      scope,
+		Passive:    s.passive,
+		Kind:       kind,
+		FullSignIn: s.fullSignIn,
+		Request:    s.request,
+		Query:      s.query,
+		Response:   s.response,
+		Array:      s.array,
+		Codes:      s.answers(class).codes(),
+		Doc:        s.doc,
 	}
 }
 

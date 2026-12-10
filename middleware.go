@@ -17,7 +17,7 @@ import (
 )
 
 // AuthenticatorStore is the store [New] takes: the session, user and API-key
-// reads, the session activity write and the key touch.
+// reads, the session activity write and the key touch RecordUse makes.
 type AuthenticatorStore interface {
 	SessionReader
 	SessionActivityUpdater
@@ -102,14 +102,14 @@ var syntheticAdminUser = User{
 	Enabled:  true,
 }
 
-// Authenticate runs the chain on r and returns the first [Principal] a
-// verifier grants, with IP and Secure from [Authenticator.ClientAddr]'s answer
-// and copies of User and Scopes; else the first error matching
-// [ErrUnauthenticated] a verifier returned, or bare ErrUnauthenticated, and
-// any other verifier error at once. A granted principal with a nil or disabled
-// User, or an empty Method, is an [*InvalidCredentialError]. Before the bypass
-// and the chain, a plain request gets [ErrHTTPSRequired] (one claiming https
-// also logs a rate-limited WARN), then a mixed one [ErrMixedCredentials].
+// Authenticate runs the chain on r and returns the first [Principal] granted,
+// with IP and Secure from [Authenticator.ClientAddr] and copies of User and
+// Scopes; else the first [ErrUnauthenticated] a verifier returned, or bare
+// ErrUnauthenticated, and any other verifier error at once. A nil or disabled
+// User, or an empty Method, is an [*InvalidCredentialError]. A plain request
+// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then a mixed
+// one [ErrMixedCredentials], before the bypass. It writes a session's
+// activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
 	a.warnUnlistedProxy(r, ca)

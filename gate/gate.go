@@ -220,7 +220,7 @@ func (rw *row) public(w http.ResponseWriter, r *http.Request) {
 }
 
 // admit authenticates r for an authenticating row and serves it when the
-// row's class admits the principal.
+// row's class admits the principal, recording a key's use only then.
 func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 	g, rt := rw.g, &rw.route
 	if rt.Passive {
@@ -234,6 +234,10 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 	if code := g.decide(rt, p); code != "" {
 		g.auditForbidden(r, reasonOf(code), &p)
 		g.refuse(w, r, rt.Scope, access.NewError(code, "", errClass))
+		return
+	}
+	if err := g.cfg.Authenticator.RecordUse(r.Context(), p); err != nil {
+		g.unauthenticated(w, r, rt, err)
 		return
 	}
 	rw.next.ServeHTTP(w, withAdmission(r, &admission{g: g, p: p, admitted: true}))
