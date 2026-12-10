@@ -2,7 +2,7 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## Upgrading to v1.0.0-dev.28
+## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
