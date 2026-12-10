@@ -14,13 +14,29 @@ import (
 )
 
 func init() {
-	sessionrule.Install = func(authn any, required func() bool) {
-		a, ok := authn.(*Authenticator)
-		if !ok {
-			panic(fmt.Sprintf("access: sessionrule.Install given a %T, want an *Authenticator", authn))
-		}
+	sessionrule.Install = func(authn any, required func() bool, sweep func(context.Context) error) {
+		a := authenticatorOf("Install", authn)
 		a.sessions.multiFactor.Store(&required)
+		var p *func(context.Context) error
+		if sweep != nil {
+			p = &sweep
+		}
+		a.limits.sweep.Store(p)
 	}
+	sessionrule.Apply = func(ctx context.Context, authn any) {
+		a := authenticatorOf("Apply", authn)
+		a.limits.apply(ctx, a.cfg.timeouts(), a.cfg.log(), true)
+	}
+}
+
+// authenticatorOf is authn as the *Authenticator sessionrule's hooks take,
+// panicking on anything else, so a miswiring fails at once.
+func authenticatorOf(hook string, authn any) *Authenticator {
+	a, ok := authn.(*Authenticator)
+	if !ok {
+		panic(fmt.Sprintf("access: sessionrule.%s given a %T, want an *Authenticator", hook, authn))
+	}
+	return a
 }
 
 // The session verifier's "presented but unusable" answers.
@@ -32,8 +48,9 @@ var (
 // sessionVerifier authenticates a request by its one session cookie. [New]
 // builds it over the Authenticator's own configuration.
 type sessionVerifier struct {
-	store AuthenticatorStore
-	cfg   *Config
+	store  AuthenticatorStore
+	cfg    *Config
+	limits *sessionLimits
 	// now is the verifier's only clock.
 	now func() time.Time
 	// multiFactor reports whether every session must have proved two
@@ -80,7 +97,7 @@ func (v *sessionVerifier) recheck(ctx context.Context, p *Principal) (Principal,
 // resolve reads the session stored under hash and its user, and refuses
 // either at now. Every check runs before the caller writes any activity.
 func (v *sessionVerifier) resolve(ctx context.Context, hash Hash, now time.Time) (*Session, *User, SessionTimeouts, error) {
-	ts := v.cfg.timeouts()
+	ts := v.limits.apply(ctx, v.cfg.timeouts(), v.cfg.log(), false)
 	sess, found, err := v.store.SessionByHash(ctx, hash)
 	if err != nil {
 		return nil, nil, ts, fmt.Errorf("%w: %w", ErrAuthBackend, err)

@@ -166,7 +166,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
-	sessionrule.Install(s.authn, s.secondFactorRequired)
+	sessionrule.Install(s.authn, s.secondFactorRequired, s.sweepExpired)
 	sweepCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s.cancel = cancel
 	go s.run(sweepCtx)

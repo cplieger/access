@@ -44,9 +44,11 @@ type Config struct {
 	Bypass func() bool
 	// TimeoutSource is read on every verification, so a hot-reloaded value
 	// applies without a new Authenticator, within each session's own
-	// IdleCap and AbsoluteCap. Each non-positive field it
-	// returns falls back to IdleTimeout or AbsTimeout, and ActivityThrottle's
-	// clamp applies to the idle timeout it returns.
+	// IdleCap and AbsoluteCap. A lowered value applies at once; under an
+	// account.Service a raised one applies only once that Service has
+	// deleted every session the previous values expired, so a raise never
+	// revives one. Each non-positive field falls back to IdleTimeout or
+	// AbsTimeout, and ActivityThrottle's clamp applies to the idle timeout.
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
 	// [Authenticator.ClientAddr]. Its answer's Via says how the request

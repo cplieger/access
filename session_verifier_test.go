@@ -386,7 +386,7 @@ func TestSecondFactorRuleRefusesWeakSession(t *testing.T) {
 			a, store, clock, token := clockedSession(t, &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0, MultiFactor: tc.multiFactor}, Config{})
 			var required atomic.Bool
 			if tc.install {
-				sessionrule.Install(a, required.Load)
+				sessionrule.Install(a, required.Load, nil)
 			}
 			p, err := a.Authenticate(sessionRequest(t.Context(), token))
 			if err != nil {
@@ -422,5 +422,5 @@ func TestSessionRuleInstallRefusesAnotherValue(t *testing.T) {
 			t.Error("Install of a value that is no *Authenticator returned, want a panic")
 		}
 	}()
-	sessionrule.Install(struct{}{}, func() bool { return true })
+	sessionrule.Install(struct{}{}, func() bool { return true }, nil)
 }

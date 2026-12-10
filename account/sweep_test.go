@@ -586,12 +586,12 @@ func TestSweepSessionsExpiredBounded(t *testing.T) {
 	})
 	t.Run("timeouts_read_per_call", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			src := newTimeoutSource(time.Hour, 24*time.Hour)
+			src := newTimeoutSource(90*time.Minute, 24*time.Hour)
 			ss := &sweepStore{}
 			var moved atomic.Bool
 			f, users := setup(t, ss, options{timeouts: src.get, hook: func(context.Context) {
 				if moved.CompareAndSwap(false, true) {
-					src.set(90*time.Minute, 24*time.Hour)
+					src.set(time.Hour, 24*time.Hour)
 				}
 			}})
 			manyExpired(t, f, total, users...)
@@ -600,8 +600,8 @@ func TestSweepSessionsExpiredBounded(t *testing.T) {
 			if len(calls) < 2 {
 				t.Fatalf("calls = %d, want at least 2", len(calls))
 			}
-			if calls[0].timeouts.Idle != time.Hour || calls[1].timeouts.Idle != 90*time.Minute {
-				t.Errorf("idle limits per call = %v, %v, want 1h then 1h30m", calls[0].timeouts.Idle, calls[1].timeouts.Idle)
+			if calls[0].timeouts.Idle != 90*time.Minute || calls[1].timeouts.Idle != time.Hour {
+				t.Errorf("idle limits per call = %v, %v, want 1h30m then the lowered 1h", calls[0].timeouts.Idle, calls[1].timeouts.Idle)
 			}
 		})
 	})

@@ -58,7 +58,7 @@ func (s *Service) wokenFailures(ctx context.Context) {
 func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
 	s.logger().Info("account: sweep started")
-	sessions := s.sweepSessions(ctx, now)
+	sessions, _ := s.sweepSessions(ctx, now) // logged inside; a tick retries
 	if ctx.Err() != nil {
 		return
 	}
@@ -183,18 +183,18 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 
 // sweepSessions deletes the sessions expired at now in calls of at most
 // MaxSweepBatch, reading Authenticator.Timeouts() before each call so a
-// timeout moved during a long drain applies from the next call, and emits
+// timeout lowered during a long drain applies from the next call, and emits
 // each call's EventSessionsExpired before the next call. It calls again
-// while a call returns a full batch and ctx is live; a failed call ends the
-// leg for this tick, and earlier calls' events stand. It returns how many
-// sessions it deleted.
-func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
+// while a call returns a full batch; a failed call or an ended ctx ends the
+// leg, earlier calls' events standing. It returns how many sessions it
+// deleted, and the store's or ctx's error when it ended before a short batch.
+func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error) {
 	deleted := 0
 	for {
 		refs, err := s.store.CleanupExpiredSessions(ctx, now, s.authn.Timeouts(), MaxSweepBatch)
 		if err != nil {
 			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errclass.Of(err))
-			return deleted
+			return deleted, err
 		}
 		deleted += len(refs)
 		events := sessionsExpired(refs, now)
@@ -202,15 +202,26 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 			s.deliver(events[i])
 		}
 		if len(refs) < MaxSweepBatch {
-			return deleted
+			return deleted, nil
 		}
 		if s.hooks.betweenSessionCalls != nil {
 			s.hooks.betweenSessionCalls(ctx)
 		}
-		if ctx.Err() != nil {
-			return deleted
+		if err := ctx.Err(); err != nil {
+			return deleted, err
 		}
 	}
+}
+
+// sweepExpired is the expired-session leg on its own, which the
+// Authenticator runs before it applies a raised timeout: ErrServiceClosed
+// once Shutdown began, else sweepSessions' error.
+func (s *Service) sweepExpired(ctx context.Context) error {
+	if s.closed.Load() {
+		return ErrServiceClosed
+	}
+	_, err := s.sweepSessions(ctx, s.now())
+	return err
 }
 
 // sweepWeakSessions ends, while Rules.RequireSecondFactor holds, every

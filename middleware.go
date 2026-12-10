@@ -36,8 +36,9 @@ type Authenticator struct {
 	// chain is sessions, Config.Verifier if set, then keys, which refuses
 	// every Bearer value it cannot find, so nothing after it would see a
 	// Bearer credential.
-	chain []verifyStep
-	cfg   Config
+	chain  []verifyStep
+	cfg    Config
+	limits sessionLimits
 	// bypassOn is the bypass hook's answer on the last request that asked
 	// it, so each off-to-on edge warns once.
 	bypassOn atomic.Bool
@@ -60,7 +61,7 @@ func New(store AuthenticatorStore, cfg Config) (*Authenticator, error) { //nolin
 		return nil, err
 	}
 	a := &Authenticator{cfg: cfg}
-	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, now: time.Now}
+	a.sessions = &sessionVerifier{store: store, cfg: &a.cfg, limits: &a.limits, now: time.Now}
 	a.keys = &apiKeyVerifier{store: store, cfg: &a.cfg, now: time.Now}
 	a.chain = []verifyStep{a.sessions.verify}
 	if cfg.Verifier != nil {
@@ -265,8 +266,9 @@ func (a *Authenticator) Cookie() CookieConfig { return a.cfg.Cookie }
 
 // Timeouts returns the session timeouts in force now: the
 // Config.TimeoutSource value, each non-positive field replaced by the static
-// configured one.
-func (a *Authenticator) Timeouts() SessionTimeouts { return a.cfg.timeouts() }
+// configured one, except a raised field an account.Service has not yet
+// applied (see [Config].TimeoutSource), which keeps its applied value.
+func (a *Authenticator) Timeouts() SessionTimeouts { return a.limits.current(a.cfg.timeouts()) }
 
 // HasRole reports whether the user is authorized for the given role. A nil
 // user has no role.

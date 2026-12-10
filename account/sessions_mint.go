@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/sessionrule"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -27,14 +28,13 @@ type draft struct {
 	session   access.Session
 }
 
-// newDraft builds the session of op's method that createSession
-// writes for c: a 128-bit hex ID, a fresh token, c's transport, the sanitised
-// user agent, c's IP, op.multiFactor, AuthTime now, or for MethodOIDC
-// proofTime of op.authTime (a passkey operation's fill sets its own), and as
-// its caps the Authenticator's timeouts now, each lowered to a positive
-// value one Rules.SessionCaps call returns. A cap only ever lowers a limit
-// (access.SessionDeadlines), so a timeout raised later never revives a
-// session past the one it was created under.
+// newDraft builds the session of op's method that createSession writes for
+// c: a 128-bit hex ID, a fresh token, c's transport, the sanitised user
+// agent, c's IP, op.multiFactor, AuthTime now, or for MethodOIDC proofTime
+// of op.authTime (a passkey operation's fill sets its own), and as its caps
+// the Authenticator's timeouts once a raise it has read applies, each
+// lowered to a positive value one Rules.SessionCaps call returns. A cap only
+// lowers a limit (access.SessionDeadlines), so a later raise never revives it.
 func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *sessionOp) draft { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	token, hash := access.GenerateSessionToken()
 	id := make([]byte, 16)
@@ -57,6 +57,7 @@ func (s *Service) newDraft(ctx context.Context, r opRules, c Client, op *session
 	if ip := c.IP(); ip.IsValid() {
 		d.session.LastIP = ip.String()
 	}
+	sessionrule.Apply(ctx, s.authn)
 	ts := s.authn.Timeouts()
 	d.session.IdleCap, d.session.AbsoluteCap = ts.Idle, ts.Absolute
 	if r.SessionCaps != nil {
