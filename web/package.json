@@ -38,7 +38,7 @@
     "lint:fix": "eslint . --fix && prettier --write ."
   },
   "devDependencies": {
-    "@cplieger/httpwire": "1.0.0-dev.23",
+    "@cplieger/httpwire": "1.0.0-dev.29",
     "@cplieger/reactive": "2.5.0-dev.11",
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.11",
