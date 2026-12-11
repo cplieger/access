@@ -96,8 +96,8 @@ const (
 // secure name, and answers the authorization URL, with max_age=0 and
 // prompt=login for every intent but sign-in. Before any Set-Cookie it refuses
 // a Redirect over access.MaxOIDCRedirectBytes with access.ErrOIDCRedirectTooLong,
-// first; with access.ErrOIDCFlowInvalid, a req checkBegin refuses, and any
-// intent but sign-in whose Sec-Fetch-Site is present and not same-origin.
+// first; with access.ErrOIDCFlowInvalid, a req checkBegin refuses, and a
+// request whose Sec-Fetch-Site is present and not same-origin.
 // NewProvider owns the flow cookie's size.
 func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.CookieConfig, req wiring.OIDCBegin) (authURL string, err error) { //nolint:gocritic // hugeParam: the operation set's request, read once
 	if len(req.Redirect) > access.MaxOIDCRedirectBytes {
@@ -106,10 +106,8 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	if cerr := checkBegin(&req); cerr != nil {
 		return "", cerr
 	}
-	if req.Intent != wiring.OIDCSignIn {
-		if site, sent := r.Header["Sec-Fetch-Site"]; sent && !slices.Equal(site, []string{"same-origin"}) {
-			return "", fmt.Errorf("%w: intent %q from a request that is not same-origin", access.ErrOIDCFlowInvalid, req.Intent)
-		}
+	if site, sent := r.Header["Sec-Fetch-Site"]; sent && !slices.Equal(site, []string{"same-origin"}) {
+		return "", fmt.Errorf("%w: intent %q from a request that is not same-origin", access.ErrOIDCFlowInvalid, req.Intent)
 	}
 	now := p.cfg.Now()
 	st := flowState{
@@ -145,20 +143,25 @@ func (p *Provider) begin(w http.ResponseWriter, r *http.Request, session access.
 	return authURL, nil
 }
 
-// finish reads and clears the flow cookie derived from session, under its
-// secure name, on every outcome, checks cb.State, exchanges cb.Code and
-// verifies the ID token, reading the request only for the cookie and its
-// context. An error after the cookie opened comes with the opened flow, so the
-// caller can return the browser to the page the flow began on; before that,
-// the flow is zero.
+// finish reads the flow cookie derived from session, under its secure name,
+// checks cb.State, exchanges cb.Code and verifies the ID token, reading the
+// request only for the cookie and its context. It clears the cookie on every
+// outcome but a state that is not the cookie's: that callback belongs to an
+// earlier flow, and the flow the browser began last must still finish
+// (RFC 6749 section 10.12). An error after the cookie opened comes with the
+// opened flow, so the caller can return the browser to the page the flow
+// began on; before that, the flow is zero.
 func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (wiring.OIDCFlow, wiring.OIDCClaims, error) {
 	cookie := session.Derive(flowCookieSuffix, http.SameSiteLaxMode)
-	sealed := cookie.ReadCookie(r)
-	cookie.ClearCookie(w)
-	st, err := p.openFlow(sealed)
+	st, err := p.openFlow(cookie.ReadCookie(r))
 	if err != nil {
+		cookie.ClearCookie(w)
 		return wiring.OIDCFlow{}, wiring.OIDCClaims{}, err
 	}
+	if subtle.ConstantTimeCompare([]byte(st.state), []byte(cb.State)) != 1 {
+		return st.flow, wiring.OIDCClaims{}, fmt.Errorf("%w: state mismatch", access.ErrOIDCFlowInvalid)
+	}
+	cookie.ClearCookie(w)
 	claims, err := p.complete(r.Context(), &st, cb)
 	if err != nil {
 		return st.flow, wiring.OIDCClaims{}, err
@@ -187,15 +190,12 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 	return st, nil
 }
 
-// complete runs finish past the cookie: the state, then a code beside an
+// complete runs finish past the cookie and its state: a code beside an
 // error (RFC 6749 §4.1.2 and §4.1.2.1 send one or the other), the provider's
 // error, the code exchange, the token checks and, for every intent but
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
 // makes auth_time required).
 func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback) (wiring.OIDCClaims, error) {
-	if subtle.ConstantTimeCompare([]byte(st.state), []byte(cb.State)) != 1 {
-		return wiring.OIDCClaims{}, fmt.Errorf("%w: state mismatch", access.ErrOIDCFlowInvalid)
-	}
 	if cb.Error != "" && cb.Code != "" {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: a code beside an error", access.ErrOIDCFlowInvalid)
 	}

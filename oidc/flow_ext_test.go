@@ -510,12 +510,11 @@ func flowCookie(t *testing.T) {
 			wantZeroFlow(t, f)
 		})
 	}
-	t.Run("cleared_on_every_outcome", func(t *testing.T) {
+	t.Run("cleared_on_every_outcome_of_its_state", func(t *testing.T) {
 		t.Parallel()
 		p := mustProvider(t, configFor(idp))
 		outcomes := map[string]func(*access.OIDCCallback, *browser){
 			"success":        func(*access.OIDCCallback, *browser) {},
-			"state_mismatch": func(cb *access.OIDCCallback, _ *browser) { cb.State = "x" },
 			"provider_error": func(cb *access.OIDCCallback, _ *browser) { cb.Code, cb.Error = "", "access_denied" },
 			"bad_code":       func(cb *access.OIDCCallback, _ *browser) { cb.Code = "not-a-code" },
 			"missing_cookie": func(_ *access.OIDCCallback, b *browser) { b.jar, _ = cookiejar.New(nil) },
@@ -695,7 +694,7 @@ func flowReauthentication(t *testing.T) {
 func flowBeginGuard(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	p := mustProvider(t, configFor(idp))
-	for _, req := range []wiring.OIDCBegin{link, stepUp, invite, confirm, recovery} {
+	for _, req := range []wiring.OIDCBegin{signIn, link, stepUp, invite, confirm, recovery} {
 		for _, site := range []string{"cross-site", "same-site", "none"} {
 			t.Run(string(req.Intent)+"_"+site, func(t *testing.T) {
 				t.Parallel()
@@ -714,12 +713,6 @@ func flowBeginGuard(t *testing.T) {
 			})
 		}
 	}
-	t.Run("signin_cross-site", func(t *testing.T) {
-		t.Parallel()
-		if _, _, err := newBrowser(t).begin(p, signIn, http.Header{"Sec-Fetch-Site": {"cross-site"}}); err != nil {
-			t.Errorf("a cross-site sign-in: Begin = %v, want nil", err)
-		}
-	})
 	t.Run("request_shape", func(t *testing.T) {
 		t.Parallel()
 		for name, req := range map[string]wiring.OIDCBegin{
@@ -1868,4 +1861,36 @@ func TestBeginConfirm(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestStaleCallbackKeepsTheCurrentFlow: state binds a callback to the flow
+// its browser began (RFC 6749 section 10.12,
+// OpenID Connect Core 1.0 section 3.1.2.1), so a callback carrying an
+// earlier flow's state is refused and changes nothing of the flow begun
+// last, which still finishes.
+func TestStaleCallbackKeepsTheCurrentFlow(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	p := mustProvider(t, configFor(idp))
+	b := newBrowser(t)
+	authA, _, err := b.begin(p, signIn, nil)
+	if err != nil {
+		t.Fatalf("Begin A: %v", err)
+	}
+	cbA, locA := b.authorize(idp, authA)
+	authB, _, err := b.begin(p, signIn, nil)
+	if err != nil {
+		t.Fatalf("Begin B: %v", err)
+	}
+	cbB, locB := b.authorize(idp, authB)
+	stale := b.finish(p, cbA, locA.String())
+	if !errors.Is(stale.err, access.ErrOIDCFlowInvalid) {
+		t.Fatalf("Finish with the earlier flow's state = %v, want ErrOIDCFlowInvalid", stale.err)
+	}
+	if set := stale.resp.Cookies(); len(set) != 0 {
+		t.Errorf("the stale callback set %v, want no cookie touched", set)
+	}
+	if f := b.finish(p, cbB, locB.String()); f.err != nil || !cleared(f.resp, b.flowCookie()) {
+		t.Errorf("Finish of the flow begun last = %v, cleared %t; want nil and the cookie cleared", f.err, cleared(f.resp, b.flowCookie()))
+	}
 }

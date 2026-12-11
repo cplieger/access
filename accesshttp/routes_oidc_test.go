@@ -36,7 +36,7 @@ func linkedAlice(t *testing.T, o envOptions) (*env, *accesstest.IdP) {
 func TestOIDCSignInCallback(t *testing.T) {
 	e, idp := linkedAlice(t, trustLimits)
 	b := newBrowser(t)
-	w := e.signInFlow(t, b, idp, "redirect="+url.QueryEscape("/home?tab=1"))
+	w := e.signInFlow(t, b, idp, "/home?tab=1")
 	if loc := location(t, w); loc != "/home?tab=1" {
 		t.Errorf("Location %q, want the sealed /home?tab=1", loc)
 	}
@@ -244,7 +244,7 @@ func TestCallbackRedirects(t *testing.T) {
 		}
 	})
 	t.Run("redirect_too_long", func(t *testing.T) {
-		for _, route := range []string{"authOIDCStartLink", "authOIDCStartStepUp"} {
+		for _, route := range []string{"authOIDCStartSignIn", "authOIDCStartLink", "authOIDCStartStepUp"} {
 			e := newEnv(t, envOptions{})
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			b := e.signedInBrowser(t, "alice")
@@ -260,19 +260,17 @@ func TestCallbackRedirects(t *testing.T) {
 		}
 	})
 	t.Run("sign_in_redirect", func(t *testing.T) {
-		for _, tc := range []struct{ query, want string }{
-			{"redirect=/ok", "/ok"},
-			{"redirect=/" + strings.Repeat("a", 512), "/"},
-			{"redirect=" + url.QueryEscape("//evil.com"), "/"},
-			{"redirect=/a&redirect=/b", "/"},
-			{"redirect=" + url.QueryEscape("/settings#/../../admin"), "/settings#/../../admin"},
-			{"redirect=" + url.QueryEscape("/#/../\r/evil.com"), "/"},
-			{"redirect=" + url.QueryEscape("/caf\u00e9#\u00e9"), "/caf%C3%A9#%C3%A9"},
-			{"redirect=" + url.QueryEscape("/a\xff"), "/a%FF"},
+		for _, tc := range []struct{ redirect, want string }{
+			{"/ok", "/ok"},
+			{"", "/"},
+			{"//evil.com", "/"},
+			{"/settings#/../../admin", "/settings#/../../admin"},
+			{"/#/../\r/evil.com", "/"},
+			{"/caf\u00e9#\u00e9", "/caf%C3%A9#%C3%A9"},
 		} {
 			e, idp := linkedAlice(t, envOptions{})
-			if loc := location(t, e.signInFlow(t, newBrowser(t), idp, tc.query)); loc != tc.want {
-				t.Errorf("%s: Location %q, want %q", tc.query[:min(len(tc.query), 40)], loc, tc.want)
+			if loc := location(t, e.signInFlow(t, newBrowser(t), idp, tc.redirect)); loc != tc.want {
+				t.Errorf("%q: Location %q, want %q", tc.redirect, loc, tc.want)
 			}
 		}
 	})
@@ -294,21 +292,6 @@ func TestCallbackRedirects(t *testing.T) {
 }
 
 func TestCrossSiteOIDCStart(t *testing.T) {
-	t.Run("sign_in_start_only_signs_in", func(t *testing.T) {
-		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
-		b := e.signedInBrowser(t, "alice")
-		r := get(e.route(t, "authOIDCStartSignIn"), "")
-		r.Header.Set("Sec-Fetch-Site", "cross-site")
-		w := b.send(e.route(t, "authOIDCStartSignIn"), r)
-		cb := authorize(t, idp, location(t, w))
-		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?oidc=not_linked" {
-			t.Errorf("Location %q, want /signin?oidc=not_linked: the sealed intent is sign-in", loc)
-		}
-		if got := e.user(t, "alice").OIDC; !got.IsZero() {
-			t.Errorf("alice linked to %+v by a sign-in start", got)
-		}
-	})
 	for _, route := range []string{"authOIDCStartLink", "authOIDCStartStepUp"} {
 		for name, set := range map[string]func(*http.Request){
 			"sec_fetch_site_cross_site": func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
@@ -347,6 +330,56 @@ func TestCrossSiteOIDCStart(t *testing.T) {
 	}
 }
 
+// TestSignInStartIsAGuardedPost: the security standard's rule 11.3 has the
+// start of every flow prove it came from the app's own origin, by
+// Sec-Fetch-Site: same-origin (W3C Fetch Metadata) or an exact Origin, and
+// refuses one with neither; a start a cross-site page can trigger sets a
+// flow cookie for a login CSRF (RFC 9700 section 4.7.1). The sign-in start
+// is a POST answering the provider URL, whose query carries the state and
+// nonce that bind the callback (OpenID Connect Core 1.0 section 3.1.2.1).
+func TestSignInStartIsAGuardedPost(t *testing.T) {
+	start := func(t *testing.T) (*env, Route) {
+		t.Helper()
+		e := newEnv(t, envOptions{})
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		return e, e.route(t, "authOIDCStartSignIn")
+	}
+	t.Run("get", func(t *testing.T) {
+		_, rt := start(t)
+		w := do(rt, get(rt, "redirect=/x"))
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodPost || len(w.Result().Cookies()) != 0 {
+			t.Errorf("GET = %d Allow %q Set-Cookie %v, want 405 Allow POST and none", w.Code, w.Header().Get("Allow"), w.Result().Cookies())
+		}
+	})
+	for name, set := range map[string]func(*http.Request){
+		"cross_site":     func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
+		"foreign_origin": func(r *http.Request) { r.Header.Del("Sec-Fetch-Site"); r.Header.Set("Origin", evilOrigin) },
+		"neither":        func(r *http.Request) { r.Header.Del("Sec-Fetch-Site"); r.Header.Del("Origin") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, rt := start(t)
+			r := signInStart(t, rt, "/x")
+			set(r)
+			w := do(rt, r)
+			errs := e.errs.all()
+			if w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodeCrossOrigin || len(w.Result().Cookies()) != 0 {
+				t.Errorf("= %d errors %+v Set-Cookie %v, want 403 auth_cross_origin and none", w.Code, errs, w.Result().Cookies())
+			}
+		})
+	}
+	t.Run("same_origin", func(t *testing.T) {
+		e, rt := start(t)
+		w := do(rt, signInStart(t, rt, "/x"))
+		u, err := url.Parse(startURL(t, w))
+		if err != nil || !strings.HasPrefix(u.String(), testIssuer) || u.Query().Get("state") == "" || u.Query().Get("nonce") == "" {
+			t.Errorf("url %v (%v), want the provider's authorization URL with a state and a nonce", u, err)
+		}
+		if fc := cookieNamed(w, e.flowCookieName()); fc == nil || fc.Value == "" {
+			t.Errorf("Set-Cookie %v, want the flow cookie", w.Result().Cookies())
+		}
+	})
+}
+
 func TestOIDCProviderSwap(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	b := e.signedInBrowser(t, "alice")
@@ -354,7 +387,7 @@ func TestOIDCProviderSwap(t *testing.T) {
 		t.Helper()
 		link := e.route(t, "authOIDCStartLink")
 		return []*httptest.ResponseRecorder{
-			b.send(e.route(t, "authOIDCStartSignIn"), get(e.route(t, "authOIDCStartSignIn"), "")),
+			b.send(e.route(t, "authOIDCStartSignIn"), signInStart(t, e.route(t, "authOIDCStartSignIn"), "")),
 			b.send(link, request(link, jsonBody(t, RedirectRequest{}))),
 		}
 	}
@@ -402,7 +435,7 @@ func TestFlowSealerAcrossRebuild(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBrowser(t)
-			cb := authorize(t, idp, e.startSignIn(t, b, "redirect=/home"))
+			cb := authorize(t, idp, e.startSignIn(t, b, "/home"))
 			e.provider.Store(newProvider(t, idp, tc.sealer))
 			if loc := location(t, e.callback(t, b, cb)); loc != tc.want {
 				t.Errorf("Location %q, want %q", loc, tc.want)
@@ -421,14 +454,14 @@ func TestOIDCStartFloodNoState(t *testing.T) {
 	before := cs.calls.Load()
 	var admitted, refused int
 	for range 1000 {
-		w := do(rt, get(rt, ""))
+		w := do(rt, signInStart(t, rt, ""))
 		switch {
-		case w.Code == http.StatusFound:
+		case w.Code == http.StatusOK:
 			admitted++
 		case w.Code == http.StatusTooManyRequests && len(w.Result().Cookies()) == 0:
 			refused++
 		default:
-			t.Fatalf("start = %d with Set-Cookie %v, want 302 or a cookieless 429", w.Code, w.Result().Cookies())
+			t.Fatalf("start = %d with Set-Cookie %v, want 200 or a cookieless 429", w.Code, w.Result().Cookies())
 		}
 	}
 	if admitted != limit || refused != 1000-limit {
@@ -446,17 +479,17 @@ func TestOIDCStartFloodNoState(t *testing.T) {
 func TestHEADRefused(t *testing.T) {
 	e := newEnv(t, envOptions{limits: ipLimit})
 	e.useIdP(t, accesstest.IdPOptions{}, nil)
-	for _, name := range []string{"authOIDCStartSignIn", "authOIDCCallback"} {
+	for name, allow := range map[string]string{"authOIDCStartSignIn": http.MethodPost, "authOIDCCallback": http.MethodGet} {
 		rt := e.route(t, name)
 		w := do(rt, httptest.NewRequest(http.MethodHead, testOrigin+rt.Path, nil))
-		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != http.MethodGet || len(w.Result().Cookies()) != 0 {
-			t.Errorf("HEAD %s = %d Allow %q Set-Cookie %v, want 405 Allow GET and none", name, w.Code, w.Header().Get("Allow"), w.Result().Cookies())
+		if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != allow || len(w.Result().Cookies()) != 0 {
+			t.Errorf("HEAD %s = %d Allow %q Set-Cookie %v, want 405 Allow %s and none", name, w.Code, w.Header().Get("Allow"), w.Result().Cookies(), allow)
 		}
 	}
 	// ipLimit admits one request: the HEADs charged nothing.
 	b := newBrowser(t)
 	if authURL := e.startSignIn(t, b, ""); !strings.HasPrefix(authURL, testIssuer) {
-		t.Errorf("GET after the HEADs went to %q, want the IdP", authURL)
+		t.Errorf("the start after the HEADs answered %q, want the IdP", authURL)
 	}
 }
 
@@ -547,17 +580,18 @@ func TestCallbackPassesDecodedQuery(t *testing.T) {
 	code := func(t *testing.T, e *env, idp *accesstest.IdP) (*browser, url.Values) {
 		t.Helper()
 		b := newBrowser(t)
-		return b, authorize(t, idp, e.startSignIn(t, b, "redirect=/home")).URL.Query()
+		return b, authorize(t, idp, e.startSignIn(t, b, "/home")).URL.Query()
 	}
 	for _, tc := range []struct {
 		name  string
 		query func(v url.Values) string
 		want  string
+		ended bool
 	}{
-		{"iss_ignored", func(v url.Values) string { return v.Encode() }, "/home"},
+		{"iss_ignored", func(v url.Values) string { return v.Encode() }, "/home", true},
 		{"state_wrong", func(v url.Values) string {
 			return "state=other&code=" + v.Get("code")
-		}, "/signin?auth_error=auth_oidc_failed"},
+		}, "/signin?auth_error=auth_oidc_failed", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e, idp := linkedAlice(t, envOptions{})
@@ -569,8 +603,8 @@ func TestCallbackPassesDecodedQuery(t *testing.T) {
 			if loc := location(t, w); loc != tc.want {
 				t.Errorf("Location %q, want %q", loc, tc.want)
 			}
-			if fc := cookieNamed(w, e.flowCookieName()); fc == nil || fc.MaxAge >= 0 {
-				t.Errorf("flow cookie %v, want cleared on this outcome", fc)
+			if fc := cookieNamed(w, e.flowCookieName()); tc.ended != (fc != nil && fc.MaxAge < 0) || (!tc.ended && fc != nil) {
+				t.Errorf("flow cookie %v, want cleared %t and otherwise untouched", fc, tc.ended)
 			}
 		})
 	}

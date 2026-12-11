@@ -391,8 +391,6 @@ var refutedReasons = func() []refutedReason {
 		"authInviteAcceptOIDC")
 	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authOIDCStartConfirm")
-	add(access.CodeBadRequest, "redirect_too_long", "the sign-in query decode's signInTarget replaces a redirect over access.MaxOIDCRedirectBytes with /, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong",
-		"authOIDCStartSignIn")
 	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong",
 		"authOIDCStartRecover")
 	return out
@@ -415,7 +413,7 @@ var refuted = []struct {
 	code                   access.Code
 }{
 	{route: "authKeyCreate", code: access.CodeNotFound, invariant: "serveKeyCreate passes account.As(c.p), which is never out of band, so admitMinter picks OpCreateOwnKey and the ErrNotFound arm for OpCreateKeyFor in authorizeMint cannot run"},
-	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts, and the engine's begin skips its Sec-Fetch-Site check for a sign-in"},
+	{route: "authOIDCStartSignIn", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStart begins the sign-in intent with no session or user, which checkBegin's sign-in arm accepts"},
 	{route: "authOIDCStartLink", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},

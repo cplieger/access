@@ -107,7 +107,6 @@ func TestDescriptorClassesFromScopes(t *testing.T) {
 
 func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
-		"authOIDCStartSignIn":   reflect.TypeFor[OIDCSignInQuery](),
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
 		"authAdminUsers":        reflect.TypeFor[AdminUsersQuery](),
 		"authAdminSecurityLog":  reflect.TypeFor[AdminSecurityLogQuery](),
@@ -170,7 +169,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {

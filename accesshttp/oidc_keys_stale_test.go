@@ -33,7 +33,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 	})
 	e.createUser(t, "alice", access.RoleUser)
 	e.linkUser(t, "alice", idpIdentity(testIssuer))
-	first := e.signInFlow(t, newBrowser(t), idp, "redirect=/home")
+	first := e.signInFlow(t, newBrowser(t), idp, "/home")
 	if loc := location(t, first); loc != "/home" {
 		t.Fatalf("the first sign-in landed %q, want /home", loc)
 	}
@@ -42,7 +42,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 
 	jwksDown.Store(true)
 	clk.advance(7 * 24 * time.Hour)
-	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "redirect=/home")); loc != "/signin?auth_error=auth_oidc_unavailable" {
+	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "/home")); loc != "/signin?auth_error=auth_oidc_unavailable" {
 		t.Errorf("a sign-in on a 7-day-old key set landed %q, want /signin?auth_error=auth_oidc_unavailable", loc)
 	}
 	b := newBrowser(t, sc)
@@ -58,7 +58,7 @@ func TestOIDCKeysStaleAnswersUnavailable(t *testing.T) {
 
 	jwksDown.Store(false)
 	clk.advance(time.Minute)
-	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "redirect=/home")); loc != "/home" {
+	if loc := location(t, e.signInFlow(t, newBrowser(t), idp, "/home")); loc != "/home" {
 		t.Errorf("a sign-in after a good fetch landed %q, want /home", loc)
 	}
 }

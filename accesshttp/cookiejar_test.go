@@ -92,8 +92,8 @@ func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walke
 		t.Errorf("password sign-in at %s set the pending cookie %q, want it cleared", origin, signed[n.pending].Raw)
 	}
 	start := e.route(t, "authOIDCStartSignIn")
-	w, _ := step("OIDC sign-in start", start, wk.b.request(start, ""), http.StatusFound, n.flow)
-	cb := authorize(t, idp, w.Header().Get("Location"))
+	w, _ := step("OIDC sign-in start", start, wk.b.request(start, jsonBody(t, RedirectRequest{})), http.StatusOK, n.flow)
+	cb := authorize(t, idp, startURL(t, w))
 	callback := e.route(t, "authOIDCCallback")
 	w, got := step("OIDC callback", callback, httptest.NewRequestWithContext(t.Context(), http.MethodGet, origin+cb.URL.RequestURI(), nil), http.StatusFound, n.flow, n.pending)
 	if loc := w.Header().Get("Location"); loc != "/signin?oidc=not_linked" {

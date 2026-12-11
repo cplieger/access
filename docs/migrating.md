@@ -50,6 +50,14 @@ Every `accesshttp` route, its public ones included (`authLogout`, the single sig
 
 - `accesshttp.Descriptor` gains `FullSignIn`, set on `authKeyCreate`, `authKeyRotate` and `authAdminSSOApply`: a session there without a recent full sign-in gets `auth_recent_auth_required` with reason `full_sign_in` at admission, so `withStepUp` asks for a password, passkey or single sign-on step-up and never a code. A session signed in and stepped up longer ago than `Rules.RecentAuth` got the reasonless refusal there before; the `Descriptor.Codes` of these routes are unchanged.
 
+### 8. Start single sign-on with a POST
+
+`authOIDCStartSignIn` is now `POST {OIDCPrefix}/start/signin` with the body `{"redirect"?: string}`, answering 200 `{"url": string}` once the request proves its origin, as the link and step-up starts do; a GET answers 405 and a cross-site or headerless POST 403 `auth_cross_origin`, so a cross-site page can no longer begin a sign-in in the browser. A `redirect` over `access.MaxOIDCRedirectBytes` is refused with 400 `auth_bad_request`, reason `redirect_too_long`, where the query start landed on `/`. `accesshttp.OIDCSignInQuery` and the web client's `oidcSignInURL` are removed: a page or tool that linked to the start URL calls `startOIDC(client, "signin", redirect)` (or `client.oidcStartSignIn({ redirect })`) and navigates to the answered `url` ([The flow cookie](oidc.md#the-flow-cookie)).
+
+- A callback whose `state` is not the flow the browser's cookie seals is refused with `access.ErrOIDCFlowInvalid` and leaves that cookie, so the flow begun last still finishes; only a callback with the cookie's own state, or one with no cookie that opens, clears it.
+- `account.Service.OIDCStart`, for a handler of yours that calls it, now refuses a request whose `Sec-Fetch-Site` is present and not `same-origin` with `access.ErrOIDCFlowInvalid` before it sets the flow cookie, as every other begin does; serve it from a POST behind your own exact-origin check.
+- The route's `Descriptor` has `Kind` `json`, `Request` `RedirectRequest` and `Response` `OIDCStartResponse`, and its `Codes` gain `auth_body_too_large` and `auth_cross_origin`; `authOIDCCallback` is the one `KindRedirect` route left.
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

@@ -77,7 +77,7 @@ func TestOIDCMultiFactorMounted(t *testing.T) {
 		e := newEnv(t, envOptions{rules: secondFactorOn})
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		rt := e.route(t, "authOIDCStartSignIn")
-		w := do(rt, get(rt, ""))
+		w := do(rt, signInStart(t, rt, ""))
 		errs := e.errs.all()
 		want := access.NewError(access.CodeOIDCUnavailable, ReasonOIDCMultiFactorUnset, nil)
 		if w.Code != want.Status || len(errs) != 1 || errs[0].Code != want.Code || errs[0].Reason != want.Reason {
