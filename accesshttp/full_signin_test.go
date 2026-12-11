@@ -28,15 +28,13 @@ func (e *env) pastSession(t *testing.T, name string) *http.Cookie {
 	return e.cookie(token)
 }
 
-// TestFullSignInRowsAskForAFullSignIn pins the standard's rules 4.2 and
-// 4.3 on key creation, key rotation and the sign-on mode: a session there
-// needs a recent full sign-in (NIST SP 800-63B-4 sec. 2.2.3: a one-factor
-// reauthentication is not one), so a session whose sign-in and step-up are
-// both past the window, and one whose only recent proof is a code's
-// step-up, are each answered 403 auth_recent_auth_required with reason
-// full_sign_in at admission, with no key written, so the client asks for a
-// full sign-in and never a code. A key holding the scope still creates a
-// key.
+// TestFullSignInRowsAskForAFullSignIn pins the standard's rules 4.2 and 4.3 on
+// key creation, key rotation and the sign-on mode: a session there needs a
+// recent full sign-in (NIST SP 800-63B-4 sec. 2.2.3: a one-factor
+// reauthentication is not one). A session whose sign-in and step-up are both
+// past the window, and one whose only recent proof is a code's step-up, are
+// each refused at admission with reason full_sign_in, so the client asks for a
+// full sign-in, never a code. A key holding the scope still creates a key.
 func TestFullSignInRowsAskForAFullSignIn(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {

@@ -83,7 +83,7 @@ func (v *sessionVerifier) verify(ctx context.Context, r *http.Request, ca Client
 }
 
 // recheck re-reads p's session and user and returns its principal anew,
-// writing nothing.
+// writing no activity.
 func (v *sessionVerifier) recheck(ctx context.Context, p *Principal) (Principal, error) {
 	sess, user, ts, err := v.resolve(ctx, p.credential, v.now())
 	if err != nil {

@@ -165,15 +165,13 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 }
 
 // UpdateUser changes a user's role, enabled state or both (neither is
-// ErrNoChange) for an admin principal or a ManageUsersScope key, returning
-// the user as committed. One Update asks OpSetRole, then OpSetEnabled with
-// the role applied, so a refusal answers before ErrNotFound. A key acts on
-// RoleUser only (admin_target) and enables only with its current secret
-// (key_retiring). An owner is enabled only while it holds the break-glass
-// path (owner_needs_break_glass). A role change revokes the sessions, a
-// disable every session, key and key-issued token; an enable restores none
-// and approves a waiting user. A user the change leaves usable loses any
-// Dormant temporary password.
+// ErrNoChange) for an admin or a ManageUsersScope key and returns the committed
+// user. Policy asks OpSetRole, then OpSetEnabled under the new role, before
+// ErrNotFound. A key acts on RoleUser only (admin_target) and enables only with
+// its current secret (key_retiring). Enabling an owner needs its break-glass
+// path (owner_needs_break_glass). A role change ends the sessions, a disable
+// the keys and key-issued tokens too; an enable restores none and approves a
+// waiting user. A user left usable loses any Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {

@@ -49,8 +49,7 @@ type Config struct {
 	// differs from the policy the Service applied applies once the Service's
 	// write recording it commits: a lowered value lowers every live session's
 	// IdleCap and AbsoluteCap and ends the sessions it expires in that write,
-	// and a raised one reaches only sessions created after it. Until that
-	// write commits every verification keeps the applied timeouts.
+	// and a raised one reaches only sessions created after it.
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
 	// [Authenticator.ClientAddr]. Its answer's Via says how the request

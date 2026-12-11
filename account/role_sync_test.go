@@ -61,15 +61,14 @@ func TestSyncRoleNeedsAnUnprivilegedBase(t *testing.T) {
 // SyncRole: it returns the session the path leaves signed in.
 type syncPath func(t *testing.T, raw string) (f *oidcFixture, alice *access.User, phone access.Session, signed func() access.Session)
 
-// TestRoleSyncOnEveryPath: standard rule 1.12 ("With SyncRole, a sign-in
-// whose role claim is missing or unreadable takes the base role, and a
-// change of role ends the user's other sessions in the same write") on each
-// single sign-on path that signs a linked account in: a sign-in, the admin
-// link's recovery sign-in and a step-up, the only single sign-on renewal.
-// A claim absent, null, of another shape (OpenID Connect Core 1.0 section
-// 5.1) or without the admin value demotes a linked admin to the base role
-// user, ends the user's other session and journals role_synced naming it;
-// the admin value keeps the role and every session.
+// TestRoleSyncOnEveryPath: standard rule 1.12 ("With SyncRole, a sign-in whose
+// role claim is missing or unreadable takes the base role, and a change of role
+// ends the user's other sessions in the same write") on each single sign-on
+// path that signs a linked account in: a sign-in, the admin link's recovery
+// sign-in and a step-up, the only single sign-on renewal. A claim absent, null,
+// of another shape (OpenID Connect Core 1.0 section 5.1) or without the admin
+// value demotes a linked admin; the admin value keeps the role and every
+// session.
 func TestRoleSyncOnEveryPath(t *testing.T) {
 	t.Parallel()
 	paths := map[string]syncPath{
