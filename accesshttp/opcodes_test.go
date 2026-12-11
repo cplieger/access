@@ -551,6 +551,8 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrOIDCTokenInvalid":                  access.ErrOIDCTokenInvalid,
 	modulePath + ".ErrOIDCNonceMismatch":                 access.ErrOIDCNonceMismatch,
 	modulePath + ".ErrOIDCKeysStale":                     access.ErrOIDCKeysStale,
+	modulePath + ".ErrOIDCProviderInvalid":               access.ErrOIDCProviderInvalid,
+	modulePath + ".OIDCDiscoveryError":                   &access.OIDCDiscoveryError{Status: 503},
 	modulePath + ".OIDCProviderError":                    &access.OIDCProviderError{Code: "access_denied"},
 	modulePath + "/oidc.ErrConfigInvalid":                oidc.ErrConfigInvalid,
 	modulePath + ".ErrSealTooLarge":                      access.ErrSealTooLarge,

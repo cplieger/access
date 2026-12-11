@@ -25,8 +25,9 @@ import (
 )
 
 const (
-	jwksURI = "https://idp.example/jwks"
-	payload = `{"sub":"u"}`
+	jwksURI    = "https://idp.example/jwks"
+	testIssuer = "https://idp.example"
+	payload    = `{"sub":"u"}`
 )
 
 // testAlgs is the provider's set the key-set tests use: ES256 and EdDSA,
@@ -291,6 +292,26 @@ func (s *logSink) warns() []string {
 	return out
 }
 
+// warnAttrs is each WARN record's attributes as text, its message under
+// "msg".
+func (s *logSink) warnAttrs() []map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []map[string]string
+	for _, r := range s.recs {
+		if r.Level != slog.LevelWarn {
+			continue
+		}
+		attrs := map[string]string{"msg": r.Message}
+		r.Attrs(func(a slog.Attr) bool {
+			attrs[a.Key] = a.Value.String()
+			return true
+		})
+		out = append(out, attrs)
+	}
+	return out
+}
+
 // fixture is a KeySet over a jwksIdP, with its clock and log.
 type fixture struct {
 	idp   *jwksIdP
@@ -302,7 +323,7 @@ type fixture struct {
 func newFixture(t testing.TB, keys ...signer) *fixture {
 	t.Helper()
 	f := &fixture{idp: newJWKSIdP(t, keys...), clock: newClock(), log: &logSink{}}
-	ks, err := discovery.NewKeySet(t.Context(), f.idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, f.clock.now, slog.New(f.log))
+	ks, err := discovery.NewKeySet(t.Context(), f.idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, f.clock.now, slog.New(f.log))
 	if err != nil {
 		t.Fatalf("NewKeySet = %v, want nil", err)
 	}
@@ -323,6 +344,16 @@ func (f *fixture) misses(t testing.TB, s signer) {
 	got, err := f.keys.Verify(t.Context(), s.token(t))
 	if !errors.Is(err, jws.ErrNoKey) || got != nil {
 		t.Fatalf("Verify(kid %q) = %q, %v; want ErrNoKey", s.kid, got, err)
+	}
+}
+
+// refetchFails checks that a miss whose refetch failed answers that
+// refetch's error, want, never the cached set's miss.
+func (f *fixture) refetchFails(t testing.TB, s signer, want error) {
+	t.Helper()
+	got, err := f.keys.Verify(t.Context(), s.token(t))
+	if !errors.Is(err, want) || errors.Is(err, jws.ErrNoKey) || got != nil {
+		t.Fatalf("Verify(kid %q) = %q, %v; want the refetch's %v", s.kid, got, err, want)
 	}
 }
 

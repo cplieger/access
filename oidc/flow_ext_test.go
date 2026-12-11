@@ -1719,9 +1719,10 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 	return &buf
 }
 
-// TestProviderLogger: a JWKS re-read that fails keeps the cached set and
-// WARNs on Config.Logger, or, when it is nil, on slog.Default as it stands
-// at the re-read, not at NewProvider.
+// TestProviderLogger: a JWKS re-read that fails keeps the cached set, answers
+// the token it was for with the re-read's error, and WARNs on Config.Logger,
+// or, when it is nil, on slog.Default as it stands at the re-read, not at
+// NewProvider.
 func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Default
 	for name, own := range map[string]bool{"config_logger": true, "nil_is_default_at_call_time": false} {
 		t.Run(name, func(t *testing.T) {
@@ -1751,8 +1752,8 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 			deflt := captureLogs(t)
 			failing.Store(true)
 			idp.Load().RotateKey()
-			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
-				t.Errorf("a new kid while the JWKS fails: Finish = %v, want ErrOIDCTokenInvalid", f.err)
+			if f := newBrowser(t).run(idp.Load(), p, signIn); !isDiscoveryStatus(f.err, http.StatusInternalServerError) || errors.Is(f.err, access.ErrOIDCTokenInvalid) {
+				t.Errorf("a new kid while the JWKS fails: Finish = %v, want the re-read's *access.OIDCDiscoveryError with Status 500, not ErrOIDCTokenInvalid", f.err)
 			}
 			if f := newBrowser(t).run(idp.Load(), p, signIn); !errors.Is(f.err, access.ErrOIDCTokenInvalid) {
 				t.Errorf("a second sign-in within the gate: Finish = %v, want ErrOIDCTokenInvalid", f.err)
@@ -1896,4 +1897,9 @@ func TestStaleCallbackKeepsTheCurrentFlow(t *testing.T) {
 	if f := b.finish(p, cbB, locB.String()); f.err != nil || !cleared(f.resp, b.flowCookie()) {
 		t.Errorf("Finish of the flow begun last = %v, cleared %t; want nil and the cookie cleared", f.err, cleared(f.resp, b.flowCookie()))
 	}
+}
+
+func isDiscoveryStatus(err error, status int) bool {
+	de, ok := errors.AsType[*access.OIDCDiscoveryError](err)
+	return ok && de.Status == status
 }

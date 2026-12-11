@@ -11,7 +11,7 @@ import (
 // no blocking point a black-box test could hold.
 func TestAfterMiss_ReplacedSetFirst(t *testing.T) {
 	t.Parallel()
-	for name, pending := range map[string]chan struct{}{"refetch in flight": make(chan struct{}), "gate open": nil} {
+	for name, pending := range map[string]*refresh{"refetch in flight": {done: make(chan struct{})}, "gate open": nil} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)

@@ -56,7 +56,7 @@ func TestNewKeySet_Refusals(t *testing.T) {
 			t.Parallel()
 			idp := &jwksIdP{}
 			idp.serve(tc.reply)
-			ks, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
+			ks, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
 			if ks != nil || !errors.Is(err, tc.want) {
 				t.Fatalf("NewKeySet = %v, %v; want nil, %v", ks, err, tc.want)
 			}
@@ -80,7 +80,7 @@ func TestNewKeySet_BodyPastCap(t *testing.T) {
 		idp := &jwksIdP{}
 		idp.serve(reply{status: http.StatusOK, body: string(padded([]byte(set), size))})
 		client := &http.Client{Transport: bodycap.Transport{Next: idp}, Timeout: 10 * time.Second}
-		_, err := discovery.NewKeySet(t.Context(), client, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
+		_, err := discovery.NewKeySet(t.Context(), client, testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
 		return err
 	}
 	if err := build(bodycap.MaxBytes); err != nil {
@@ -105,7 +105,7 @@ func TestNewKeySet_HangingJWKS(t *testing.T) {
 		release := idp.holdRequests()
 		defer release()
 		start := time.Now()
-		ks, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
+		ks, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
 		if ks != nil || !errors.Is(err, access.ErrOIDCDiscovery) {
 			t.Fatalf("NewKeySet = %v, %v; want nil, ErrOIDCDiscovery", ks, err)
 		}
@@ -121,7 +121,7 @@ func TestNewKeySet_ErrorOmitsURL(t *testing.T) {
 	t.Parallel()
 	idp := &jwksIdP{}
 	idp.serve(reply{err: errors.New("dial refused")})
-	_, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI + "?sig=query-secret", Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
+	_, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI + "?sig=query-secret", Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
 	if !errors.Is(err, access.ErrOIDCDiscovery) || strings.Contains(err.Error(), "query-secret") {
 		t.Fatalf("NewKeySet = %v; want ErrOIDCDiscovery without the URL's query", err)
 	}
@@ -246,7 +246,7 @@ func TestKeySet_DeadEndpoint(t *testing.T) {
 		defer release()
 
 		start := time.Now()
-		f.misses(t, b)
+		f.refetchFails(t, b, access.ErrOIDCDiscovery)
 		if waited := time.Since(start); waited != 10*time.Second {
 			t.Errorf("the gated miss waited %v, want the client's 10s timeout", waited)
 		}
@@ -261,7 +261,7 @@ func TestKeySet_DeadEndpoint(t *testing.T) {
 		f.wantRequests(t, 2)
 
 		f.clock.advance(gate)
-		f.misses(t, b)
+		f.refetchFails(t, b, access.ErrOIDCDiscovery)
 		f.wantRequests(t, 3)
 		f.verifies(t, a)
 	})
@@ -464,24 +464,30 @@ func TestKeySet_ClockStepsBack(t *testing.T) {
 }
 
 // docs/oidc.md "The key cache": a failed refetch keeps the last good set and
-// logs one WARN.
+// logs one WARN, and the miss that waited for it answers the refetch's
+// error: ErrOIDCDiscovery for a provider that could not be reached
+// (OpenID Connect Discovery 1.0 section 4.2), ErrKeys for a set it refuses
+// (RFC 7517 section 5).
 func TestKeySet_FailedRefetchKeepsSet(t *testing.T) {
 	t.Parallel()
-	for name, rep := range map[string]reply{
-		"500":             {status: 500},
-		"redirect":        {location: jwksURI},
-		"transport error": {err: errors.New("dial refused")},
-		"body read error": {status: 200, cutBody: true},
-		"not JSON":        {status: 200, body: "{"},
-		"no usable key":   {status: 200, body: octOnly},
-		"a private key":   {status: 200, body: jsonText(map[string]any{"keys": []any{map[string]any{"kty": "OKP", "crv": "Ed25519", "x": "AA", "d": "AA"}}})},
+	for name, tc := range map[string]struct {
+		want  error
+		reply reply
+	}{
+		"500":             {access.ErrOIDCDiscovery, reply{status: 500}},
+		"redirect":        {access.ErrOIDCDiscovery, reply{location: jwksURI}},
+		"transport error": {access.ErrOIDCDiscovery, reply{err: errors.New("dial refused")}},
+		"body read error": {access.ErrOIDCDiscovery, reply{status: 200, cutBody: true}},
+		"not JSON":        {discovery.ErrKeys, reply{status: 200, body: "{"}},
+		"no usable key":   {discovery.ErrKeys, reply{status: 200, body: octOnly}},
+		"a private key":   {discovery.ErrKeys, reply{status: 200, body: jsonText(map[string]any{"keys": []any{map[string]any{"kty": "OKP", "crv": "Ed25519", "x": "AA", "d": "AA"}}})}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			a, b := ecSigner(t, "a"), ecSigner(t, "b")
 			f := newFixture(t, a)
-			f.idp.serve(rep)
-			f.misses(t, b)
+			f.idp.serve(tc.reply)
+			f.refetchFails(t, b, tc.want)
 			f.wantRequests(t, 2)
 			f.verifies(t, a)
 			if got := f.log.warns(); len(got) != 1 {
@@ -491,31 +497,66 @@ func TestKeySet_FailedRefetchKeepsSet(t *testing.T) {
 	}
 }
 
-// The refetch WARN names the provider's JWKS host, never the URL's query.
-func TestKeySet_WarnOmitsQuery(t *testing.T) {
+// The security standard's rule 10.2 and the OWASP Logging Cheat Sheet,
+// "Data to exclude": no key-set WARN holds a URL from the provider's
+// document, whose path or query may carry a tenant secret, or a kid, the
+// provider's own text (RFC 7517 section 4.5). Each names the configured
+// issuer, a refetch's failure by err_class and status, and a shared kid by
+// its length.
+func TestKeySetWarningsNameNoURL(t *testing.T) {
 	t.Parallel()
-	a, b := ecSigner(t, "a"), ecSigner(t, "b")
-	idp := newJWKSIdP(t, a)
-	sink := &logSink{}
-	ks, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI + "?sig=query-secret", Algs: testAlgs}, newClock().now, slog.New(sink))
-	if err != nil {
-		t.Fatalf("NewKeySet = %v", err)
-	}
-	idp.serve(reply{err: errors.New("dial refused")})
-	if _, err := ks.Verify(t.Context(), b.token(t)); !errors.Is(err, jws.ErrNoKey) {
-		t.Fatalf("Verify = %v, want ErrNoKey", err)
-	}
-	warns := sink.warns()
-	if len(warns) != 1 || strings.Contains(warns[0], "query-secret") || !strings.Contains(warns[0], "idp.example") {
-		t.Errorf("WARNs = %q, want one naming idp.example without the query", warns)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const secretKID = "tenant-secret-kid"
+		first, second, a, b := ecSigner(t, secretKID), ecSigner(t, secretKID), ecSigner(t, "a"), ecSigner(t, "b")
+		idp := newJWKSIdP(t, first, second, a)
+		sink, clk := &logSink{}, newClock()
+		ks, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: "https://idp.test/t0ken-in-path/jwks?k=v", Algs: testAlgs}, clk.now, slog.New(sink))
+		if err != nil {
+			t.Fatalf("NewKeySet = %v", err)
+		}
+		f := &fixture{idp: idp, clock: clk, log: sink, keys: ks}
+		idp.serve(reply{status: http.StatusServiceUnavailable})
+		_, _ = ks.Verify(t.Context(), b.token(t))
+		clk.advance(maxAge)
+		f.verifies(t, a)
+		synctest.Wait()
+		clk.advance(7 * 24 * time.Hour)
+		_, _ = ks.Verify(t.Context(), a.token(t))
+
+		recs := sink.warnAttrs()
+		if len(recs) != 5 {
+			t.Fatalf("WARNs = %q, want five: the shared kid, three failed refetches, the aged set", sink.warns())
+		}
+		for _, attrs := range recs {
+			if attrs["issuer"] != testIssuer {
+				t.Errorf("WARN %v: issuer = %q, want %q", attrs, attrs["issuer"], testIssuer)
+			}
+			for key, v := range attrs {
+				for _, secret := range []string{"t0ken-in-path", "jwks", secretKID} {
+					if strings.Contains(key, secret) || strings.Contains(v, secret) {
+						t.Errorf("WARN %v: %s=%q holds %q", attrs, key, v, secret)
+					}
+				}
+			}
+			switch {
+			case strings.Contains(attrs["msg"], "share a kid"):
+				if attrs["kid_length"] != fmt.Sprint(len(secretKID)) {
+					t.Errorf("shared-kid WARN %v, want kid_length %d", attrs, len(secretKID))
+				}
+			case strings.Contains(attrs["msg"], "refetch failed"):
+				if attrs["status"] != "503" || attrs["err_class"] == "" {
+					t.Errorf("refetch WARN %v, want status 503 and an err_class", attrs)
+				}
+			}
+		}
+	})
 }
 
 // Config.Logger's nil means slog.Default() when the WARN is written.
 func TestKeySet_NilLoggerUsesDefault(t *testing.T) {
 	a, b := ecSigner(t, "a"), ecSigner(t, "b")
 	idp := newJWKSIdP(t, a)
-	ks, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, nil)
+	ks, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, nil)
 	if err != nil {
 		t.Fatalf("NewKeySet = %v", err)
 	}
@@ -524,8 +565,8 @@ func TestKeySet_NilLoggerUsesDefault(t *testing.T) {
 	slog.SetDefault(slog.New(sink))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 	idp.serve(reply{status: 500})
-	if _, err := ks.Verify(t.Context(), b.token(t)); !errors.Is(err, jws.ErrNoKey) {
-		t.Fatalf("Verify = %v, want ErrNoKey", err)
+	if _, err := ks.Verify(t.Context(), b.token(t)); !errors.Is(err, access.ErrOIDCDiscovery) {
+		t.Fatalf("Verify = %v, want ErrOIDCDiscovery", err)
 	}
 	if got := sink.warns(); len(got) != 1 {
 		t.Errorf("slog.Default() WARNs = %q, want one", got)
@@ -541,8 +582,8 @@ func TestKeySet_SharedKID(t *testing.T) {
 		t.Parallel()
 		first, second := ecSigner(t, "k"), ecSigner(t, "k")
 		f := newFixture(t, first, second)
-		if got := f.log.warns(); len(got) != 1 || !strings.Contains(got[0], "k") {
-			t.Errorf("WARNs = %q, want one naming kid k", got)
+		if got := f.log.warns(); len(got) != 1 || !strings.Contains(got[0], "kid_length=1") {
+			t.Errorf("WARNs = %q, want one naming the kid's length", got)
 		}
 		f.verifies(t, second)
 		f.verifies(t, first)
@@ -564,7 +605,7 @@ func TestKeySet_SharedKID(t *testing.T) {
 		first, second := ecSigner(t, "k"), ecSigner(t, "k")
 		idp := newJWKSIdP(t, first, second)
 		sink := &logSink{}
-		_, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: []jwk.Alg{jwk.EdDSA}}, newClock().now, slog.New(sink))
+		_, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: []jwk.Alg{jwk.EdDSA}}, newClock().now, slog.New(sink))
 		if err != nil {
 			t.Fatalf("NewKeySet = %v", err)
 		}
@@ -722,7 +763,7 @@ func TestKeySetStaleRefusesAfterSevenDays(t *testing.T) {
 		a, b := ecSigner(t, "a"), ecSigner(t, "b")
 		f := newFixture(t, a)
 		f.idp.serve(reply{status: 500})
-		f.misses(t, b)
+		f.refetchFails(t, b, access.ErrOIDCDiscovery)
 		f.wantRequests(t, 2)
 		if n := aged(f); n != 0 {
 			t.Errorf("%d age WARNs for a set fetched now, want 0 (%q)", n, f.log.warns())
@@ -792,7 +833,7 @@ func TestKeySet_RefetchWarnOmitsErrorText(t *testing.T) {
 					_, _ = f.keys.Verify(t.Context(), a.token(t))
 					synctest.Wait()
 				} else {
-					f.misses(t, b)
+					f.refetchFails(t, b, access.ErrOIDCDiscovery)
 				}
 				warns := f.log.warns()
 				if len(warns) != 1 || strings.Contains(warns[0], "hunter2") || !strings.Contains(warns[0], "err_class=*errors.errorString") {
@@ -823,7 +864,7 @@ func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
 			t.Parallel()
 			idp := &jwksIdP{}
 			idp.serve(tc.reply)
-			_, err := discovery.NewKeySet(t.Context(), idp.client(), discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
+			_, err := discovery.NewKeySet(t.Context(), idp.client(), testIssuer, discovery.Document{JWKSURI: jwksURI, Algs: testAlgs}, newClock().now, slog.New(&logSink{}))
 			de, ok := errors.AsType[*access.OIDCDiscoveryError](err)
 			if !ok || de.Status != tc.status {
 				t.Fatalf("NewKeySet = %v, want an *access.OIDCDiscoveryError with Status %d", err, tc.status)
@@ -838,7 +879,10 @@ func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
 				a, b := ecSigner(t, "a"), ecSigner(t, "b")
 				f := newFixture(t, a)
 				f.idp.serve(tc.reply)
-				f.misses(t, b)
+				_, err := f.keys.Verify(t.Context(), b.token(t))
+				if de, ok := errors.AsType[*access.OIDCDiscoveryError](err); !ok || de.Status != tc.status {
+					t.Errorf("Verify = %v, want the refetch's *access.OIDCDiscoveryError with Status %d", err, tc.status)
+				}
 				warns := f.log.warns()
 				want := fmt.Sprintf("status=%d", tc.status)
 				if len(warns) != 1 || !strings.Contains(warns[0], want) || strings.Contains(warns[0], "10.0.0.7") {
@@ -847,4 +891,35 @@ func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
 			})
 		})
 	}
+}
+
+// docs/oidc.md "The key cache" and the security standard's rule 12.5: when a
+// token's kid needs a refetch and the provider answers 503, every verify
+// that waited for that refetch, the one that started it and one that joined
+// it, answers the refetch's *access.OIDCDiscoveryError, never a key miss
+// that would read as a forged token.
+func TestRefreshFailureReachesTheWaiter(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		a, rolled := ecSigner(t, "a"), ecSigner(t, "rolled")
+		f := newFixture(t, a)
+		f.idp.serve(reply{status: http.StatusServiceUnavailable})
+		release := f.idp.holdRequests()
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := f.keys.Verify(t.Context(), rolled.token(t))
+				errs <- err
+			}()
+		}
+		synctest.Wait()
+		release()
+		for range 2 {
+			err := <-errs
+			if de, ok := errors.AsType[*access.OIDCDiscoveryError](err); !ok || de.Status != http.StatusServiceUnavailable {
+				t.Errorf("Verify = %v, want the refetch's *access.OIDCDiscoveryError with Status 503", err)
+			}
+		}
+		f.wantRequests(t, 2)
+	})
 }

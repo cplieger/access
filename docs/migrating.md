@@ -64,6 +64,13 @@ Every `accesshttp` route, its public ones included (`authLogout`, the single sig
 
 - A confirm's callback whose pending cookie names another attempt than the one `OIDCStartConfirm` began for, because a later provider sign-in in that browser replaced it, answers `account.ErrNotFound` (`auth_error=auth_not_found`) and keeps the newer cookie, where it renewed the newer attempt; a page showing that marker reads the pending identity again ([The attempt a write names](oidc.md#the-attempt-a-write-names)). The flow cookie's format changed to carry the attempt, so a confirm begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
 
+### 10. Read the provider from `issuer` in key-set warnings
+
+The single sign-on key-set warnings name the provider as `issuer`, the configured `oidc.Config.IssuerURL`, in place of `jwks`, the key set's URL from the provider's discovery document, and the warning about two keys sharing a `kid` names `kid_length` in place of `kid`. A log query or alert on `jwks` or `kid` moves to `issuer` and `kid_length` ([The key cache](oidc.md#the-key-cache)).
+
+- A token whose key needed a fetch of the key set that failed answers that fetch's error, an `*access.OIDCDiscoveryError` matching `access.ErrOIDCDiscovery` or, for a key set the provider served and access refuses, an error matching `access.ErrOIDCProviderInvalid`, where it answered `access.ErrOIDCTokenInvalid`; the callback lands on `auth_error=auth_oidc_unavailable` where it landed on `auth_error=auth_oidc_failed` with reason `token_invalid`.
+- `accesshttp.Config.Audit`'s event for a refused API key, an expired or retired one included, names its `Method` and `KeyID`, where it named neither ([HTTP handlers](configuration.md#http-handlers)).
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

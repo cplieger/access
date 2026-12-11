@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/oidcfail"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc/internal/bodycap"
 	"github.com/cplieger/access/oidc/internal/discovery"
@@ -238,9 +239,17 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
 	payload, err := p.keys.Verify(ctx, idt)
+	// A key set the token needed and could not refetch: the callback answers
+	// the provider as down, never the token as forged. The rebuilt error
+	// keeps err, the fetch's own, as its cause.
+	if de, ok := errors.AsType[*access.OIDCDiscoveryError](err); ok {
+		return wiring.OIDCClaims{}, oidcfail.Discovery(de.Status, err)
+	}
 	switch {
 	case errors.Is(err, discovery.ErrKeysStale):
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCKeysStale, err)
+	case errors.Is(err, discovery.ErrKeys):
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCProviderInvalid, err)
 	case err != nil:
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
