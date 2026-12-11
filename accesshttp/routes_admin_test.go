@@ -56,14 +56,13 @@ func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
 	return p
 }
 
-// keyUsed is keyPrincipal on a request a route admitted: its use recorded.
-func (e *env) keyUsed(t testing.TB, key access.Secret) access.Principal {
+// keyUsed authenticates key as a route that admitted it would: its use
+// recorded.
+func (e *env) keyUsed(t testing.TB, key access.Secret) {
 	t.Helper()
-	p := e.keyPrincipal(t, key)
-	if err := e.authn.RecordUse(t.Context(), p); err != nil {
+	if err := e.authn.RecordUse(t.Context(), e.keyPrincipal(t, key)); err != nil {
 		t.Fatalf("RecordUse: %v", err)
 	}
-	return p
 }
 
 // liveTokens is every live invite token as stored.

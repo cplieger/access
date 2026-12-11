@@ -58,7 +58,7 @@ func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
 	s.logger().Info("account: sweep started")
 	s.held.Store(nil)
-	sessions, _ := s.sweepSessions(ctx, now) // logged inside; a tick retries
+	sessions := s.sweepSessions(ctx, now)
 	if ctx.Err() != nil {
 		return
 	}
@@ -183,15 +183,15 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 // each call's EventSessionsExpired before the next call. It calls again
 // while a call returns a full batch; a failed call or an ended ctx ends the
 // leg, earlier calls' events standing. It returns how many sessions it
-// deleted, and the store's or ctx's error when it ended before a short batch.
-func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error) {
+// deleted; a failed call is logged here and the next tick retries.
+func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 	deleted := 0
 	for {
 		p := s.applyPolicyLogged(ctx, true)
 		refs, err := s.store.CleanupExpiredSessions(ctx, now, p.Timeouts, MaxSweepBatch)
 		if err != nil {
 			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errclass.Of(err))
-			return deleted, err
+			return deleted
 		}
 		deleted += len(refs)
 		events := sessionsExpired(refs, now)
@@ -199,13 +199,13 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error)
 			s.deliver(events[i])
 		}
 		if len(refs) < MaxSweepBatch {
-			return deleted, nil
+			return deleted
 		}
 		if s.hooks.betweenSessionCalls != nil {
 			s.hooks.betweenSessionCalls(ctx)
 		}
-		if err := ctx.Err(); err != nil {
-			return deleted, err
+		if ctx.Err() != nil {
+			return deleted
 		}
 	}
 }
