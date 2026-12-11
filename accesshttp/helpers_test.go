@@ -240,7 +240,7 @@ func requestFor(rt Route, id, body string, cookies ...*http.Cookie) *http.Reques
 	return requestAt(testOrigin, strings.ReplaceAll(rt.Path, "{id}", id), rt, body, cookies...)
 }
 
-// requiredQueries is the query a route answers auth_bad_request without,
+// requiredQueries is the query a route answers bad_query without,
 // which every request requestAt builds for it carries.
 var requiredQueries = map[string]string{"authAdminSSOReadiness": "mode=for_linked"}
 

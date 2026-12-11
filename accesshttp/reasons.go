@@ -24,15 +24,16 @@ const (
 	ReasonProvisioningDisabled    = "provisioning_disabled"
 	ReasonNotAdmitted             = "not_admitted"
 	ReasonConfirmRequired         = "confirm_required"         // auth_oidc_failed: the pending link needs a new provider sign-in
-	ReasonTrailingData            = "trailing_data"            // auth_bad_request: data after the JSON value
-	ReasonMalformedJSON           = "malformed_json"           // auth_bad_request: the body is not one JSON value, repeats a member name or holds invalid UTF-8
-	ReasonContentType             = "content_type"             // auth_bad_request: the body is not application/json
-	ReasonBody                    = "body"                     // auth_bad_request: the body is unreadable or not an object
-	ReasonUnknownField            = "unknown_field"            // auth_bad_request: a key the request type lacks
-	ReasonTokenInQuery            = "token_in_query"           // auth_bad_request: a token route got a token in its URL
+	ReasonTrailingData            = "trailing_data"            // bad_body: data after the JSON value
+	ReasonMalformedJSON           = "malformed_json"           // bad_body: the body is not one JSON value, repeats a member name or holds invalid UTF-8
+	ReasonContentType             = "content_type"             // unsupported_media_type: the body is not application/json
+	ReasonBody                    = "body"                     // bad_body: the body is unreadable; invalid_body: it is not an object
+	ReasonUnknownField            = "unknown_field"            // invalid_body: a key the request type lacks
+	ReasonTokenInQuery            = "token_in_query"           // bad_query: a token route got a token in its URL
+	ReasonRegistrationFull        = "full"                     // auth_registration_closed: sign-up is open but at its cap
 	ReasonEnrolNeedsKnownDevice   = "enrol_needs_known_device" // auth_second_factor_required at a password sign-in
 	ReasonNoUsableMethod          = "no_usable_method"         // auth_forbidden: the app allows no next step
-	// ReasonSecondFactorProofRequired is auth_bad_request: a change that
+	// ReasonSecondFactorProofRequired is invalid_body: a change that
 	// needs a current second factor carried none.
 	ReasonSecondFactorProofRequired = "second_factor_proof_required"
 	ReasonLastSecondFactor          = "last_second_factor"  // auth_last_method: the rule needs the factor kept
@@ -41,7 +42,7 @@ const (
 	// ReasonEnableWithoutSecondFactor is auth_second_factor_required: an
 	// admin turning the rule on holds no usable second factor.
 	ReasonEnableWithoutSecondFactor = "enable_without_second_factor"
-	// ReasonMixedCredentials is auth_bad_request: a session cookie and a
+	// ReasonMixedCredentials is bad_request: a session cookie and a
 	// Bearer credential on one request.
 	ReasonMixedCredentials = failreason.MixedCredentials
 	// ReasonFullSignIn is auth_recent_auth_required: the action needs a
@@ -62,7 +63,7 @@ var ownReasons = []string{
 	ReasonFlowInvalid, ReasonExchangeFailed, ReasonTokenInvalid, ReasonNonceMismatch,
 	ReasonProvisioningDisabled, ReasonNotAdmitted, ReasonConfirmRequired,
 	ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
-	ReasonUnknownField, ReasonTokenInQuery, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
+	ReasonUnknownField, ReasonTokenInQuery, ReasonRegistrationFull, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
 	ReasonEnableWithoutSecondFactor, ReasonMixedCredentials, ReasonFullSignIn,
 	ReasonOIDCAssurance, ReasonOIDCMultiFactorUnset,
@@ -77,9 +78,9 @@ const providerErrorPrefix = "provider_error:"
 // CodeReasons, UsernameReasons, TextErrors and LogFilterReasons, and access's
 // OriginRejections.
 // Two families stay open and are not listed: "provider_error:" followed by
-// an IdP's error code on auth_oidc_failed, and on auth_bad_request the name
-// of the body field, path value or query key that was refused; the
-// refusals of the body or URL as a whole are listed.
+// an IdP's error code on auth_oidc_failed, and the name of the refused body
+// member on invalid_body or query key on bad_query; the refusals of the
+// body or URL as a whole are listed.
 func Reasons() []string {
 	all := append([]string{}, ownReasons...)
 	for _, r := range access.PasswordRejections() {

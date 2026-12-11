@@ -24,7 +24,7 @@ const (
 func (g *Gate) auditUnauthenticated(r *http.Request, err error, code access.Code) {
 	e := access.AuditEvent{Kind: kindFailure}
 	switch code {
-	case access.CodeAuthRequired, access.CodeUnavailable, access.CodeHTTPSRequired:
+	case access.CodeAuthRequired, access.CodeAccountsUnavailable, access.CodeHTTPSRequired:
 		return
 	default:
 		// Only a custom verifier's refusal carries no reason.

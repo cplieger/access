@@ -340,7 +340,7 @@ describe("withStepUp: OIDC", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [START]: refusal(400, "auth_bad_request", "redirect_too_long"),
+      [START]: refusal(400, "invalid_body", "redirect_too_long"),
     });
     const out = await run(s, { prompt: choose("oidc"), navigate });
     expect(out).toMatchObject({ kind: "step-up-failed", error: { status: 400 } });
@@ -370,10 +370,10 @@ describe("withStepUp: no step-up", () => {
 
   it("fails without a prompt when the account's methods cannot be read", async () => {
     const prompt = choose("password");
-    const s = fakeServer({ [ACTION]: recent, [ME]: refusal(503, "auth_unavailable") });
+    const s = fakeServer({ [ACTION]: recent, [ME]: refusal(503, "accounts_unavailable") });
     expect(await run(s, { prompt })).toMatchObject({
       kind: "step-up-failed",
-      error: { status: 503, code: "auth_unavailable" },
+      error: { status: 503, code: "accounts_unavailable" },
     });
     expect(prompt).not.toHaveBeenCalled();
   });

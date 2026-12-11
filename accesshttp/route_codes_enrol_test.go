@@ -187,8 +187,8 @@ func addRecoveryStepScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, right)
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, right)
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return post(t, e, e.recoveryTicket(t, "alice"), "7K3M")
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -210,7 +210,7 @@ func addPendingTOTPScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(totpOn, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(totpOn, beginOwn)
 	out[scenarioKey{begin, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return beginOf(t, e, "not-a-ticket")
 	}}
@@ -239,8 +239,8 @@ func addPendingTOTPScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = closing(totpOn, finishOwn)
-	out[scenarioKey{finishRoute, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = closing(totpOn, finishOwn)
+	out[scenarioKey{finishRoute, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return finishOf(t, e, "12345")
 	}}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -271,7 +271,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(opts, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(opts, beginOwn)
 	out[scenarioKey{begin, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
 		return beginOf(t, e, "not-a-ticket")
 	}}
@@ -307,7 +307,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(opts, trustLimits), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
 	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.holdBudget(t) })}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
 		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
 	})}

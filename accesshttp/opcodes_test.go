@@ -280,30 +280,31 @@ func producedReason(code access.Code, r string) (string, bool) {
 	case code == access.CodeOIDCFailed && strings.HasPrefix(r, providerErrorPrefix):
 		return familyProvider, true
 	case strings.Contains(r, unresolved) || !fixedReasons[r]:
-		return familyField, code == access.CodeBadRequest
+		return familyField, slices.Contains(familyCode[familyField], code)
 	}
 	return r, true
 }
 
-// familyCode is the one code each open family reaches.
-var familyCode = map[string]access.Code{
-	familyField:    access.CodeBadRequest,
-	familyProvider: access.CodeOIDCFailed,
-	familyPolicy:   access.CodeForbidden,
+// familyCode is the codes each open family reaches.
+var familyCode = map[string][]access.Code{
+	familyField:    {access.CodeInvalidBody, access.CodeBadQuery},
+	familyProvider: {access.CodeOIDCFailed},
+	familyPolicy:   {access.CodeForbidden},
 }
 
 // admitsProduced reports whether rs holds r, producedReason's key for
 // code: the reason listed, or its family's code marked open.
 func (rs reasonSet) admitsProduced(code access.Code, r string) bool {
 	if fc, isFamily := familyCode[r]; isFamily {
-		return rs.open && fc == code
+		return rs.open && slices.Contains(fc, code)
 	}
 	return slices.Contains(rs.listed, r)
 }
 
 // admits reports whether code may carry r at run time on a route with
-// rs: r listed, or, with rs open, r in its code's family: a field's name
-// on auth_bad_request, an IdP's error code on auth_oidc_failed, and any
+// rs: r listed, or, with rs open, r in its code's family: a member's name
+// on invalid_body or a key's on bad_query, an IdP's error code on
+// auth_oidc_failed, and any
 // Policy's reason on auth_forbidden.
 func (rs reasonSet) admits(code access.Code, r string) bool {
 	if slices.Contains(rs.listed, r) {
@@ -317,7 +318,7 @@ func (rs reasonSet) admits(code access.Code, r string) bool {
 		return true
 	case access.CodeOIDCFailed:
 		return strings.HasPrefix(r, providerErrorPrefix)
-	case access.CodeBadRequest:
+	case access.CodeInvalidBody, access.CodeBadQuery:
 		return !fixedReasons[r]
 	default:
 		return false
@@ -387,12 +388,10 @@ var refutedReasons = func() []refutedReason {
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
 		"authAdminOIDCUnlink")
-	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+	add(access.CodeInvalidBody, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
-	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authOIDCStartConfirm")
-	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong",
-		"authOIDCStartRecover")
 	return out
 }()
 
@@ -418,6 +417,8 @@ var refuted = []struct {
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
 	{route: "authOIDCStartRecover", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartRecover's request is the recovery intent with no session, user, invite or subject, which checkBegin accepts"},
+	{route: "authOIDCStartRecover", code: access.CodeInvalidBody, invariant: "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
+	{route: "authAdminSSOReadiness", code: access.CodeInvalidBody, invariant: "serveAdminSSOReadiness refuses a mode account.ParseSSOMode rejects before it calls SSOReadiness, so SSOReadiness's ErrUnknownSSOMode arm cannot fire there"},
 	{route: "authLoginCode", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authLoginSecondPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authLoginSetPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
@@ -466,9 +467,9 @@ const noPendRefuted = "the finish's sessionOp sets no pend, and only op.pend giv
 const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only op.replaces sends heldBack to replaceTicket, so its ended-ticket refusal cannot fire there"
 
 var producerErrors = map[string]error{
-	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
-	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
-	modulePath + "/accesshttp.requestError":              &requestError{reason: "x"},
+	modulePath + "/accesshttp.errMethodNotAllowed": errMethodNotAllowed,
+	modulePath + "/accesshttp.errCrossOrigin":      errCrossOrigin,
+	requestErrorType:                                     &requestError{code: access.CodeBadBody, reason: "x"},
 	modulePath + ".ErrRecentAuthRequired":                access.ErrRecentAuthRequired,
 	modulePath + ".ErrUnauthenticated":                   access.ErrUnauthenticated,
 	modulePath + ".ErrAccountDisabled":                   access.ErrAccountDisabled,
@@ -645,7 +646,7 @@ const (
 // The families of reasons a route does not fix, as a
 // produced reason's key.
 const (
-	familyField    = "\x00field"    // auth_bad_request naming a field, path value or query key
+	familyField    = "\x00field"    // invalid_body naming a member, bad_query naming a query key
 	familyProvider = "\x00provider" // auth_oidc_failed carrying an IdP's error code
 	familyPolicy   = "\x00policy"   // auth_forbidden carrying the Policy's reason
 )
@@ -1659,12 +1660,19 @@ func (p *producers) fieldList(vals []fieldVal) *fieldList {
 // auth_recent_auth_required and auth_https_required.
 const reasonedType = modulePath + "/internal/failreason.reasoned"
 
+// requestErrorType is accesshttp's transport refusal, whose code and reason
+// fields both reach classify's answer.
+const requestErrorType = modulePath + "/accesshttp.requestError"
+
 // bearingField reports whether obj's string field name reaches classify's
 // Reason: the wrapper's reason, or a leaf's field whose placeholder the
 // Reason carries.
 func (p *producers) bearingField(obj types.Object, name string) bool {
-	if qualified(obj) == reasonedType {
+	switch qualified(obj) {
+	case reasonedType:
 		return name == "reason"
+	case requestErrorType:
+		return name == "reason" || name == "code"
 	}
 	k := qualified(obj) + "." + name
 	if b, ok := p.bearing[k]; ok {
@@ -1706,8 +1714,12 @@ func buildLeaf(obj types.Object, fields map[string]string) (error, bool) {
 	if !ok || len(fields) == 0 {
 		return tmpl, ok
 	}
-	if qualified(obj) == modulePath+"/accesshttp.requestError" {
-		return &requestError{reason: fields["reason"]}, true
+	if qualified(obj) == requestErrorType {
+		re := &requestError{code: access.CodeBadBody, reason: fields["reason"]}
+		if code := access.Code(fields["code"]); access.StatusOf(code) != 0 {
+			re.code = code
+		}
+		return re, true
 	}
 	v := reflect.ValueOf(tmpl)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {

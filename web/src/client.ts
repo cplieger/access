@@ -258,8 +258,8 @@ export interface AuthClient {
   keys(): Promise<ApiResult<readonly KeyView[]>>;
   /**
    * A label another unexpired key of the user carries, compared after NFC and
-   * case folding, is auth_key_label_taken; an empty one is auth_bad_request
-   * with reason label_empty.
+   * case folding, is auth_key_label_taken; an empty one is invalid_body with
+   * reason label_empty.
    */
   createKey(r: NewKeyRequest): Promise<ApiResult<KeyCreatedResponse>>;
   /** The label follows createKey's rule; the key's own label is free, so a key can be recased. */

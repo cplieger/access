@@ -155,14 +155,14 @@ func TestRouteAuthAdminUserCreate(t *testing.T) {
 // TestCreateUserRefusesPassword pins the security standard's rule 6.4 and
 // ASVS 5.0 V6.4.6 (an administrator never chooses a user's password): a
 // password member in authAdminUserCreate's body is refused 400
-// auth_bad_request, reason unknown_field, and no account is made.
+// invalid_body, reason unknown_field, and no account is made.
 func TestCreateUserRefusesPassword(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
 	rt := e.route(t, "authAdminUserCreate")
 	got, _, _ := e.refusalOf(t, rt, e.post(t, "authAdminUserCreate", `{"username":"carol","password":"`+testPassword+`","role":"user"}`, cookie))
-	if got.Code != access.CodeBadRequest || got.Reason != ReasonUnknownField {
-		t.Errorf("a create naming a password = %s %q, want auth_bad_request unknown_field", got.Code, got.Reason)
+	if got.Code != access.CodeInvalidBody || got.Reason != ReasonUnknownField {
+		t.Errorf("a create naming a password = %s %q, want invalid_body unknown_field", got.Code, got.Reason)
 	}
 	if _, found, err := e.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
 		t.Errorf("UserByUsername(carol) = %t, %v; want no account made", found, err)
@@ -221,7 +221,7 @@ func TestRouteAuthAdminInvite(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
 		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user","hours":-1}`, cookie))
-		if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != ReasonTTLNegative || len(e.liveTokens(t)) != 0 {
+		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != ReasonTTLNegative || len(e.liveTokens(t)) != 0 {
 			t.Errorf("reason %q, %d live tokens; want %s and none", got.Reason, len(e.liveTokens(t)), ReasonTTLNegative)
 		}
 	})
@@ -519,7 +519,7 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 	})
 	t.Run("bad_key_query", func(t *testing.T) {
 		for _, q := range []string{"key=0", "key=-1", "key=x", "key=1&key=2"} {
-			if got := e.requireRefused(t, users(q), access.CodeBadRequest); got.Reason != "key" {
+			if got := e.requireRefused(t, users(q), access.CodeBadQuery); got.Reason != "key" {
 				t.Errorf("%s: reason %q, want key", q, got.Reason)
 			}
 		}
@@ -634,7 +634,7 @@ func TestRulesReloadInvalidHTTP(t *testing.T) {
 	errorsBefore := countLevel(e, slog.LevelError)
 	failOpen.Store(true)
 	w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))
-	e.requireRefused(t, w, access.CodeUnavailable)
+	e.requireRefused(t, w, access.CodeAccountsUnavailable)
 	if n := countLevel(e, slog.LevelError) - errorsBefore; n != 1 {
 		t.Errorf("%d ERROR logs, want one", n)
 	}
@@ -794,7 +794,7 @@ func TestAdminSecurityLog(t *testing.T) {
 			refusals[raw] = "oldest_first"
 		}
 		for raw, reason := range refusals {
-			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadRequest); got.Reason != reason {
+			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason != reason {
 				t.Errorf("%s: reason %q, want %q", raw, got.Reason, reason)
 			}
 		}

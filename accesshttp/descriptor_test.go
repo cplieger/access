@@ -126,7 +126,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 }
 
 func TestCodesOrder(t *testing.T) {
-	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable}
+	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
 	refusals := map[Class][]access.Code{
 		ClassSession:       {access.CodePersonRequired},
 		ClassRecentAuth:    {access.CodePersonRequired, access.CodeRecentAuthRequired},
@@ -157,10 +157,16 @@ func TestCodesOrder(t *testing.T) {
 			}
 			body := d.Request != nil || s.cer != ceremonyNone
 			if body {
-				want = append(want, access.CodeBodyTooLarge, access.CodeBadRequest)
+				want = append(want, access.CodeBodyTooLarge, access.CodeUnsupportedMediaType, access.CodeBadBody)
 			}
-			if s.pathID != pathNone || (d.Query != nil && d.Kind == KindJSON) {
-				want = append(want, access.CodeBadRequest)
+			if d.Request != nil {
+				want = append(want, access.CodeInvalidBody)
+			}
+			if s.pathID != pathNone {
+				want = append(want, access.CodeNotFound)
+			}
+			if d.Query != nil && d.Kind == KindJSON {
+				want = append(want, access.CodeBadQuery)
 			}
 			for _, c := range want {
 				if !slices.Contains(d.Codes, c) {
@@ -173,13 +179,13 @@ func TestCodesOrder(t *testing.T) {
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
-			t.Errorf("%s lists auth_body_too_large with no body", name)
+			t.Errorf("%s lists body_too_large with no body", name)
 		}
 	}
 	for _, name := range []string{"authOIDCStartSignIn", "authOIDCCallback"} {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if !slices.Contains(d.Codes, access.CodeRateLimited) {
-			t.Errorf("%s Codes %v: want auth_rate_limited", name, d.Codes)
+			t.Errorf("%s Codes %v: want rate_limited", name, d.Codes)
 		}
 	}
 }
@@ -415,9 +421,9 @@ func (as answers) reasons() map[access.Code]reasonSet {
 // TestRouteReasons: under both key-scope settings, every
 // code a route answers carries a listed Reason ("" for none) or an open
 // mark, every listed one is a Reason access fixes (Reasons), and only the
-// three families a route cannot fix are open: auth_bad_request on a route
-// that names a refused field, path value or query key, auth_oidc_failed on
-// the callback, and auth_forbidden.
+// families a route cannot fix are open: invalid_body on a route with a
+// body, whose refused member it names, bad_query on one with a query,
+// auth_oidc_failed on the callback, and auth_forbidden.
 func TestRouteReasons(t *testing.T) {
 	for _, dc := range scopeConfigs {
 		for i := range specs {
@@ -439,10 +445,10 @@ func TestRouteReasons(t *testing.T) {
 					}
 				}
 			}
-			namesField := s.request != nil || s.pathID != pathNone || s.query != nil && !s.redirect
 			want := map[access.Code]bool{
-				access.CodeBadRequest: namesField,
-				access.CodeOIDCFailed: s.name == "authOIDCCallback",
+				access.CodeInvalidBody: s.request != nil,
+				access.CodeBadQuery:    s.query != nil && !s.redirect,
+				access.CodeOIDCFailed:  s.name == "authOIDCCallback",
 			}
 			for code, rs := range reasons {
 				if code != access.CodeForbidden && rs.open != want[code] {

@@ -2,6 +2,45 @@
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## Upgrading to v1.0.0-dev.31
+
+This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Read the fleet's transport codes
+
+`auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason now answers:
+
+| Reason or refusal | Old code | New code |
+| --- | --- | --- |
+| `mixed_credentials` | `auth_bad_request` | `bad_request` |
+| `content_type` | `auth_bad_request` | `unsupported_media_type` (415) |
+| `body` (an unreadable body), `malformed_json`, `trailing_data` | `auth_bad_request` | `bad_body` |
+| `body` (a JSON value that is not an object), `unknown_field` | `auth_bad_request` | `invalid_body` |
+| a body member's name (missing, mistyped or empty), `redirect_too_long`, `ttl_too_long`, `ttl_negative`, `expiry_invalid`, `current_password_required`, `no_change`, `second_factor_proof_required`, `label_*` and `display_name_*` | `auth_bad_request` | `invalid_body` |
+| a malformed code (reason `code` or `current_code`), an unknown single sign-on mode on `authAdminSSOApply` | `auth_bad_request` | `invalid_body` |
+| `token_in_query`, a query key's name, `log_limit`, `log_kind`, `log_id`, `log_range`, an unknown mode on `authAdminSSOReadiness` | `auth_bad_request` | `bad_query` |
+| the path value (reason `id`) | `auth_bad_request` | `not_found`, with no reason |
+| a body past its cap | `auth_body_too_large` | `body_too_large` |
+| an unknown resource, a path no gate row has | `auth_not_found` | `not_found` |
+| a method the route does not serve | `auth_method_not_allowed` | `method_not_allowed` |
+| a limiter refusal | `auth_rate_limited` | `rate_limited` |
+
+- In Go, `access.CodeBadRequest` is `bad_request` and answers only `mixed_credentials`. Use `access.CodeBadBody`, `access.CodeInvalidBody`, `access.CodeBadQuery` and `access.CodeUnsupportedMediaType` for the others.
+- `access.CodeBodyTooLarge`, `access.CodeNotFound`, `access.CodeMethodNotAllowed` and `access.CodeRateLimited` keep their names and take the new values.
+- `access.CodeInternalError`, `internal_error` (500), joins the code table.
+
+### 2. Read `accounts_unavailable`
+
+Match `accounts_unavailable` where you matched `auth_unavailable`, and rename `access.CodeUnavailable` to `access.CodeAccountsUnavailable`. Its status, its `Retry-After` and its uncounted attempt are unchanged.
+
+### 3. Read one registration code
+
+Match `auth_registration_closed` where you matched `auth_registration_full`, and drop `access.CodeRegistrationFull`. Its reason `full` says sign-up is open but at its cap of waiting accounts; with no reason, sign-up is off.
+
+### 4. Expect a refused path value to answer `not_found`
+
+A path value outside its grammar, such as a key ID that is not a positive decimal, answers 404 `not_found` with no reason, where it answered 400 `auth_bad_request` with reason `id`.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

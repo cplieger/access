@@ -21,6 +21,7 @@
   "body",
   "unknown_field",
   "token_in_query",
+  "full",
   "enrol_needs_known_device",
   "no_usable_method",
   "second_factor_proof_required",

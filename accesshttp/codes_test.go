@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -37,19 +39,19 @@ var accountSentinels = []struct {
 	{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: account.ReasonAdminTarget}, code: access.CodeForbidden},
 	{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: access.CodeRateLimited},
 	{name: "hash_busy", err: access.ErrHashBusy, code: access.CodeBusy},
-	{name: "backend", err: access.ErrAuthBackend, code: access.CodeUnavailable},
-	{name: "service_closed", err: account.ErrServiceClosed, code: access.CodeUnavailable},
-	{name: "no_owner", err: account.ErrNoOwner, code: access.CodeUnavailable},
-	{name: "not_single_user", err: account.ErrNotSingleUser, code: access.CodeUnavailable},
-	{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: access.CodeUnavailable},
-	{name: "ttl_too_long", err: account.ErrTTLTooLong, code: access.CodeBadRequest},
-	{name: "ttl_negative", err: account.ErrTTLNegative, code: access.CodeBadRequest},
-	{name: "no_change", err: account.ErrNoChange, code: access.CodeBadRequest},
-	{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: access.CodeBadRequest},
-	{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: access.CodeBadRequest},
-	{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: access.CodeBadRequest},
-	{name: "text", err: &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong}, code: access.CodeBadRequest},
-	{name: "log_filter", err: &account.LogFilterError{Reason: account.ReasonLogKind}, code: access.CodeBadRequest},
+	{name: "backend", err: access.ErrAuthBackend, code: access.CodeAccountsUnavailable},
+	{name: "service_closed", err: account.ErrServiceClosed, code: access.CodeAccountsUnavailable},
+	{name: "no_owner", err: account.ErrNoOwner, code: access.CodeAccountsUnavailable},
+	{name: "not_single_user", err: account.ErrNotSingleUser, code: access.CodeAccountsUnavailable},
+	{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: access.CodeAccountsUnavailable},
+	{name: "ttl_too_long", err: account.ErrTTLTooLong, code: access.CodeInvalidBody},
+	{name: "ttl_negative", err: account.ErrTTLNegative, code: access.CodeInvalidBody},
+	{name: "no_change", err: account.ErrNoChange, code: access.CodeInvalidBody},
+	{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: access.CodeInvalidBody},
+	{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: access.CodeInvalidBody},
+	{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: access.CodeInvalidBody},
+	{name: "text", err: &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong}, code: access.CodeInvalidBody},
+	{name: "log_filter", err: &account.LogFilterError{Reason: account.ReasonLogKind}, code: access.CodeBadQuery},
 	{name: "username_invalid", err: &account.UsernameError{Reason: account.ReasonTooLong}, code: access.CodeUsernameInvalid},
 	{name: "username_taken", err: account.ErrUsernameTaken, code: access.CodeUsernameTaken},
 	{name: "key_label_taken", err: account.ErrKeyLabelTaken, code: access.CodeKeyLabelTaken},
@@ -82,9 +84,9 @@ var accountSentinels = []struct {
 	{name: "not_found", err: account.ErrNotFound, code: access.CodeNotFound},
 	{name: "code_invalid", err: account.ErrCodeInvalid, code: access.CodeCodeInvalid},
 	{name: "code_refused", err: &account.CodeError{Reason: account.ReasonCodeReused}, code: access.CodeCodeInvalid},
-	{name: "code_malformed", err: &account.MalformedError{Field: "code"}, code: access.CodeBadRequest},
-	{name: "code_malformed_sentinel", err: account.ErrCodeMalformed, code: access.CodeBadRequest},
-	{name: "proof_required", err: account.ErrSecondFactorProofRequired, code: access.CodeBadRequest},
+	{name: "code_malformed", err: &account.MalformedError{Field: "code"}, code: access.CodeInvalidBody},
+	{name: "code_malformed_sentinel", err: account.ErrCodeMalformed, code: access.CodeInvalidBody},
+	{name: "proof_required", err: account.ErrSecondFactorProofRequired, code: access.CodeInvalidBody},
 	{name: "last_second_factor", err: account.ErrLastSecondFactor, code: access.CodeLastMethod},
 	{name: "owner_needs_break_glass", err: account.ErrOwnerNeedsBreakGlass, code: access.CodeLastMethod},
 	{name: "second_factor_held", err: account.ErrSecondFactorHeld, code: access.CodeSecondFactorRequired},
@@ -97,10 +99,10 @@ var accountSentinels = []struct {
 	{name: "second_factor_unavailable", err: account.ErrSecondFactorUnavailable, code: access.CodeSecondFactorUnavailable},
 	{name: "totp_disabled", err: account.ErrTOTPDisabled, code: access.CodeTOTPDisabled},
 	{name: "registration_closed", err: account.ErrRegistrationClosed, code: access.CodeRegistrationClosed},
-	{name: "registration_full", err: account.ErrRegistrationFull, code: access.CodeRegistrationFull},
+	{name: "registration_full", err: account.ErrRegistrationFull, code: access.CodeRegistrationClosed},
 	{name: "sso_only", err: account.ErrSSOOnly, code: access.CodeSSOOnly},
 	{name: "sso_linked", err: account.ErrSSOLinked, code: access.CodeSSOOnly},
-	{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: access.CodeBadRequest},
+	{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: access.CodeInvalidBody},
 	{name: "not_admitted", err: account.ErrNotAdmitted, code: access.CodeForbidden},
 	{name: "provisioning_disabled", err: account.ErrProvisioningDisabled, code: access.CodeForbidden},
 }
@@ -113,7 +115,7 @@ var finishFailure = map[ceremony]access.Code{ceremonyAssertion: access.CodeAsser
 // exported Err* values and the types whose Is method matches one, and this
 // file for accountSentinels' rows. Each Err* has a row, as itself or as a
 // type matching it, with the code classify gives it, so a new account
-// sentinel cannot reach the census unlisted and answer auth_unavailable.
+// sentinel cannot reach the census unlisted and answer accounts_unavailable.
 func TestAccountSentinelsCoverAccount(t *testing.T) {
 	t.Parallel()
 	names, err := filepath.Glob("../account/*.go")
@@ -284,7 +286,7 @@ func (bc *boundaryCase) run(t *testing.T) (got access.Code, breaks int) {
 // boundaryCases are rt's guard cases, one per census and fault principal
 // the guard refuses, and its transport cases, each on a principal that
 // passes the guard: a wrong method, a cross-origin request, a body that is
-// not JSON and one past its cap, a malformed path value, a token in the
+// not JSON, unreadable, not an object or past its cap, a malformed path value, a token in the
 // query, a repeated declared query key, and a limiter refusal, where rt
 // has each.
 func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
@@ -322,18 +324,26 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 		})
 	}
 	if limit := bodyLimit(s); limit > 0 {
-		add("body_not_json", access.CodeBadRequest, func() *http.Request {
+		add("body_not_json", access.CodeUnsupportedMediaType, func() *http.Request {
 			r := as(pass, path, body)
 			r.Header.Set("Content-Type", "text/plain")
 			return r
 		})
+		add("body_unreadable", access.CodeBadBody, func() *http.Request {
+			r := as(pass, path, body)
+			r.Body = readCloser{iotest.ErrReader(errors.New("connection reset"))}
+			return r
+		})
 		add("body_too_large", access.CodeBodyTooLarge, func() *http.Request { return as(pass, path, longBody(limit+1)) })
 	}
+	if s.request != nil {
+		add("body_not_object", access.CodeInvalidBody, func() *http.Request { return as(pass, path, `[]`) })
+	}
 	if bad, ok := malformedPathValue[s.pathID]; ok {
-		add("path_value", access.CodeBadRequest, func() *http.Request { return as(pass, bad, body) })
+		add("path_value", access.CodeNotFound, func() *http.Request { return as(pass, bad, body) })
 	}
 	if s.tokenBody {
-		add("token_in_query", access.CodeBadRequest, func() *http.Request {
+		add("token_in_query", access.CodeBadQuery, func() *http.Request {
 			r := as(pass, path, body)
 			r.URL.RawQuery = "token=" + "not-a-token"
 			return r
@@ -341,7 +351,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 	}
 	if rt.Query != nil && rt.Kind == KindJSON {
 		key, _, _ := strings.Cut(rt.Query.Field(0).Tag.Get("json"), ",")
-		add("query_repeated", access.CodeBadRequest, func() *http.Request {
+		add("query_repeated", access.CodeBadQuery, func() *http.Request {
 			r := as(pass, path, body)
 			r.URL.RawQuery = key + "=1&" + key + "=2"
 			return r
@@ -393,7 +403,7 @@ func (c *census) passing(t *testing.T, rt Route) *censusPrincipal {
 // boundary cases with their codes, every bypass principal it refuses, and,
 // on a principal its guard admits, its account call answering each
 // sentinel in turn; a sentinel whose code the route lists answers it, and
-// one it does not comes back auth_unavailable with one contract-break log.
+// one it does not comes back accounts_unavailable with one contract-break log.
 // The codes it answers with no contract break are its Codes exactly.
 func TestDescriptorCodes(t *testing.T) {
 	for _, set := range []bool{false, true} {
@@ -472,8 +482,8 @@ func (c *census) sweepSentinels(t *testing.T, rt Route, answered map[access.Code
 			if got != want || breaks != 0 {
 				t.Errorf("%s: answered %s with %d contract-break logs, want %s and none", sentinel.name, got, breaks, want)
 			}
-		case got != access.CodeUnavailable || breaks != 1:
-			t.Errorf("%s (unlisted %q): answered %s with %d contract-break logs, want auth_unavailable and one", sentinel.name, want, got, breaks)
+		case got != access.CodeAccountsUnavailable || breaks != 1:
+			t.Errorf("%s (unlisted %q): answered %s with %d contract-break logs, want accounts_unavailable and one", sentinel.name, want, got, breaks)
 		default:
 		}
 	}

@@ -131,15 +131,17 @@ func (h *Handler) fail(c *call, err error) {
 }
 
 // refusal maps err for c's route through routeError and audits it unless
-// it came before any credential was read; a contract break is logged at
-// ERROR and answered auth_unavailable.
+// it came before any credential was read or is an outage, which the
+// standard's rule 12.2 counts as no failed sign-in; a contract break is
+// logged at ERROR, audited, and answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	e, broken := routeError(err, c.spec.cer, c.desc.Codes)
+	outage := !broken && e.Code == access.CodeAccountsUnavailable
 	if broken {
 		h.logBreak(c, err, e.Code)
-		e = access.NewError(access.CodeUnavailable, "", err)
+		e = access.NewError(access.CodeAccountsUnavailable, "", err)
 	}
-	if !beforeCredential(c, err, e.Code) {
+	if !outage && !beforeCredential(c, err, e.Code) {
 		h.auditFailure(c, err, e)
 	}
 	return e
@@ -154,7 +156,7 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 	switch code {
 	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired:
 		return true
-	case access.CodeBadRequest, access.CodeBodyTooLarge:
+	case access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery, access.CodeUnsupportedMediaType, access.CodeNotFound, access.CodeBodyTooLarge:
 		return c.desc.Class == ClassPublic && malformed(err)
 	default:
 		return false

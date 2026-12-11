@@ -28,7 +28,7 @@ var wantOwnReasons = []string{
 	"flow_invalid", "exchange_failed", "token_invalid", "nonce_mismatch",
 	"provisioning_disabled", "not_admitted", "confirm_required",
 	"trailing_data", "malformed_json", "content_type", "body",
-	"unknown_field", "token_in_query", "enrol_needs_known_device", "no_usable_method",
+	"unknown_field", "token_in_query", "full", "enrol_needs_known_device", "no_usable_method",
 	// Proofs and second factors.
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",

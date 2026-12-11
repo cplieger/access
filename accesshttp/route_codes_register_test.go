@@ -70,15 +70,11 @@ func registerScenarios() map[scenarioKey]scenario {
 
 func addRegisterPasswordScenarios(out map[scenarioKey]scenario) {
 	const route = "authRegisterPassword"
-	open, approval := registration(account.RegistrationOpen), registration(account.RegistrationApproval)
+	open := registration(account.RegistrationOpen)
 	post := func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, registerBody(t, "carol", testPassword))
 	}
 	out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{arrange: post}
-	out[scenarioKey{route, access.CodeRegistrationFull}] = scenario{opts: with(approval, fullAt), arrange: func(t *testing.T, e *env) *http.Request {
-		e.waitingUser(t, "dave")
-		return post(t, e)
-	}}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(open, envOptions{edit: refuse(account.OpCreateUser)}), arrange: post}
 	out[scenarioKey{route, access.CodeSSOOnly}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
@@ -94,7 +90,7 @@ func addRegisterPasswordScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return post(t, e)
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(open, post)
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(open, post)
 	out[scenarioKey{route, access.CodeUsernameInvalid}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, registerBody(t, "", testPassword))
 	}}
@@ -115,10 +111,6 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, begin, jsonBody(t, RegisterPasskeyBeginRequest{Username: "carol"}))
 	}
 	out[scenarioKey{begin, access.CodeRegistrationClosed}] = scenario{opts: passkeys, arrange: beginOf}
-	out[scenarioKey{begin, access.CodeRegistrationFull}] = scenario{opts: with(passkeys, registration(account.RegistrationApproval), fullAt), arrange: func(t *testing.T, e *env) *http.Request {
-		e.waitingUser(t, "dave")
-		return beginOf(t, e)
-	}}
 	out[scenarioKey{begin, access.CodeForbidden}] = scenario{opts: with(open, envOptions{edit: refuse(account.OpCreateUser)}), arrange: beginOf}
 	out[scenarioKey{begin, access.CodeSSOOnly}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		if err := e.mem.SetSSOMode(t.Context(), account.SSOOnly); err != nil {
@@ -130,7 +122,7 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return beginOf(t, e)
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(open, beginOf)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(open, beginOf)
 	out[scenarioKey{begin, access.CodeUsernameInvalid}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, begin, jsonBody(t, RegisterPasskeyBeginRequest{Username: ""}))
 	}}
@@ -146,9 +138,6 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{opts: live, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol", nil, func() { mode.Store(int32(account.RegistrationOff)) })
 	}}
-	out[scenarioKey{route, access.CodeRegistrationFull}] = scenario{opts: with(passkeys, registration(account.RegistrationApproval), fullAt), arrange: func(t *testing.T, e *env) *http.Request {
-		return e.signUpFinish(t, "carol", nil, func() { e.waitingUser(t, "dave") })
-	}}
 	later := &atomic.Bool{}
 	out[scenarioKey{route, access.CodeForbidden}] = scenario{opts: with(open, envOptions{edit: func(c *account.Config) { c.Policy = laterRegistrationPolicy{refuse: later} }}), arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol", nil, func() { later.Store(true) })
@@ -160,7 +149,7 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 			}
 		})
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.signUpFinish(t, "carol", nil, func() { e.shutdown(t) })
 	}}
 	out[scenarioKey{route, access.CodeUsernameTaken}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
@@ -186,32 +175,84 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 // answers only a registration draft gives (the finish re-reads
 // the mode and re-checks the cap).
 func addRegistrationDraftScenarios(out map[scenarioKey]scenario) {
-	finishes := map[string]func(t *testing.T, e *env, ticket string, between func()) *http.Request{
-		"authPendingTOTPFinish": func(t *testing.T, e *env, ticket string, between func()) *http.Request {
-			r := e.pendingTOTPFinish(t, ticket)
-			between()
-			return r
-		},
-		"authPendingPasskeyFinish": func(t *testing.T, e *env, ticket string, between func()) *http.Request {
-			return e.pendingPasskeyFinish(t, ticket, nil, nil, between)
-		},
-	}
-	// draftRule is the rule with registration in a mode a scenario moves.
-	draftRule := func(mode *atomic.Int32) envOptions {
-		return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
-	}
-	for route, finishOf := range finishes {
+	for route, finishOf := range draftFinishes {
 		closed := &atomic.Int32{}
 		closed.Store(int32(account.RegistrationOpen))
 		out[scenarioKey{route, access.CodeRegistrationClosed}] = scenario{opts: draftRule(closed), arrange: func(t *testing.T, e *env) *http.Request {
 			return finishOf(t, e, e.registrationDraftTicket(t), func() { closed.Store(int32(account.RegistrationOff)) })
 		}}
-		full := &atomic.Int32{}
-		full.Store(int32(account.RegistrationApproval))
-		out[scenarioKey{route, access.CodeRegistrationFull}] = scenario{opts: draftRule(full), arrange: func(t *testing.T, e *env) *http.Request {
+	}
+}
+
+// draftRule is the rule with registration in a mode a scenario moves.
+func draftRule(mode *atomic.Int32) envOptions {
+	return with(requireRule, totpOn, fullAt, envOptions{owner: true, rules: func(r *account.Rules) { r.Registration = account.RegistrationMode(mode.Load()) }})
+}
+
+// draftFinishes builds each pending enrolment finish of a registration
+// draft's ticket, after between runs.
+var draftFinishes = map[string]func(t *testing.T, e *env, ticket string, between func()) *http.Request{
+	"authPendingTOTPFinish": func(t *testing.T, e *env, ticket string, between func()) *http.Request {
+		r := e.pendingTOTPFinish(t, ticket)
+		between()
+		return r
+	},
+	"authPendingPasskeyFinish": func(t *testing.T, e *env, ticket string, between func()) *http.Request {
+		return e.pendingPasskeyFinish(t, ticket, nil, nil, between)
+	},
+}
+
+// registrationFullScenarios drive each route that creates a signed-up
+// account to sign-up open at its waiting cap.
+func registrationFullScenarios() map[string]scenario {
+	approval := with(registration(account.RegistrationApproval), fullAt)
+	out := map[string]scenario{
+		"authRegisterPassword": {opts: approval, arrange: func(t *testing.T, e *env) *http.Request {
+			e.waitingUser(t, "dave")
+			return e.post(t, "authRegisterPassword", registerBody(t, "carol", testPassword))
+		}},
+		"authRegisterPasskeyBegin": {opts: with(passkeys, approval), arrange: func(t *testing.T, e *env) *http.Request {
+			e.waitingUser(t, "dave")
+			return e.post(t, "authRegisterPasskeyBegin", jsonBody(t, RegisterPasskeyBeginRequest{Username: "carol"}))
+		}},
+		"authRegisterPasskeyFinish": {opts: with(passkeys, approval), arrange: func(t *testing.T, e *env) *http.Request {
+			return e.signUpFinish(t, "carol", nil, func() { e.waitingUser(t, "dave") })
+		}},
+	}
+	for route, finishOf := range draftFinishes {
+		mode := &atomic.Int32{}
+		mode.Store(int32(account.RegistrationApproval))
+		out[route] = scenario{opts: draftRule(mode), arrange: func(t *testing.T, e *env) *http.Request {
 			return finishOf(t, e, e.registrationDraftTicket(t), func() { e.waitingUser(t, "dave") })
 		}}
 	}
+	return out
+}
+
+// TestRegistrationFullIsClosed is the standard's rule 1.15 on the wire:
+// sign-up open but at its cap answers auth_registration_closed with reason
+// full on every route that creates a signed-up account, and sign-up off
+// answers the same code with no reason.
+func TestRegistrationFullIsClosed(t *testing.T) {
+	t.Parallel()
+	for route, sc := range registrationFullScenarios() {
+		t.Run(route+"/full", func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, sc.opts)
+			got := e.requireRefused(t, do(e.route(t, route), sc.arrange(t, e)), access.CodeRegistrationClosed)
+			if got.Reason != "full" {
+				t.Errorf("reason %q, want full", got.Reason)
+			}
+		})
+	}
+	t.Run("authRegisterPassword/off", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{owner: true})
+		w := do(e.route(t, "authRegisterPassword"), e.post(t, "authRegisterPassword", registerBody(t, "carol", testPassword)))
+		if got := e.requireRefused(t, w, access.CodeRegistrationClosed); got.Reason != "" {
+			t.Errorf("reason %q, want none", got.Reason)
+		}
+	})
 }
 
 // laterRegistrationPolicy is RolePolicy until refuse is set, then refuses

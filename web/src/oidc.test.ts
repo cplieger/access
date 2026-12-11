@@ -41,12 +41,12 @@ describe("startOIDC", () => {
 
   it("returns the server's refusal", async () => {
     const s = fakeServer({
-      "POST /api/auth/oidc/start/stepup": refusal(400, "auth_bad_request", "redirect_too_long"),
+      "POST /api/auth/oidc/start/stepup": refusal(400, "invalid_body", "redirect_too_long"),
     });
     expect(await startOIDC(s.client, "stepup", `/${"a".repeat(512)}`)).toMatchObject({
       ok: false,
       status: 400,
-      code: "auth_bad_request",
+      code: "invalid_body",
     });
   });
 });
@@ -118,11 +118,11 @@ describe("confirmPendingLink", () => {
   });
 
   it("returns the not-found refusal of a pending identity that is gone", async () => {
-    const s = fakeServer({ "POST /api/auth/oidc/start/confirm": refusal(404, "auth_not_found") });
+    const s = fakeServer({ "POST /api/auth/oidc/start/confirm": refusal(404, "not_found") });
     expect(await confirmPendingLink(s.client, "S2l6UvVgV3m0Z-1qT3_fXA")).toMatchObject({
       ok: false,
       status: 404,
-      code: "auth_not_found",
+      code: "not_found",
     });
   });
 });

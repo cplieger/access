@@ -79,7 +79,7 @@ const (
 )
 
 // pathKey is the name of the path wildcard, which a route's path holds as
-// {id} and a refusal of its value names.
+// {id}.
 const pathKey = "id"
 
 // typ is the type the path value decodes to, the type of the call field
@@ -97,8 +97,9 @@ func (p pathID) typ() reflect.Type {
 
 // reasonSet is the Reason values one code can carry on a route: each of
 // listed, "" being the answer with none, and, when open, one the route
-// does not fix: a refused field's name on auth_bad_request,
-// an IdP's error code on auth_oidc_failed, the Policy's on auth_forbidden.
+// does not fix: a refused member's name on invalid_body or query key's on
+// bad_query, an IdP's error code on auth_oidc_failed, the Policy's on
+// auth_forbidden.
 type reasonSet struct {
 	listed []string
 	open   bool
@@ -277,9 +278,9 @@ func reasonStrings[R ~string](rs []R) []string {
 
 // oidcSessionStartAnswers are the link and step-up starts' answers: the
 // begin's redirect refusal, and no limiter charge.
-var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeUnavailable).
+var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 	with(access.CodeOIDCUnavailable, oidcOffReasons...).
-	with(access.CodeBadRequest, ReasonRedirectTooLong)
+	with(access.CodeInvalidBody, ReasonRedirectTooLong)
 
 // oidcOffReasons are auth_oidc_unavailable's reasons on every single
 // sign-on operation: none, or the multi-factor claim unset.
@@ -290,213 +291,218 @@ var oidcOffReasons = []string{"", ReasonOIDCMultiFactorUnset}
 // the transport add theirs. An operation that rereads its caller's session
 // or user answers ErrSessionGone, which maps to CodeSessionExpired.
 var opAnswers = map[string]answers{
-	"State": none(access.CodeUnavailable),
-	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
+	"State": none(access.CodeAccountsUnavailable),
+	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable).
+	"PasswordLogin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),
-	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
-		open(access.CodeBadRequest).
+	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+		open(access.CodeInvalidBody).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"SecondFactorPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
+	"SecondFactorPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
-	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid).
+	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
+	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
-		open(access.CodeBadRequest).
+		open(access.CodeInvalidBody).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonMethodLocked),
-	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasswordLoginDisabled, access.CodeBreachCheckUnavailable).
+	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasswordLoginDisabled, access.CodeBreachCheckUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodePasswordRejected, slices.Concat(passwordReasons, []string{string(access.PasswordIsTemporary)})...),
-	"SetCredentialPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
+	"SetCredentialPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"SetCredentialPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential),
-	"PendingTOTPBegin":           none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled),
-	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"SetCredentialPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential),
+	"PendingTOTPBegin":           none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled),
+	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly).
+		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden, account.ReasonSingleOwner).
-		open(access.CodeBadRequest).
+		open(access.CodeInvalidBody).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid),
-	"PendingPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
+	"PendingPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"PendingPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeDuplicateCredential, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly).
+		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
-	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"RegisterPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeBreachCheckUnavailable, access.CodeSSOOnly).
+		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"RegisterPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"RegisterPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeSSOOnly).
+		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden).
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodeOriginRefused, originReasons...),
-	"RegisterPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeSSOOnly, access.CodeRegistrationClosed, access.CodeRegistrationFull).
+	"RegisterPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed, access.CodeSSOOnly).
+		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden),
-	"StepUpCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
+	"StepUpCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeBadRequest).
+		open(access.CodeInvalidBody).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"BeginTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
+	"BeginTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonTOTPNeedsPassword),
-	"FinishTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
+	"FinishTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonTOTPNeedsPassword).
-		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
+		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked, account.ReasonCurrentCodeInvalid),
-	"RegenerateRecoveryCode": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeNotFound).
+	"RegenerateRecoveryCode": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
+		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"RemoveTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeNotFound).
+	"RemoveTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, "").
-		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
+		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked).
 		with(access.CodeLastMethod, ReasonLastSecondFactor, account.ReasonOwnerNeedsBreakGlass),
-	"PasskeyLoginBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable).
+	"PasskeyLoginBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
-	"Logout":             none(access.CodeHTTPSRequired, access.CodeUnavailable),
-	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
+	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
+	"Logout":             none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
+	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).
 		with(access.CodePasswordRejected, passwordReasons...),
-	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable).
+	"OIDCStart": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
-		with(access.CodeBadRequest, ReasonRedirectTooLong),
-	"AcceptInviteOIDCBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid).
+		with(access.CodeInvalidBody, ReasonRedirectTooLong),
+	"AcceptInviteOIDCBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"OIDCStartLink":   oidcSessionStartAnswers,
 	"OIDCStartStepUp": oidcSessionStartAnswers,
-	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeNotFound).
+	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
-	"OIDCStartRecover": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable).
+	"OIDCStartRecover": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
-	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
+	"OIDCFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRecentAuthRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound, access.CodePersonRequired).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
 		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
-	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
+	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		open(access.CodeForbidden, ReasonProvisioningDisabled, ReasonNotAdmitted, account.ReasonSingleOwner).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
+	"LinkPendingOIDCByAdmin": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
-	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodeNotFound).
+	"PendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
-	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
+	"LinkPendingOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeIdentityTaken, access.CodeAlreadyLinked, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, ReasonOIDCAssurance).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonNotAdmitted).
 		with(access.CodeOIDCFailed, ReasonConfirmRequired),
-	"UnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeLastMethod, access.CodeNotFound).
+	"UnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeLastMethod, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodePasswordLoginDisabled, access.CodeSSOOnly).
+	"StepUpPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodePasswordLoginDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeSecondFactorRequired, ReasonSecondFactorHeld),
-	"SetPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeBreachCheckUnavailable).
-		with(access.CodeBadRequest, ReasonCurrentPasswordRequired).
+	"SetPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable).
+		with(access.CodeInvalidBody, ReasonCurrentPasswordRequired).
 		with(access.CodePasswordRejected, passwordReasons...).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeUnavailable, access.CodeNotFound).
+	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeLastMethod, "", account.ReasonOwnerNeedsBreakGlass).
-		with(access.CodeBadRequest, ReasonCurrentPasswordRequired).
+		with(access.CodeInvalidBody, ReasonCurrentPasswordRequired).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"Me": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"Me": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"UpdateProfile": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"UpdateProfile": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		with(access.CodeBadRequest, textReason(account.TextFieldDisplayName, account.ReasonDisallowedCharacter), textReason(account.TextFieldDisplayName, account.ReasonTooLong)),
-	"StepUpPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeNotFound, access.CodeSSOOnly).
+		with(access.CodeInvalidBody, textReason(account.TextFieldDisplayName, account.ReasonDisallowedCharacter), textReason(account.TextFieldDisplayName, account.ReasonTooLong)),
+	"StepUpPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeNotFound, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOriginRefused, originReasons...),
-	"StepUpPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed, access.CodeSSOOnly).
+	"StepUpPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"Passkeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"Passkeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"PasskeyRegisterBegin": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeUnavailable, access.CodePasskeysUnavailable, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+	"PasskeyRegisterBegin": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOriginRefused, originReasons...).
-		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
+		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"PasskeyRegisterFinish": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeUnavailable, access.CodeDuplicateCredential, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
+	"PasskeyRegisterFinish": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeDuplicateCredential, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"RenamePasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
+	"RenamePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
+	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeLastMethod, "", ReasonLastSecondFactor).
-		open(access.CodeBadRequest, ReasonSecondFactorProofRequired).
+		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
-	"WebAuthnSignals": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodePasskeysUnavailable).
+	"WebAuthnSignals": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
-	"Sessions": none(access.CodeHTTPSRequired, access.CodeUnavailable),
-	"RenameSession": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
-		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RevokeSession":       none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound),
-	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeUnavailable),
-	"APIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"Sessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
+	"RenameSession": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
+	"RevokeSession":       none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
+	"RevokeOtherSessions": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
+	"APIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUnknownScope, access.CodeKeyLabelTaken).
+	"CreateAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUnknownScope, access.CodeKeyLabelTaken).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonExpiryAfterParent, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLineageTooDeep, account.ReasonOtherUser, account.ReasonPermissionNotAdmin, account.ReasonScopesNotSubset, account.ReasonTargetNotEligible).
-		with(access.CodeBadRequest, ReasonExpiryInvalid, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeKeyLabelTaken).
+		with(access.CodeInvalidBody, ReasonExpiryInvalid, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
+	"RenameAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeKeyLabelTaken).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
-		with(access.CodeBadRequest, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
-	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonEmpty), textReason(account.TextFieldLabel, account.ReasonTooLong)),
+	"RotateAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		open(access.CodeForbidden, account.ReasonKeyExpired),
-	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RevokeAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"Users": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"Users": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
-	"CreateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
+	"CreateUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"UpdateUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerRole, account.ReasonOwnerTarget, account.ReasonSingleOwner).
-		with(access.CodeBadRequest, ReasonNoChange),
-	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+		with(access.CodeInvalidBody, ReasonNoChange),
+	"DeleteUser": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonLastOwner, account.ReasonOwnerTarget),
-	"SetOwner": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"SetOwner": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonLastOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonOwnerTarget),
-	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound, access.CodeLastMethod).
+	"AdminUnlinkOIDC": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeLastMethod).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonOwnerTarget),
-	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeOIDCUnavailable).
+	"SSOReadiness": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeOIDCUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent).
-		with(access.CodeBadRequest, ""),
-	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+		with(access.CodeBadQuery, ""),
+	"ApplySSO": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeRecentAuthRequired, ReasonFullSignIn).
 		with(access.CodeForbidden, account.ReasonNotOwner, account.ReasonOwnerNeedsBreakGlass, account.ReasonRegistrationEnabled, account.ReasonSingleOwner).
-		with(access.CodeBadRequest, ""),
-	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeUsernameTaken).
+		with(access.CodeInvalidBody, ""),
+	"CreateInvite": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeUsernameTaken).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
-		with(access.CodeBadRequest, ReasonTTLNegative, ReasonTTLTooLong).
+		with(access.CodeInvalidBody, ReasonTTLNegative, ReasonTTLTooLong).
 		with(access.CodeUsernameInvalid, usernameReasons...),
-	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
-	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeNotFound).
+	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent),
-	"Tokens": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"Tokens": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden),
-	"SecurityLog": none(access.CodeHTTPSRequired, access.CodeUnavailable).
+	"SecurityLog": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden).
-		with(access.CodeBadRequest, account.ReasonLogID, account.ReasonLogKind, account.ReasonLogLimit, account.ReasonLogRange),
+		with(access.CodeBadQuery, account.ReasonLogID, account.ReasonLogKind, account.ReasonLogLimit, account.ReasonLogRange),
 }
 
 // guardAnswers is what a class's guard can answer: the Authenticator's
@@ -509,7 +515,7 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 	if c == ClassPublic {
 		return nil
 	}
-	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
+	as := none(access.CodeAuthRequired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable, access.CodeHTTPSRequired, access.CodeSessionExpired)
 	recent := none(access.CodeRecentAuthRequired)
 	if fullSignIn {
 		recent = answers{}.with(access.CodeRecentAuthRequired, ReasonFullSignIn)
@@ -538,27 +544,36 @@ func (s *routeSpec) transportAnswers() answers {
 	if s.method != http.MethodGet {
 		as = append(as, none(access.CodeCrossOrigin)...)
 	}
-	var refused []string // the body's own refusals; the decode of s.request also names fields
 	if s.request != nil || s.cer != ceremonyNone {
-		as = append(as, none(access.CodeBodyTooLarge)...)
-		refused = append(refused, ReasonContentType, ReasonBody)
-	}
-	if s.request != nil {
-		refused = append(refused, ReasonMalformedJSON, ReasonTrailingData, ReasonUnknownField)
-	}
-	if s.tokenBody {
-		refused = append(refused, ReasonTokenInQuery)
+		as = append(as, none(access.CodeBodyTooLarge)...).with(access.CodeUnsupportedMediaType, ReasonContentType)
+		if s.request != nil {
+			as = as.with(access.CodeBadBody, ReasonBody, ReasonMalformedJSON, ReasonTrailingData).
+				open(access.CodeInvalidBody, ReasonBody, ReasonUnknownField)
+		} else {
+			as = as.with(access.CodeBadBody, ReasonBody)
+		}
 	}
 	switch {
-	case s.request != nil || s.pathID != pathNone || (s.query != nil && !s.redirect):
-		as = as.open(access.CodeBadRequest, refused...)
-	case len(refused) > 0:
-		as = as.with(access.CodeBadRequest, refused...)
+	case s.query != nil && !s.redirect:
+		as = as.open(access.CodeBadQuery, tokenInQuery(s)...)
+	case s.tokenBody:
+		as = as.with(access.CodeBadQuery, ReasonTokenInQuery)
+	}
+	if s.pathID != pathNone {
+		as = append(as, none(access.CodeNotFound)...)
 	}
 	if s.limited {
 		as = append(as, none(access.CodeRateLimited)...)
 	}
 	return as
+}
+
+// tokenInQuery is token_in_query on a route taking its token in the body.
+func tokenInQuery(s *routeSpec) []string {
+	if s.tokenBody {
+		return []string{ReasonTokenInQuery}
+	}
+	return nil
 }
 
 // classFor resolves a spec's class and scope against dc's scopes.

@@ -41,14 +41,14 @@ func TestDecodeStrict(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := decodeBody[LoginRequest](t, tc.contentType, tc.body)
 			if refusedKey(err) != tc.reason {
-				t.Errorf("decode %q = %v, want auth_bad_request %q", tc.body, err, tc.reason)
+				t.Errorf("decode %q = %v, want a refusal %q", tc.body, err, tc.reason)
 			}
 		})
 	}
 	t.Run("nested_type_mismatch_names_the_member", func(t *testing.T) {
 		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1]}`)
 		if refusedKey(err) != "scopes" {
-			t.Errorf("decode = %v, want auth_bad_request naming the body member scopes", err)
+			t.Errorf("decode = %v, want a refusal naming the body member scopes", err)
 		}
 	})
 	t.Run("charset_parameter", func(t *testing.T) {
@@ -84,8 +84,8 @@ func TestDecodeStrict(t *testing.T) {
 		w := do(rt, request(rt, `{"username":"alice","password":`+literal+`}`))
 		body.WriteString(w.Body.String())
 		errs := e.errs.all()
-		if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadRequest || errs[0].Reason != "password" {
-			t.Fatalf("status %d errors %+v, want 400 auth_bad_request naming password", w.Code, errs)
+		if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeInvalidBody || errs[0].Reason != "password" {
+			t.Fatalf("status %d errors %+v, want 400 a refusal naming password", w.Code, errs)
 		}
 		for _, rec := range e.logs.Records("") {
 			body.WriteString(rec.Message)
@@ -103,7 +103,7 @@ func TestDecodeStrict(t *testing.T) {
 func TestPathValuesSession(t *testing.T) {
 	const valid = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
 	for _, tc := range []struct {
-		name, id, want string // want is the stored session ID, "" for a refusal naming id
+		name, id, want string // want is the stored session ID, "" for a not_found refusal
 	}{
 		{"lowercase_hex_at_the_length", valid, valid},
 		{"non_hex_at_the_length", strings.Repeat("z", 32), ""},
@@ -117,8 +117,8 @@ func TestPathValuesSession(t *testing.T) {
 			var c call
 			err := pathValues(&routeSpec{pathID: pathSession}, r, &c)
 			re, refused := errors.AsType[*requestError](err)
-			if c.sessionID != tc.want || refused != (tc.want == "") || (refused && re.reason != "id") || (!refused && err != nil) {
-				t.Errorf("pathValues(%q) = %v with session %q, want session %q (a bad request naming id when empty)", tc.id, err, c.sessionID, tc.want)
+			if c.sessionID != tc.want || refused != (tc.want == "") || (refused && (re.code != access.CodeNotFound || re.reason != "")) || (!refused && err != nil) {
+				t.Errorf("pathValues(%q) = %v with session %q, want session %q (not_found when empty)", tc.id, err, c.sessionID, tc.want)
 			}
 		})
 	}
@@ -138,7 +138,7 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := decodeBody[LoginRequest](t, "application/json", tc.body); refusedKey(err) != ReasonMalformedJSON {
-				t.Errorf("decode %s = %v, want auth_bad_request %q", tc.body, err, ReasonMalformedJSON)
+				t.Errorf("decode %s = %v, want a refusal %q", tc.body, err, ReasonMalformedJSON)
 			}
 		})
 	}
@@ -148,7 +148,7 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := decodeBody[SecondFactorProof](t, "application/json", tc.body); refusedKey(err) != ReasonMalformedJSON {
-				t.Errorf("decode %s = %v, want auth_bad_request %q", tc.body, err, ReasonMalformedJSON)
+				t.Errorf("decode %s = %v, want a refusal %q", tc.body, err, ReasonMalformedJSON)
 			}
 		})
 	}
@@ -172,8 +172,8 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 			before := len(e.errs.all())
 			w := do(rt, request(rt, tc.body, cookies...))
 			errs := e.errs.all()[before:]
-			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadRequest || errs[0].Reason != ReasonMalformedJSON {
-				t.Errorf("%s: status %d errors %+v, want 400 auth_bad_request %q", tc.route, w.Code, errs, ReasonMalformedJSON)
+			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadBody || errs[0].Reason != ReasonMalformedJSON {
+				t.Errorf("%s: status %d errors %+v, want 400 a refusal %q", tc.route, w.Code, errs, ReasonMalformedJSON)
 			}
 			if len(w.Result().Cookies()) != 0 {
 				t.Errorf("%s set cookies %v, want none", tc.route, w.Result().Cookies())
@@ -201,14 +201,14 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := decodeBody[LoginRequest](t, "application/json", tc.body); refusedKey(err) != ReasonMalformedJSON {
-				t.Errorf("decode %q = %v, want auth_bad_request %q", tc.body, err, ReasonMalformedJSON)
+				t.Errorf("decode %q = %v, want a refusal %q", tc.body, err, ReasonMalformedJSON)
 			}
 		})
 	}
 	t.Run("nested", func(t *testing.T) {
 		body := "{\"ceremony\":\"c\",\"assertion\":{\"id\":[\"\xff\"]}}"
 		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); refusedKey(err) != ReasonMalformedJSON {
-			t.Errorf("decode %q = %v, want auth_bad_request %q", body, err, ReasonMalformedJSON)
+			t.Errorf("decode %q = %v, want a refusal %q", body, err, ReasonMalformedJSON)
 		}
 	})
 	t.Run("guard:_a_valid_pair_and_raw_four_byte_form", func(t *testing.T) {
@@ -226,15 +226,15 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 func TestDecodeRequiresObject(t *testing.T) {
 	for _, body := range []string{`null`, `[]`, `[{"code":"123456"}]`, `7`, `"code"`, `true`} {
 		if _, err := decodeBody[LoginRequest](t, "application/json", body); refusedKey(err) != ReasonBody {
-			t.Errorf("decode %s as a LoginRequest = %v, want auth_bad_request %q", body, err, ReasonBody)
+			t.Errorf("decode %s as a LoginRequest = %v, want a refusal %q", body, err, ReasonBody)
 		}
 		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); refusedKey(err) != ReasonBody {
-			t.Errorf("decode %s as a SecondFactorProof = %v, want auth_bad_request %q", body, err, ReasonBody)
+			t.Errorf("decode %s as a SecondFactorProof = %v, want a refusal %q", body, err, ReasonBody)
 		}
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		if _, err := decodeProof(httptest.NewRecorder(), r); refusedKey(err) != ReasonBody {
-			t.Errorf("decodeProof(%s) = %v, want auth_bad_request %q", body, err, ReasonBody)
+			t.Errorf("decodeProof(%s) = %v, want a refusal %q", body, err, ReasonBody)
 		}
 	}
 }

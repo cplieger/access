@@ -69,7 +69,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 // TestMixedCredentialsMounted pins standard rule 3.7 on the mounted
 // handler: every route, the public ones included, since each reads the
 // session cookie, answers a request carrying the session cookie and a
-// Bearer key 400 auth_bad_request with reason mixed_credentials and the
+// Bearer key 400 bad_request with reason mixed_credentials and the
 // challenge error="invalid_request" (RFC 6750 sec. 2 and sec. 3.1), lists
 // the code, writes no session activity, ends no session, sets no cookie
 // and audits the refusal under that reason.
@@ -104,13 +104,13 @@ func TestMixedCredentialsMounted(t *testing.T) {
 			w := do(rt, r)
 			got := e.errs.all()[errs:]
 			if w.Code != http.StatusBadRequest || len(got) != 1 || got[0].Code != access.CodeBadRequest || got[0].Reason != "mixed_credentials" {
-				t.Fatalf("status %d, refusals %+v; want one 400 auth_bad_request reason mixed_credentials", w.Code, got)
+				t.Fatalf("status %d, refusals %+v; want one 400 bad_request reason mixed_credentials", w.Code, got)
 			}
 			if h, want := w.Header().Get("WWW-Authenticate"), `Bearer realm="access", error="invalid_request"`; h != want {
 				t.Errorf("WWW-Authenticate = %q, want %q", h, want)
 			}
 			if !slices.Contains(rt.Codes, access.CodeBadRequest) {
-				t.Errorf("Codes %v, want auth_bad_request listed", rt.Codes)
+				t.Errorf("Codes %v, want bad_request listed", rt.Codes)
 			}
 			if ev := e.audits.all()[audits:]; len(ev) != 1 || ev[0].Reason != "mixed_credentials" || !strings.HasSuffix(ev[0].Kind, ".failure") {
 				t.Errorf("audit %+v, want one failure event with reason mixed_credentials", ev)

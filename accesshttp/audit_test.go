@@ -303,7 +303,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 				cases = append(cases, refusal{"cross_origin", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site"); r.AddCookie(session) }, access.CodeCrossOrigin, false})
 			}
 			if hasBody && public {
-				cases = append(cases, refusal{"malformed", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, access.CodeBadRequest, false})
+				cases = append(cases, refusal{"malformed", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, access.CodeUnsupportedMediaType, false})
 			}
 			if !public {
 				cases = append(cases,
@@ -311,7 +311,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 					refusal{"stale_session", func(r *http.Request) { r.AddCookie(stale) }, access.CodeSessionExpired, true})
 			}
 			if hasBody && !public {
-				cases = append(cases, refusal{"malformed_after_session", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain"); r.AddCookie(session) }, access.CodeBadRequest, true})
+				cases = append(cases, refusal{"malformed_after_session", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain"); r.AddCookie(session) }, access.CodeUnsupportedMediaType, true})
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {

@@ -168,8 +168,8 @@ func register(mux *http.ServeMux, rw *row) (err error) {
 }
 
 // ServeHTTP serves r on the row its method and path match, and answers
-// every other request through Config.Errors: 404 auth_not_found for a path
-// that is not canonical or that no row has, and 405 auth_method_not_allowed
+// every other request through Config.Errors: 404 not_found for a path
+// that is not canonical or that no row has, and 405 method_not_allowed
 // with Allow for a path whose rows want another method. It resolves r's
 // client once ([access.Authenticator.ResolveClient]), so the row, the audit
 // event, Config.Errors and the row's handler read one answer.
@@ -283,12 +283,12 @@ func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route
 		g.log().DebugContext(ctx, "gate: request ended", "route", rt.Name, "err_class", errclass.Of(err))
 	case !mapped:
 		g.log().ErrorContext(ctx, "gate: verifier error access does not map", "route", rt.Name, "err_class", errclass.Of(err))
-	case e.Code == access.CodeUnavailable:
+	case e.Code == access.CodeAccountsUnavailable:
 		g.log().WarnContext(ctx, "gate: authentication unavailable", "route", rt.Name, "err_class", errclass.Of(err))
 	default:
 	}
 	if !mapped {
-		e = access.NewError(access.CodeUnavailable, "", err)
+		e = access.NewError(access.CodeAccountsUnavailable, "", err)
 	} else {
 		g.auditUnauthenticated(r, err, e.Code)
 	}

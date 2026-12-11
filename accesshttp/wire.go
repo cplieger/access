@@ -395,7 +395,7 @@ type OIDCStartResponse struct {
 // PendingLinkResponse is the identity a pending link would attach.
 type PendingLinkResponse struct {
 	// Attempt names this identity; every write on it sends it back and is
-	// refused auth_not_found once a newer sign-in replaced it.
+	// refused not_found once a newer sign-in replaced it.
 	Attempt      string `json:"attempt"`
 	Issuer       string `json:"issuer"`
 	UsernameHint string `json:"username_hint,omitempty"`

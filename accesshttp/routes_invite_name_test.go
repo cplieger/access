@@ -42,7 +42,7 @@ func TestInviteNameOracleMounted(t *testing.T) {
 	})
 	t.Run("acceptance_takes_no_name", func(t *testing.T) {
 		body := `{"token":"` + taken.Token + `","username":"erin","password":"` + testPassword + `"}`
-		if got := e.requireRefused(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", body)), access.CodeBadRequest); got.Reason != "unknown_field" {
+		if got := e.requireRefused(t, do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", body)), access.CodeInvalidBody); got.Reason != "unknown_field" {
 			t.Errorf("reason %q, want unknown_field", got.Reason)
 		}
 	})

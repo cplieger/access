@@ -9,6 +9,12 @@ import (
 	"github.com/cplieger/access/internal/failreason"
 )
 
+// The refusal event kinds, after the route's audit prefix.
+const (
+	kindFailure     = "failure"
+	kindRateLimited = "rate_limited"
+)
+
 // emit prefixes the event's kind with the route's audit prefix, or its
 // name where it has none, fills its address from the request's Client and
 // hands it to Config.Audit.
@@ -28,9 +34,9 @@ func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // huge
 // code without the prefix. A refused credential leaves no principal, so its
 // method and key ID come from the *access.InvalidCredentialError.
 func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:gocritic // hugeParam: the answer just mapped
-	kind := "failure"
+	kind := kindFailure
 	if e.Code == access.CodeRateLimited {
-		kind = "rate_limited"
+		kind = kindRateLimited
 	}
 	reason := failreason.Of(err)
 	if reason == "" {

@@ -187,8 +187,8 @@ func publicScenarios() map[scenarioKey]scenario {
 		}}
 	}
 	return map[scenarioKey]scenario{
-		{"authState", access.CodeUnavailable}: shut("authState", ""),
-		{"authLogout", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authState", access.CodeAccountsUnavailable}: shut("authState", ""),
+		{"authLogout", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice", access.RoleUser)
 			r := e.post(t, "authLogout", "", e.sessionCookie(t, "alice"))
 			e.shutdown(t)
@@ -206,7 +206,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.holdBudget(t)
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 		}},
-		{"authSetupPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authSetupPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 			e.shutdown(t)
 			return r
@@ -245,7 +245,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.holdBudget(t)
 			return e.post(t, "authLoginPassword", signInBody(t, "alice"))
 		}},
-		{"authLoginPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authLoginPassword", signInBody(t, "alice"))
 			e.shutdown(t)
 			return r
@@ -266,7 +266,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.spendRequest(t)
 			return e.post(t, "authLoginPasskeyBegin", "")
 		}},
-		{"authLoginPasskeyBegin", access.CodeUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPasskeyBegin", access.CodeAccountsUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authLoginPasskeyBegin", "")
 			e.shutdown(t)
 			return r
@@ -287,7 +287,7 @@ func publicScenarios() map[scenarioKey]scenario {
 				}
 			})
 		}},
-		{"authLoginPasskeyFinish", access.CodeUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPasskeyFinish", access.CodeAccountsUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.loginFinish(t, func(*accesstest.PasskeyDevice) { e.shutdown(t) })
 		}},
 		{"authLoginPasskeyFinish", access.CodePasskeysUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -335,7 +335,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.holdBudget(t)
 			return e.post(t, "authInviteAcceptPassword", body)
 		}},
-		{"authInviteAcceptPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authInviteAcceptPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 			e.shutdown(t)
 			return r

@@ -158,7 +158,7 @@ func TestRefusedCredentials(t *testing.T) {
 			{"session_gone", goneCred, access.CodeSessionExpired, 401, `Bearer realm="access"`},
 			{"key_unknown", unknownKey, access.CodeKeyInvalid, 401, `Bearer realm="access", error="invalid_token"`},
 			{"custom_refusal", withAgent("bad"), access.CodeInvalidCredentials, 401, `Bearer realm="access"`},
-			{"unmapped_error", withAgent("boom"), access.CodeUnavailable, 503, ""},
+			{"unmapped_error", withAgent("boom"), access.CodeAccountsUnavailable, 503, ""},
 		} {
 			t.Run(strings.TrimPrefix(strings.ReplaceAll(path, "/", "_"), "_")+"_"+tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -204,8 +204,8 @@ func TestVerifierErrorLogs(t *testing.T) {
 		f := newFixture(t)
 		g := mustGate(t, gate.Config{Authenticator: f.authn, Logger: f.logger()}, classRoutes, &served{})
 		a := do(t, f, g, http.MethodGet, "/sess", withAgent("boom"))
-		if a.status != http.StatusServiceUnavailable || a.code != access.CodeUnavailable {
-			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeUnavailable)
+		if a.status != http.StatusServiceUnavailable || a.code != access.CodeAccountsUnavailable {
+			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeAccountsUnavailable)
 		}
 		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") || !strings.Contains(logs, "err_class=*errors.errorString") {
 			t.Errorf("logs = %q, want one ERROR naming the route and the error's class", logs)
@@ -218,8 +218,8 @@ func TestVerifierErrorLogs(t *testing.T) {
 		f := newFixture(t)
 		g := mustGate(t, gate.Config{Authenticator: f.authn, Logger: f.logger()}, classRoutes, &served{})
 		a := do(t, f, g, http.MethodGet, "/sess", withAgent("recent"))
-		if a.status != http.StatusServiceUnavailable || a.code != access.CodeUnavailable {
-			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeUnavailable)
+		if a.status != http.StatusServiceUnavailable || a.code != access.CodeAccountsUnavailable {
+			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeAccountsUnavailable)
 		}
 		if logs := f.logs.String(); !strings.Contains(logs, "level=ERROR") || !strings.Contains(logs, "route=sess") {
 			t.Errorf("logs = %q, want one ERROR naming the route", logs)
@@ -234,8 +234,8 @@ func TestVerifierErrorLogs(t *testing.T) {
 		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "https://example.com/sess", nil)
 		withAgent("ctx")(f, r)
 		a := serve(t, g, r)
-		if a.status != http.StatusServiceUnavailable || a.code != access.CodeUnavailable {
-			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeUnavailable)
+		if a.status != http.StatusServiceUnavailable || a.code != access.CodeAccountsUnavailable {
+			t.Errorf("GET /sess = %d %q, want 503 %s", a.status, a.code, access.CodeAccountsUnavailable)
 		}
 		logs := f.logs.String()
 		if strings.Contains(logs, "level=ERROR") || strings.Contains(logs, "level=WARN") || !strings.Contains(logs, "level=DEBUG") || !strings.Contains(logs, "route=sess") {
@@ -407,7 +407,7 @@ func TestPlainDecidedBeforeOrigin(t *testing.T) {
 
 // TestMixedCredentialsEveryRow pins standard rule 3.7 on every
 // authenticating row: a request carrying the session cookie and a Bearer
-// key, whichever of them is live, answers 400 auth_bad_request with reason
+// key, whichever of them is live, answers 400 bad_request with reason
 // mixed_credentials and the challenge error="invalid_request" (RFC 6750
 // sec. 2 and sec. 3.1), its handler never runs, and the row's Codes list
 // the code; a Public row reads neither credential.
@@ -436,7 +436,7 @@ func TestMixedCredentialsEveryRow(t *testing.T) {
 				var body refusalBody
 				_ = json.Unmarshal([]byte(a.body), &body)
 				if a.status != http.StatusBadRequest || body.Code != access.CodeBadRequest || body.Reason != "mixed_credentials" {
-					t.Errorf("%s %s = %d %q, want 400 auth_bad_request reason mixed_credentials", rt.Method, rt.Path, a.status, a.body)
+					t.Errorf("%s %s = %d %q, want 400 bad_request reason mixed_credentials", rt.Method, rt.Path, a.status, a.body)
 				}
 				if got, want := a.header.Get("WWW-Authenticate"), `Bearer realm="access", error="invalid_request"`; got != want {
 					t.Errorf("WWW-Authenticate = %q, want %q", got, want)
@@ -445,7 +445,7 @@ func TestMixedCredentialsEveryRow(t *testing.T) {
 					t.Errorf("%s's handler ran", rt.Name)
 				}
 				if !slices.Contains(gate.Codes(rt), access.CodeBadRequest) {
-					t.Errorf("Codes(%s) = %v, want auth_bad_request listed", rt.Name, gate.Codes(rt))
+					t.Errorf("Codes(%s) = %v, want bad_request listed", rt.Name, gate.Codes(rt))
 				}
 			})
 		}

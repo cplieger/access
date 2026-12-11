@@ -10,7 +10,7 @@ import (
 // Challenge sets h's one WWW-Authenticate for refusal e, realm [Config.Realm],
 // as RFC 6750 §3 and §3.1 give it: auth_key_invalid gets error="invalid_token";
 // auth_scope_required gets error="insufficient_scope" and, when scope is set,
-// scope="S"; auth_bad_request with reason mixed_credentials gets
+// scope="S"; bad_request with reason mixed_credentials gets
 // error="invalid_request"; every other 401, and auth_key_required, gets the
 // bare Bearer realm="R"; any other refusal leaves h unchanged. scope is empty
 // or one RFC 6750 scope-token; any other panics, as a programming error.

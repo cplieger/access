@@ -96,10 +96,10 @@ func TestChallenge(t *testing.T) {
 	t.Run("rfc6750_3_1_invalid_request", func(t *testing.T) {
 		t.Parallel()
 		if got := reasonChallengeOf(a, access.CodeBadRequest, "mixed_credentials", ""); len(got) != 1 || got[0] != `Bearer realm="access", error="invalid_request"` {
-			t.Errorf("Challenge(auth_bad_request, mixed_credentials) = %q, want [%q]", got, `Bearer realm="access", error="invalid_request"`)
+			t.Errorf("Challenge(bad_request, mixed_credentials) = %q, want [%q]", got, `Bearer realm="access", error="invalid_request"`)
 		}
-		if got := reasonChallengeOf(a, access.CodeBadRequest, "malformed_json", ""); len(got) != 0 {
-			t.Errorf("Challenge(auth_bad_request, malformed_json) = %q, want none", got)
+		if got := reasonChallengeOf(a, access.CodeBadBody, "malformed_json", ""); len(got) != 0 {
+			t.Errorf("Challenge(bad_body, malformed_json) = %q, want none", got)
 		}
 	})
 	t.Run("sets_never_adds", func(t *testing.T) {

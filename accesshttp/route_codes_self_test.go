@@ -154,17 +154,17 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{"authMe", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authMe", "", e.aliceSession(t))
 	}}
-	out[scenarioKey{"authMe", access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authMe", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authMe", "", e.aliceSession(t))
 	})
 
 	out[scenarioKey{"authProfile", access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authProfile", profile(t, "Alice"), e.aliceSession(t))
 	}}
-	out[scenarioKey{"authProfile", access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authProfile", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authProfile", profile(t, "Alice"), e.aliceSession(t))
 	})
-	out[scenarioKey{"authProfile", access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authProfile", access.CodeInvalidBody}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authProfile", profile(t, "two\nlines"), e.aliceSession(t))
 	}}
 
@@ -192,7 +192,7 @@ func addAccountScenarios(out map[scenarioKey]scenario) {
 		e.keepDormant(t, "alice")
 		return r
 	}}
-	out[scenarioKey{stepUp, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{stepUp, access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, stepUp, stepUpBody(t, testPassword), e.aliceSession(t))
 	})
 	out[scenarioKey{stepUp, access.CodePasswordLoginDisabled}] = scenario{
@@ -241,8 +241,8 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{set, access.CodeUnavailable}] = closing(envOptions{}, change)
-	out[scenarioKey{set, access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{set, access.CodeAccountsUnavailable}] = closing(envOptions{}, change)
+	out[scenarioKey{set, access.CodeInvalidBody}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, set, passwordSetBody(t, "", newPassword), e.aliceSession(t))
 	}}
 	out[scenarioKey{set, access.CodePasswordRejected}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -272,8 +272,8 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{remove, access.CodeUnavailable}] = closing(passkeys, right)
-	out[scenarioKey{remove, access.CodeBadRequest}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{remove, access.CodeAccountsUnavailable}] = closing(passkeys, right)
+	out[scenarioKey{remove, access.CodeInvalidBody}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		return withPasskey(t, e, "")
 	}}
 	out[scenarioKey{remove, access.CodeLastMethod}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -306,7 +306,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, stepUpBegin, "", cookie)
 	}
 	out[scenarioKey{stepUpBegin, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: beginWith}
-	out[scenarioKey{stepUpBegin, access.CodeUnavailable}] = closing(passkeys, beginWith)
+	out[scenarioKey{stepUpBegin, access.CodeAccountsUnavailable}] = closing(passkeys, beginWith)
 	out[scenarioKey{stepUpBegin, access.CodeRateLimited}] = scenario{opts: with(passkeys, oneCeremony), arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginWith(t, e)
 		e.createUser(t, "bob", access.RoleUser)
@@ -347,7 +347,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	}
 	out[scenarioKey{stepUpFinish, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: finishWith(nil, nil)}
-	out[scenarioKey{stepUpFinish, access.CodeUnavailable}] = scenario{opts: passkeys, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{stepUpFinish, access.CodeAccountsUnavailable}] = scenario{opts: passkeys, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{stepUpFinish, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishWith(nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{stepUpFinish, access.CodeCeremonyInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := finishWith(nil, nil)(t, e)
@@ -373,8 +373,8 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		cookie, _ := enrolled(t, e)
 		return e.at(t, rename, strconv.FormatInt(e.passkeyID(t, "alice"), 10), nameBody(t, name), cookie)
 	}
-	out[scenarioKey{rename, access.CodeUnavailable}] = closing(passkeys, func(t *testing.T, e *env) *http.Request { return renameOwn(t, e, "laptop") })
-	out[scenarioKey{rename, access.CodeBadRequest}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request { return renameOwn(t, e, "two\nlines") }}
+	out[scenarioKey{rename, access.CodeAccountsUnavailable}] = closing(passkeys, func(t *testing.T, e *env) *http.Request { return renameOwn(t, e, "laptop") })
+	out[scenarioKey{rename, access.CodeInvalidBody}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request { return renameOwn(t, e, "two\nlines") }}
 	out[scenarioKey{rename, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, rename, "1", nameBody(t, "laptop"), e.aliceSession(t))
 	}}
@@ -384,7 +384,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		return e.at(t, removeKey, strconv.FormatInt(e.passkeyID(t, "alice"), 10), "", cookie)
 	}
 	out[scenarioKey{removeKey, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: removeOwn}
-	out[scenarioKey{removeKey, access.CodeUnavailable}] = closing(passkeys, removeOwn)
+	out[scenarioKey{removeKey, access.CodeAccountsUnavailable}] = closing(passkeys, removeOwn)
 	out[scenarioKey{removeKey, access.CodeLastMethod}] = scenario{opts: with(passkeys, passwordUnusable), arrange: removeOwn}
 	out[scenarioKey{removeKey, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, removeKey, "1", "", e.aliceSession(t))
@@ -392,10 +392,10 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 
 	signalsOf := func(t *testing.T, e *env) *http.Request { return e.post(t, signals, "", e.aliceSession(t)) }
 	out[scenarioKey{signals, access.CodeSessionExpired}] = scenario{opts: with(passkeys, vanishes), arrange: signalsOf}
-	out[scenarioKey{signals, access.CodeUnavailable}] = closing(passkeys, signalsOf)
+	out[scenarioKey{signals, access.CodeAccountsUnavailable}] = closing(passkeys, signalsOf)
 	out[scenarioKey{signals, access.CodePasskeysUnavailable}] = scenario{arrange: signalsOf}
 
-	out[scenarioKey{"authPasskeys", access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authPasskeys", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authPasskeys", "", e.aliceSession(t))
 	})
 }
@@ -409,7 +409,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 		e.keepDormant(t, "alice")
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(passkeys, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(passkeys, beginOwn)
 	out[scenarioKey{begin, access.CodePasskeysUnavailable}] = scenario{arrange: beginOwn}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		return fromOrigin(beginOwn(t, e), evilOrigin)
@@ -437,7 +437,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{finishRoute, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
 		e.keepDormant(t, "alice")
 	})}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	// A password user's first passkey under the rule issues a
 	// recovery code, whose hash a full budget refuses. The rule goes on once
 	// alice is signed in, which it would hold at enrol_needs_known_device.
@@ -467,22 +467,22 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 		cookie := e.aliceSession(t)
 		return e.at(t, rename, e.sessionIDOf(t, cookie), jsonBody(t, NameRequest{Name: label}), cookie)
 	}
-	out[scenarioKey{rename, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request { return nameOwn(t, e, "laptop") })
-	out[scenarioKey{rename, access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request { return nameOwn(t, e, "two\nlines") }}
+	out[scenarioKey{rename, access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request { return nameOwn(t, e, "laptop") })
+	out[scenarioKey{rename, access.CodeInvalidBody}] = scenario{arrange: func(t *testing.T, e *env) *http.Request { return nameOwn(t, e, "two\nlines") }}
 	out[scenarioKey{rename, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, rename, otherSessionID, jsonBody(t, NameRequest{Name: "laptop"}), e.aliceSession(t))
 	}}
-	out[scenarioKey{revoke, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{revoke, access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		cookie := e.aliceSession(t)
 		return e.at(t, revoke, e.sessionIDOf(t, cookie), "", cookie)
 	})
 	out[scenarioKey{revoke, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, revoke, otherSessionID, "", e.aliceSession(t))
 	}}
-	out[scenarioKey{"authSessions", access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authSessions", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authSessions", "", e.aliceSession(t))
 	})
-	out[scenarioKey{"authSessionsRevokeOthers", access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authSessionsRevokeOthers", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authSessionsRevokeOthers", "", e.aliceSession(t))
 	})
 }
@@ -499,8 +499,8 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{create, access.CodeSessionExpired}] = scenario{opts: ends, arrange: mint}
 	out[scenarioKey{create, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpCreateOwnKey)}, arrange: mint}
-	out[scenarioKey{create, access.CodeUnavailable}] = closing(envOptions{}, mint)
-	out[scenarioKey{create, access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{create, access.CodeAccountsUnavailable}] = closing(envOptions{}, mint)
+	out[scenarioKey{create, access.CodeInvalidBody}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, create, keyBody(t, "two\nlines"), e.aliceSession(t))
 	}}
 	out[scenarioKey{create, access.CodeKeyLabelTaken}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -523,8 +523,8 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 			return e.at(t, rename, strconv.FormatInt(k.Key.ID, 10), jsonBody(t, NameRequest{Name: name}), cookie)
 		}
 	}
-	out[scenarioKey{rename, access.CodeUnavailable}] = closing(envOptions{}, renameOwn("deploy"))
-	out[scenarioKey{rename, access.CodeBadRequest}] = scenario{arrange: renameOwn("two\nlines")}
+	out[scenarioKey{rename, access.CodeAccountsUnavailable}] = closing(envOptions{}, renameOwn("deploy"))
+	out[scenarioKey{rename, access.CodeInvalidBody}] = scenario{arrange: renameOwn("two\nlines")}
 	out[scenarioKey{rename, access.CodeKeyLabelTaken}] = scenario{arrange: renameOwn("agent")}
 	out[scenarioKey{rename, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, rename, "1", jsonBody(t, NameRequest{Name: "deploy"}), e.aliceSession(t))
@@ -541,17 +541,17 @@ func addKeyScenarios(out map[scenarioKey]scenario) {
 		return e.at(t, rotate, strconv.FormatInt(k.Key.ID, 10), "", e.codeSteppedUp(t, "alice"))
 	}}
 	out[scenarioKey{rotate, access.CodeForbidden}] = scenario{opts: envOptions{edit: refuse(account.OpRotateKey)}, arrange: rotateOwn}
-	out[scenarioKey{rotate, access.CodeUnavailable}] = closing(envOptions{}, rotateOwn)
+	out[scenarioKey{rotate, access.CodeAccountsUnavailable}] = closing(envOptions{}, rotateOwn)
 	out[scenarioKey{rotate, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, rotate, "1", "", e.aliceSession(t))
 	}}
-	out[scenarioKey{revoke, access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{revoke, access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.at(t, revoke, "1", "", e.aliceSession(t))
 	})
 	out[scenarioKey{revoke, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.at(t, revoke, "1", "", e.aliceSession(t))
 	}}
-	out[scenarioKey{"authKeys", access.CodeUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authKeys", access.CodeAccountsUnavailable}] = closing(envOptions{}, func(t *testing.T, e *env) *http.Request {
 		return e.post(t, "authKeys", "", e.aliceSession(t))
 	})
 	// A key acting on its own keys meets the Policy's

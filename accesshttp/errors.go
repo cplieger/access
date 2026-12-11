@@ -19,16 +19,17 @@ const (
 	ceremonyRegistration
 )
 
-// requestError is a transport refusal (decode, query, path). A Reason
-// constant means the body or URL was refused as a whole; any other reason
-// is the refused field, path value or query key.
+// requestError is a transport refusal of the body, query or path value. A
+// Reason constant means the body or URL was refused as a whole; any other
+// reason is the refused member or query key.
 type requestError struct {
+	code   access.Code
 	reason string
 }
 
-func (e *requestError) Error() string { return "accesshttp: bad request: " + e.reason }
+func (e *requestError) Error() string { return "accesshttp: " + string(e.code) + ": " + e.reason }
 
-func badRequest(reason string) error { return &requestError{reason: reason} }
+func refused(code access.Code, reason string) error { return &requestError{code: code, reason: reason} }
 
 // sentinelCodes maps the plain sentinels; classify checks the
 // authentication errors and the typed errors first, then these in order.
@@ -43,17 +44,17 @@ var sentinelCodes = []struct {
 	{account.ErrScopeRequired, access.CodeScopeRequired, ""},
 	{access.ErrHashBusy, access.CodeBusy, ""},
 	{access.ErrBreachCheckUnavailable, access.CodeBreachCheckUnavailable, ""},
-	{account.ErrRulesInvalid, access.CodeUnavailable, ""},
+	{account.ErrRulesInvalid, access.CodeAccountsUnavailable, ""},
 	// New's and Service.Owner's answers reach no route; an app handler
 	// mapping one answers a store or a wiring the operator must repair.
-	{account.ErrNoOwner, access.CodeUnavailable, ""},
-	{account.ErrNotSingleUser, access.CodeUnavailable, ""},
-	{account.ErrTTLTooLong, access.CodeBadRequest, ReasonTTLTooLong},
-	{account.ErrTTLNegative, access.CodeBadRequest, ReasonTTLNegative},
-	{account.ErrNoChange, access.CodeBadRequest, ReasonNoChange},
-	{account.ErrKeyExpiryInvalid, access.CodeBadRequest, ReasonExpiryInvalid},
-	{access.ErrOIDCRedirectTooLong, access.CodeBadRequest, ReasonRedirectTooLong},
-	{account.ErrCurrentPasswordRequired, access.CodeBadRequest, ReasonCurrentPasswordRequired},
+	{account.ErrNoOwner, access.CodeAccountsUnavailable, ""},
+	{account.ErrNotSingleUser, access.CodeAccountsUnavailable, ""},
+	{account.ErrTTLTooLong, access.CodeInvalidBody, ReasonTTLTooLong},
+	{account.ErrTTLNegative, access.CodeInvalidBody, ReasonTTLNegative},
+	{account.ErrNoChange, access.CodeInvalidBody, ReasonNoChange},
+	{account.ErrKeyExpiryInvalid, access.CodeInvalidBody, ReasonExpiryInvalid},
+	{access.ErrOIDCRedirectTooLong, access.CodeInvalidBody, ReasonRedirectTooLong},
+	{account.ErrCurrentPasswordRequired, access.CodeInvalidBody, ReasonCurrentPasswordRequired},
 	{access.ErrPasskeyResponseTooLarge, access.CodeBodyTooLarge, ""},
 	{account.ErrUsernameTaken, access.CodeUsernameTaken, ""},
 	{account.ErrKeyLabelTaken, access.CodeKeyLabelTaken, ""},
@@ -90,8 +91,8 @@ var sentinelCodes = []struct {
 	{account.ErrNotFound, access.CodeNotFound, ""},
 	{account.ErrInvalidCredentials, access.CodeInvalidCredentials, ""},
 	{account.ErrCodeInvalid, access.CodeCodeInvalid, ""},
-	{account.ErrCodeMalformed, access.CodeBadRequest, ""},
-	{account.ErrSecondFactorProofRequired, access.CodeBadRequest, ReasonSecondFactorProofRequired},
+	{account.ErrCodeMalformed, access.CodeInvalidBody, ""},
+	{account.ErrSecondFactorProofRequired, access.CodeInvalidBody, ReasonSecondFactorProofRequired},
 	{account.ErrSecondFactorHeld, access.CodeSecondFactorRequired, ReasonSecondFactorHeld},
 	{account.ErrPasswordRequired, access.CodeForbidden, ReasonTOTPNeedsPassword},
 	{account.ErrEnrolNeedsKnownDevice, access.CodeSecondFactorRequired, ReasonEnrolNeedsKnownDevice},
@@ -102,9 +103,9 @@ var sentinelCodes = []struct {
 	{account.ErrSecondFactorUnavailable, access.CodeSecondFactorUnavailable, ""},
 	{account.ErrTOTPDisabled, access.CodeTOTPDisabled, ""},
 	{account.ErrRegistrationClosed, access.CodeRegistrationClosed, ""},
-	{account.ErrRegistrationFull, access.CodeRegistrationFull, ""},
+	{account.ErrRegistrationFull, access.CodeRegistrationClosed, ReasonRegistrationFull},
 	{account.ErrSSOOnly, access.CodeSSOOnly, ""},
-	{account.ErrUnknownSSOMode, access.CodeBadRequest, ""},
+	{account.ErrUnknownSSOMode, access.CodeInvalidBody, ""},
 }
 
 // routeError maps err for a route answering codes. broken reports a code
@@ -161,7 +162,7 @@ func ceremonyCode(cer ceremony) (access.Code, bool) {
 // typedCode maps the error types whose fields carry the Reason.
 func typedCode(err error) (code access.Code, reason string, ok bool) {
 	if re, is := errors.AsType[*requestError](err); is {
-		return access.CodeBadRequest, re.reason, true
+		return re.code, re.reason, true
 	}
 	if _, is := errors.AsType[*http.MaxBytesError](err); is {
 		return access.CodeBodyTooLarge, "", true
@@ -173,10 +174,10 @@ func typedCode(err error) (code access.Code, reason string, ok bool) {
 		return access.CodeUsernameInvalid, ue.Reason, true
 	}
 	if te, is := errors.AsType[*account.TextError](err); is {
-		return access.CodeBadRequest, textReason(te.Field, te.Reason), true
+		return access.CodeInvalidBody, textReason(te.Field, te.Reason), true
 	}
 	if le, is := errors.AsType[*account.LogFilterError](err); is {
-		return access.CodeBadRequest, le.Reason, true
+		return access.CodeBadQuery, le.Reason, true
 	}
 	if pe, is := errors.AsType[*access.PasswordError](err); is {
 		return access.CodePasswordRejected, string(pe.Reason), true
@@ -188,7 +189,7 @@ func typedCode(err error) (code access.Code, reason string, ok bool) {
 		return access.CodeCodeInvalid, ce.Reason, true
 	}
 	if me, is := errors.AsType[*account.MalformedError](err); is {
-		return access.CodeBadRequest, me.Field, true
+		return access.CodeInvalidBody, me.Field, true
 	}
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true

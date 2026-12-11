@@ -196,11 +196,11 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		e.spendAccount(t, "alice")
 		return post(t, e, m.ticket, codeNow(m.secret))
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, func(t *testing.T, e *env) *http.Request {
 		m := ready(t, e)
 		return post(t, e, m.ticket, codeNow(m.secret))
 	})
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return post(t, e, ready(t, e).ticket, "12 34")
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -241,7 +241,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return beginOf(t, e, ticket)
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(opts, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(opts, func(t *testing.T, e *env) *http.Request {
 		ticket, _ := ready(t, e)
 		return beginOf(t, e, ticket)
 	})
@@ -278,7 +278,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	}
 	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(opts, trustLimits), arrange: finishWith(nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) {
 		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
 	})}
@@ -319,8 +319,8 @@ func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 		e.spendAccount(t, "alice")
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, right)
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, right)
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		cookie, _ := ready(t, e, nil)
 		return post(t, e, cookie, "1234567")
 	}}
@@ -354,7 +354,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		noPassword(t, e)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(totpOn, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(totpOn, beginOwn)
 	out[scenarioKey{begin, access.CodeRateLimited}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginOwn(t, e)
 		e.fillEnrolments(t)
@@ -418,8 +418,8 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = closing(totpOn, right)
-	out[scenarioKey{finishRoute, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = closing(totpOn, right)
+	out[scenarioKey{finishRoute, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return post(t, e, enrolOf(t, e, nil), TOTPFinishRequest{Code: "abc"})
 	}}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -464,12 +464,12 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 		e.giveTOTP(t, "alice", e.sealer)
 		return e.post(t, route, "", e.staleSession(t, "alice"))
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: "123456"}), e.aliceSession(t))
 	}}
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return removeWith(t, e, "{}")
 	}}
 }
@@ -495,7 +495,7 @@ func addRecoveryCodeScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		cookie := e.recentSession(t, "alice")
 		secret := e.giveTOTP(t, "alice", e.sealer)
@@ -565,7 +565,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			},
 			after: func(t *testing.T, e *env) { e.spendAccount(t, "alice") },
 		},
-		{code: access.CodeBadRequest, build: func(*testing.T, *env, held) string { return "{}" }},
+		{code: access.CodeInvalidBody, build: func(*testing.T, *env, held) string { return "{}" }},
 		{code: access.CodeCodeInvalid, build: func(t *testing.T, _ *env, h held) string {
 			return proofBody(t, SecondFactorProof{Code: wrongCode(h.secret)})
 		}},

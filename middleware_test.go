@@ -823,7 +823,7 @@ func TestRecheckEndsEveryLapse(t *testing.T) {
 // TestAuthenticateRefusesCookieAndKey pins standard rule 3.7: a request
 // carrying the session cookie and a Bearer credential is refused with
 // ErrMixedCredentials before the bypass and every verifier, whatever either
-// value is, and answers 400 auth_bad_request with reason mixed_credentials
+// value is, and answers 400 bad_request with reason mixed_credentials
 // (RFC 6750 sec. 2: one method per request; sec. 3.1: invalid_request, 400).
 // Either credential alone still verifies.
 func TestAuthenticateRefusesCookieAndKey(t *testing.T) {
@@ -903,7 +903,7 @@ func TestAuthenticateRefusesCookieAndKey(t *testing.T) {
 			}
 			e, ok := ErrorFor(err)
 			if !ok || e.Status != http.StatusBadRequest || e.Code != CodeBadRequest || e.Reason != "mixed_credentials" {
-				t.Errorf("ErrorFor = %+v, %t; want 400 auth_bad_request reason mixed_credentials", e, ok)
+				t.Errorf("ErrorFor = %+v, %t; want 400 bad_request reason mixed_credentials", e, ok)
 			}
 		})
 	}

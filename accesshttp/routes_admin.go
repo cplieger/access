@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
@@ -68,7 +69,7 @@ func serveAdminOwner(h *Handler, c *call) error {
 func serveAdminSSOReadiness(h *Handler, c *call) error {
 	mode, ok := account.ParseSSOMode(queryOf[SSOReadinessQuery](c).Mode)
 	if !ok {
-		return account.ErrUnknownSSOMode
+		return refused(access.CodeBadQuery, "")
 	}
 	rd, err := h.acct.SSOReadiness(c.r.Context(), account.As(c.p), mode)
 	if err != nil {

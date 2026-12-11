@@ -101,7 +101,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 	defer permit.Release()
 	hash, err := s.adminLinkHash(ctx, canonical, v)
 	if err != nil {
-		res.Fail()
+		settleBeforeCount(res, err)
 		return err
 	}
 	ok, _, err := permit.Verify(crockford.Normalize(secret.Reveal()), hash)

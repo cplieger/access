@@ -535,7 +535,7 @@ describe("queries", () => {
   });
 
   it("adminSecurityLog gives a refused filter's log_kind reason as an AuthReason", async () => {
-    const body = { code: "auth_bad_request", error: "x", reason: "log_kind" };
+    const body = { code: "bad_query", error: "x", reason: "log_kind" };
     const result = await stub(400, body).client.adminSecurityLog({ kinds: ["a.b", ""] });
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -546,11 +546,11 @@ describe("queries", () => {
   });
 
   // RFC 6750 §2: a request carrying the session cookie and a Bearer key is refused 400
-  // auth_bad_request; the client reads its reason as a known AuthReason.
+  // bad_request; the client reads its reason as a known AuthReason.
   it("me gives a cookie-and-key refusal's mixed_credentials reason as an AuthReason", async () => {
-    const body = { code: "auth_bad_request", error: "x", reason: "mixed_credentials" };
+    const body = { code: "bad_request", error: "x", reason: "mixed_credentials" };
     const result = await stub(400, body).client.me();
-    expect(result).toMatchObject({ ok: false, status: 400, code: "auth_bad_request", body });
+    expect(result).toMatchObject({ ok: false, status: 400, code: "bad_request", body });
     if (!result.ok) {
       expect(authReason(result)).toBe("mixed_credentials");
     }

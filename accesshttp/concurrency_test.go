@@ -63,7 +63,7 @@ func floodEnv(t *testing.T, limit, maxPending int) (*env, *accesstest.PasskeyDev
 
 // floodBegins sends n begins at once, the i-th from remote(i), and returns
 // the admitted ones and the count of refusals, each a cookieless 429 the
-// ErrorWriter got as auth_rate_limited.
+// ErrorWriter got as rate_limited.
 func (e *env) floodBegins(t *testing.T, n int, remote func(int) string) (admitted []begun, refused int) {
 	t.Helper()
 	rt := e.route(t, "authLoginPasskeyBegin")
@@ -99,7 +99,7 @@ func (e *env) floodBegins(t *testing.T, n int, remote func(int) string) (admitte
 	}
 	errs := e.errs.all()[before:]
 	if len(errs) != refused || slices.ContainsFunc(errs, func(er access.Error) bool { return er.Code != access.CodeRateLimited }) {
-		t.Errorf("the ErrorWriter got %+v for %d refusals, want auth_rate_limited each", errs, refused)
+		t.Errorf("the ErrorWriter got %+v for %d refusals, want rate_limited each", errs, refused)
 	}
 	return admitted, refused
 }

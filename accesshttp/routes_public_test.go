@@ -232,7 +232,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 			w := do(e.route(t, name), finish(e.route(t, name), "any", tooLarge))
 			errs := e.errs.all()[before:]
 			if w.Code != http.StatusRequestEntityTooLarge || len(errs) != 1 || errs[0].Code != access.CodeBodyTooLarge {
-				t.Errorf("status %d errors %+v, want 413 auth_body_too_large", w.Code, errs)
+				t.Errorf("status %d errors %+v, want 413 body_too_large", w.Code, errs)
 			}
 			if n := counting.calls.Load() - calls; n != 0 {
 				t.Errorf("%d account calls, want none", n)
@@ -303,8 +303,8 @@ func TestTokenOnlyInBody(t *testing.T) {
 			before, calls := len(e.errs.all()), counting.calls.Load()
 			w := do(rt, r)
 			errs := e.errs.all()[before:]
-			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadRequest || errs[0].Reason != "token_in_query" {
-				t.Errorf("status %d errors %+v, want 400 auth_bad_request token_in_query", w.Code, errs)
+			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadQuery || errs[0].Reason != "token_in_query" {
+				t.Errorf("status %d errors %+v, want 400 bad_query token_in_query", w.Code, errs)
 			}
 			if n := counting.calls.Load() - calls; n != 0 {
 				t.Errorf("%d account calls, want none", n)
@@ -386,7 +386,7 @@ func TestCredentialBodyContentType(t *testing.T) {
 	r := finish(rt, "any", []byte(`{}`))
 	r.Header.Set("Content-Type", "text/plain")
 	w := do(rt, r)
-	if errs := e.errs.all(); w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Reason != "content_type" || counting.calls.Load() != 0 {
-		t.Errorf("status %d errors %+v calls %d, want 400 content_type and no account call", w.Code, errs, counting.calls.Load())
+	if errs := e.errs.all(); w.Code != http.StatusUnsupportedMediaType || len(errs) != 1 || errs[0].Reason != "content_type" || counting.calls.Load() != 0 {
+		t.Errorf("status %d errors %+v calls %d, want 415 content_type and no account call", w.Code, errs, counting.calls.Load())
 	}
 }

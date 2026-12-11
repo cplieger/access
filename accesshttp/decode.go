@@ -25,9 +25,9 @@ const maxBodyBytes = 4 << 10
 var secretFields = map[string]bool{"password": true, "token": true, "current_password": true}
 
 // decodeJSON decodes r's body strictly into a T. Its errors are a
-// *http.MaxBytesError or a requestError whose reason names a field, never
-// the decoder's text, which quotes a mistyped value. A repeated member name
-// or invalid UTF-8 at any depth, unread members included, is malformed_json:
+// *http.MaxBytesError or a requestError naming a member, never the
+// decoder's text, which quotes a mistyped value. A repeated member name or
+// invalid UTF-8 at any depth, unread members included, is malformed_json:
 // RFC 8259 §8.1 requires UTF-8, and §4 and §8.2 leave a repeated name and an
 // unpaired surrogate to each reader, so two readers of one body could see
 // different values (RFC 7493 §2.3).
@@ -46,23 +46,23 @@ func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) 
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	value, err := dec.ReadValue()
 	if err != nil {
-		return v, badRequest(ReasonMalformedJSON)
+		return v, refused(access.CodeBadBody, ReasonMalformedJSON)
 	}
 	value = value.Clone() // ReadValue's bytes last only until the next read
 	if value.Kind() != '{' {
 		// Unmarshal leaves v as it was for null, which would pass for a
 		// type whose members are all optional.
-		return v, badRequest(ReasonBody)
+		return v, refused(access.CodeInvalidBody, ReasonBody)
 	}
 	if err := json.Unmarshal(value, &v); err != nil {
 		return v, decodeRefusal(err)
 	}
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return v, badRequest(ReasonTrailingData)
+		return v, refused(access.CodeBadBody, ReasonTrailingData)
 	}
 	var present map[string]jsontext.Value
 	if err := json.Unmarshal(value, &present); err != nil {
-		return v, badRequest(ReasonMalformedJSON)
+		return v, refused(access.CodeBadBody, ReasonMalformedJSON)
 	}
 	return v, checkFields(reflect.TypeFor[T](), present)
 }
@@ -71,14 +71,14 @@ func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) 
 // body past limit with its *http.MaxBytesError.
 func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
-		return nil, badRequest(ReasonContentType)
+		return nil, refused(access.CodeUnsupportedMediaType, ReasonContentType)
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil {
 		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
 			return nil, err
 		}
-		return nil, badRequest(ReasonBody)
+		return nil, refused(access.CodeBadBody, ReasonBody)
 	}
 	return data, nil
 }
@@ -99,16 +99,16 @@ func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
 func decodeRefusal(err error) error {
 	se, ok := errors.AsType[*json.SemanticError](err)
 	if !ok {
-		return badRequest(ReasonMalformedJSON)
+		return refused(access.CodeBadBody, ReasonMalformedJSON)
 	}
 	top := se.JSONPointer
 	for top.Parent() != "" {
 		top = top.Parent()
 	}
 	if top == "" {
-		return badRequest(ReasonBody)
+		return refused(access.CodeInvalidBody, ReasonBody)
 	}
-	return badRequest(top.LastToken())
+	return fieldRefused(top.LastToken())
 }
 
 // checkFields refuses a key that is not exactly a field's JSON name and a
@@ -121,13 +121,13 @@ func checkFields(t reflect.Type, present map[string]jsontext.Value) error {
 	}
 	for key := range present {
 		if _, ok := names[key]; !ok {
-			return badRequest(ReasonUnknownField)
+			return refused(access.CodeInvalidBody, ReasonUnknownField)
 		}
 	}
 	for f := range t.Fields() {
 		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if _, ok := present[name]; !ok && !strings.Contains(names[name], "omitempty") && !secretFields[name] {
-			return badRequest(name)
+			return fieldRefused(name)
 		}
 	}
 	return nil
@@ -161,9 +161,9 @@ func decodeProof(w http.ResponseWriter, r *http.Request) (account.SecondFactorPr
 	return account.ProofPasskey(req.Ceremony, req.Assertion), nil
 }
 
-// fieldRefused is a refusal naming the body field key, the open family of
-// auth_bad_request reasons.
-func fieldRefused(key string) error { return badRequest(key) }
+// fieldRefused is invalid_body naming the body member key, the open family
+// of its reasons.
+func fieldRefused(key string) error { return refused(access.CodeInvalidBody, key) }
 
 // requireSecret wraps a decoded password or token field; an empty one is
 // the missing field named by key.
@@ -177,19 +177,21 @@ func requireSecret(key, value string) (access.Secret, error) {
 // sessionIDLen is a session ID's length: 128 random bits in lowercase hex.
 const sessionIDLen = 32
 
-// pathValues parses s's path value into c, or refuses it.
+// pathValues parses s's path value into c, or refuses it not_found, the
+// answer an unknown value gets: a value outside its grammar names no
+// resource.
 func pathValues(s *routeSpec, r *http.Request, c *call) error {
 	switch s.pathID {
 	case pathInt:
 		id, ok := positiveDecimal(r.PathValue(pathKey))
 		if !ok {
-			return fieldRefused(pathKey)
+			return refused(access.CodeNotFound, "")
 		}
 		c.id = id
 	case pathSession:
 		id := r.PathValue(pathKey)
 		if len(id) != sessionIDLen || strings.Trim(id, "0123456789abcdef") != "" {
-			return fieldRefused(pathKey)
+			return refused(access.CodeNotFound, "")
 		}
 		c.sessionID = id
 	default:

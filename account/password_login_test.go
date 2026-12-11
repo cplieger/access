@@ -566,9 +566,11 @@ func TestCountUpdateFails(t *testing.T) {
 				t.Fatalf("Reserve after the failed attempt = %v: its permit was not released", err)
 			}
 			permit.Release()
+			// The standard's rule 12.2: an attempt the store could not count
+			// is no failed sign-in, so the IP limit's one attempt is still free.
 			_, err = p.login(t.Context(), localClient, name, wrongPassword)
-			if _, ok := errors.AsType[*ratelimit.RefusedError](err); !ok {
-				t.Errorf("next attempt past the IP limit = %v, want *ratelimit.RefusedError: the failed attempt kept its reservation", err)
+			if !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("next attempt = %v, want ErrInvalidCredentials: the uncounted attempt released its reservation", err)
 			}
 		})
 	}

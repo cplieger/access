@@ -847,9 +847,7 @@ describe("AuthReason", () => {
   });
 
   it.each([...reasons])("lifts %s from a server error body", (reason) => {
-    expect(authReason(err(400, "auth_bad_request", { code: "auth_bad_request", reason }))).toBe(
-      reason,
-    );
+    expect(authReason(err(400, "invalid_body", { code: "invalid_body", reason }))).toBe(reason);
   });
 
   it("reads an open reason as present but not known", () => {
@@ -875,10 +873,8 @@ describe("AuthReason", () => {
   });
 
   it("gives undefined for an inherited name", () => {
-    expect(authReason(err(400, "auth_bad_request", { reason: "constructor" }))).toBeUndefined();
-    expect(errorReason(err(400, "auth_bad_request", { reason: "constructor" }))).toBe(
-      "constructor",
-    );
+    expect(authReason(err(400, "invalid_body", { reason: "constructor" }))).toBeUndefined();
+    expect(errorReason(err(400, "invalid_body", { reason: "constructor" }))).toBe("constructor");
   });
 });
 

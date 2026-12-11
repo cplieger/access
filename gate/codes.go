@@ -10,7 +10,7 @@ import (
 // ErrorFor's codes for an Authenticate error.
 var authenticatingCodes = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeBadRequest,
+	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeBadRequest,
 }
 
 // Codes is every code route r can answer, in access.Codes() order.

@@ -799,7 +799,7 @@ export const parseRecoveryCodeResponse: Validator<RecoveryCodeResponse> = object
 
 export interface PendingLinkResponse {
   /**
-   * Names this identity. Every write on it sends it back, and answers auth_not_found once a newer
+   * Names this identity. Every write on it sends it back, and answers not_found once a newer
    * provider sign-in in the browser replaced it.
    */
   readonly attempt: string;
@@ -1190,11 +1190,15 @@ export const CODES = [
   "auth_key_required",
   "auth_https_required",
   "auth_forbidden",
-  "auth_rate_limited",
+  "rate_limited",
   "auth_busy",
-  "auth_unavailable",
-  "auth_bad_request",
-  "auth_body_too_large",
+  "accounts_unavailable",
+  "bad_request",
+  "bad_body",
+  "invalid_body",
+  "bad_query",
+  "unsupported_media_type",
+  "body_too_large",
   "auth_username_invalid",
   "auth_username_taken",
   "auth_key_label_taken",
@@ -1208,7 +1212,6 @@ export const CODES = [
   "auth_setup_complete",
   "auth_setup_token_required",
   "auth_registration_closed",
-  "auth_registration_full",
   "auth_token_invalid",
   "auth_last_method",
   "auth_identity_taken",
@@ -1226,8 +1229,9 @@ export const CODES = [
   "auth_oidc_unavailable",
   "auth_oidc_failed",
   "auth_sso_only",
-  "auth_not_found",
-  "auth_method_not_allowed",
+  "not_found",
+  "method_not_allowed",
+  "internal_error",
 ] as const;
 
 /** Every code the server answers, as access.Codes() lists them. */
@@ -1257,6 +1261,7 @@ export const REASONS = [
   "body",
   "unknown_field",
   "token_in_query",
+  "full",
   "enrol_needs_known_device",
   "no_usable_method",
   "second_factor_proof_required",

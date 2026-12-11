@@ -251,8 +251,8 @@ func TestCallbackRedirects(t *testing.T) {
 			rt := e.route(t, route)
 			w := b.send(rt, request(rt, jsonBody(t, RedirectRequest{Redirect: "/" + strings.Repeat("a", 512)})))
 			errs := e.errs.all()
-			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadRequest || errs[0].Reason != "redirect_too_long" {
-				t.Errorf("%s: status %d errors %+v, want 400 auth_bad_request redirect_too_long", route, w.Code, errs)
+			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeInvalidBody || errs[0].Reason != "redirect_too_long" {
+				t.Errorf("%s: status %d errors %+v, want 400 invalid_body redirect_too_long", route, w.Code, errs)
 			}
 			if fc := cookieNamed(w, e.flowCookieName()); fc != nil {
 				t.Errorf("%s set the flow cookie %v", route, fc)
@@ -472,7 +472,7 @@ func TestOIDCStartFloodNoState(t *testing.T) {
 	}
 	errs := e.errs.all()
 	if len(errs) != refused || slices.ContainsFunc(errs, func(er access.Error) bool { return er.Code != access.CodeRateLimited }) {
-		t.Errorf("%d refusals not all auth_rate_limited: %+v", len(errs), errs[:min(3, len(errs))])
+		t.Errorf("%d refusals not all rate_limited: %+v", len(errs), errs[:min(3, len(errs))])
 	}
 }
 
@@ -701,7 +701,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 			w := do(rt, r)
 			errs := e.errs.all()
 			if w.Code != http.StatusNotFound || len(errs) == 0 || errs[len(errs)-1].Code != access.CodeNotFound {
-				t.Errorf("%s: status %d errors %+v, want 404 auth_not_found", name, w.Code, errs)
+				t.Errorf("%s: status %d errors %+v, want 404 not_found", name, w.Code, errs)
 			}
 			if len(w.Result().Cookies()) != 0 {
 				t.Errorf("%s: Set-Cookie %v, want the cookie left as it is", name, w.Result().Cookies())
@@ -724,8 +724,8 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		inUpdate.Store(true)
 		w := b.send(rt, request(rt, body))
 		inUpdate.Store(false)
-		if errs := e.errs.all(); w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeUnavailable {
-			t.Errorf("status %d errors %+v, want 503 auth_unavailable", w.Code, errs)
+		if errs := e.errs.all(); w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeAccountsUnavailable {
+			t.Errorf("status %d errors %+v, want 503 accounts_unavailable", w.Code, errs)
 		}
 		if len(w.Result().Cookies()) != 0 {
 			t.Errorf("Set-Cookie %v on a link that rolled back", w.Result().Cookies())
@@ -807,17 +807,17 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		two := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 2, Window: c.Request.Window} }})
 		two.useIdP(t, accesstest.IdPOptions{}, nil)
 		if got := read(t, two); got != access.CodeNotFound {
-			t.Fatalf("first read answered %q, want auth_not_found", got)
+			t.Fatalf("first read answered %q, want not_found", got)
 		}
 		two.spendRequest(t)
 		if got := read(t, two); got != access.CodeRateLimited {
-			t.Errorf("a read after the window's second request answered %q, want auth_rate_limited: one read is one request", got)
+			t.Errorf("a read after the window's second request answered %q, want rate_limited: one read is one request", got)
 		}
 		one := newEnv(t, limited)
 		one.useIdP(t, accesstest.IdPOptions{}, nil)
 		read(t, one)
 		if got := read(t, one); got != access.CodeRateLimited {
-			t.Errorf("the second read under a window of one answered %q, want auth_rate_limited", got)
+			t.Errorf("the second read under a window of one answered %q, want rate_limited", got)
 		}
 	})
 }

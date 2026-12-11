@@ -32,11 +32,15 @@ var specCodes = []struct {
 	{"auth_key_required", "This route needs an API key.", 403},
 	{"auth_https_required", "This needs HTTPS.", 403},
 	{"auth_forbidden", "This action is not allowed.", 403},
-	{"auth_rate_limited", "Too many attempts. Try again later.", 429},
+	{"rate_limited", "Too many attempts. Try again later.", 429},
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
-	{"auth_unavailable", "The service is unavailable. Try again shortly.", 503},
-	{"auth_bad_request", "The request is malformed.", 400},
-	{"auth_body_too_large", "The request body is too large.", 413},
+	{"accounts_unavailable", "The service is unavailable. Try again shortly.", 503},
+	{"bad_request", "The request is malformed.", 400},
+	{"bad_body", "The request body is not one JSON object.", 400},
+	{"invalid_body", "A field of the request body is not valid.", 400},
+	{"bad_query", "A query parameter is not valid.", 400},
+	{"unsupported_media_type", "Send the body as JSON.", 415},
+	{"body_too_large", "The request body is too large.", 413},
 	{"auth_username_invalid", "The username is not valid.", 400},
 	{"auth_username_taken", "The username is taken.", 409},
 	{"auth_key_label_taken", "A key with this label already exists.", 409},
@@ -50,7 +54,6 @@ var specCodes = []struct {
 	{"auth_setup_complete", "Setup is already complete.", 409},
 	{"auth_setup_token_required", "A setup token is required.", 401},
 	{"auth_registration_closed", "Sign-ups are closed.", 403},
-	{"auth_registration_full", "Sign-ups are paused until an administrator reviews the waiting accounts.", 403},
 	{"auth_token_invalid", "The link is not valid or has expired.", 401},
 	{"auth_last_method", "The last sign-in method cannot be removed.", 409},
 	{"auth_identity_taken", "That identity is linked to another account.", 409},
@@ -68,8 +71,9 @@ var specCodes = []struct {
 	{"auth_oidc_unavailable", "Single sign-on is not available.", 400},
 	{"auth_oidc_failed", "Single sign-on failed.", 401},
 	{"auth_sso_only", "Use your organisation's sign-in.", 403},
-	{"auth_not_found", "Not found.", 404},
-	{"auth_method_not_allowed", "Method not allowed.", 405},
+	{"not_found", "Not found.", 404},
+	{"method_not_allowed", "Method not allowed.", 405},
+	{"internal_error", "Something went wrong on the server.", 500},
 }
 
 // specRetryAfter is the Retry-After the spec gives the 503 codes that carry
@@ -78,7 +82,7 @@ var specCodes = []struct {
 // key, not after a wait.
 var specRetryAfter = map[access.Code]time.Duration{
 	"auth_busy":                     time.Second,
-	"auth_unavailable":              5 * time.Second,
+	"accounts_unavailable":          5 * time.Second,
 	"auth_breach_check_unavailable": 5 * time.Second,
 }
 
@@ -131,10 +135,35 @@ func TestStatusOf(t *testing.T) {
 			t.Errorf("StatusOf(%s) = %d, want %d", s.code, got, s.status)
 		}
 	}
-	for _, c := range []access.Code{"", "auth_not_a_code", "not_found"} {
+	for _, c := range []access.Code{"", "auth_not_a_code", "not_a_code"} {
 		if got := access.StatusOf(c); got != 0 {
 			t.Errorf("StatusOf(%q) = %d, want 0", c, got)
 		}
+	}
+}
+
+// TestGenericTransportCodes holds the fleet's generic transport codes to
+// their RFC 9110 statuses (§15.5.1 400, §15.5.5 404, §15.5.6 405, §15.5.14
+// 413, §15.5.16 415, §15.6.1 500, §15.6.4 503) and RFC 6585 §4's 429;
+// TestNewErrorTable pins that Codes holds no other spelling of one.
+func TestGenericTransportCodes(t *testing.T) {
+	t.Parallel()
+	want := map[access.Code]int{
+		"bad_request": 400, "bad_body": 400, "invalid_body": 400, "bad_query": 400,
+		"body_too_large": 413, "unsupported_media_type": 415, "not_found": 404,
+		"method_not_allowed": 405, "rate_limited": 429, "accounts_unavailable": 503,
+		"internal_error": 500,
+	}
+	for code, status := range want {
+		if got := access.StatusOf(code); got != status {
+			t.Errorf("StatusOf(%s) = %d, want %d", code, got, status)
+		}
+	}
+	if e := access.NewError("accounts_unavailable", "", nil); e.RetryAfter <= 0 {
+		t.Errorf("accounts_unavailable RetryAfter = %v, want a positive Retry-After (RFC 9110 §10.2.3)", e.RetryAfter)
+	}
+	if e, ok := access.ErrorFor(access.ErrMixedCredentials); !ok || e.Code != "bad_request" || e.Reason != "mixed_credentials" {
+		t.Errorf("ErrorFor(ErrMixedCredentials) = %s %q, %t; want bad_request mixed_credentials", e.Code, e.Reason, ok)
 	}
 }
 
@@ -163,7 +192,7 @@ func TestErrorFor(t *testing.T) {
 		{name: "custom_verifier_refusal", err: &access.InvalidCredentialError{Method: "agent"}, code: "auth_invalid_credentials", status: 401, detail: "The credentials are not valid."},
 		{name: "https_required", err: access.ErrHTTPSRequired, code: "auth_https_required", status: 403, detail: "This needs HTTPS."},
 		{name: "recent_auth", err: access.ErrRecentAuthRequired, code: "auth_recent_auth_required", status: 403, detail: "Confirm it is you to continue."},
-		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "auth_unavailable", status: 503, detail: "The service is unavailable. Try again shortly.", retryAfter: 5 * time.Second},
+		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable", status: 503, detail: "The service is unavailable. Try again shortly.", retryAfter: 5 * time.Second},
 		{name: "wrapped", err: fmt.Errorf("verify: %w", &access.InvalidCredentialError{Method: access.MethodAPIKey, Err: access.ErrInvalidAPIKey}), code: "auth_key_invalid", status: 401, detail: "The API key is not valid."},
 	}
 	for _, row := range rows {

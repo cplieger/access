@@ -34,8 +34,12 @@ describe("createSessionsModel", () => {
     const answers: Record<string, Answer> = { "GET /api/auth/sessions": list };
     const m = createSessionsModel(fakeServer(answers).client);
     await m.refresh();
-    answers["GET /api/auth/sessions"] = refusal(503, "auth_unavailable");
-    expect(await m.refresh()).toMatchObject({ ok: false, status: 503, code: "auth_unavailable" });
+    answers["GET /api/auth/sessions"] = refusal(503, "accounts_unavailable");
+    expect(await m.refresh()).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "accounts_unavailable",
+    });
     expect(ids(m)).toEqual(["s1", "s2", "s3"]);
   });
 
@@ -85,9 +89,9 @@ describe("createSessionsModel", () => {
   it("changes nothing when the server refuses a change", async () => {
     const s = fakeServer({
       "GET /api/auth/sessions": list,
-      "DELETE /api/auth/sessions/s2": refusal(404, "auth_not_found"),
+      "DELETE /api/auth/sessions/s2": refusal(404, "not_found"),
       "POST /api/auth/sessions/revoke-others": refusal(403, "auth_recent_auth_required"),
-      "PUT /api/auth/sessions/s2": refusal(400, "auth_bad_request", "label_too_long"),
+      "PUT /api/auth/sessions/s2": refusal(400, "invalid_body", "label_too_long"),
     });
     const m = createSessionsModel(s.client);
     await m.refresh();

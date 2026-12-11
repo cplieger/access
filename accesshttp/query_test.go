@@ -74,7 +74,7 @@ func TestQueryDecode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := decodeOn(t, tc.route, tc.query)
 			if refusedKey(err) != tc.key {
-				t.Errorf("decode %q = %v, want auth_bad_request naming %q", tc.query, err, tc.key)
+				t.Errorf("decode %q = %v, want bad_query naming %q", tc.query, err, tc.key)
 			}
 		})
 	}
@@ -85,7 +85,7 @@ func TestTokenOnlyInQueryRefused(t *testing.T) {
 		for _, query := range []string{"token=abc", "token=%ZZ", "%74oken=abc", "x=1;token=abc", "token"} {
 			t.Run(name+"_"+query, func(t *testing.T) {
 				if _, err := decodeOn(t, name, query); refusedKey(err) != "token_in_query" {
-					t.Errorf("query %q = %v, want auth_bad_request token_in_query", query, err)
+					t.Errorf("query %q = %v, want bad_query token_in_query", query, err)
 				}
 			})
 		}

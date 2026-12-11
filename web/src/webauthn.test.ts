@@ -225,11 +225,11 @@ describe("signInWithPasskey", () => {
     credentialsGet(resolves);
     const s = fakeServer({
       "POST /api/auth/login/passkey/begin": request,
-      "POST /api/auth/login/passkey/finish": refusal(429, "auth_rate_limited"),
+      "POST /api/auth/login/passkey/finish": refusal(429, "rate_limited"),
     });
     expect(await signInWithPasskey(s.client)).toMatchObject({
       kind: "failed",
-      error: { status: 429, code: "auth_rate_limited" },
+      error: { status: 429, code: "rate_limited" },
     });
   });
 

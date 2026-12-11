@@ -82,8 +82,8 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, canonical string) *pass
 // verifyCounted admits, counts and compares a's attempt, with an allowance
 // slot when slot is set, then rehashes an old hash. nil means password
 // verified against a.verified, and the caller's success Update settles
-// a.res. Every other answer has settled a.res: Cancel before the count, Fail
-// from the count on.
+// a.res. Every other answer has settled a.res: Cancel before the count and
+// when the count's store write fails, Fail once it is counted.
 func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
 	permit, err := s.admitCount(ctx, a.res, slot)
 	if err != nil {
@@ -92,7 +92,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	defer permit.Release()
 	lockedBefore, err := s.count(ctx, a, canonical)
 	if err != nil {
-		a.res.Fail()
+		settleBeforeCount(a.res, err)
 		return err
 	}
 	hash, text, viaTemporary := a.compared(lockedBefore, password)
@@ -123,6 +123,19 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		s.rehash(ctx, a, text)
 	}
 	return nil
+}
+
+// settleBeforeCount settles res for an attempt that ended in err before any
+// compare. A backend failure cancels it: the standard's rule 12.2 counts no
+// failed sign-in the store could not record. Any other error fails it. A
+// failure after the compare keeps Fail, or a 503 that only a right secret
+// reaches would be an unlimited oracle.
+func settleBeforeCount(res *ratelimit.Reservation, err error) {
+	if errors.Is(err, access.ErrAuthBackend) {
+		res.Cancel()
+		return
+	}
+	res.Fail()
 }
 
 // compared is the one hash a's compare verifies, with the text it
