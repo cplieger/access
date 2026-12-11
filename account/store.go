@@ -44,10 +44,11 @@ type SessionStore interface {
 	// LastIP included, and returns nil (rule 21).
 	UpdateSessionActivity(ctx context.Context, tokenHash access.Hash, act access.SessionActivity) error
 	// RotateSession writes rot.Next over the session (rot.UserID, rot.ID),
-	// atomically; Next keeps that ID and user, and the stored LastActivity
-	// and LastIP stay when the stored LastActivity is after Next's (rule 21).
-	// ErrNotFound when no session of that user has that ID, or when
-	// ExpectHash is non-zero and not Equal to the session's TokenHash.
+	// atomically; Next keeps that ID and user and may keep its TokenHash,
+	// and the stored LastActivity and LastIP stay when the stored
+	// LastActivity is after Next's (rule 21). ErrNotFound when no session
+	// of that user has that ID, or when ExpectHash is non-zero and not
+	// Equal to the session's TokenHash.
 	RotateSession(ctx context.Context, rot Rotation) error
 	UpdateSessionLabel(ctx context.Context, ref access.SessionRef, label string) error
 	DeleteSession(ctx context.Context, ref access.SessionRef) error

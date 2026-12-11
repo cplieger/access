@@ -10,7 +10,7 @@ This release closes more gaps the security standard names. Work through the step
 
 `account.Store` gains the role `SessionPolicyStore`: one `account.SessionPolicy` record, the session timeouts access last applied to the stored sessions and whether the second-factor rule was on, with a bit that says whether one was ever written ([Implementing the store](storage.md#the-contract-rules), rule 27). access writes it; no setting of your app carries it.
 
-- Store: a store that implements `account.Store` adds `SessionPolicyStore` (`SessionPolicy` and `SetSessionPolicy`), one record with a set bit stored beside it, never derived from it, committed and rolled back with its `Update` and kept across a reopen. `accesstest.StoreContract` checks it under rule 27 (`rule_27_session_policy`). A store that keeps whole values in one map needs only the two methods.
+- Store: a store that implements `account.Store` adds `SessionPolicyStore` (`SessionPolicy` and `SetSessionPolicy`), one record with a set bit stored beside it, never derived from it, committed and rolled back with its `Update` and kept across a reopen. `accesstest.StoreContract` checks it under rule 27 (`rule_27_session_policy`). A store that keeps whole values in one map needs only the two methods. `RotateSession` takes a `Next` that keeps the stored `TokenHash`, which access now writes to lower a session's `IdleCap` and `AbsoluteCap`: a store that refuses a rotation onto a hash it holds, its own included, or deletes by the old hash after writing the new row, writes the session over itself instead. `accesstest.StoreContract` checks it under rule 21 (`rule_21_activity/rotation_in_place`).
 
 ### 2. Expect a lowered session timeout to shorten existing sessions
 
