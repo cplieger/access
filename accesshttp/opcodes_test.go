@@ -271,8 +271,8 @@ var fixedReasons = func() map[string]bool {
 
 // producedReason is how a Reason classify gave code stands against the
 // route's answers: itself when access fixes it, else the open family that
-// leaves it to the request, the IdP or the Policy; false for
-// a reason in none.
+// leaves it to the IdP or the Policy; false for a reason in none, which a
+// refused member's name never is: that goes in the answer's fields.
 func producedReason(code access.Code, r string) (string, bool) {
 	switch {
 	case r == policyReason:
@@ -280,14 +280,13 @@ func producedReason(code access.Code, r string) (string, bool) {
 	case code == access.CodeOIDCFailed && strings.HasPrefix(r, providerErrorPrefix):
 		return familyProvider, true
 	case strings.Contains(r, unresolved) || !fixedReasons[r]:
-		return familyField, slices.Contains(familyCode[familyField], code)
+		return r, false
 	}
 	return r, true
 }
 
 // familyCode is the codes each open family reaches.
 var familyCode = map[string][]access.Code{
-	familyField:    {access.CodeInvalidBody, access.CodeBadQuery},
 	familyProvider: {access.CodeOIDCFailed},
 	familyPolicy:   {access.CodeForbidden},
 }
@@ -336,8 +335,6 @@ func hasFamily(reasons map[string]string) bool {
 
 func reasonLabel(r string) string {
 	switch r {
-	case familyField:
-		return "naming a field"
 	case familyProvider:
 		return "carrying an IdP's error code"
 	case familyPolicy:
@@ -646,7 +643,6 @@ const (
 // The families of reasons a route does not fix, as a
 // produced reason's key.
 const (
-	familyField    = "\x00field"    // invalid_body naming a member, bad_query naming a query key
 	familyProvider = "\x00provider" // auth_oidc_failed carrying an IdP's error code
 	familyPolicy   = "\x00policy"   // auth_forbidden carrying the Policy's reason
 )

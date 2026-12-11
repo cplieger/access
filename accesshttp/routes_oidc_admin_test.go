@@ -119,8 +119,8 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.issueForAdminLink(t, true)
 		got := e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", "", true)), access.CodeInvalidBody)
-		if got.Reason != "temporary_password" {
-			t.Errorf("reason %q, want temporary_password", got.Reason)
+		if fieldsText(got) != "temporary_password:required" {
+			t.Errorf("fields %q, want temporary_password required", fieldsText(got))
 		}
 	})
 }

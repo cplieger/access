@@ -272,6 +272,15 @@ func do(rt Route, r *http.Request) *httptest.ResponseRecorder {
 }
 
 // jsonBody marshals v or fails the test.
+// fieldsText is e's refused fields as "path:code", space-separated.
+func fieldsText(e access.Error) string {
+	parts := make([]string, len(e.Fields))
+	for i, f := range e.Fields {
+		parts[i] = f.Path + ":" + string(f.Code)
+	}
+	return strings.Join(parts, " ")
+}
+
 func jsonBody(t testing.TB, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

@@ -481,6 +481,47 @@ func typedConsts(t *testing.T, fset *token.FileSet, g *ast.GenDecl, typeName str
 	return out
 }
 
+// errorEnvelope is an error body as docs/configuration.md's ErrorWriter
+// writes it.
+type errorEnvelope struct {
+	Code   access.Code        `json:"code"`
+	Detail string             `json:"detail"`
+	Reason string             `json:"reason,omitempty"`
+	Fields []access.FieldView `json:"fields,omitempty"`
+}
+
+// errorEnvelopes are the refusals of a body, a body's fields and a query,
+// each answered by the route's own decode and mapping.
+func errorEnvelopes(t *testing.T) map[string]errorEnvelope {
+	t.Helper()
+	spec := func(name string) *routeSpec {
+		for i := range specs {
+			if specs[i].name == name {
+				return &specs[i]
+			}
+		}
+		t.Fatalf("no route %s", name)
+		return nil
+	}
+	envelope := func(route string, err error) errorEnvelope {
+		e, ok := classify(err, ceremonyNone)
+		if !ok {
+			t.Fatalf("%s: %v is unmapped", route, err)
+		}
+		return errorEnvelope{Code: e.Code, Detail: e.Detail, Reason: e.Reason, Fields: access.FieldViews(fieldsOf(err, spec(route)))}
+	}
+	_, badBody := decodeBody[LoginRequest](t, "application/json", `{"username":"a","username":"b","password":"p"}`)
+	_, invalid := decodeBody[LoginRequest](t, "application/json", `{"username":7,"admin":true}`)
+	query := httptest.NewRequest(http.MethodGet, "/?key=1&key=2", http.NoBody)
+	_, badQuery := decodeQuery(spec("authAdminUsers"), query)
+	return map[string]errorEnvelope{
+		"ErrorEnvelope.json":         envelope("authLoginPassword", badBody),
+		"ErrorEnvelope.invalid.json": envelope("authLoginPassword", invalid),
+		"ErrorEnvelope.range.json":   envelope("authKeyCreate", &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong, MaxRunes: 128}),
+		"ErrorEnvelope.query.json":   envelope("authAdminUsers", badQuery),
+	}
+}
+
 // wireFiles is every file TestGoldenWire owns, by file name.
 func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 	t.Helper()
@@ -512,6 +553,9 @@ func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 		}
 	}
 	slices.Sort(types)
+	for name, env := range errorEnvelopes(t) {
+		out[name] = indexedJSON(t, env)
+	}
 	out["index.json"] = indexedJSON(t, types)
 	out["queries.json"] = indexedJSON(t, queries)
 	out["codes.json"] = indexedJSON(t, access.Codes())

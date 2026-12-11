@@ -1,0 +1,208 @@
+package accesshttp
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
+)
+
+// TestBodyStages: RFC 7493 §2 holds a body to I-JSON before its members are
+// read. A body that is not one I-JSON value answers bad_body, with a
+// malformed field at the member where the fault is (none at the root): a
+// repeated name (§2.3, RFC 8259 §4), invalid UTF-8 (RFC 8259 §8.1), an
+// unpaired surrogate escape (RFC 8259 §8.2) or a noncharacter (§2.1). A
+// value of the wrong shape for the request type answers invalid_body with
+// every failing member: unknown, missing when required, mistyped, or null.
+func TestBodyStages(t *testing.T) {
+	type tc struct{ name, body, want string }
+	login := []tc{
+		{"repeated_member", `{"username":"a","username":"b","password":"p"}`, "bad_body malformed_json username:malformed"},
+		{"invalid_utf8_in_a_member", "{\"username\":\"a\xff\",\"password\":\"p\"}", "bad_body malformed_json username:malformed"},
+		{"unpaired_surrogate", `{"username":"\ud800","password":"p"}`, "bad_body malformed_json username:malformed"},
+		{"noncharacter_escape", `{"username":"a\ufdd0","password":"p"}`, "bad_body malformed_json username:malformed"},
+		{"noncharacter_raw", "{\"username\":\"a\uffff\",\"password\":\"p\"}", "bad_body malformed_json username:malformed"},
+		{"noncharacter_plane_16", "{\"username\":\"a\U0010FFFE\",\"password\":\"p\"}", "bad_body malformed_json username:malformed"},
+		{"truncated", `{`, "bad_body malformed_json"},
+		{"two_values", `{} {}`, "bad_body trailing_data"},
+		{"empty", ``, "bad_body malformed_json"},
+		{"array", `[]`, "invalid_body body"},
+		{"null_root", `null`, "invalid_body body"},
+		{"null_member", `{"username":null,"password":"p"}`, "invalid_body  username:malformed"},
+		{"every_failing_member", `{"username":7,"password":null,"admin":true}`, "invalid_body unknown_field username:malformed password:malformed admin:unknown"},
+	}
+	for _, c := range login {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := decodeBody[LoginRequest](t, "application/json", c.body)
+			if got := refusalOf(err); got != c.want {
+				t.Errorf("decode %q = %q, want %q", c.body, got, c.want)
+			}
+		})
+	}
+	code := []tc{
+		{"mistyped_and_missing", `{"ticket":5}`, "invalid_body  ticket:malformed code:required"},
+		{"null_and_missing", `{"ticket":null}`, "invalid_body  ticket:malformed code:required"},
+		{"all_missing", `{}`, "invalid_body  ticket:required code:required"},
+	}
+	for _, c := range code {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := decodeBody[CodeRequest](t, "application/json", c.body)
+			if got := refusalOf(err); got != c.want {
+				t.Errorf("decode %q = %q, want %q", c.body, got, c.want)
+			}
+		})
+	}
+	t.Run("nested_repeat_names_its_path", func(t *testing.T) {
+		body := `{"ceremony":"c","assertion":{"response":{"clientDataJSON":"a","clientDataJSON":"b"}}}`
+		_, err := decodeBody[SecondFactorProof](t, "application/json", body)
+		if got, want := refusalOf(err), "bad_body malformed_json assertion.response.clientDataJSON:malformed"; got != want {
+			t.Errorf("decode = %q, want %q", got, want)
+		}
+	})
+	t.Run("an_optional_member_absent_is_no_refusal", func(t *testing.T) {
+		if _, err := decodeBody[PasswordChangeRequest](t, "application/json", `{"password":"p"}`); err != nil {
+			t.Errorf("decode = %v, want none", err)
+		}
+	})
+}
+
+// TestFieldCase: errcode's Field.Path keeps a member's case, so a client's
+// userName is a path; a name outside the grammar (a leading digit, a "-")
+// is left out of fields while the refusal and its reason still answer.
+func TestFieldCase(t *testing.T) {
+	for _, c := range []struct{ body, want string }{
+		{`{"username":"a","password":"p","userName":1}`, "invalid_body unknown_field userName:unknown"},
+		{`{"username":"a","password":"p","1abc":1}`, "invalid_body unknown_field"},
+		{`{"username":"a","password":"p","a-b":1}`, "invalid_body unknown_field"},
+		{`{"username":"a","password":"p","a-b":1,"x":1}`, "invalid_body unknown_field x:unknown"},
+	} {
+		_, err := decodeBody[LoginRequest](t, "application/json", c.body)
+		if got := refusalOf(err); got != c.want {
+			t.Errorf("decode %s = %q, want %q", c.body, got, c.want)
+		}
+	}
+	if f := (errcode.Field{Path: "assertion.response.clientDataJSON", Code: errcode.FieldMalformed}); !f.Valid() {
+		t.Errorf("%+v is not a valid field; WebAuthn's member names must be paths", f)
+	}
+}
+
+// TestFieldCap: an error body carries at most 100 fields, in body order.
+func TestFieldCap(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(`{"username":"a","password":"p"`)
+	for i := range 150 {
+		fmt.Fprintf(&b, `,"m%d":0`, i)
+	}
+	b.WriteString("}")
+	_, err := decodeBody[LoginRequest](t, "application/json", b.String())
+	re, ok := errors.AsType[*requestError](err)
+	if !ok || len(re.fields) != access.MaxFields || re.fields[0].Path != "m0" || re.fields[99].Path != "m99" {
+		t.Fatalf("decode = %v, want the first %d unknown members", err, access.MaxFields)
+	}
+}
+
+// TestEveryFieldValid: every field a decoder or a handler can answer
+// passes errcode's Field.Valid, and no refusal carries an empty fields
+// list: each member of every request type missing, mistyped and null, and
+// each domain refusal that names a member, on every route.
+func TestEveryFieldValid(t *testing.T) {
+	check := func(t *testing.T, where string, fs errcode.FieldErrors) {
+		t.Helper()
+		if fs != nil && len(fs) == 0 {
+			t.Errorf("%s: an empty, non-nil fields list", where)
+		}
+		if len(fs) > access.MaxFields {
+			t.Errorf("%s: %d fields, over %d", where, len(fs), access.MaxFields)
+		}
+		for _, f := range fs {
+			if !f.Valid() {
+				t.Errorf("%s: field %+v fails Field.Valid", where, f)
+			}
+		}
+	}
+	mistyped := map[reflect.Kind]string{reflect.String: "7", reflect.Bool: `"x"`, reflect.Int: `"x"`, reflect.Int64: `"x"`, reflect.Slice: `{}`, reflect.Pointer: `[]`}
+	for i := range specs {
+		s := &specs[i]
+		if s.request == nil {
+			continue
+		}
+		for f := range s.request.Fields() {
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			bad, ok := mistyped[f.Type.Kind()]
+			if !ok {
+				bad = "[]"
+			}
+			for variant, body := range map[string]string{"missing": `{}`, "mistyped": `{"` + name + `":` + bad + `}`, "null": `{"` + name + `":null}`} {
+				err := typedStage(s.request, []byte(body))
+				re, isRE := errors.AsType[*requestError](err)
+				// A raw member takes any JSON value, so only null mistypes it.
+				raw := f.Type == reflect.TypeFor[json.RawMessage]() && variant == "mistyped"
+				if variant != "missing" && !raw && !isRE {
+					t.Errorf("%s.%s %s: %v, want a refusal", s.name, name, variant, err)
+					continue
+				}
+				if isRE {
+					check(t, s.name+"."+name+" "+variant, re.fields)
+				}
+			}
+		}
+	}
+	domain := []error{
+		&account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong, MaxRunes: 128},
+		&account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonEmpty},
+		&account.TextError{Field: account.TextFieldDisplayName, Reason: account.ReasonDisallowedCharacter},
+		&account.MalformedError{Field: "code"}, &account.MalformedError{Field: "current_code"},
+		&account.LogFilterError{Reason: account.ReasonLogLimit}, &account.LogFilterError{Reason: account.ReasonLogKind},
+		account.ErrTTLTooLong, account.ErrTTLNegative, account.ErrKeyExpiryInvalid, access.ErrOIDCRedirectTooLong,
+		account.ErrCurrentPasswordRequired, account.ErrUnknownSSOMode,
+	}
+	for i := range specs {
+		for _, err := range domain {
+			check(t, fmt.Sprintf("%s %v", specs[i].name, err), fieldsOf(err, &specs[i]))
+		}
+	}
+}
+
+// TestDomainFields: a domain refusal names the request member it concerns,
+// with errcode's code for the rule it broke and its bounds.
+func TestDomainFields(t *testing.T) {
+	spec := func(name string) *routeSpec {
+		for i := range specs {
+			if specs[i].name == name {
+				return &specs[i]
+			}
+		}
+		t.Fatalf("no route %s", name)
+		return nil
+	}
+	for _, c := range []struct {
+		route string
+		err   error
+		want  string
+	}{
+		{"authKeyCreate", &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong, MaxRunes: 128}, "label:range{-,128,characters}"},
+		{"authPasskeyRename", &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonEmpty}, "name:required"},
+		{"authProfile", &account.TextError{Field: account.TextFieldDisplayName, Reason: account.ReasonDisallowedCharacter}, "display_name:pattern"},
+		{"authLoginCode", &account.MalformedError{Field: "code"}, "code:pattern"},
+		{"authTOTPFinish", &account.MalformedError{Field: "current_code"}, "current_code:pattern"},
+		{"authAdminSecurityLog", &account.LogFilterError{Reason: account.ReasonLogLimit}, "limit:range{0,500,value}"},
+		{"authAdminSecurityLog", &account.LogFilterError{Reason: account.ReasonLogRange}, ""},
+		{"authAdminInvite", account.ErrTTLTooLong, "hours:range{0,1176,value}"},
+		{"authKeyCreate", account.ErrKeyExpiryInvalid, "expires_in_days:range{0,-,value}"},
+		{"authOIDCStartSignIn", access.ErrOIDCRedirectTooLong, "redirect:range{-,512,bytes}"},
+		{"authPasswordSet", account.ErrCurrentPasswordRequired, "current_password:required"},
+		{"authAdminSSOApply", account.ErrUnknownSSOMode, "mode:enum"},
+		{"authLogout", account.ErrUnknownSSOMode, ""},
+	} {
+		got := strings.TrimPrefix(refusalOf(&requestError{fields: fieldsOf(c.err, spec(c.route))}), " ")
+		if strings.TrimSpace(got) != c.want {
+			t.Errorf("%s %v: fields %q, want %q", c.route, c.err, strings.TrimSpace(got), c.want)
+		}
+	}
+}

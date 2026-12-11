@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -36,7 +37,7 @@ var specCodes = []struct {
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
 	{"accounts_unavailable", "The service is unavailable. Try again shortly.", 503},
 	{"bad_request", "The request is malformed.", 400},
-	{"bad_body", "The request body is not one JSON object.", 400},
+	{"bad_body", "The request body is not valid JSON.", 400},
 	{"invalid_body", "A field of the request body is not valid.", 400},
 	{"bad_query", "A query parameter is not valid.", 400},
 	{"unsupported_media_type", "Send the body as JSON.", 415},
@@ -282,7 +283,7 @@ func TestGuardErrorForHidesKeyReason(t *testing.T) {
 		if i == 0 {
 			first = e
 		}
-		if e != first || e.Reason != "" || e.Code != access.CodeKeyInvalid {
+		if !reflect.DeepEqual(e, first) || e.Reason != "" || e.Code != access.CodeKeyInvalid {
 			t.Errorf("key %d: ErrorFor = %+v, want %+v with an empty Reason", i, e, first)
 		}
 	}

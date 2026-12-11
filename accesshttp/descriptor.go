@@ -97,8 +97,7 @@ func (p pathID) typ() reflect.Type {
 
 // reasonSet is the Reason values one code can carry on a route: each of
 // listed, "" being the answer with none, and, when open, one the route
-// does not fix: a refused member's name on invalid_body or query key's on
-// bad_query, an IdP's error code on auth_oidc_failed, the Policy's on
+// does not fix: an IdP's error code on auth_oidc_failed, the Policy's on
 // auth_forbidden.
 type reasonSet struct {
 	listed []string
@@ -301,14 +300,14 @@ var opAnswers = map[string]answers{
 		with(access.CodeUsernameInvalid, usernameReasons...).
 		with(access.CodeSecondFactorRequired, "", ReasonEnrolNeedsKnownDevice),
 	"SignInWithCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
-		open(access.CodeInvalidBody).
+		with(access.CodeInvalidBody, "").
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"SecondFactorPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
 	"SecondFactorPasskeyFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
 	"SignInWithRecoveryCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
-		open(access.CodeInvalidBody).
+		with(access.CodeInvalidBody, "").
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonMethodLocked),
 	"SetCredentialPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasswordLoginDisabled, access.CodeBreachCheckUnavailable).
 		with(access.CodeForbidden, ReasonNoUsableMethod).
@@ -320,7 +319,7 @@ var opAnswers = map[string]answers{
 	"PendingTOTPFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeTOTPDisabled, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeUsernameTaken, access.CodeSSOOnly).
 		with(access.CodeRegistrationClosed, "", ReasonRegistrationFull).
 		open(access.CodeForbidden, account.ReasonSingleOwner).
-		open(access.CodeInvalidBody).
+		with(access.CodeInvalidBody, "").
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid),
 	"PendingPasskeyBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
@@ -342,7 +341,7 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden),
 	"StepUpCode": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeInvalidBody).
+		with(access.CodeInvalidBody, "").
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"BeginTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
@@ -350,16 +349,16 @@ var opAnswers = map[string]answers{
 	"FinishTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeTokenInvalid, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeSSOOnly).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeForbidden, ReasonTOTPNeedsPassword).
-		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
+		with(access.CodeInvalidBody, "", ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked, account.ReasonCurrentCodeInvalid),
 	"RegenerateRecoveryCode": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
-		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
+		with(access.CodeInvalidBody, "", ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"RemoveTOTP": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeNotFound).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeRecentAuthRequired, "").
-		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
+		with(access.CodeInvalidBody, "", ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked).
 		with(access.CodeLastMethod, ReasonLastSecondFactor, account.ReasonOwnerNeedsBreakGlass),
 	"PasskeyLoginBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable).
@@ -434,7 +433,7 @@ var opAnswers = map[string]answers{
 	"PasskeyRegisterBegin": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeOriginRefused, originReasons...).
-		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
+		with(access.CodeInvalidBody, "", ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"PasskeyRegisterFinish": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeDuplicateCredential, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
 		with(access.CodeSessionExpired, ReasonSessionGone),
@@ -443,7 +442,7 @@ var opAnswers = map[string]answers{
 	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		with(access.CodeLastMethod, "", ReasonLastSecondFactor).
-		open(access.CodeInvalidBody, ReasonSecondFactorProofRequired).
+		with(access.CodeInvalidBody, "", ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"WebAuthnSignals": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),
@@ -548,14 +547,14 @@ func (s *routeSpec) transportAnswers() answers {
 		as = append(as, none(access.CodeBodyTooLarge)...).with(access.CodeUnsupportedMediaType, ReasonContentType)
 		if s.request != nil {
 			as = as.with(access.CodeBadBody, ReasonBody, ReasonMalformedJSON, ReasonTrailingData).
-				open(access.CodeInvalidBody, ReasonBody, ReasonUnknownField)
+				with(access.CodeInvalidBody, "", ReasonBody, ReasonUnknownField)
 		} else {
 			as = as.with(access.CodeBadBody, ReasonBody)
 		}
 	}
 	switch {
 	case s.query != nil && !s.redirect:
-		as = as.open(access.CodeBadQuery, tokenInQuery(s)...)
+		as = as.with(access.CodeBadQuery, append([]string{""}, tokenInQuery(s)...)...)
 	case s.tokenBody:
 		as = as.with(access.CodeBadQuery, ReasonTokenInQuery)
 	}

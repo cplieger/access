@@ -1332,7 +1332,7 @@ export const REASONS = [
 
 /**
  * Every fixed reason accesshttp answers, as accesshttp.Reasons() lists them. A reason with a
- * dynamic part (provider_error:<code>, a refused field or key name) is outside the union.
+ * dynamic part (provider_error:<code>) is outside the union.
  */
 export type AuthReason = (typeof REASONS)[number];
 
@@ -1371,6 +1371,99 @@ export function errorReason(e: ApiErr): string | undefined {
 export function authReason(e: ApiErr): AuthReason | undefined {
   const r = errorReason(e);
   return r !== undefined && reasonSet.has(r) ? (r as AuthReason) : undefined;
+}
+
+/** What a refused field's range bounds count. */
+export type RangeUnit = "value" | "characters" | "bytes" | "items";
+
+const rangeUnits: ReadonlySet<string> = new Set<RangeUnit>([
+  "value",
+  "characters",
+  "bytes",
+  "items",
+]);
+
+/** The most refused fields one error body carries. */
+export const MAX_FIELDS = 100;
+
+/** The bounds a `range` field broke; an absent bound is none. */
+export interface RefusedRange {
+  readonly min?: number;
+  readonly max?: number;
+  readonly of: RangeUnit;
+}
+
+/** One refused member of a request: its path, the field code saying why and the text to show. */
+export interface RefusedField {
+  readonly path: string;
+  readonly code: string;
+  readonly message: string;
+  readonly range?: RefusedRange;
+}
+
+function hasOnly(v: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(v).every((k) => keys.includes(k));
+}
+
+function refusedRange(v: unknown): RefusedRange | null {
+  if (
+    !isRecord(v) ||
+    !hasOnly(v, ["min", "max", "of"]) ||
+    typeof v["of"] !== "string" ||
+    !rangeUnits.has(v["of"])
+  ) {
+    return null;
+  }
+  const bound = (b: unknown): b is number | undefined => b === undefined || Number.isSafeInteger(b);
+  const { min, max } = v;
+  if (!bound(min) || !bound(max)) {
+    return null;
+  }
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    of: v["of"] as RangeUnit,
+  };
+}
+
+function refusedField(v: unknown): RefusedField | null {
+  if (!isRecord(v) || !hasOnly(v, ["path", "code", "message", "range"])) {
+    return null;
+  }
+  const { path, code, message } = v;
+  if (
+    typeof path !== "string" ||
+    path === "" ||
+    typeof code !== "string" ||
+    code === "" ||
+    typeof message !== "string"
+  ) {
+    return null;
+  }
+  if (v["range"] === undefined) {
+    return { path, code, message };
+  }
+  const range = refusedRange(v["range"]);
+  return range === null ? null : { path, code, message, range };
+}
+
+/**
+ * The refused fields of an error body's `fields` member, in order. A body with none, or whose
+ * list is not one of at most MAX_FIELDS well-formed items, answers an empty list.
+ */
+export function refusedFields(body: unknown): readonly RefusedField[] {
+  if (!isRecord(body) || !Array.isArray(body["fields"]) || body["fields"].length > MAX_FIELDS) {
+    return [];
+  }
+  const out: RefusedField[] = [];
+  for (const item of body["fields"] as readonly unknown[]) {
+    const f = refusedField(item);
+    if (f === null) {
+      return [];
+    }
+    out.push(f);
+  }
+  return out;
 }
 
 /** The refusal a change of the SSO mode would answer: adminApplySSO answers exactly this. */

@@ -75,7 +75,7 @@ func checkName(field, text string, maxRunes int) (string, error) {
 	case errors.Is(err, access.ErrDisplayNameEmpty):
 		return "", nil
 	case errors.Is(err, access.ErrDisplayNameTooLong):
-		return "", &TextError{Field: field, Reason: ReasonTooLong}
+		return "", &TextError{Field: field, Reason: ReasonTooLong, MaxRunes: maxRunes}
 	case err != nil:
 		return "", &TextError{Field: field, Reason: ReasonDisallowedCharacter}
 	}

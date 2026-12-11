@@ -489,7 +489,7 @@ func addSessionScenarios(out map[scenarioKey]scenario) {
 
 func keyBody(t testing.TB, label string, scopes ...string) string {
 	t.Helper()
-	return jsonBody(t, NewKeyRequest{Label: label, Scopes: scopes})
+	return jsonBody(t, NewKeyRequest{Label: label, Scopes: append([]string{}, scopes...)})
 }
 
 func addKeyScenarios(out map[scenarioKey]scenario) {

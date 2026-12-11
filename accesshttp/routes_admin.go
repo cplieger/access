@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 func serveAdminUserCreate(h *Handler, c *call) error {
@@ -69,7 +70,7 @@ func serveAdminOwner(h *Handler, c *call) error {
 func serveAdminSSOReadiness(h *Handler, c *call) error {
 	mode, ok := account.ParseSSOMode(queryOf[SSOReadinessQuery](c).Mode)
 	if !ok {
-		return refused(access.CodeBadQuery, "")
+		return refusedField(access.CodeBadQuery, "mode", errcode.FieldEnum)
 	}
 	rd, err := h.acct.SSOReadiness(c.r.Context(), account.As(c.p), mode)
 	if err != nil {

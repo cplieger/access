@@ -421,9 +421,8 @@ func (as answers) reasons() map[access.Code]reasonSet {
 // TestRouteReasons: under both key-scope settings, every
 // code a route answers carries a listed Reason ("" for none) or an open
 // mark, every listed one is a Reason access fixes (Reasons), and only the
-// families a route cannot fix are open: invalid_body on a route with a
-// body, whose refused member it names, bad_query on one with a query,
-// auth_oidc_failed on the callback, and auth_forbidden.
+// families a route cannot fix are open: auth_oidc_failed on the callback,
+// and auth_forbidden. A refused member is named in fields, never a reason.
 func TestRouteReasons(t *testing.T) {
 	for _, dc := range scopeConfigs {
 		for i := range specs {
@@ -446,9 +445,7 @@ func TestRouteReasons(t *testing.T) {
 				}
 			}
 			want := map[access.Code]bool{
-				access.CodeInvalidBody: s.request != nil,
-				access.CodeBadQuery:    s.query != nil && !s.redirect,
-				access.CodeOIDCFailed:  s.name == "authOIDCCallback",
+				access.CodeOIDCFailed: s.name == "authOIDCCallback",
 			}
 			for code, rs := range reasons {
 				if code != access.CodeForbidden && rs.open != want[code] {

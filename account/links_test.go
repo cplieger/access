@@ -19,7 +19,7 @@ const (
 
 // rootModules are the modules root access links; every profile may link
 // them.
-var rootModules = []string{"golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
+var rootModules = []string{"github.com/cplieger/go/errcode", "golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
 
 // linkProfile is what the program under testdata/links/<name> may link.
 type linkProfile struct {

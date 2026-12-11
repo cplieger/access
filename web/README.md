@@ -37,7 +37,7 @@ if (passkey.kind === "signed-in") {
 }
 ```
 
-Every call returns an `ApiResult`: `ok` with the decoded `data`, or the refusal. `authCode` and `authReason` read the refusal's code and reason as the `AuthCode` and `AuthReason` unions, which mirror the server's `access.Codes()` and `accesshttp.Reasons()`.
+Every call returns an `ApiResult`: `ok` with the decoded `data`, or the refusal. `authCode` and `authReason` read the refusal's code and reason as the `AuthCode` and `AuthReason` unions, which mirror the server's `access.Codes()` and `accesshttp.Reasons()`. `refusedFields(body)` reads the refused members of a `bad_body`, `invalid_body` or `bad_query` error body, each a `RefusedField` with its `path`, field `code`, `message` and, for a `range` field, the bounds it broke; a list that is not well formed, or longer than `MAX_FIELDS`, reads as none. A refused member is named there, never in the reason.
 
 `withStepUp` runs an action that needs a recent sign-in. On an `auth_recent_auth_required` refusal with no reason, it asks your `prompt` which of the offered methods to use, the password only while `methods.password_step_up` and the authenticator-app code only while `methods.totp.usable`, re-authenticates with it and retries the action once. The reason `full_sign_in` means the action needs a recent full sign-in, which a code alone is not, so it offers the same methods without the code. A refusal with any other reason is returned as it is:
 
@@ -64,7 +64,7 @@ The OIDC branch navigates to the identity provider and never returns to the acti
 - A link or step-up finishes only on the session that began it. `readOIDCReturn` answering the error `person_required` means another session holds the browser, or the session changed since the start; the person starts the link or step-up again ([The session a link or step-up finishes on](https://github.com/cplieger/access/blob/dev/docs/oidc.md#the-session-a-link-or-step-up-finishes-on)).
 - `withStepUp` retries an action after a step-up, and `createSessionsModel` keeps a reactive list of the user's sessions.
 - `shownOnce` holds a key or link shown once and clears it, `storePasswordCredential` offers the password to the browser's password manager, and `continuation` and `takeFragmentToken` carry state and a one-time token across a redirect.
-- A `parse*` validator and a type for every JSON body the routes accept or return (the query structs are built by the client methods), `authCode`, `authReason`, `AuthCode` and `AuthReason`.
+- A `parse*` validator and a type for every JSON body the routes accept or return (the query structs are built by the client methods), `authCode`, `authReason`, `AuthCode` and `AuthReason`, and `refusedFields`, `RefusedField`, `RefusedRange`, `RangeUnit` and `MAX_FIELDS`.
 
 ## Compatibility
 

@@ -42,6 +42,8 @@ export type {
 export {
   authCode,
   authReason,
+  MAX_FIELDS,
+  refusedFields,
   parseCeremonyResponse,
   parseCreationCeremonyResponse,
   parseRequestCeremonyResponse,
@@ -107,6 +109,9 @@ export type {
   AssertionJSON,
   AuthCode,
   AuthReason,
+  RangeUnit,
+  RefusedField,
+  RefusedRange,
   CeremonyOptions,
   CeremonyResponse,
   CodeRequest,

@@ -24,9 +24,11 @@ import {
   REGISTRATION_MODES,
   ROLES,
   TOKEN_PURPOSES,
+  MAX_FIELDS,
   authCode,
   authReason,
   errorReason,
+  refusedFields,
   parseCeremonyResponse,
   parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
@@ -41,7 +43,8 @@ import {
   parseUserView,
 } from "./wire.js";
 
-const META = new Set(["index", "codes", "reasons", "queries", "types", "routes"]);
+// Files that are no wire type: the indexes, and the error bodies an ErrorWriter writes.
+const META = new Set(["index", "codes", "reasons", "queries", "types", "routes", "ErrorEnvelope"]);
 
 function typeOf(name: string): string {
   const dot = name.indexOf(".");
@@ -153,7 +156,7 @@ describe("wire fixtures", () => {
     expect([...types.keys()].sort()).toEqual([...described].sort());
     expect(index.filter((t) => !types.has(t))).toEqual(["Signals"]);
     for (const name of fixtures.keys()) {
-      if (!META.has(name)) {
+      if (!META.has(typeOf(name))) {
         expect(index, `${name}.json`).toContain(typeOf(name));
       }
     }
@@ -213,7 +216,7 @@ describe("wire fixtures", () => {
     },
   );
 
-  const variants = [...fixtures.keys()].filter((n) => !META.has(n) && n.includes("."));
+  const variants = [...fixtures.keys()].filter((n) => !META.has(typeOf(n)) && n.includes("."));
 
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
@@ -838,6 +841,54 @@ describe("AuthCode", () => {
     expect(authCode(err(200, "auth_required"))).toBeUndefined();
     expect(authCode(err(600, "auth_required"))).toBeUndefined();
     expect(authCode(err(401))).toBeUndefined();
+  });
+});
+
+// An error body's fields, as access.FieldViews writes them: errcode's Field with a message,
+// at most 100 items, range.of one of errcode's four RangeUnits.
+describe("refusedFields", () => {
+  it.each(["ErrorEnvelope", "ErrorEnvelope.invalid", "ErrorEnvelope.range", "ErrorEnvelope.query"])(
+    "reads the golden %s",
+    (name) => {
+      const body = fixture(name) as { fields: unknown };
+      expect(refusedFields(body)).toEqual(body.fields);
+    },
+  );
+
+  it("reads a range with one bound", () => {
+    expect(refusedFields(fixture("ErrorEnvelope.range"))[0]?.range).toEqual({
+      max: 128,
+      of: "characters",
+    });
+  });
+
+  const item = { path: "ticket", code: "required", message: "This value is required." };
+  it.each([
+    ["no body", undefined],
+    ["no fields member", { code: "bad_body" }],
+    ["fields that are not a list", { fields: item }],
+    ["an item missing path", { fields: [{ code: "required", message: "m" }] }],
+    ["an empty path", { fields: [{ ...item, path: "" }] }],
+    ["a code that is not a string", { fields: [{ ...item, code: 1 }] }],
+    ["an unknown member", { fields: [{ ...item, extra: true }] }],
+    [
+      "a range outside the four units",
+      { fields: [{ ...item, code: "range", range: { max: 1, of: "seconds" } }] },
+    ],
+    [
+      "a bound that is no safe integer",
+      { fields: [{ ...item, code: "range", range: { max: 2 ** 53, of: "value" } }] },
+    ],
+    ["one bad item among good ones", { fields: [item, { path: "x" }] }],
+    ["101 items", { fields: Array.from({ length: MAX_FIELDS + 1 }, () => item) }],
+  ])("answers none for %s", (_name, body) => {
+    expect(refusedFields(body)).toEqual([]);
+  });
+
+  it("reads 100 items", () => {
+    expect(refusedFields({ fields: Array.from({ length: MAX_FIELDS }, () => item) })).toHaveLength(
+      MAX_FIELDS,
+    );
   });
 });
 

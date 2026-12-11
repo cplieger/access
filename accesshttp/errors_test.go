@@ -15,6 +15,7 @@ import (
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // TestErrorCodeTable is classify over every error an account call or the
@@ -47,7 +48,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "service_closed", err: account.ErrServiceClosed, code: "accounts_unavailable"},
 		{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: "accounts_unavailable"},
 		{name: "mixed_credentials", err: access.ErrMixedCredentials, code: "bad_request", reason: "mixed_credentials"},
-		{name: "decode", err: fieldRefused("password"), code: "invalid_body", reason: "password"},
+		{name: "decode", err: refusedField(access.CodeInvalidBody, "password", errcode.FieldRequired), code: "invalid_body"},
 		{name: "bad_body", err: refused(access.CodeBadBody, ReasonMalformedJSON), code: "bad_body", reason: "malformed_json"},
 		{name: "media_type", err: refused(access.CodeUnsupportedMediaType, ReasonContentType), code: "unsupported_media_type", reason: "content_type"},
 		{name: "path_value", err: refused(access.CodeNotFound, ""), code: "not_found"},

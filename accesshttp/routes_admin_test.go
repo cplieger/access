@@ -519,8 +519,12 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 	})
 	t.Run("bad_key_query", func(t *testing.T) {
 		for _, q := range []string{"key=0", "key=-1", "key=x", "key=1&key=2"} {
-			if got := e.requireRefused(t, users(q), access.CodeBadQuery); got.Reason != "key" {
-				t.Errorf("%s: reason %q, want key", q, got.Reason)
+			want := "key:malformed"
+			if strings.Contains(q, "&") {
+				want = "key:duplicate"
+			}
+			if got := e.requireRefused(t, users(q), access.CodeBadQuery); got.Reason != "" || fieldsText(got) != want {
+				t.Errorf("%s: reason %q fields %q, want %s", q, got.Reason, fieldsText(got), want)
 			}
 		}
 	})
@@ -778,24 +782,27 @@ func TestAdminSecurityLog(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
+		// Each refusal as "reason fields": a domain refusal keeps its reason.
 		refusals := map[string]string{
-			"kinds=a.b,": account.ReasonLogKind,
-			"limit=501":  account.ReasonLogLimit,
+			"kinds=a.b,": account.ReasonLogKind + " kinds:enum",
+			"limit=501":  account.ReasonLogLimit + " limit:range",
 			// 2^32 and 2^32+50, which a 32-bit int would wrap to 0 and 50.
-			"limit=4294967296": account.ReasonLogLimit,
-			"limit=4294967346": account.ReasonLogLimit,
+			"limit=4294967296": account.ReasonLogLimit + " limit:range",
+			"limit=4294967346": account.ReasonLogLimit + " limit:range",
 		}
 		for _, key := range []string{"user", "actor", "actor_key", "after", "before", "limit"} {
-			for _, raw := range []string{key + "=0", key + "=-1", key + "=x", key + "=1&" + key + "=2"} {
-				refusals[raw] = key
+			for _, raw := range []string{key + "=0", key + "=-1", key + "=x"} {
+				refusals[raw] = " " + key + ":malformed"
 			}
+			refusals[key+"=1&"+key+"=2"] = " " + key + ":duplicate"
 		}
-		for _, raw := range []string{"oldest_first=false", "oldest_first=1", "oldest_first=", "oldest_first=true&oldest_first=true"} {
-			refusals[raw] = "oldest_first"
+		for _, raw := range []string{"oldest_first=false", "oldest_first=1", "oldest_first="} {
+			refusals[raw] = " oldest_first:malformed"
 		}
-		for raw, reason := range refusals {
-			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason != reason {
-				t.Errorf("%s: reason %q, want %q", raw, got.Reason, reason)
+		refusals["oldest_first=true&oldest_first=true"] = " oldest_first:duplicate"
+		for raw, want := range refusals {
+			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
+				t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
 			}
 		}
 		e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "", e.sessionCookie(t, "alice"))), access.CodeForbidden)

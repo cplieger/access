@@ -186,6 +186,7 @@ type Surface = [
 expectTypeOf<Surface>().toBeArray();
 
 const helpers = [
+  "MAX_FIELDS",
   "authCode",
   "authReason",
   "completePendingLink",
@@ -201,6 +202,7 @@ const helpers = [
   "passkeySupport",
   "pendingLink",
   "readOIDCReturn",
+  "refusedFields",
   "registerPasskey",
   "sendSignals",
   "shownOnce",

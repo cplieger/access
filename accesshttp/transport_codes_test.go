@@ -18,7 +18,7 @@ import (
 // TestTransportCodeMap holds each transport refusal to the fleet's generic
 // code its meaning has (RFC 9110 §15.5.1 400, §15.5.5 404, §15.5.6 405,
 // §15.5.14 413, §15.5.16 415; RFC 6585 §4 429) through the mounted handler,
-// each with its reason: bad_body for a body that is not one JSON value,
+// each with its reason and refused fields: bad_body for a body that is not one JSON value,
 // invalid_body for one the request type refuses, bad_query for a refused
 // query, not_found for a path value outside its grammar, and bad_request
 // for the request as a whole.
@@ -26,9 +26,9 @@ func TestTransportCodeMap(t *testing.T) {
 	t.Parallel()
 	login := func(e *env, body string) *http.Request { return e.post(t, "authLoginPassword", body) }
 	cases := []struct {
-		name, code, reason string
-		opts               envOptions
-		build              func(t *testing.T, e *env) (string, *http.Request)
+		name, code, reason, fields string
+		opts                       envOptions
+		build                      func(t *testing.T, e *env) (string, *http.Request)
 	}{
 		{name: "text_plain", code: "unsupported_media_type", reason: "content_type", build: func(t *testing.T, e *env) (string, *http.Request) {
 			r := login(e, `{"username":"a","password":"p"}`)
@@ -43,22 +43,22 @@ func TestTransportCodeMap(t *testing.T) {
 		{name: "array", code: "invalid_body", reason: "body", build: func(t *testing.T, e *env) (string, *http.Request) {
 			return "authLoginPassword", login(e, `[]`)
 		}},
-		{name: "repeated_member", code: "bad_body", reason: "malformed_json", build: func(t *testing.T, e *env) (string, *http.Request) {
+		{name: "repeated_member", code: "bad_body", reason: "malformed_json", fields: "username:malformed", build: func(t *testing.T, e *env) (string, *http.Request) {
 			return "authLoginPassword", login(e, `{"username":"a","username":"b","password":"p"}`)
 		}},
 		{name: "trailing_value", code: "bad_body", reason: "trailing_data", build: func(t *testing.T, e *env) (string, *http.Request) {
 			return "authLoginPassword", login(e, `{"username":"a","password":"p"} {}`)
 		}},
-		{name: "unknown_member", code: "invalid_body", reason: "unknown_field", build: func(t *testing.T, e *env) (string, *http.Request) {
+		{name: "unknown_member", code: "invalid_body", reason: "unknown_field", fields: "admin:unknown", build: func(t *testing.T, e *env) (string, *http.Request) {
 			return "authLoginPassword", login(e, `{"username":"a","password":"p","admin":true}`)
 		}},
-		{name: "mistyped_member", code: "invalid_body", reason: "username", build: func(t *testing.T, e *env) (string, *http.Request) {
+		{name: "mistyped_member", code: "invalid_body", fields: "username:malformed", build: func(t *testing.T, e *env) (string, *http.Request) {
 			return "authLoginPassword", login(e, `{"username":7,"password":"p"}`)
 		}},
-		{name: "missing_ticket", code: "invalid_body", reason: "ticket", build: func(t *testing.T, e *env) (string, *http.Request) {
+		{name: "missing_ticket", code: "invalid_body", fields: "ticket:required", build: func(t *testing.T, e *env) (string, *http.Request) {
 			return "authLoginCode", e.post(t, "authLoginCode", `{"code":"123456"}`)
 		}},
-		{name: "token_in_query", code: "bad_query", reason: "token_in_query", build: func(t *testing.T, e *env) (string, *http.Request) {
+		{name: "token_in_query", code: "bad_query", reason: "token_in_query", fields: "token:unknown", build: func(t *testing.T, e *env) (string, *http.Request) {
 			r := e.post(t, "authSetupPassword", jsonBody(t, SetupPasswordRequest{Username: "owner", Password: testPassword}))
 			r.URL.RawQuery = "token=x"
 			return "authSetupPassword", r
@@ -94,8 +94,8 @@ func TestTransportCodeMap(t *testing.T) {
 			before := len(e.errs.all())
 			w := do(e.route(t, route), r)
 			errs := e.errs.all()[before:]
-			if len(errs) != 1 || string(errs[0].Code) != tc.code || errs[0].Reason != tc.reason {
-				t.Fatalf("status %d, refusals %+v; want one %s reason %q", w.Code, errs, tc.code, tc.reason)
+			if len(errs) != 1 || string(errs[0].Code) != tc.code || errs[0].Reason != tc.reason || fieldsText(errs[0]) != tc.fields {
+				t.Fatalf("status %d, refusals %+v; want one %s reason %q fields %q", w.Code, errs, tc.code, tc.reason, tc.fields)
 			}
 			if want := access.StatusOf(errs[0].Code); w.Code != want || want == 0 {
 				t.Errorf("status %d, want %d", w.Code, want)

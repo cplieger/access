@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/go/errcode"
 )
 
 // This file holds accesshttp's only reads of a request's query: a handler
@@ -30,7 +31,7 @@ var callbackParams = []string{"code", "state", "error", "error_description", "er
 func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	pairs := queryPairs(r.URL.RawQuery)
 	if s.tokenBody && slices.ContainsFunc(pairs, func(p queryPair) bool { return p.names("token") }) {
-		return reflect.Value{}, refused(access.CodeBadQuery, ReasonTokenInQuery)
+		return reflect.Value{}, refused(access.CodeBadQuery, ReasonTokenInQuery, errcode.Field{Path: "token", Code: errcode.FieldUnknown})
 	}
 	if s.query == nil {
 		return reflect.Value{}, nil
@@ -42,17 +43,22 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	}) {
 		return out, nil
 	}
+	var fs []errcode.Field
 	for i := range s.query.NumField() {
 		f := s.query.Field(i)
 		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		vals, malformed := valuesOf(pairs, key)
-		if s.redirect {
+		switch {
+		case s.redirect:
 			setLenient(vals, out.Field(i))
-			continue
+		case len(vals) > 1:
+			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldDuplicate})
+		case malformed || (len(vals) == 1 && !setStrict(vals[0], out.Field(i))):
+			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldMalformed})
 		}
-		if malformed || len(vals) > 1 || (len(vals) == 1 && !setStrict(vals[0], out.Field(i))) {
-			return reflect.Value{}, refused(access.CodeBadQuery, key)
-		}
+	}
+	if len(fs) > 0 {
+		return reflect.Value{}, refused(access.CodeBadQuery, "", fs...)
 	}
 	return out, nil
 }

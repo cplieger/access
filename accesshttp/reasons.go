@@ -77,10 +77,8 @@ const providerErrorPrefix = "provider_error:"
 // accesshttp's own, then access's PasswordRejections, account's PolicyReasons,
 // CodeReasons, UsernameReasons, TextErrors and LogFilterReasons, and access's
 // OriginRejections.
-// Two families stay open and are not listed: "provider_error:" followed by
-// an IdP's error code on auth_oidc_failed, and the name of the refused body
-// member on invalid_body or query key on bad_query; the refusals of the
-// body or URL as a whole are listed.
+// One family stays open and is not listed: "provider_error:" followed by
+// an IdP's error code on auth_oidc_failed.
 func Reasons() []string {
 	all := append([]string{}, ownReasons...)
 	for _, r := range access.PasswordRejections() {

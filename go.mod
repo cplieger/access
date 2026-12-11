@@ -3,6 +3,7 @@ module github.com/cplieger/access
 go 1.27.5
 
 require (
+	github.com/cplieger/go/errcode v1.0.0-dev.6
 	github.com/cplieger/go/keylock v1.2.0-dev.2
 	golang.org/x/crypto v0.61.0
 	golang.org/x/oauth2 v0.38.0

@@ -1,0 +1,17 @@
+{
+  "code": "invalid_body",
+  "detail": "A field of the request body is not valid.",
+  "reason": "unknown_field",
+  "fields": [
+    {
+      "path": "username",
+      "code": "malformed",
+      "message": "This value is not of the expected type or form."
+    },
+    {
+      "path": "admin",
+      "code": "unknown",
+      "message": "This value is not part of the request."
+    }
+  ]
+}

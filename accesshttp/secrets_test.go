@@ -258,7 +258,7 @@ func TestRequiredSecretMissing(t *testing.T) {
 					mu.Lock()
 					got := slices.Clone(refused[before:])
 					mu.Unlock()
-					if len(got) != 1 || got[0].Code != access.CodeInvalidBody || got[0].Status != http.StatusBadRequest || got[0].Reason != field {
+					if len(got) != 1 || got[0].Code != access.CodeInvalidBody || got[0].Status != http.StatusBadRequest || got[0].Reason != "" || len(got[0].Fields) != 1 || got[0].Fields[0].Path != field || got[0].Fields[0].Code != "required" {
 						t.Errorf("refusals %+v, want one 400 invalid_body naming %s", got, field)
 					}
 					if calls := fake.received(rt.Name); len(calls) != 0 {

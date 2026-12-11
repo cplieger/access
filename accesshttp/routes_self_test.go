@@ -668,7 +668,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", ExpiresInDays: 2}), cookie)), http.StatusCreated)
+		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
 		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID)
 		if err != nil || len(keys) != 1 {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)

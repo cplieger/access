@@ -6,6 +6,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 func serveOIDCStartSignIn(h *Handler, c *call) error {
@@ -235,7 +236,7 @@ func decodeAttempt(c *call) (account.PendingAttempt, error) {
 // its name, as a missing one is.
 func requireAttempt(attempt string) (account.PendingAttempt, error) {
 	if attempt == "" {
-		return "", fieldRefused("attempt")
+		return "", refusedField(access.CodeInvalidBody, "attempt", errcode.FieldRequired)
 	}
 	return account.PendingAttempt(attempt), nil
 }

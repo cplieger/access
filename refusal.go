@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/errcode"
 )
 
 // ErrorWriter renders one refusal in the app's own envelope. The library
@@ -16,10 +17,14 @@ type ErrorWriter func(w http.ResponseWriter, r *http.Request, e Error)
 
 // Error is one refusal, handed to the ErrorWriter.
 type Error struct {
-	Err        error         // for the app's log; never sent
-	Code       Code          // stable data a client branches on
-	Detail     string        // safe to show; never a secret or a raw cause
-	Reason     string        // a stable sub-reason a client may branch on
+	Err    error  // for the app's log; never sent
+	Code   Code   // stable data a client branches on
+	Detail string // safe to show; never a secret or a raw cause
+	Reason string // a stable sub-reason a client may branch on
+	// Fields are the refused fields of a bad_body, invalid_body or bad_query
+	// refusal, none for a refusal of the request as a whole; an ErrorWriter
+	// writes them as FieldViews(Fields).
+	Fields     errcode.FieldErrors
 	RetryAfter time.Duration // set with 429 and every 503 but auth_second_factor_unavailable
 	Status     int
 }
@@ -105,7 +110,7 @@ var codeTable = [...]codeRow{
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest},
-	{CodeBadBody, "The request body is not one JSON object.", http.StatusBadRequest},
+	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest},
 	{CodeInvalidBody, "A field of the request body is not valid.", http.StatusBadRequest},
 	{CodeBadQuery, "A query parameter is not valid.", http.StatusBadRequest},
 	{CodeUnsupportedMediaType, "Send the body as JSON.", http.StatusUnsupportedMediaType},

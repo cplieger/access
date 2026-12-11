@@ -140,6 +140,8 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 	if broken {
 		h.logBreak(c, err, e.Code)
 		e = access.NewError(access.CodeAccountsUnavailable, "", err)
+	} else {
+		e.Fields = fieldsOf(err, c.spec)
 	}
 	if !outage && !beforeCredential(c, err, e.Code) {
 		h.auditFailure(c, err, e)

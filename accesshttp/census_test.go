@@ -421,7 +421,7 @@ func TestCensusUserNamingAdminRoutes(t *testing.T) {
 					}
 					existing, existingErr := send(userSession, rootID)
 					missing, missingErr := send(userSession, "999999")
-					if existingErr != missingErr || existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
+					if !reflect.DeepEqual(existingErr, missingErr) || existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
 						t.Errorf("existing %d %+v %q, missing %d %+v %q; want identical answers", existing.Code, existingErr, existing.Body, missing.Code, missingErr, missing.Body)
 					}
 					if set {

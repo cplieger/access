@@ -8,6 +8,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // ceremony is what an unclassified error on a WebAuthn finish means.
@@ -19,17 +20,27 @@ const (
 	ceremonyRegistration
 )
 
-// requestError is a transport refusal of the body, query or path value. A
-// Reason constant means the body or URL was refused as a whole; any other
-// reason is the refused member or query key.
+// requestError is a transport refusal of the body, query or path value,
+// with the fields it refused.
 type requestError struct {
 	code   access.Code
 	reason string
+	fields errcode.FieldErrors
 }
 
 func (e *requestError) Error() string { return "accesshttp: " + string(e.code) + ": " + e.reason }
 
-func refused(code access.Code, reason string) error { return &requestError{code: code, reason: reason} }
+// refused is a requestError keeping, of fs, the first access.MaxFields that
+// pass errcode.Field.Valid: a client's member name outside errcode's path
+// grammar is left out while the refusal still answers.
+func refused(code access.Code, reason string, fs ...errcode.Field) error {
+	return &requestError{code: code, reason: reason, fields: validFields(fs)}
+}
+
+// refusedField is a refusal with one field at path, a member name.
+func refusedField(code access.Code, path string, field errcode.Code) error {
+	return refused(code, "", errcode.Field{Path: path, Code: field})
+}
 
 // sentinelCodes maps the plain sentinels; classify checks the
 // authentication errors and the typed errors first, then these in order.
@@ -188,8 +199,8 @@ func typedCode(err error) (code access.Code, reason string, ok bool) {
 	if ce, is := errors.AsType[*account.CodeError](err); is {
 		return access.CodeCodeInvalid, ce.Reason, true
 	}
-	if me, is := errors.AsType[*account.MalformedError](err); is {
-		return access.CodeInvalidBody, me.Field, true
+	if _, is := errors.AsType[*account.MalformedError](err); is {
+		return access.CodeInvalidBody, "", true
 	}
 	if pe, is := errors.AsType[*account.PolicyError](err); is {
 		return access.CodeForbidden, pe.Reason, true

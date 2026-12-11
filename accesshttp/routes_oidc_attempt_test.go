@@ -136,8 +136,8 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		} {
 			rt := e.route(t, c.route)
 			w := b.send(rt, request(rt, c.body))
-			if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != "attempt" {
-				t.Errorf("%s %s: reason %q, want attempt", c.route, c.body, got.Reason)
+			if got := e.requireRefused(t, w, access.CodeInvalidBody); fieldsText(got) != "attempt:required" {
+				t.Errorf("%s %s: fields %q, want attempt required", c.route, c.body, fieldsText(got))
 			}
 		}
 	})

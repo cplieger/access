@@ -24,31 +24,31 @@ func decodeBody[T any](t *testing.T, contentType, body string) (T, error) {
 
 func TestDecodeStrict(t *testing.T) {
 	refused := []struct {
-		name, contentType, body, reason string
+		name, contentType, body, want string
 	}{
-		{"no_content_type", "", `{"username":"a","password":"p"}`, "content_type"},
-		{"other_content_type", "text/plain", `{"username":"a","password":"p"}`, "content_type"},
-		{"empty_body", "application/json", ``, "malformed_json"},
-		{"malformed", "application/json", `{"username":`, "malformed_json"},
-		{"unknown_field", "application/json", `{"username":"a","password":"p","admin":true}`, "unknown_field"},
-		{"case_variant_name", "application/json", `{"USERNAME":"a","password":"p"}`, "unknown_field"},
-		{"trailing_data", "application/json", `{"username":"a","password":"p"} {}`, "trailing_data"},
-		{"missing_required", "application/json", `{"password":"p"}`, "username"},
-		{"type_mismatch", "application/json", `{"username":7,"password":"p"}`, "username"},
-		{"not_an_object", "application/json", `[1]`, "body"},
+		{"no_content_type", "", `{"username":"a","password":"p"}`, "unsupported_media_type content_type"},
+		{"other_content_type", "text/plain", `{"username":"a","password":"p"}`, "unsupported_media_type content_type"},
+		{"empty_body", "application/json", ``, "bad_body malformed_json"},
+		{"malformed", "application/json", `{"username":`, "bad_body malformed_json username:malformed"},
+		{"unknown_field", "application/json", `{"username":"a","password":"p","admin":true}`, "invalid_body unknown_field admin:unknown"},
+		{"case_variant_name", "application/json", `{"USERNAME":"a","password":"p"}`, "invalid_body unknown_field USERNAME:unknown username:required"},
+		{"trailing_data", "application/json", `{"username":"a","password":"p"} {}`, "bad_body trailing_data"},
+		{"missing_required", "application/json", `{"password":"p"}`, "invalid_body  username:required"},
+		{"type_mismatch", "application/json", `{"username":7,"password":"p"}`, "invalid_body  username:malformed"},
+		{"not_an_object", "application/json", `[1]`, "invalid_body body"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := decodeBody[LoginRequest](t, tc.contentType, tc.body)
-			if refusedKey(err) != tc.reason {
-				t.Errorf("decode %q = %v, want a refusal %q", tc.body, err, tc.reason)
+			if got := refusalOf(err); got != tc.want {
+				t.Errorf("decode %q = %q, want %q", tc.body, got, tc.want)
 			}
 		})
 	}
-	t.Run("nested_type_mismatch_names_the_member", func(t *testing.T) {
+	t.Run("nested_type_mismatch_names_the_item", func(t *testing.T) {
 		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1]}`)
-		if refusedKey(err) != "scopes" {
-			t.Errorf("decode = %v, want a refusal naming the body member scopes", err)
+		if got := refusalOf(err); got != "invalid_body  scopes[1]:malformed" {
+			t.Errorf("decode = %q, want scopes[1] malformed", got)
 		}
 	})
 	t.Run("charset_parameter", func(t *testing.T) {
@@ -84,7 +84,7 @@ func TestDecodeStrict(t *testing.T) {
 		w := do(rt, request(rt, `{"username":"alice","password":`+literal+`}`))
 		body.WriteString(w.Body.String())
 		errs := e.errs.all()
-		if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeInvalidBody || errs[0].Reason != "password" {
+		if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeInvalidBody || len(errs[0].Fields) != 1 || errs[0].Fields[0].Path != "password" {
 			t.Fatalf("status %d errors %+v, want 400 a refusal naming password", w.Code, errs)
 		}
 		for _, rec := range e.logs.Records("") {
@@ -137,7 +137,7 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 		{"top_level_unread_member", `{"username":"a","password":"p","admin":1,"admin":2}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := decodeBody[LoginRequest](t, "application/json", tc.body); refusedKey(err) != ReasonMalformedJSON {
+			if _, err := decodeBody[LoginRequest](t, "application/json", tc.body); reasonOf(err) != ReasonMalformedJSON {
 				t.Errorf("decode %s = %v, want a refusal %q", tc.body, err, ReasonMalformedJSON)
 			}
 		})
@@ -147,7 +147,7 @@ func TestDecodeRefusesDuplicateMembers(t *testing.T) {
 		{"object_in_array", `{"ceremony":"c","assertion":[{"id":"a"},{"id":"a","id":"b"}]}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := decodeBody[SecondFactorProof](t, "application/json", tc.body); refusedKey(err) != ReasonMalformedJSON {
+			if _, err := decodeBody[SecondFactorProof](t, "application/json", tc.body); reasonOf(err) != ReasonMalformedJSON {
 				t.Errorf("decode %s = %v, want a refusal %q", tc.body, err, ReasonMalformedJSON)
 			}
 		})
@@ -200,14 +200,14 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 		{"invalid_member_name", "{\"username\":\"a\",\"password\":\"p\",\"\xff\":1}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := decodeBody[LoginRequest](t, "application/json", tc.body); refusedKey(err) != ReasonMalformedJSON {
+			if _, err := decodeBody[LoginRequest](t, "application/json", tc.body); reasonOf(err) != ReasonMalformedJSON {
 				t.Errorf("decode %q = %v, want a refusal %q", tc.body, err, ReasonMalformedJSON)
 			}
 		})
 	}
 	t.Run("nested", func(t *testing.T) {
 		body := "{\"ceremony\":\"c\",\"assertion\":{\"id\":[\"\xff\"]}}"
-		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); refusedKey(err) != ReasonMalformedJSON {
+		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); reasonOf(err) != ReasonMalformedJSON {
 			t.Errorf("decode %q = %v, want a refusal %q", body, err, ReasonMalformedJSON)
 		}
 	})
@@ -225,15 +225,15 @@ func TestDecodeRefusesInvalidUTF8(t *testing.T) {
 // type with a required member and on one whose members are all optional.
 func TestDecodeRequiresObject(t *testing.T) {
 	for _, body := range []string{`null`, `[]`, `[{"code":"123456"}]`, `7`, `"code"`, `true`} {
-		if _, err := decodeBody[LoginRequest](t, "application/json", body); refusedKey(err) != ReasonBody {
+		if _, err := decodeBody[LoginRequest](t, "application/json", body); reasonOf(err) != ReasonBody {
 			t.Errorf("decode %s as a LoginRequest = %v, want a refusal %q", body, err, ReasonBody)
 		}
-		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); refusedKey(err) != ReasonBody {
+		if _, err := decodeBody[SecondFactorProof](t, "application/json", body); reasonOf(err) != ReasonBody {
 			t.Errorf("decode %s as a SecondFactorProof = %v, want a refusal %q", body, err, ReasonBody)
 		}
 		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
-		if _, err := decodeProof(httptest.NewRecorder(), r); refusedKey(err) != ReasonBody {
+		if _, err := decodeProof(httptest.NewRecorder(), r); reasonOf(err) != ReasonBody {
 			t.Errorf("decodeProof(%s) = %v, want a refusal %q", body, err, ReasonBody)
 		}
 	}

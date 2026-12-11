@@ -161,8 +161,12 @@ func TestNamesFollowRFC8266(t *testing.T) {
 					before, _ := f.stored(t, w, w.key.ID)
 					id, err := f.set(t, w, tc.in)
 					if tc.reason != "" {
+						want := account.TextError{Field: f.field, Reason: tc.reason}
+						if tc.reason == account.ReasonTooLong {
+							want.MaxRunes = f.limit
+						}
 						te, ok := errors.AsType[*account.TextError](err)
-						if !ok || *te != (account.TextError{Field: f.field, Reason: tc.reason}) {
+						if !ok || *te != want {
 							t.Fatalf("set(%q) = %v, want TextError{%s, %s}", tc.in, err, f.field, tc.reason)
 						}
 						if after, _ := f.stored(t, w, w.key.ID); after != before {

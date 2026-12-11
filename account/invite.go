@@ -11,6 +11,9 @@ import (
 
 const defaultInviteTTL = 7 * 24 * time.Hour
 
+// MaxInviteTTL is the longest lifetime CreateInvite takes.
+const MaxInviteTTL = maxTTLFactor * defaultInviteTTL
+
 // AcceptInvite is the input of AcceptInvitePassword.
 type AcceptInvite struct {
 	Token    access.Secret
@@ -24,7 +27,7 @@ type AcceptInvite struct {
 // decides, both inside the Update. A key's authority is re-read there
 // (key_not_current) and needs its current secret (key_retiring); its invite
 // carries RoleUser only (admin_target) and expires no later than the key. A
-// ttl of 0 means 7 days; one above 7 × 7 days is ErrTTLTooLong.
+// ttl of 0 means 7 days; one above MaxInviteTTL is ErrTTLTooLong.
 func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {

@@ -41,6 +41,18 @@ Match `auth_registration_closed` where you matched `auth_registration_full`, and
 
 A path value outside its grammar, such as a key ID that is not a positive decimal, answers 404 `not_found` with no reason, where it answered 400 `auth_bad_request` with reason `id`.
 
+### 5. Write `fields` in your error body
+
+When `e.Fields` is not empty, write `"fields": access.FieldViews(e.Fields)` beside `code` and `reason` in your `ErrorWriter` ([HTTP handlers](configuration.md#http-handlers) has an example).
+
+### 6. Read a refused member from `fields`
+
+Read the refused member's name from `fields[].path` (`refusedFields(body)` in the browser), never from `reason`, which no longer carries a member or query key name. A mistyped, missing, unknown or `null` member answers `invalid_body` with a field for each, and a repeated query key `bad_query` with a `duplicate` field. A malformed code answers `invalid_body` with a `pattern` field at `code` or `current_code` and no reason.
+
+### 7. Send no `null` member
+
+Leave an optional member out instead of sending `null`, which answers `invalid_body` with a `malformed` field. A key's `scopes` is required: send `[]` for none.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
