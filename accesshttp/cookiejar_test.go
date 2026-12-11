@@ -87,9 +87,11 @@ func (e *env) cookieWalk(t *testing.T, idp *accesstest.IdP, origin string) walke
 		return w, got
 	}
 	login := e.route(t, "authLoginPassword")
-	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device, n.pending)
-	if signed[n.pending].MaxAge >= 0 {
-		t.Errorf("password sign-in at %s set the pending cookie %q, want it cleared", origin, signed[n.pending].Raw)
+	_, signed := step("password sign-in", login, wk.b.request(login, signInBody(t, "alice")), http.StatusOK, n.session, n.device, n.flow, n.pending)
+	for _, name := range []string{n.flow, n.pending} {
+		if signed[name].MaxAge >= 0 {
+			t.Errorf("password sign-in at %s set %q, want it cleared", origin, signed[name].Raw)
+		}
 	}
 	start := e.route(t, "authOIDCStartSignIn")
 	w, _ := step("OIDC sign-in start", start, wk.b.request(start, jsonBody(t, RedirectRequest{})), http.StatusOK, n.flow)

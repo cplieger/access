@@ -43,7 +43,7 @@ var (
 	stepUp = wiring.OIDCBegin{Intent: wiring.OIDCStepUp, SessionID: "session-2", SessionDigest: []byte("digest-2"), UserID: 9, Redirect: "/keys?new=1"}
 	invite = wiring.OIDCBegin{Intent: wiring.OIDCInvite, InviteHash: []byte(strings.Repeat("0f", oidc.MaxInviteHashBytes/2)), Redirect: "/welcome"}
 	// confirm re-proves the default IdP's subject.
-	confirm  = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Redirect: "/"}
+	confirm  = wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: accesstest.DefaultIdPSubject, Attempt: "attempt-1", Redirect: "/"}
 	recovery = wiring.OIDCBegin{Intent: wiring.OIDCRecover, Redirect: "/"}
 )
 
@@ -171,7 +171,7 @@ func (b *browser) run(idp *accesstest.IdP, p *oidc.Provider, req wiring.OIDCBegi
 // returned.
 func wantFlow(t *testing.T, got wiring.OIDCFlow, req wiring.OIDCBegin) {
 	t.Helper()
-	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.BeganAt.IsZero() {
+	if got.Intent != req.Intent || got.SessionID != req.SessionID || !bytes.Equal(got.SessionDigest, req.SessionDigest) || got.UserID != req.UserID || got.Redirect != req.Redirect || !bytes.Equal(got.InviteHash, req.InviteHash) || got.Subject != req.Subject || got.Attempt != req.Attempt || got.BeganAt.IsZero() {
 		t.Errorf("Flow = %+v, want the sealed %+v", got, req)
 	}
 }
@@ -1831,7 +1831,7 @@ func TestBeginConfirm(t *testing.T) {
 		t.Parallel()
 		subject := strings.Repeat("~", 255)
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{Subject: &subject})
-		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Redirect: "/"}
+		req := wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: subject, Attempt: strings.Repeat("a", 32), Redirect: "/"}
 		f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), req)
 		if f.err != nil {
 			t.Fatalf("Finish: %v", f.err)
@@ -1843,14 +1843,17 @@ func TestBeginConfirm(t *testing.T) {
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 		p := mustProvider(t, configFor(idp))
 		for name, req := range map[string]wiring.OIDCBegin{
-			"no subject":            {Intent: wiring.OIDCConfirm},
-			"subject over 255":      {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256)},
-			"control byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce"},
-			"delete byte":           {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce"},
-			"not ASCII":             {Intent: wiring.OIDCConfirm, Subject: "alicé"},
-			"with a session":        {Intent: wiring.OIDCConfirm, Subject: "alice", SessionID: "s", UserID: 1},
-			"with a user":           {Intent: wiring.OIDCConfirm, Subject: "alice", UserID: 1},
-			"with an invite":        {Intent: wiring.OIDCConfirm, Subject: "alice", InviteHash: invite.InviteHash},
+			"no subject":            {Intent: wiring.OIDCConfirm, Attempt: "a"},
+			"no attempt":            {Intent: wiring.OIDCConfirm, Subject: "alice"},
+			"attempt over 32":       {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: strings.Repeat("a", 33)},
+			"subject over 255":      {Intent: wiring.OIDCConfirm, Subject: strings.Repeat("a", 256), Attempt: "a"},
+			"control byte":          {Intent: wiring.OIDCConfirm, Subject: "ali\x00ce", Attempt: "a"},
+			"delete byte":           {Intent: wiring.OIDCConfirm, Subject: "ali\x7fce", Attempt: "a"},
+			"not ASCII":             {Intent: wiring.OIDCConfirm, Subject: "alicé", Attempt: "a"},
+			"with a session":        {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: "a", SessionID: "s", UserID: 1},
+			"with a user":           {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: "a", UserID: 1},
+			"with an invite":        {Intent: wiring.OIDCConfirm, Subject: "alice", Attempt: "a", InviteHash: invite.InviteHash},
+			"sign-in with attempt":  {Intent: wiring.OIDCSignIn, Attempt: "a"},
 			"sign-in with subject":  {Intent: wiring.OIDCSignIn, Subject: "alice"},
 			"step-up with subject":  {Intent: wiring.OIDCStepUp, SessionID: "s", SessionDigest: []byte("d"), UserID: 1, Subject: "alice"},
 			"invite with subject":   {Intent: wiring.OIDCInvite, InviteHash: invite.InviteHash, Subject: "alice"},

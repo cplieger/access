@@ -419,23 +419,28 @@ func (s *Service) admitPending(ctx context.Context, c Client, p *pendingLink, r 
 	return nil
 }
 
-// clearPending clears the pending cookie on w, in place of any Set-Cookie
-// of it w already holds, so a response that clears it twice (a submit, then
-// EndPendingOIDC) sets it once.
-func (s *Service) clearPending(w http.ResponseWriter) {
-	cfg := s.pendingCookie()
+// clearPending clears the pending cookie on w (clearOnce).
+func (s *Service) clearPending(w http.ResponseWriter) { clearOnce(w, s.pendingCookie()) }
+
+// clearOnce clears cfg's cookie on w in place of any Set-Cookie of it w
+// already holds, so a response that clears it twice (a submit or a
+// callback, then EndPendingOIDC) sets it once.
+func clearOnce(w http.ResponseWriter, cfg access.CookieConfig) {
 	h, name := w.Header(), cfg.CookieName()+"="
 	h["Set-Cookie"] = slices.DeleteFunc(h["Set-Cookie"], func(line string) bool { return strings.HasPrefix(line, name) })
 	cfg.ClearCookie(w)
 }
 
-// EndPendingOIDC clears the pending cookie on w when single sign-on is
-// wired. An app that writes the session cookie itself calls it on every
-// response that sets or clears that cookie, as accesshttp does, so no
-// pending identity outlives a sign-in or a sign-out in its browser.
+// EndPendingOIDC ends the browser's pending single sign-on when single
+// sign-on is wired: it clears on w the pending identity's cookie and the
+// cookie of a flow begun and not finished. An app that writes the session
+// cookie itself calls it on every response that sets or clears that cookie,
+// as accesshttp does, so neither outlives a sign-in or a sign-out in its
+// browser.
 func (s *Service) EndPendingOIDC(w http.ResponseWriter) {
 	if wiring.OIDCWired(s.oidc) {
 		s.clearPending(w)
+		clearOnce(w, s.authn.Cookie().Derive("oidc", http.SameSiteLaxMode))
 	}
 }
 
@@ -485,20 +490,23 @@ func (s *Service) OIDCStartConfirm(c Client, w http.ResponseWriter, r *http.Requ
 	if err != nil {
 		return "", err
 	}
-	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject})
+	return set.Begin(w, r, s.authn.Cookie(), wiring.OIDCBegin{Intent: wiring.OIDCConfirm, Subject: held.Subject, Attempt: string(held.Attempt)})
 }
 
 // oidcConfirm is a confirm callback for claims under r. The pending cookie
-// must hold flow.Subject and claims' identity, else ErrInvalidCredentials
-// with the cookie kept; an identity OIDCAdmission no longer admits is
-// ErrNotAdmitted with the cookie cleared. Else the link is sealed again with
-// claims' proof, hints and the claims r names, keeping its attempt, offer
-// and suggested name.
+// must hold flow.Attempt, else ErrNotFound with the cookie kept, since a
+// newer attempt replaced the one the confirm began for; and flow.Subject and
+// claims' identity, else ErrInvalidCredentials with the cookie kept. An
+// identity OIDCAdmission no longer admits is ErrNotAdmitted with the cookie
+// cleared. Else the link is sealed again with claims' proof, hints and the
+// claims r names, keeping its attempt, offer and suggested name.
 func (s *Service) oidcConfirm(ctx context.Context, r *opRules, c Client, w http.ResponseWriter, req *http.Request, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims, admitted bool) (oidcResult, error) { //nolint:gocritic // hugeParam: the callback's Client
 	held, err := s.currentPending(w, req, &r.oidc, c.Presented)
 	switch {
 	case err != nil:
 		return oidcResult{}, err
+	case subtle.ConstantTimeCompare([]byte(held.Attempt), []byte(flow.Attempt)) != 1:
+		return oidcResult{}, ErrNotFound
 	case held.Subject != flow.Subject || held.identity() != claims.Identity:
 		return oidcResult{}, ErrInvalidCredentials
 	case !admitted:

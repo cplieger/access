@@ -58,6 +58,12 @@ Every `accesshttp` route, its public ones included (`authLogout`, the single sig
 - `account.Service.OIDCStart`, for a handler of yours that calls it, now refuses a request whose `Sec-Fetch-Site` is present and not `same-origin` with `access.ErrOIDCFlowInvalid` before it sets the flow cookie, as every other begin does; serve it from a POST behind your own exact-origin check.
 - The route's `Descriptor` has `Kind` `json`, `Request` `RedirectRequest` and `Response` `OIDCStartResponse`, and its `Codes` gain `auth_body_too_large` and `auth_cross_origin`; `authOIDCCallback` is the one `KindRedirect` route left.
 
+### 9. Expect a sign-in or a sign-out to end a single sign-on flow in progress
+
+`account.Service.EndPendingOIDC`, which `accesshttp` calls on every response that sets or clears the session cookie, now clears the flow cookie beside the pending cookie, so a logout or a new sign-in also ends a single sign-on flow begun in that browser, whose callback then lands with `auth_error=auth_oidc_failed` (`access.ErrOIDCFlowInvalid`, reason `flow_invalid`) ([The flow cookie](oidc.md#the-flow-cookie)). An app that writes the session cookie itself and calls `EndPendingOIDC` gets the same with no change.
+
+- A confirm's callback whose pending cookie names another attempt than the one `OIDCStartConfirm` began for, because a later provider sign-in in that browser replaced it, answers `account.ErrNotFound` (`auth_error=auth_not_found`) and keeps the newer cookie, where it renewed the newer attempt; a page showing that marker reads the pending identity again ([The attempt a write names](oidc.md#the-attempt-a-write-names)). The flow cookie's format changed to carry the attempt, so a confirm begun before the upgrade fails once at its callback with `auth_oidc_failed` (reason `flow_invalid`); the person starts it again.
+
 ## Upgrading to v1.0.0-dev.29
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
