@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -602,31 +601,38 @@ func TestEnablingAnOwnerChecksItsPath(t *testing.T) {
 }
 
 // TestResetAndRuleOnConcurrent: the standard's rule 1.4, its break-glass
-// paragraph. A host reset of an owner's second factor and the write that
-// turns the rule on, run at once, never commit both: the store never
-// records the rule on while an enabled owner lacks the path.
+// paragraph. A host reset of an owner's second factor, begun under the rule
+// off and written after the write that turns the rule on commits, is
+// refused: the store never records the rule on while an enabled owner
+// lacks the path.
 func TestResetAndRuleOnConcurrent(t *testing.T) {
 	t.Parallel()
-	for i := range 50 {
-		f := newSF(t, secondFactorRule(false), pwOptions{})
-		root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
-		_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			if err := f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID); err != nil && !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
-				t.Errorf("round %d: the host reset = %v", i, err)
-			}
-		})
-		wg.Go(func() {
-			f.set(secondFactorRule(true))
-			if err := verify(t, f.fixture, token); err != nil {
-				t.Errorf("round %d: the verification that applies the rule = %v", i, err)
-			}
-		})
-		wg.Wait()
-		p, _ := storedPolicy(t, f.fixture)
-		if got := lacking(t, f); p.RequireSecondFactor && len(got) > 0 {
-			t.Fatalf("round %d: the store records the rule on while owners %v lack the path", i, got)
-		}
+	fs := newFaultStore()
+	f := newSF(t, secondFactorRule(false), pwOptions{store: fs})
+	root := storeHolding(t, f, "root", true, access.MethodPassword, access.MethodTOTP)
+	_, token := twoFactorSession(t, f.fixture, mustUser(t, f.mem, "ann", access.RoleUser))
+	entered, release := fs.holdUpdate()
+	reset := make(chan error, 1)
+	go func() { reset <- f.svc.ResetSecondFactor(t.Context(), socket, root.u.ID) }()
+	select {
+	case <-entered:
+	case err := <-reset:
+		release()
+		t.Fatalf("the host reset = %v without writing", err)
+	}
+	f.set(secondFactorRule(true))
+	if err := verify(t, f.fixture, token); err != nil {
+		release()
+		t.Fatalf("the verification that applies the rule = %v", err)
+	}
+	release()
+	if err := <-reset; !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
+		t.Errorf("the host reset written after the rule on = %v, want ErrOwnerNeedsBreakGlass", err)
+	}
+	if p, _ := storedPolicy(t, f.fixture); !p.RequireSecondFactor {
+		t.Fatalf("recorded policy = %+v, want the rule on", p)
+	}
+	if got := lacking(t, f); len(got) > 0 {
+		t.Errorf("the store records the rule on while owners %v lack the path", got)
 	}
 }
