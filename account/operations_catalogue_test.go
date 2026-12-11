@@ -30,7 +30,7 @@ var notOperations = map[string]string{
 	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",
 	"BreakGlass":             "reads through the caller's Tx inside the app's own transaction, asking no Policy, whose store errors are the app's (TestBreakGlassReportsOwners)",
 	"AdmitsSecurityLog":      "the SecurityLog admission alone; reads no store (TestAdmitsSecurityLog)",
-	"EndPendingOIDC":         "clears the pending cookie on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
+	"EndPendingOIDC":         "clears the pending and flow cookies on the caller's response; reads no store, asks no Policy and refuses nothing (TestPendingLinkSession, TestEndPendingOIDCUnwired)",
 }
 
 func TestOperationsCatalogueCoversService(t *testing.T) {

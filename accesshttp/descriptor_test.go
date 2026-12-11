@@ -107,7 +107,6 @@ func TestDescriptorClassesFromScopes(t *testing.T) {
 
 func TestDescriptorQueryTable(t *testing.T) {
 	want := map[string]reflect.Type{
-		"authOIDCStartSignIn":   reflect.TypeFor[OIDCSignInQuery](),
 		"authOIDCCallback":      reflect.TypeFor[OIDCCallbackQuery](),
 		"authAdminUsers":        reflect.TypeFor[AdminUsersQuery](),
 		"authAdminSecurityLog":  reflect.TypeFor[AdminSecurityLogQuery](),
@@ -152,7 +151,7 @@ func TestCodesOrder(t *testing.T) {
 			if d.Class != ClassPublic {
 				want = append(slices.Clone(authCodes), refusals[d.Class]...)
 			}
-			want = append(want, access.CodeMethodNotAllowed)
+			want = append(want, access.CodeMethodNotAllowed, access.CodeBadRequest)
 			if d.Method != http.MethodGet {
 				want = append(want, access.CodeCrossOrigin)
 			}
@@ -170,7 +169,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCStartSignIn", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -179,8 +178,8 @@ func TestCodesOrder(t *testing.T) {
 	}
 	for _, name := range []string{"authOIDCStartSignIn", "authOIDCCallback"} {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
-		if slices.Contains(d.Codes, access.CodeBadRequest) || !slices.Contains(d.Codes, access.CodeRateLimited) {
-			t.Errorf("%s Codes %v: want no auth_bad_request and auth_rate_limited", name, d.Codes)
+		if !slices.Contains(d.Codes, access.CodeRateLimited) {
+			t.Errorf("%s Codes %v: want auth_rate_limited", name, d.Codes)
 		}
 	}
 }

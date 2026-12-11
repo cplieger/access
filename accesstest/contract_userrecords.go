@@ -293,3 +293,73 @@ func (c *contract) ssoMode(t *testing.T) {
 		}
 	})
 }
+
+// sessionPolicies are three distinct policies rule 27's cases write.
+var sessionPolicies = []account.SessionPolicy{
+	{Timeouts: access.SessionTimeouts{Idle: 30 * time.Minute, Absolute: 24 * time.Hour}, RequireSecondFactor: true},
+	{Timeouts: access.SessionTimeouts{Idle: time.Hour, Absolute: 12 * time.Hour}},
+	{Timeouts: access.SessionTimeouts{Idle: 15 * time.Minute, Absolute: 7 * 24 * time.Hour}, RequireSecondFactor: true},
+}
+
+func readPolicy(t *testing.T, s account.SessionPolicyStore, when string, want account.SessionPolicy, wantSet bool) {
+	t.Helper()
+	p, set, err := s.SessionPolicy(t.Context())
+	if err != nil || p != want || set != wantSet {
+		t.Errorf("%s: SessionPolicy = (%+v, set %t, %v), want (%+v, set %t, nil)", when, p, set, err, want, wantSet)
+	}
+}
+
+// sessionPolicy: rule 27, the stored session policy and its set bit.
+func (c *contract) sessionPolicy(t *testing.T) {
+	t.Run("unset", func(t *testing.T) {
+		readPolicy(t, c.store(t), "a new store", account.SessionPolicy{}, false)
+	})
+	t.Run("set_zero", func(t *testing.T) {
+		s := c.store(t)
+		check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), account.SessionPolicy{}))
+		readPolicy(t, s, "after SetSessionPolicy of the zero policy", account.SessionPolicy{}, true)
+	})
+	t.Run("each_policy", func(t *testing.T) {
+		s := c.store(t)
+		for _, p := range sessionPolicies {
+			check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), p))
+			readPolicy(t, s, "after a SetSessionPolicy", p, true)
+		}
+	})
+	t.Run("rolls_back", c.sessionPolicyRollsBack)
+	t.Run("reopen", func(t *testing.T) {
+		c.needReopen(t, "rule 27 (the session policy and its set bit across a reopen)")
+		for _, p := range append([]account.SessionPolicy{{}}, sessionPolicies...) {
+			s := c.store(t)
+			check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), p))
+			readPolicy(t, c.reopen(t, "rule 27", s), "after a reopen", p, true)
+		}
+	})
+}
+
+// sessionPolicyRollsBack: a SetSessionPolicy in a failed Update leaves the
+// previous policy, or none, in force.
+func (c *contract) sessionPolicyRollsBack(t *testing.T) {
+	failed := func(s account.Store, inside bool) {
+		t.Helper()
+		err := s.Update(t.Context(), func(tx account.Tx) error {
+			if serr := tx.SetSessionPolicy(t.Context(), sessionPolicies[1]); serr != nil {
+				return serr
+			}
+			if inside {
+				readPolicy(t, tx, "inside the Update that set it", sessionPolicies[1], true)
+			}
+			return errContract
+		})
+		if !errors.Is(err, errContract) {
+			t.Fatalf("Update = %v, want the callback's error", err)
+		}
+	}
+	s := c.store(t)
+	check(t, "SetSessionPolicy", s.SetSessionPolicy(t.Context(), sessionPolicies[0]))
+	failed(s, true)
+	readPolicy(t, s, "after a rolled-back SetSessionPolicy", sessionPolicies[0], true)
+	fresh := c.store(t)
+	failed(fresh, false)
+	readPolicy(t, fresh, "after the only SetSessionPolicy rolled back", account.SessionPolicy{}, false)
+}

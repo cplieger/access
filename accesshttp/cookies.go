@@ -16,7 +16,7 @@ func deviceCookie(session access.CookieConfig) access.CookieConfig {
 }
 
 // setSession sets the session cookie for Timeouts.Absolute and ends any
-// pending single sign-on identity (account.Service.EndPendingOIDC).
+// pending single sign-on, its flow and identity (account.Service.EndPendingOIDC).
 func (h *Handler) setSession(w http.ResponseWriter, token access.Secret) {
 	authn := h.acct.Authenticator()
 	cfg := authn.Cookie()
@@ -25,7 +25,7 @@ func (h *Handler) setSession(w http.ResponseWriter, token access.Secret) {
 }
 
 // clearSession clears the session cookie and ends any pending single
-// sign-on identity.
+// sign-on.
 func (h *Handler) clearSession(w http.ResponseWriter) {
 	cfg := h.acct.Authenticator().Cookie()
 	cfg.ClearCookie(w)

@@ -66,7 +66,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			return s.adminLinkPend(ctx, tx, j, u, &v, &link, set.Binding)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
-			return s.adminLinkIn(ctx, tx, j, u, &link)
+			return s.adminLinkIn(ctx, tx, j, u, &link, v.syncTo)
 		},
 		fill: func(sess *access.Session) { sess.MultiFactor = v.multiFactor },
 	})
@@ -81,7 +81,10 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 // the record hash its secret matched.
 type adminLinkVerify struct {
 	verified access.Hash
-	userID   int64
+	// syncTo is the role SyncRole maps the link's claims to under the
+	// Rules adminLinkPend read, empty while SyncRole is off.
+	syncTo access.Role
+	userID int64
 	// multiFactor is Rules.proves on the link's claims under the Rules
 	// adminLinkPend read.
 	multiFactor bool
@@ -164,8 +167,10 @@ func (s *Service) adminLinkUserIn(ctx context.Context, tx Tx, v *adminLinkVerify
 // of link's identity to u goes on, under the Rules at binding read in tx:
 // link's cookie unlapsed (errPendingEnded), its proof fresh
 // (ErrConfirmRequired), its claims admitted (refuseIdentityIn,
-// ErrNotAdmitted), then ErrAlreadyLinked and ErrOIDCIdentityTaken. It sets
-// v.multiFactor under those Rules.
+// ErrNotAdmitted), then ErrAlreadyLinked, the role under SyncRole
+// (ErrConfirmRequired when the claims cannot decide it) and
+// ErrOIDCIdentityTaken. It sets v.multiFactor and v.syncTo under those
+// Rules.
 func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *access.User, v *adminLinkVerify, link *pendingLink, binding []byte) (entry *pending, refused, err error) {
 	rules, err := s.commitRules(binding)
 	if err != nil {
@@ -186,7 +191,14 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 	case !u.OIDC.IsZero():
 		return nil, ErrAlreadyLinked, nil
 	}
-	v.multiFactor = link.provesUnder(&rules.Rules)
+	v.multiFactor, v.syncTo = link.provesUnder(&rules.Rules), ""
+	if rules.Provisioning.SyncRole {
+		role, roleErr := link.roleUnder(&rules.Rules)
+		if roleErr != nil {
+			return nil, roleErr, nil
+		}
+		v.syncTo = role
+	}
 	_, taken, err := userByOIDC(ctx, tx, link.identity())
 	switch {
 	case err != nil:
@@ -198,9 +210,10 @@ func (s *Service) adminLinkPend(ctx context.Context, tx Tx, j *journal, u *acces
 }
 
 // adminLinkIn is the admin link's write for u: the link to link's
-// identity, the temporary password spent, and EventOIDCLinked. The
-// account's other local methods stay as the mode keeps them, dormant.
-func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink) error {
+// identity, the temporary password spent, EventOIDCLinked, then u's role
+// synced to syncTo unless it is empty. The account's other local methods
+// stay as the mode keeps them, dormant.
+func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.User, link *pendingLink, syncTo access.Role) error {
 	u.OIDC, u.UpdatedAt = link.identity(), s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return err
@@ -209,7 +222,14 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 		return err
 	}
 	j.add(Event{Kind: EventOIDCLinked, At: s.now(), UserID: u.ID})
-	return nil
+	if syncTo == "" {
+		return nil
+	}
+	synced, err := s.syncRoleTo(ctx, tx, u, syncTo, "")
+	if synced != nil {
+		j.add(*synced)
+	}
+	return err
 }
 
 // AdminRelinkOIDC is AdminUnlinkOIDC then SetTemporaryPassword on userID in

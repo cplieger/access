@@ -172,7 +172,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 	if err != nil {
 		return nil, providerFailure(err)
 	}
-	keys, err := discovery.NewKeySet(ctx, cfg.HTTPClient, doc, cfg.Now, cfg.Logger)
+	keys, err := discovery.NewKeySet(ctx, cfg.HTTPClient, cfg.IssuerURL, doc, cfg.Now, cfg.Logger)
 	if err != nil {
 		return nil, providerFailure(err)
 	}

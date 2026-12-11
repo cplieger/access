@@ -197,7 +197,6 @@ const helpers = [
   "loginSetPasskey",
   "looksLikeTemporaryPassword",
   "pendingPasskey",
-  "oidcSignInURL",
   "passkeyProof",
   "passkeySupport",
   "pendingLink",

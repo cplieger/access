@@ -300,17 +300,21 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	}
 	ends := []struct {
 		name string
-		end  func(t *testing.T, f *sfFixture, fu *factorUser, timeouts *atomic.Pointer[access.SessionTimeouts])
+		end  func(t *testing.T, f *sfFixture, fu *factorUser)
 	}{
-		{name: "revoked", end: func(t *testing.T, f *sfFixture, fu *factorUser, _ *atomic.Pointer[access.SessionTimeouts]) {
+		{name: "revoked", end: func(t *testing.T, f *sfFixture, fu *factorUser) {
 			if err := f.mem.DeleteSession(t.Context(), access.SessionRef{ID: fu.pr.SessionID, UserID: fu.u.ID}); err != nil {
 				t.Fatalf("DeleteSession: %v", err)
 			}
 		}},
-		{name: "expired", end: func(_ *testing.T, _ *sfFixture, _ *factorUser, timeouts *atomic.Pointer[access.SessionTimeouts]) {
-			timeouts.Store(&access.SessionTimeouts{Idle: time.Nanosecond, Absolute: time.Hour})
+		{name: "expired", end: func(t *testing.T, f *sfFixture, fu *factorUser) {
+			sess := storedSession(t, f.mem, fu.u.ID, fu.pr.SessionID)
+			sess.IdleCap = time.Nanosecond
+			if err := f.mem.RotateSession(t.Context(), account.Rotation{ID: sess.ID, UserID: sess.UserID, Next: sess}); err != nil {
+				t.Fatalf("RotateSession: %v", err)
+			}
 		}},
-		{name: "disabled", end: func(t *testing.T, f *sfFixture, fu *factorUser, _ *atomic.Pointer[access.SessionTimeouts]) {
+		{name: "disabled", end: func(t *testing.T, f *sfFixture, fu *factorUser) {
 			cur := storedUser(t, f.mem, fu.u.ID)
 			cur.Enabled = false
 			if err := f.mem.UpdateUser(t.Context(), cur); err != nil {
@@ -322,9 +326,9 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		for _, e := range ends {
 			t.Run(op.name+"_"+e.name, func(t *testing.T) {
 				t.Parallel()
-				f, fu, timeouts := factorFixture(t, nil)
+				f, fu := factorFixture(t, nil)
 				count := fu.signCount(t, f.mem)
-				e.end(t, f, fu, timeouts)
+				e.end(t, f, fu)
 				if err := op.run(t, f, fu); !errors.Is(err, account.ErrSessionGone) {
 					t.Errorf("%s on a session %s after it was verified = %v, want ErrSessionGone", op.name, e.name, err)
 				}
@@ -338,7 +342,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		}
 		t.Run(op.name+"_live", func(t *testing.T) {
 			t.Parallel()
-			f, fu, _ := factorFixture(t, nil)
+			f, fu := factorFixture(t, nil)
 			if err := op.run(t, f, fu); err != nil {
 				t.Fatalf("%s on a live session = %v", op.name, err)
 			}
@@ -350,12 +354,12 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	for _, e := range ends {
 		t.Run("add_passkey_finish_"+e.name, func(t *testing.T) {
 			t.Parallel()
-			f, fu, timeouts := factorFixture(t, nil)
+			f, fu := factorFixture(t, nil)
 			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, fu.proof())
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin: %v", err)
 			}
-			e.end(t, f, fu, timeouts)
+			e.end(t, f, fu)
 			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			if _, err := f.svc.PasskeyRegisterFinish(t.Context(), fu.pr, pc.ID, bytes.NewReader(body)); !errors.Is(err, account.ErrSessionGone) {
 				t.Errorf("an add finished on a session %s after it was verified = %v, want ErrSessionGone", e.name, err)
@@ -368,7 +372,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	t.Run("proof_credential_removed", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
-		f, fu, _ := factorFixture(t, fs)
+		f, fu := factorFixture(t, fs)
 		var once sync.Once
 		fs.onUpdate(func(ctx context.Context, _ int) {
 			once.Do(func() {
@@ -405,14 +409,11 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 	})
 }
 
-// factorFixture is an sfFixture over fs, when set, whose session timeouts
-// the test can change, with a factorUser.
-func factorFixture(t *testing.T, fs *faultStore) (*sfFixture, *factorUser, *atomic.Pointer[access.SessionTimeouts]) {
+// factorFixture is an sfFixture over fs, when set, with a factorUser.
+func factorFixture(t *testing.T, fs *faultStore) (*sfFixture, *factorUser) {
 	t.Helper()
-	var timeouts atomic.Pointer[access.SessionTimeouts]
-	timeouts.Store(&access.SessionTimeouts{Idle: time.Hour, Absolute: 24 * time.Hour})
-	f := newSF(t, account.Rules{}, pwOptions{timeouts: func() access.SessionTimeouts { return *timeouts.Load() }, store: fs})
-	return f, newFactorUser(t, f), &timeouts
+	f := newSF(t, account.Rules{}, pwOptions{store: fs})
+	return f, newFactorUser(t, f)
 }
 
 // TestWrongSessionFinishSpends checks that a ceremony begun on session A
@@ -473,7 +474,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 	})
 	t.Run("proof", func(t *testing.T) {
 		t.Parallel()
-		f, fu, _ := factorFixture(t, nil)
+		f, fu := factorFixture(t, nil)
 		b, _ := f.signedInVia(t, fu.u, access.MethodPassword)
 		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, fu.proof()); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("A's step-up sent as B's proof = %v, want access.ErrCeremonyInvalid", err)

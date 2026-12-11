@@ -266,6 +266,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &txFailureDeleteAbsentStore{m} }),
 		fails: []string{"via_tx/rule_15_failure_records/delete_one"}, only: true,
 	},
+	"rotation-refuses-stored-hash": {
+		make:  memVariant(func(m *MemStore) account.Store { return &storedHashRotationStore{m} }),
+		fails: []string{"rule_21_activity/rotation_in_place"}, only: true,
+	},
 	"rotate-overwrites-activity": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rotationOverwritesStore{m} }),
 		fails: []string{"rule_21_activity/rotation"},
@@ -875,6 +879,18 @@ func (s *rotationOverwritesStore) RotateSession(ctx context.Context, rot account
 		tx.s.sessions[key] = sess
 		return true, nil
 	})
+}
+
+// storedHashRotationStore refuses a rotation onto any stored TokenHash, its
+// own included, as a store that inserts the new row under a unique hash
+// index before it deletes the old one does.
+type storedHashRotationStore struct{ *MemStore }
+
+func (s *storedHashRotationStore) RotateSession(ctx context.Context, rot account.Rotation) error {
+	if _, taken := s.snap.Load().sessions[rot.Next.TokenHash.Key()]; taken {
+		return errHashTaken
+	}
+	return s.MemStore.RotateSession(ctx, rot)
 }
 
 // hashlessTouchStore keeps rule 21's time order but ignores the hash.

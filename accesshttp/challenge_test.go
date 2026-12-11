@@ -53,7 +53,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		if err != nil {
 			t.Fatalf("GenerateAPIKey: %v", err)
 		}
-		challenge(t, rt, bearer(request(rt, ""), unknown.Plaintext), http.StatusUnauthorized, `Bearer realm="access", error="invalid_token"`)
+		challenge(t, rt, withBearer(request(rt, ""), unknown.Plaintext), http.StatusUnauthorized, `Bearer realm="access", error="invalid_token"`)
 	})
 	t.Run("password_refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
@@ -67,7 +67,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		e.createUser(t, "root", access.RoleAdmin)
 		key := e.mintKey(t, "root", account.NewKey{Label: "reader", Scopes: []string{"read"}})
 		rt := e.route(t, "authAdminKeys")
-		challenge(t, rt, bearer(request(rt, ""), key.Plaintext), http.StatusForbidden,
+		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden,
 			`Bearer realm="access", error="insufficient_scope", scope="`+scopeAdminName+`"`)
 	})
 	t.Run("person_required_has_none", func(t *testing.T) {
@@ -75,7 +75,7 @@ func TestAuthTreeChallenge(t *testing.T) {
 		e.createUser(t, "alice", access.RoleUser)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "k"})
 		rt := e.route(t, "authMe")
-		challenge(t, rt, bearer(request(rt, ""), key.Plaintext), http.StatusForbidden, "")
+		challenge(t, rt, withBearer(request(rt, ""), key.Plaintext), http.StatusForbidden, "")
 	})
 	t.Run("cross_origin_has_none", func(t *testing.T) {
 		e := newEnv(t, envOptions{})

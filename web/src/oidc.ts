@@ -4,29 +4,24 @@ import { knownCode } from "./wire.js";
 import type { AuthCode, MeResponse, OIDCStartResponse, PendingLinkResponse } from "./wire.js";
 
 /**
- * The URL that starts an OIDC sign-in, for a plain navigation or a link: GET
- * {oidcPrefix}/start/signin, with redirect, the app's relative return path, when given. The
- * server lands on "/" for a redirect it refuses.
- */
-export function oidcSignInURL(c: AuthClient, redirect?: string): string {
-  const start = `${c.oidcPrefix}/start/signin`;
-  return redirect === undefined || redirect === ""
-    ? start
-    : `${start}?${new URLSearchParams({ redirect }).toString()}`;
-}
-
-/**
- * Link and step-up POST same-origin first, then navigate to the returned URL. redirect is the
- * app's relative return path, at most 512 bytes (access.MaxOIDCRedirectBytes); the server refuses a
- * longer one.
+ * Sign-in, link and step-up POST same-origin first; the page then navigates to the answered url.
+ * redirect is the app's relative return path, at most 512 bytes (access.MaxOIDCRedirectBytes); the
+ * server refuses a longer one.
  */
 export function startOIDC(
   c: AuthClient,
-  intent: "link" | "stepup",
+  intent: "signin" | "link" | "stepup",
   redirect?: string,
 ): Promise<ApiResult<OIDCStartResponse>> {
   const r = redirect === undefined ? {} : { redirect };
-  return intent === "link" ? c.oidcStartLink(r) : c.oidcStartStepUp(r);
+  switch (intent) {
+    case "signin":
+      return c.oidcStartSignIn(r);
+    case "link":
+      return c.oidcStartLink(r);
+    case "stepup":
+      return c.oidcStartStepUp(r);
+  }
 }
 
 export type OIDCReturn =

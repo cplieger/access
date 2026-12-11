@@ -817,6 +817,20 @@ func (t *faultTx) SetSSOMode(ctx context.Context, mode account.SSOMode) error {
 	return t.inner.SetSSOMode(ctx, mode)
 }
 
+func (t *faultTx) SessionPolicy(ctx context.Context) (p account.SessionPolicy, set bool, err error) {
+	if err = t.s.refusableRead(ctx, t.update, "SessionPolicy"); err != nil {
+		return p, false, err
+	}
+	return t.inner.SessionPolicy(ctx)
+}
+
+func (t *faultTx) SetSessionPolicy(ctx context.Context, p account.SessionPolicy) error {
+	if err := t.s.write(ctx, t.update, "SetSessionPolicy", ""); err != nil {
+		return err
+	}
+	return t.inner.SetSessionPolicy(ctx, p)
+}
+
 func (t *faultTx) CreateKeyAttribution(ctx context.Context, a *access.KeyAttribution) error {
 	if err := t.s.write(ctx, t.update, "CreateKeyAttribution", ""); err != nil {
 		return err

@@ -53,8 +53,8 @@ const (
 	// acceptance, a pending creation or admin link, and for an identity no
 	// account is linked to.
 	EventOIDCNotAdmitted EventKind = "oidc_not_admitted"
-	// EventRoleSynced is a role an OIDC sign-in's SyncRole changed, naming
-	// the user's sessions the change ended.
+	// EventRoleSynced is a role SyncRole changed at an OIDC sign-in or
+	// step-up, naming the user's sessions the change ended.
 	EventRoleSynced   EventKind = "role_synced"
 	EventTOTPAdded    EventKind = "totp_added"
 	EventTOTPReplaced EventKind = "totp_replaced"

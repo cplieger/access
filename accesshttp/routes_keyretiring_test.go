@@ -105,7 +105,7 @@ func TestRetiringKeyIssuesNothing(t *testing.T) {
 			if req.target != "" {
 				id = e.userID(t, req.target)
 			}
-			w := do(e.route(t, name), bearer(e.at(t, name, id, req.body(t)), key.Plaintext))
+			w := do(e.route(t, name), withBearer(e.at(t, name, id, req.body(t)), key.Plaintext))
 			if got := e.requireRefused(t, w, access.CodeForbidden); got.Reason != account.ReasonKeyRetiring {
 				t.Errorf("reason %q, want %s", got.Reason, account.ReasonKeyRetiring)
 			}

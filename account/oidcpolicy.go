@@ -96,17 +96,18 @@ type Provisioning struct {
 	RoleClaim   string
 	AdminValues []string
 	Enabled     bool
-	// SyncRole re-applies the RoleClaim mapping at each OIDC sign-in of a
-	// linked non-owner, whether or not Enabled, a claim absent or of another
-	// shape mapping to Role, which grants admin when Role is RoleAdmin; an
-	// in-app role change holds until the next sign-in. A sync that changes
-	// the role ends the user's other sessions, as UpdateUser's role change
-	// does. LinkPendingOIDCByAdmin's sign-in and a step-up do not sync.
+	// SyncRole re-applies the RoleClaim mapping to a linked non-owner,
+	// whether or not Enabled, at each OIDC sign-in, LinkPendingOIDCByAdmin's
+	// sign-in and each OIDC step-up, a claim absent or of another shape
+	// mapping to Role; an in-app role change holds until the next of them.
+	// A sync that changes the role ends the user's other sessions in its
+	// write, as UpdateUser's role change does.
 	SyncRole bool
 }
 
-// Validate refuses a Role other than "", RoleUser or RoleAdmin, and
-// AdminValues or SyncRole without a RoleClaim.
+// Validate refuses a Role other than "", RoleUser or RoleAdmin, AdminValues
+// or SyncRole without a RoleClaim, and SyncRole with Role RoleAdmin, which
+// would grant admin on an absent claim.
 func (p Provisioning) Validate() error {
 	switch {
 	case p.Role != "" && p.Role != access.RoleUser && p.Role != access.RoleAdmin:
@@ -115,6 +116,8 @@ func (p Provisioning) Validate() error {
 		return errors.New("an AdminValues list needs a RoleClaim")
 	case p.RoleClaim == "" && p.SyncRole:
 		return errors.New("a SyncRole needs a RoleClaim")
+	case p.SyncRole && p.Role == access.RoleAdmin:
+		return errors.New("a SyncRole needs an unprivileged base Role: an absent claim maps to it")
 	}
 	return nil
 }

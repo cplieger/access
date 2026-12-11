@@ -296,6 +296,16 @@ func (s *countingStore) SetSSOMode(ctx context.Context, a1 account.SSOMode) erro
 	return s.next.SetSSOMode(ctx, a1)
 }
 
+func (s *countingStore) SessionPolicy(ctx context.Context) (account.SessionPolicy, bool, error) {
+	s.count(ctx, "SessionPolicy")
+	return s.next.SessionPolicy(ctx)
+}
+
+func (s *countingStore) SetSessionPolicy(ctx context.Context, a1 account.SessionPolicy) error {
+	s.count(ctx, "SetSessionPolicy")
+	return s.next.SetSessionPolicy(ctx, a1)
+}
+
 func (s *countingStore) SetTOTP(ctx context.Context, a1 access.TOTP) error {
 	s.count(ctx, "SetTOTP")
 	return s.next.SetTOTP(ctx, a1)

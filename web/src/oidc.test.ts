@@ -2,13 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   completePendingLink,
   confirmPendingLink,
-  oidcSignInURL,
   pendingLink,
   readOIDCReturn,
   startOIDC,
 } from "./oidc.js";
 import { fakeServer, refusal } from "./test-helpers/server.js";
-import { fixture, queries, routes } from "./test-helpers/wire.js";
+import { fixture } from "./test-helpers/wire.js";
 import { forbidStorage } from "./test-helpers/storage.js";
 
 forbidStorage();
@@ -18,39 +17,23 @@ const ok = (name: string): { status: number; body: unknown } => ({
   body: fixture(name),
 });
 
-describe("oidcSignInURL", () => {
-  const { client } = fakeServer({});
-  const signIn = routes.find((r) => r.name === "authOIDCStartSignIn");
-
-  it("is the sign-in start route under the OIDC prefix", () => {
-    expect(signIn?.method).toBe("GET");
-    expect(oidcSignInURL(client)).toBe(signIn?.path.replace("{oidcPrefix}", client.oidcPrefix));
-  });
-
-  it("carries the redirect, encoded, as the only query key the route declares", () => {
-    const u = new URL(oidcSignInURL(client, "/settings?tab=a&b=1#x"), "https://app.example");
-    expect([...u.searchParams.keys()]).toEqual(queries.get("authOIDCStartSignIn"));
-    expect(u.searchParams.get("redirect")).toBe("/settings?tab=a&b=1#x");
-    expect(u.hash).toBe("");
-  });
-
-  it("sends no redirect key for an empty redirect", () => {
-    expect(oidcSignInURL(client, "")).toBe("/api/auth/oidc/start/signin");
-  });
-});
-
 describe("startOIDC", () => {
-  it("posts the redirect to the link or step-up start and returns the IdP URL", async () => {
+  it("posts the redirect to the sign-in, link or step-up start and returns the IdP URL", async () => {
     const s = fakeServer({
+      "POST /api/auth/oidc/start/signin": ok("OIDCStartResponse"),
       "POST /api/auth/oidc/start/link": ok("OIDCStartResponse"),
       "POST /api/auth/oidc/start/stepup": ok("OIDCStartResponse"),
     });
-    expect(await startOIDC(s.client, "link", "/settings")).toMatchObject({
+    expect(await startOIDC(s.client, "signin", "/x")).toMatchObject({
       ok: true,
       data: fixture("OIDCStartResponse"),
     });
+    expect(await startOIDC(s.client, "signin")).toMatchObject({ ok: true });
+    expect(await startOIDC(s.client, "link", "/settings")).toMatchObject({ ok: true });
     expect(await startOIDC(s.client, "stepup")).toMatchObject({ ok: true });
     expect(s.sent.map((x) => [x.route, x.body])).toEqual([
+      ["POST /api/auth/oidc/start/signin", { redirect: "/x" }],
+      ["POST /api/auth/oidc/start/signin", {}],
       ["POST /api/auth/oidc/start/link", { redirect: "/settings" }],
       ["POST /api/auth/oidc/start/stepup", {}],
     ]);

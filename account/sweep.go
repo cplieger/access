@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"hash"
-	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -58,11 +57,8 @@ func (s *Service) wokenFailures(ctx context.Context) {
 func (s *Service) sweep(ctx context.Context) {
 	now := s.now()
 	s.logger().Info("account: sweep started")
-	sessions, _ := s.sweepSessions(ctx, now) // logged inside; a tick retries
-	if ctx.Err() != nil {
-		return
-	}
-	weak := s.sweepWeakSessions(ctx)
+	s.held.Store(nil)
+	sessions := s.sweepSessions(ctx, now)
 	if ctx.Err() != nil {
 		return
 	}
@@ -87,7 +83,7 @@ func (s *Service) sweep(ctx context.Context) {
 		return
 	}
 	s.sweepLog(ctx, now)
-	s.logger().Info("account: sweep finished", "sessions", sessions, "second_factor_sessions", weak, "tokens", tokens, "keys", keys, "registrations", registrations)
+	s.logger().Info("account: sweep finished", "sessions", sessions, "tokens", tokens, "keys", keys, "registrations", registrations)
 }
 
 // sweepRegistrations deletes the accounts that have waited for approval
@@ -182,19 +178,20 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 }
 
 // sweepSessions deletes the sessions expired at now in calls of at most
-// MaxSweepBatch, reading Authenticator.Timeouts() before each call so a
-// timeout lowered during a long drain applies from the next call, and emits
+// MaxSweepBatch, applying the configured session policy before each call so
+// a timeout lowered during a long drain applies from the next call, and emits
 // each call's EventSessionsExpired before the next call. It calls again
 // while a call returns a full batch; a failed call or an ended ctx ends the
 // leg, earlier calls' events standing. It returns how many sessions it
-// deleted, and the store's or ctx's error when it ended before a short batch.
-func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error) {
+// deleted; a failed call is logged here and the next tick retries.
+func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 	deleted := 0
 	for {
-		refs, err := s.store.CleanupExpiredSessions(ctx, now, s.authn.Timeouts(), MaxSweepBatch)
+		p := s.applyPolicyLogged(ctx, true)
+		refs, err := s.store.CleanupExpiredSessions(ctx, now, p.Timeouts, MaxSweepBatch)
 		if err != nil {
 			s.logger().Warn("account: expired-session sweep failed; retrying next tick", "err_class", errclass.Of(err))
-			return deleted, err
+			return deleted
 		}
 		deleted += len(refs)
 		events := sessionsExpired(refs, now)
@@ -202,95 +199,16 @@ func (s *Service) sweepSessions(ctx context.Context, now time.Time) (int, error)
 			s.deliver(events[i])
 		}
 		if len(refs) < MaxSweepBatch {
-			return deleted, nil
+			return deleted
 		}
 		if s.hooks.betweenSessionCalls != nil {
 			s.hooks.betweenSessionCalls(ctx)
 		}
-		if err := ctx.Err(); err != nil {
-			return deleted, err
-		}
-	}
-}
-
-// sweepExpired is the expired-session leg on its own, which the
-// Authenticator runs before it applies a raised timeout: ErrServiceClosed
-// once Shutdown began, else sweepSessions' error.
-func (s *Service) sweepExpired(ctx context.Context) error {
-	if s.closed.Load() {
-		return ErrServiceClosed
-	}
-	_, err := s.sweepSessions(ctx, s.now())
-	return err
-}
-
-// sweepWeakSessions ends, while Rules.RequireSecondFactor holds, every
-// session whose sign-in proved no second factor, in one Update per user
-// holding one, which re-reads the rule and the sessions and journals
-// EventUserSessionsRevoked with LogDetailSecondFactorRule. A failed call
-// ends the leg for this tick. It returns how many sessions it ended.
-func (s *Service) sweepWeakSessions(ctx context.Context) int {
-	if !s.secondFactorRequired() {
-		return 0
-	}
-	users, err := s.store.ListUsers(ctx)
-	if err != nil {
-		s.logger().Warn("account: second-factor session sweep failed; retrying next tick", "err_class", errclass.Of(err))
-		return 0
-	}
-	ended := 0
-	for i := range users {
-		sessions, err := s.store.SessionsByUserID(ctx, users[i].ID)
-		if err == nil && slices.ContainsFunc(sessions, weakSession) {
-			var n int
-			n, err = s.endWeakSessions(ctx, users[i].ID)
-			ended += n
-		}
-		if err != nil {
-			s.logger().Warn("account: second-factor session sweep failed; retrying next tick", "user_id", users[i].ID, "err_class", errclass.Of(err))
-			return ended
-		}
 		if ctx.Err() != nil {
-			return ended
+			return deleted
 		}
 	}
-	return ended
 }
-
-// endWeakSessions is sweepWeakSessions' Update for userID.
-func (s *Service) endWeakSessions(ctx context.Context, userID int64) (int, error) {
-	var ended []string
-	err := s.change(ctx, origin{}, func(tx Tx, j *journal) error {
-		ended = nil
-		if !s.secondFactorRequired() {
-			return nil
-		}
-		sessions, err := tx.SessionsByUserID(ctx, userID)
-		if err != nil {
-			return err
-		}
-		for i := range sessions {
-			if !weakSession(sessions[i]) {
-				continue
-			}
-			if err := tx.DeleteSession(ctx, access.SessionRef{ID: sessions[i].ID, UserID: userID}); err != nil {
-				return err
-			}
-			ended = append(ended, sessions[i].ID)
-		}
-		if len(ended) > 0 {
-			j.addDetail(Event{Kind: EventUserSessionsRevoked, At: s.now(), UserID: userID, SessionIDs: ended}, LogDetailSecondFactorRule)
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	return len(ended), nil
-}
-
-// weakSession reports whether sess's sign-in proved no second factor.
-func weakSession(sess access.Session) bool { return !sess.MultiFactor } //nolint:gocritic // hugeParam: slices.ContainsFunc's element
 
 // sweepFailuresLogged is sweepFailures with its error logged at ERROR; it
 // reports whether the leg committed.
