@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -195,8 +196,13 @@ func newEnv(t testing.TB, o envOptions) *env {
 		writer = o.writer(e)
 	}
 	hcfg := Config{
-		Errors:     writer,
-		Audit:      func(_ *http.Request, ev access.AuditEvent) { e.audits.add(ev) },
+		Errors: writer,
+		Audit: func(_ *http.Request, ev access.AuditEvent) {
+			if served(ev.Kind) && !slices.Contains(AuditKinds(), ev.Kind) {
+				t.Errorf("audit kind %q is not one AuditKinds lists", ev.Kind)
+			}
+			e.audits.add(ev)
+		},
 		Logger:     logger,
 		Prefix:     "/api/auth",
 		OIDCPrefix: "/api/auth/oidc",
@@ -211,6 +217,18 @@ func newEnv(t testing.TB, o envOptions) *env {
 	}
 	e.h = h
 	return e
+}
+
+// served reports a kind whose audit name is a route's in specs, not one a
+// test built for itself.
+func served(kind string) bool {
+	i := strings.LastIndexByte(kind, '.')
+	for j := range specs {
+		if i > 0 && cmp.Or(specs[j].audit, specs[j].name) == kind[:i] {
+			return true
+		}
+	}
+	return false
 }
 
 // route returns the mounted route named name, its handler wrapped in

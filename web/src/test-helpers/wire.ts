@@ -160,6 +160,21 @@ function strings(name: string): readonly string[] {
 export const index = strings("index");
 export const codes = strings("codes");
 export const reasons = strings("reasons");
+export const auditKinds = strings("auditkinds");
+
+/** eventkinds.json: every account.EventKind with its audience, in EventKinds() order. */
+export const eventKinds: readonly { readonly kind: string; readonly audience: string }[] = (() => {
+  const v = fixture("eventkinds");
+  if (
+    !Array.isArray(v) ||
+    !v.every(
+      (r) => isObject(r) && typeof r["kind"] === "string" && typeof r["audience"] === "string",
+    )
+  ) {
+    throw new Error("eventkinds.json is not a list of {kind, audience}");
+  }
+  return v as { kind: string; audience: string }[];
+})();
 
 /** queries.json: route name to the sorted query keys its Query struct declares. */
 export const queries: ReadonlyMap<string, readonly string[]> = (() => {

@@ -147,7 +147,7 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 	if ae, ok := errors.AsType[*authnError](err); ok {
 		rf := admission.Answer(c.r, h.log(), "accesshttp", c.desc.Name, ae.err)
 		if rf.Audit {
-			h.emit(c, access.AuditEvent{Kind: kindFailure, Method: rf.Method, Reason: rf.Reason, KeyID: rf.KeyID})
+			h.emit(c, access.AuditEvent{Kind: AuditFailure, Method: rf.Method, Reason: rf.Reason, KeyID: rf.KeyID})
 		}
 		return rf.Error
 	}

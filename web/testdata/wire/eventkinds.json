@@ -1,0 +1,170 @@
+[
+  {
+    "audience": "own",
+    "kind": "signed_in"
+  },
+  {
+    "audience": "own",
+    "kind": "session_revoked"
+  },
+  {
+    "audience": "own",
+    "kind": "user_sessions_revoked"
+  },
+  {
+    "audience": "own",
+    "kind": "sessions_expired"
+  },
+  {
+    "audience": "own",
+    "kind": "password_set"
+  },
+  {
+    "audience": "own",
+    "kind": "password_changed"
+  },
+  {
+    "audience": "own",
+    "kind": "password_removed"
+  },
+  {
+    "audience": "own",
+    "kind": "passkey_added"
+  },
+  {
+    "audience": "own",
+    "kind": "passkey_removed"
+  },
+  {
+    "audience": "own",
+    "kind": "oidc_linked"
+  },
+  {
+    "audience": "own",
+    "kind": "oidc_unlinked"
+  },
+  {
+    "audience": "accounts",
+    "kind": "setup_token_issued"
+  },
+  {
+    "audience": "own",
+    "kind": "key_minted"
+  },
+  {
+    "audience": "own",
+    "kind": "key_revoked"
+  },
+  {
+    "audience": "own",
+    "kind": "key_rotated"
+  },
+  {
+    "audience": "own",
+    "kind": "stepped_up"
+  },
+  {
+    "audience": "accounts",
+    "kind": "user_disabled"
+  },
+  {
+    "audience": "accounts",
+    "kind": "user_enabled"
+  },
+  {
+    "audience": "accounts",
+    "kind": "user_deleted"
+  },
+  {
+    "audience": "accounts",
+    "kind": "role_changed"
+  },
+  {
+    "audience": "accounts",
+    "kind": "user_created"
+  },
+  {
+    "audience": "accounts",
+    "kind": "invite_issued"
+  },
+  {
+    "audience": "accounts",
+    "kind": "method_locked"
+  },
+  {
+    "audience": "accounts",
+    "kind": "method_reenabled"
+  },
+  {
+    "audience": "accounts",
+    "kind": "owner_set"
+  },
+  {
+    "audience": "accounts",
+    "kind": "owner_removed"
+  },
+  {
+    "audience": "accounts",
+    "kind": "sso_mode_changed"
+  },
+  {
+    "audience": "accounts",
+    "kind": "temporary_password_withdrawn"
+  },
+  {
+    "audience": "accounts",
+    "kind": "temporary_password_set"
+  },
+  {
+    "audience": "own",
+    "kind": "temporary_password_used"
+  },
+  {
+    "audience": "accounts",
+    "kind": "oidc_not_admitted"
+  },
+  {
+    "audience": "accounts",
+    "kind": "role_synced"
+  },
+  {
+    "audience": "own",
+    "kind": "totp_added"
+  },
+  {
+    "audience": "own",
+    "kind": "totp_replaced"
+  },
+  {
+    "audience": "own",
+    "kind": "totp_removed"
+  },
+  {
+    "audience": "own",
+    "kind": "recovery_code_issued"
+  },
+  {
+    "audience": "own",
+    "kind": "recovery_code_used"
+  },
+  {
+    "audience": "own",
+    "kind": "recovery_code_replaced"
+  },
+  {
+    "audience": "accounts",
+    "kind": "second_factor_failed"
+  },
+  {
+    "audience": "accounts",
+    "kind": "second_factor_reset"
+  },
+  {
+    "audience": "accounts",
+    "kind": "user_approved"
+  },
+  {
+    "audience": "accounts",
+    "kind": "registration_expired"
+  }
+]

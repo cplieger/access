@@ -40,8 +40,10 @@ export type {
   StepUpOutcome,
 } from "./webauthn.js";
 export {
+  AUDIT_KINDS,
   authCode,
   authReason,
+  EVENT_KINDS,
   MAX_FIELDS,
   refusedFields,
   parseCeremonyResponse,
@@ -117,6 +119,8 @@ export type {
   CeremonyResponse,
   CodeRequest,
   CurrentSessionView,
+  EventAudience,
+  EventKind,
   HTTPSFeature,
   InviteAcceptRequest,
   InviteRequest,

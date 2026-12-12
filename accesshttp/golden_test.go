@@ -247,6 +247,17 @@ func fixtureBytes(t *testing.T, f *fixture) []byte {
 	return w.Body.Bytes()
 }
 
+// eventKindRows is every account.EventKind with its audience, in
+// EventKinds order.
+func eventKindRows() []map[string]string {
+	kinds := account.EventKinds()
+	rows := make([]map[string]string, len(kinds))
+	for i, k := range kinds {
+		rows[i] = map[string]string{"kind": string(k), "audience": string(account.EventAudience(k))}
+	}
+	return rows
+}
+
 func indexedJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.MarshalIndent(v, "", "  ")
@@ -613,6 +624,8 @@ func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 	out["queries.json"] = indexedJSON(t, queries)
 	out["codes.json"] = indexedJSON(t, access.Codes())
 	out["reasons.json"] = indexedJSON(t, Reasons())
+	out["auditkinds.json"] = indexedJSON(t, AuditKinds())
+	out["eventkinds.json"] = indexedJSON(t, eventKindRows())
 	out["routes.json"] = indexedJSON(t, wireRoutes(t, routes))
 	out["types.json"] = indexedJSON(t, fields)
 	return out

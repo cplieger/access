@@ -1,7 +1,9 @@
 import type { ApiErr } from "@cplieger/reactive/fetch";
 import { describe, expect, it, vi } from "vitest";
 import {
+  auditKinds,
   codes,
+  eventKinds,
   fixture,
   fixtures,
   index,
@@ -14,7 +16,9 @@ import {
 } from "./test-helpers/wire.js";
 import type { WireField } from "./test-helpers/wire.js";
 import {
+  AUDIT_KINDS,
   CODES,
+  EVENT_KINDS,
   HTTPS_FEATURES,
   LOG_CLASSES,
   METHODS,
@@ -45,7 +49,17 @@ import {
 } from "./wire.js";
 
 // Files that are no wire type: the indexes, and the error bodies an ErrorWriter writes.
-const META = new Set(["index", "codes", "reasons", "queries", "types", "routes", "ErrorEnvelope"]);
+const META = new Set([
+  "index",
+  "codes",
+  "reasons",
+  "auditkinds",
+  "eventkinds",
+  "queries",
+  "types",
+  "routes",
+  "ErrorEnvelope",
+]);
 
 function typeOf(name: string): string {
   const dot = name.indexOf(".");
@@ -1014,6 +1028,24 @@ describe("routes.json", () => {
       expect(["RegistrationResponseJSON", "AuthenticationResponseJSON"], r.name).toContain(
         r.request,
       );
+    }
+  });
+});
+
+describe("EVENT_KINDS and AUDIT_KINDS", () => {
+  it("EVENT_KINDS is eventkinds.json, in account.EventKinds() order with each kind's audience", () => {
+    expect(EVENT_KINDS.map((e) => ({ kind: e.kind, audience: e.audience }))).toEqual(eventKinds);
+  });
+
+  it("AUDIT_KINDS is auditkinds.json, in accesshttp.AuditKinds() order", () => {
+    expect([...AUDIT_KINDS]).toEqual(auditKinds);
+  });
+
+  it("every security-log fixture's kind is an EVENT_KINDS kind", () => {
+    const known = new Set<string>(EVENT_KINDS.map((e) => e.kind));
+    const view = fixture("SecurityLogView") as { entries: { kind: string }[] };
+    for (const entry of view.entries) {
+      expect(known.has(entry.kind), entry.kind).toBe(true);
     }
   });
 });

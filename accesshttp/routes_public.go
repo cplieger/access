@@ -83,14 +83,14 @@ func (h *Handler) loginOutcome(c *call, out account.LoginResult) { //nolint:gocr
 // credentialSet audits set, a temporary password's replacement, and
 // answers its arm.
 func (h *Handler) credentialSet(c *call, set *account.CredentialSet) *CredentialSetResponse {
-	h.emit(c, access.AuditEvent{Kind: "credential_set", Username: set.User.Username, UserID: set.User.ID})
+	h.emit(c, access.AuditEvent{Kind: AuditCredentialSet, Username: set.User.Username, UserID: set.User.ID})
 	return &CredentialSetResponse{RecoveryCode: set.RecoveryCode.Reveal()}
 }
 
 // signInArms sets out's cookies and audits it, and returns its one arm.
 func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInResponse, *Pending) { //nolint:gocritic // hugeParam: account's own result, read once
 	if p := out.Pending; p != nil {
-		h.emit(c, access.AuditEvent{Kind: "pending", Username: c.username, Method: access.MethodPassword})
+		h.emit(c, access.AuditEvent{Kind: AuditPending, Username: c.username, Method: access.MethodPassword})
 		return nil, pendingView(p)
 	}
 	h.setSignedIn(c.w, out.SignedIn)

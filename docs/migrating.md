@@ -73,6 +73,10 @@ An `accesshttp.Config.Audit` sink that matched reason `invalid_credentials` for 
 
 `access.Via` and its constants are removed, and `access.ClientAddr` gains `Direct`. In your resolver, set `Direct: true` where you returned `Via: access.ViaDirect`, set `Forwarded` only to the client a proxy you trust sent, and delete every other `Via` value. `IP()` answers `Forwarded` whenever it is set. Code that read `c.Via == access.ViaDirect` reads `c.Direct`.
 
+### 13. Match audit kinds by their constants
+
+Replace a hand-written audit kind with the constant that names it: an `accesshttp.Config.Audit` sink matches the suffixes `accesshttp.AuditFailure`, `AuditRateLimited`, `AuditSuccess`, `AuditPending`, `AuditCredentialSet` and `AuditWaiting`, or the full kinds `accesshttp.AuditKinds()` lists, and a `gate.Config.Audit` sink matches `gate.KindFailure` and `gate.KindForbidden`. A security-log screen builds its kind filter from the client's `EVENT_KINDS`, offering an admin every kind and a user's own log the kinds whose `audience` is `own`.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

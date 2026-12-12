@@ -267,7 +267,7 @@ func (g *Gate) decide(rt *Route, p access.Principal) access.Code { //nolint:gocr
 func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route, err error) {
 	rf := admission.Answer(r, g.log(), "gate", rt.Name, err)
 	if rf.Audit {
-		g.audit(r, &access.AuditEvent{Kind: kindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID})
+		g.audit(r, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID})
 	}
 	g.refuse(w, r, rt.Scope, rf.Error)
 }

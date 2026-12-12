@@ -7,15 +7,15 @@ import (
 	"github.com/cplieger/access"
 )
 
-// The audit kinds.
+// The audit kinds Config.Audit receives.
 const (
-	kindFailure   = "gate.failure"
-	kindForbidden = "gate.forbidden"
+	KindFailure   = "gate.failure"   // a presented credential refused
+	KindForbidden = "gate.forbidden" // a principal the row's class or the handler refused
 )
 
 // auditForbidden reports the refusal of the principal p for reason.
 func (g *Gate) auditForbidden(r *http.Request, reason string, p *access.Principal) {
-	e := access.AuditEvent{Kind: kindForbidden, Reason: reason, KeyID: p.KeyID, SessionID: p.SessionID}
+	e := access.AuditEvent{Kind: KindForbidden, Reason: reason, KeyID: p.KeyID, SessionID: p.SessionID}
 	if p.User != nil {
 		e.UserID = p.User.ID
 	}

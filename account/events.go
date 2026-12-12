@@ -82,55 +82,79 @@ const (
 	EventRegistrationExpired EventKind = "registration_expired"
 )
 
+// Audience is who reads an EventKind's log entries.
+type Audience string
+
+// The audiences.
+const (
+	AudienceAccounts Audience = "accounts"
+	AudienceOwn      Audience = "own"
+)
+
+// EventAudience is who reads k's log entries: AudienceAccounts for a change
+// an admin or the host made to an account, a mode or a token, a lock and a
+// refused step included; AudienceOwn for the subject's own sign-ins,
+// step-ups and credential, key and session changes, which that user reads
+// too. A kind outside EventKinds, an app's included, has none.
+func EventAudience(k EventKind) Audience {
+	for i := range eventKinds {
+		if eventKinds[i].kind == k {
+			return eventKinds[i].audience
+		}
+	}
+	return ""
+}
+
 // eventKinds is every EventKind in declaration order, with the class its
-// log entries take. The zero class marks the kind the log never holds: an
-// entry of it fails its change.
+// log entries take and their audience. The zero class marks the kind the
+// log never holds: an entry of it fails its change.
 var eventKinds = [...]struct {
-	kind  EventKind
-	class LogClass
+	kind     EventKind
+	class    LogClass
+	audience Audience
 }{
-	{EventSignedIn, LogClassSession},
-	{EventSessionRevoked, LogClassSession},
-	{EventUserSessionsRevoked, LogClassChange},
-	{EventSessionsExpired, ""},
-	{EventPasswordSet, LogClassChange},
-	{EventPasswordChanged, LogClassChange},
-	{EventPasswordRemoved, LogClassChange},
-	{EventPasskeyAdded, LogClassChange},
-	{EventPasskeyRemoved, LogClassChange},
-	{EventOIDCLinked, LogClassChange},
-	{EventOIDCUnlinked, LogClassChange},
-	{EventSetupTokenIssued, LogClassChange},
-	{EventKeyMinted, LogClassChange},
-	{EventKeyRevoked, LogClassChange},
-	{EventKeyRotated, LogClassChange},
-	{EventSteppedUp, LogClassSession},
-	{EventUserDisabled, LogClassChange},
-	{EventUserEnabled, LogClassChange},
-	{EventUserDeleted, LogClassChange},
-	{EventRoleChanged, LogClassChange},
-	{EventUserCreated, LogClassChange},
-	{EventInviteIssued, LogClassChange},
-	{EventMethodLocked, LogClassChange},
-	{EventMethodReenabled, LogClassChange},
-	{EventOwnerSet, LogClassChange},
-	{EventOwnerRemoved, LogClassChange},
-	{EventSSOModeChanged, LogClassChange},
-	{EventTemporaryPasswordWithdrawn, LogClassChange},
-	{EventTemporaryPasswordSet, LogClassChange},
-	{EventTemporaryPasswordUsed, LogClassSession},
-	{EventOIDCNotAdmitted, LogClassSession},
-	{EventRoleSynced, LogClassChange},
-	{EventTOTPAdded, LogClassChange},
-	{EventTOTPReplaced, LogClassChange},
-	{EventTOTPRemoved, LogClassChange},
-	{EventRecoveryCodeIssued, LogClassChange},
-	{EventRecoveryCodeUsed, LogClassChange},
-	{EventRecoveryCodeReplaced, LogClassChange},
-	{EventSecondFactorFailed, LogClassSession},
-	{EventSecondFactorReset, LogClassChange},
-	{EventUserApproved, LogClassChange},
-	{EventRegistrationExpired, LogClassChange},
+	{EventSignedIn, LogClassSession, AudienceOwn},
+	{EventSessionRevoked, LogClassSession, AudienceOwn},
+	{EventUserSessionsRevoked, LogClassChange, AudienceOwn},
+	{EventSessionsExpired, "", AudienceOwn},
+	{EventPasswordSet, LogClassChange, AudienceOwn},
+	{EventPasswordChanged, LogClassChange, AudienceOwn},
+	{EventPasswordRemoved, LogClassChange, AudienceOwn},
+	{EventPasskeyAdded, LogClassChange, AudienceOwn},
+	{EventPasskeyRemoved, LogClassChange, AudienceOwn},
+	{EventOIDCLinked, LogClassChange, AudienceOwn},
+	{EventOIDCUnlinked, LogClassChange, AudienceOwn},
+	{EventSetupTokenIssued, LogClassChange, AudienceAccounts},
+	{EventKeyMinted, LogClassChange, AudienceOwn},
+	{EventKeyRevoked, LogClassChange, AudienceOwn},
+	{EventKeyRotated, LogClassChange, AudienceOwn},
+	{EventSteppedUp, LogClassSession, AudienceOwn},
+	{EventUserDisabled, LogClassChange, AudienceAccounts},
+	{EventUserEnabled, LogClassChange, AudienceAccounts},
+	{EventUserDeleted, LogClassChange, AudienceAccounts},
+	{EventRoleChanged, LogClassChange, AudienceAccounts},
+	{EventUserCreated, LogClassChange, AudienceAccounts},
+	{EventInviteIssued, LogClassChange, AudienceAccounts},
+	{EventMethodLocked, LogClassChange, AudienceAccounts},
+	{EventMethodReenabled, LogClassChange, AudienceAccounts},
+	{EventOwnerSet, LogClassChange, AudienceAccounts},
+	{EventOwnerRemoved, LogClassChange, AudienceAccounts},
+	{EventSSOModeChanged, LogClassChange, AudienceAccounts},
+	{EventTemporaryPasswordWithdrawn, LogClassChange, AudienceAccounts},
+	{EventTemporaryPasswordSet, LogClassChange, AudienceAccounts},
+	{EventTemporaryPasswordUsed, LogClassSession, AudienceOwn},
+	{EventOIDCNotAdmitted, LogClassSession, AudienceAccounts},
+	{EventRoleSynced, LogClassChange, AudienceAccounts},
+	{EventTOTPAdded, LogClassChange, AudienceOwn},
+	{EventTOTPReplaced, LogClassChange, AudienceOwn},
+	{EventTOTPRemoved, LogClassChange, AudienceOwn},
+	{EventRecoveryCodeIssued, LogClassChange, AudienceOwn},
+	{EventRecoveryCodeUsed, LogClassChange, AudienceOwn},
+	{EventRecoveryCodeReplaced, LogClassChange, AudienceOwn},
+	{EventSecondFactorFailed, LogClassSession, AudienceAccounts},
+	{EventSecondFactorReset, LogClassChange, AudienceAccounts},
+	{EventUserApproved, LogClassChange, AudienceAccounts},
+	{EventRegistrationExpired, LogClassChange, AudienceAccounts},
 }
 
 // EventKinds returns every EventKind, in declaration order.
