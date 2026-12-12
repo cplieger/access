@@ -1,7 +1,6 @@
 package accesshttp
 
 import (
-	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -172,9 +171,8 @@ func serveAdminTokens(h *Handler, c *call) error {
 	return nil
 }
 
-// serveAdminSecurityLog reads one security-log page. An empty kinds value
-// is every kind; a non-empty one is split on ",", so an empty element
-// reaches account as an empty kind, which it refuses.
+// serveAdminSecurityLog reads one security-log page; no kinds key is every
+// kind.
 func serveAdminSecurityLog(h *Handler, c *call) error {
 	q := queryOf[AdminSecurityLogQuery](c)
 	f := account.LogFilter{
@@ -185,10 +183,8 @@ func serveAdminSecurityLog(h *Handler, c *call) error {
 		Limit:       int(min(q.Limit, account.MaxLogPage+1)),
 		OldestFirst: q.OldestFirst,
 	}
-	if q.Kinds != "" {
-		for k := range strings.SplitSeq(q.Kinds, ",") {
-			f.Kinds = append(f.Kinds, account.EventKind(k))
-		}
+	for _, k := range q.Kinds {
+		f.Kinds = append(f.Kinds, account.EventKind(k))
 	}
 	page, err := h.acct.SecurityLog(c.r.Context(), c.p, f)
 	if err != nil {

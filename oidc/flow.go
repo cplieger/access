@@ -182,18 +182,20 @@ func (p *Provider) finish(w http.ResponseWriter, r *http.Request, session access
 
 // openFlow opens the flow cookie and requires it sealed for this provider's
 // issuer, client ID and redirect URL, so a provider edited mid-flight fails
-// closed.
+// closed. A cookie that is absent, not one cookie, or unopenable or
+// unreadable is access.ErrOIDCStateLost; a provider edited since begin is
+// access.ErrOIDCFlowInvalid.
 func (p *Provider) openFlow(sealed string) (flowState, error) {
 	if sealed == "" {
-		return flowState{}, fmt.Errorf("%w: no single flow cookie", access.ErrOIDCFlowInvalid)
+		return flowState{}, fmt.Errorf("%w: no single flow cookie", access.ErrOIDCStateLost)
 	}
 	payload, err := p.cfg.FlowSealer.Open(flowPurpose, sealed, p.cfg.Now())
 	if err != nil {
-		return flowState{}, fmt.Errorf("%w: %w", access.ErrOIDCFlowInvalid, err)
+		return flowState{}, fmt.Errorf("%w: %w", access.ErrOIDCStateLost, err)
 	}
 	st, ok := decodeFlowState(payload)
 	if !ok {
-		return flowState{}, fmt.Errorf("%w: malformed flow cookie", access.ErrOIDCFlowInvalid)
+		return flowState{}, fmt.Errorf("%w: malformed flow cookie", access.ErrOIDCStateLost)
 	}
 	if st.issuer != p.cfg.IssuerURL || st.clientID != p.cfg.ClientID || st.redirectURL != p.cfg.RedirectURL {
 		return flowState{}, fmt.Errorf("%w: the provider changed since Begin", access.ErrOIDCFlowInvalid)

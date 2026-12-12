@@ -67,6 +67,7 @@ describe("readOIDCReturn", () => {
     ["?oidc=signed_in", { kind: "none" }],
     ["?oidc=linked&oidc=stepped_up", { kind: "none" }],
     ["?auth_error=auth_oidc_failed", { kind: "error", code: "auth_oidc_failed" }],
+    ["?auth_error=auth_oidc_state_lost", { kind: "error", code: "auth_oidc_state_lost" }],
     ["?auth_error=auth_from_the_future", { kind: "error", code: undefined }],
     ["?auth_error=constructor", { kind: "error", code: undefined }],
     ["?auth_error=", { kind: "error", code: undefined }],

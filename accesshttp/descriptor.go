@@ -497,7 +497,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).
 		with(access.CodeSessionExpired, ReasonSessionGone).
 		open(access.CodeForbidden, ReasonNotAdmitted, account.ReasonSingleOwner).
-		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid),
+		open(access.CodeOIDCFailed, ReasonExchangeFailed, ReasonFlowInvalid, ReasonNonceMismatch, ReasonPendingTooLarge, ReasonStaleAuthentication, ReasonTokenInvalid).
+		with(access.CodeOIDCStateLost, ""),
 	"CreatePendingOIDC": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeUsernameTaken, access.CodeIdentityTaken, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		with(access.CodeSecondFactorRequired, "", ReasonOIDCAssurance).

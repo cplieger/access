@@ -312,6 +312,14 @@ func addCallbackScenarios(out map[scenarioKey]scenario) {
 		return b.with(authorize(t, idp, e.startSignIn(t, b, "")))
 	}}
 	out[scenarioKey{route, access.CodeOIDCFailed}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := newBrowser(t)
+		cb := authorize(t, idp, e.startSignIn(t, b, ""))
+		q := cb.URL.Query()
+		q.Set("state", "another-flow")
+		return b.with(get(e.route(t, route), q.Encode()))
+	}}
+	out[scenarioKey{route, access.CodeOIDCStateLost}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return e.bareCallback(t)
 	}}

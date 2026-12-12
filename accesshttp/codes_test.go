@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -78,6 +79,7 @@ var accountSentinels = []struct {
 	{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: access.CodeOIDCFailed},
 	{name: "oidc_provider_error", err: &access.OIDCProviderError{Code: "access_denied"}, code: access.CodeOIDCFailed},
 	{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: access.CodeOIDCFailed},
+	{name: "oidc_state_lost", err: access.ErrOIDCStateLost, code: access.CodeOIDCStateLost},
 	{name: "session_gone", err: account.ErrSessionGone, code: access.CodeSessionExpired},
 	{name: "pending_too_large", err: account.ErrPendingTooLarge, code: access.CodeOIDCFailed},
 	{name: "confirm_required", err: account.ErrConfirmRequired, code: access.CodeOIDCFailed},
@@ -350,7 +352,15 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 		})
 	}
 	if rt.Query != nil && rt.Kind == KindJSON {
-		key, _, _ := strings.Cut(rt.Query.Field(0).Tag.Get("json"), ",")
+		// A []string key is the one kind that repeats, so the case repeats the
+		// first key of another kind.
+		var key string
+		for f := range rt.Query.Fields() {
+			if f.Type.Kind() != reflect.Slice {
+				key, _, _ = strings.Cut(f.Tag.Get("json"), ",")
+				break
+			}
+		}
 		add("query_repeated", access.CodeBadQuery, func() *http.Request {
 			r := as(pass, path, body)
 			r.URL.RawQuery = key + "=1&" + key + "=2"

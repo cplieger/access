@@ -51,6 +51,8 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		switch {
 		case s.redirect:
 			setLenient(vals, out.Field(i))
+		case out.Field(i).Kind() == reflect.Slice:
+			fs = append(fs, setRepeated(key, vals, malformed, out.Field(i))...)
 		case len(vals) > 1:
 			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldDuplicate})
 		case malformed || (len(vals) == 1 && !setStrict(vals[0], out.Field(i))):
@@ -143,6 +145,25 @@ func setStrict(raw string, field reflect.Value) bool {
 		return false
 	}
 	return true
+}
+
+// setRepeated sets a JSON route's []string key, the one kind of key that
+// repeats, to vals in order; a malformed pair refuses key, an empty value
+// its own element.
+func setRepeated(key string, vals []string, malformed bool, field reflect.Value) []errcode.Field {
+	if malformed {
+		return []errcode.Field{{Path: key, Code: errcode.FieldMalformed}}
+	}
+	var fs []errcode.Field
+	for j, v := range vals {
+		if v == "" {
+			fs = append(fs, errcode.Field{Path: key + "[" + strconv.Itoa(j) + "]", Code: errcode.FieldMalformed})
+		}
+	}
+	if len(fs) == 0 && len(vals) > 0 {
+		field.Set(reflect.ValueOf(slices.Clone(vals)))
+	}
+	return fs
 }
 
 // setLenient sets the callback's key, which refuses nothing: Finish, not

@@ -77,6 +77,18 @@ An `accesshttp.Config.Audit` sink that matched reason `invalid_credentials` for 
 
 Replace a hand-written audit kind with the constant that names it: an `accesshttp.Config.Audit` sink matches the suffixes `accesshttp.AuditFailure`, `AuditRateLimited`, `AuditSuccess`, `AuditPending`, `AuditCredentialSet` and `AuditWaiting`, or the full kinds `accesshttp.AuditKinds()` lists, and a `gate.Config.Audit` sink matches `gate.KindFailure` and `gate.KindForbidden`. A security-log screen builds its kind filter from the client's `EVENT_KINDS`, offering an admin every kind and a user's own log the kinds whose `audience` is `own`.
 
+### 14. Send `kinds` as a repeated key
+
+Send the security log's kinds filter as one `kinds` key per kind, `?kinds=signed_in&kinds=myapp.x`, in place of one comma-separated value; a comma is now part of the kind and refused. In Go, `accesshttp.AdminSecurityLogQuery.Kinds` is a `[]string`. A sink reading the refused field reads `kinds[i]`, the index of the refused kind, in place of `kinds`.
+
+### 15. Show `auth_oidc_state_lost` on the sign-in page
+
+On the page `Config.SignInPath` names, show `auth_error=auth_oidc_state_lost` as a sign-in that expired or began in another browser, with a way to start again. A callback whose flow cookie is missing, expired or unreadable lands there in place of `auth_oidc_failed` with reason `flow_invalid`. In Go, match `access.ErrOIDCStateLost` where you matched `access.ErrOIDCFlowInvalid` for those cases.
+
+### 16. Pass a real ID to a path method of the client
+
+The client's `revokeSession` and `renameSession` answer `{ ok: false, status: 0, code: "invalid" }` and send nothing for an ID of `""`, `"."` or `".."`; pass the session's ID.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

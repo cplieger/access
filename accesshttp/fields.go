@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,12 +67,15 @@ func fieldsOf(err error, s *routeSpec) errcode.FieldErrors {
 	if path == "" || !s.declares(path) {
 		return nil
 	}
-	f.Path = path
+	if f.Path == "" {
+		f.Path = path
+	}
 	return validFields([]errcode.Field{f})
 }
 
 // domainField is the request member a domain refusal concerns and its
-// field, or "" for a refusal of no one member.
+// field, or "" for a refusal of no one member. The field's Path is set only
+// where it names an element of the member.
 func domainField(err error, s *routeSpec) (string, errcode.Field) {
 	if te, ok := errors.AsType[*account.TextError](err); ok {
 		return textMember(te.Field, s), textField(te)
@@ -84,7 +88,7 @@ func domainField(err error, s *routeSpec) (string, errcode.Field) {
 		case account.ReasonLogLimit:
 			return "limit", rangeField(0, account.MaxLogPage, errcode.RangeValue)
 		case account.ReasonLogKind:
-			return "kinds", errcode.Field{Code: errcode.FieldEnum}
+			return "kinds", errcode.Field{Path: "kinds[" + strconv.Itoa(le.Index) + "]", Code: errcode.FieldEnum}
 		default:
 			return "", errcode.Field{}
 		}

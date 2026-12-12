@@ -88,6 +88,7 @@ const (
 	CodeRegistrationFailed      Code = "auth_registration_failed"
 	CodeOIDCUnavailable         Code = "auth_oidc_unavailable"
 	CodeOIDCFailed              Code = "auth_oidc_failed"
+	CodeOIDCStateLost           Code = "auth_oidc_state_lost"
 	CodeSSOOnly                 Code = "auth_sso_only"
 	CodeNotFound                Code = "not_found"
 	CodeMethodNotAllowed        Code = "method_not_allowed"
@@ -150,6 +151,7 @@ var codeTable = [...]codeRow{
 	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest},
 	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest},
 	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized},
+	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest},
 	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden},
 	{CodeNotFound, "Not found.", http.StatusNotFound},
 	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed},

@@ -377,7 +377,7 @@ func TestOIDCFinishFailureRedirect(t *testing.T) {
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			return f.signInFlow(t)
 		}},
-		{name: "no_flow_cookie", is: is(access.ErrOIDCFlowInvalid), arrange: func(t *testing.T, _ *oidcFixture, _ *access.User) callback {
+		{name: "no_flow_cookie", is: is(access.ErrOIDCStateLost), arrange: func(t *testing.T, _ *oidcFixture, _ *access.User) callback {
 			return callback{r: bareCallback(t), query: access.OIDCCallback{State: "s", Code: "c"}}
 		}},
 		{name: "link_service_closed", is: is(account.ErrServiceClosed), arrange: func(t *testing.T, f *oidcFixture, alice *access.User) callback {

@@ -140,7 +140,7 @@ An invalid filter is refused before any store read with `account.ErrLogFilterInv
 | --- | --- |
 | `log_limit` | `Limit` negative or above 500 |
 | `log_range` | a `Seq` bound above 2^53 − 1, or `AfterSeq` and `BeforeSeq` both set with no `Seq` between them |
-| `log_kind` | a kind that is neither a library kind nor an app kind |
+| `log_kind` | a kind that is neither a library kind nor an app kind; `Index` is the first such kind's index in `Kinds` |
 | `log_id` | a negative user or key ID |
 
 Its other errors are those of the admin lists: `account.ErrRulesInvalid`, `ErrSessionRequired`, `ErrScopeRequired`, `ErrPolicyRefused`, `ErrServiceClosed`, and a store error matching `access.ErrAuthBackend`.
@@ -167,9 +167,9 @@ Entries never change after they are written, so a copy never needs to read an en
 | `after` | `AfterSeq` |
 | `before` | `BeforeSeq` |
 | `limit` | `Limit` |
-| `kinds` | `Kinds`, comma-separated |
+| `kinds` | `Kinds`, one key per kind |
 | `oldest_first` | `OldestFirst`, `true` or absent |
 
-Every key but `kinds` and `oldest_first` is a positive decimal. A zero, negative or malformed one is answered 400 `bad_query` with a `malformed` field at the key, and a repeated one with a `duplicate` field. `oldest_first` takes only `true`, and `false` or any other value is refused the same way. A malformed `kinds` key is refused the same way. An absent or empty `kinds` is every kind, and an empty element, as in `kinds=myapp.x,`, is refused with reason `log_kind` and an `enum` field at `kinds`. An invalid filter is answered 400 `bad_query` with the filter's reason, and a `limit` above 500 with a `range` field at `limit`.
+Every key but `kinds` and `oldest_first` is a positive decimal. A zero, negative or malformed one is answered 400 `bad_query` with a `malformed` field at the key, and a repeated one with a `duplicate` field. `oldest_first` takes only `true`, and `false` or any other value is refused the same way. `kinds` is the one key that repeats: `?kinds=signed_in&kinds=myapp.x` filters to both kinds, and no `kinds` key is every kind. A malformed `kinds` pair is refused with a `malformed` field at `kinds`, an empty value with a `malformed` field at its index (`kinds[1]` for the second), and a kind that is neither an `EventKinds()` value nor a well-formed app kind, such as `signed_in,myapp.x`, with reason `log_kind` and an `enum` field at its index. An invalid filter is answered 400 `bad_query` with the filter's reason, and a `limit` above 500 with a `range` field at `limit`.
 
-The response is a `SecurityLogView`. `entries` is always an array, `[]` for an empty page, and `classes` holds one object per class with `class`, `count` and `evicted`. Each entry has `seq`, `at`, `occurred_at` (`Event.At`), `class`, `kind`, `actor`, and when set `user_id`, `ip`, `session_ids`, `key_id`, `passkey_id`, `method`, `role`, `trusted` and `detail`; an `sso_mode_changed` entry also has `sso_mode` and `previous_sso_mode`. The `actor` object has `user_id`, `session_id`, `key_id`, `out_of_band`, `label`, `user_agent` and `key_suffix`, each left out when empty. The browser client calls the route as `adminSecurityLog({ user, actor, actorKey, after, before, kinds, limit, oldestFirst })`, with `kinds` an array; it sends `oldest_first` only when `oldestFirst` is `true`.
+The response is a `SecurityLogView`. `entries` is always an array, `[]` for an empty page, and `classes` holds one object per class with `class`, `count` and `evicted`. Each entry has `seq`, `at`, `occurred_at` (`Event.At`), `class`, `kind`, `actor`, and when set `user_id`, `ip`, `session_ids`, `key_id`, `passkey_id`, `method`, `role`, `trusted` and `detail`; an `sso_mode_changed` entry also has `sso_mode` and `previous_sso_mode`. The `actor` object has `user_id`, `session_id`, `key_id`, `out_of_band`, `label`, `user_agent` and `key_suffix`, each left out when empty. The browser client calls the route as `adminSecurityLog({ user, actor, actorKey, after, before, kinds, limit, oldestFirst })`, with `kinds` an array it sends as one `kinds` key per element; it sends `oldest_first` only when `oldestFirst` is `true`.

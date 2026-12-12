@@ -293,18 +293,34 @@ function decoder<T>(validate: Validator<T>): (v: unknown) => T {
   };
 }
 
-function query(params: Readonly<Record<string, string | undefined>>): string {
+// An array value is one key per element, the form the server reads a repeated key in.
+function query(params: Readonly<Record<string, string | readonly string[] | undefined>>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined) {
-      q.set(k, v);
+    for (const one of typeof v === "string" ? [v] : (v ?? [])) {
+      q.append(k, one);
     }
   }
   const s = q.toString();
   return s === "" ? "" : `?${s}`;
 }
 
-const seg = encodeURIComponent;
+// RFC 3986 §5.2.4 removes "." and ".." segments, and "" names the collection, so none of the
+// three can address one resource; the request is refused before it is sent.
+function withSegment<T>(
+  id: string,
+  send: (seg: string) => Promise<ApiResult<T>>,
+): Promise<ApiResult<T>> {
+  if (id === "" || id === "." || id === "..") {
+    return Promise.resolve({
+      ok: false,
+      status: 0,
+      code: "invalid",
+      error: "the path segment is empty or a dot segment",
+    });
+  }
+  return send(encodeURIComponent(id));
+}
 const num = (n: number | undefined): string | undefined =>
   n === undefined ? undefined : String(n);
 
@@ -425,8 +441,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     removePasskey: (id, proof) => empty("DELETE", p(`/passkeys/${String(id)}`), proof),
     webauthnSignals: () => json("GET", p("/webauthn/signals"), parseWebAuthnSignals),
     sessions: () => json("GET", p("/sessions"), sessionList),
-    renameSession: (id, r) => empty("PUT", p(`/sessions/${seg(id)}`), r),
-    revokeSession: (id) => empty("DELETE", p(`/sessions/${seg(id)}`)),
+    renameSession: (id, r) => withSegment(id, (seg) => empty("PUT", p(`/sessions/${seg}`), r)),
+    revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
@@ -456,7 +472,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
             actor_key: num(q?.actorKey),
             after: num(q?.after),
             before: num(q?.before),
-            kinds: q?.kinds === undefined || q.kinds.length === 0 ? undefined : q.kinds.join(","),
+            kinds: q?.kinds,
             limit: num(q?.limit),
             oldest_first: q?.oldestFirst === true ? "true" : undefined,
           })}`,

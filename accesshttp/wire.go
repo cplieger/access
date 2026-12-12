@@ -667,18 +667,18 @@ type AdminUsersQuery struct {
 	Key int64 `json:"key,omitempty"` // a positive decimal key ID, or absent
 }
 
-// AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is a
-// comma-separated list of kinds, OldestFirst is "true" or absent, and every
-// other key is a positive decimal.
+// AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is one
+// repeated key per kind (kinds=a&kinds=b), OldestFirst is "true" or absent,
+// and every other key is a positive decimal that appears at most once.
 type AdminSecurityLogQuery struct {
-	Kinds       string `json:"kinds,omitempty"`        // LogFilter.Kinds, split on ","
-	User        int64  `json:"user,omitempty"`         // LogFilter.UserID
-	Actor       int64  `json:"actor,omitempty"`        // LogFilter.ActorUserID
-	ActorKey    int64  `json:"actor_key,omitempty"`    // LogFilter.ActorKeyID
-	After       int64  `json:"after,omitempty"`        // LogFilter.AfterSeq
-	Before      int64  `json:"before,omitempty"`       // LogFilter.BeforeSeq
-	Limit       int64  `json:"limit,omitempty"`        // LogFilter.Limit
-	OldestFirst bool   `json:"oldest_first,omitempty"` // LogFilter.OldestFirst
+	Kinds       []string `json:"kinds,omitempty"`        // LogFilter.Kinds
+	User        int64    `json:"user,omitempty"`         // LogFilter.UserID
+	Actor       int64    `json:"actor,omitempty"`        // LogFilter.ActorUserID
+	ActorKey    int64    `json:"actor_key,omitempty"`    // LogFilter.ActorKeyID
+	After       int64    `json:"after,omitempty"`        // LogFilter.AfterSeq
+	Before      int64    `json:"before,omitempty"`       // LogFilter.BeforeSeq
+	Limit       int64    `json:"limit,omitempty"`        // LogFilter.Limit
+	OldestFirst bool     `json:"oldest_first,omitempty"` // LogFilter.OldestFirst
 }
 
 // writeJSON encodes a success body. The status line is already sent when

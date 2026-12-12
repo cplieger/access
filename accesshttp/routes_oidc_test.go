@@ -211,8 +211,8 @@ func TestCallbackRedirects(t *testing.T) {
 		b := newBrowser(t)
 		cb := authorize(t, idp, e.startSignIn(t, b, ""))
 		b.jar.SetCookies(b.app, []*http.Cookie{{Name: e.flowCookieName(), Value: "forged"}})
-		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_oidc_failed" {
-			t.Errorf("Location %q, want /signin?auth_error=auth_oidc_failed", loc)
+		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_oidc_state_lost" {
+			t.Errorf("Location %q, want /signin?auth_error=auth_oidc_state_lost", loc)
 		}
 	})
 	t.Run("sign_in_path_refused", func(t *testing.T) {
@@ -222,8 +222,8 @@ func TestCallbackRedirects(t *testing.T) {
 			b := newBrowser(t)
 			cb := authorize(t, idp, e.startSignIn(t, b, ""))
 			b.jar.SetCookies(b.app, []*http.Cookie{{Name: e.flowCookieName(), Value: "forged"}})
-			if loc := location(t, e.callback(t, b, cb)); loc != "/?auth_error=auth_oidc_failed" {
-				t.Errorf("SignInPath %q: failure Location %q, want /?auth_error=auth_oidc_failed", signIn, loc)
+			if loc := location(t, e.callback(t, b, cb)); loc != "/?auth_error=auth_oidc_state_lost" {
+				t.Errorf("SignInPath %q: failure Location %q, want /?auth_error=auth_oidc_state_lost", signIn, loc)
 			}
 			e = newEnv(t, handler)
 			idp = e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -234,10 +234,11 @@ func TestCallbackRedirects(t *testing.T) {
 	})
 	t.Run("provider_changed", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		sealer := access.NewEphemeralSealer()
+		idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
 		b := e.signedInBrowser(t, "alice")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() {
-			e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, nil)
+			e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, sealer)
 		})
 		if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
 			t.Errorf("Location %q, want /signin?auth_error=auth_oidc_failed: the flow never opened", loc)
@@ -414,8 +415,8 @@ func TestOIDCProviderSwap(t *testing.T) {
 	authURL := e.startSignIn(t, b, "")
 	cbReq := authorize(t, first, authURL)
 	e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, nil)
-	if loc := location(t, e.callback(t, b, cbReq)); loc != "/signin?auth_error=auth_oidc_failed" {
-		t.Errorf("flow begun under the first provider, finished under the second: Location %q, want auth_oidc_failed", loc)
+	if loc := location(t, e.callback(t, b, cbReq)); loc != "/signin?auth_error=auth_oidc_state_lost" {
+		t.Errorf("flow begun under the first provider, finished under the second with its own sealer: Location %q, want auth_oidc_state_lost", loc)
 	}
 }
 
@@ -431,7 +432,7 @@ func TestFlowSealerAcrossRebuild(t *testing.T) {
 		want   string
 	}{
 		{"same_sealer", sealer, "/home"},
-		{"nil_sealer", nil, "/signin?auth_error=auth_oidc_failed"},
+		{"nil_sealer", nil, "/signin?auth_error=auth_oidc_state_lost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBrowser(t)

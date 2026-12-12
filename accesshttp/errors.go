@@ -94,6 +94,7 @@ var sentinelCodes = []struct {
 	{account.ErrConfirmRequired, access.CodeOIDCFailed, ReasonConfirmRequired},
 	{access.ErrOIDCStaleAuthentication, access.CodeOIDCFailed, ReasonStaleAuthentication},
 	{access.ErrOIDCFlowInvalid, access.CodeOIDCFailed, ReasonFlowInvalid},
+	{access.ErrOIDCStateLost, access.CodeOIDCStateLost, ""},
 	{access.ErrOIDCExchange, access.CodeOIDCFailed, ReasonExchangeFailed},
 	{access.ErrOIDCTokenInvalid, access.CodeOIDCFailed, ReasonTokenInvalid},
 	{access.ErrOIDCNonceMismatch, access.CodeOIDCFailed, ReasonNonceMismatch},

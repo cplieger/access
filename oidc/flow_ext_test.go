@@ -434,8 +434,8 @@ func flowCookie(t *testing.T) {
 		b, cb, loc := beginOnly(t, p, signIn)
 		b.jar, _ = cookiejar.New(nil)
 		f := b.finish(p, cb, loc.String())
-		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
-			t.Fatalf("Finish without the cookie = %v, want ErrOIDCFlowInvalid", f.err)
+		if !errors.Is(f.err, access.ErrOIDCStateLost) {
+			t.Fatalf("Finish without the cookie = %v, want ErrOIDCStateLost", f.err)
 		}
 		wantZeroFlow(t, f)
 	})
@@ -448,8 +448,8 @@ func flowCookie(t *testing.T) {
 		b, cb, loc := beginOnly(t, p, link)
 		clk.add(10*time.Minute + time.Second)
 		f := b.finish(p, cb, loc.String())
-		if !errors.Is(f.err, access.ErrOIDCFlowInvalid) || !errors.Is(f.err, access.ErrSealExpired) {
-			t.Fatalf("Finish after 10 minutes = %v, want ErrOIDCFlowInvalid wrapping access.ErrSealExpired", f.err)
+		if !errors.Is(f.err, access.ErrOIDCStateLost) || !errors.Is(f.err, access.ErrSealExpired) {
+			t.Fatalf("Finish after 10 minutes = %v, want ErrOIDCStateLost wrapping access.ErrSealExpired", f.err)
 		}
 		wantZeroFlow(t, f)
 	})
@@ -484,8 +484,8 @@ func flowCookie(t *testing.T) {
 				r.AddCookie(c)
 			}
 			f := b.finishRequest(p, cb, r)
-			if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
-				t.Fatalf("Finish = %v, want ErrOIDCFlowInvalid", f.err)
+			if !errors.Is(f.err, access.ErrOIDCStateLost) {
+				t.Fatalf("Finish = %v, want ErrOIDCStateLost", f.err)
 			}
 			wantZeroFlow(t, f)
 		})
@@ -653,8 +653,8 @@ func flowReauthentication(t *testing.T) {
 				r := httptest.NewRequest(http.MethodGet, loc.String(), nil)
 				r.AddCookie(c)
 				f := b.finishRequest(p, cb, r)
-				if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
-					t.Fatalf("Finish = %v, want ErrOIDCFlowInvalid", f.err)
+				if !errors.Is(f.err, access.ErrOIDCStateLost) {
+					t.Fatalf("Finish = %v, want ErrOIDCStateLost", f.err)
 				}
 				wantZeroFlow(t, f)
 			})
@@ -671,8 +671,8 @@ func flowReauthentication(t *testing.T) {
 				other := newBrowser(t)
 				cb, loc := other.authorize(idp, authURL)
 				f := other.finish(p, cb, loc.String())
-				if !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
-					t.Fatalf("Finish in another browser = %v, want ErrOIDCFlowInvalid", f.err)
+				if !errors.Is(f.err, access.ErrOIDCStateLost) {
+					t.Fatalf("Finish in another browser = %v, want ErrOIDCStateLost", f.err)
 				}
 				wantZeroFlow(t, f)
 			})
@@ -1371,8 +1371,8 @@ func TestProviderConfigDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	cb, loc := b.authorize(ok, authURL)
-	if f := b.finish(mustProvider(t, cfg), cb, loc.String()); !errors.Is(f.err, access.ErrOIDCFlowInvalid) {
-		t.Errorf("a second provider from the same Config: Finish = %v, want ErrOIDCFlowInvalid", f.err)
+	if f := b.finish(mustProvider(t, cfg), cb, loc.String()); !errors.Is(f.err, access.ErrOIDCStateLost) {
+		t.Errorf("a second provider from the same Config: Finish = %v, want ErrOIDCStateLost", f.err)
 	}
 	before := time.Now().Truncate(time.Millisecond)
 	f := newBrowser(t).run(ok, mustProvider(t, cfg), signIn)

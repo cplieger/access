@@ -494,10 +494,12 @@ describe("queries", () => {
     }
   });
 
-  it("adminSecurityLog joins kinds with a comma and sends each set key", async () => {
+  // WHATWG URL "application/x-www-form-urlencoded": a list is one name-value pair per element.
+  it("adminSecurityLog sends kinds as repeated keys", async () => {
     const s = stub(200, fixture("SecurityLogView"));
     await s.client.adminSecurityLog({ user: 3, kinds: ["a.b", "signed_in"], limit: 20 });
-    expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kinds=a.b%2Csigned_in&limit=20"]);
+    expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kinds=a.b&kinds=signed_in&limit=20"]);
+    expect(s.sent[0]?.url.searchParams.getAll("kinds")).toEqual(["a.b", "signed_in"]);
   });
 
   it("adminSecurityLog sends oldest_first=true for oldestFirst, beside its bounds", async () => {
@@ -597,6 +599,24 @@ describe("path parameters", () => {
       `${PREFIX}/sessions/..%2Fx`,
     ]);
     expect(s.sent.every((r) => r.url.search === "")).toBe(true);
+  });
+
+  // RFC 3986 §5.2.4: "." and ".." are removed by dot-segment removal and "" names no resource.
+  it("seg refuses empty and dot segments before any request", async () => {
+    for (const id of ["", ".", ".."]) {
+      const s = stub(204);
+      expect(await s.client.revokeSession(id)).toMatchObject({
+        ok: false,
+        status: 0,
+        code: "invalid",
+      });
+      expect(await s.client.renameSession(id, { name: "x" })).toMatchObject({
+        ok: false,
+        status: 0,
+        code: "invalid",
+      });
+      expect(s.sent).toEqual([]);
+    }
   });
 
   it("exposes the prefixes it was built with", () => {

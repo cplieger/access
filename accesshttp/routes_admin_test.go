@@ -749,13 +749,11 @@ func TestAdminSecurityLog(t *testing.T) {
 			t.Errorf("classes %+v, want %+v", page.Classes, want)
 		}
 
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=", root)), http.StatusOK)
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&after=6&before=9&limit=7&kinds=a.b,signed_in", root)), http.StatusOK)
+		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&after=6&before=9&limit=7&kinds=a.b&kinds=signed_in", root)), http.StatusOK)
 		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "oldest_first=true", root)), http.StatusOK)
 		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "after=6&oldest_first=true", root)), http.StatusOK)
 		got := spy.all()
 		wantFilters := []account.LogFilter{
-			{},
 			{},
 			{UserID: 3, ActorUserID: 4, ActorKeyID: 5, AfterSeq: 6, BeforeSeq: 9, Limit: 7, Kinds: []account.EventKind{"a.b", account.EventSignedIn}},
 			{OldestFirst: true},
@@ -784,8 +782,12 @@ func TestAdminSecurityLog(t *testing.T) {
 		root := e.rootSession(t)
 		// Each refusal as "reason fields": a domain refusal keeps its reason.
 		refusals := map[string]string{
-			"kinds=a.b,": account.ReasonLogKind + " kinds:enum",
-			"limit=501":  account.ReasonLogLimit + " limit:range",
+			"kinds=a.b,":                 account.ReasonLogKind + " kinds[0]:enum",
+			"kinds=signed_in&kinds=a.b,": account.ReasonLogKind + " kinds[1]:enum",
+			"kinds=":                     " kinds[0]:malformed",
+			"kinds=signed_in&kinds=":     " kinds[1]:malformed",
+			"kinds=%ZZ":                  " kinds:malformed",
+			"limit=501":                  account.ReasonLogLimit + " limit:range",
 			// 2^32 and 2^32+50, which a 32-bit int would wrap to 0 and 50.
 			"limit=4294967296": account.ReasonLogLimit + " limit:range",
 			"limit=4294967346": account.ReasonLogLimit + " limit:range",
@@ -837,4 +839,33 @@ func TestAdminSecurityLog(t *testing.T) {
 		k := open.mintKey(t, "root", account.NewKey{Label: "ci"})
 		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), withBearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
 	})
+}
+
+// WHATWG URL "application/x-www-form-urlencoded": a list travels as one
+// name-value pair per element, so the security log's kinds filter is a
+// repeated key, each element refused at its own index; every other key
+// still refuses a repeat as duplicate.
+func TestSecurityLogKindsRepeated(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	rootP := e.principal(t, root)
+	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.one"})
+	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.two"})
+	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.three"})
+	page := decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=app.one&kinds=app.three", root)), http.StatusOK)
+	var kinds []string
+	for _, v := range page.Entries {
+		kinds = append(kinds, v.Kind)
+	}
+	if !slices.Equal(kinds, []string{"app.three", "app.one"}) {
+		t.Errorf("kinds=app.one&kinds=app.three answered %v, want [app.three app.one]", kinds)
+	}
+	for raw, want := range map[string]string{
+		"kinds=app.one,app.three": account.ReasonLogKind + " kinds[0]:enum",
+		"limit=1&limit=2":         " limit:duplicate",
+	} {
+		if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
+			t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
+		}
+	}
 }

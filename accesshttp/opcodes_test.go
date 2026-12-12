@@ -544,6 +544,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrOIDCRedirectTooLong":               access.ErrOIDCRedirectTooLong,
 	modulePath + ".ErrOIDCStaleAuthentication":           access.ErrOIDCStaleAuthentication,
 	modulePath + ".ErrOIDCFlowInvalid":                   access.ErrOIDCFlowInvalid,
+	modulePath + ".ErrOIDCStateLost":                     access.ErrOIDCStateLost,
 	modulePath + ".ErrOIDCExchange":                      access.ErrOIDCExchange,
 	modulePath + ".OIDCExchangeError":                    &access.OIDCExchangeError{Code: "invalid_grant", Status: 400},
 	modulePath + ".ErrOIDCTokenInvalid":                  access.ErrOIDCTokenInvalid,

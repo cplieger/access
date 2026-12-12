@@ -2796,6 +2796,7 @@
           "auth_already_linked",
           "auth_oidc_unavailable",
           "auth_oidc_failed",
+          "auth_oidc_state_lost",
           "not_found",
           "method_not_allowed"
         ]
@@ -2914,6 +2915,13 @@
           "token_invalid"
         ],
         "open": true
+      },
+      {
+        "code": "auth_oidc_state_lost",
+        "reasons": [
+          ""
+        ],
+        "open": false
       },
       {
         "code": "not_found",

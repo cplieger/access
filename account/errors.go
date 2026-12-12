@@ -289,6 +289,7 @@ func LogFilterReasons() []string {
 // read. Reason is one of LogFilterReasons. It matches ErrLogFilterInvalid.
 type LogFilterError struct {
 	Reason string
+	Index  int // ReasonLogKind only: the first refused kind's index in Kinds
 }
 
 func (e *LogFilterError) Error() string { return "account: invalid log filter: " + e.Reason }

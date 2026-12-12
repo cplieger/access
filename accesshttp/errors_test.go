@@ -97,6 +97,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},
 		{name: "confirm_required", err: account.ErrConfirmRequired, code: "auth_oidc_failed", reason: "confirm_required"},
 		{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: "auth_oidc_failed", reason: "stale_authentication"},
+		{name: "oidc_state_lost", err: access.ErrOIDCStateLost, code: "auth_oidc_state_lost"},
 		{name: "not_found", err: account.ErrNotFound, code: "not_found"},
 		{name: "method_not_allowed", err: errMethodNotAllowed, code: "method_not_allowed"},
 		{name: "code_invalid", err: account.ErrCodeInvalid, code: "auth_code_invalid"},
