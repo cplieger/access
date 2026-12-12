@@ -239,7 +239,7 @@ export const types: ReadonlyMap<string, readonly WireField[]> = (() => {
   return new Map(Object.entries(v).map(([type, fields]) => [type, wireFields(type, fields)]));
 })();
 
-export interface WireAnswer {
+interface WireAnswer {
   readonly code: string;
   /** The reasons the route fixes for code, "" being the answer with none. */
   readonly reasons: readonly string[];
