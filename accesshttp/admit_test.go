@@ -182,15 +182,16 @@ func TestAdmitOrder(t *testing.T) {
 		big := request(login, `{"username":"`+strings.Repeat("a", 5<<10)+`"}`)
 		me := e.route(t, "authMe")
 		badKey := withBearer(request(me, ""), access.NewSecret("ak_not_a_key"))
-		for name, tc := range map[string]struct {
-			rt Route
-			r  *http.Request
-		}{"body_over_cap": {login, big}, "refused_key": {me, badKey}} {
+		for _, tc := range []struct {
+			name string
+			rt   Route
+			r    *http.Request
+		}{{"body_over_cap", login, big}, {"refused_key", me, badKey}} {
 			before := len(e.errs.all())
 			w := do(tc.rt, tc.r)
 			errs := e.errs.all()[before:]
 			if w.Code != http.StatusForbidden || len(errs) != 1 || errs[0].Code != access.CodePasswordLoginDisabled || errs[0].Detail != "Password sign-in is turned off." {
-				t.Errorf("%s: %d %v, want 403 auth_password_login_disabled with access's detail", name, w.Code, errs)
+				t.Errorf("%s: %d %v, want 403 auth_password_login_disabled with access's detail", tc.name, w.Code, errs)
 			}
 		}
 		if got := hook.calls(); !slices.Equal(got, []string{"authLoginPassword", "authMe"}) {
