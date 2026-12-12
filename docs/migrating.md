@@ -65,6 +65,10 @@ Replace a filter of `Routes()` by route name with `h.Select(names...)`, which mo
 
 Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route.
 
+### 11. Read an auth route's refused credential as a gate row's
+
+An `accesshttp.Config.Audit` sink that matched reason `invalid_credentials` for a credential your custom verifier refused matches `credential_invalid`, as on `gate.failure`. Expect no audit event for a 503 `accounts_unavailable` that `Authenticate` answered, an error of your verifier's that access does not map or a request whose client went away included, and alert on the ERROR and WARN lines `accesshttp.Config.Logger` now writes for them, as you do for the gate's.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

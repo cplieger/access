@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/admission"
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
@@ -72,14 +73,11 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	})
 }
 
-// securedOnly serves next for a secure request and answers a plain one
-// with Authenticate's refusal, which comes before Authenticate reads any
-// credential and logs the unlisted-proxy WARN.
+// securedOnly answers a plain request before anything else reads it.
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if c := h.client(r); !c.Secure {
-			_, err := h.acct.Authenticator().Authenticate(r)
-			h.fail(&call{w: w, r: r, spec: s, desc: d, client: c}, err)
+		if err := admission.Plain(h.acct.Authenticator(), r); err != nil {
+			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, &authnError{err: err})
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -136,13 +134,22 @@ func (h *Handler) fail(c *call, err error) {
 	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
 }
 
-// refusal maps err for c's route through routeError and audits it unless
-// it came before any credential was read or is an outage, which the
-// standard's rule 12.2 counts as no failed sign-in; a contract break is
-// logged at ERROR, audited, and answered accounts_unavailable.
+// refusal answers a hook's err by hookRefusal and an admission error by
+// admission.Answer, as the gate does. Any other err maps for c's route
+// through routeError and is audited unless it came before any credential
+// was read or is an outage, which the standard's rule 12.2 counts as no
+// failed sign-in; a contract break is logged at ERROR, audited, and
+// answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
 		return h.hookRefusal(c, he.err, h.hookCodes)
+	}
+	if ae, ok := errors.AsType[*authnError](err); ok {
+		rf := admission.Answer(c.r, h.log(), "accesshttp", c.desc.Name, ae.err)
+		if rf.Audit {
+			h.emit(c, access.AuditEvent{Kind: kindFailure, Method: rf.Method, Reason: rf.Reason, KeyID: rf.KeyID})
+		}
+		return rf.Error
 	}
 	e, broken := routeError(err, c.spec.cer, c.desc.Codes)
 	outage := !broken && e.Code == access.CodeAccountsUnavailable

@@ -324,8 +324,14 @@ func TestGateLogsNoErrorText(t *testing.T) {
 				t.Errorf("status %d, want 503", a.status)
 			}
 			out := logs.String()
-			if !strings.Contains(out, tc.level) || !strings.Contains(out, tc.class) || strings.Contains(out, "hunter2") {
-				t.Errorf("logs = %q, want a %s line with %s and no driver text", out, tc.level, tc.class)
+			var line string
+			for l := range strings.Lines(out) {
+				if strings.Contains(l, "route=sess") {
+					line = l
+				}
+			}
+			if !strings.Contains(line, tc.level) || !strings.Contains(line, tc.class) || strings.Contains(out, "hunter2") {
+				t.Errorf("logs = %q, want the route's line at %s with %s and no driver text", out, tc.level, tc.class)
 			}
 		})
 	}

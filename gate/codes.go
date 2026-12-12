@@ -4,20 +4,14 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/admission"
 )
-
-// authenticatingCodes is what every row that runs Authenticate can answer:
-// ErrorFor's codes for an Authenticate error.
-var authenticatingCodes = []access.Code{
-	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeBadRequest,
-}
 
 // Codes is every code route r can answer, in access.Codes() order.
 func Codes(r Route) []access.Code { //nolint:gocritic // hugeParam: a Route is the caller's table row
 	can := []access.Code{access.CodeMethodNotAllowed}
 	if r.Class != Public {
-		can = append(can, authenticatingCodes...)
+		can = append(can, admission.Codes...)
 	}
 	switch r.Class {
 	case Session:

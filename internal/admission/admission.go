@@ -1,0 +1,92 @@
+// Package admission is what the gate's rows and accesshttp's routes share
+// before a class decides: the plain refusal, authentication under Passive,
+// and the answer, log line and audit decision for an Authenticate or
+// RecordUse error. Each tree keeps its own classes.
+package admission
+
+import (
+	"cmp"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/errclass"
+	"github.com/cplieger/access/internal/failreason"
+)
+
+// Codes is every code Answer answers.
+var Codes = []access.Code{
+	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
+	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeBadRequest,
+}
+
+// Plain is a's refusal of r when r did not arrive over HTTPS: Authenticate's
+// own, made before it reads any credential, with its unlisted-proxy WARN.
+// It is nil for a secure request.
+func Plain(a *access.Authenticator, r *http.Request) error {
+	if a.ClientAddr(r).Secure {
+		return nil
+	}
+	_, err := a.Authenticate(r)
+	return err
+}
+
+// Authenticate authenticates r, under access.Passive when passive, and
+// returns r with the context its handler runs under.
+func Authenticate(a *access.Authenticator, r *http.Request, passive bool) (*http.Request, access.Principal, error) {
+	if passive {
+		r = r.WithContext(access.Passive(r.Context()))
+	}
+	p, err := a.Authenticate(r)
+	return r, p, err
+}
+
+// Refusal is Answer's answer to one error.
+type Refusal struct {
+	Method access.Method // the refused credential's, for the audit event
+	Reason string        // the audit event's reason
+	Error  access.Error
+	KeyID  int64 // the refused key's, for the audit event
+	// Audit reports a refused credential, the one refusal the caller
+	// audits: no credential, auth_https_required and a 503 count as no
+	// failed sign-in (the standard's rule 12.2).
+	Audit bool
+}
+
+// Answer answers err, an error of Plain, Authenticate or RecordUse, on the
+// route tree names. An error access.ErrorFor maps outside Codes is the
+// verifier's own breakage, answered 503 accounts_unavailable and logged at
+// ERROR; an outage logs a WARN; an error carrying r's ended context logs at
+// DEBUG, since only r.Context().Err() tells a client walking away.
+func Answer(r *http.Request, log *slog.Logger, tree, route string, err error) Refusal {
+	e, mapped := access.ErrorFor(err)
+	mapped = mapped && slices.Contains(Codes, e.Code)
+	ctx := r.Context()
+	switch ctxErr := ctx.Err(); {
+	case ctxErr != nil && errors.Is(err, ctxErr):
+		log.DebugContext(ctx, tree+": request ended", "route", route, "err_class", errclass.Of(err))
+	case !mapped:
+		log.ErrorContext(ctx, tree+": verifier error access does not map", "route", route, "err_class", errclass.Of(err))
+	case e.Code == access.CodeAccountsUnavailable:
+		log.WarnContext(ctx, tree+": authentication unavailable", "route", route, "err_class", errclass.Of(err))
+	default:
+	}
+	if !mapped {
+		return Refusal{Error: access.NewError(access.CodeAccountsUnavailable, "", err)}
+	}
+	rf := Refusal{Error: e}
+	switch e.Code {
+	case access.CodeAuthRequired, access.CodeAccountsUnavailable, access.CodeHTTPSRequired:
+		return rf
+	default:
+	}
+	rf.Audit = true
+	// Only a custom verifier's refusal carries no reason.
+	rf.Reason = cmp.Or(failreason.Of(err), failreason.CredentialInvalid)
+	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok {
+		rf.Method, rf.KeyID = ice.Method, ice.KeyID
+	}
+	return rf
+}
