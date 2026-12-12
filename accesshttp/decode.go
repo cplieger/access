@@ -25,8 +25,8 @@ const maxBodyBytes = 4 << 10
 // and an empty one is account's or the handler's refusal to name.
 var secretFields = map[string]bool{"password": true, "token": true, "current_password": true}
 
-// decodeJSON decodes r's body strictly into a T, in the two stages of
-// RFC 7493's I-JSON. Its errors are a *http.MaxBytesError or a
+// decodeJSON decodes r's body strictly into a T, wireStage's then
+// typedStage's. Its errors are a *http.MaxBytesError or a
 // requestError carrying the refused fields, never the decoder's text, which
 // quotes a mistyped value.
 func decodeJSON[T any](w http.ResponseWriter, r *http.Request) (T, error) {
@@ -52,11 +52,12 @@ func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) 
 	return v, nil
 }
 
-// wireStage refuses as bad_body a body that is not one I-JSON value (RFC
-// 7493 §2): RFC 8259 §8.1 requires UTF-8, and §4 and §8.2 leave a repeated
-// name and an unpaired surrogate to each reader, so two readers of one body
-// could see different values. jsontext's default options refuse those
-// three; a noncharacter is checked here.
+// wireStage refuses as bad_body a body that is not one JSON value two
+// readers see alike: RFC 8259 §8.1 requires UTF-8, and §4 and §8.2 leave a
+// repeated name and an unpaired surrogate to each reader. jsontext's
+// default options refuse those three. A noncharacter passes, though RFC
+// 7493 §2.1 bars it: Unicode Corrigendum #9 allows it in interchange and
+// Go's encoders emit it.
 func wireStage(data []byte) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if _, err := dec.ReadValue(); err != nil {
@@ -69,21 +70,7 @@ func wireStage(data []byte) error {
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return refused(access.CodeBadBody, ReasonTrailingData)
 	}
-	dec = jsontext.NewDecoder(bytes.NewReader(data))
-	for {
-		tok, err := dec.ReadToken()
-		if err != nil {
-			return nil
-		}
-		if tok.Kind() == '"' && strings.ContainsFunc(tok.String(), nonCharacter) {
-			return refused(access.CodeBadBody, ReasonMalformedJSON, fieldAt(dec.StackPointer(), errcode.FieldMalformed)...)
-		}
-	}
-}
-
-// nonCharacter reports a Unicode noncharacter, which RFC 7493 §2.1 bars.
-func nonCharacter(r rune) bool {
-	return r >= 0xFDD0 && r <= 0xFDEF || r&0xFFFE == 0xFFFE
+	return nil
 }
 
 // typedStage refuses as invalid_body a value that is not an object of t's

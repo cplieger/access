@@ -13,22 +13,18 @@ import (
 	"github.com/cplieger/go/errcode"
 )
 
-// TestBodyStages: RFC 7493 §2 holds a body to I-JSON before its members are
-// read. A body that is not one I-JSON value answers bad_body, with a
-// malformed field at the member where the fault is (none at the root): a
-// repeated name (§2.3, RFC 8259 §4), invalid UTF-8 (RFC 8259 §8.1), an
-// unpaired surrogate escape (RFC 8259 §8.2) or a noncharacter (§2.1). A
-// value of the wrong shape for the request type answers invalid_body with
-// every failing member: unknown, missing when required, mistyped, or null.
+// TestBodyStages: a body that two readers could read differently answers
+// bad_body, with a malformed field at the member where the fault is (none
+// at the root): a repeated name (RFC 7493 §2.3, RFC 8259 §4), invalid UTF-8
+// (RFC 8259 §8.1) or an unpaired surrogate escape (RFC 8259 §8.2). A value
+// of the wrong shape for the request type answers invalid_body with every
+// failing member: unknown, missing when required, mistyped, or null.
 func TestBodyStages(t *testing.T) {
 	type tc struct{ name, body, want string }
 	login := []tc{
 		{"repeated_member", `{"username":"a","username":"b","password":"p"}`, "bad_body malformed_json username:malformed"},
 		{"invalid_utf8_in_a_member", "{\"username\":\"a\xff\",\"password\":\"p\"}", "bad_body malformed_json username:malformed"},
 		{"unpaired_surrogate", `{"username":"\ud800","password":"p"}`, "bad_body malformed_json username:malformed"},
-		{"noncharacter_escape", `{"username":"a\ufdd0","password":"p"}`, "bad_body malformed_json username:malformed"},
-		{"noncharacter_raw", "{\"username\":\"a\uffff\",\"password\":\"p\"}", "bad_body malformed_json username:malformed"},
-		{"noncharacter_plane_16", "{\"username\":\"a\U0010FFFE\",\"password\":\"p\"}", "bad_body malformed_json username:malformed"},
 		{"truncated", `{`, "bad_body malformed_json"},
 		{"two_values", `{} {}`, "bad_body trailing_data"},
 		{"empty", ``, "bad_body malformed_json"},
@@ -204,5 +200,31 @@ func TestDomainFields(t *testing.T) {
 		if strings.TrimSpace(got) != c.want {
 			t.Errorf("%s %v: fields %q, want %q", c.route, c.err, strings.TrimSpace(got), c.want)
 		}
+	}
+}
+
+// TestNoncharactersDecode: Unicode Corrigendum #9 lets noncharacters
+// through interchange and Go's encoders emit them, so a body holding U+FFFF
+// or U+FDD0 decodes; a username or display name still refuses them through
+// PRECIS, where they are DISALLOWED (RFC 8264 §9.13), with that field's own
+// refusal.
+func TestNoncharactersDecode(t *testing.T) {
+	for _, body := range []string{
+		`{"username":"alice","password":"p\ufdd0\uffff"}`,
+		"{\"username\":\"alice\",\"password\":\"p\uFDD0\uFFFF\U0010FFFE\"}",
+	} {
+		if _, err := decodeBody[LoginRequest](t, "application/json", body); err != nil {
+			t.Errorf("decode %q = %v, want none", body, err)
+		}
+	}
+	e := newEnv(t, envOptions{})
+	cookie := e.rootSession(t)
+	got, _, _ := e.refusalOf(t, e.route(t, "authAdminUserCreate"), e.post(t, "authAdminUserCreate", `{"username":"carol\ufdd0","role":"user"}`, cookie))
+	if got.Code != access.CodeUsernameInvalid {
+		t.Errorf("username with U+FDD0 = %s %q %q, want %s", got.Code, got.Reason, fieldsText(got), access.CodeUsernameInvalid)
+	}
+	got, _, _ = e.refusalOf(t, e.route(t, "authProfile"), e.post(t, "authProfile", `{"display_name":"Carol\uffff"}`, cookie))
+	if got.Code != access.CodeInvalidBody || got.Reason != "display_name_disallowed_character" || fieldsText(got) != "display_name:pattern" {
+		t.Errorf("display name with U+FFFF = %s %q %q, want invalid_body display_name_disallowed_character display_name:pattern", got.Code, got.Reason, fieldsText(got))
 	}
 }
