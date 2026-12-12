@@ -42,7 +42,7 @@ func setupToken(t testing.TB, svc *account.Service) access.Secret {
 
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
-	Via:       access.ViaDirect,
+	Direct:    true,
 	Host:      "nas.lan:8374",
 	UserAgent: "test-agent",
 	Secure:    true,
@@ -224,18 +224,18 @@ func TestSetupProvenance(t *testing.T) {
 	t.Parallel()
 	var seen []account.Client
 	var mu sync.Mutex
-	// The app's predicate: a token whenever the resolver ignored a
-	// forwarding header or the client is public.
+	// The app's predicate: a token whenever the request was not direct or
+	// the client is public.
 	predicate := func(_ context.Context, c account.Client) bool {
 		mu.Lock()
 		seen = append(seen, c)
 		mu.Unlock()
-		return c.Via == access.ViaUntrustedForwarding || !c.IP().IsPrivate()
+		return !c.Direct || !c.IP().IsPrivate()
 	}
 	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = predicate }), edit: withBusyHasher(t)})
 	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
 	forwarded := localClient
-	forwarded.Via = access.ViaUntrustedForwarding
+	forwarded.Direct = false
 	if _, err := f.svc.SetupWithPassword(t.Context(), forwarded, in); !errors.Is(err, account.ErrSetupTokenRequired) {
 		t.Errorf("setup from a private peer with an ignored forwarding header = %v, want ErrSetupTokenRequired with no hash", err)
 	}
@@ -933,7 +933,7 @@ func TestSessionCapsAtCreation(t *testing.T) {
 
 func TestSetupNilAlwaysAsks(t *testing.T) {
 	t.Parallel()
-	loopback := account.Client{Peer: netip.MustParseAddr("127.0.0.1"), Via: access.ViaDirect, Host: "localhost", Secure: true}
+	loopback := account.Client{Peer: netip.MustParseAddr("127.0.0.1"), Direct: true, Host: "localhost", Secure: true}
 	f := newFixture(t, options{edit: withBusyHasher(t)})
 	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
 	if _, err := f.svc.SetupWithPassword(t.Context(), loopback, in); !errors.Is(err, account.ErrSetupTokenRequired) {

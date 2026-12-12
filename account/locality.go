@@ -29,15 +29,15 @@ type Locality struct {
 	Hosts []string
 }
 
-// Local reports whether c is a local client: c.Via is ViaDirect, Forwarder
-// is set, and c.Peer is valid, loopback or private (127.0.0.0/8, ::1,
-// 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7), and not a
-// Forwarder. An IPv4-mapped peer is judged as IPv4, so ::ffff:192.168.1.5
-// is local and ::ffff:100.64.0.1 is not. A forwarded address is never
-// local. A remote client behind a loopback relay, a NAT outside the
+// Local reports whether c is a local client: c.Direct holds with no valid
+// c.Forwarded, Forwarder is set, and c.Peer is valid, loopback or private
+// (127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7),
+// and not a Forwarder. An IPv4-mapped peer is judged as IPv4, so
+// ::ffff:192.168.1.5 is local and ::ffff:100.64.0.1 is not. A forwarded
+// address is never local. A remote client behind a loopback relay, a NAT outside the
 // namespace or an IPv6 overlay inside fc00::/7 reads as local.
 func (l Locality) Local(c access.ClientAddr) bool {
-	if c.Via != access.ViaDirect || l.Forwarder == nil || !c.Peer.IsValid() {
+	if !c.Direct || c.Forwarded.IsValid() || l.Forwarder == nil || !c.Peer.IsValid() {
 		return false
 	}
 	peer := c.Peer.WithZone("").Unmap()

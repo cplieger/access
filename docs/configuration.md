@@ -37,17 +37,9 @@ The `Authenticator` writes no response itself. `access/gate` answers a request i
 
 The `Verifier` runs after the session cookie and before the API-key verifier, which refuses every Bearer value it cannot find. A request carrying the session cookie and a Bearer credential, yours included, reaches no verifier: `Authenticate` refuses it with `access.ErrMixedCredentials` ([A cookie and a key on one request](gate.md#a-cookie-and-a-key-on-one-request)). A verifier for another Bearer credential answers `ok` false and a nil error for every value that is not its own. Its principal may carry a user your app made up with no stored row. That user must be non-nil and enabled, the `Method` must be non-empty, and the `Authenticator` never looks the user up in the store.
 
-`ClientAddr` returns an `access.ClientAddr`. `Peer` is the connection's remote address, `Forwarded` is the client a trusted proxy sent, `Via` says how the request reached you, and `Secure` says whether it crossed no network in clear:
+`ClientAddr` returns an `access.ClientAddr`. `Peer` is the connection's remote address, `Forwarded` is the client a proxy you trust sent, `Direct` says the peer is the client, and `Secure` says whether the request crossed no network in clear. Set `Direct` only when the request carries no forwarding header (`Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `X-Forwarded-Proto`) and the peer is not a proxy you trust. Set `Forwarded` only to the client address such a proxy sent. The zero value is no known client, neither direct nor secure.
 
-| `Via` | When your resolver answers it |
-| --- | --- |
-| `ViaDirect` | The peer is the client, and the request carries no forwarding header |
-| `ViaUntrustedForwarding` | A peer you do not trust sent a forwarding header, which you ignored |
-| `ViaProxy` | A proxy you trust forwarded the client's address, which is in `Forwarded` |
-| `ViaProxyNoClient` | A proxy you trust forwarded no client address |
-| `ViaUnknown` | Never. It is the zero value, so a resolver that forgets `Via` reports no known client |
-
-`IP()` is the client's address: `Forwarded` under `ViaProxy`, and `Peer` otherwise. The rate limiter, each session's last IP and a principal's IP read it. Whether a client counts as local is `account.Locality`'s rule, which reads `Via` and `Peer` ([Local clients](#local-clients)).
+`IP()` is the client's address: `Forwarded` when it is valid, and `Peer` otherwise. The rate limiter, each session's last IP and a principal's IP read it. Whether a client counts as local is `account.Locality`'s rule, which reads `Direct`, `Forwarded` and `Peer` ([Local clients](#local-clients)).
 
 `Secure` is true when the client's own connection used TLS, ending at your server or at a proxy you trust. Each principal carries it as `Principal.Secure`. A resolver that leaves it false reads every request as plain HTTP.
 
@@ -60,25 +52,23 @@ func clientAddr(r *http.Request, res httpserver.ClientResolution) access.ClientA
 	c := access.ClientAddr{Peer: res.Peer, Secure: r.TLS != nil}
 	switch {
 	case res.Forwarded:
-		c.Via, c.Forwarded, c.Secure = access.ViaProxy, res.IP, res.ForwardedHTTPS
+		c.Forwarded, c.Secure = res.IP, res.ForwardedHTTPS
 	case res.PeerTrusted:
-		c.Via, c.Secure = access.ViaProxyNoClient, res.ForwardedHTTPS
-	case res.UntrustedForwarding:
-		c.Via = access.ViaUntrustedForwarding
-	default:
-		c.Via = access.ViaDirect
+		c.Secure = res.ForwardedHTTPS
+	case !res.UntrustedForwarding:
+		c.Direct = true
 	}
 	return c
 }
 ```
 
-Keep `ViaDirect` as the last arm. Without the `PeerTrusted` arm, a trusted proxy that forwards no client address reads as a direct client, often a loopback one. Anything else you distrust from an untrusted peer, such as its `X-Forwarded-Proto`, also answers `ViaUntrustedForwarding`. Test your resolver with whole requests: a trusted peer with no `X-Forwarded-For` must answer `ViaProxyNoClient`, and so must a trusted peer whose `X-Forwarded-For` holds only trusted hops.
+Keep `Direct` as the last arm. Without the `PeerTrusted` arm, a trusted proxy that forwards no client address reads as a direct client, often a loopback one. Anything else you distrust from an untrusted peer, such as its `X-Forwarded-Proto`, also leaves `Direct` false. Test your resolver with whole requests: a trusted peer with no `X-Forwarded-For` must answer `Direct` false with no `Forwarded`, and so must a trusted peer whose `X-Forwarded-For` holds only trusted hops.
 
 For a proxy you trust, `Secure` is the scheme the client used to reach that proxy, never the proxy's own hop to you: a proxy that takes plain HTTP from the client and reaches you over TLS still forwards a plain request. `ForwardedHTTPS` is true only when a trusted peer sent exactly one `X-Forwarded-Proto` field holding the one token `https`, in any case. A missing field, a list such as `https, http`, a repeated field and an untrusted peer all read as plain, so the check fails closed, and `Forwarded: proto=` is not read. A proxy you trust must set `X-Forwarded-Proto` itself, replacing the client's value rather than appending to it. Caddy does. A peer you do not trust, and a direct client, are secure only when TLS ended at your server, `r.TLS`.
 
-An app that serves a loopback origin by configuration, such as `http://localhost`, may also set `Secure` for a loopback request, because a browser treats that origin as secure. Set it only when `Via` is `ViaDirect`, the peer is a loopback address, and the hostname of `r.Host` is `localhost` or a loopback literal, since the browser decides by the origin it was given. Requiring the `Host` refuses a relay on the same host that delivers LAN traffic over loopback with a LAN `Host`, such as socat, `ssh -R` or a tunnel daemon. The library does not make this call itself, because it cannot see a forwarder on the same host.
+An app that serves a loopback origin by configuration, such as `http://localhost`, may also set `Secure` for a loopback request, because a browser treats that origin as secure. Set it only when `Direct` is true, the peer is a loopback address, and the hostname of `r.Host` is `localhost` or a loopback literal, since the browser decides by the origin it was given. Requiring the `Host` refuses a relay on the same host that delivers LAN traffic over loopback with a LAN `Host`, such as socat, `ssh -R` or a tunnel daemon. The library does not make this call itself, because it cannot see a forwarder on the same host.
 
-Without `ClientAddr`, no peer is treated as a proxy. `Peer` is the connection's address, with an IPv4-mapped IPv6 address unmapped. `Via` is `ViaUntrustedForwarding` when the request carries `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `X-Forwarded-Proto`, which the default ignores, and `ViaDirect` otherwise. `Secure` is true only for a request that reached your server over TLS.
+Without `ClientAddr`, no peer is treated as a proxy. `Peer` is the connection's address, with an IPv4-mapped IPv6 address unmapped. `Direct` is false when the request carries `Forwarded`, `X-Forwarded-For`, `X-Real-IP` or `X-Forwarded-Proto`, which the default ignores, and true otherwise. `Forwarded` is never set. `Secure` is true only for a request that reached your server over TLS.
 
 When a request is not `Secure` but the first token of its `X-Forwarded-Proto` is `https`, `Authenticate` logs a warning with the request's `peer`: that peer is most likely a TLS proxy missing from your resolver's trusted set. The warning logs at most once a minute, and the next one carries `suppressed`, the count held back, when there were any. The header decides nothing.
 
@@ -393,7 +383,7 @@ rules.SetupTokenRequired = locality.TokenRequired
 
 `Local` is true only when all of these hold:
 
-- `Via` is `ViaDirect`, so the client reached your app directly. `ViaProxy`, `ViaProxyNoClient`, `ViaUntrustedForwarding` and `ViaUnknown` are never local.
+- `Direct` is true and `Forwarded` is not set, so the client reached your app directly. A request that carried a forwarding header, or that a proxy forwarded, is never local.
 - `Forwarder` is set.
 - `Peer` is a valid loopback or private address: 127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 or fc00::/7, Go's `IsLoopback` and `IsPrivate`. An IPv4-mapped peer is judged as IPv4. Carrier-grade NAT (100.64.0.0/10), which providers share between customers, and link-local addresses (169.254.0.0/16, fe80::/10) are not local.
 - `Forwarder` answers false for the peer, which it receives unmapped and with no zone.

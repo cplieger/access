@@ -69,6 +69,10 @@ Move a wrapper that refuses requests before access's routes into `accesshttp.Con
 
 An `accesshttp.Config.Audit` sink that matched reason `invalid_credentials` for a credential your custom verifier refused matches `credential_invalid`, as on `gate.failure`. Expect no audit event for a 503 `accounts_unavailable` that `Authenticate` answered, an error of your verifier's that access does not map or a request whose client went away included, and alert on the ERROR and WARN lines `accesshttp.Config.Logger` now writes for them, as you do for the gate's.
 
+### 12. Answer `Direct` from your `ClientAddr` resolver
+
+`access.Via` and its constants are removed, and `access.ClientAddr` gains `Direct`. In your resolver, set `Direct: true` where you returned `Via: access.ViaDirect`, set `Forwarded` only to the client a proxy you trust sent, and delete every other `Via` value. `IP()` answers `Forwarded` whenever it is set. Code that read `c.Via == access.ViaDirect` reads `c.Direct`.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

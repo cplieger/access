@@ -14,7 +14,7 @@ func noForwarder(netip.Addr) bool { return false }
 // direct is a client that reached the app from peer with no forwarding
 // header.
 func direct(peer string) access.ClientAddr {
-	return access.ClientAddr{Peer: netip.MustParseAddr(peer), Via: access.ViaDirect}
+	return access.ClientAddr{Peer: netip.MustParseAddr(peer), Direct: true}
 }
 
 func TestLocalityLocal(t *testing.T) {
@@ -30,18 +30,12 @@ func TestLocalityLocal(t *testing.T) {
 		c    access.ClientAddr
 		want bool
 	}{
-		{"via_direct", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: lan, Via: access.ViaDirect}, true},
-		{"via_unknown", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: lan, Via: access.ViaUnknown}, false},
-		{"via_untrusted_forwarding", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: lan, Via: access.ViaUntrustedForwarding}, false},
-		{"via_proxy_private_client", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: lan, Via: access.ViaProxy}, false},
-		{"via_proxy_loopback_both", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: netip.MustParseAddr("127.0.0.1"), Forwarded: netip.MustParseAddr("127.0.0.1"), Via: access.ViaProxy}, false},
-		{"via_proxy_no_client", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: lan, Via: access.ViaProxyNoClient}, false},
-		{"via_out_of_range", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: lan, Via: access.Via(99)}, false},
-		{"direct_no_peer", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Via: access.ViaDirect}, false},
+		{"direct", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Peer: lan, Direct: true}, true},
+		{"direct_no_peer", account.Locality{Forwarder: noForwarder}, access.ClientAddr{Direct: true}, false},
 		{"forwarder_match", account.Locality{Forwarder: isBridge}, direct("172.17.0.1"), false},
 		{"forwarder_other_peer", account.Locality{Forwarder: isBridge}, direct("172.17.0.2"), true},
 		{"forwarder_gets_unmapped", account.Locality{Forwarder: isBridge}, direct("::ffff:172.17.0.1"), false},
-		{"forwarder_gets_no_zone", account.Locality{Forwarder: isULA}, access.ClientAddr{Peer: ula.WithZone("eth0"), Via: access.ViaDirect}, false},
+		{"forwarder_gets_no_zone", account.Locality{Forwarder: isULA}, access.ClientAddr{Peer: ula.WithZone("eth0"), Direct: true}, false},
 		{"nil_forwarder_loopback", account.Locality{}, direct("127.0.0.1"), false},
 		{"nil_forwarder_private", account.Locality{Hosts: []string{"nas.lan"}}, direct("192.168.1.5"), false},
 		// No address rule sees these peers' remote clients; each is local
@@ -111,7 +105,7 @@ func TestLocalityAddressClasses(t *testing.T) {
 
 func TestLocalityTokenRequired(t *testing.T) {
 	t.Parallel()
-	proxied := access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.MustParseAddr("192.168.1.5"), Via: access.ViaProxy}
+	proxied := access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.MustParseAddr("192.168.1.5")}
 	cases := []struct {
 		name string
 		l    account.Locality

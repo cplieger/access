@@ -15,7 +15,7 @@ import (
 func countingClient(calls *atomic.Int32) func(*http.Request) access.ClientAddr {
 	return func(*http.Request) access.ClientAddr {
 		n := calls.Add(1)
-		return access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Via: access.ViaProxy, Secure: true}
+		return access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Secure: true}
 	}
 }
 
