@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import {
+  parseAuthenticationResponseJSON,
   parseCeremonyResponse,
   parseCodeRequest,
   parseInviteAcceptRequest,
@@ -41,6 +42,7 @@ import {
   parseEnrolmentOutcome,
   parseTOTPFinishRequest,
   parseRecoveryCodeIssuedResponse,
+  parseRegistrationResponseJSON,
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
   parseSetPasswordRequest,
@@ -57,7 +59,9 @@ import type { Validator } from "../wire.js";
 // Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json
 // in both directions.
 export const validators: Readonly<Record<string, Validator<unknown>>> = {
+  AuthenticationResponseJSON: parseAuthenticationResponseJSON,
   CeremonyResponse: parseCeremonyResponse,
+  RegistrationResponseJSON: parseRegistrationResponseJSON,
   CodeRequest: parseCodeRequest,
   InviteAcceptRequest: parseInviteAcceptRequest,
   InviteRequest: parseInviteRequest,
@@ -235,6 +239,13 @@ export const types: ReadonlyMap<string, readonly WireField[]> = (() => {
   return new Map(Object.entries(v).map(([type, fields]) => [type, wireFields(type, fields)]));
 })();
 
+export interface WireAnswer {
+  readonly code: string;
+  /** The reasons the route fixes for code, "" being the answer with none. */
+  readonly reasons: readonly string[];
+  readonly open: boolean;
+}
+
 export interface WireRoute {
   readonly name: string;
   readonly method: string;
@@ -242,8 +253,33 @@ export interface WireRoute {
   readonly kind: "json" | "redirect";
   readonly request: string | null;
   readonly response: string | null;
+  readonly query: string | null;
   readonly array: boolean;
   readonly doc: string;
+  readonly class: string;
+  readonly scope: string;
+  /** Empty on a GET route. */
+  readonly resend: string;
+  readonly person_only: boolean;
+  readonly plain_http: boolean;
+  readonly full_sign_in: boolean;
+  readonly passive: boolean;
+  readonly params: readonly { readonly name: string; readonly type: "integer" | "session_id" }[];
+  readonly markers: readonly { readonly key: string; readonly values: readonly string[] }[];
+  readonly codes: readonly WireAnswer[];
+}
+
+const RESEND = new Set([
+  "replaces_secret",
+  "creates_revocable",
+  "single_use",
+  "rotates_session",
+  "converging",
+]);
+const CLASSES = new Set(["public", "session", "recent_auth", "key_scope", "key_permission"]);
+
+function isStrings(x: unknown): x is readonly string[] {
+  return Array.isArray(x) && x.every((v) => typeof v === "string");
 }
 
 /** routes.json: accesshttp's route table, paths under {prefix} or {oidcPrefix}. */
@@ -254,6 +290,8 @@ export const routes: readonly WireRoute[] = (() => {
   }
   return v.map((r: unknown): WireRoute => {
     const nullableString = (x: unknown): x is string | null => x === null || typeof x === "string";
+    const malformed = (): Error =>
+      new Error(`routes.json has a malformed row: ${JSON.stringify(r)}`);
     if (
       !isObject(r) ||
       typeof r["name"] !== "string" ||
@@ -262,11 +300,48 @@ export const routes: readonly WireRoute[] = (() => {
       (r["kind"] !== "json" && r["kind"] !== "redirect") ||
       !nullableString(r["request"]) ||
       !nullableString(r["response"]) ||
+      !nullableString(r["query"]) ||
       typeof r["array"] !== "boolean" ||
       typeof r["doc"] !== "string" ||
-      r["doc"] === ""
+      r["doc"] === "" ||
+      typeof r["class"] !== "string" ||
+      !CLASSES.has(r["class"]) ||
+      typeof r["scope"] !== "string" ||
+      typeof r["resend"] !== "string" ||
+      (r["resend"] !== "" && !RESEND.has(r["resend"])) ||
+      typeof r["person_only"] !== "boolean" ||
+      typeof r["plain_http"] !== "boolean" ||
+      typeof r["full_sign_in"] !== "boolean" ||
+      typeof r["passive"] !== "boolean"
     ) {
-      throw new Error(`routes.json has a malformed row: ${JSON.stringify(r)}`);
+      throw malformed();
+    }
+    const params = r["params"];
+    const markers = r["markers"];
+    const codes = r["codes"];
+    if (
+      !Array.isArray(params) ||
+      !params.every(
+        (p: unknown) =>
+          isObject(p) &&
+          typeof p["name"] === "string" &&
+          (p["type"] === "integer" || p["type"] === "session_id"),
+      ) ||
+      !Array.isArray(markers) ||
+      !markers.every(
+        (m: unknown) => isObject(m) && typeof m["key"] === "string" && isStrings(m["values"]),
+      ) ||
+      !Array.isArray(codes) ||
+      codes.length === 0 ||
+      !codes.every(
+        (c: unknown) =>
+          isObject(c) &&
+          typeof c["code"] === "string" &&
+          isStrings(c["reasons"]) &&
+          typeof c["open"] === "boolean",
+      )
+    ) {
+      throw malformed();
     }
     return {
       name: r["name"],
@@ -275,8 +350,19 @@ export const routes: readonly WireRoute[] = (() => {
       kind: r["kind"],
       request: r["request"],
       response: r["response"],
+      query: r["query"],
       array: r["array"],
       doc: r["doc"],
+      class: r["class"],
+      scope: r["scope"],
+      resend: r["resend"],
+      person_only: r["person_only"],
+      plain_http: r["plain_http"],
+      full_sign_in: r["full_sign_in"],
+      passive: r["passive"],
+      params: params as WireRoute["params"],
+      markers: markers as WireRoute["markers"],
+      codes: codes as WireRoute["codes"],
     };
   });
 })();

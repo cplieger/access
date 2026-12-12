@@ -60,7 +60,7 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 	})
 	z.e.createUser(tb, "root", access.RoleAdmin)
 	for _, rt := range z.e.h.Routes() {
-		if rt.Request != nil {
+		if specNamed(tb, rt.Name).request != nil {
 			z.routes = append(z.routes, rt)
 			z.fixtures[rt.Name] = censusBody(tb, rt)
 			z.caps[rt.Name] = specBodyCap

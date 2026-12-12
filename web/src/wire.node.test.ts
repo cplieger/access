@@ -7,6 +7,7 @@ import {
   index,
   isObject,
   reasons,
+  routes,
   types,
   validatorFor,
   validators,
@@ -959,5 +960,60 @@ describe("WaitingApproval", () => {
   it("refuses credential_set on a registration", () => {
     expect(parseRegistrationOutcome({ credential_set: {} })).toBeUndefined();
     expect(parseSignInOutcome({ credential_set: {} })).toEqual({ credential_set: {} });
+  });
+});
+
+// routes.json states each route for a generator: its access level, its resend class, its path
+// parameters and every code and reason it answers (RFC 9110 §9.2.2: GET is safe, so only a write
+// states what a resend does).
+describe("routes.json", () => {
+  it.each(routes.map((r) => [r.name, r] as const))("%s: is described whole", (_, r) => {
+    expect(r.resend === "", "resend class").toBe(r.method === "GET");
+    const wildcards = [...r.path.matchAll(/\{(\w+)\}/g)]
+      .map((m) => m[1])
+      .filter((n) => n !== "prefix" && n !== "oidcPrefix");
+    expect(r.params.map((p) => p.name)).toEqual(wildcards);
+    expect(r.person_only).toBe(r.class === "session" || r.class === "recent_auth");
+    expect(r.scope === "").toBe(r.class !== "key_scope" && r.class !== "key_permission");
+    const known: readonly string[] = CODES;
+    for (const a of r.codes) {
+      expect(known, a.code).toContain(a.code);
+      expect(a.reasons.length > 0 || a.open, a.code).toBe(true);
+      for (const reason of a.reasons) {
+        if (reason !== "") {
+          expect(reasons, `${a.code} ${reason}`).toContain(reason);
+        }
+      }
+    }
+    const order = r.codes.map((a) => CODES.indexOf(a.code as (typeof CODES)[number]));
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(r.markers.length > 0).toBe(r.kind === "redirect");
+  });
+
+  it("the callback's auth_error marker takes each code it answers", () => {
+    const cb = routes.find((r) => r.kind === "redirect");
+    expect(cb?.markers.find((m) => m.key === "auth_error")?.values).toEqual(
+      cb?.codes.map((a) => a.code),
+    );
+    expect(cb?.markers.find((m) => m.key === "oidc")?.values).toEqual([
+      "confirmed",
+      "linked",
+      "not_linked",
+      "stepped_up",
+    ]);
+  });
+
+  it("serves only the state read over plain HTTP", () => {
+    expect(routes.filter((r) => r.plain_http).map((r) => r.name)).toEqual(["authState"]);
+  });
+
+  it("names each passkey finish's credential JSON as its request", () => {
+    const finishes = routes.filter((r) => r.name.endsWith("PasskeyFinish"));
+    expect(finishes.length).toBeGreaterThan(0);
+    for (const r of finishes) {
+      expect(["RegistrationResponseJSON", "AuthenticationResponseJSON"], r.name).toContain(
+        r.request,
+      );
+    }
   });
 });

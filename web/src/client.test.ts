@@ -365,7 +365,8 @@ describe("the route table", () => {
 
 describe.each(jsonRoutes)("$name", (route) => {
   const b = binding(route.name);
-  const request = route.request === null ? undefined : fixture(route.request);
+  const request =
+    route.request === null || b.credential === true ? undefined : fixture(route.request);
 
   it(`${b.method} sends the route's method, path and body once, and decodes its answer`, async () => {
     const answer = responseBody(route, b);
@@ -378,7 +379,7 @@ describe.each(jsonRoutes)("$name", (route) => {
     expect(req?.url.pathname).toBe(expectedPath(route));
     expect(req?.url.search).toBe(b.search ?? "");
     if (b.credential === true) {
-      expect(route.request).toBeNull();
+      expect(["AuthenticationResponseJSON", "RegistrationResponseJSON"]).toContain(route.request);
       expect(req?.body).toEqual(credential);
       expect(req?.headers.get("X-Auth-Ceremony")).toBe(CEREMONY);
     } else {

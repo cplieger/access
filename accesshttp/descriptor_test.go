@@ -159,7 +159,7 @@ func TestCodesOrder(t *testing.T) {
 			if body {
 				want = append(want, access.CodeBodyTooLarge, access.CodeUnsupportedMediaType, access.CodeBadBody)
 			}
-			if d.Request != nil {
+			if s.request != nil {
 				want = append(want, access.CodeInvalidBody)
 			}
 			if s.pathID != pathNone {

@@ -319,7 +319,50 @@ export const parseTOTPFinishRequest: Validator<TOTPFinishRequest> = object({
   current_code: opt(str),
 });
 
-/** A passkey assertion in the browser's credential JSON, as stepUpWithPasskey builds one. */
+/**
+ * A passkey registration in the browser's credential JSON (WebAuthn L3 §5.1.8), as the
+ * registration ceremonies build one: clientExtensionResults carries only credProps.rk, the one
+ * extension output the server reads.
+ */
+export interface AttestationJSON {
+  readonly id: string;
+  readonly rawId: string;
+  readonly type: string;
+  readonly authenticatorAttachment?: string;
+  readonly response: {
+    readonly attestationObject: string;
+    readonly clientDataJSON: string;
+    readonly authenticatorData?: string;
+    readonly publicKey?: string;
+    readonly publicKeyAlgorithm?: number;
+    readonly transports?: readonly string[];
+  };
+  readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
+}
+/** @internal A registration finish's body, accesshttp.RegistrationResponseJSON. */
+export const parseRegistrationResponseJSON: Validator<AttestationJSON> = object<AttestationJSON>({
+  id: req(str),
+  rawId: req(str),
+  type: req(str),
+  authenticatorAttachment: opt(str),
+  response: req(
+    object<AttestationJSON["response"]>({
+      attestationObject: req(str),
+      clientDataJSON: req(str),
+      authenticatorData: opt(str),
+      publicKey: opt(str),
+      publicKeyAlgorithm: opt(int),
+      transports: opt(strings),
+    }),
+  ),
+  clientExtensionResults: req(
+    object<AttestationJSON["clientExtensionResults"]>({
+      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
+    }),
+  ),
+});
+
+/** A passkey assertion in the browser's credential JSON (WebAuthn L3 §5.1.9). */
 export interface AssertionJSON {
   readonly id: string;
   readonly rawId: string;
@@ -333,7 +376,8 @@ export interface AssertionJSON {
   };
   readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
 }
-const parseAssertionJSON: Validator<AssertionJSON> = object<AssertionJSON>({
+/** @internal An assertion finish's body, accesshttp.AuthenticationResponseJSON. */
+export const parseAuthenticationResponseJSON: Validator<AssertionJSON> = object<AssertionJSON>({
   id: req(str),
   rawId: req(str),
   type: req(str),
@@ -364,7 +408,7 @@ export const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<Second
   object<{ readonly code: string }>({ code: req(str) }),
   object<{ readonly ceremony: string; readonly assertion: AssertionJSON }>({
     ceremony: req(str),
-    assertion: req(parseAssertionJSON),
+    assertion: req(parseAuthenticationResponseJSON),
   }),
 );
 

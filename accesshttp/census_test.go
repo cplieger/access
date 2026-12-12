@@ -268,14 +268,10 @@ func censusPathValue(t testing.TB, rt Route) string {
 	}
 }
 
-// censusBody is a body rt decodes: its request type's golden fixture, or
-// an opaque credential on a WebAuthn finish.
+// censusBody is a body rt decodes: its request type's golden fixture.
 func censusBody(t testing.TB, rt Route) string {
 	t.Helper()
 	if rt.Request == nil {
-		if specNamed(t, rt.Name).cer != ceremonyNone {
-			return `{}`
-		}
 		return ""
 	}
 	for _, f := range fixtures() {

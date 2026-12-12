@@ -1,4 +1,40 @@
 {
+  "AuthenticationResponseJSON": [
+    {
+      "name": "response",
+      "fields": [
+        {
+          "name": "clientDataJSON"
+        },
+        {
+          "name": "authenticatorData"
+        },
+        {
+          "name": "signature"
+        },
+        {
+          "name": "userHandle",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "authenticatorAttachment",
+      "optional": true
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "rawId"
+    },
+    {
+      "name": "type"
+    },
+    {
+      "name": "clientExtensionResults"
+    }
+  ],
   "CeremonyResponse": [
     {
       "name": "ceremony"
@@ -880,6 +916,51 @@
       "name": "waiting_approval",
       "optional": true,
       "arm": "waiting_approval"
+    }
+  ],
+  "RegistrationResponseJSON": [
+    {
+      "name": "authenticatorAttachment",
+      "optional": true
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "rawId"
+    },
+    {
+      "name": "type"
+    },
+    {
+      "name": "clientExtensionResults"
+    },
+    {
+      "name": "response",
+      "fields": [
+        {
+          "name": "clientDataJSON"
+        },
+        {
+          "name": "authenticatorData",
+          "optional": true
+        },
+        {
+          "name": "publicKey",
+          "optional": true
+        },
+        {
+          "name": "attestationObject"
+        },
+        {
+          "name": "transports",
+          "optional": true
+        },
+        {
+          "name": "publicKeyAlgorithm",
+          "optional": true
+        }
+      ]
     }
   ],
   "SSORequest": [

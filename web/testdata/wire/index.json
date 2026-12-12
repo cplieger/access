@@ -1,4 +1,5 @@
 [
+  "AuthenticationResponseJSON",
   "CeremonyResponse",
   "CodeRequest",
   "EnrolmentOutcome",
@@ -31,6 +32,7 @@
   "RegisterPasskeyBeginRequest",
   "RegisterPasswordRequest",
   "RegistrationOutcome",
+  "RegistrationResponseJSON",
   "SSORequest",
   "SecondFactorProof",
   "SecurityLogView",

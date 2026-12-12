@@ -53,6 +53,10 @@ Read the refused member's name from `fields[].path` (`refusedFields(body)` in th
 
 Leave an optional member out instead of sending `null`, which answers `invalid_body` with a `malformed` field. A key's `scopes` is required: send `[]` for none.
 
+### 8. Read a passkey finish's body type from its `Descriptor`
+
+A code generator or route census that reads `Descriptor.Request` gets `RegistrationResponseJSON` or `AuthenticationResponseJSON` on each passkey finish, where it got `nil`; generate the body from it, and drop any list of routes whose body you treated as opaque. Take each route's access level, codes with their reasons, path parameter types and resend class from `Descriptor.Class`, `Scope`, `PersonOnly`, `Answers`, `Params` and `Resend` (or `web/testdata/wire/routes.json`) instead of a table of your own. In TypeScript, `PublicKeyCredentialJSON` is `AttestationJSON | AssertionJSON`.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

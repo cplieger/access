@@ -107,6 +107,7 @@ export {
 } from "./wire.js";
 export type {
   AssertionJSON,
+  AttestationJSON,
   AuthCode,
   AuthReason,
   RangeUnit,

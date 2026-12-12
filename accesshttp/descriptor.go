@@ -32,6 +32,60 @@ const (
 	KindRedirect Kind = "redirect"
 )
 
+// ResendClass is what sending a write route's request a second time does.
+type ResendClass string
+
+// The resend classes.
+const (
+	// ResendReplacesSecret: a resend issues a new secret or ceremony for the
+	// same target, and only the newest is live.
+	ResendReplacesSecret ResendClass = "replaces_secret"
+	// ResendCreatesRevocable: a resend creates another item the user sees
+	// and can revoke, such as a key or a session.
+	ResendCreatesRevocable ResendClass = "creates_revocable"
+	// ResendSingleUse: a resend is refused and stores no session cookie.
+	ResendSingleUse ResendClass = "single_use"
+	// ResendRotatesSession: a resend rotates the session again.
+	ResendRotatesSession ResendClass = "rotates_session"
+	// ResendConverging: a resend reaches the same state or is refused.
+	ResendConverging ResendClass = "converging"
+)
+
+// Answer is one code a route can answer, with the Reason values it
+// carries there.
+type Answer struct {
+	Code access.Code
+	// Reasons are the Reason values the route fixes, sorted, "" being the
+	// answer with none.
+	Reasons []string
+	// Open: the code also carries a Reason the route does not fix, an
+	// IdP's error code on auth_oidc_failed or a Policy's on auth_forbidden.
+	Open bool
+}
+
+// ParamType is the type of a path parameter's value.
+type ParamType string
+
+// The path parameter types.
+const (
+	ParamInteger   ParamType = "integer"    // a decimal int64
+	ParamSessionID ParamType = "session_id" // a session's 32 lowercase hex characters
+)
+
+// Param is a path wildcard of a route's Path, written {Name}, and the type
+// its value must have; any other value answers not_found.
+type Param struct {
+	Name string
+	Type ParamType
+}
+
+// Marker is a query key a redirect route adds to its target, with every
+// value it can take.
+type Marker struct {
+	Key    string
+	Values []string
+}
+
 // Descriptor states one route for an app's mux, gate, census and code
 // generator.
 type Descriptor struct {
@@ -44,12 +98,24 @@ type Descriptor struct {
 	Class    Class
 	Scope    string // ClassKeyScope and ClassKeyPermission only
 	Kind     Kind
-	Doc      string // one present-tense sentence saying what the route does
+	Doc      string      // one present-tense sentence saying what the route does
+	Resend   ResendClass // what a second send does; empty on a GET route
 	// Codes is every code this route can answer, in [access.Codes] order: its
 	// class guard's, its transport's and its account operation's.
-	Codes   []access.Code
-	Passive bool // verification does not count as activity
-	Array   bool // Response is a JSON array of Response
+	Codes []access.Code
+	// Answers is each of Codes, in its order, with its reasons.
+	Answers []Answer
+	Params  []Param  // one per wildcard of Path
+	Markers []Marker // a redirect route's query keys on its target
+	Passive bool     // verification does not count as activity
+	Array   bool     // Response is a JSON array of Response
+	// PersonOnly: only a signed-in person's session is admitted, never a
+	// key (classes session and recent_auth).
+	PersonOnly bool
+	// PlainHTTP: the route is served over plain HTTP, since it takes,
+	// presents and issues no credential; every other route answers a
+	// plain request auth_https_required before reading one.
+	PlainHTTP bool
 	// FullSignIn marks a route whose operation needs a recent full sign-in
 	// of a session (account.Service.RequireRecentFullAuth): its guard
 	// answers a session without one auth_recent_auth_required with reason
@@ -77,6 +143,14 @@ const (
 	pathInt
 	pathSession
 )
+
+// paramType is the wire type of the path value.
+func (p pathID) paramType() ParamType {
+	if p == pathSession {
+		return ParamSessionID
+	}
+	return ParamInteger
+}
 
 // pathKey is the name of the path wildcard, which a route's path holds as
 // {id}.
@@ -132,6 +206,25 @@ func (as answers) open(code access.Code, reasons ...string) answers {
 	return append(as, answer{code: code, listed: reasons, open: true})
 }
 
+// merged is as's codes in access.Codes order, each with the union of its
+// listed reasons, and open when any part marks it open.
+func (as answers) merged() []Answer {
+	codes := as.codes()
+	out := make([]Answer, len(codes))
+	for i, c := range codes {
+		out[i].Code = c
+		for _, a := range as {
+			if a.code == c {
+				out[i].Reasons = append(out[i].Reasons, a.listed...)
+				out[i].Open = out[i].Open || a.open
+			}
+		}
+		slices.Sort(out[i].Reasons)
+		out[i].Reasons = slices.Compact(out[i].Reasons)
+	}
+	return out
+}
+
 // codes is as's codes, deduped, in access.Codes order.
 func (as answers) codes() []access.Code {
 	codes := make([]access.Code, len(as))
@@ -150,6 +243,7 @@ type routeSpec struct {
 	op                       string // the account operation, a key of opAnswers
 	audit                    string // the access.AuditEvent kind prefix; "" is the route's name
 	class                    Class
+	resend                   ResendClass
 	scope                    scopeRule
 	pathID                   pathID
 	success                  int // the status the route writes; a JSON route's refusal carries its code's
@@ -161,7 +255,7 @@ type routeSpec struct {
 	passive, redirect, array bool
 	tokenBody                bool // a token is accepted only in the body
 	limited                  bool // its admission charges the IP's request window before anything else
-	plainOK                  bool // served over plain HTTP: it takes, presents and issues no credential
+	plainOK                  bool // Descriptor.PlainHTTP
 	fullSignIn               bool // Descriptor.FullSignIn
 }
 
@@ -180,76 +274,76 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 // specs is every route, in Routes order.
 var specs = []routeSpec{
 	{name: "authState", method: http.MethodGet, path: "/state", doc: "Answers what the sign-in screen offers: setup, the sign-in methods and what needs HTTPS.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[StateResponse](), op: "State", serve: serveState, plainOK: true},
-	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword},
-	{name: "authLoginPassword", method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword},
-	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode},
-	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin},
-	{name: "authLoginSecondPasskeyFinish", method: http.MethodPost, path: "/login/second-passkey/finish", doc: "Finishes the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignInOutcome](), op: "SecondFactorPasskeyFinish", audit: auditLogin, serve: serveLoginSecondPasskeyFinish},
-	{name: "authLoginRecoveryCode", method: http.MethodPost, path: "/login/recovery-code", doc: "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithRecoveryCode", audit: auditLogin, serve: serveLoginRecoveryCode},
-	{name: "authLoginSetPassword", method: http.MethodPost, path: "/login/set-password", doc: "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetPasswordRequest](), response: typeOf[SignInOutcome](), op: "SetCredentialPassword", audit: auditLogin, serve: serveLoginSetPassword},
-	{name: "authLoginSetPasskeyBegin", method: http.MethodPost, path: "/login/set-passkey/begin", doc: "Starts the passkey registration that replaces a temporary password.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SetCredentialPasskeyBegin", serve: serveLoginSetPasskeyBegin},
-	{name: "authLoginSetPasskeyFinish", method: http.MethodPost, path: "/login/set-passkey/finish", doc: "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignInOutcome](), op: "SetCredentialPasskeyFinish", audit: auditLogin, serve: serveLoginSetPasskeyFinish},
-	{name: "authPendingTOTPBegin", method: http.MethodPost, path: "/pending/totp/begin", doc: "Draws an authenticator app secret for a pending sign-in to enrol.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[PendingTOTPBeginResponse](), op: "PendingTOTPBegin", serve: servePendingTOTPBegin},
-	{name: "authPendingTOTPFinish", method: http.MethodPost, path: "/pending/totp/finish", doc: "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[EnrolmentOutcome](), op: "PendingTOTPFinish", audit: auditLogin, serve: servePendingTOTPFinish},
-	{name: "authPendingPasskeyBegin", method: http.MethodPost, path: "/pending/passkey/begin", doc: "Starts the passkey registration a pending sign-in enrols.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "PendingPasskeyBegin", serve: servePendingPasskeyBegin},
-	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish},
-	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin},
-	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish},
-	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout},
-	{name: "authOIDCStartSignIn", method: http.MethodPost, path: "/start/signin", doc: "Answers the identity provider URL that signs in.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn},
-	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartLink", serve: serveOIDCStartLink},
-	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartStepUp", serve: serveOIDCStartStepUp},
-	{name: "authOIDCStartConfirm", method: http.MethodPost, path: "/start/confirm", doc: "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[PendingAttemptRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartConfirm", serve: serveOIDCStartConfirm},
-	{name: "authOIDCStartRecover", method: http.MethodPost, path: "/start/recover", doc: "Answers the identity provider URL that recovers an account: the identity waits to be linked by an admin's temporary password, and no account is created or signed in.", success: http.StatusOK, oidc: true, class: ClassPublic, response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartRecover", serve: serveOIDCStartRecover},
-	{name: "authInviteAcceptOIDC", method: http.MethodPost, path: "/start/invite", doc: "Answers the identity provider URL that accepts an invite by single sign-on.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[TokenRequest](), response: typeOf[OIDCStartResponse](), tokenBody: true, limited: true, op: "AcceptInviteOIDCBegin", audit: "oidc.invite", serve: serveInviteAcceptOIDC},
+	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword, resend: ResendSingleUse},
+	{name: "authLoginPassword", method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword, resend: ResendCreatesRevocable},
+	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode, resend: ResendSingleUse},
+	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin, resend: ResendReplacesSecret},
+	{name: "authLoginSecondPasskeyFinish", method: http.MethodPost, path: "/login/second-passkey/finish", doc: "Finishes the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignInOutcome](), op: "SecondFactorPasskeyFinish", audit: auditLogin, serve: serveLoginSecondPasskeyFinish, resend: ResendSingleUse},
+	{name: "authLoginRecoveryCode", method: http.MethodPost, path: "/login/recovery-code", doc: "Checks a recovery code on a pending sign-in and answers the step that enrols a new second factor.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithRecoveryCode", audit: auditLogin, serve: serveLoginRecoveryCode, resend: ResendSingleUse},
+	{name: "authLoginSetPassword", method: http.MethodPost, path: "/login/set-password", doc: "Sets the password chosen after a temporary password and answers the credential set, with no session, or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetPasswordRequest](), response: typeOf[SignInOutcome](), op: "SetCredentialPassword", audit: auditLogin, serve: serveLoginSetPassword, resend: ResendSingleUse},
+	{name: "authLoginSetPasskeyBegin", method: http.MethodPost, path: "/login/set-passkey/begin", doc: "Starts the passkey registration that replaces a temporary password.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SetCredentialPasskeyBegin", serve: serveLoginSetPasskeyBegin, resend: ResendReplacesSecret},
+	{name: "authLoginSetPasskeyFinish", method: http.MethodPost, path: "/login/set-passkey/finish", doc: "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignInOutcome](), op: "SetCredentialPasskeyFinish", audit: auditLogin, serve: serveLoginSetPasskeyFinish, resend: ResendSingleUse},
+	{name: "authPendingTOTPBegin", method: http.MethodPost, path: "/pending/totp/begin", doc: "Draws an authenticator app secret for a pending sign-in to enrol.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[PendingTOTPBeginResponse](), op: "PendingTOTPBegin", serve: servePendingTOTPBegin, resend: ResendReplacesSecret},
+	{name: "authPendingTOTPFinish", method: http.MethodPost, path: "/pending/totp/finish", doc: "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[EnrolmentOutcome](), op: "PendingTOTPFinish", audit: auditLogin, serve: servePendingTOTPFinish, resend: ResendSingleUse},
+	{name: "authPendingPasskeyBegin", method: http.MethodPost, path: "/pending/passkey/begin", doc: "Starts the passkey registration a pending sign-in enrols.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "PendingPasskeyBegin", serve: servePendingPasskeyBegin, resend: ResendReplacesSecret},
+	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish, resend: ResendSingleUse},
+	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin, resend: ResendConverging},
+	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish, resend: ResendSingleUse},
+	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout, resend: ResendConverging},
+	{name: "authOIDCStartSignIn", method: http.MethodPost, path: "/start/signin", doc: "Answers the identity provider URL that signs in.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStart", audit: "oidc.start", serve: serveOIDCStartSignIn, resend: ResendReplacesSecret},
+	{name: "authOIDCStartLink", method: http.MethodPost, path: "/start/link", doc: "Answers the identity provider URL that links an identity to the signed-in account.", success: http.StatusOK, oidc: true, class: ClassRecentAuth, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartLink", serve: serveOIDCStartLink, resend: ResendReplacesSecret},
+	{name: "authOIDCStartStepUp", method: http.MethodPost, path: "/start/stepup", doc: "Answers the identity provider URL that steps up the current session.", success: http.StatusOK, oidc: true, class: ClassSession, request: typeOf[RedirectRequest](), response: typeOf[OIDCStartResponse](), op: "OIDCStartStepUp", serve: serveOIDCStartStepUp, resend: ResendReplacesSecret},
+	{name: "authOIDCStartConfirm", method: http.MethodPost, path: "/start/confirm", doc: "Answers the identity provider URL that asks the waiting identity to sign in again, so it can be linked.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[PendingAttemptRequest](), response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartConfirm", serve: serveOIDCStartConfirm, resend: ResendReplacesSecret},
+	{name: "authOIDCStartRecover", method: http.MethodPost, path: "/start/recover", doc: "Answers the identity provider URL that recovers an account: the identity waits to be linked by an admin's temporary password, and no account is created or signed in.", success: http.StatusOK, oidc: true, class: ClassPublic, response: typeOf[OIDCStartResponse](), limited: true, op: "OIDCStartRecover", serve: serveOIDCStartRecover, resend: ResendReplacesSecret},
+	{name: "authInviteAcceptOIDC", method: http.MethodPost, path: "/start/invite", doc: "Answers the identity provider URL that accepts an invite by single sign-on.", success: http.StatusOK, oidc: true, class: ClassPublic, request: typeOf[TokenRequest](), response: typeOf[OIDCStartResponse](), tokenBody: true, limited: true, op: "AcceptInviteOIDCBegin", audit: "oidc.invite", serve: serveInviteAcceptOIDC, resend: ResendReplacesSecret},
 	{name: routeOIDCCallback, method: http.MethodGet, path: "/callback", doc: "Completes a flow the identity provider sent back and redirects into the app.", success: http.StatusFound, oidc: true, class: ClassPublic, redirect: true, query: typeOf[OIDCCallbackQuery](), limited: true, op: "OIDCFinish", audit: "oidc.callback", serve: serveOIDCCallback},
 	{name: "authOIDCPending", method: http.MethodGet, path: "/oidc/pending", doc: "Answers the identity waiting to be linked or turned into an account.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[PendingLinkResponse](), limited: true, op: "PendingOIDC", serve: serveOIDCPending},
-	{name: "authOIDCCreatePending", method: http.MethodPost, path: "/oidc/pending/create", doc: "Creates an account for the waiting identity under a chosen username and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingCreateRequest](), response: typeOf[SignedInResponse](), limited: true, op: "CreatePendingOIDC", audit: "oidc.create", serve: serveOIDCCreatePending},
-	{name: "authOIDCLinkByAdmin", method: http.MethodPost, path: "/oidc/pending/link", doc: "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingLinkByAdminRequest](), response: typeOf[SignedInResponse](), limited: true, op: "LinkPendingOIDCByAdmin", audit: "oidc.admin_link", serve: serveOIDCLinkByAdmin},
-	{name: "authOIDCLinkPending", method: http.MethodPost, path: "/oidc/link", doc: "Links the waiting identity to the signed-in account.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[PendingAttemptRequest](), response: typeOf[MeResponse](), op: "LinkPendingOIDC", serve: serveOIDCLinkPending},
-	{name: "authOIDCUnlink", method: http.MethodDelete, path: "/oidc/link", doc: "Unlinks the signed-in account's single sign-on identity.", success: http.StatusNoContent, class: ClassRecentAuth, op: "UnlinkOIDC", serve: serveOIDCUnlink},
-	{name: "authInviteAcceptPassword", method: http.MethodPost, path: "/invite/password", doc: "Accepts an invite with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[InviteAcceptRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "AcceptInvitePassword", audit: "invite.accept", serve: serveInviteAcceptPassword},
-	{name: "authRegisterPassword", method: http.MethodPost, path: "/register/password", doc: "Creates an account with a password where sign-ups are open and answers a session, a pending sign-in or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasswordRequest](), response: typeOf[RegistrationOutcome](), op: "RegisterPassword", audit: auditRegister, serve: serveRegisterPassword},
-	{name: "authRegisterPasskeyBegin", method: http.MethodPost, path: "/register/passkey/begin", doc: "Starts the passkey registration that creates an account where sign-ups are open.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasskeyBeginRequest](), response: typeOf[CeremonyResponse](), op: "RegisterPasskeyBegin", audit: auditRegister, serve: serveRegisterPasskeyBegin},
-	{name: "authRegisterPasskeyFinish", method: http.MethodPost, path: "/register/passkey/finish", doc: "Finishes the passkey registration that creates an account and answers a session or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "RegisterPasskeyFinish", audit: auditRegister, serve: serveRegisterPasskeyFinish},
+	{name: "authOIDCCreatePending", method: http.MethodPost, path: "/oidc/pending/create", doc: "Creates an account for the waiting identity under a chosen username and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingCreateRequest](), response: typeOf[SignedInResponse](), limited: true, op: "CreatePendingOIDC", audit: "oidc.create", serve: serveOIDCCreatePending, resend: ResendSingleUse},
+	{name: "authOIDCLinkByAdmin", method: http.MethodPost, path: "/oidc/pending/link", doc: "Links the waiting identity to an account named with the temporary password an admin issued it, and signs it in.", success: http.StatusOK, class: ClassPublic, request: typeOf[PendingLinkByAdminRequest](), response: typeOf[SignedInResponse](), limited: true, op: "LinkPendingOIDCByAdmin", audit: "oidc.admin_link", serve: serveOIDCLinkByAdmin, resend: ResendSingleUse},
+	{name: "authOIDCLinkPending", method: http.MethodPost, path: "/oidc/link", doc: "Links the waiting identity to the signed-in account.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[PendingAttemptRequest](), response: typeOf[MeResponse](), op: "LinkPendingOIDC", serve: serveOIDCLinkPending, resend: ResendSingleUse},
+	{name: "authOIDCUnlink", method: http.MethodDelete, path: "/oidc/link", doc: "Unlinks the signed-in account's single sign-on identity.", success: http.StatusNoContent, class: ClassRecentAuth, op: "UnlinkOIDC", serve: serveOIDCUnlink, resend: ResendConverging},
+	{name: "authInviteAcceptPassword", method: http.MethodPost, path: "/invite/password", doc: "Accepts an invite with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[InviteAcceptRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "AcceptInvitePassword", audit: "invite.accept", serve: serveInviteAcceptPassword, resend: ResendSingleUse},
+	{name: "authRegisterPassword", method: http.MethodPost, path: "/register/password", doc: "Creates an account with a password where sign-ups are open and answers a session, a pending sign-in or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasswordRequest](), response: typeOf[RegistrationOutcome](), op: "RegisterPassword", audit: auditRegister, serve: serveRegisterPassword, resend: ResendConverging},
+	{name: "authRegisterPasskeyBegin", method: http.MethodPost, path: "/register/passkey/begin", doc: "Starts the passkey registration that creates an account where sign-ups are open.", success: http.StatusOK, class: ClassPublic, request: typeOf[RegisterPasskeyBeginRequest](), response: typeOf[CeremonyResponse](), op: "RegisterPasskeyBegin", audit: auditRegister, serve: serveRegisterPasskeyBegin, resend: ResendConverging},
+	{name: "authRegisterPasskeyFinish", method: http.MethodPost, path: "/register/passkey/finish", doc: "Finishes the passkey registration that creates an account and answers a session or that the account waits for approval.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "RegisterPasskeyFinish", audit: auditRegister, serve: serveRegisterPasskeyFinish, resend: ResendSingleUse},
 	{name: "authMe", method: http.MethodGet, path: "/me", doc: "Answers the signed-in account, its session and its sign-in methods.", success: http.StatusOK, class: ClassSession, passive: true, response: typeOf[MeResponse](), op: "Me", serve: serveMe},
-	{name: "authProfile", method: http.MethodPut, path: "/profile", doc: "Updates the signed-in account's profile.", success: http.StatusOK, class: ClassSession, request: typeOf[ProfileRequest](), response: typeOf[MeResponse](), op: "UpdateProfile", serve: serveProfile},
-	{name: "authStepUpPassword", method: http.MethodPost, path: "/stepup/password", doc: "Steps up the current session with the account's password.", success: http.StatusNoContent, class: ClassSession, request: typeOf[PasswordRequest](), op: "StepUpPassword", audit: auditStepUp, serve: serveStepUpPassword},
-	{name: "authStepUpPasskeyBegin", method: http.MethodPost, path: "/stepup/passkey/begin", doc: "Starts the passkey assertion that steps up the current session.", success: http.StatusOK, class: ClassSession, response: typeOf[CeremonyResponse](), op: "StepUpPasskeyBegin", serve: serveStepUpPasskeyBegin},
-	{name: "authStepUpPasskeyFinish", method: http.MethodPost, path: "/stepup/passkey/finish", doc: "Finishes the passkey assertion that steps up the current session.", success: http.StatusNoContent, class: ClassSession, cer: ceremonyAssertion, op: "StepUpPasskeyFinish", audit: auditStepUp, serve: serveStepUpPasskeyFinish},
-	{name: "authStepUpCode", method: http.MethodPost, path: "/stepup/code", doc: "Steps up the current session with an authenticator app code.", success: http.StatusNoContent, class: ClassSession, request: typeOf[StepUpCodeRequest](), op: "StepUpCode", audit: auditStepUp, serve: serveStepUpCode},
-	{name: "authPasswordSet", method: http.MethodPut, path: "/password", doc: "Sets or changes the account's password and answers any new recovery code.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[PasswordChangeRequest](), response: typeOf[RecoveryCodeIssuedResponse](), op: "SetPassword", audit: "password.set", serve: servePasswordSet},
-	{name: "authPasswordRemove", method: http.MethodDelete, path: "/password", doc: "Removes the account's password.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[PasswordRemoveRequest](), op: "RemovePassword", audit: "password.remove", serve: servePasswordRemove},
-	{name: "authTOTPBegin", method: http.MethodPost, path: "/totp/begin", doc: "Draws a new authenticator app secret for the account to enrol.", success: http.StatusOK, class: ClassRecentAuth, response: typeOf[TOTPBeginResponse](), op: "BeginTOTP", serve: serveTOTPBegin},
-	{name: "authTOTPFinish", method: http.MethodPost, path: "/totp/finish", doc: "Enrols or replaces the account's authenticator app and answers any new recovery code.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[TOTPFinishRequest](), response: typeOf[RecoveryCodeIssuedResponse](), op: "FinishTOTP", serve: serveTOTPFinish},
-	{name: "authRecoveryCodeRegenerate", method: http.MethodPost, path: "/recovery-code", doc: "Replaces the account's recovery code after a second-factor proof.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, response: typeOf[RecoveryCodeResponse](), op: "RegenerateRecoveryCode", serve: serveRecoveryCodeRegenerate},
-	{name: "authTOTPRemove", method: http.MethodDelete, path: "/totp", doc: "Removes the account's authenticator app.", success: http.StatusNoContent, class: ClassSession, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, op: "RemoveTOTP", serve: serveTOTPRemove},
+	{name: "authProfile", method: http.MethodPut, path: "/profile", doc: "Updates the signed-in account's profile.", success: http.StatusOK, class: ClassSession, request: typeOf[ProfileRequest](), response: typeOf[MeResponse](), op: "UpdateProfile", serve: serveProfile, resend: ResendConverging},
+	{name: "authStepUpPassword", method: http.MethodPost, path: "/stepup/password", doc: "Steps up the current session with the account's password.", success: http.StatusNoContent, class: ClassSession, request: typeOf[PasswordRequest](), op: "StepUpPassword", audit: auditStepUp, serve: serveStepUpPassword, resend: ResendRotatesSession},
+	{name: "authStepUpPasskeyBegin", method: http.MethodPost, path: "/stepup/passkey/begin", doc: "Starts the passkey assertion that steps up the current session.", success: http.StatusOK, class: ClassSession, response: typeOf[CeremonyResponse](), op: "StepUpPasskeyBegin", serve: serveStepUpPasskeyBegin, resend: ResendConverging},
+	{name: "authStepUpPasskeyFinish", method: http.MethodPost, path: "/stepup/passkey/finish", doc: "Finishes the passkey assertion that steps up the current session.", success: http.StatusNoContent, class: ClassSession, cer: ceremonyAssertion, op: "StepUpPasskeyFinish", audit: auditStepUp, serve: serveStepUpPasskeyFinish, resend: ResendSingleUse},
+	{name: "authStepUpCode", method: http.MethodPost, path: "/stepup/code", doc: "Steps up the current session with an authenticator app code.", success: http.StatusNoContent, class: ClassSession, request: typeOf[StepUpCodeRequest](), op: "StepUpCode", audit: auditStepUp, serve: serveStepUpCode, resend: ResendSingleUse},
+	{name: "authPasswordSet", method: http.MethodPut, path: "/password", doc: "Sets or changes the account's password and answers any new recovery code.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[PasswordChangeRequest](), response: typeOf[RecoveryCodeIssuedResponse](), op: "SetPassword", audit: "password.set", serve: servePasswordSet, resend: ResendRotatesSession},
+	{name: "authPasswordRemove", method: http.MethodDelete, path: "/password", doc: "Removes the account's password.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[PasswordRemoveRequest](), op: "RemovePassword", audit: "password.remove", serve: servePasswordRemove, resend: ResendConverging},
+	{name: "authTOTPBegin", method: http.MethodPost, path: "/totp/begin", doc: "Draws a new authenticator app secret for the account to enrol.", success: http.StatusOK, class: ClassRecentAuth, response: typeOf[TOTPBeginResponse](), op: "BeginTOTP", serve: serveTOTPBegin, resend: ResendReplacesSecret},
+	{name: "authTOTPFinish", method: http.MethodPost, path: "/totp/finish", doc: "Enrols or replaces the account's authenticator app and answers any new recovery code.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[TOTPFinishRequest](), response: typeOf[RecoveryCodeIssuedResponse](), op: "FinishTOTP", serve: serveTOTPFinish, resend: ResendSingleUse},
+	{name: "authRecoveryCodeRegenerate", method: http.MethodPost, path: "/recovery-code", doc: "Replaces the account's recovery code after a second-factor proof.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, response: typeOf[RecoveryCodeResponse](), op: "RegenerateRecoveryCode", serve: serveRecoveryCodeRegenerate, resend: ResendReplacesSecret},
+	{name: "authTOTPRemove", method: http.MethodDelete, path: "/totp", doc: "Removes the account's authenticator app.", success: http.StatusNoContent, class: ClassSession, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, op: "RemoveTOTP", serve: serveTOTPRemove, resend: ResendConverging},
 	{name: "authPasskeys", method: http.MethodGet, path: "/passkeys", doc: "Lists the account's passkeys.", success: http.StatusOK, class: ClassSession, response: typeOf[PasskeyView](), array: true, op: "Passkeys", serve: servePasskeys},
-	{name: "authPasskeyRegisterBegin", method: http.MethodPost, path: "/passkeys/begin", doc: "Starts registering a new passkey on the account.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, response: typeOf[CeremonyResponse](), op: "PasskeyRegisterBegin", serve: servePasskeyRegisterBegin},
-	{name: "authPasskeyRegisterFinish", method: http.MethodPost, path: "/passkeys/finish", doc: "Finishes registering a passkey and answers it with any new recovery code.", success: http.StatusCreated, class: ClassRecentAuth, cer: ceremonyRegistration, response: typeOf[PasskeyRegisteredResponse](), op: "PasskeyRegisterFinish", serve: servePasskeyRegisterFinish},
-	{name: "authPasskeyRename", method: http.MethodPut, path: "/passkeys/{id}", doc: "Renames one of the account's passkeys.", success: http.StatusNoContent, class: ClassSession, pathID: pathInt, request: typeOf[NameRequest](), op: "RenamePasskey", serve: servePasskeyRename},
-	{name: "authPasskeyRemove", method: http.MethodDelete, path: "/passkeys/{id}", doc: "Removes one of the account's passkeys.", success: http.StatusNoContent, class: ClassRecentAuth, pathID: pathInt, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, op: "RemovePasskey", serve: servePasskeyRemove},
+	{name: "authPasskeyRegisterBegin", method: http.MethodPost, path: "/passkeys/begin", doc: "Starts registering a new passkey on the account.", success: http.StatusOK, class: ClassRecentAuth, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, response: typeOf[CeremonyResponse](), op: "PasskeyRegisterBegin", serve: servePasskeyRegisterBegin, resend: ResendConverging},
+	{name: "authPasskeyRegisterFinish", method: http.MethodPost, path: "/passkeys/finish", doc: "Finishes registering a passkey and answers it with any new recovery code.", success: http.StatusCreated, class: ClassRecentAuth, cer: ceremonyRegistration, response: typeOf[PasskeyRegisteredResponse](), op: "PasskeyRegisterFinish", serve: servePasskeyRegisterFinish, resend: ResendSingleUse},
+	{name: "authPasskeyRename", method: http.MethodPut, path: "/passkeys/{id}", doc: "Renames one of the account's passkeys.", success: http.StatusNoContent, class: ClassSession, pathID: pathInt, request: typeOf[NameRequest](), op: "RenamePasskey", serve: servePasskeyRename, resend: ResendConverging},
+	{name: "authPasskeyRemove", method: http.MethodDelete, path: "/passkeys/{id}", doc: "Removes one of the account's passkeys.", success: http.StatusNoContent, class: ClassRecentAuth, pathID: pathInt, request: typeOf[SecondFactorProof](), cer: ceremonyAssertion, op: "RemovePasskey", serve: servePasskeyRemove, resend: ResendConverging},
 	{name: "authWebAuthnSignals", method: http.MethodGet, path: "/webauthn/signals", doc: "Answers the passkeys and user details the browser's WebAuthn signal calls report.", success: http.StatusOK, class: ClassSession, response: typeOf[Signals](), op: "WebAuthnSignals", serve: serveWebAuthnSignals},
 	{name: "authSessions", method: http.MethodGet, path: "/sessions", doc: "Lists the account's sessions.", success: http.StatusOK, class: ClassSession, response: typeOf[SessionView](), array: true, op: "Sessions", serve: serveSessions},
-	{name: "authSessionRename", method: http.MethodPut, path: "/sessions/{id}", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename},
-	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke},
-	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers},
+	{name: "authSessionRename", method: http.MethodPut, path: "/sessions/{id}", doc: "Renames one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, request: typeOf[NameRequest](), op: "RenameSession", serve: serveSessionRename, resend: ResendConverging},
+	{name: "authSessionRevoke", method: http.MethodDelete, path: "/sessions/{id}", doc: "Ends one of the account's sessions.", success: http.StatusNoContent, class: ClassSession, pathID: pathSession, op: "RevokeSession", serve: serveSessionRevoke, resend: ResendConverging},
+	{name: "authSessionsRevokeOthers", method: http.MethodPost, path: "/sessions/revoke-others", doc: "Ends every session of the account but the current one.", success: http.StatusNoContent, class: ClassRecentAuth, op: "RevokeOtherSessions", serve: serveSessionsRevokeOthers, resend: ResendConverging},
 	{name: "authKeys", method: http.MethodGet, path: "/apikeys", doc: "Lists the account's API keys.", success: http.StatusOK, scope: scopeOwnKeys, response: typeOf[KeyView](), array: true, op: "APIKeys", serve: serveKeys},
-	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate},
-	{name: "authKeyRename", method: http.MethodPut, path: "/apikeys/{id}", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename},
-	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate},
-	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke},
+	{name: "authKeyCreate", method: http.MethodPost, path: "/apikeys", doc: "Creates an API key and answers its secret once.", success: http.StatusCreated, scope: scopeKeys, request: typeOf[NewKeyRequest](), response: typeOf[KeyCreatedResponse](), op: "CreateAPIKey", fullSignIn: true, serve: serveKeyCreate, resend: ResendConverging},
+	{name: "authKeyRename", method: http.MethodPut, path: "/apikeys/{id}", doc: "Renames one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, request: typeOf[NameRequest](), op: "RenameAPIKey", serve: serveKeyRename, resend: ResendConverging},
+	{name: "authKeyRotate", method: http.MethodPost, path: "/apikeys/{id}/rotate", doc: "Replaces an API key's secret and answers the new one once.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, response: typeOf[KeyCreatedResponse](), op: "RotateAPIKey", fullSignIn: true, serve: serveKeyRotate, resend: ResendReplacesSecret},
+	{name: "authKeyRevoke", method: http.MethodDelete, path: "/apikeys/{id}", doc: "Revokes one of the account's API keys.", success: http.StatusNoContent, scope: scopeOwnKeys, pathID: pathInt, op: "RevokeAPIKey", serve: serveKeyRevoke, resend: ResendConverging},
 	{name: "authAdminUsers", method: http.MethodGet, path: "/users", doc: "Lists the app's accounts with their sign-in methods.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminUsersQuery](), response: typeOf[UserView](), array: true, op: "Users", serve: serveAdminUsers},
-	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate},
-	{name: "authAdminUserUpdate", method: http.MethodPut, path: "/users/{id}", doc: "Changes an account's role or whether it is enabled.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate},
-	{name: "authAdminOwner", method: http.MethodPut, path: "/users/{id}/owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner},
+	{name: "authAdminUserCreate", method: http.MethodPost, path: "/users", doc: "Creates an account with no sign-in method.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[NewUserRequest](), response: typeOf[UserView](), op: "CreateUser", serve: serveAdminUserCreate, resend: ResendConverging},
+	{name: "authAdminUserUpdate", method: http.MethodPut, path: "/users/{id}", doc: "Changes an account's role or whether it is enabled.", success: http.StatusOK, scope: scopeUsers, pathID: pathInt, request: typeOf[UserUpdateRequest](), response: typeOf[UserView](), op: "UpdateUser", serve: serveAdminUserUpdate, resend: ResendConverging},
+	{name: "authAdminOwner", method: http.MethodPut, path: "/users/{id}/owner", doc: "Makes an account an owner or removes its owner flag.", success: http.StatusOK, class: ClassRecentAuth, pathID: pathInt, request: typeOf[OwnerRequest](), response: typeOf[UserView](), op: "SetOwner", serve: serveAdminOwner, resend: ResendConverging},
 	{name: "authAdminSSOReadiness", method: http.MethodGet, path: "/sso/readiness", doc: "Answers what applying a single sign-on mode would change, or why it is refused.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[SSOReadinessQuery](), response: typeOf[Readiness](), op: "SSOReadiness", serve: serveAdminSSOReadiness},
-	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply},
-	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete},
-	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink},
-	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite},
+	{name: "authAdminSSOApply", method: http.MethodPut, path: "/sso", doc: "Applies a single sign-on mode to the app.", success: http.StatusNoContent, class: ClassRecentAuth, request: typeOf[SSORequest](), op: "ApplySSO", fullSignIn: true, serve: serveAdminSSOApply, resend: ResendConverging},
+	{name: "authAdminUserDelete", method: http.MethodDelete, path: "/users/{id}", doc: "Deletes an account.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "DeleteUser", serve: serveAdminUserDelete, resend: ResendConverging},
+	{name: "authAdminOIDCUnlink", method: http.MethodDelete, path: "/users/{id}/oidc", doc: "Unlinks an account's single sign-on identity, unless it is the account's only way to sign in.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInt, op: "AdminUnlinkOIDC", serve: serveAdminOIDCUnlink, resend: ResendConverging},
+	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite, resend: ResendCreatesRevocable},
 	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
-	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke},
+	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke, resend: ResendConverging},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
 	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
 }
@@ -641,6 +735,22 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	if s.redirect {
 		kind = KindRedirect
 	}
+	answers := s.answers(class).merged()
+	codes := make([]access.Code, len(answers))
+	for i := range answers {
+		codes[i] = answers[i].Code
+	}
+	var params []Param
+	if s.pathID != pathNone {
+		params = []Param{{Name: pathKey, Type: s.pathID.paramType()}}
+	}
+	var markers []Marker
+	if s.redirect {
+		markers = []Marker{
+			{Key: markerOIDC, Values: []string{oidcConfirmed, oidcLinked, oidcNotLinked, oidcSteppedUp}},
+			{Key: markerError, Values: reasonStrings(codes)},
+		}
+	}
 	return Descriptor{
 		Name:       s.name,
 		Method:     s.method,
@@ -650,12 +760,33 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		Passive:    s.passive,
 		Kind:       kind,
 		FullSignIn: s.fullSignIn,
-		Request:    s.request,
+		Request:    s.wireRequest(),
 		Query:      s.query,
 		Response:   s.response,
 		Array:      s.array,
-		Codes:      s.answers(class).codes(),
+		Codes:      codes,
+		Answers:    answers,
+		Params:     params,
+		Markers:    markers,
+		Resend:     s.resend,
+		PersonOnly: class == ClassSession || class == ClassRecentAuth,
+		PlainHTTP:  s.plainOK,
 		Doc:        s.doc,
+	}
+}
+
+// wireRequest is the route's body type: its request, or on a WebAuthn
+// finish the credential JSON the handler reads raw.
+func (s *routeSpec) wireRequest() reflect.Type {
+	switch {
+	case s.request != nil:
+		return s.request
+	case s.cer == ceremonyAssertion:
+		return typeOf[AuthenticationResponseJSON]()
+	case s.cer == ceremonyRegistration:
+		return typeOf[RegistrationResponseJSON]()
+	default:
+		return nil
 	}
 }
 

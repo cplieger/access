@@ -119,6 +119,17 @@ func fixtures() []fixture {
 		{name: "TOTPFinishRequest.noCurrent", absent: "current_code", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "SecondFactorProof", request: true, value: SecondFactorProof{Code: "123456"}},
 		{name: "SecondFactorProof.passkey", request: true, value: SecondFactorProof{Ceremony: "c1", Assertion: json.RawMessage(goldenAssertion)}},
+		{name: "AuthenticationResponseJSON", request: true, value: AuthenticationResponseJSON{
+			ID: "Y3JlZA", RawID: "Y3JlZA", Type: "public-key", AuthenticatorAttachment: "platform", ClientExtensionResults: json.RawMessage(`{}`),
+			Response: AuthenticatorAssertionResponseJSON{AuthenticatorData: "YXV0aA", ClientDataJSON: "Y2xpZW50", Signature: "c2ln", UserHandle: "aGFuZGxl"},
+		}},
+		{name: "RegistrationResponseJSON", request: true, value: RegistrationResponseJSON{
+			ID: "Y3JlZA", RawID: "Y3JlZA", Type: "public-key", AuthenticatorAttachment: "cross-platform", ClientExtensionResults: json.RawMessage(`{"credProps":{"rk":true}}`),
+			Response: AuthenticatorAttestationResponseJSON{
+				ClientDataJSON: "Y2xpZW50", AuthenticatorData: "YXV0aA", PublicKey: "cHVi", PublicKeyAlgorithm: -7,
+				AttestationObject: "YXR0", Transports: []string{"hybrid", "internal"},
+			},
+		}},
 		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice", Password: "fixture-password"}},
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
@@ -256,14 +267,43 @@ const (
 // wireRoute is one row of routes.json: a route's Descriptor as the
 // TypeScript client calls it, its path under {prefix} or {oidcPrefix}.
 type wireRoute struct {
-	Request  *string `json:"request"`
-	Response *string `json:"response"`
-	Name     string  `json:"name"`
-	Method   string  `json:"method"`
-	Path     string  `json:"path"`
-	Kind     Kind    `json:"kind"`
-	Array    bool    `json:"array"`
-	Doc      string  `json:"doc"`
+	Request    *string      `json:"request"`
+	Response   *string      `json:"response"`
+	Query      *string      `json:"query"`
+	Name       string       `json:"name"`
+	Method     string       `json:"method"`
+	Path       string       `json:"path"`
+	Kind       Kind         `json:"kind"`
+	Class      Class        `json:"class"`
+	Scope      string       `json:"scope"`
+	Resend     ResendClass  `json:"resend"`
+	Doc        string       `json:"doc"`
+	Params     []wireParam  `json:"params"`
+	Markers    []wireMarker `json:"markers"`
+	Codes      []wireAnswer `json:"codes"`
+	Array      bool         `json:"array"`
+	PersonOnly bool         `json:"person_only"`
+	PlainHTTP  bool         `json:"plain_http"`
+	FullSignIn bool         `json:"full_sign_in"`
+	Passive    bool         `json:"passive"`
+}
+
+type wireParam struct {
+	Name string    `json:"name"`
+	Type ParamType `json:"type"`
+}
+
+type wireMarker struct {
+	Key    string   `json:"key"`
+	Values []string `json:"values"`
+}
+
+// wireAnswer is one of a route's codes; a reason of "" is the answer with
+// none.
+type wireAnswer struct {
+	Code    access.Code `json:"code"`
+	Reasons []string    `json:"reasons"`
+	Open    bool        `json:"open"`
 }
 
 // wireField is one JSON key of a wire type in types.json; Optional is a
@@ -303,10 +343,23 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 		} else {
 			t.Fatalf("%s: path %s under neither prefix", rt.Name, rt.Path)
 		}
-		out = append(out, wireRoute{
+		row := wireRoute{
 			Name: rt.Name, Method: rt.Method, Path: path, Kind: rt.Kind,
-			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Array: rt.Array, Doc: rt.Doc,
-		})
+			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Query: wireTypeName(rt.Query), Array: rt.Array, Doc: rt.Doc,
+			Class: rt.Class, Scope: rt.Scope, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
+			FullSignIn: rt.FullSignIn, Passive: rt.Passive,
+			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
+		}
+		for _, p := range rt.Params {
+			row.Params = append(row.Params, wireParam(p))
+		}
+		for _, m := range rt.Markers {
+			row.Markers = append(row.Markers, wireMarker(m))
+		}
+		for i, a := range rt.Answers {
+			row.Codes[i] = wireAnswer{Code: a.Code, Reasons: append([]string{}, a.Reasons...), Open: a.Open}
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -624,8 +677,16 @@ func TestGoldenWire(t *testing.T) {
 			row := rows[i]
 			path := strings.NewReplacer("{oidcPrefix}", goldenOIDCPrefix, "{prefix}", goldenPrefix).Replace(row.Path)
 			if row.Name != rt.Name || row.Method != rt.Method || path != rt.Path || row.Kind != rt.Kind || row.Array != rt.Array || row.Doc != rt.Doc ||
-				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) {
+				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) || !sameTypeName(row.Query, rt.Query) ||
+				row.Class != rt.Class || row.Scope != rt.Scope || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
+				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) {
 				t.Errorf("routes.json row %d = %+v, want route %s %s %s", i, row, rt.Name, rt.Method, rt.Path)
+				continue
+			}
+			for j, a := range rt.Answers {
+				if got := row.Codes[j]; got.Code != a.Code || got.Open != a.Open || !slices.Equal(got.Reasons, a.Reasons) {
+					t.Errorf("routes.json %s code %d = %+v, want %+v", rt.Name, j, got, a)
+				}
 			}
 		}
 	})

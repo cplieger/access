@@ -33,6 +33,8 @@ import {
   parseWebAuthnSignals,
 } from "./wire.js";
 import type {
+  AssertionJSON,
+  AttestationJSON,
   CeremonyResponse,
   InviteAcceptRequest,
   InviteRequest,
@@ -93,36 +95,8 @@ export interface AuthClientOptions {
   readonly oidcPrefix: string;
 }
 
-/**
- * A finish route's body as the ceremonies build it: clientExtensionResults carries only credProps.rk
- * on the create leg, the one extension output the server reads.
- */
-export type PublicKeyCredentialJSON =
-  | {
-      readonly id: string;
-      readonly rawId: string;
-      readonly type: string;
-      readonly authenticatorAttachment?: string;
-      readonly response: {
-        readonly attestationObject: string;
-        readonly clientDataJSON: string;
-        readonly transports?: readonly string[];
-      };
-      readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
-    }
-  | {
-      readonly id: string;
-      readonly rawId: string;
-      readonly type: string;
-      readonly authenticatorAttachment?: string;
-      readonly response: {
-        readonly authenticatorData: string;
-        readonly clientDataJSON: string;
-        readonly signature: string;
-        readonly userHandle?: string;
-      };
-      readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
-    };
+/** A finish route's body as the ceremonies build it. */
+export type PublicKeyCredentialJSON = AttestationJSON | AssertionJSON;
 
 /**
  * One method per JSON route of accesshttp, each decoded through wire.ts: a 2xx body that is not

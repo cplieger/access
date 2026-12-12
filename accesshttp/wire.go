@@ -88,6 +88,52 @@ type SecondFactorProof struct {
 	Assertion json.RawMessage `json:"assertion,omitempty" arm:"passkey"`
 }
 
+// RegistrationResponseJSON is a passkey registration finish's body, the
+// browser's PublicKeyCredential.toJSON() (WebAuthn Level 3 §5.1.8);
+// binary members are base64url strings. Members access does not read are
+// optional, and ClientExtensionResults is read only for credProps.rk.
+type RegistrationResponseJSON struct {
+	AuthenticatorAttachment string                               `json:"authenticatorAttachment,omitempty"`
+	ID                      string                               `json:"id"`
+	RawID                   string                               `json:"rawId"`
+	Type                    string                               `json:"type"`
+	ClientExtensionResults  json.RawMessage                      `json:"clientExtensionResults"`
+	Response                AuthenticatorAttestationResponseJSON `json:"response"`
+}
+
+// AuthenticatorAttestationResponseJSON is RegistrationResponseJSON's
+// response (WebAuthn Level 3 §5.1.8); access reads the attestation object,
+// the client data and the transports.
+type AuthenticatorAttestationResponseJSON struct {
+	ClientDataJSON     string   `json:"clientDataJSON"`
+	AuthenticatorData  string   `json:"authenticatorData,omitempty"`
+	PublicKey          string   `json:"publicKey,omitempty"`
+	AttestationObject  string   `json:"attestationObject"`
+	Transports         []string `json:"transports,omitempty"`
+	PublicKeyAlgorithm int64    `json:"publicKeyAlgorithm,omitempty"`
+}
+
+// AuthenticationResponseJSON is a passkey assertion finish's body, the
+// browser's PublicKeyCredential.toJSON() (WebAuthn Level 3 §5.1.9); access
+// reads none of its ClientExtensionResults.
+type AuthenticationResponseJSON struct {
+	Response                AuthenticatorAssertionResponseJSON `json:"response"`
+	AuthenticatorAttachment string                             `json:"authenticatorAttachment,omitempty"`
+	ID                      string                             `json:"id"`
+	RawID                   string                             `json:"rawId"`
+	Type                    string                             `json:"type"`
+	ClientExtensionResults  json.RawMessage                    `json:"clientExtensionResults"`
+}
+
+// AuthenticatorAssertionResponseJSON is AuthenticationResponseJSON's
+// response (WebAuthn Level 3 §5.1.9).
+type AuthenticatorAssertionResponseJSON struct {
+	ClientDataJSON    string `json:"clientDataJSON"`
+	AuthenticatorData string `json:"authenticatorData"`
+	Signature         string `json:"signature"`
+	UserHandle        string `json:"userHandle,omitempty"`
+}
+
 // LoginRequest is authLoginPassword's body.
 type LoginRequest struct {
 	Username string `json:"username"`

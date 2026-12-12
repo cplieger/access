@@ -1,8 +1,9 @@
 import type { ApiErr, ApiResult } from "@cplieger/reactive/fetch";
-import type { AuthClient, PublicKeyCredentialJSON } from "./client.js";
+import type { AuthClient } from "./client.js";
 import { authCode } from "./wire.js";
 import type {
   AssertionJSON,
+  AttestationJSON,
   CeremonyResponse,
   EnrolmentOutcome,
   PasskeyView,
@@ -216,11 +217,6 @@ function base64url(buffer: ArrayBuffer): string {
   }
   return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
-
-type AttestationJSON = Extract<
-  PublicKeyCredentialJSON,
-  { readonly response: { readonly attestationObject: string } }
->;
 
 // The finish bodies are built from the raw buffers, not toJSON(), which the browsers taking the
 // options fallback above lack.

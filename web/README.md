@@ -64,7 +64,7 @@ The OIDC branch navigates to the identity provider and never returns to the acti
 - A link or step-up finishes only on the session that began it. `readOIDCReturn` answering the error `person_required` means another session holds the browser, or the session changed since the start; the person starts the link or step-up again ([The session a link or step-up finishes on](https://github.com/cplieger/access/blob/dev/docs/oidc.md#the-session-a-link-or-step-up-finishes-on)).
 - `withStepUp` retries an action after a step-up, and `createSessionsModel` keeps a reactive list of the user's sessions.
 - `shownOnce` holds a key or link shown once and clears it, `storePasswordCredential` offers the password to the browser's password manager, and `continuation` and `takeFragmentToken` carry state and a one-time token across a redirect.
-- A `parse*` validator and a type for every JSON body the routes accept or return (the query structs are built by the client methods), `authCode`, `authReason`, `AuthCode` and `AuthReason`, and `refusedFields`, `RefusedField`, `RefusedRange`, `RangeUnit` and `MAX_FIELDS`.
+- A `parse*` validator and a type for every JSON body the routes accept or return (the query structs are built by the client methods), `AttestationJSON` and `AssertionJSON` for a passkey finish's body, `authCode`, `authReason`, `AuthCode` and `AuthReason`, and `refusedFields`, `RefusedField`, `RefusedRange`, `RangeUnit` and `MAX_FIELDS`.
 
 ## Compatibility
 
