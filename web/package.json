@@ -39,7 +39,7 @@
   },
   "devDependencies": {
     "@cplieger/httpwire": "1.0.0-dev.29",
-    "@cplieger/reactive": "3.0.0-dev.1",
+    "@cplieger/reactive": "3.0.0-dev.2",
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.11",
     "@typescript/native": "npm:typescript@7.0.2",
