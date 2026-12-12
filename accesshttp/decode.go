@@ -55,9 +55,9 @@ func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) 
 // wireStage refuses as bad_body a body that is not one JSON value two
 // readers see alike: RFC 8259 §8.1 requires UTF-8, and §4 and §8.2 leave a
 // repeated name and an unpaired surrogate to each reader. jsontext's
-// default options refuse those three. A noncharacter passes, though RFC
-// 7493 §2.1 bars it: Unicode Corrigendum #9 allows it in interchange and
-// Go's encoders emit it.
+// default options refuse those three. A noncharacter passes, though
+// RFC 7493 §2.1 bars it: Unicode Corrigendum #9 allows it in interchange
+// and Go's encoders emit it.
 func wireStage(data []byte) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if _, err := dec.ReadValue(); err != nil {
