@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"slices"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -102,12 +103,17 @@ func (h *Handler) serve(c *call) {
 
 // prepare refuses a secure request carrying the session cookie beside a
 // Bearer credential on every route, since client reads that cookie on
-// every route (the standard's rule 3.7), then runs the class guard, then
-// parses the path value and the query.
+// every route (the standard's rule 3.7), then runs the Admit hook, then the
+// class guard, then parses the path value and the query.
 func (h *Handler) prepare(c *call) error {
 	session := h.acct.Authenticator().Cookie()
 	if c.client.Secure && bearer.Mixed(c.r, session.CookieName()) {
 		return failreason.Wrap(access.ErrMixedCredentials, failreason.MixedCredentials)
+	}
+	if h.hook != nil {
+		if err := h.hook(c.r, c.desc.Name); err != nil {
+			return &hookError{err: err}
+		}
 	}
 	r, p, guardErr := h.guard(c.r, c.desc)
 	c.r, c.p = r, p
@@ -135,6 +141,9 @@ func (h *Handler) fail(c *call, err error) {
 // standard's rule 12.2 counts as no failed sign-in; a contract break is
 // logged at ERROR, audited, and answered accounts_unavailable.
 func (h *Handler) refusal(c *call, err error) access.Error {
+	if he, ok := errors.AsType[*hookError](err); ok {
+		return h.hookRefusal(c, he.err, h.hookCodes)
+	}
 	e, broken := routeError(err, c.spec.cer, c.desc.Codes)
 	outage := !broken && e.Code == access.CodeAccountsUnavailable
 	if broken {
@@ -153,7 +162,8 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 // which the standard's rule 10.5 leaves to the app's request log: the
 // cross-origin, method and plain refusals, a request carrying no
 // credential, and on a public route a malformed request, whose credential
-// is in the part it could not read.
+// is in the part it could not read. A hook's refusal, made before them
+// all, never reaches it.
 func beforeCredential(c *call, err error, code access.Code) bool {
 	switch code {
 	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired:
@@ -163,6 +173,35 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 	default:
 		return false
 	}
+}
+
+// hookError is a hook's refusal, which refusal answers by hookRefusal
+// alone.
+type hookError struct{ err error }
+
+func (e *hookError) Error() string { return "accesshttp: hook refused: " + e.err.Error() }
+
+func (e *hookError) Unwrap() error { return e.err }
+
+// hookRefusal answers a hook's err: an *access.Error on its chain with a
+// code declared lists, with access's status and detail for a code access
+// has and the hook's own Status (400 to 599) and Detail otherwise. Any
+// other err answers internal_error, logged at ERROR.
+func (h *Handler) hookRefusal(c *call, err error, declared []access.Code) access.Error {
+	ae, ok := errors.AsType[*access.Error](err)
+	switch {
+	case !ok || !slices.Contains(declared, ae.Code):
+	case access.StatusOf(ae.Code) != 0:
+		e := access.NewError(ae.Code, ae.Reason, err)
+		if ae.RetryAfter > 0 {
+			e.RetryAfter = ae.RetryAfter
+		}
+		return e
+	case ae.Status >= 400 && ae.Status <= 599:
+		return access.Error{Status: ae.Status, Code: ae.Code, Detail: ae.Detail, Reason: ae.Reason, RetryAfter: ae.RetryAfter, Err: err}
+	}
+	h.log().ErrorContext(c.r.Context(), "accesshttp: hook refusal outside its codes", "route", c.desc.Name, "err_class", errclass.Of(err))
+	return access.NewError(access.CodeInternalError, "", err)
 }
 
 // malformed reports a refusal of the request's path value, query or body

@@ -24,7 +24,7 @@ func challengeOf(a *access.Authenticator, code access.Code, scope string) []stri
 
 func reasonChallengeOf(a *access.Authenticator, code access.Code, reason, scope string) []string {
 	h := http.Header{}
-	a.Challenge(h, access.Error{Code: code, Reason: reason}, scope)
+	a.Challenge(h, access.Error{Code: code, Reason: reason, Status: access.StatusOf(code)}, scope)
 	return h.Values("WWW-Authenticate")
 }
 
@@ -90,6 +90,19 @@ func TestChallenge(t *testing.T) {
 			t.Errorf("Challenge(an unlisted code) = %q, want none", got)
 		}
 	})
+	// RFC 9110 §15.5.2: a 401 response MUST send a WWW-Authenticate field,
+	// so an app's own code answered 401 gets the bare challenge, and the
+	// same code answered 403 gets none.
+	t.Run("rfc9110_15_5_2_app_code", func(t *testing.T) {
+		t.Parallel()
+		for status, want := range map[int][]string{http.StatusUnauthorized: {bare}, http.StatusForbidden: nil} {
+			h := http.Header{}
+			a.Challenge(h, access.Error{Code: "app_signin_paused", Status: status}, "")
+			if got := h.Values("WWW-Authenticate"); strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Errorf("Challenge(app_signin_paused, %d) = %q, want %q", status, got, want)
+			}
+		}
+	})
 	// RFC 6750 §3.1: a request that "uses more than one method for including
 	// an access token" is invalid_request, answered 400; any other 400 is
 	// no Bearer token's refusal and gets none.
@@ -105,7 +118,7 @@ func TestChallenge(t *testing.T) {
 	t.Run("sets_never_adds", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic", "Bearer"}}
-		a.Challenge(h, access.Error{Code: "auth_required"}, "")
+		a.Challenge(h, access.Error{Code: "auth_required", Status: http.StatusUnauthorized}, "")
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != bare {
 			t.Errorf("WWW-Authenticate = %q, want only [%q]", got, bare)
 		}

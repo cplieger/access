@@ -57,6 +57,14 @@ Leave an optional member out instead of sending `null`, which answers `invalid_b
 
 A code generator or route census that reads `Descriptor.Request` gets `RegistrationResponseJSON` or `AuthenticationResponseJSON` on each passkey finish, where it got `nil`; generate the body from it, and drop any list of routes whose body you treated as opaque. Take each route's access level, codes with their reasons, path parameter types and resend class from `Descriptor.Class`, `Scope`, `PersonOnly`, `Answers`, `Params` and `Resend` (or `web/testdata/wire/routes.json`) instead of a table of your own. In TypeScript, `PublicKeyCredentialJSON` is `AttestationJSON | AssertionJSON`.
 
+### 9. Mount a named subset with `Select` or `Without`
+
+Replace a filter of `Routes()` by route name with `h.Select(names...)`, which mounts only the routes named and none a later version adds, or `h.Without(names...)`, which mounts every other route. Handle the error either returns, which names each unknown or repeated name, before you listen.
+
+### 10. Refuse at admission with `Config.Admit`
+
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

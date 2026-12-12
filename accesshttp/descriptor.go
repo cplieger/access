@@ -59,7 +59,8 @@ type Answer struct {
 	// answer with none.
 	Reasons []string
 	// Open: the code also carries a Reason the route does not fix, an
-	// IdP's error code on auth_oidc_failed or a Policy's on auth_forbidden.
+	// IdP's error code on auth_oidc_failed, a Policy's on auth_forbidden or
+	// an Admit hook's on its codes.
 	Open bool
 }
 
@@ -86,6 +87,22 @@ type Marker struct {
 	Values []string
 }
 
+func cloneAnswers(as []Answer) []Answer {
+	out := slices.Clone(as)
+	for i := range out {
+		out[i].Reasons = slices.Clone(out[i].Reasons)
+	}
+	return out
+}
+
+func cloneMarkers(ms []Marker) []Marker {
+	out := slices.Clone(ms)
+	for i := range out {
+		out[i].Values = slices.Clone(out[i].Values)
+	}
+	return out
+}
+
 // Descriptor states one route for an app's mux, gate, census and code
 // generator.
 type Descriptor struct {
@@ -100,8 +117,9 @@ type Descriptor struct {
 	Kind     Kind
 	Doc      string      // one present-tense sentence saying what the route does
 	Resend   ResendClass // what a second send does; empty on a GET route
-	// Codes is every code this route can answer, in [access.Codes] order: its
-	// class guard's, its transport's and its account operation's.
+	// Codes is every code this route can answer: its class guard's, its
+	// transport's and its account operation's in [access.Codes] order, then
+	// [Config.AdmitCodes] in theirs.
 	Codes []access.Code
 	// Answers is each of Codes, in its order, with its reasons.
 	Answers []Answer
@@ -699,14 +717,16 @@ func permission(scope string) (class Class, required string) {
 	return ClassRecentAuth, ""
 }
 
-// DescriptorConfig is what a route's Path and access level read: Config's
-// two prefixes and account.Config's three key scopes.
+// DescriptorConfig is what a route's Path, access level and codes read:
+// Config's two prefixes and AdmitCodes, and account.Config's three key
+// scopes.
 type DescriptorConfig struct {
 	Prefix           string
 	OIDCPrefix       string
 	AdminScope       string
 	ManageUsersScope string
 	CreateKeysScope  string
+	AdmitCodes       []access.Code
 }
 
 // Descriptors returns every route's Descriptor, in Routes order, with no
@@ -735,7 +755,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	if s.redirect {
 		kind = KindRedirect
 	}
-	answers := s.answers(class).merged()
+	answers := slices.Concat(s.answers(class), hookAnswers(dc.AdmitCodes)).merged()
 	codes := make([]access.Code, len(answers))
 	for i := range answers {
 		codes[i] = answers[i].Code
@@ -790,6 +810,19 @@ func (s *routeSpec) wireRequest() reflect.Type {
 	}
 }
 
+// hookAnswers is what an Admit hook declaring codes can answer: each of
+// them with a reason of its own, and internal_error.
+func hookAnswers(codes []access.Code) answers {
+	if len(codes) == 0 {
+		return nil
+	}
+	as := none(access.CodeInternalError)
+	for _, c := range codes {
+		as = as.open(c, "")
+	}
+	return as
+}
+
 // codeRank is each code's position in access.Codes().
 var codeRank = func() map[access.Code]int {
 	codes := access.Codes()
@@ -800,9 +833,22 @@ var codeRank = func() map[access.Code]int {
 	return m
 }()
 
-// inCodesOrder dedupes codes and orders them as access.Codes() does.
+// inCodesOrder dedupes codes and orders them as access.Codes() does, a code
+// it does not list after them in first-seen order.
 func inCodesOrder(codes []access.Code) []access.Code {
-	out := slices.Clone(codes)
-	slices.SortFunc(out, func(a, b access.Code) int { return codeRank[a] - codeRank[b] })
-	return slices.Compact(out)
+	out := make([]access.Code, 0, len(codes))
+	for _, c := range codes {
+		if !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b access.Code) int { return rank(a) - rank(b) })
+	return out
+}
+
+func rank(c access.Code) int {
+	if r, ok := codeRank[c]; ok {
+		return r
+	}
+	return len(codeRank)
 }

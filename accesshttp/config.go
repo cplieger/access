@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // Config configures the handlers.
@@ -32,16 +35,30 @@ type Config struct {
 	// returns to its flow's redirect. A value access.ValidateRedirectURI
 	// refuses, empty included, is "/".
 	SignInPath string
+	// Admit runs on every route, with the route's name, after the plain,
+	// method, cross-origin and cookie-and-key refusals and before any
+	// credential or body is read. It admits with nil and refuses with an
+	// *access.Error whose Code AdmitCodes lists; any other error answers
+	// internal_error, logged. Its refusals go to the request log, never to
+	// Audit. Optional.
+	Admit func(r *http.Request, route string) error
+	// AdmitCodes is every code Admit answers, required with Admit and
+	// refused without it. An access code answers with access's status and
+	// detail, any other with the *access.Error's own Status (400 to 599)
+	// and Detail. The codes join every route's Codes.
+	AdmitCodes []access.Code
 }
 
 // Handler serves the access routes. Build it with New.
 type Handler struct {
-	acct   accountAPI
-	errors access.ErrorWriter
-	audit  func(r *http.Request, e access.AuditEvent)
-	logger *slog.Logger
-	signIn string
-	routes []Route
+	acct      accountAPI
+	errors    access.ErrorWriter
+	audit     func(r *http.Request, e access.AuditEvent)
+	hook      func(r *http.Request, route string) error
+	logger    *slog.Logger
+	signIn    string
+	hookCodes []access.Code
+	routes    []Route
 }
 
 // Route is one descriptor and its handler, which the app mounts on its own
@@ -51,8 +68,9 @@ type Route struct {
 	Descriptor
 }
 
-// New refuses a nil Account or Errors, and a Prefix or OIDCPrefix that is
-// not a path of one or more non-empty segments, such as "/api/auth".
+// New refuses a nil Account or Errors, a Prefix or OIDCPrefix that is not
+// a path of one or more non-empty segments, such as "/api/auth", and an
+// Admit and AdmitCodes that checkAdmit refuses.
 func New(cfg Config) (*Handler, error) { //nolint:gocritic // hugeParam: a construction-time config, read once
 	if cfg.Account == nil {
 		return nil, errors.New("accesshttp: Config.Account is required")
@@ -70,16 +88,22 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 			return nil, fmt.Errorf("accesshttp: Config.%s is not a path to mount the routes under, such as /api/auth", f.name)
 		}
 	}
+	if err := checkAdmit(cfg.Admit != nil, cfg.AdmitCodes); err != nil {
+		return nil, err
+	}
 	h := &Handler{
-		acct:   acct,
-		errors: cfg.Errors,
-		audit:  cfg.Audit,
-		logger: cfg.Logger,
-		signIn: access.ValidateRedirectURI(cfg.SignInPath),
+		acct:      acct,
+		errors:    cfg.Errors,
+		audit:     cfg.Audit,
+		hook:      cfg.Admit,
+		hookCodes: slices.Clone(cfg.AdmitCodes),
+		logger:    cfg.Logger,
+		signIn:    access.ValidateRedirectURI(cfg.SignInPath),
 	}
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,
 		AdminScope: acct.AdminScope(), ManageUsersScope: acct.ManageUsersScope(), CreateKeysScope: acct.CreateKeysScope(),
+		AdmitCodes: h.hookCodes,
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -87,6 +111,34 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 		h.routes = append(h.routes, Route{Descriptor: d, Handler: h.mount(s, &d)})
 	}
 	return h, nil
+}
+
+// reservedCodes are the codes access answers at its own stages around
+// Admit, which a hook's code would make ambiguous.
+var reservedCodes = []access.Code{
+	access.CodeBadRequest, access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery,
+	access.CodeBodyTooLarge, access.CodeUnsupportedMediaType, access.CodeNotFound, access.CodeMethodNotAllowed,
+	access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeInternalError,
+	access.CodeHTTPSRequired, access.CodeCrossOrigin,
+}
+
+// checkAdmit refuses AdmitCodes without Admit or Admit without them, and a
+// code outside errcode's grammar, listed twice, or in reservedCodes.
+func checkAdmit(hook bool, codes []access.Code) error {
+	if hook != (len(codes) > 0) {
+		return errors.New("accesshttp: Config.Admit and Config.AdmitCodes are set together")
+	}
+	for i, c := range codes {
+		switch {
+		case !errcode.Code(c).Valid():
+			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is not a code of a-z, 0-9 and _", c)
+		case slices.Contains(codes[:i], c):
+			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is listed twice", c)
+		case slices.Contains(reservedCodes, c):
+			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is a code access answers itself", c)
+		}
+	}
+	return nil
 }
 
 // mountPrefix reports whether p is a path to mount routes under: an
@@ -121,13 +173,73 @@ func prefixByte(c byte) bool {
 	return strings.IndexByte("-._~!$&'()*+,;=:@", c) >= 0
 }
 
-// Routes returns a copy of the routes; the app mounts any subset on its own
-// mux.
+// Routes returns a copy of every route, for the app's mux; Select and
+// Without answer a subset by name.
 func (h *Handler) Routes() []Route {
-	out := make([]Route, len(h.routes))
+	return h.routesWhere(func(string) bool { return true })
+}
+
+// Select returns a copy of the routes named, and no route for no name: a
+// closed surface, which a route a later version adds never joins. It
+// refuses an unknown or repeated name before the app mounts anything.
+func (h *Handler) Select(names ...string) ([]Route, error) {
+	in, err := h.named("Select", names)
+	if err != nil {
+		return nil, err
+	}
+	return h.routesWhere(func(n string) bool { return in[n] }), nil
+}
+
+// Without returns a copy of every route but those named, so a route a
+// later version adds is mounted; use Select for a closed surface. It
+// refuses an unknown or repeated name before the app mounts anything.
+func (h *Handler) Without(names ...string) ([]Route, error) {
+	out, err := h.named("Without", names)
+	if err != nil {
+		return nil, err
+	}
+	return h.routesWhere(func(n string) bool { return !out[n] }), nil
+}
+
+// named is names as a set, refusing every unknown and repeated name.
+func (h *Handler) named(call string, names []string) (map[string]bool, error) {
+	known := make(map[string]bool, len(h.routes))
 	for i := range h.routes {
-		out[i] = h.routes[i]
-		out[i].Codes = append([]access.Code(nil), h.routes[i].Codes...)
+		known[h.routes[i].Name] = true
+	}
+	set := make(map[string]bool, len(names))
+	var unknown, repeated []string
+	for _, n := range names {
+		switch {
+		case !known[n]:
+			unknown = append(unknown, strconv.Quote(n))
+		case set[n]:
+			repeated = append(repeated, strconv.Quote(n))
+		}
+		set[n] = true
+	}
+	var errs []error
+	if len(unknown) > 0 {
+		errs = append(errs, fmt.Errorf("accesshttp: %s: no route named %s", call, strings.Join(unknown, ", ")))
+	}
+	if len(repeated) > 0 {
+		errs = append(errs, fmt.Errorf("accesshttp: %s: %s named twice", call, strings.Join(repeated, ", ")))
+	}
+	return set, errors.Join(errs...)
+}
+
+func (h *Handler) routesWhere(keep func(name string) bool) []Route {
+	out := make([]Route, 0, len(h.routes))
+	for i := range h.routes {
+		if !keep(h.routes[i].Name) {
+			continue
+		}
+		rt := h.routes[i]
+		rt.Codes = slices.Clone(rt.Codes)
+		rt.Answers = cloneAnswers(rt.Answers)
+		rt.Params = slices.Clone(rt.Params)
+		rt.Markers = cloneMarkers(rt.Markers)
+		out = append(out, rt)
 	}
 	return out
 }

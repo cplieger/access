@@ -29,6 +29,12 @@ type Error struct {
 	Status     int
 }
 
+// Error is e's code, so a hook can return e as its error.
+func (e *Error) Error() string { return string(e.Code) }
+
+// Unwrap is e.Err.
+func (e *Error) Unwrap() error { return e.Err }
+
 // Code is a stable error code; Codes lists every one.
 type Code string
 
