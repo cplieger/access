@@ -2,6 +2,7 @@ package fleet_test
 
 import (
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -339,6 +340,23 @@ func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
 	if !f.logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
 		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())
+	}
+}
+
+// TestAdmitDefaultLogger holds a Guard with a nil Logger to the
+// slog.Default() of each call, set here after the Guard was built. It
+// swaps the process logger, so it runs serially.
+func TestAdmitDefaultLogger(t *testing.T) {
+	var rs rulesSwitch
+	f := newFixture(t, setup{rules: rs.rules, defaultLogger: true})
+	var logs syncBuffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	rs.bad.Store(true)
+	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
+	if !logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
+		t.Errorf("slog.Default() got no ERROR line for the failed check:\n%s", logs.String())
 	}
 }
 

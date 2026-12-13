@@ -54,9 +54,10 @@ func appAllow(p access.Principal, scope string) bool {
 
 // setup is how newFixture builds its Guard.
 type setup struct {
-	rules        func() account.Rules
-	bypass       bool // the Authenticator's bypass hook answers true
-	defaultAllow bool // Config.Allow is nil
+	rules         func() account.Rules
+	bypass        bool // the Authenticator's bypass hook answers true
+	defaultAllow  bool // Config.Allow is nil
+	defaultLogger bool // Config.Logger is nil
 }
 
 // audited is one event Config.Audit received, with the request's method
@@ -130,6 +131,9 @@ func newFixture(t *testing.T, s setup) *fixture {
 	gcfg := fleet.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
 	if s.defaultAllow {
 		gcfg.Allow = nil
+	}
+	if s.defaultLogger {
+		gcfg.Logger = nil
 	}
 	if f.guard, err = fleet.New(gcfg); err != nil {
 		t.Fatal(err)

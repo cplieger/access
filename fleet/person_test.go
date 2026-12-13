@@ -95,10 +95,12 @@ func TestPersonRulesInvalid(t *testing.T) {
 	}
 }
 
-// TestPersonOnlyRow serves a PersonOnly POST row listing key_rotate
-// through httpwire.New: the binder asks Person before the handler, so a
-// session stepped up by a code alone is refused with full_sign_in, and a
-// fresh session runs the row; the gate refuses a key person_required.
+// TestPersonOnlyRow serves PersonOnly POST rows listing key_rotate, with
+// and without RecentAuth, through httpwire.New: the binder asks Person
+// before the handler, so a session stepped up by a code alone is refused
+// with full_sign_in and a stale session with auth_recent_auth_required,
+// each in the row's union, and a fresh session runs the row; the gate
+// refuses a key person_required.
 func TestPersonOnlyRow(t *testing.T) {
 	f := newFixture(t, setup{})
 	catalog, err := httpwire.NewCatalog(fleet.Specs())
@@ -106,50 +108,71 @@ func TestPersonOnlyRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	ran := false
+	rotate := func(context.Context, call) (httpwire.None, error) {
+		ran = true
+		return httpwire.None{}, nil
+	}
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes()[:1], Endpoints: []httpwire.Endpoint{{
 		Name: "keys.rotate", Method: http.MethodPost, Path: "/keys/rotate", Summary: "Rotate a key", Description: "Rotates a key.",
 		Access:        httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, RecentAuth: true},
 		PersonActions: []string{"key_rotate"},
+	}, {
+		Name: "keys.rotate_any", Method: http.MethodPost, Path: "/keys/rotate-any", Summary: "Rotate any key", Description: "Rotates any key.",
+		Access:        httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true},
+		PersonActions: []string{"key_rotate"},
 	}}}
-	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("keys.rotate", func(_ context.Context, _ call) (httpwire.None, error) {
-		ran = true
-		return httpwire.None{}, nil
-	})}, httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)),
+	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("keys.rotate", rotate), httpwire.Bind("keys.rotate_any", rotate)},
+		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct {
-		cred         string
-		want, reason string
-	}{
-		{"admin", "", ""},
-		{"admin stepped", string(ra), "full_sign_in"},
-		{"admin stale", string(ra), ""},
-		{"key all", string(pr), ""},
+	// A stale session meets the gate's step-up on the RecentAuth row, and
+	// Person's full sign-in check on the other.
+	for _, rw := range []struct{ name, path, staleReason string }{
+		{"keys.rotate", "/keys/rotate", ""},
+		{"keys.rotate_any", "/keys/rotate-any", "full_sign_in"},
 	} {
-		t.Run(c.cred, func(t *testing.T) {
-			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.com/api/keys/rotate", http.NoBody)
-			r.Header.Set("Sec-Fetch-Site", "same-origin")
-			cookieOrKey(c.cred).apply(f, r)
-			if _, isKey := f.keys[c.cred]; !isKey {
-				r.Header.Set("Account-Expect", strconv.Quote(f.hintOf(t, "/me", cookie(c.cred))))
-			}
-			ran = false
-			rec := httptest.NewRecorder()
-			api.ServeHTTP(rec, r)
-			if c.want == "" {
-				if !ran {
-					t.Errorf("answered %d %s without running the row", rec.Code, rec.Body.String())
+		for _, c := range []struct {
+			cred         string
+			want, reason string
+		}{
+			{"admin", "", ""},
+			{"admin stepped", string(ra), "full_sign_in"},
+			{"admin stale", string(ra), rw.staleReason},
+			{"key all", string(pr), ""},
+		} {
+			t.Run(rw.name+" as "+c.cred, func(t *testing.T) {
+				ran = false
+				rec := f.postPerson(t, api, rw.path, c.cred)
+				if c.want == "" {
+					if !ran {
+						t.Errorf("answered %d %s without running the row", rec.Code, rec.Body.String())
+					}
+					return
 				}
-				return
-			}
-			env, err := httpwire.DecodeEnvelope(rec.Body.Bytes())
-			if err != nil || string(env.Code) != c.want || env.Reason != c.reason || ran {
-				t.Errorf("answered %d %s (ran %v), want %s with reason %q", rec.Code, rec.Body.String(), ran, c.want, c.reason)
-			}
-		})
+				env, err := httpwire.DecodeEnvelope(rec.Body.Bytes())
+				if err != nil || string(env.Code) != c.want || env.Reason != c.reason || ran {
+					t.Errorf("answered %d %s (ran %v), want %s with reason %q", rec.Code, rec.Body.String(), ran, c.want, c.reason)
+				}
+			})
+		}
 	}
+}
+
+// postPerson serves api a same-origin POST to path as cred, naming a
+// session's own account in Account-Expect.
+func (f *fixture) postPerson(t *testing.T, api *httpwire.API, path, cred string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.com/api"+path, http.NoBody)
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	cookieOrKey(cred).apply(f, r)
+	if _, isKey := f.keys[cred]; !isKey {
+		r.Header.Set("Account-Expect", strconv.Quote(f.hintOf(t, "/me", cookie(cred))))
+	}
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, r)
+	return rec
 }
 
 // hintOf is the Account-Hint c's request to the row at path names.

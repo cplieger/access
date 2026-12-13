@@ -18,16 +18,16 @@ const (
 	SchemeKey     = "key"
 )
 
-// MaxScopes bounds a scope vocabulary, since a Guard's Shapes answer every
+// maxScopes bounds a scope vocabulary, since a Guard's Shapes answer every
 // subset of it for each of a session and a key: 2^n shapes each.
-const MaxScopes = 12
+const maxScopes = 12
 
 // Scopes is the scope vocabulary in, sorted. It refuses more than
-// MaxScopes, a scope outside the code grammar and one listed twice.
+// maxScopes, a scope outside the code grammar and one listed twice.
 func Scopes(in []string) ([]string, error) {
 	scopes := slices.Sorted(slices.Values(in))
-	if len(scopes) > MaxScopes {
-		return nil, fmt.Errorf("%d scopes, over %d", len(scopes), MaxScopes)
+	if len(scopes) > maxScopes {
+		return nil, fmt.Errorf("%d scopes, over %d", len(scopes), maxScopes)
 	}
 	for i, s := range scopes {
 		switch {
@@ -49,7 +49,8 @@ type Row struct {
 	Scope string
 	Gate  gate.Route
 	// Sessions and Keys report whether a session and a key may be
-	// admitted: the row's class takes it and its Schemes name its scheme.
+	// admitted: the row's class takes it and its Schemes name its scheme
+	// or name none.
 	Sessions, Keys bool
 }
 
@@ -64,11 +65,14 @@ func RowOf(a httpwire.Access) (Row, bool) {
 	if a.Class == httpwire.Public {
 		return Row{}, false
 	}
+	// Every served row names a scheme, but httpwire.Derive asks the guard's
+	// codes for a row's PersonActions with an Access naming none.
+	every := len(a.Schemes) == 0
 	row := Row{
 		Scope:    a.Scope,
 		Gate:     gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Scope: a.Scope, Passive: a.Passive},
-		Sessions: a.Class != httpwire.Key && slices.Contains(a.Schemes, SchemeSession),
-		Keys:     a.Class != httpwire.Session && slices.Contains(a.Schemes, SchemeKey),
+		Sessions: a.Class != httpwire.Key && (every || slices.Contains(a.Schemes, SchemeSession)),
+		Keys:     a.Class != httpwire.Session && (every || slices.Contains(a.Schemes, SchemeKey)),
 	}
 	switch {
 	case row.Sessions && row.Keys, a.Class == httpwire.Scoped && !row.Sessions && !row.Keys:
