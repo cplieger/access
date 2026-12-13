@@ -208,23 +208,22 @@ const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<SecondFactorP
   }),
 );
 
-const parseFactorRemovalRequest: Validator<FactorRemovalRequest> =
-  anyOf<FactorRemovalRequest>(
-    object<{ readonly code: string; readonly end_other_sessions?: boolean }>({
-      code: req(str),
-      end_other_sessions: opt(bool),
-    }),
-    object<{
-      readonly ceremony: string;
-      readonly assertion: AssertionJSON;
-      readonly end_other_sessions?: boolean;
-    }>({
-      ceremony: req(str),
-      assertion: req(parseAuthenticationResponseJSON),
-      end_other_sessions: opt(bool),
-    }),
-    object<{ readonly end_other_sessions?: boolean }>({ end_other_sessions: opt(bool) }),
-  );
+const parseFactorRemovalRequest: Validator<FactorRemovalRequest> = anyOf<FactorRemovalRequest>(
+  object<{ readonly code: string; readonly end_other_sessions?: boolean }>({
+    code: req(str),
+    end_other_sessions: opt(bool),
+  }),
+  object<{
+    readonly ceremony: string;
+    readonly assertion: AssertionJSON;
+    readonly end_other_sessions?: boolean;
+  }>({
+    ceremony: req(str),
+    assertion: req(parseAuthenticationResponseJSON),
+    end_other_sessions: opt(bool),
+  }),
+  object<{ readonly end_other_sessions?: boolean }>({ end_other_sessions: opt(bool) }),
+);
 
 const parsePendingAttemptRequest: Validator<PendingAttemptRequest> = object({
   attempt: req(str),

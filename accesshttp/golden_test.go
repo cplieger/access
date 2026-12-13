@@ -275,7 +275,7 @@ func eventKindRows() []map[string]string {
 // rule a reader of the wire answers.
 func instantRows(t *testing.T) []map[string]any {
 	t.Helper()
-	east, west := time.FixedZone("", 5*3600+30*60), time.FixedZone("", -(23*3600 + 59*60))
+	east, west := time.FixedZone("", 5*3600+30*60), time.FixedZone("", -(23*3600+59*60))
 	var at []time.Time
 	for n := range 10 {
 		frac := 123456789
