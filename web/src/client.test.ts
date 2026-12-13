@@ -2,9 +2,16 @@ import { createFetch } from "@cplieger/reactive/fetch";
 import type { ApiResult } from "@cplieger/reactive/fetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { createAuthClient } from "./client.js";
-import type { AuthReason, CodeRequest, SetPasswordRequest, StepUpCodeRequest } from "./wire.js";
+import type {
+  AuthReason,
+  CodeRequest,
+  FactorRemovalRequest,
+  SecondFactorProof,
+  SetPasswordRequest,
+  StepUpCodeRequest,
+} from "./wire.js";
 import { authReason } from "./wire.js";
-import type { AuthClient, PublicKeyCredentialJSON } from "./client.js";
+import type { AuthClient, PublicKeyCredentialJSON, RemovalOptions } from "./client.js";
 import { fakeServer } from "./test-helpers/server.js";
 import { fixture, queries, routes } from "./test-helpers/wire.js";
 import type { WireRoute } from "./test-helpers/wire.js";
@@ -19,6 +26,13 @@ const credential = {
   response: { clientDataJSON: "e30", authenticatorData: "AA", signature: "AA" },
   clientExtensionResults: {},
 } as unknown as PublicKeyCredentialJSON;
+
+// removalArgs is a removal body as the proof and the option the client's methods take.
+function removalArgs(b: FactorRemovalRequest): [SecondFactorProof | undefined, RemovalOptions] {
+  const { end_other_sessions, ...proof } = b;
+  const arm = Object.keys(proof).length === 0 ? undefined : (proof as SecondFactorProof);
+  return [arm, { endOtherSessions: end_other_sessions === true }];
+}
 
 interface Sent {
   readonly method: string;
@@ -174,7 +188,10 @@ const bindings: Readonly<Record<string, Binding>> = {
   },
   authTOTPBegin: { method: "beginTOTP", call: (c) => c.beginTOTP() },
   authTOTPFinish: { method: "finishTOTP", call: (c, b) => c.finishTOTP(b) },
-  authTOTPRemove: { method: "removeTOTP", call: (c, b) => c.removeTOTP(b) },
+  authTOTPRemove: {
+    method: "removeTOTP",
+    call: (c, b: FactorRemovalRequest) => c.removeTOTP(...removalArgs(b)),
+  },
   authRecoveryCodeRegenerate: {
     method: "regenerateRecoveryCode",
     call: (c, b) => c.regenerateRecoveryCode(b),
@@ -199,7 +216,10 @@ const bindings: Readonly<Record<string, Binding>> = {
     credential: true,
   },
   authPasskeyRename: { method: "renamePasskey", call: (c, b) => c.renamePasskey(7, b) },
-  authPasskeyRemove: { method: "removePasskey", call: (c, b) => c.removePasskey(7, b) },
+  authPasskeyRemove: {
+    method: "removePasskey",
+    call: (c, b: FactorRemovalRequest) => c.removePasskey(7, ...removalArgs(b)),
+  },
   authWebAuthnSignals: { method: "webauthnSignals", call: (c) => c.webauthnSignals() },
   authSessions: { method: "sessions", call: (c) => c.sessions() },
   authSessionRename: { method: "renameSession", call: (c, b) => c.renameSession("7", b) },
@@ -443,6 +463,35 @@ describe("an optional proof", () => {
     await call(client);
     expect(sent[0]?.body).toBeUndefined();
     expect(sent[0]?.headers.get("Content-Type")).toBeNull();
+  });
+});
+
+// ASVS 5.0 7.4.3: removing a factor offers to end every other session, sent in the removal's
+// own body.
+describe("remove and end all other sessions", () => {
+  const proof = { code: "123456" };
+  it.each<[string, (c: AuthClient, o?: RemovalOptions) => Promise<ApiResult<unknown>>]>([
+    ["removeTOTP", (c, o) => c.removeTOTP(proof, o)],
+    ["removePasskey", (c, o) => c.removePasskey(7, proof, o)],
+  ])("%s sends end_other_sessions beside the proof", async (_, call) => {
+    const { client, sent } = stub(204);
+    await call(client, { endOtherSessions: true });
+    await call(client);
+    await call(client, { endOtherSessions: false });
+    expect(sent.map((x) => x.body)).toEqual([
+      { code: "123456", end_other_sessions: true },
+      proof,
+      proof,
+    ]);
+  });
+
+  it.each<[string, (c: AuthClient) => Promise<ApiResult<unknown>>]>([
+    ["removeTOTP", (c) => c.removeTOTP(undefined, { endOtherSessions: true })],
+    ["removePasskey", (c) => c.removePasskey(7, undefined, { endOtherSessions: true })],
+  ])("%s sends end_other_sessions with no proof", async (_, call) => {
+    const { client, sent } = stub(204);
+    await call(client);
+    expect(sent[0]?.body).toEqual({ end_other_sessions: true });
   });
 });
 

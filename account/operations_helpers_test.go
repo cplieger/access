@@ -785,7 +785,7 @@ func sessionOperations() []operation {
 			secret := sealTOTP(t, w.mem, w.sealer, u)
 			return opCall{
 				run: func(ctx context.Context) error {
-					return w.svc.RemoveTOTP(ctx, w.client, p, account.ProofCode(codeNow(secret)))
+					return w.svc.RemoveTOTP(ctx, w.client, p, account.Removal{Proof: account.ProofCode(codeNow(secret))})
 				},
 				want: events(account.Event{Kind: account.EventTOTPRemoved, UserID: u.ID, Actor: actorOf(p)}),
 			}
@@ -946,7 +946,7 @@ func recentOperations() []operation {
 			id := w.storedPasskey(t, u)
 			return opCall{
 				run: func(ctx context.Context) error {
-					return w.svc.RemovePasskey(ctx, w.client, p, id, account.SecondFactorProof{})
+					return w.svc.RemovePasskey(ctx, w.client, p, id, account.Removal{})
 				},
 				want: events(account.Event{Kind: account.EventPasskeyRemoved, UserID: u.ID, PasskeyID: id, Actor: actorOf(p)}),
 			}

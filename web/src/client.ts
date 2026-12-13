@@ -62,6 +62,7 @@ import type {
   RegisterPasswordRequest,
   RegistrationOutcome,
   SecondFactorProof,
+  FactorRemovalRequest,
   SecurityLogView,
   SessionView,
   SetupPasswordRequest,
@@ -93,6 +94,12 @@ export interface AuthClientOptions {
   readonly prefix: string;
   /** accesshttp.Config.OIDCPrefix. */
   readonly oidcPrefix: string;
+}
+
+/** A factor removal's option. */
+export interface RemovalOptions {
+  /** Remove and end all other sessions of the user, in the removal's one write. */
+  readonly endOtherSessions?: boolean;
 }
 
 /** A finish route's body as the ceremonies build it. */
@@ -198,9 +205,9 @@ export interface AuthClient {
   finishTOTP(r: TOTPFinishRequest): Promise<ApiResult<RecoveryCodeIssuedResponse>>;
   /**
    * A proof while methods.totp.usable; none for an authenticator the app turned off, which
-   * needs a recent sign-in instead (withStepUp).
+   * needs a recent sign-in instead (withStepUp). o.endOtherSessions also ends every other session.
    */
-  removeTOTP(proof?: SecondFactorProof): Promise<ApiResult<void>>;
+  removeTOTP(proof?: SecondFactorProof, o?: RemovalOptions): Promise<ApiResult<void>>;
   /** Under recent sign-in and HTTPS, with a current code or passkey: the new code, shown once. */
   regenerateRecoveryCode(proof: SecondFactorProof): Promise<ApiResult<RecoveryCodeResponse>>;
   stepUpPasskeyBegin(): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
@@ -221,8 +228,12 @@ export interface AuthClient {
     credential: PublicKeyCredentialJSON,
   ): Promise<ApiResult<PasskeyRegisteredResponse>>;
   renamePasskey(id: number, r: NameRequest): Promise<ApiResult<void>>;
-  /** proof while methods.second_factor_held. */
-  removePasskey(id: number, proof?: SecondFactorProof): Promise<ApiResult<void>>;
+  /** proof while methods.second_factor_held; o.endOtherSessions also ends every other session. */
+  removePasskey(
+    id: number,
+    proof?: SecondFactorProof,
+    o?: RemovalOptions,
+  ): Promise<ApiResult<void>>;
   webauthnSignals(): Promise<ApiResult<WebAuthnSignals>>;
   sessions(): Promise<ApiResult<readonly SessionView[]>>;
   renameSession(id: string, r: NameRequest): Promise<ApiResult<void>>;
@@ -341,6 +352,12 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       ...(body === undefined ? {} : { body }),
     });
   }
+  function removal(
+    proof?: SecondFactorProof,
+    o?: RemovalOptions,
+  ): FactorRemovalRequest | undefined {
+    return o?.endOtherSessions === true ? { ...proof, end_other_sessions: true } : proof;
+  }
   function finish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -415,7 +432,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
     finishTOTP: (r) =>
       json("POST", p("/totp/finish"), parseRecoveryCodeIssuedResponse, { body: r }),
-    removeTOTP: (proof) => empty("DELETE", p("/totp"), proof),
+    removeTOTP: (proof, o) => empty("DELETE", p("/totp"), removal(proof, o)),
     regenerateRecoveryCode: (proof) =>
       json("POST", p("/recovery-code"), parseRecoveryCodeResponse, { body: proof }),
     stepUpPasskeyBegin: () =>
@@ -438,7 +455,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     passkeyRegisterFinish: (c, cred) =>
       json("POST", p("/passkeys/finish"), parsePasskeyRegisteredResponse, finish(c, cred)),
     renamePasskey: (id, r) => empty("PUT", p(`/passkeys/${String(id)}`), r),
-    removePasskey: (id, proof) => empty("DELETE", p(`/passkeys/${String(id)}`), proof),
+    removePasskey: (id, proof, o) =>
+      empty("DELETE", p(`/passkeys/${String(id)}`), removal(proof, o)),
     webauthnSignals: () => json("GET", p("/webauthn/signals"), parseWebAuthnSignals),
     sessions: () => json("GET", p("/sessions"), sessionList),
     renameSession: (id, r) => withSegment(id, (seg) => empty("PUT", p(`/sessions/${seg}`), r)),

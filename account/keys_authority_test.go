@@ -157,7 +157,7 @@ func TestManageUsersKeyRecovery(t *testing.T) {
 				return err
 			},
 			"RemoveTOTP": func() error {
-				return w.f.svc.RemoveTOTP(ctx, localClient, p, account.SecondFactorProof{})
+				return w.f.svc.RemoveTOTP(ctx, localClient, p, account.Removal{})
 			},
 			"RegenerateRecoveryCode": func() error {
 				_, err := w.f.svc.RegenerateRecoveryCode(ctx, localClient, p, account.SecondFactorProof{})

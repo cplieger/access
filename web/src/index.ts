@@ -1,5 +1,10 @@
 export { createAuthClient } from "./client.js";
-export type { AuthClient, AuthClientOptions, PublicKeyCredentialJSON } from "./client.js";
+export type {
+  AuthClient,
+  AuthClientOptions,
+  PublicKeyCredentialJSON,
+  RemovalOptions,
+} from "./client.js";
 export { continuation, takeFragmentToken } from "./continuation.js";
 export {
   completePendingLink,
@@ -80,6 +85,7 @@ export {
   parseReadiness,
   parseRedirectRequest,
   parseSecondFactorProof,
+  parseFactorRemovalRequest,
   parseSessionView,
   parseSetPasswordRequest,
   parseSetupPasswordRequest,
@@ -159,6 +165,7 @@ export type {
   ReadinessRefusal,
   RedirectRequest,
   SecondFactorProof,
+  FactorRemovalRequest,
   SecurityLogView,
   SessionView,
   SetPasswordRequest,

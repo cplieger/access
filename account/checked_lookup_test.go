@@ -118,14 +118,14 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		kept func(t *testing.T, f *sfFixture, fu *factorUser) bool
 	}{
 		{name: "remove_totp", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof())
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			_, held := totpRecord(t, f.mem, fu.u.ID)
 			return held
 		}},
 		{name: "remove_passkey", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
 			other := addPasskey(t, f.mem, fu.u, rpID)
-			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, fu.proof())
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			return len(passkeysOf(t, f.mem, fu.u.ID)) == 2
 		}},

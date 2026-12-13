@@ -291,7 +291,7 @@ func TestPasskeySignalsAfterTheLastPasskey(t *testing.T) {
 	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pk := p.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
-	if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{}); err != nil {
+	if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{}); err != nil {
 		t.Fatalf("RemovePasskey = %v", err)
 	}
 	raw, err := p.svc.WebAuthnSignals(t.Context(), pr)

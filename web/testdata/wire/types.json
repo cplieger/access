@@ -164,6 +164,27 @@
       "arm": "waiting_approval"
     }
   ],
+  "FactorRemovalRequest": [
+    {
+      "name": "code",
+      "optional": true,
+      "arm": "code"
+    },
+    {
+      "name": "ceremony",
+      "optional": true,
+      "arm": "passkey"
+    },
+    {
+      "name": "assertion",
+      "optional": true,
+      "arm": "passkey"
+    },
+    {
+      "name": "end_other_sessions",
+      "optional": true
+    }
+  ],
   "InviteAcceptRequest": [
     {
       "name": "token"

@@ -119,7 +119,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
-		if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{}); err != nil {
+		if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{}); err != nil {
 			t.Fatalf("RemovePasskey = %v", err)
 		}
 		before := len(sessionsOf(t, p.mem, u.ID))
@@ -428,7 +428,7 @@ func TestPasskeysManagedWhileUnwired(t *testing.T) {
 		}
 	})
 	t.Run("remove", func(t *testing.T) {
-		if err := p.svc.RemovePasskey(t.Context(), localClient, pr, gone.ID, account.SecondFactorProof{}); err != nil {
+		if err := p.svc.RemovePasskey(t.Context(), localClient, pr, gone.ID, account.Removal{}); err != nil {
 			t.Fatalf("RemovePasskey while unwired = %v", err)
 		}
 		if got := passkeysOf(t, p.mem, u.ID); len(got) != 1 || got[0].ID != kept.ID {
@@ -469,7 +469,7 @@ func TestPasskeySessionPrecondition(t *testing.T) {
 		},
 		"rename": func(pr access.Principal) error { return p.svc.RenamePasskey(t.Context(), pr, pk.ID, "laptop") },
 		"remove": func(pr access.Principal) error {
-			return p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID+1000, account.SecondFactorProof{})
+			return p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID+1000, account.Removal{})
 		},
 		"signals": func(pr access.Principal) error {
 			_, err := p.svc.WebAuthnSignals(t.Context(), pr)
@@ -523,7 +523,7 @@ func TestRemovePasskeyLastUsable(t *testing.T) {
 		t.Helper()
 		before := passkeysOf(t, e.p.mem, e.u.ID)
 		events := len(e.p.events.all())
-		err := e.p.svc.RemovePasskey(t.Context(), localClient, e.pr, id, account.SecondFactorProof{})
+		err := e.p.svc.RemovePasskey(t.Context(), localClient, e.pr, id, account.Removal{})
 		after := passkeysOf(t, e.p.mem, e.u.ID)
 		if want != nil {
 			if !errors.Is(err, want) {

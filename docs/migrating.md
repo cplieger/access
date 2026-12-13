@@ -89,6 +89,10 @@ On the page `Config.SignInPath` names, show `auth_error=auth_oidc_state_lost` as
 
 The client's `revokeSession` and `renameSession` answer `{ ok: false, status: 0, code: "invalid" }` and send nothing for an ID of `""`, `"."` or `".."`; pass the session's ID.
 
+### 17. Pass an `account.Removal` to a factor removal
+
+Call `RemovePasskey(ctx, c, p, id, account.Removal{Proof: proof})` and `RemoveTOTP(ctx, c, p, account.Removal{Proof: proof})` where you passed the proof. Set `Removal.EndOtherSessions` to remove and end all other sessions of the user in the same write; over HTTP send `end_other_sessions: true` in the body of `authTOTPRemove` or `authPasskeyRemove` (`accesshttp.FactorRemovalRequest`), and from the client pass `{ endOtherSessions: true }` as `removeTOTP`'s second argument or `removePasskey`'s third.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

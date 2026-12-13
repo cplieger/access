@@ -192,7 +192,7 @@ func TestLastMethodUsable(t *testing.T) {
 			seed(t, p, u)
 		}
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
-		err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{})
+		err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{})
 		kept := slices.ContainsFunc(passkeysOf(t, p.mem, u.ID), func(k access.PasskeyCredential) bool { return k.ID == pk.ID })
 		switch {
 		case err == nil && kept:
@@ -290,7 +290,7 @@ func TestLastMethodUsable(t *testing.T) {
 		}},
 		{name: "passkey_removal_passes_the_store_then_its_update_tx", run: func(t *testing.T) error {
 			store, updates, usable := removalTxs(t, rp, func(p *pwFixture, _ *access.User, pr access.Principal, pk access.PasskeyCredential) error {
-				return p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{})
+				return p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{})
 			})
 			if len(usable) < 2 {
 				t.Fatalf("MethodUsable was called %d times, want the pre-check's and the Update's", len(usable))
@@ -437,7 +437,7 @@ func TestLastMethodConcurrent(t *testing.T) {
 		return err
 	}
 	removePasskey := func(t *testing.T, f fixture) error {
-		return f.p.svc.RemovePasskey(t.Context(), localClient, f.pk, f.usable.ID, account.SecondFactorProof{})
+		return f.p.svc.RemovePasskey(t.Context(), localClient, f.pk, f.usable.ID, account.Removal{})
 	}
 	keptOne := func(t *testing.T, f fixture) {
 		t.Helper()

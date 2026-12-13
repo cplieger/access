@@ -18,6 +18,14 @@ type SecondFactorProof struct {
 	assertion []byte
 }
 
+// Removal is a factor removal's input: the proof RemovePasskey or
+// RemoveTOTP takes, and whether the removal's write also ends every other
+// session of the user.
+type Removal struct {
+	Proof            SecondFactorProof
+	EndOtherSessions bool
+}
+
 // ProofCode is a proof by TOTP code.
 func ProofCode(code string) SecondFactorProof { return SecondFactorProof{code: code} }
 

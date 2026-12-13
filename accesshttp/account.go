@@ -62,7 +62,7 @@ type accountAPI interface {
 	StepUpCode(ctx context.Context, c account.Client, p access.Principal, code string) (account.Issued, error)
 	BeginTOTP(ctx context.Context, p access.Principal) (account.TOTPEnrolment, error)
 	FinishTOTP(ctx context.Context, c account.Client, p access.Principal, in account.TOTPFinish) (account.Enrolled, error)
-	RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) error
+	RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, rm account.Removal) error
 	SetPassword(ctx context.Context, c account.Client, p access.Principal, current, password access.Secret) (account.PasswordSet, error)
 	RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error)
 	RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error)
@@ -74,7 +74,7 @@ type accountAPI interface {
 	PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error)
 	PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (account.Registered, error)
 	RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error
-	RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, proof account.SecondFactorProof) error
+	RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, rm account.Removal) error
 	WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error)
 	Sessions(ctx context.Context, p access.Principal) ([]access.Session, error)
 	RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error

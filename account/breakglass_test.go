@@ -93,16 +93,16 @@ func TestOwnerKeepsBreakGlass(t *testing.T) {
 			return err
 		}},
 		{name: "remove_totp_with_no_code", holds: all, refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		}},
 		{name: "remove_totp_keeping_a_code", holds: append([]access.Method{access.MethodRecoveryCode}, all...), remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		}},
 		{name: "host_second_factor_reset", holds: append([]access.Method{access.MethodRecoveryCode}, all...), refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
 			return f.svc.ResetSecondFactor(t.Context(), socket, h.u.ID)
 		}},
 		{name: "remove_passkey", holds: all, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			return f.svc.RemovePasskey(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), h.passkey, account.ProofCode(codeNow(h.secret)))
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), h.passkey, account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		}},
 		{name: "host_unlink", holds: append([]access.Method{access.MethodOIDC}, all...), remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
 			return f.svc.AdminUnlinkOIDC(t.Context(), socket, h.u.ID)
@@ -241,7 +241,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 			t.Fatalf("RemovePassword of an owner already lacking the path = %v, want it removed", err)
 		}
 		pr = f.sessionPrincipal(t, h.u, time.Now())
-		err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.SecondFactorProof{})
+		err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.Removal{})
 		if !errors.Is(err, account.ErrLastMethod) || errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
 			t.Errorf("RemovePasskey of the last method = %v, want ErrLastMethod alone", err)
 		}
@@ -371,7 +371,7 @@ func TestBreakGlassDecidedInTheCommit(t *testing.T) {
 				t.Errorf("DeleteRecoveryCode: %v", err)
 			}
 		}
-		err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+		err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
 			t.Errorf("RemoveTOTP once the recovery code went during it = %v, want ErrOwnerNeedsBreakGlass", err)
 		}

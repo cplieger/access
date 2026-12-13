@@ -84,14 +84,14 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 			}
 			return account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, proofOn(t, a)); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, account.Removal{Proof: proofOn(t, a)}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("RemoveTOTP on B with A's ceremony = %v, want ErrCeremonyInvalid", err)
 		}
 		if _, held, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || !held {
 			t.Errorf("TOTP held after the refused removal = %t, %v; want held", held, err)
 		}
 		unchanged(t, bToken)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), a, proofOn(t, a)); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), a, account.Removal{Proof: proofOn(t, a)}); err != nil {
 			t.Errorf("RemoveTOTP on A with A's ceremony = %v, want removed", err)
 		}
 	})

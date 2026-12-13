@@ -5910,7 +5910,7 @@
     "passive": false
   },
   {
-    "request": "SecondFactorProof",
+    "request": "FactorRemovalRequest",
     "response": null,
     "query": null,
     "name": "authTOTPRemove",
@@ -6716,7 +6716,7 @@
     "passive": false
   },
   {
-    "request": "SecondFactorProof",
+    "request": "FactorRemovalRequest",
     "response": null,
     "query": null,
     "name": "authPasskeyRemove",

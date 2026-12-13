@@ -219,9 +219,9 @@ func (v vanishing) FinishTOTP(ctx context.Context, c account.Client, p access.Pr
 	return v.accountAPI.FinishTOTP(ctx, c, p, in)
 }
 
-func (v vanishing) RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) error {
+func (v vanishing) RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, rm account.Removal) error {
 	v.drop(ctx, p)
-	return v.accountAPI.RemoveTOTP(ctx, c, p, proof)
+	return v.accountAPI.RemoveTOTP(ctx, c, p, rm)
 }
 
 func (v vanishing) Passkeys(ctx context.Context, p access.Principal) ([]account.Passkey, error) {
@@ -274,9 +274,9 @@ func (v vanishing) PasskeyRegisterFinish(ctx context.Context, p access.Principal
 	return v.accountAPI.PasskeyRegisterFinish(ctx, p, id, body)
 }
 
-func (v vanishing) RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, proof account.SecondFactorProof) error {
+func (v vanishing) RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, rm account.Removal) error {
 	v.drop(ctx, p)
-	return v.accountAPI.RemovePasskey(ctx, c, p, id, proof)
+	return v.accountAPI.RemovePasskey(ctx, c, p, id, rm)
 }
 
 func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {

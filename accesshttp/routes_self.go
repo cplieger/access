@@ -172,11 +172,11 @@ func servePasskeyRename(h *Handler, c *call) error {
 }
 
 func servePasskeyRemove(h *Handler, c *call) error {
-	proof, err := decodeProof(c.w, c.r)
+	rm, err := decodeRemoval(c.w, c.r)
 	if err != nil {
 		return err
 	}
-	if err := h.acct.RemovePasskey(c.r.Context(), c.client, c.p, c.id, proof); err != nil {
+	if err := h.acct.RemovePasskey(c.r.Context(), c.client, c.p, c.id, rm); err != nil {
 		return err
 	}
 	c.done()

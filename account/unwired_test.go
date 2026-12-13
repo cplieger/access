@@ -103,7 +103,7 @@ func TestTOTPUnwired(t *testing.T) {
 		}},
 		{"RemovePasskey_code_proof", func(t *testing.T, w *unwiredWorld) error {
 			extra := addPasskey(t, w.mem, w.alice, rpID) // a second one, so the removal passes its guards
-			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.ProofCode(codeNow(w.secret)))
+			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.Removal{Proof: account.ProofCode(codeNow(w.secret))})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,7 +118,7 @@ func TestTOTPUnwired(t *testing.T) {
 	t.Run("RemoveTOTP_dormant_arm", func(t *testing.T) {
 		t.Parallel()
 		w := newUnwiredWorld(t)
-		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.SecondFactorProof{}); err != nil {
+		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.Removal{}); err != nil {
 			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
 		}
 		if _, found := totpRecord(t, w.mem, w.alice.ID); found {

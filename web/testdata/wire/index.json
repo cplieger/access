@@ -3,6 +3,7 @@
   "CeremonyResponse",
   "CodeRequest",
   "EnrolmentOutcome",
+  "FactorRemovalRequest",
   "InviteAcceptRequest",
   "InviteRequest",
   "KeyCreatedResponse",

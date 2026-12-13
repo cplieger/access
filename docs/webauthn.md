@@ -63,6 +63,8 @@ A sign-in's or step-up's finish verifies the assertion with no store access of i
 
 Every change a session authorises to the user's authenticators (adding or removing a passkey, removing TOTP, enrolling TOTP, replacing the recovery code) commits only while the user is enabled and that session is still stored, with the token it presented, and not past its idle or absolute limit. Otherwise it answers `account.ErrSessionGone` and stores nothing. A passkey added under a begin that took no second-factor proof, because the user then held none, answers `account.ErrSecondFactorProofRequired` and stores nothing when the user has bound a second factor since: the add begins again with a proof of it.
 
+Removing a passkey (`RemovePasskey`, `authPasskeyRemove`) can remove and end all other sessions: with `account.Removal.EndOtherSessions` (`end_other_sessions` in the body, `{ endOtherSessions: true }` in the client) the write that deletes the passkey also ends every other session of the user, so either both happen or neither does, and the session that removed it stays signed in. `RemoveTOTP` takes the same option.
+
 ## The algorithms offered
 
 Registration offers these COSE algorithms, in this order, so an authenticator that supports a post-quantum one creates a post-quantum credential and every other one still registers on a classical algorithm:

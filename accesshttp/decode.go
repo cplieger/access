@@ -161,8 +161,7 @@ func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
 
 // decodeProof decodes an optional SecondFactorProof body, up to a WebAuthn
 // response's cap since it may carry an assertion: no body, or {}, is no
-// proof, and a body naming both arms, or half of the passkey one, is
-// refused by the field it should not or does not hold.
+// proof, and otherwise proofOf's answer.
 func decodeProof(w http.ResponseWriter, r *http.Request) (account.SecondFactorProof, error) {
 	if r.ContentLength == 0 {
 		return account.SecondFactorProof{}, nil
@@ -171,6 +170,27 @@ func decodeProof(w http.ResponseWriter, r *http.Request) (account.SecondFactorPr
 	if err != nil {
 		return account.SecondFactorProof{}, err
 	}
+	return proofOf(req)
+}
+
+// decodeRemoval decodes an optional FactorRemovalRequest body as
+// decodeProof does its proof.
+func decodeRemoval(w http.ResponseWriter, r *http.Request) (account.Removal, error) {
+	if r.ContentLength == 0 {
+		return account.Removal{}, nil
+	}
+	req, err := decodeJSONUpTo[FactorRemovalRequest](w, r, access.MaxPasskeyResponseBytes)
+	if err != nil {
+		return account.Removal{}, err
+	}
+	proof, err := proofOf(SecondFactorProof{Code: req.Code, Ceremony: req.Ceremony, Assertion: req.Assertion})
+	return account.Removal{Proof: proof, EndOtherSessions: req.EndOtherSessions}, err
+}
+
+// proofOf is the proof req's one set arm carries, refusing a body naming
+// both arms, or half of the passkey one, by the field it should not or
+// does not hold.
+func proofOf(req SecondFactorProof) (account.SecondFactorProof, error) {
 	passkey := req.Ceremony != "" || len(req.Assertion) > 0
 	switch {
 	case req.Code != "" && passkey:

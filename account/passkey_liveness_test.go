@@ -275,14 +275,14 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		kept func(t *testing.T, f *sfFixture, fu *factorUser) bool
 	}{
 		{name: "remove_totp", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof())
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			_, held := totpRecord(t, f.mem, fu.u.ID)
 			return held
 		}},
 		{name: "remove_passkey", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
 			other := addPasskey(t, f.mem, fu.u, rpID)
-			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, fu.proof())
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			return len(passkeysOf(t, f.mem, fu.u.ID)) == 2
 		}},
@@ -381,7 +381,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 				}
 			})
 		})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof()); !errors.Is(err, access.ErrUnknownCredential) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()}); !errors.Is(err, access.ErrUnknownCredential) {
 			t.Errorf("a removal whose proof's passkey was removed after its verification = %v, want access.ErrUnknownCredential", err)
 		}
 		if _, held := totpRecord(t, f.mem, fu.u.ID); !held {
@@ -476,10 +476,10 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 		t.Parallel()
 		f, fu := factorFixture(t, nil)
 		b, _ := f.signedInVia(t, fu.u, access.MethodPassword)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, fu.proof()); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, account.Removal{Proof: fu.proof()}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("A's step-up sent as B's proof = %v, want access.ErrCeremonyInvalid", err)
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof()); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("A's step-up sent as A's proof after B's attempt = %v, want access.ErrCeremonyInvalid: the ceremony is spent", err)
 		}
 		if _, held := totpRecord(t, f.mem, fu.u.ID); !held {

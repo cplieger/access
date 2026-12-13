@@ -261,8 +261,8 @@ func (s stubAccount) FinishTOTP(ctx context.Context, c account.Client, p access.
 	return stubbed(s, "FinishTOTP", func() (account.Enrolled, error) { return s.accountAPI.FinishTOTP(ctx, c, p, in) })
 }
 
-func (s stubAccount) RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) error {
-	return stubbedErr(s, "RemoveTOTP", func() error { return s.accountAPI.RemoveTOTP(ctx, c, p, proof) })
+func (s stubAccount) RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, rm account.Removal) error {
+	return stubbedErr(s, "RemoveTOTP", func() error { return s.accountAPI.RemoveTOTP(ctx, c, p, rm) })
 }
 
 func (s stubAccount) PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (account.Registered, error) {
@@ -275,8 +275,8 @@ func (s stubAccount) RenamePasskey(ctx context.Context, p access.Principal, id i
 	return stubbedErr(s, "RenamePasskey", func() error { return s.accountAPI.RenamePasskey(ctx, p, id, name) })
 }
 
-func (s stubAccount) RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, proof account.SecondFactorProof) error {
-	return stubbedErr(s, "RemovePasskey", func() error { return s.accountAPI.RemovePasskey(ctx, c, p, id, proof) })
+func (s stubAccount) RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, rm account.Removal) error {
+	return stubbedErr(s, "RemovePasskey", func() error { return s.accountAPI.RemovePasskey(ctx, c, p, id, rm) })
 }
 
 func (s stubAccount) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {

@@ -119,6 +119,8 @@ func fixtures() []fixture {
 		{name: "TOTPFinishRequest.noCurrent", absent: "current_code", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "SecondFactorProof", request: true, value: SecondFactorProof{Code: "123456"}},
 		{name: "SecondFactorProof.passkey", request: true, value: SecondFactorProof{Ceremony: "c1", Assertion: json.RawMessage(goldenAssertion)}},
+		{name: "FactorRemovalRequest", request: true, value: FactorRemovalRequest{Code: "123456", EndOtherSessions: true}},
+		{name: "FactorRemovalRequest.passkey", request: true, value: FactorRemovalRequest{Ceremony: "c1", Assertion: json.RawMessage(goldenAssertion), EndOtherSessions: true}},
 		{name: "AuthenticationResponseJSON", request: true, value: AuthenticationResponseJSON{
 			ID: "Y3JlZA", RawID: "Y3JlZA", Type: "public-key", AuthenticatorAttachment: "platform", ClientExtensionResults: json.RawMessage(`{}`),
 			Response: AuthenticatorAssertionResponseJSON{AuthenticatorData: "YXV0aA", ClientDataJSON: "Y2xpZW50", Signature: "c2ln", UserHandle: "aGFuZGxl"},
@@ -419,18 +421,20 @@ const openDoc = "are app-defined"
 
 // unionDoc is the phrase a struct's doc comment carries when it is a union
 // of arms: each pointer field is an arm, its key its name, as in
-// SignInOutcome, and fields sharing an arm tag are one arm, as in
-// SecondFactorProof.
+// SignInOutcome, fields sharing an arm tag are one arm, as in
+// SecondFactorProof, and a field that is neither goes beside every arm, as
+// in FactorRemovalRequest.
 const unionDoc = "exactly one arm is set"
 
-// armOf is the arm union field f, keyed name, belongs to: its arm tag, or
-// for a pointer its own key. An arm field is optional.
+// armOf is the arm union field f, keyed name, belongs to: its arm tag, for
+// a pointer its own key, and "" for a field beside every arm. An arm field
+// is optional.
 func armOf(t *testing.T, typ reflect.Type, f *reflect.StructField, name string, optional bool) string {
 	t.Helper()
 	arm := f.Tag.Get("arm")
 	switch {
 	case arm == "" && f.Type.Kind() != reflect.Pointer:
-		t.Fatalf("%s.%s is in a union, neither a pointer nor tagged with its arm", typ.Name(), f.Name)
+		return ""
 	case arm == "":
 		arm = name
 	case !optional:
@@ -877,8 +881,8 @@ func fieldsType(t *testing.T, name string) reflect.Type {
 	return nil
 }
 
-// checkArm requires union value v to set exactly one arm, and that arm
-// every field.
+// checkArm requires union value v to set exactly one arm, and every field
+// of that arm and every field beside the arms.
 func checkArm(t *testing.T, v reflect.Value) {
 	t.Helper()
 	typ := v.Type()
@@ -889,7 +893,7 @@ func checkArm(t *testing.T, v reflect.Value) {
 		name, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
 		arm := armOf(t, typ, &sf, name, true)
 		fields[arm] = append(fields[arm], i)
-		if !v.Field(i).IsZero() && !slices.Contains(set, arm) {
+		if arm != "" && !v.Field(i).IsZero() && !slices.Contains(set, arm) {
 			set = append(set, arm)
 		}
 	}
@@ -897,7 +901,7 @@ func checkArm(t *testing.T, v reflect.Value) {
 		t.Errorf("%s sets arms %v, want exactly one", typ.Name(), set)
 		return
 	}
-	for _, i := range fields[set[0]] {
+	for _, i := range append(fields[set[0]], fields[""]...) {
 		f := v.Field(i)
 		if f.Kind() == reflect.Pointer {
 			f = f.Elem()

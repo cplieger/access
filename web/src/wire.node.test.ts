@@ -190,8 +190,11 @@ describe("wire fixtures", () => {
     expect(isObject(f)).toBe(true);
     const rows = fieldsOf(type);
     const first = rows.find((x) => x.arm !== undefined)?.arm;
-    // A union's fixture sets its first arm's fields alone; each other arm has a variant.
-    const want = rows.filter((x) => first === undefined || x.arm === first).map((x) => x.name);
+    // A union's fixture sets its first arm's fields and those beside every arm; each other arm
+    // has a variant.
+    const want = rows
+      .filter((x) => first === undefined || x.arm === first || x.arm === undefined)
+      .map((x) => x.name);
     expect(Object.keys(f as object).sort()).toEqual(want.sort());
   });
 
@@ -215,10 +218,13 @@ describe("wire fixtures", () => {
           .filter((x) => x.arm !== undefined)
           .map((x) => x.name),
       );
+      const beside = fieldsOf(type).some((x) => x.arm === undefined);
       for (const { path, optional } of sites) {
         const out = validatorFor(type)(withoutAt(f, path));
-        // A union without the one arm it carries is no answer.
+        // A union without the one arm it carries is no answer, unless fields beside its arms
+        // make it one with no arm.
         const lastArm =
+          !beside &&
           path.length === 1 &&
           arms.has(path[0] as string) &&
           Object.hasOwn(f as object, path[0] as string);
@@ -238,6 +244,7 @@ describe("wire fixtures", () => {
       "CeremonyResponse.creation",
       "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
+      "FactorRemovalRequest.passkey",
       "PasskeyRegisteredResponse.none",
       "PasswordChangeRequest.noCurrent",
       "PendingLinkResponse.noCreate",
@@ -256,25 +263,33 @@ describe("wire fixtures", () => {
   it("these are the unions", () => {
     expect([...unions].sort()).toEqual([
       "EnrolmentOutcome",
+      "FactorRemovalRequest",
       "RegistrationOutcome",
       "SecondFactorProof",
       "SignInOutcome",
     ]);
   });
 
-  it.each(unions)("%s: every arm has a fixture, and two arms or none are refused", (type) => {
-    const arms = fieldsOf(type).map((x) => x.name);
-    const named = [...fixtures.keys()].filter((n) => typeOf(n) === type);
-    const bodies = named.map((n) => fixture(n) as Record<string, unknown>);
-    expect(
-      bodies
-        .map((b) => Object.keys(b))
-        .flat()
-        .sort(),
-    ).toEqual([...arms].sort());
-    expect(validatorFor(type)(Object.assign({}, ...bodies))).toBeUndefined();
-    expect(validatorFor(type)({})).toBeUndefined();
-  });
+  it.each(unions)(
+    "%s: every arm has a fixture, two arms are refused, and no arm is refused unless fields beside the arms are sent",
+    (type) => {
+      const rows = fieldsOf(type);
+      const named = [...fixtures.keys()].filter((n) => typeOf(n) === type);
+      const bodies = named.map((n) => fixture(n) as Record<string, unknown>);
+      expect([...new Set(bodies.map((b) => Object.keys(b)).flat())].sort()).toEqual(
+        rows.map((x) => x.name).sort(),
+      );
+      expect(validatorFor(type)(Object.assign({}, ...bodies))).toBeUndefined();
+      const beside = Object.fromEntries(
+        rows.filter((x) => x.arm === undefined).map((x) => [x.name, bodies[0]?.[x.name]]),
+      );
+      if (Object.keys(beside).length === 0) {
+        expect(validatorFor(type)({})).toBeUndefined();
+      } else {
+        expect(validatorFor(type)(beside)).toEqual(beside);
+      }
+    },
+  );
 
   it.each(variants)(
     "%s validates, omits only optional fields, and needs its required ones",

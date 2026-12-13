@@ -256,11 +256,11 @@ func serveRecoveryCodeRegenerate(h *Handler, c *call) error {
 }
 
 func serveTOTPRemove(h *Handler, c *call) error {
-	proof, err := decodeProof(c.w, c.r)
+	rm, err := decodeRemoval(c.w, c.r)
 	if err != nil {
 		return err
 	}
-	if err := h.acct.RemoveTOTP(c.r.Context(), c.client, c.p, proof); err != nil {
+	if err := h.acct.RemoveTOTP(c.r.Context(), c.client, c.p, rm); err != nil {
 		return err
 	}
 	c.done()

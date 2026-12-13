@@ -211,9 +211,11 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 // a proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
 // ErrLastSecondFactor for a user it would leave holding none. A record TOTP
 // no longer reads is removed with no proof, any sent ignored, but only
-// within RecentAuth (access.RequireRecentAuth's answers). The removal
-// commits only on p's live session (ErrSessionGone otherwise).
-func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+// within RecentAuth (access.RequireRecentAuth's answers). The proof is
+// rm.Proof; with rm.EndOtherSessions the same write ends every other session
+// of the user. The removal commits only on p's live session (ErrSessionGone
+// otherwise).
+func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, rm Removal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return err
@@ -233,12 +235,12 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 		return guardErr
 	}
 	usable := s.totpOn(r)
-	pr, err := s.totpRemovalProof(ctx, r, c, p, u, proof, usable)
+	pr, err := s.totpRemovalProof(ctx, r, c, p, u, rm.Proof, usable)
 	if err != nil {
 		return err
 	}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		return s.removeTOTPIn(ctx, tx, j, r, p, usable, &pr)
+		return s.removeTOTPIn(ctx, tx, j, r, p, usable, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)
 	return err
@@ -246,8 +248,9 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 
 // removeTOTPIn is RemoveTOTP's change on p's live session: the record
 // re-read and the break-glass guard re-run, and while TOTP is usable the
-// second-factor guard re-run and the proof committed, then the deletion.
-func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+// second-factor guard re-run and the proof committed, then the deletion and
+// with endOthers the user's other sessions.
+func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, usable bool, pr *proven, endOthers bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	gone := credential{method: access.MethodTOTP}
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
@@ -267,7 +270,10 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 			return commitErr
 		}
 	}
-	return s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p)))
+	if err := s.deleteTOTPIn(ctx, tx, j, cur, eventActor(As(p))); err != nil || !endOthers {
+		return err
+	}
+	return s.endOtherSessionsIn(ctx, tx, j, p)
 }
 
 // totpRemovalProof is RemoveTOTP's admission of u's removal: while TOTP is

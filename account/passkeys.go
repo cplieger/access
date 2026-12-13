@@ -429,9 +429,11 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 // removal that leaves no method able to sign the user in now
 // ErrLastMethod, and one the second-factor guard refuses
 // ErrLastSecondFactor, each with nothing written or counted. While the
-// user holds a second factor it takes proof (verifyProof's answers). The
-// removal commits only on p's live session (ErrSessionGone otherwise).
-func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+// user holds a second factor it takes rm.Proof (verifyProof's answers).
+// With rm.EndOtherSessions the same write ends every other session of the
+// user. The removal commits only on p's live session (ErrSessionGone
+// otherwise).
+func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, rm Removal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return err
@@ -450,12 +452,12 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 	}
 	var pr proven
 	if held {
-		if pr, err = s.verifyProof(ctx, r, c, p, u, proof); err != nil {
+		if pr, err = s.verifyProof(ctx, r, c, p, u, rm.Proof); err != nil {
 			return err
 		}
 	}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr)
+		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)
 	return err
@@ -463,9 +465,9 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 
 // removePasskeyIn is RemovePasskey's change: the guards and the factor held
 // re-read in tx on p's live session, the proof committed, then the removal
-// and its entry. A factor bound since the pre-check, which took no proof,
-// refuses.
-func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, gone credential, held bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+// and its entry, then with endOthers the user's other sessions. A factor
+// bound since the pre-check, which took no proof, refuses.
+func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, gone credential, held bool, pr *proven, endOthers bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err
@@ -483,6 +485,9 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 		return delErr
 	}
 	j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: cur.ID, PasskeyID: gone.passkeyID, Actor: eventActor(As(p))})
+	if endOthers {
+		return s.endOtherSessionsIn(ctx, tx, j, p)
+	}
 	return nil
 }
 

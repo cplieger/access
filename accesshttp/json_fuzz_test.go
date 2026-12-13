@@ -22,8 +22,8 @@ const fuzzCodeHeader = "X-Test-Code"
 // specBodyCap is the JSON body cap, the oracle maxBodyBytes must meet.
 const specBodyCap = 4 << 10
 
-// proofBodyCap is a SecondFactorProof body's cap: it may carry a WebAuthn
-// assertion, whose cap is access.MaxPasskeyResponseBytes.
+// proofBodyCap is the cap of a body that may carry a WebAuthn assertion, a
+// SecondFactorProof or a FactorRemovalRequest: access.MaxPasskeyResponseBytes.
 const proofBodyCap = 64 << 10
 
 // jsonFuzz serves bodies on every route decodeJSON reads, as a principal
@@ -64,7 +64,7 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 			z.routes = append(z.routes, rt)
 			z.fixtures[rt.Name] = censusBody(tb, rt)
 			z.caps[rt.Name] = specBodyCap
-			if rt.Request == reflect.TypeFor[SecondFactorProof]() {
+			if rt.Request == reflect.TypeFor[SecondFactorProof]() || rt.Request == reflect.TypeFor[FactorRemovalRequest]() {
 				z.caps[rt.Name] = proofBodyCap
 			}
 		}

@@ -88,6 +88,17 @@ type SecondFactorProof struct {
 	Assertion json.RawMessage `json:"assertion,omitempty" arm:"passkey"`
 }
 
+// FactorRemovalRequest is authTOTPRemove's and authPasskeyRemove's body: a
+// SecondFactorProof, in which exactly one arm is set, beside
+// EndOtherSessions, which ends every other session of the user in the
+// removal's write. An absent body, or {}, is no proof.
+type FactorRemovalRequest struct {
+	Code             string          `json:"code,omitempty" arm:"code"`
+	Ceremony         string          `json:"ceremony,omitempty" arm:"passkey"`
+	Assertion        json.RawMessage `json:"assertion,omitempty" arm:"passkey"`
+	EndOtherSessions bool            `json:"end_other_sessions,omitempty"`
+}
+
 // RegistrationResponseJSON is a passkey registration finish's body, the
 // browser's PublicKeyCredential.toJSON() (WebAuthn Level 3 §5.1.8);
 // binary members are base64url strings. Members access does not read are
