@@ -33,6 +33,7 @@ const (
 	EventUserEnabled         EventKind = "user_enabled"
 	EventUserDeleted         EventKind = "user_deleted"
 	EventRoleChanged         EventKind = "role_changed"
+	EventUserRenamed         EventKind = "user_renamed"
 	EventUserCreated         EventKind = "user_created"
 	EventInviteIssued        EventKind = "invite_issued"
 	EventInviteRevoked       EventKind = "invite_revoked"
@@ -134,6 +135,7 @@ var eventKinds = [...]struct {
 	{EventUserEnabled, LogClassChange, AudienceAccounts},
 	{EventUserDeleted, LogClassChange, AudienceAccounts},
 	{EventRoleChanged, LogClassChange, AudienceAccounts},
+	{EventUserRenamed, LogClassChange, AudienceAccounts},
 	{EventUserCreated, LogClassChange, AudienceAccounts},
 	{EventInviteIssued, LogClassChange, AudienceAccounts},
 	{EventInviteRevoked, LogClassChange, AudienceAccounts},

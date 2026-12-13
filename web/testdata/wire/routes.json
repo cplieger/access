@@ -8411,7 +8411,7 @@
     "class": "recent_auth",
     "scope": "",
     "resend": "converging",
-    "doc": "Changes an account's role or whether it is enabled.",
+    "doc": "Changes an account's role, whether it is enabled, or its username.",
     "params": [
       {
         "name": "id",
@@ -8525,6 +8525,22 @@
       },
       {
         "code": "body_too_large",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_invalid",
+        "reasons": [
+          "disallowed_character",
+          "empty",
+          "too_long"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_username_taken",
         "reasons": [
           ""
         ],

@@ -69,6 +69,9 @@
               "name": "created_at"
             },
             {
+              "name": "updated_at"
+            },
+            {
               "name": "methods",
               "fields": [
                 {
@@ -106,6 +109,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "email",
               "optional": true
             },
             {
@@ -249,6 +256,9 @@
           "name": "scopes"
         },
         {
+          "name": "lineage_ids"
+        },
+        {
           "name": "id"
         },
         {
@@ -292,6 +302,9 @@
     },
     {
       "name": "scopes"
+    },
+    {
+      "name": "lineage_ids"
     },
     {
       "name": "id"
@@ -429,6 +442,9 @@
           "name": "created_at"
         },
         {
+          "name": "updated_at"
+        },
+        {
           "name": "methods",
           "fields": [
             {
@@ -466,6 +482,10 @@
         },
         {
           "name": "display_name",
+          "optional": true
+        },
+        {
+          "name": "email",
           "optional": true
         },
         {
@@ -596,6 +616,18 @@
           "name": "rp_id"
         },
         {
+          "name": "attachment",
+          "values": [
+            "platform",
+            "cross-platform"
+          ],
+          "optional": true
+        },
+        {
+          "name": "transports",
+          "optional": true
+        },
+        {
           "name": "id"
         },
         {
@@ -627,6 +659,18 @@
     },
     {
       "name": "rp_id"
+    },
+    {
+      "name": "attachment",
+      "values": [
+        "platform",
+        "cross-platform"
+      ],
+      "optional": true
+    },
+    {
+      "name": "transports",
+      "optional": true
     },
     {
       "name": "id"
@@ -857,6 +901,9 @@
               "name": "created_at"
             },
             {
+              "name": "updated_at"
+            },
+            {
               "name": "methods",
               "fields": [
                 {
@@ -894,6 +941,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "email",
               "optional": true
             },
             {
@@ -1280,6 +1331,9 @@
               "name": "created_at"
             },
             {
+              "name": "updated_at"
+            },
+            {
               "name": "methods",
               "fields": [
                 {
@@ -1317,6 +1371,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "email",
               "optional": true
             },
             {
@@ -1411,6 +1469,9 @@
           "name": "created_at"
         },
         {
+          "name": "updated_at"
+        },
+        {
           "name": "methods",
           "fields": [
             {
@@ -1448,6 +1509,10 @@
         },
         {
           "name": "display_name",
+          "optional": true
+        },
+        {
+          "name": "email",
           "optional": true
         },
         {
@@ -1641,11 +1706,18 @@
     {
       "name": "enabled",
       "optional": true
+    },
+    {
+      "name": "username",
+      "optional": true
     }
   ],
   "UserView": [
     {
       "name": "created_at"
+    },
+    {
+      "name": "updated_at"
     },
     {
       "name": "methods",
@@ -1685,6 +1757,10 @@
     },
     {
       "name": "display_name",
+      "optional": true
+    },
+    {
+      "name": "email",
       "optional": true
     },
     {

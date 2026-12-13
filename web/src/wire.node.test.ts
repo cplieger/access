@@ -16,6 +16,7 @@ import {
 } from "./test-helpers/wire.js";
 import type { WireField } from "./test-helpers/wire.js";
 import {
+  ATTACHMENTS,
   AUDIT_KINDS,
   CODES,
   EVENT_KINDS,
@@ -412,6 +413,7 @@ describe("value sets", () => {
     ROLES,
     METHODS,
     TOKEN_PURPOSES,
+    ATTACHMENTS,
     LOG_CLASSES,
     HTTPS_FEATURES,
     SSO_MODES,

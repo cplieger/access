@@ -93,7 +93,7 @@ A registration's finish follows the registration steps of WebAuthn section 7.1:
 
 Registration asks for a discoverable credential, sending `residentKey: "required"` and, for older clients that read only the earlier member, `requireResidentKey: true`, and it requires user verification. An authenticator that reports no `credProps` output is accepted, and the check reads the client extension results, so forward them from the browser for it to work.
 
-The record keeps the credential ID, the key's bytes as received, the 16-byte AAGUID from the authenticator data, the sign count, the flags octet, the transports and the attachment. Up to 8 transports are kept, each 1 to 32 bytes with no comma; an attachment other than `platform` or `cross-platform` is stored empty. Under WebAuthn Level 3 the browser no longer zeroes the AAGUID under `none` conveyance, but nothing attests it. Your store's `CreatePasskey` refuses a credential ID already registered to any user.
+The record keeps the credential ID, the key's bytes as received, the 16-byte AAGUID from the authenticator data, the sign count, the flags octet, the transports and the attachment. Up to 8 transports are kept, each 1 to 32 bytes with no comma; an attachment other than `platform` or `cross-platform` is stored empty. The passkey list (`PasskeyView`) answers them as `transports`, in the order the client reported them, and `attachment`, each left out when the client reported none. Under WebAuthn Level 3 the browser no longer zeroes the AAGUID under `none` conveyance, but nothing attests it. Your store's `CreatePasskey` refuses a credential ID already registered to any user.
 
 ## What sign-in checks
 

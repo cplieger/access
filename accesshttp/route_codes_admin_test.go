@@ -69,6 +69,8 @@ func adminScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{update, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(update, aliceID, enable))
 	out[scenarioKey{update, access.CodeInvalidBody}] = scenario{arrange: byRoot(update, aliceID, `{}`)}
 	out[scenarioKey{update, access.CodeNotFound}] = scenario{arrange: byRoot(update, missing, enable)}
+	out[scenarioKey{update, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(update, aliceID, `{"username":""}`)}
+	out[scenarioKey{update, access.CodeUsernameTaken}] = scenario{arrange: byRoot(update, aliceID, `{"username":"root"}`)}
 	out[scenarioKey{del, access.CodeForbidden}] = byAlice(del, "")
 	out[scenarioKey{del, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(del, aliceID, ""))
 	out[scenarioKey{del, access.CodeNotFound}] = scenario{arrange: byRoot(del, missing, "")}

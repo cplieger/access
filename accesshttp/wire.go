@@ -3,6 +3,8 @@ package accesshttp
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -221,8 +223,9 @@ type NewUserRequest struct {
 
 // UserUpdateRequest is authAdminUserUpdate's body.
 type UserUpdateRequest struct {
-	Role    *access.Role `json:"role,omitempty"`
-	Enabled *bool        `json:"enabled,omitempty"`
+	Role     *access.Role `json:"role,omitempty"`
+	Enabled  *bool        `json:"enabled,omitempty"`
+	Username *string      `json:"username,omitempty"`
 }
 
 // OwnerRequest is authAdminOwner's body.
@@ -295,11 +298,15 @@ type PasswordLengthView struct {
 // UserView is one user.
 type UserView struct {
 	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Methods is the user's sign-in methods; set on the admin list only.
 	Methods     *UserMethodsView `json:"methods,omitempty"`
 	Username    string           `json:"username"`
 	DisplayName string           `json:"display_name,omitempty"`
-	Role        access.Role      `json:"role"`
+	// Email is the address the identity provider verified; absent for one
+	// it did not and for a local account.
+	Email string      `json:"email,omitempty"`
+	Role  access.Role `json:"role"`
 	// KeyLineage is account.ListedUser.KeyLineage; set on the admin list only.
 	KeyLineage []int64 `json:"key_lineage,omitempty"`
 	ID         int64   `json:"id"`
@@ -534,11 +541,16 @@ type PasskeyView struct {
 	Name       string    `json:"name"`
 	// RPID is the relying-party ID the passkey was registered against; one
 	// that differs from the current RP's ID cannot sign in.
-	RPID           string `json:"rp_id"`
-	ID             int64  `json:"id"`
-	BackupEligible bool   `json:"backup_eligible"`
-	BackedUp       bool   `json:"backed_up"`
-	CloneWarning   bool   `json:"clone_warning,omitempty"`
+	RPID string `json:"rp_id"`
+	// Attachment and Transports are what the client reported at
+	// registration (WebAuthn L3 §5.4.5, §5.8.4); each is absent when it
+	// reported none.
+	Attachment     access.AuthenticatorAttachment `json:"attachment,omitempty"`
+	Transports     []string                       `json:"transports,omitempty"`
+	ID             int64                          `json:"id"`
+	BackupEligible bool                           `json:"backup_eligible"`
+	BackedUp       bool                           `json:"backed_up"`
+	CloneWarning   bool                           `json:"clone_warning,omitempty"`
 	// Removable is whether authPasskeyRemove would remove it; false where
 	// the last-method or the second-factor guard would refuse.
 	Removable bool `json:"removable"`
@@ -608,6 +620,7 @@ type KeyView struct {
 	Prefix        string    `json:"prefix"`
 	Suffix        string    `json:"suffix"`
 	Scopes        []string  `json:"scopes"`
+	LineageIDs    []int64   `json:"lineage_ids"` // access.Key.LineageIDs
 	ID            int64     `json:"id"`
 	UserID        int64     `json:"user_id"`
 	ParentKeyID   int64     `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
@@ -736,6 +749,8 @@ func userView(u *access.User) UserView {
 		OIDCLinked:  !u.OIDC.IsZero(),
 		Owner:       u.Owner,
 		CreatedAt:   u.CreatedAt,
+		UpdatedAt:   u.UpdatedAt,
+		Email:       u.Email,
 	}
 }
 
@@ -756,10 +771,14 @@ func listedUserView(l *account.ListedUser) UserView {
 
 func passkeyView(pk *account.Passkey) PasskeyView {
 	p := &pk.Credential
-	return PasskeyView{
-		ID: p.ID, Name: p.Name, RPID: p.RPID, CreatedAt: p.CreatedAt, LastUsedAt: p.LastUsedAt,
+	v := PasskeyView{
+		ID: p.ID, Name: p.Name, RPID: p.RPID, CreatedAt: p.CreatedAt, LastUsedAt: p.LastUsedAt, Attachment: p.Attachment,
 		BackupEligible: p.BackupEligible, BackedUp: p.BackupState, CloneWarning: p.CloneWarning, Removable: pk.Removable,
 	}
+	if p.Transport != "" {
+		v.Transports = strings.Split(p.Transport, ",")
+	}
+	return v
 }
 
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
@@ -787,7 +806,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 	v := KeyView{
 		ID: k.ID, UserID: k.UserID, Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
 		Scopes: append([]string{}, k.Scopes...), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
-		ParentKeyID: k.ParentKeyID(),
+		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs),
 	}
 	if k.PreviousSecretUsable(now) {
 		v.PreviousUntil = k.PreviousUntil

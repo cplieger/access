@@ -129,7 +129,7 @@ One request at a time verifies a name's temporary password, so two correct entri
 
 ## Notifications
 
-NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else. access stores no address and sends nothing. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
+NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an authenticator is bound, when an account is recovered and when a recovery code is replaced, and the security standard's [rule 6.8](app-security-standard.md#recovery) adds a single sign-on link or unlink, a key's creation or rotation, and an end of the person's sessions or account by someone else; ASVS 5.0 V6.3.7 adds a change of the username. access stores no address and sends nothing. The security log is the local record, and `Config.OnEvent` is where an app with a channel, such as email or a push service, sends the notice. Send one on each of these kinds:
 
 - `password_set`, `password_changed`, `password_removed`
 - `totp_added`, `totp_replaced`, `totp_removed`
@@ -139,6 +139,6 @@ NIST SP 800-63B-4 section 4.6 requires telling the account's holder when an auth
 - `temporary_password_set`, `temporary_password_used`, `temporary_password_withdrawn`
 - `oidc_linked`, `oidc_unlinked`
 - `key_minted`, `key_rotated`
-- `user_sessions_revoked`, `session_revoked`, `user_disabled` and `role_changed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A role change ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `role_synced`, whose sessions the person's own single sign-on sign-in ends.
+- `user_sessions_revoked`, `session_revoked`, `user_disabled`, `role_changed` and `user_renamed` when someone other than the person caused them: the entry's `Actor.UserID` is another user's, or `Actor.OutOfBand` names the admin channel, or the entry is the `user_sessions_revoked` whose `Detail` is `second_factor_rule`, which an owner's change of the rule caused. A role change ends every session of the person and names them in its own entry, with no `user_sessions_revoked` beside it. Compare the actor with the entry's `UserID`: an entry whose actor is the person needs no notice, and neither does one with no actor that the person's own sign-in journals, such as the end of a session past `Rules.MaxSessionsPerUser`, or `role_synced`, whose sessions the person's own single sign-on sign-in ends.
 
 An app with no channel does not meet NIST SP 800-63B-4 section 4.6.

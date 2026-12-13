@@ -21,6 +21,8 @@ export const METHODS = [
 ] as const;
 /** @internal Go's TokenPurpose constants. */
 export const TOKEN_PURPOSES = ["setup", "invite"] as const;
+/** @internal Go's AuthenticatorAttachment constants (WebAuthn L3 §5.4.5). */
+export const ATTACHMENTS = ["platform", "cross-platform"] as const;
 
 // An open set (types.go: Method, Role, TokenPurpose): the server may send an app-defined
 // value beside Go's constants, so a switch over one needs a default arm.
@@ -270,10 +272,12 @@ export const parseNewUserRequest: Validator<NewUserRequest> = object({
 export interface UserUpdateRequest {
   readonly role?: Role;
   readonly enabled?: boolean;
+  readonly username?: string;
 }
 export const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
   role: opt(role),
   enabled: opt(bool),
+  username: opt(str),
 });
 
 export interface TokenRequest {
@@ -595,16 +599,21 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   waiting_approval: req(bool),
 });
 
-/** key_lineage and methods are set on the admin list only. */
+/**
+ * key_lineage and methods are set on the admin list only. email is the
+ * address the identity provider verified, absent otherwise.
+ */
 export interface UserView {
   readonly id: number;
   readonly username: string;
   readonly display_name?: string;
+  readonly email?: string;
   readonly role: Role;
   readonly enabled: boolean;
   readonly oidc_linked: boolean;
   readonly owner: boolean;
   readonly created_at: string;
+  readonly updated_at: string;
   readonly key_lineage?: readonly number[];
   readonly methods?: UserMethodsView;
 }
@@ -612,11 +621,13 @@ export const parseUserView: Validator<UserView> = object({
   id: req(id),
   username: req(str),
   display_name: opt(str),
+  email: opt(str),
   role: req(role),
   enabled: req(bool),
   oidc_linked: req(bool),
   owner: req(bool),
   created_at: req(time),
+  updated_at: req(time),
   key_lineage: opt(ids),
   methods: opt(parseUserMethodsView),
 });
@@ -1005,6 +1016,9 @@ export interface PasskeyView {
   readonly backed_up: boolean;
   readonly clone_warning?: boolean;
   readonly rp_id: string;
+  /** What the client reported at registration; absent when it reported none. */
+  readonly attachment?: (typeof ATTACHMENTS)[number];
+  readonly transports?: readonly string[];
   /** removePasskey would remove it. */
   readonly removable: boolean;
 }
@@ -1017,6 +1031,8 @@ export const parsePasskeyView: Validator<PasskeyView> = object({
   backed_up: req(bool),
   clone_warning: opt(bool),
   rp_id: req(str),
+  attachment: opt(oneOf(...ATTACHMENTS)),
+  transports: opt(strings),
   removable: req(bool),
 });
 
@@ -1074,6 +1090,8 @@ export interface KeyView {
   readonly prefix: string;
   readonly suffix: string;
   readonly scopes: readonly string[];
+  /** The key's ancestor path, root first and its own ID last. */
+  readonly lineage_ids: readonly number[];
   readonly created_at: string;
   readonly expires_at?: string;
   readonly last_used_at?: string;
@@ -1088,6 +1106,7 @@ export const parseKeyView: Validator<KeyView> = object({
   prefix: req(str),
   suffix: req(str),
   scopes: req(strings),
+  lineage_ids: req(ids),
   created_at: req(time),
   expires_at: opt(time),
   last_used_at: opt(time),
@@ -1197,6 +1216,7 @@ export const EVENT_KINDS = [
   { kind: "user_enabled", audience: "accounts" },
   { kind: "user_deleted", audience: "accounts" },
   { kind: "role_changed", audience: "accounts" },
+  { kind: "user_renamed", audience: "accounts" },
   { kind: "user_created", audience: "accounts" },
   { kind: "invite_issued", audience: "accounts" },
   { kind: "invite_revoked", audience: "accounts" },

@@ -1031,15 +1031,19 @@ func adminOperations() []operation {
 				},
 			}
 		}},
-		{name: "UpdateUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpSetEnabled}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+		{name: "UpdateUser", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpSetEnabled, account.OpRename}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			target := w.user(t)
+			renamed := w.name("renamed")
 			return opCall{
 				actor: actorOf(p), target: target.ID,
 				run: func(ctx context.Context) error {
-					_, err := w.svc.UpdateUser(ctx, p, target.ID, account.UserChange{Enabled: new(false)})
+					_, err := w.svc.UpdateUser(ctx, p, target.ID, account.UserChange{Enabled: new(false), Username: &renamed})
 					return err
 				},
-				want: events(account.Event{Kind: account.EventUserDisabled, UserID: target.ID, Actor: actorOf(p)}),
+				want: events(
+					account.Event{Kind: account.EventUserRenamed, UserID: target.ID, Actor: actorOf(p)},
+					account.Event{Kind: account.EventUserDisabled, UserID: target.ID, Actor: actorOf(p)},
+				),
 			}
 		}},
 		{name: "SSO", class: classPublic, transport: plainAllowed, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {

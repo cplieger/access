@@ -42,7 +42,7 @@ func serveAdminUserUpdate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	u, err := h.acct.UpdateUser(c.r.Context(), c.p, c.id, account.UserChange{Role: req.Role, Enabled: req.Enabled})
+	u, err := h.acct.UpdateUser(c.r.Context(), c.p, c.id, account.UserChange{Role: req.Role, Enabled: req.Enabled, Username: req.Username})
 	if err != nil {
 		return err
 	}

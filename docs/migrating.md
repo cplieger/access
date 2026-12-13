@@ -117,6 +117,10 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 - Store: a store that implements `account.Store` keeps `OneTimeToken.ID`, unique across tokens, and adds `DeleteOneTimeToken`, which deletes and returns the token whose `ID` is `id` and whose `Purpose` is `purpose`, expired or not, and answers `account.ErrNotFound` with nothing deleted when no such token exists or `id` is empty. `accesstest.StoreContract` checks it under rules 4 and 6 (`rule_04_uniqueness/token_id`, `rule_06_scoping/delete_by_id`).
 
+### 23. Decide `OpRename` in your Policy
+
+`account.UserChange` gains `Username`, which `UpdateUser` decides under the new `account.OpRename` with the account as `Target`. A custom `account.Policy` answers `OpRename`; one that answers an unknown operation with a refusal refuses every rename. To rename an account over HTTP, send `username` in `UserUpdateRequest`.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

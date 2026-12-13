@@ -111,9 +111,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	created := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	user := &access.User{
 		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, Owner: true,
-		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created,
+		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created, UpdatedAt: created.Add(time.Minute), Email: "alice@example.com",
 	}
-	wantUser := UserView{ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true, CreatedAt: created}
+	wantUser := UserView{
+		ID: 7, Username: "alice", DisplayName: "Alice", Email: "alice@example.com", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
+		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
+	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used key has no live previous secret.
 	unsetByDesign := []string{
@@ -156,11 +159,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantListed.KeyLineage = []int64{3, 5}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
-		BackupEligible: true, BackupState: true, CloneWarning: true,
+		BackupEligible: true, BackupState: true, CloneWarning: true, Transport: "usb,nfc", Attachment: access.AttachmentCrossPlatform,
 	}, Removable: true}
 	wantPasskey := PasskeyView{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
 		BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
+		Transports: []string{"usb", "nfc"}, Attachment: access.AttachmentCrossPlatform,
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
@@ -188,7 +192,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	wantKey := KeyView{
 		ID: 5, UserID: 7, Username: "alice", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
-		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3,
+		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5},
 	}
 	rotated := key
 	rotated.LastUsedAt = time.Time{}
@@ -287,7 +291,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Passkey{Credential: access.PasskeyCredential{CloneWarning: true}}, PasskeyView{CloneWarning: true}, "clone_warning"},
 			{account.Passkey{Removable: true}, PasskeyView{Removable: true}, "removable"},
 		} {
-			if got := passkeyView(&tc.in); got != tc.want {
+			if got := passkeyView(&tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("%s: view %+v, want %+v", tc.name, got, tc.want)
 			}
 		}

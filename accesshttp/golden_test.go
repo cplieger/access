@@ -67,12 +67,13 @@ var (
 	goldenLater = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
 	goldenRole  = access.RoleAdmin
 	goldenTrue  = true
+	goldenName  = "carol"
 )
 
 func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
-		CreatedAt: goldenTime, KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
+		CreatedAt: goldenTime, UpdatedAt: goldenLater, Email: "alice@example.com", KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
@@ -92,6 +93,7 @@ func goldenKey() KeyView {
 	return KeyView{
 		ID: 5, UserID: 7, Username: "alice", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
 		CreatedAt: goldenTime, ExpiresAt: goldenLater, LastUsedAt: goldenTime, PreviousUntil: goldenLater, ParentKeyID: 3,
+		LineageIDs: []int64{3, 5},
 	}
 }
 
@@ -143,7 +145,7 @@ func fixtures() []fixture {
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresInDays: 30}},
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob", Role: access.RoleUser}},
-		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue}},
+		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
@@ -194,10 +196,12 @@ func fixtures() []fixture {
 		{name: "PasskeyView", value: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
 			BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
+			Attachment: access.AttachmentCrossPlatform, Transports: []string{"usb", "nfc"},
 		}},
 		{name: "PasskeyRegisteredResponse", value: PasskeyRegisteredResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS", Passkey: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
 			BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
+			Attachment: access.AttachmentCrossPlatform, Transports: []string{"usb", "nfc"},
 		}}},
 		{name: "PasskeyRegisteredResponse.none", absent: "recovery_code", value: PasskeyRegisteredResponse{Passkey: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime,

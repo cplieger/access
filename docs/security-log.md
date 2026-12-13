@@ -43,6 +43,7 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `key_rotated` | change | `RotateAPIKey`, naming the key and its user. The end of the overlap appends nothing: it happens when a route admits a request carrying the new secret, and the key list shows it |
 | `key_revoked` | change | one per key: `RevokeAPIKey` and `RevokeAnyAPIKey`, with the keys minted below the revoked key. A `RevokeAnyAPIKey` by `account.OutOfBand(channel)` names that channel in `Event.Actor.OutOfBand`; a disable through `UpdateUser`; `DeleteUser`; `SetTemporaryPassword` and `AdminRelinkOIDC` unless `KeepKeys`; and, only when `Rules.RevokeKeysOnCredentialChange` is set, `SetPassword`. Removing a password and adding or removing a passkey revoke no key |
 | `role_changed`, `user_disabled`, `user_enabled` | change | `UpdateUser` |
+| `user_renamed` | change | `UpdateUser` changing the username. The entry names the account by its ID and holds neither name |
 | `user_approved` | change | `UpdateUser` enabling an account that waits for approval, in place of `user_enabled` |
 | `registration_expired` | change | the sweep, for each account that waited for approval longer than 30 days (`account.WaitingRegistrationLifetime`), which it deletes with everything `DeleteUser` deletes, freeing its name |
 | `user_deleted` | change | `DeleteUser` |
@@ -65,7 +66,7 @@ These are left out, each for its reason:
 - Reads, such as the user, session and key lists, `SecurityLog` itself, `UsableMethods` and the pending-link read `PendingOIDC`. They change nothing.
 - Admission checks and accessors such as `RequireRecentAuth`, `RequireKeyScope` and `RequireKeyPermission`. None of them writes the store.
 - The begin step of a passkey ceremony, which writes only the in-memory pending cache.
-- Renaming a passkey or a session, and changing a display name. They change display text only, and an entry keeps the label it was written with.
+- Renaming a passkey, a session or an API key, and changing a display name. They change display text only, and an entry keeps the label it was written with.
 - Failed sign-in attempts, as the next section explains.
 - Expired sessions. The sweep still sends `EventSessionsExpired` to `OnEvent`, with `Seq` 0, and logs nothing: expiry is nobody's act, and each session's deadlines were fixed when it was created.
 - The expiry of tokens and passkey ceremonies, which is housekeeping.

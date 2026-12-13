@@ -13,6 +13,9 @@ import (
 type UserChange struct {
 	Role    *access.Role // empty is access.RoleUser
 	Enabled *bool
+	// Username is the new name, under the creation paths' username rule; a
+	// name another user holds is ErrUsernameTaken.
+	Username *string
 }
 
 // UserFilter narrows Users; the zero value lists every user.
@@ -164,28 +167,38 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 	return lineage
 }
 
-// UpdateUser changes a user's role, enabled state or both (neither is
-// ErrNoChange) for an admin or a ManageUsersScope key and returns the committed
-// user. Policy asks OpSetRole, then OpSetEnabled under the new role, before
-// ErrNotFound. A key acts on RoleUser only (admin_target) and enables only with
-// its current secret (key_retiring). Enabling an owner needs its break-glass
-// path (owner_needs_break_glass). A role change ends the sessions, a disable
-// the keys and key-issued tokens too; an enable restores none and approves a
-// waiting user. A user left usable loses any Dormant temporary password.
+// UpdateUser sets any of ch's fields (none is ErrNoChange) for an admin or a
+// ManageUsersScope key and returns the committed user. Policy asks OpSetRole,
+// OpSetEnabled under the new role, then OpRename, before ErrNotFound; a bad
+// name is a *UsernameError before any store call, a taken one ErrUsernameTaken.
+// A key acts on RoleUser only (admin_target) and enables only with its current
+// secret (key_retiring); enabling an owner needs its break-glass path. A role
+// change ends the sessions, a disable the keys and their tokens too; a rename
+// keeps every credential. A user left usable loses any Dormant temporary password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
 		return nil, err
 	}
 	op := OpSetEnabled
-	if ch.Role != nil {
+	switch {
+	case ch.Role != nil:
 		op = OpSetRole
+	case ch.Enabled == nil:
+		op = OpRename
 	}
 	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
 		return nil, admitErr
 	}
-	if ch.Role == nil && ch.Enabled == nil {
+	if ch.Role == nil && ch.Enabled == nil && ch.Username == nil {
 		return nil, ErrNoChange
+	}
+	if ch.Username != nil {
+		name, nameErr := canonicalUsername(*ch.Username)
+		if nameErr != nil {
+			return nil, nameErr
+		}
+		ch.Username = &name
 	}
 	var res userUpdate
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
@@ -214,6 +227,7 @@ type userUpdate struct {
 	sessions                  []string
 	keys                      []int64
 	roleChanged, enabledMoved bool
+	renamed                   bool
 	approved                  bool // the enable approved a waiting registration
 	usable                    bool // the stored mode keeps none of the changed user's local methods dormant
 }
@@ -258,8 +272,8 @@ func (s *Service) updateUser(ctx context.Context, tx Tx, j *journal, r opRules, 
 }
 
 // authorizeChange asks OpSetRole for a set role, then OpSetEnabled for a
-// set enabled state on users with that role applied, each under the owner
-// protections.
+// set enabled state on users with that role applied, then OpRename for a set
+// username, each under the owner protections.
 func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *access.User, users []access.User, userID int64, ch UserChange) error { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
 	if ch.Role != nil {
 		role := cmp.Or(*ch.Role, access.RoleUser)
@@ -273,10 +287,15 @@ func (s *Service) authorizeChange(ctx context.Context, actor Actor, target *acce
 			}
 		}
 	}
-	if ch.Enabled == nil {
+	if ch.Enabled != nil {
+		if err := s.authorizeOwned(ctx, &Decision{Op: OpSetEnabled, Actor: actor, Target: target, Enabled: *ch.Enabled, Users: users}); err != nil {
+			return err
+		}
+	}
+	if ch.Username == nil {
 		return nil
 	}
-	return s.authorizeOwned(ctx, &Decision{Op: OpSetEnabled, Actor: actor, Target: target, Enabled: *ch.Enabled, Users: users})
+	return s.authorizeOwned(ctx, &Decision{Op: OpRename, Actor: actor, Target: target, Users: users})
 }
 
 // authorizeOwned is authorize, then ownerGuard on the allowed d.
@@ -294,9 +313,13 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
 	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
+	res.renamed = ch.Username != nil && *ch.Username != target.Username
 	res.user = target.Clone()
-	if !res.roleChanged && !res.enabledMoved {
+	if !res.roleChanged && !res.enabledMoved && !res.renamed {
 		return nil
+	}
+	if res.renamed {
+		target.Username = *ch.Username
 	}
 	if res.roleChanged {
 		target.Role = cmp.Or(*ch.Role, access.RoleUser)
@@ -312,9 +335,14 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	target.UpdatedAt = s.now()
 	endRecoveries(target)
 	if err := tx.UpdateUser(ctx, target); err != nil {
-		return err
+		return refusedBy(err, ErrUsernameTaken)
 	}
 	res.user = target.Clone()
+	if res.renamed {
+		if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), target.Username), countedMethods); err != nil {
+			return err
+		}
+	}
 	disabled := res.enabledMoved && !target.Enabled
 	if err := revokeForChange(ctx, tx, target.ID, disabled, res); err != nil {
 		return err
@@ -358,12 +386,16 @@ func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, re
 	return err
 }
 
-// addUserUpdate adds an UpdateUser's entries: the role change with the new
-// role, then the disable with its sessions and one EventKeyRevoked per key,
-// or the re-enable. A role change alone carries the sessions it revoked.
+// addUserUpdate adds an UpdateUser's entries: the rename, the role change
+// with the new role, then the disable with its sessions and one
+// EventKeyRevoked per key, or the re-enable. A role change alone carries the
+// sessions it revoked.
 func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res *userUpdate) {
 	at := s.now()
 	disabled := res.enabledMoved && !res.user.Enabled
+	if res.renamed {
+		j.add(Event{Kind: EventUserRenamed, At: at, UserID: userID, Actor: actor})
+	}
 	if res.roleChanged {
 		ev := Event{Kind: EventRoleChanged, At: at, UserID: userID, Role: res.user.Role, Actor: actor}
 		if !disabled {
