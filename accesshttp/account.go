@@ -19,6 +19,7 @@ type accountAPI interface {
 	AdminScope() string
 	ManageUsersScope() string
 	CreateKeysScope() string
+	OwnerCodes() []access.Code
 	RequireRecentAuth(p access.Principal) error
 	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyScope(p access.Principal, scope string) error

@@ -275,6 +275,7 @@ type routeSpec struct {
 	limited                  bool // its admission charges the IP's request window before anything else
 	plainOK                  bool // Descriptor.PlainHTTP
 	fullSignIn               bool // Descriptor.FullSignIn
+	firstOwner               bool // it may create the first owner, under account.Config.FirstOwner
 }
 
 // Names more than one spec shares, and the callback's, which the query
@@ -292,7 +293,7 @@ func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
 // specs is every route, in Routes order.
 var specs = []routeSpec{
 	{name: "authState", method: http.MethodGet, path: "/state", doc: "Answers what the sign-in screen offers: setup, the sign-in methods and what needs HTTPS.", success: http.StatusOK, class: ClassPublic, passive: true, response: typeOf[StateResponse](), op: "State", serve: serveState, plainOK: true},
-	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword, resend: ResendSingleUse},
+	{name: "authSetupPassword", method: http.MethodPost, path: "/setup/password", doc: "Creates the first account with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[SetupPasswordRequest](), response: typeOf[SignInOutcome](), tokenBody: true, op: "SetupWithPassword", audit: auditSetup, serve: serveSetupPassword, resend: ResendSingleUse, firstOwner: true},
 	{name: "authLoginPassword", method: http.MethodPost, path: "/login/password", doc: "Signs in with a password and answers a session or a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[LoginRequest](), response: typeOf[SignInOutcome](), op: "PasswordLogin", audit: auditLogin, serve: serveLoginPassword, resend: ResendCreatesRevocable},
 	{name: "authLoginCode", method: http.MethodPost, path: "/login/code", doc: "Completes a pending sign-in with an authenticator app code.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[SignInOutcome](), op: "SignInWithCode", audit: auditLogin, serve: serveLoginCode, resend: ResendSingleUse},
 	{name: "authLoginSecondPasskeyBegin", method: http.MethodPost, path: "/login/second-passkey/begin", doc: "Starts the passkey assertion that completes a pending sign-in.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SecondFactorPasskeyBegin", serve: serveLoginSecondPasskeyBegin, resend: ResendReplacesSecret},
@@ -302,9 +303,9 @@ var specs = []routeSpec{
 	{name: "authLoginSetPasskeyBegin", method: http.MethodPost, path: "/login/set-passkey/begin", doc: "Starts the passkey registration that replaces a temporary password.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "SetCredentialPasskeyBegin", serve: serveLoginSetPasskeyBegin, resend: ResendReplacesSecret},
 	{name: "authLoginSetPasskeyFinish", method: http.MethodPost, path: "/login/set-passkey/finish", doc: "Finishes the passkey registration that replaces a temporary password and answers the credential set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[SignInOutcome](), op: "SetCredentialPasskeyFinish", audit: auditLogin, serve: serveLoginSetPasskeyFinish, resend: ResendSingleUse},
 	{name: "authPendingTOTPBegin", method: http.MethodPost, path: "/pending/totp/begin", doc: "Draws an authenticator app secret for a pending sign-in to enrol.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[PendingTOTPBeginResponse](), op: "PendingTOTPBegin", serve: servePendingTOTPBegin, resend: ResendReplacesSecret},
-	{name: "authPendingTOTPFinish", method: http.MethodPost, path: "/pending/totp/finish", doc: "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[EnrolmentOutcome](), op: "PendingTOTPFinish", audit: auditLogin, serve: servePendingTOTPFinish, resend: ResendSingleUse},
+	{name: "authPendingTOTPFinish", method: http.MethodPost, path: "/pending/totp/finish", doc: "Enrols a pending sign-in's authenticator app with its first code and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, request: typeOf[CodeRequest](), response: typeOf[EnrolmentOutcome](), op: "PendingTOTPFinish", audit: auditLogin, serve: servePendingTOTPFinish, resend: ResendSingleUse, firstOwner: true},
 	{name: "authPendingPasskeyBegin", method: http.MethodPost, path: "/pending/passkey/begin", doc: "Starts the passkey registration a pending sign-in enrols.", success: http.StatusOK, class: ClassPublic, request: typeOf[TicketRequest](), response: typeOf[CeremonyResponse](), op: "PendingPasskeyBegin", serve: servePendingPasskeyBegin, resend: ResendReplacesSecret},
-	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish, resend: ResendSingleUse},
+	{name: "authPendingPasskeyFinish", method: http.MethodPost, path: "/pending/passkey/finish", doc: "Finishes a pending sign-in's passkey registration and signs in, or answers a temporary password's replacement set, with no session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyRegistration, response: typeOf[EnrolmentOutcome](), op: "PendingPasskeyFinish", audit: auditLogin, serve: servePendingPasskeyFinish, resend: ResendSingleUse, firstOwner: true},
 	{name: "authLoginPasskeyBegin", method: http.MethodPost, path: "/login/passkey/begin", doc: "Starts a passkey sign-in.", success: http.StatusOK, class: ClassPublic, response: typeOf[CeremonyResponse](), op: "PasskeyLoginBegin", serve: serveLoginPasskeyBegin, resend: ResendConverging},
 	{name: "authLoginPasskeyFinish", method: http.MethodPost, path: "/login/passkey/finish", doc: "Finishes a passkey sign-in and answers the session.", success: http.StatusOK, class: ClassPublic, cer: ceremonyAssertion, response: typeOf[SignedInResponse](), op: "PasskeyLoginFinish", audit: auditLogin, serve: serveLoginPasskeyFinish, resend: ResendSingleUse},
 	{name: "authLogout", method: http.MethodPost, path: "/logout", doc: "Ends the presented session and clears its cookie.", success: http.StatusNoContent, class: ClassPublic, op: "Logout", serve: serveLogout, resend: ResendConverging},
@@ -720,7 +721,8 @@ func permission(scope string) (class Class, required string) {
 
 // DescriptorConfig is what a route's Path, access level and codes read:
 // Config's two prefixes and AdmitCodes, and account.Config's three key
-// scopes.
+// scopes and its FirstOwner's OwnerCodes, which join the codes of the
+// routes that may create the first owner.
 type DescriptorConfig struct {
 	Prefix           string
 	OIDCPrefix       string
@@ -728,6 +730,7 @@ type DescriptorConfig struct {
 	ManageUsersScope string
 	CreateKeysScope  string
 	AdmitCodes       []access.Code
+	OwnerCodes       []access.Code
 }
 
 // Descriptors returns every route's Descriptor, in Routes order, with no
@@ -756,7 +759,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	if s.redirect {
 		kind = KindRedirect
 	}
-	answers := slices.Concat(s.answers(class), hookAnswers(dc.AdmitCodes)).merged()
+	answers := slices.Concat(s.answers(class), hookAnswers(dc.AdmitCodes), s.ownerAnswers(dc.OwnerCodes)).merged()
 	codes := make([]access.Code, len(answers))
 	for i := range answers {
 		codes[i] = answers[i].Code
@@ -813,6 +816,15 @@ func (s *routeSpec) wireRequest() reflect.Type {
 
 // hookAnswers is what an Admit hook declaring codes can answer: each of
 // them with a reason of its own, and internal_error.
+// ownerAnswers is hookAnswers of codes on a route that may create the
+// first owner, none on any other.
+func (s *routeSpec) ownerAnswers(codes []access.Code) answers {
+	if !s.firstOwner {
+		return nil
+	}
+	return hookAnswers(codes)
+}
+
 func hookAnswers(codes []access.Code) answers {
 	if len(codes) == 0 {
 		return nil

@@ -273,6 +273,8 @@ func TestServicePrinting(t *testing.T) {
 			},
 			Fields: []string{
 				"account.Service.store", "account.Service.policy",
+				// The app's first-owner hook behind its interface.
+				"account.Service.firstOwner",
 				// Config.Hasher behind the hashing interface: Argon2
 				// parameters and a budget, no secret.
 				"account.Service.hasher",
@@ -292,6 +294,8 @@ func TestServicePrinting(t *testing.T) {
 				"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
 				// A draft's creation path is a public route's name for it.
 				"account.draftOf.via",
+				// setup_choice names an export to import; it holds no credential.
+				"account.draftOf.choice",
 				// A session ID names a session, as Principal.SessionID does;
 				// only its token, which the store holds as a hash, signs in.
 				"account.pending.sessionID",

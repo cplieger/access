@@ -83,7 +83,8 @@ function without(v: unknown, key: string): Record<string, unknown> {
 }
 
 // Every path to a JSON object below v, except inside public_key, whose WebAuthn options are
-// the browser's shape and drop an unknown member rather than refuse it.
+// the browser's shape and drop an unknown member rather than refuse it, and setup_choice,
+// which the server passes on unread.
 function objectPaths(v: unknown, at: readonly (string | number)[] = []): (string | number)[][] {
   if (Array.isArray(v)) {
     return v.flatMap((x: unknown, i) => objectPaths(x, [...at, i]));
@@ -94,7 +95,7 @@ function objectPaths(v: unknown, at: readonly (string | number)[] = []): (string
   return [
     [...at],
     ...Object.entries(v).flatMap(([k, x]) =>
-      k === "public_key" ? [] : objectPaths(x, [...at, k]),
+      k === "public_key" || k === "setup_choice" ? [] : objectPaths(x, [...at, k]),
     ),
   ];
 }

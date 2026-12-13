@@ -91,6 +91,9 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 	if err := checkAdmit(cfg.Admit != nil, cfg.AdmitCodes); err != nil {
 		return nil, err
 	}
+	if err := checkOwnerCodes(acct.OwnerCodes()); err != nil {
+		return nil, err
+	}
 	h := &Handler{
 		acct:      acct,
 		errors:    cfg.Errors,
@@ -103,7 +106,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,
 		AdminScope: acct.AdminScope(), ManageUsersScope: acct.ManageUsersScope(), CreateKeysScope: acct.CreateKeysScope(),
-		AdmitCodes: h.hookCodes,
+		AdmitCodes: h.hookCodes, OwnerCodes: acct.OwnerCodes(),
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -136,6 +139,24 @@ func checkAdmit(hook bool, codes []access.Code) error {
 			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is listed twice", c)
 		case slices.Contains(reservedCodes, c):
 			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is a code access answers itself", c)
+		}
+	}
+	return nil
+}
+
+// checkOwnerCodes refuses an account.Config.FirstOwner code in
+// reservedCodes or one a route that may create the first owner answers
+// itself.
+func checkOwnerCodes(codes []access.Code) error {
+	for _, c := range codes {
+		if slices.Contains(reservedCodes, c) {
+			return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is a code access answers itself", c)
+		}
+		for i := range specs {
+			s := &specs[i]
+			if s.firstOwner && slices.ContainsFunc(s.answers(s.class), func(a answer) bool { return a.code == c }) {
+				return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is a code %s answers itself", c, s.name)
+			}
 		}
 	}
 	return nil

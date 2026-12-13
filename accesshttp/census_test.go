@@ -268,7 +268,8 @@ func censusPathValue(t testing.TB, rt Route) string {
 	}
 }
 
-// censusBody is a body rt decodes: its request type's golden fixture.
+// censusBody is a body rt decodes: its request type's golden fixture,
+// less setup_choice, which a Service with no FirstOwner refuses.
 func censusBody(t testing.TB, rt Route) string {
 	t.Helper()
 	if rt.Request == nil {
@@ -276,6 +277,10 @@ func censusBody(t testing.TB, rt Route) string {
 	}
 	for _, f := range fixtures() {
 		if f.name == rt.Request.Name() {
+			if v, ok := f.value.(SetupPasswordRequest); ok {
+				v.SetupChoice = nil
+				return jsonBody(t, v)
+			}
 			return jsonBody(t, f.value)
 		}
 	}

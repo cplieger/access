@@ -127,12 +127,15 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
 			// A draft's creation path is a public route's name for it.
 			"account.draftOf.via",
+			// setup_choice names an export to import (its name, digest and
+			// mode); it holds no credential.
+			"account.SetupPassword.Choice", "account.draftOf.choice",
 			// A session ID names a session; only its token signs in.
 			"account.pending.sessionID",
 			"account.Pending.Next", "account.Pending.Methods",
-			// The app's store, policy and Argon2 hasher behind their interfaces,
+			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
 			// and the configured scope names.
-			"account.Service.store", "account.Service.policy", "account.Service.hasher",
+			"account.Service.store", "account.Service.policy", "account.Service.hasher", "account.Service.firstOwner",
 			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.

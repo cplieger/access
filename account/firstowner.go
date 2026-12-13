@@ -1,0 +1,168 @@
+package account
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/nilcheck"
+	"github.com/cplieger/go/errcode"
+)
+
+// FirstOwner is a hook first setup runs around the write that creates the
+// first owner, once every check of the setup has passed and its IP attempt
+// is reserved. Owner receives the request's setup_choice bytes, nil when it
+// has none, and commit, which runs that write once and answers the new
+// owner's PersonID. Owner answering nil answers commit's outcome, and
+// answering commit's error answers it as setup does; any other error is an
+// *OwnerError. A refusal carries an *access.Error whose Code OwnerCodes
+// lists; OwnerCodes declares at least one.
+type FirstOwner interface {
+	Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error
+	OwnerCodes() []errcode.Code
+}
+
+// OwnerError is a setup's answer when Config.FirstOwner's Owner refused,
+// Err being Owner's error, or broke its contract: answered nil without
+// running commit, or ran commit twice. The owner exists only if commit
+// succeeded before Owner answered.
+type OwnerError struct{ Err error }
+
+func (e *OwnerError) Error() string { return "account: first owner hook: " + e.Err.Error() }
+
+func (e *OwnerError) Unwrap() error { return e.Err }
+
+var (
+	errOwnerSkipped = errors.New("account: FirstOwner.Owner answered nil without running commit")
+	errCommitTwice  = errors.New("account: FirstOwner.Owner ran commit twice")
+)
+
+// PersonID is the person ID of the user whose ID is userID: its decimal
+// form, the one FirstOwner's commit answers.
+func PersonID(userID int64) string { return strconv.FormatInt(userID, 10) }
+
+// PersonReader answers, from the app's principal source, the PersonID of
+// the signed-in person a request's session principal names. A key, a
+// custom verifier's or the bypass's principal, and no principal, answer
+// "", false.
+func PersonReader(principal func(context.Context) (access.Principal, bool)) func(context.Context) (id string, ok bool) {
+	return func(ctx context.Context) (string, bool) {
+		p, ok := principal(ctx)
+		if !ok || !p.IsSession() || p.User == nil {
+			return "", false
+		}
+		return PersonID(p.User.ID), true
+	}
+}
+
+// OwnerCodes is the codes Config.FirstOwner's OwnerCodes declared, none
+// without a hook.
+func (s *Service) OwnerCodes() []access.Code {
+	if s.firstOwner == nil {
+		return nil
+	}
+	codes := s.firstOwner.OwnerCodes()
+	out := make([]access.Code, len(codes))
+	for i, c := range codes {
+		out[i] = access.Code(c)
+	}
+	return out
+}
+
+// checkFirstOwner refuses a typed nil hook, and one declaring no code, a
+// code outside errcode's grammar, or one twice.
+func checkFirstOwner(h FirstOwner) error {
+	if nilcheck.Is(h) {
+		return errors.New("account: Config.FirstOwner is a nil value; leave it unset to run setup with no hook")
+	}
+	codes := h.OwnerCodes()
+	if len(codes) == 0 {
+		return errors.New("account: Config.FirstOwner.OwnerCodes declares no code")
+	}
+	for i, c := range codes {
+		switch {
+		case !c.Valid():
+			return fmt.Errorf("account: Config.FirstOwner.OwnerCodes: %q is not a code of a-z, 0-9 and _", c)
+		case slices.Contains(codes[:i], c):
+			return fmt.Errorf("account: Config.FirstOwner.OwnerCodes: %q is listed twice", c)
+		}
+	}
+	return nil
+}
+
+// owned runs write, the Update that creates the first owner, as the
+// commit Config.FirstOwner's Owner calls with choice, committed answering
+// the person ID once write succeeded. Its error is write's, also when Owner
+// answers commit's own error with no declared code on it, or else an
+// *OwnerError when Owner refused or broke its contract.
+func (s *Service) owned(ctx context.Context, choice []byte, write func(context.Context) error, committed func() (string, error)) error {
+	var (
+		ran                 bool
+		writeErr, commitErr error
+	)
+	hookErr := s.firstOwner.Owner(ctx, choice, func(ctx context.Context) (string, error) {
+		if ran {
+			return "", errCommitTwice
+		}
+		ran = true
+		var person string
+		if writeErr = write(ctx); writeErr != nil {
+			commitErr = writeErr
+		} else {
+			person, commitErr = committed()
+		}
+		return person, commitErr
+	})
+	switch {
+	case hookErr != nil && commitErr != nil && errors.Is(hookErr, commitErr) && !s.declared(hookErr):
+		return writeErr
+	case hookErr != nil:
+		return &OwnerError{Err: hookErr}
+	case !ran:
+		return &OwnerError{Err: errOwnerSkipped}
+	}
+	return writeErr
+}
+
+// declared reports an *access.Error on err's chain whose Code
+// Config.FirstOwner's OwnerCodes lists.
+func (s *Service) declared(err error) bool {
+	ae, ok := errors.AsType[*access.Error](err)
+	return ok && slices.Contains(s.firstOwner.OwnerCodes(), errcode.Code(ae.Code))
+}
+
+// CheckSetupToken reports whether token is the live setup token, spending
+// nothing: CheckSetupTokenTx over the Store.
+func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Secret) (bool, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	return s.CheckSetupTokenTx(ctx, s.store, c, token)
+}
+
+// CheckSetupTokenTx reports whether token is the live setup token, read in
+// tx (the Store, or the caller's own Update), spending nothing. A wrong,
+// expired or empty token answers false and charges c one IP attempt, the
+// limit setup's own refusals charge; a refused reservation answers its
+// *ratelimit.RefusedError. access.ErrHTTPSRequired for a plain c,
+// ErrServiceClosed after Shutdown, else the store's error.
+func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token access.Secret) (bool, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	if _, err := s.beginOver(c.Secure); err != nil {
+		return false, err
+	}
+	res, err := s.ipAttempt(c)()
+	if err != nil {
+		return false, err
+	}
+	switch err := peekSetupToken(ctx, tx, token, s.now()); {
+	case err == nil:
+		res.Cancel()
+		return true, nil
+	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupTokenRequired):
+		res.Fail()
+		return false, nil
+	default:
+		res.Cancel()
+		return false, err
+	}
+}

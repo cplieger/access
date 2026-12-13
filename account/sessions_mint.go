@@ -242,6 +242,9 @@ type sessionOp struct {
 	// temporary password's replacement is followed by a normal sign-in
 	// (OWASP Forgot Password Cheat Sheet, "User Resets Password").
 	credentialOnly bool
+	// setup is the first owner's creation the operation's Update makes,
+	// which runs under Config.FirstOwner with its choice; nil otherwise.
+	setup *draftOf
 }
 
 // createSession is signIn for an operation with no pend.
@@ -286,7 +289,31 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	}
 	defer slot.release()
 	d := s.newDraft(ctx, r, c, op)
-	user, entry, refused, err := s.writeSession(ctx, r, c, op, &d, full)
+	var (
+		user    *access.User
+		entry   *pending
+		refused error
+	)
+	write := func(ctx context.Context) (writeErr error) {
+		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, &d, full)
+		return writeErr
+	}
+	if op.setup == nil || s.firstOwner == nil {
+		err = write(ctx)
+	} else {
+		err = s.owned(ctx, op.setup.choice, write, func() (string, error) {
+			if refused != nil {
+				return "", refused
+			}
+			return PersonID(user.ID), nil
+		})
+	}
+	if _, hooked := errors.AsType[*OwnerError](err); hooked {
+		if res != nil {
+			res.Cancel()
+		}
+		return completion{}, err
+	}
 	switch {
 	case err != nil || user == nil && entry == nil && refused == nil:
 		if res != nil {

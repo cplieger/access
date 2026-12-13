@@ -134,7 +134,8 @@ func (h *Handler) fail(c *call, err error) {
 	refusal.Write(c.w, c.r, h.acct.Authenticator(), h.errors, h.refusal(c, err), c.desc.Scope)
 }
 
-// refusal answers a hook's err by hookRefusal and an admission error by
+// refusal answers a refusal of Admit or of account.Config.FirstOwner by
+// hookRefusal against the codes that hook declared, and an admission error by
 // admission.Answer, as the gate does. Any other err maps for c's route
 // through routeError and is audited unless it came before any credential
 // was read or is an outage, which the standard's rule 12.2 counts as no
@@ -143,6 +144,9 @@ func (h *Handler) fail(c *call, err error) {
 func (h *Handler) refusal(c *call, err error) access.Error {
 	if he, ok := errors.AsType[*hookError](err); ok {
 		return h.hookRefusal(c, he.err, h.hookCodes)
+	}
+	if oe, ok := errors.AsType[*account.OwnerError](err); ok {
+		return h.hookRefusal(c, oe.Err, h.acct.OwnerCodes())
 	}
 	if ae, ok := errors.AsType[*authnError](err); ok {
 		rf := admission.Answer(c.r, h.log(), "accesshttp", c.desc.Name, ae.err)
@@ -169,8 +173,7 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 // which the standard's rule 10.5 leaves to the app's request log: the
 // cross-origin, method and plain refusals, a request carrying no
 // credential, and on a public route a malformed request, whose credential
-// is in the part it could not read. A hook's refusal, made before them
-// all, never reaches it.
+// is in the part it could not read. A hook's refusal never reaches it.
 func beforeCredential(c *call, err error, code access.Code) bool {
 	switch code {
 	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired:

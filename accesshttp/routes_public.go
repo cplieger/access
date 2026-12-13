@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 // canonical is the username an audit may name: the normalised form, or ""
@@ -41,12 +42,35 @@ func serveSetupPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	if err := setupChoice(req.SetupChoice, len(h.acct.OwnerCodes()) > 0); err != nil {
+		return err
+	}
 	c.username = canonical(req.Username)
-	out, err := h.acct.SetupWithPassword(c.r.Context(), c.client, account.SetupPassword{Token: token, Password: password, Username: req.Username})
+	out, err := h.acct.SetupWithPassword(c.r.Context(), c.client, account.SetupPassword{Token: token, Password: password, Username: req.Username, Choice: req.SetupChoice})
 	if err != nil {
 		return err
 	}
 	h.loginOutcome(c, out)
+	return nil
+}
+
+// maxSetupChoiceBytes caps setup_choice, the bound bolttable's lifecycle
+// reads its choice under.
+const maxSetupChoiceBytes = 1 << 10
+
+// setupChoice refuses a present setup_choice with no hook to take it, one
+// over maxSetupChoiceBytes, and one that is not a JSON object.
+func setupChoice(choice []byte, hooked bool) error {
+	switch {
+	case choice == nil:
+		return nil
+	case !hooked:
+		return refused(access.CodeInvalidBody, ReasonUnknownField, errcode.Field{Path: "setup_choice", Code: errcode.FieldUnknown})
+	case len(choice) > maxSetupChoiceBytes:
+		return refused(access.CodeInvalidBody, "", errcode.Field{Path: "setup_choice", Code: errcode.FieldRange, Range: &errcode.Range{Max: new(int64(maxSetupChoiceBytes)), Of: errcode.RangeBytes}})
+	case choice[0] != '{':
+		return refusedField(access.CodeInvalidBody, "setup_choice", errcode.FieldMalformed)
+	}
 	return nil
 }
 

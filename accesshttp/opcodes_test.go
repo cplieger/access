@@ -231,7 +231,11 @@ func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnam
 		if !ok || len(vals) == 0 && cer == ceremonyNone {
 			continue
 		}
-		e, ok := classify(p.joined(c, vals), cer)
+		joined := p.joined(c, vals)
+		if _, hooked := errors.AsType[*account.OwnerError](joined); hooked {
+			continue // refusal answers it by hookRefusal, against the codes ownerAnswers lists
+		}
+		e, ok := classify(joined, cer)
 		if !ok {
 			unnamed(c)
 			continue
@@ -482,6 +486,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrTokenInvalid":                      access.ErrTokenInvalid,
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
+	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
 	modulePath + "/account.ErrScopeRequired":             account.ErrScopeRequired,
 	modulePath + "/account.ErrSSOOnly":                   account.ErrSSOOnly,
 	modulePath + "/account.ErrSSOLinked":                 account.ErrSSOLinked,

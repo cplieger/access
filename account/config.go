@@ -37,6 +37,10 @@ type Config struct {
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig
+	// FirstOwner, when set, runs around the write that creates the first
+	// owner. New refuses one whose OwnerCodes is empty, holds a code outside
+	// errcode's grammar, or holds one twice.
+	FirstOwner FirstOwner
 	// OnEvent receives every Event after its commit, in Seq order,
 	// synchronously in the committing goroutine. It must not block. Delivery
 	// is at most once; the security log, appended in the same Update, is

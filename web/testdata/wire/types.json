@@ -1229,6 +1229,10 @@
     },
     {
       "name": "password"
+    },
+    {
+      "name": "setup_choice",
+      "optional": true
     }
   ],
   "SignInOutcome": [

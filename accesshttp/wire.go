@@ -18,6 +18,9 @@ type SetupPasswordRequest struct {
 	Token    string `json:"token,omitempty"` // required when the setup rule asks for one
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// SetupChoice is passed unchanged to account.Config.FirstOwner: a JSON
+	// object of at most 1 KiB, refused unknown with no hook.
+	SetupChoice json.RawMessage `json:"setup_choice,omitempty"`
 }
 
 // TokenRequest is authInviteAcceptOIDC's body.

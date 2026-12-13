@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
@@ -21,6 +22,9 @@ type SetupPassword struct {
 	Token    access.Secret // zero when the setup rule asks for none
 	Password access.Secret
 	Username string
+	// Choice is the request's setup_choice, passed unchanged to
+	// Config.FirstOwner's Owner; nil when the request has none.
+	Choice []byte
 }
 
 // tokenTTL is ttl, or def for 0, refusing a negative one with
@@ -142,6 +146,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		username string
 		base     access.User
 	)
+	choice := bytes.Clone(in.Choice)
 	checks := func() error {
 		var checkErr error
 		if spend, username, checkErr = s.setupChecks(ctx, r, c, in.Token, in.Username); checkErr != nil {
@@ -157,7 +162,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 			if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin}); err != nil {
 				return access.User{}, draftOf{}, err
 			}
-			return s.firstAccount(username), draftOf{token: spend, via: ViaSetup}, nil
+			return s.firstAccount(username), draftOf{token: spend, via: ViaSetup, choice: choice}, nil
 		})
 	}
 	return s.signIn(ctx, r, c, &sessionOp{
@@ -174,6 +179,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 			return &user, s.createFirstUser(ctx, tx, spend, &user)
 		},
 		announce: announceCreated,
+		setup:    &draftOf{via: ViaSetup, choice: choice},
 	})
 }
 
@@ -214,7 +220,7 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 		return access.Hash{}, "", ErrSetupComplete
 	}
 	if tokenAsked(ctx, r, c) {
-		if tokErr := s.peekSetupToken(ctx, token); tokErr != nil {
+		if tokErr := peekSetupToken(ctx, s.store, token, s.now()); tokErr != nil {
 			return access.Hash{}, "", tokErr
 		}
 		spend = tokenHash(token)
@@ -243,10 +249,18 @@ func tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.
 	return nil
 }
 
+// setupDraft is entry's draft when it is a setup's, nil otherwise.
+func (entry *pending) setupDraft() *draftOf {
+	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
+		return d
+	}
+	return nil
+}
+
 // draftSetupHolds is tokenlessSetupHolds for the enrolment finish of
 // entry, a setup draft's ticket; nil for every other ticket.
 func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
-	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
+	if d := entry.setupDraft(); d != nil {
 		return tokenlessSetupHolds(ctx, r, c, d.token)
 	}
 	return nil
@@ -282,19 +296,19 @@ func spendSetupToken(ctx context.Context, tx Tx, spend access.Hash, now time.Tim
 	return nil
 }
 
-// peekSetupToken requires a presented, unexpired setup token without
-// consuming it: ErrSetupTokenRequired when none was presented, else
+// peekSetupToken requires a presented setup token live at now in tx
+// without consuming it: ErrSetupTokenRequired when none was presented, else
 // access.ErrTokenInvalid.
-func (s *Service) peekSetupToken(ctx context.Context, token access.Secret) error {
+func peekSetupToken(ctx context.Context, tx Tx, token access.Secret, now time.Time) error {
 	if token.IsZero() {
 		return ErrSetupTokenRequired
 	}
 	hash := tokenHash(token)
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
+	tok, found, err := tx.OneTimeTokenByHash(ctx, hash)
 	if err != nil {
 		return storeErr(err)
 	}
-	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(s.now()) {
+	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(now) {
 		return access.ErrTokenInvalid
 	}
 	return nil

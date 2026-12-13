@@ -152,20 +152,25 @@ const nonEmpty: Validator<string> = (v) => (typeof v === "string" && v !== "" ? 
 const role: Validator<Role> = nonEmpty;
 const method: Validator<Method> = nonEmpty;
 const purpose: Validator<TokenPurpose> = nonEmpty;
+const jsonObject: Validator<Readonly<Record<string, unknown>>> = (v) =>
+  isRecord(v) ? v : undefined;
 const ids = list(id);
 const strings = list(str);
 
 // Requests.
 
+/** setup_choice is passed unchanged to the app's first-owner hook; the server refuses it without one. */
 export interface SetupPasswordRequest {
   readonly token?: string;
   readonly username: string;
   readonly password: string;
+  readonly setup_choice?: Readonly<Record<string, unknown>>;
 }
 export const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
   token: opt(str),
   username: req(str),
   password: req(str),
+  setup_choice: opt(jsonObject),
 });
 
 export interface LoginRequest {

@@ -107,7 +107,7 @@ const goldenAttempt = "S2l6UvVgV3m0Z-1qT3_fXA"
 // fixtures is every wire file the tests write, request fixtures first.
 func fixtures() []fixture {
 	return []fixture{
-		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password"}},
+		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password", SetupChoice: json.RawMessage(`{"name":"backup","mode":"settings_only"}`)}},
 		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner", Password: "fixture-password"}},
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},

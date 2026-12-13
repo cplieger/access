@@ -10,8 +10,9 @@ import (
 // account by, and the hash of the token it spends there, zero for a
 // registration and for a setup that asked for none.
 type draftOf struct {
-	token access.Hash
-	via   CreateVia // ViaSetup, ViaInvite or ViaRegistration
+	token  access.Hash
+	via    CreateVia // ViaSetup, ViaInvite or ViaRegistration
+	choice []byte    // a setup's SetupPassword.Choice
 }
 
 // newAccount is the enabled user a setup, an invite or a registration

@@ -271,6 +271,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		method:         access.MethodPassword,
 		multiFactor:    true,
 		credentialOnly: !entry.ticket.temporary.IsZero(),
+		setup:          entry.setupDraft(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),
@@ -495,6 +496,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		method:         access.MethodPassword,
 		multiFactor:    true,
 		credentialOnly: !entry.ticket.temporary.IsZero(),
+		setup:          entry.setupDraft(),
 		gate: admission{
 			refusals: func() error { return draftSetupHolds(ctx, r, c, &entry) },
 			limit:    s.stepAttempt(c, &entry),

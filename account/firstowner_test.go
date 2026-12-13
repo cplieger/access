@@ -1,0 +1,360 @@
+package account_test
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
+)
+
+// fakeOwner is a FirstOwner recording each call: the choice, the users
+// stored when Owner began, and commit's answer. refuse answers in place
+// of commit, after runs once commit answered.
+type fakeOwner struct {
+	store  account.Store
+	refuse error
+	after  error
+	race   func() // runs before commit
+	codes  []errcode.Code
+	mu     sync.Mutex
+	calls  []ownerCall
+}
+
+type ownerCall struct {
+	commitErr error
+	person    string
+	choice    []byte
+	before    int
+}
+
+func (o *fakeOwner) OwnerCodes() []errcode.Code { return o.codes }
+
+func (o *fakeOwner) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
+	n, err := o.store.UserCount(ctx)
+	if err != nil {
+		return err
+	}
+	call := ownerCall{choice: choice, before: n}
+	defer func() {
+		o.mu.Lock()
+		o.calls = append(o.calls, call)
+		o.mu.Unlock()
+	}()
+	if o.refuse != nil {
+		return o.refuse
+	}
+	if o.race != nil {
+		o.race()
+	}
+	call.person, call.commitErr = commit(ctx)
+	if call.commitErr != nil {
+		return call.commitErr
+	}
+	return o.after
+}
+
+func (o *fakeOwner) recorded() []ownerCall {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]ownerCall(nil), o.calls...)
+}
+
+var lifecycleCodes = []errcode.Code{"setup_busy", "setup_choice_invalid"}
+
+func ownerFixture(t *testing.T, o *fakeOwner, r account.Rules) *sfFixture {
+	t.Helper()
+	f := newSF(t, r, pwOptions{options: options{edit: func(c *account.Config) { c.FirstOwner = o }}})
+	o.store = f.mem
+	return f
+}
+
+// TestFirstOwnerRunsAroundTheOwnerWrite checks bolttable lifecycle's
+// FirstOwner contract: Owner runs once every setup check passed, before any
+// user exists, with the request's choice, and commit creates the owner and
+// answers its decimal user ID; a refusal creates no one.
+func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
+	t.Parallel()
+	choice := []byte(`{"name":"backup","mode":"settings_only"}`)
+	t.Run("direct", func(t *testing.T) {
+		t.Parallel()
+		o := &fakeOwner{codes: lifecycleCodes}
+		f := ownerFixture(t, o, noSetupToken())
+		in := setupIn("owner")
+		in.Choice = choice
+		out, err := f.svc.SetupWithPassword(t.Context(), localClient, in)
+		if err != nil || out.SignedIn.User == nil {
+			t.Fatalf("SetupWithPassword = %+v, %v; want a session", out, err)
+		}
+		calls := o.recorded()
+		if len(calls) != 1 {
+			t.Fatalf("Owner ran %d times, want 1", len(calls))
+		}
+		c := calls[0]
+		if c.before != 0 || string(c.choice) != string(choice) || c.commitErr != nil {
+			t.Errorf("Owner saw %d users and choice %q, commit %v; want 0, the request's choice, nil", c.before, c.choice, c.commitErr)
+		}
+		if want := strconv.FormatInt(out.SignedIn.User.ID, 10); c.person != want {
+			t.Errorf("commit answered %q, want the owner's decimal ID %q", c.person, want)
+		}
+	})
+	t.Run("no_choice_is_nil", func(t *testing.T) {
+		t.Parallel()
+		o := &fakeOwner{codes: lifecycleCodes}
+		f := ownerFixture(t, o, noSetupToken())
+		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); err != nil {
+			t.Fatalf("SetupWithPassword: %v", err)
+		}
+		if calls := o.recorded(); len(calls) != 1 || calls[0].choice != nil {
+			t.Errorf("Owner calls = %+v, want one with a nil choice", calls)
+		}
+	})
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		busy := &access.Error{Code: "setup_busy", Status: 409, Detail: "Setup is busy."}
+		o := &fakeOwner{codes: lifecycleCodes, refuse: busy}
+		f := ownerFixture(t, o, account.Rules{})
+		tok := setupToken(t, f.svc)
+		in := setupIn("owner")
+		in.Token = tok
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, in)
+		var oe *account.OwnerError
+		if !errors.As(err, &oe) || !errors.Is(err, busy) {
+			t.Fatalf("SetupWithPassword = %v, want an *OwnerError carrying the hook's refusal", err)
+		}
+		requireNoUsers(t, f.mem)
+		if !tokenLive(t, f.mem, access.NewHash(access.HexSHA256(tok.Reveal()))) {
+			t.Error("a refused hook spent the setup token")
+		}
+	})
+	t.Run("refused_after_commit", func(t *testing.T) {
+		t.Parallel()
+		o := &fakeOwner{codes: lifecycleCodes, after: errors.New("reopen failed")}
+		f := ownerFixture(t, o, noSetupToken())
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+		if _, ok := errors.AsType[*account.OwnerError](err); !ok {
+			t.Fatalf("SetupWithPassword = %v, want an *OwnerError", err)
+		}
+		if n, _ := f.mem.UserCount(t.Context()); n != 1 {
+			t.Errorf("users = %d, want the owner commit created", n)
+		}
+	})
+	t.Run("commit_refusal_answers_as_setup", func(t *testing.T) {
+		t.Parallel()
+		o := &fakeOwner{codes: lifecycleCodes}
+		f := ownerFixture(t, o, noSetupToken())
+		o.race = func() { mustOwner(t, f.mem, "root") }
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+		if !errors.Is(err, account.ErrSetupComplete) {
+			t.Errorf("SetupWithPassword with an owner created before commit = %v, want ErrSetupComplete", err)
+		}
+		if _, ok := errors.AsType[*account.OwnerError](err); ok {
+			t.Errorf("SetupWithPassword = %v: commit's own refusal answered as the hook's", err)
+		}
+	})
+	t.Run("draft_runs_at_enrolment_finish", func(t *testing.T) {
+		t.Parallel()
+		o := &fakeOwner{codes: lifecycleCodes}
+		f := ownerFixture(t, o, ruleOn)
+		in := setupIn("owner")
+		in.Choice = choice
+		ticket := setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
+		if n := len(o.recorded()); n != 0 {
+			t.Fatalf("Owner ran %d times at the draft, want 0", n)
+		}
+		got, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
+		if err != nil {
+			t.Fatalf("PendingTOTPFinish = %v", err)
+		}
+		calls := o.recorded()
+		if len(calls) != 1 || string(calls[0].choice) != string(choice) || calls[0].person != strconv.FormatInt(got.User.ID, 10) {
+			t.Errorf("Owner calls = %+v, want one at the finish with the draft's choice and the owner's ID", calls)
+		}
+	})
+}
+
+// skippingOwner answers nil without running commit.
+type skippingOwner struct{}
+
+func (skippingOwner) OwnerCodes() []errcode.Code { return lifecycleCodes }
+
+func (skippingOwner) Owner(context.Context, []byte, func(context.Context) (string, error)) error {
+	return nil
+}
+
+// TestFirstOwnerSkippingCommit: a hook answering nil with no commit run
+// creates no owner and is the hook's broken contract, never a success.
+func TestFirstOwnerSkippingCommit(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, noSetupToken(), pwOptions{options: options{edit: func(c *account.Config) { c.FirstOwner = skippingOwner{} }}})
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	if _, ok := errors.AsType[*account.OwnerError](err); !ok {
+		t.Fatalf("SetupWithPassword = %v, want an *OwnerError", err)
+	}
+	requireNoUsers(t, f.mem)
+}
+
+// TestNewRefusesOwnerCodes checks errcode's code grammar on every code
+// Config.FirstOwner declares.
+func TestNewRefusesOwnerCodes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		codes []errcode.Code
+	}{
+		{name: "none"},
+		{name: "upper", codes: []errcode.Code{"Bad-Code"}},
+		{name: "repeat", codes: []errcode.Code{"setup_busy", "setup_busy"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, options{})
+			cfg := f.cfg
+			cfg.FirstOwner = &fakeOwner{codes: tc.codes}
+			if _, err := account.New(t.Context(), cfg); err == nil {
+				t.Errorf("New with OwnerCodes %q = nil, want a refusal", tc.codes)
+			}
+		})
+	}
+	t.Run("typed_nil", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{})
+		cfg := f.cfg
+		cfg.FirstOwner = (*fakeOwner)(nil)
+		if _, err := account.New(t.Context(), cfg); err == nil {
+			t.Error("New with a typed nil FirstOwner = nil, want a refusal")
+		}
+	})
+}
+
+// TestCheckSetupTokenSpendsNothing checks bolttable lifecycle's R10: the
+// setup token verifies without being spent, and a failed check counts as an
+// attempt against setup's IP limit.
+func TestCheckSetupTokenSpendsNothing(t *testing.T) {
+	t.Parallel()
+	limited := func(c *account.Config) {
+		lc := ratelimit.DefaultConfig()
+		lc.Devices = access.NewEphemeralSealer()
+		lc.IP = ratelimit.Rate{Limit: 2, Window: time.Hour}
+		l, err := ratelimit.New(t.Context(), lc)
+		if err != nil {
+			t.Fatalf("ratelimit.New: %v", err)
+		}
+		t.Cleanup(func() { _ = l.Shutdown(context.Background()) })
+		c.Limiter = l
+	}
+	t.Run("live_twice_then_setup", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{edit: limited})
+		tok := setupToken(t, f.svc)
+		for i := range 3 {
+			if ok, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); !ok || err != nil {
+				t.Fatalf("check %d = %t, %v; want true", i, ok, err)
+			}
+		}
+		err := f.mem.Update(t.Context(), func(tx account.Tx) error {
+			ok, err := f.svc.CheckSetupTokenTx(t.Context(), tx, localClient, tok)
+			if !ok || err != nil {
+				t.Errorf("CheckSetupTokenTx = %t, %v; want true", ok, err)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("Update: %v", err)
+		}
+		in := setupIn("owner")
+		in.Token = tok
+		if _, err := f.svc.SetupWithPassword(t.Context(), localClient, in); err != nil {
+			t.Fatalf("setup with the checked token: %v", err)
+		}
+	})
+	t.Run("wrong_counts", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{edit: limited})
+		setupToken(t, f.svc)
+		wrong := access.NewSecret("not-the-token")
+		for i := range 2 {
+			if ok, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); ok || err != nil {
+				t.Fatalf("wrong check %d = %t, %v; want false, nil", i, ok, err)
+			}
+		}
+		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, wrong); !errors.Is(err, ratelimit.ErrRefused) {
+			t.Errorf("third wrong check = %v, want the IP limit's refusal", err)
+		}
+		other := localClient
+		other.Peer = netip.MustParseAddr("192.168.1.21")
+		if ok, err := f.svc.CheckSetupToken(t.Context(), other, access.Secret{}); ok || err != nil {
+			t.Errorf("empty token = %t, %v; want false, nil", ok, err)
+		}
+	})
+	t.Run("expired", func(t *testing.T) {
+		t.Parallel()
+		at := time.Now()
+		f := newFixture(t, options{edit: func(c *account.Config) { c.Now = func() time.Time { return at } }})
+		tok := setupToken(t, f.svc)
+		at = at.Add(25 * time.Hour)
+		if ok, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); ok || err != nil {
+			t.Errorf("expired check = %t, %v; want false, nil", ok, err)
+		}
+	})
+	t.Run("closed", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{})
+		tok := setupToken(t, f.svc)
+		if err := f.svc.Shutdown(t.Context()); err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+		if _, err := f.svc.CheckSetupToken(t.Context(), localClient, tok); !errors.Is(err, account.ErrServiceClosed) {
+			t.Errorf("check after Shutdown = %v, want ErrServiceClosed", err)
+		}
+	})
+	t.Run("plain", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{})
+		plain := localClient
+		plain.Secure = false
+		if _, err := f.svc.CheckSetupToken(t.Context(), plain, setupToken(t, f.svc)); !errors.Is(err, access.ErrHTTPSRequired) {
+			t.Errorf("plain check = %v, want access.ErrHTTPSRequired", err)
+		}
+	})
+}
+
+// TestPersonReaderMatchesCommit checks bolttable lifecycle's step 5: the
+// person reader over the new owner's session answers commit's encoding.
+func TestPersonReaderMatchesCommit(t *testing.T) {
+	t.Parallel()
+	o := &fakeOwner{codes: lifecycleCodes}
+	f := ownerFixture(t, o, noSetupToken())
+	out, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	if err != nil || out.SignedIn.User == nil {
+		t.Fatalf("SetupWithPassword = %+v, %v", out, err)
+	}
+	p, err := f.authenticate(t.Context(), out.SignedIn.Token)
+	if err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+	of := func(p access.Principal, ok bool) func(context.Context) (access.Principal, bool) {
+		return func(context.Context) (access.Principal, bool) { return p, ok }
+	}
+	id, ok := account.PersonReader(of(p, true))(t.Context())
+	if calls := o.recorded(); !ok || len(calls) != 1 || id != calls[0].person {
+		t.Errorf("PersonReader = %q, %t; want commit's %+v", id, ok, calls)
+	}
+	key := f.keyPrincipal(t, out.SignedIn.User, "read")
+	for name, src := range map[string]func(context.Context) (access.Principal, bool){
+		"key":    of(key, true),
+		"bypass": of(f.bypassPrincipal(t), true),
+		"none":   of(access.Principal{}, false),
+	} {
+		if id, ok := account.PersonReader(src)(t.Context()); ok || id != "" {
+			t.Errorf("PersonReader over %s = %q, %t; want \"\", false", name, id, ok)
+		}
+	}
+}
