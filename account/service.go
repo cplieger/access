@@ -249,13 +249,8 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	if err := validateScopes(cfg.AdminScope, cfg.ManageUsersScope, cfg.CreateKeysScope); err != nil {
 		return err
 	}
-	if err := cfg.TOTP.validate(); err != nil {
+	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
 		return err
-	}
-	if cfg.FirstOwner != nil {
-		if err := checkFirstOwner(cfg.FirstOwner); err != nil {
-			return err
-		}
 	}
 	if cfg.PendingSealer != nil && cfg.PendingSealer.IsZero() {
 		return errors.New("account: Config.PendingSealer holds no key; leave it nil for an ephemeral sealer")

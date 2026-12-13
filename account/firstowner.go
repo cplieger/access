@@ -73,8 +73,11 @@ func (s *Service) OwnerCodes() []access.Code {
 }
 
 // checkFirstOwner refuses a typed nil hook, and one declaring no code, a
-// code outside errcode's grammar, or one twice.
+// code outside errcode's grammar, or one twice; no hook passes.
 func checkFirstOwner(h FirstOwner) error {
+	if h == nil {
+		return nil
+	}
 	if nilcheck.Is(h) {
 		return errors.New("account: Config.FirstOwner is a nil value; leave it unset to run setup with no hook")
 	}

@@ -42,8 +42,8 @@ func serveSetupPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	if err := setupChoice(req.SetupChoice, len(h.acct.OwnerCodes()) > 0); err != nil {
-		return err
+	if choiceErr := setupChoice(req.SetupChoice, len(h.acct.OwnerCodes()) > 0); choiceErr != nil {
+		return choiceErr
 	}
 	c.username = canonical(req.Username)
 	out, err := h.acct.SetupWithPassword(c.r.Context(), c.client, account.SetupPassword{Token: token, Password: password, Username: req.Username, Choice: req.SetupChoice})

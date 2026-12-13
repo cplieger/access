@@ -229,6 +229,9 @@ type sessionOp struct {
 	// between EventSessionRevoked and EventSignedIn, in the same run; sess
 	// is nil when pend held the sign-in back.
 	announce func(j *journal, u *access.User, sess *access.Session)
+	// setup is the first owner's creation the operation's Update makes,
+	// which runs under Config.FirstOwner with its choice; nil otherwise.
+	setup *draftOf
 	// authTime is a MethodOIDC operation's verified auth_time, zero when
 	// the provider stated none; newDraft reads it for that method only.
 	authTime time.Time
@@ -242,9 +245,6 @@ type sessionOp struct {
 	// temporary password's replacement is followed by a normal sign-in
 	// (OWASP Forgot Password Cheat Sheet, "User Resets Password").
 	credentialOnly bool
-	// setup is the first owner's creation the operation's Update makes,
-	// which runs under Config.FirstOwner with its choice; nil otherwise.
-	setup *draftOf
 }
 
 // createSession is signIn for an operation with no pend.
@@ -289,36 +289,10 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	}
 	defer slot.release()
 	d := s.newDraft(ctx, r, c, op)
-	var (
-		user    *access.User
-		entry   *pending
-		refused error
-	)
-	write := func(ctx context.Context) (writeErr error) {
-		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, &d, full)
-		return writeErr
-	}
-	if op.setup == nil || s.firstOwner == nil {
-		err = write(ctx)
-	} else {
-		err = s.owned(ctx, op.setup.choice, write, func() (string, error) {
-			if refused != nil {
-				return "", refused
-			}
-			return PersonID(user.ID), nil
-		})
-	}
-	if _, hooked := errors.AsType[*OwnerError](err); hooked {
-		if res != nil {
-			res.Cancel()
-		}
-		return completion{}, err
-	}
+	user, entry, refused, err := s.writeAsOwner(ctx, r, c, op, &d, full)
 	switch {
 	case err != nil || user == nil && entry == nil && refused == nil:
-		if res != nil {
-			res.Fail()
-		}
+		settleFailed(res, err)
 		return completion{}, err
 	case refused != nil:
 		switch {
@@ -339,6 +313,38 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 		res.Succeed()
 	}
 	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user.Username, c)}}, nil
+}
+
+// writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
+// creates the first owner.
+func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: as writeSession
+	write := func(ctx context.Context) (writeErr error) {
+		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, d, full)
+		return writeErr
+	}
+	if op.setup == nil || s.firstOwner == nil {
+		err = write(ctx)
+		return user, entry, refused, err
+	}
+	err = s.owned(ctx, op.setup.choice, write, func() (string, error) {
+		if refused != nil {
+			return "", refused
+		}
+		return PersonID(user.ID), nil
+	})
+	return user, entry, refused, err
+}
+
+// settleFailed settles res for a write that answered err: a FirstOwner
+// refusal is no failed attempt and cancels it, any other fails it.
+func settleFailed(res *ratelimit.Reservation, err error) {
+	switch _, hooked := errors.AsType[*OwnerError](err); {
+	case res == nil:
+	case hooked:
+		res.Cancel()
+	default:
+		res.Fail()
+	}
 }
 
 // heldBack is complete's answer for a sign-in op.pend held back with entry,

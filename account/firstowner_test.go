@@ -71,7 +71,7 @@ var lifecycleCodes = []errcode.Code{"setup_busy", "setup_choice_invalid"}
 
 func ownerFixture(t *testing.T, o *fakeOwner, r account.Rules) *sfFixture {
 	t.Helper()
-	f := newSF(t, r, pwOptions{options: options{edit: func(c *account.Config) { c.FirstOwner = o }}})
+	f := newSF(t, r, pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
 	o.store = f.mem
 	return f
 }
@@ -193,7 +193,7 @@ func (skippingOwner) Owner(context.Context, []byte, func(context.Context) (strin
 // creates no owner and is the hook's broken contract, never a success.
 func TestFirstOwnerSkippingCommit(t *testing.T) {
 	t.Parallel()
-	f := newSF(t, noSetupToken(), pwOptions{options: options{edit: func(c *account.Config) { c.FirstOwner = skippingOwner{} }}})
+	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = skippingOwner{} }})
 	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
 	if _, ok := errors.AsType[*account.OwnerError](err); !ok {
 		t.Fatalf("SetupWithPassword = %v, want an *OwnerError", err)
