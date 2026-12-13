@@ -14,7 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/access/fleet/internal/policy"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -22,8 +22,8 @@ import (
 // row admitting a session lists SchemeSession, one admitting a key
 // SchemeKey.
 const (
-	SchemeSession = "session"
-	SchemeKey     = "key"
+	SchemeSession = policy.SchemeSession
+	SchemeKey     = policy.SchemeKey
 )
 
 // Config configures a [Guard].
@@ -63,17 +63,9 @@ func New(cfg Config) (*Guard, error) {
 	if cfg.Accounts == nil {
 		return nil, errors.New("fleet: New: nil Config.Accounts")
 	}
-	scopes := slices.Sorted(slices.Values(cfg.Scopes))
-	if len(scopes) > maxScopes {
-		return nil, fmt.Errorf("fleet: New: %d Config.Scopes, over %d", len(scopes), maxScopes)
-	}
-	for i, s := range scopes {
-		switch {
-		case !errcode.Code(s).Valid():
-			return nil, fmt.Errorf("fleet: New: Config.Scopes holds %q, outside the code grammar", s)
-		case i > 0 && scopes[i-1] == s:
-			return nil, fmt.Errorf("fleet: New: Config.Scopes holds %q twice", s)
-		}
+	scopes, err := policy.Scopes(cfg.Scopes)
+	if err != nil {
+		return nil, fmt.Errorf("fleet: New: Config.Scopes: %w", err)
 	}
 	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator(), allow: cfg.Allow, scopes: scopes}
 	if g.allow == nil {

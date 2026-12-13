@@ -35,10 +35,6 @@ func schemeSets(class httpwire.Class) [][]string {
 	switch class {
 	case httpwire.Public:
 		return [][]string{nil}
-	case httpwire.Session:
-		return [][]string{{fleet.SchemeSession}}
-	case httpwire.Key:
-		return [][]string{{fleet.SchemeKey}}
 	default:
 		return [][]string{{fleet.SchemeSession, fleet.SchemeKey}, {fleet.SchemeSession}, {fleet.SchemeKey}}
 	}
@@ -69,22 +65,30 @@ var authenticating = []access.Code{
 }
 
 // wantCodes is the code set each Access answers, as access's classes give
-// it (docs/gate.md "The classes"): a Scoped row naming one scheme admits
-// only that credential, as the Session or Key class does, and only a row
-// admitting a session steps one up.
+// it (docs/gate.md "The classes") for the kinds the row takes, those its
+// class admits and its Schemes name, since httpwire's binder runs a row
+// only on a principal admitted by one of its schemes: a Scoped row taking
+// one kind is decided as that kind's class, a row refuses a key it does
+// not take person_required and such a session auth_key_required, and only
+// a row taking a session steps one up.
 func wantCodes(a httpwire.Access) []access.Code {
 	if a.Class == httpwire.Public {
 		return nil
 	}
+	sessions := a.Class != httpwire.Key && slices.Contains(a.Schemes, fleet.SchemeSession)
+	keys := a.Class != httpwire.Session && slices.Contains(a.Schemes, fleet.SchemeKey)
 	class := a.Class
-	if class == httpwire.Scoped && len(a.Schemes) == 1 {
-		class = map[string]httpwire.Class{fleet.SchemeSession: httpwire.Session, fleet.SchemeKey: httpwire.Key}[a.Schemes[0]]
+	switch {
+	case class == httpwire.Scoped && sessions && !keys:
+		class = httpwire.Session
+	case class == httpwire.Scoped && keys && !sessions:
+		class = httpwire.Key
 	}
 	want := slices.Clone(authenticating)
 	switch class {
 	case httpwire.Session:
 		want = append(want, access.CodePersonRequired)
-		if a.Scope != "" {
+		if a.Scope != "" && sessions {
 			want = append(want, access.CodeForbidden)
 		}
 	case httpwire.Key:
@@ -96,16 +100,23 @@ func wantCodes(a httpwire.Access) []access.Code {
 		want = append(want, access.CodeScopeRequired, access.CodeForbidden)
 	default:
 	}
-	if a.RecentAuth && class != httpwire.Key {
+	if !sessions && class != httpwire.Key {
+		want = append(want, access.CodeKeyRequired)
+	}
+	if !keys && class != httpwire.Session {
+		want = append(want, access.CodePersonRequired)
+	}
+	if a.RecentAuth && sessions {
 		want = append(want, access.CodeRecentAuthRequired)
 	}
 	return want
 }
 
 // TestCodes holds each Access's code set to its class: the gate's
-// refusals for the class deciding the row, the step-up refusal on a
-// RecentAuth row admitting a session and auth_forbidden for a session-only
-// row's scope, in access.Codes order, and
+// refusals for the class deciding the row, the refusal of a kind the row
+// does not take, the step-up refusal on a RecentAuth row taking a session
+// and auth_forbidden for a session-only row's scope, in access.Codes
+// order, and
 // never the gate's routing or cross-origin refusals, which httpwire and the
 // listener answer for a fleet row.
 func TestCodes(t *testing.T) {

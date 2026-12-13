@@ -3,13 +3,9 @@ package fleet
 import (
 	"slices"
 
-	"github.com/cplieger/access/gate"
+	"github.com/cplieger/access/fleet/internal/policy"
 	"github.com/cplieger/go/httpwire"
 )
-
-// maxScopes bounds Config.Scopes, since Shapes answers every subset of it
-// for each of a session and a key: 2^n shapes each.
-const maxScopes = 12
 
 var _ httpwire.ShapeGuard = (*Guard)(nil)
 
@@ -55,25 +51,23 @@ func (g *Guard) Shapes() []httpwire.Shape {
 // Admits reports whether a principal of shape s passes a row with Access a
 // with no step-up, as Admit decides it: every shape on a Public row, none
 // on a RecentAuth row, as httpwire.ShapeGuard requires, and otherwise a
-// session or a key the row's class and schemes admit, holding its Scope.
-// No shape holds a Scope outside Config.Scopes.
+// session or a key the row takes, holding its Scope. No shape holds a
+// Scope outside Config.Scopes.
 func (*Guard) Admits(s httpwire.Shape, a httpwire.Access) bool {
-	rt, sessionScope, ok := gateRoute(a)
+	row, ok := policy.RowOf(a)
 	switch {
 	case !ok:
 		return true
 	case a.RecentAuth:
 		return false
 	}
-	var admits bool
-	switch rt.Class {
-	case gate.Session:
-		admits = s.Principal == httpwire.ShapeSession && (sessionScope == "" || slices.Contains(s.Scopes, sessionScope))
-	case gate.Key:
-		admits = s.Principal == httpwire.ShapeKey && (rt.Scope == "" || slices.Contains(s.Scopes, rt.Scope))
-	case gate.Scoped:
-		admits = (s.Principal == httpwire.ShapeSession || s.Principal == httpwire.ShapeKey) && slices.Contains(s.Scopes, rt.Scope)
-	case gate.Public:
+	var takes bool
+	switch s.Principal {
+	case httpwire.ShapeSession:
+		takes = row.Sessions
+	case httpwire.ShapeKey:
+		takes = row.Keys
+	case httpwire.ShapeAnonymous:
 	}
-	return admits
+	return takes && (row.Scope == "" || slices.Contains(s.Scopes, row.Scope))
 }

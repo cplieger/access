@@ -35,18 +35,22 @@ const (
 // tableWant is each row's answer to each of credentials, in their order,
 // "" where the row runs. It is written from docs/gate.md "The classes" and
 // httpwire's Access rules: a session's Scope before its step-up, RecentAuth
-// stepping up sessions only, and a Scoped row naming one scheme admitting
-// only that credential.
+// stepping up sessions only, a Scoped row naming one scheme admitting only
+// that credential, and a row whose Schemes lack its class's scheme
+// admitting no one, refusing a key person_required and a session
+// auth_key_required.
 var tableWant = map[string][]errcode.Code{
 	//              none admin adm-stale user usr-stale key-read key-all key-none invalid gone agent mixed plain
 	"open.read":     {"", "", "", "", "", "", "", "", "", "", "", "", ""},
 	"me.read":       {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
 	"me.recent":     {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
 	"me.passive":    {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"me.keyed":      {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
 	"security.read": {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
 	"roles.read":    {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
 	"feed.read":     {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
 	"feed.recent":   {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
+	"feed.cookie":   {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, kr, br, hr},
 	"exports.read":  {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
 	"items.read":    {ar, "", "", "", "", "", "", sc, ki, se, fb, br, hr},
 	"items.admin":   {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, br, hr},
@@ -129,8 +133,8 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 // table admits the bypass only where Allow does, on a Scoped row admitting
 // a session, and it never passes a recent sign-in.
 var bypassWant = map[string]errcode.Code{
-	"open.read": "", "me.read": pr, "me.recent": pr, "me.passive": pr, "security.read": pr, "roles.read": pr,
-	"feed.read": kr, "feed.recent": kr, "exports.read": kr,
+	"open.read": "", "me.read": pr, "me.recent": pr, "me.passive": pr, "me.keyed": pr, "security.read": pr, "roles.read": pr,
+	"feed.read": kr, "feed.recent": kr, "feed.cookie": kr, "exports.read": kr,
 	"items.read": "", "items.admin": "", "keys.permit": ra, "jobs.start": kr, "drafts.read": pr,
 }
 
@@ -211,13 +215,16 @@ func TestAdmitMatchesStandaloneGate(t *testing.T) {
 	}
 }
 
-// standaloneRoute is the gate row a row of the fixture with no step-up
-// and no session scope is, as an app guarding it with gate alone writes it.
+// standaloneRoute is the gate row a row of the fixture with no step-up,
+// no session scope and both of its class's schemes is, as an app guarding
+// it with gate alone writes it.
 func standaloneRoute(rw row) (gate.Route, bool) {
 	a := rw.access
 	rt := gate.Route{Name: rw.name, Method: http.MethodGet, Path: rw.path, Scope: a.Scope}
 	switch {
-	case a.RecentAuth || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped:
+	case a.RecentAuth || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped,
+		a.Class == httpwire.Session && !slices.Contains(a.Schemes, fleet.SchemeSession),
+		a.Class == httpwire.Key && !slices.Contains(a.Schemes, fleet.SchemeKey):
 		return gate.Route{}, false
 	case a.Class == httpwire.Session:
 		rt.Class = gate.Session

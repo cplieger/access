@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/fleet/internal/policy"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
@@ -23,20 +24,20 @@ const bypassCredential = "bypass:admin"
 const gateForbidden = "gate.forbidden"
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with
-// no credential read; on any other row, access's gate, then Allow for a
-// session on a session-only row with a Scope, then, on a RecentAuth row,
-// the account service's recent sign-in for any principal but a key. It
-// admits a session as session:<ID>, a key as key:<ID> and the bypass as
-// bypass:admin, and refuses a custom verifier's principal auth_forbidden. A
-// refusal names the refused session's Account-Hint.
+// no credential read; else access's gate, then the refusal of a kind the
+// row does not take (a session auth_key_required, a key person_required),
+// Allow for a session on a session-only row with a Scope, and on a
+// RecentAuth row the recent sign-in of any principal but a key. It admits
+// session:<ID>, key:<ID> and bypass:admin, refuses a custom verifier's
+// principal auth_forbidden, and names a refused session's Account-Hint.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
-	rt, sessionScope, ok := gateRoute(a)
+	row, ok := policy.RowOf(a)
 	if !ok {
 		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
 	}
-	ad := &admission{r: r, scope: sessionScope, recent: a.RecentAuth}
+	ad := &admission{r: r, row: row, recent: a.RecentAuth}
 	h := http.Header{}
-	g.gateFor(&rt).ServeHTTP(headerWriter(h), ad.request())
+	g.gateFor(&ad.row.Gate).ServeHTTP(headerWriter(h), ad.request())
 	if e := ad.refusal; e != nil {
 		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
 	}
@@ -53,9 +54,9 @@ type admission struct {
 	r        *http.Request // Admit's request, which Config.Audit gets
 	refusal  *access.Error
 	scheme   string
-	scope    string // the Scope a session must pass Allow for
 	refused  httpwire.Principal
 	admitted httpwire.Principal
+	row      policy.Row
 	recent   bool
 }
 
@@ -131,10 +132,15 @@ func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 
 // refusal is the refusal of p, admitted by the gate, in Admit's order.
 func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal, k kind) (access.Error, bool) {
+	row := &ad.row
 	switch {
 	case k == custom:
 		return access.NewError(access.CodeForbidden, "", nil), true
-	case ad.scope != "" && !g.allow(*p, ad.scope):
+	case k == key && !row.Keys:
+		return access.NewError(access.CodePersonRequired, "", nil), true
+	case k != key && !row.Sessions:
+		return access.NewError(access.CodeKeyRequired, "", nil), true
+	case row.Gate.Class == gate.Session && row.Scope != "" && !g.allow(*p, row.Scope):
 		return access.NewError(access.CodeForbidden, "", nil), true
 	case !ad.recent || k == key:
 		return access.Error{}, false
