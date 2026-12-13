@@ -31,8 +31,8 @@ func (c *contract) absence(t *testing.T) {
 			return u == nil, f, err
 		},
 		opSessionByHash: func() (bool, bool, error) { v, f, err := s.SessionByHash(ctx, h); return v == nil, f, err },
-		"APIKeyByHash":  func() (bool, bool, error) { v, f, err := s.APIKeyByHash(ctx, h); return v == nil, f, err },
-		"APIKeyByID":    func() (bool, bool, error) { v, f, err := s.APIKeyByID(ctx, 1); return v == nil, f, err },
+		opKeyByHash:     func() (bool, bool, error) { v, f, err := s.APIKeyByHash(ctx, h); return v == nil, f, err },
+		opKeyByID:       func() (bool, bool, error) { v, f, err := s.APIKeyByID(ctx, 1); return v == nil, f, err },
 		"OneTimeTokenByHash": func() (bool, bool, error) {
 			v, f, err := s.OneTimeTokenByHash(ctx, h)
 			return v.Hash.IsZero(), f, err
@@ -137,11 +137,11 @@ func (c *contract) ownKey(t *testing.T) {
 		}
 	}
 	reads := map[string]func() (*access.Key, bool, error){
-		"APIKeyByHash": func() (*access.Key, bool, error) { return s.APIKeyByHash(ctx, k.KeyHash) },
-		"APIKeyByID":   func() (*access.Key, bool, error) { return s.APIKeyByID(ctx, k.ID) },
+		opKeyByHash: func() (*access.Key, bool, error) { return s.APIKeyByHash(ctx, k.KeyHash) },
+		opKeyByID:   func() (*access.Key, bool, error) { return s.APIKeyByID(ctx, k.ID) },
 	}
 	check := func(when string) {
-		for _, name := range []string{"APIKeyByHash", "APIKeyByID"} {
+		for _, name := range []string{opKeyByHash, opKeyByID} {
 			got, found, err := reads[name]()
 			if err != nil || !found {
 				t.Fatalf("%s = (%t, %v), want the key", name, found, err)
@@ -364,7 +364,7 @@ func (c *contract) hashRoundTrip(t *testing.T) {
 	k := newKey(u.ID)
 	mustKey(t, s, k)
 	gotKey, found, err := s.APIKeyByHash(ctx, fresher(k.KeyHash))
-	same("Key.KeyHash", found, err, mustFind(t, "APIKeyByHash", gotKey, found, err).KeyHash, k.KeyHash)
+	same("Key.KeyHash", found, err, mustFind(t, opKeyByHash, gotKey, found, err).KeyHash, k.KeyHash)
 	tok := newToken(access.PurposeInvite, epoch.Add(time.Hour))
 	mustToken(t, s, tok)
 	gotTok, found, err := s.OneTimeTokenByHash(ctx, fresher(tok.Hash))
@@ -463,7 +463,7 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 	mustKey(t, s, k)
 	check(t, "TouchAPIKey", s.TouchAPIKey(ctx, k.ID, k.KeyHash, at))
 	gotKey, found, err := s.APIKeyByHash(ctx, k.KeyHash)
-	gotKey = mustFind(t, "APIKeyByHash", gotKey, found, err)
+	gotKey = mustFind(t, opKeyByHash, gotKey, found, err)
 	same("Key.CreatedAt", gotKey.CreatedAt)
 	same("Key.ExpiresAt", gotKey.ExpiresAt)
 	same("Key.LastUsedAt", gotKey.LastUsedAt)

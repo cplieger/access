@@ -211,6 +211,8 @@ const (
 	opSessionByHash  = "SessionByHash"
 	opUserByUsername = "UserByUsername"
 	opListAllKeys    = "ListAPIKeys"
+	opKeyByHash      = "APIKeyByHash"
+	opKeyByID        = "APIKeyByID"
 	opListUserKeys   = "ListAPIKeysByUserID"
 	opDeleteKey      = "DeleteAPIKey"
 )

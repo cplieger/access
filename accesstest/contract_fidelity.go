@@ -209,7 +209,7 @@ func checkFidelity(t *testing.T, w *fidelityRecords, s account.Store) {
 	session, _, err := s.SessionByHash(ctx, w.session.TokenHash)
 	check(t, opSessionByHash, err)
 	key, _, err := s.APIKeyByHash(ctx, w.key.KeyHash)
-	check(t, "APIKeyByHash", err)
+	check(t, opKeyByHash, err)
 	token, _, err := s.OneTimeTokenByHash(ctx, w.token.Hash)
 	check(t, "OneTimeTokenByHash", err)
 	failure, _, err := s.AuthFailure(ctx, w.failure.FailureRef)

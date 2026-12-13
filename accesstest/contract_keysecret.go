@@ -122,7 +122,7 @@ func (c *contract) lookupByID(t *testing.T) {
 	rotate(t, s, k, rotation(k, overlapEnd))
 	for _, want := range []*access.Key{first, k} {
 		got, found, err := s.APIKeyByID(ctx, want.ID)
-		check(t, "APIKeyByID", err)
+		check(t, opKeyByID, err)
 		if !found {
 			t.Fatalf("rule 23: APIKeyByID(%d) found nothing, want the key", want.ID)
 		}
