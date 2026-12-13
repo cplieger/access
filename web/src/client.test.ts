@@ -252,7 +252,8 @@ const bindings: Readonly<Record<string, Binding>> = {
   authAdminSecurityLog: { method: "adminSecurityLog", call: (c) => c.adminSecurityLog() },
 };
 
-const jsonRoutes = routes.filter((r) => r.kind === "json");
+// A well-known route is read by password and credential managers, never by the client.
+const jsonRoutes = routes.filter((r) => r.kind === "json" && !r.well_known);
 
 function binding(name: string): Binding {
   if (!Object.hasOwn(bindings, name)) {
@@ -356,10 +357,10 @@ describe("the route table", () => {
     expect(new Set(routes.map((r) => r.name)).size).toBe(routes.length);
   });
 
-  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect", () => {
-    expect(routes.filter((r) => r.kind === "redirect").map((r) => r.name)).toEqual([
-      "authOIDCCallback",
-    ]);
+  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect the client meets", () => {
+    expect(routes.filter((r) => r.kind === "redirect" && !r.well_known).map((r) => r.name)).toEqual(
+      ["authOIDCCallback"],
+    );
   });
 
   it("has no two routes on one method and path", () => {

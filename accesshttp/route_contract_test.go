@@ -64,7 +64,7 @@ func routeFaults(d *Descriptor) []string {
 	if d.PersonOnly != (d.Class == ClassSession || d.Class == ClassRecentAuth) {
 		faults = append(faults, fmt.Sprintf("PersonOnly %t under class %s", d.PersonOnly, d.Class))
 	}
-	if (len(d.Markers) > 0) != (d.Kind == KindRedirect) {
+	if (len(d.Markers) > 0) != (d.Kind == KindRedirect && !d.WellKnown) {
 		faults = append(faults, fmt.Sprintf("Markers %v on a %s route", d.Markers, d.Kind))
 	}
 	return faults

@@ -151,6 +151,12 @@ func TestEveryRouteAudits(t *testing.T) {
 			do(rt, r)
 			events := c.audits.all()[before:]
 			want := routeFailureKinds[rt.Name]
+			if want == "" {
+				if len(events) != 0 {
+					t.Errorf("events %+v, want none", events)
+				}
+				return
+			}
 			if len(events) != 1 || events[0].Kind != want || events[0].IP != "192.0.2.1" {
 				t.Errorf("events %+v, want one %s from 192.0.2.1", events, want)
 			}
@@ -237,6 +243,9 @@ var routeFailureKinds = map[string]string{
 	"authAdminKeyRevoke":           "authAdminKeyRevoke.failure",
 	"authAdminTokens":              "authAdminTokens.failure",
 	"authAdminSecurityLog":         "authAdminSecurityLog.failure",
+	// The standard's rule 10.5: a route reading no credential sends none.
+	"authWellKnownChangePassword":   "",
+	"authWellKnownPasskeyEndpoints": "",
 }
 
 // Every route Routes serves has a refusal kind in routeFailureKinds, and

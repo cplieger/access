@@ -69,9 +69,18 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r, _ = h.acct.Authenticator().ResolveClient(r)
 		w.Header().Set("Cache-Control", "no-store")
+		if s.wellKnown {
+			// Outside both prefixes, an app's API middleware may not wrap it
+			// (the standard's rules 11.1 and 11.5).
+			w.Header().Set("Content-Security-Policy", apiCSP)
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+		}
 		next.ServeHTTP(w, r)
 	})
 }
+
+// apiCSP is the standard's rule 11.1 policy for an API answer.
+const apiCSP = "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
 // securedOnly answers a plain request before anything else reads it.
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
@@ -85,8 +94,12 @@ func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) ht
 }
 
 func (h *Handler) serve(c *call) {
-	if c.r.Method != c.desc.Method {
-		c.w.Header().Set("Allow", c.desc.Method)
+	if c.r.Method != c.desc.Method && (!c.spec.wellKnown || c.r.Method != http.MethodHead) {
+		allow := c.desc.Method
+		if c.spec.wellKnown {
+			allow += ", " + http.MethodHead
+		}
+		c.w.Header().Set("Allow", allow)
 		h.fail(c, errMethodNotAllowed)
 		return
 	}
@@ -173,8 +186,12 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 // which the standard's rule 10.5 leaves to the app's request log: the
 // cross-origin, method and plain refusals, a request carrying no
 // credential, and on a public route a malformed request, whose credential
-// is in the part it could not read. A hook's refusal never reaches it.
+// is in the part it could not read, and every refusal of a route reading
+// none. A hook's refusal never reaches it.
 func beforeCredential(c *call, err error, code access.Code) bool {
+	if c.spec.wellKnown {
+		return true
+	}
 	switch code {
 	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired:
 		return true
@@ -234,8 +251,16 @@ func (h *Handler) logBreak(c *call, err error, code access.Code) {
 	h.log().ErrorContext(ctx, "accesshttp: contract break", "route", c.desc.Name, "code", string(code), "err_class", errclass.Of(err))
 }
 
-// answer writes v as the route's success body.
-func (c *call) answer(v any) { writeJSON(c.w, c.spec.success, v) }
+// answer writes v as the route's success body, or only its headers to a
+// HEAD request (RFC 9110 §9.3.2).
+func (c *call) answer(v any) {
+	if c.r.Method == http.MethodHead {
+		c.w.Header().Set("Content-Type", "application/json")
+		c.w.WriteHeader(c.spec.success)
+		return
+	}
+	writeJSON(c.w, c.spec.success, v)
+}
 
 // done answers the route's success with no body.
 func (c *call) done() { c.w.WriteHeader(c.spec.success) }

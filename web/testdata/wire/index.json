@@ -15,6 +15,7 @@
   "NewUserRequest",
   "OIDCStartResponse",
   "OwnerRequest",
+  "PasskeyEndpointsResponse",
   "PasskeyRegisteredResponse",
   "PasskeyView",
   "PasswordChangeRequest",

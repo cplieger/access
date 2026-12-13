@@ -50,6 +50,7 @@ import {
   parseTicketRequest,
   parseTokenRequest,
   parseTokenResponse,
+  parsePasskeyEndpointsResponse,
   parseTokenView,
   parseUserUpdateRequest,
   parseUserView,
@@ -111,6 +112,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   TicketRequest: parseTicketRequest,
   TokenRequest: parseTokenRequest,
   TokenResponse: parseTokenResponse,
+  PasskeyEndpointsResponse: parsePasskeyEndpointsResponse,
   TokenView: parseTokenView,
   UserUpdateRequest: parseUserUpdateRequest,
   UserView: parseUserView,
@@ -281,6 +283,8 @@ export interface WireRoute {
   readonly plain_http: boolean;
   readonly full_sign_in: boolean;
   readonly passive: boolean;
+  /** A fixed /.well-known/ path at the app's root, which the client calls none of. */
+  readonly well_known: boolean;
   readonly params: readonly { readonly name: string; readonly type: "integer" | "session_id" }[];
   readonly markers: readonly { readonly key: string; readonly values: readonly string[] }[];
   readonly codes: readonly WireAnswer[];
@@ -299,7 +303,7 @@ function isStrings(x: unknown): x is readonly string[] {
   return Array.isArray(x) && x.every((v) => typeof v === "string");
 }
 
-/** routes.json: accesshttp's route table, paths under {prefix} or {oidcPrefix}. */
+/** routes.json: accesshttp's route table, paths under {prefix} or {oidcPrefix} but the well-known ones. */
 export const routes: readonly WireRoute[] = (() => {
   const v = fixture("routes");
   if (!Array.isArray(v)) {
@@ -329,7 +333,8 @@ export const routes: readonly WireRoute[] = (() => {
       typeof r["person_only"] !== "boolean" ||
       typeof r["plain_http"] !== "boolean" ||
       typeof r["full_sign_in"] !== "boolean" ||
-      typeof r["passive"] !== "boolean"
+      typeof r["passive"] !== "boolean" ||
+      typeof r["well_known"] !== "boolean"
     ) {
       throw malformed();
     }
@@ -377,6 +382,7 @@ export const routes: readonly WireRoute[] = (() => {
       plain_http: r["plain_http"],
       full_sign_in: r["full_sign_in"],
       passive: r["passive"],
+      well_known: r["well_known"],
       params: params as WireRoute["params"],
       markers: markers as WireRoute["markers"],
       codes: codes as WireRoute["codes"],

@@ -547,6 +547,33 @@
       "name": "owner"
     }
   ],
+  "PasskeyEndpointsResponse": [
+    {
+      "name": "capabilities",
+      "fields": [
+        {
+          "name": "pubKeyCredParams",
+          "fields": [
+            {
+              "name": "type"
+            },
+            {
+              "name": "alg"
+            }
+          ]
+        }
+      ],
+      "optional": true
+    },
+    {
+      "name": "enroll",
+      "optional": true
+    },
+    {
+      "name": "manage",
+      "optional": true
+    }
+  ],
   "PasskeyRegisteredResponse": [
     {
       "name": "recovery_code",

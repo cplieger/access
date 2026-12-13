@@ -26,6 +26,7 @@ var notOperations = map[string]string{
 	"Owner":                  "a single-user read of the store's owner, asking no Policy (TestServiceOwner)",
 	"CheckRules":             "validates a Rules value, reading stored state through the caller's Tx and asking no Policy (TestCheckRules, TestCheckRulesInCallersTx)",
 	"MethodReadiness":        "answers each sign-in method's readiness from the Rules and wiring alone; reads no store and asks no Policy (TestReadinessCauses)",
+	"RelyingParty":           "answers the passkey relying party from the Rules and wiring alone; reads no store and asks no Policy (TestRelyingPartyRead)",
 	"ResealTOTP":             "a key-rotation walk taking no Actor and asking no Policy (TestResealTOTP)",
 	"CheckSecondFactorReady": "a read of the principal's own factors asking no Policy, whose every refusal but a plain request's is ErrEnableWithoutSecondFactor (TestCheckSecondFactorReady)",
 	"UsableMethods":          "reads through the caller's Tx inside the app's own transaction, whose store errors are the app's (TestUsableMethodsRefusals)",

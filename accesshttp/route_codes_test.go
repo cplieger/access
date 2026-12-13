@@ -66,8 +66,9 @@ func plainScenarios() map[scenarioKey]scenario {
 	return out
 }
 
-// with merges envs: edits, authn edits, rules and limits run in order, the
-// last wrap, store and mem win and any passkeys sets the relying party.
+// with merges envs: edits, authn edits, rules, limits and handler edits
+// run in order, the last wrap, writer, store and mem win, and any passkeys,
+// totp or owner sets it.
 func with(opts ...envOptions) envOptions {
 	var out envOptions
 	for _, o := range opts {
@@ -104,8 +105,20 @@ func with(opts ...envOptions) envOptions {
 				o.limits(c)
 			}
 		}
+		if o.handler != nil {
+			handler := out.handler
+			out.handler = func(c *Config) {
+				if handler != nil {
+					handler(c)
+				}
+				o.handler(c)
+			}
+		}
 		if o.wrap != nil {
 			out.wrap = o.wrap
+		}
+		if o.writer != nil {
+			out.writer = o.writer
 		}
 		if o.store != nil {
 			out.store = o.store
@@ -187,7 +200,15 @@ func publicScenarios() map[scenarioKey]scenario {
 		}}
 	}
 	return map[scenarioKey]scenario{
-		{"authState", access.CodeAccountsUnavailable}: shut("authState", ""),
+		{"authState", access.CodeAccountsUnavailable}:                     shut("authState", ""),
+		{"authWellKnownChangePassword", access.CodeAccountsUnavailable}:   shut("authWellKnownChangePassword", ""),
+		{"authWellKnownPasskeyEndpoints", access.CodeAccountsUnavailable}: shut("authWellKnownPasskeyEndpoints", ""),
+		{"authWellKnownChangePassword", access.CodeNotFound}: {arrange: func(t *testing.T, e *env) *http.Request {
+			return e.post(t, "authWellKnownChangePassword", "")
+		}},
+		{"authWellKnownPasskeyEndpoints", access.CodeNotFound}: {arrange: func(t *testing.T, e *env) *http.Request {
+			return e.post(t, "authWellKnownPasskeyEndpoints", "")
+		}},
 		{"authLogout", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice", access.RoleUser)
 			r := e.post(t, "authLogout", "", e.sessionCookie(t, "alice"))

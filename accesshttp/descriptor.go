@@ -140,6 +140,10 @@ type Descriptor struct {
 	// full_sign_in, so the client asks for a full sign-in and not a code.
 	// A key's admission keeps its class's check.
 	FullSignIn bool
+	// WellKnown: Path is a fixed RFC 8615 /.well-known/ path at the app's
+	// root, outside both prefixes, which password and credential managers
+	// read; the client calls none. It answers GET and HEAD.
+	WellKnown bool
 }
 
 // scopeRule names the Account scope that opens a route to keys; the zero
@@ -276,6 +280,7 @@ type routeSpec struct {
 	plainOK                  bool // Descriptor.PlainHTTP
 	fullSignIn               bool // Descriptor.FullSignIn
 	firstOwner               bool // it may create the first owner, under account.Config.FirstOwner
+	wellKnown                bool // Descriptor.WellKnown; it reads no credential
 }
 
 // Names more than one spec shares, and the callback's, which the query
@@ -365,6 +370,8 @@ var specs = []routeSpec{
 	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke, resend: ResendConverging},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
 	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
+	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page while password sign-in works.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: "WellKnown", serve: serveWellKnownChangePassword},
+	{name: "authWellKnownPasskeyEndpoints", method: http.MethodGet, path: "/.well-known/passkey-endpoints", doc: "Answers a credential manager the app's passkey pages and the algorithms a registration offers while passkeys work.", success: http.StatusOK, wellKnown: true, class: ClassPublic, response: typeOf[PasskeyEndpointsResponse](), op: "WellKnown", serve: serveWellKnownPasskeyEndpoints},
 }
 
 // The reasons each of these codes carries wherever it is answered, read
@@ -403,7 +410,8 @@ var oidcOffReasons = []string{"", ReasonOIDCMultiFactorUnset}
 // the transport add theirs. An operation that rereads its caller's session
 // or user answers ErrSessionGone, which maps to CodeSessionExpired.
 var opAnswers = map[string]answers{
-	"State": none(access.CodeAccountsUnavailable),
+	"State":     none(access.CodeAccountsUnavailable),
+	"WellKnown": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
 	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).
@@ -752,8 +760,11 @@ func (s *routeSpec) answers(class Class) answers {
 func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 	class, scope := s.classFor(dc)
 	path := dc.Prefix + s.path
-	if s.oidc {
+	switch {
+	case s.oidc:
 		path = dc.OIDCPrefix + s.path
+	case s.wellKnown:
+		path = s.path
 	}
 	kind := KindJSON
 	if s.redirect {
@@ -769,7 +780,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		params = []Param{{Name: pathKey, Type: s.pathID.paramType()}}
 	}
 	var markers []Marker
-	if s.redirect {
+	if s.redirect && !s.wellKnown {
 		markers = []Marker{
 			{Key: markerOIDC, Values: []string{oidcConfirmed, oidcLinked, oidcNotLinked, oidcSteppedUp}},
 			{Key: markerError, Values: reasonStrings(codes)},
@@ -795,6 +806,7 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		Resend:     s.resend,
 		PersonOnly: class == ClassSession || class == ClassRecentAuth,
 		PlainHTTP:  s.plainOK,
+		WellKnown:  s.wellKnown,
 		Doc:        s.doc,
 	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
 // Method answers the passkey method for account.Config.Passkeys, an
@@ -64,7 +65,8 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 			}
 			return rp.assert(ctx, opened(c), body, find, now)
 		},
-		Name: passkeyFriendlyName,
+		Name:       passkeyFriendlyName,
+		Algorithms: cose.Offered(),
 		Signals: func(u *access.User, creds []access.PasskeyCredential) json.RawMessage {
 			return encodeJSON(signals(rp.id, u, creds))
 		},

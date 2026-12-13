@@ -51,6 +51,7 @@ var sentinelCodes = []struct {
 }{
 	{errMethodNotAllowed, access.CodeMethodNotAllowed, ""},
 	{errCrossOrigin, access.CodeCrossOrigin, ""},
+	{errNoDocument, access.CodeNotFound, ""},
 	{account.ErrSessionRequired, access.CodePersonRequired, ""},
 	{account.ErrScopeRequired, access.CodeScopeRequired, ""},
 	{access.ErrHashBusy, access.CodeBusy, ""},

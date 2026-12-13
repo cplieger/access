@@ -71,5 +71,7 @@
   {"name":"authTOTPBegin","class":"recent_auth","scope":"","resend":"replaces_secret","person_only":true},
   {"name":"authTOTPFinish","class":"recent_auth","scope":"","resend":"single_use","person_only":true},
   {"name":"authTOTPRemove","class":"session","scope":"","resend":"converging","person_only":true},
-  {"name":"authWebAuthnSignals","class":"session","scope":"","resend":"","person_only":true}
+  {"name":"authWebAuthnSignals","class":"session","scope":"","resend":"","person_only":true},
+  {"name":"authWellKnownChangePassword","class":"public","scope":"","resend":"","person_only":false},
+  {"name":"authWellKnownPasskeyEndpoints","class":"public","scope":"","resend":"","person_only":false}
 ]

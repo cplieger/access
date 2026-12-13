@@ -23,11 +23,14 @@ const (
 // AuditKinds returns every access.AuditEvent kind a route can send, each
 // once, in route order: the route's audit name, then a suffix its answer
 // type admits. A refusal is failure, or rate_limited on a route that can
-// answer it.
+// answer it; a .well-known route sends none.
 func AuditKinds() []string {
 	var kinds []string
 	for i := range specs {
 		s := &specs[i]
+		if s.wellKnown {
+			continue
+		}
 		for _, suffix := range s.auditSuffixes() {
 			if k := cmp.Or(s.audit, s.name) + "." + suffix; !slices.Contains(kinds, k) {
 				kinds = append(kinds, k)

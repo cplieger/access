@@ -214,6 +214,11 @@ func fixtures() []fixture {
 			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
 		}},
+		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
+			Enroll: "https://app.example.com/account/passkeys/new", Manage: "https://app.example.com/account/passkeys",
+			Capabilities: &PasskeyCapabilities{PubKeyCredParams: []CredentialParameter{{Type: "public-key", Alg: -7}, {Type: "public-key", Alg: -257}}},
+		}},
+		{name: "PasskeyEndpointsResponse.noCapabilities", absent: "capabilities", value: PasskeyEndpointsResponse{Manage: "https://app.example.com/account/passkeys"}},
 		{name: "SecurityLogView", value: SecurityLogView{
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
@@ -299,6 +304,7 @@ type wireRoute struct {
 	PlainHTTP  bool         `json:"plain_http"`
 	FullSignIn bool         `json:"full_sign_in"`
 	Passive    bool         `json:"passive"`
+	WellKnown  bool         `json:"well_known"`
 }
 
 type wireParam struct {
@@ -349,18 +355,22 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 	out := make([]wireRoute, 0, len(routes))
 	for _, rt := range routes {
 		path, ok := strings.CutPrefix(rt.Path, goldenOIDCPrefix+"/")
-		if ok {
+		switch {
+		case ok:
 			path = "{oidcPrefix}/" + path
-		} else if path, ok = strings.CutPrefix(rt.Path, goldenPrefix+"/"); ok {
+		case rt.WellKnown:
+			path = rt.Path
+		default:
+			if path, ok = strings.CutPrefix(rt.Path, goldenPrefix+"/"); !ok {
+				t.Fatalf("%s: path %s under neither prefix", rt.Name, rt.Path)
+			}
 			path = "{prefix}/" + path
-		} else {
-			t.Fatalf("%s: path %s under neither prefix", rt.Name, rt.Path)
 		}
 		row := wireRoute{
 			Name: rt.Name, Method: rt.Method, Path: path, Kind: rt.Kind,
 			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Query: wireTypeName(rt.Query), Array: rt.Array, Doc: rt.Doc,
 			Class: rt.Class, Scope: rt.Scope, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
-			FullSignIn: rt.FullSignIn, Passive: rt.Passive,
+			FullSignIn: rt.FullSignIn, Passive: rt.Passive, WellKnown: rt.WellKnown,
 			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
 		}
 		for _, p := range rt.Params {
@@ -696,7 +706,7 @@ func TestGoldenWire(t *testing.T) {
 			if row.Name != rt.Name || row.Method != rt.Method || path != rt.Path || row.Kind != rt.Kind || row.Array != rt.Array || row.Doc != rt.Doc ||
 				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) || !sameTypeName(row.Query, rt.Query) ||
 				row.Class != rt.Class || row.Scope != rt.Scope || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
-				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) {
+				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || row.WellKnown != rt.WellKnown || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) {
 				t.Errorf("routes.json row %d = %+v, want route %s %s %s", i, row, rt.Name, rt.Method, rt.Path)
 				continue
 			}

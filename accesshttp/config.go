@@ -47,6 +47,22 @@ type Config struct {
 	// detail, any other with the *access.Error's own Status (400 to 599)
 	// and Detail. The codes join every route's Codes.
 	AdmitCodes []access.Code
+	// Pages are the app's own account pages the two .well-known routes
+	// name. Optional.
+	Pages AccountPages
+}
+
+// AccountPages are paths of the app's own pages, each a local absolute
+// path such as "/account/password": "/" first, not "//", and only RFC 3986
+// path characters other than '%', so no scheme, host, query or fragment.
+// An empty one leaves its member or route out.
+type AccountPages struct {
+	// ChangePassword is where /.well-known/change-password redirects.
+	ChangePassword string
+	// PasskeyEnroll and PasskeyManage are /.well-known/passkey-endpoints'
+	// enroll and manage pages.
+	PasskeyEnroll string
+	PasskeyManage string
 }
 
 // Handler serves the access routes. Build it with New.
@@ -59,6 +75,7 @@ type Handler struct {
 	signIn    string
 	hookCodes []access.Code
 	routes    []Route
+	pages     AccountPages
 }
 
 // Route is one descriptor and its handler, which the app mounts on its own
@@ -69,8 +86,9 @@ type Route struct {
 }
 
 // New refuses a nil Account or Errors, a Prefix or OIDCPrefix that is not
-// a path of one or more non-empty segments, such as "/api/auth", and an
-// Admit and AdmitCodes that checkAdmit refuses.
+// a path of one or more non-empty segments, such as "/api/auth", an Admit
+// and AdmitCodes that checkAdmit refuses, and a Pages path that is not a
+// local absolute path.
 func New(cfg Config) (*Handler, error) { //nolint:gocritic // hugeParam: a construction-time config, read once
 	if cfg.Account == nil {
 		return nil, errors.New("accesshttp: Config.Account is required")
@@ -91,6 +109,9 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 	if err := checkAdmit(cfg.Admit != nil, cfg.AdmitCodes); err != nil {
 		return nil, err
 	}
+	if err := checkPages(cfg.Pages); err != nil {
+		return nil, err
+	}
 	if err := checkOwnerCodes(acct.OwnerCodes()); err != nil {
 		return nil, err
 	}
@@ -102,6 +123,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 		hookCodes: slices.Clone(cfg.AdmitCodes),
 		logger:    cfg.Logger,
 		signIn:    access.ValidateRedirectURI(cfg.SignInPath),
+		pages:     cfg.Pages,
 	}
 	dc := DescriptorConfig{
 		Prefix: cfg.Prefix, OIDCPrefix: cfg.OIDCPrefix,
@@ -160,6 +182,33 @@ func checkOwnerCodes(codes []access.Code) error {
 		}
 	}
 	return nil
+}
+
+// checkPages refuses a set Pages path that is not a local absolute path.
+func checkPages(p AccountPages) error {
+	for _, f := range []struct{ name, path string }{
+		{"ChangePassword", p.ChangePassword}, {"PasskeyEnroll", p.PasskeyEnroll}, {"PasskeyManage", p.PasskeyManage},
+	} {
+		if f.path != "" && !pagePath(f.path) {
+			return fmt.Errorf("accesshttp: Config.Pages.%s is not a local absolute path, such as /account/password", f.name)
+		}
+	}
+	return nil
+}
+
+// pagePath reports whether p is "/" followed by '/' and RFC 3986 pchar
+// bytes other than '%', not starting "//", which is a network-path
+// reference naming another host (RFC 3986 §4.2).
+func pagePath(p string) bool {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") {
+		return false
+	}
+	for i := range len(p) {
+		if p[i] != '/' && !prefixByte(p[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // mountPrefix reports whether p is a path to mount routes under: an

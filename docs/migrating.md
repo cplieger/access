@@ -107,6 +107,10 @@ Call `RemovePasskey(ctx, c, p, id, account.Removal{Proof: proof})` and `RemoveTO
 
 Where your code combines `Rules` fields and your wiring to decide whether password, TOTP, passkey or single sign-on sign-in works, call `Service.MethodReadiness(ctx)` and show each method's `State`, `Cause` and `Since` instead.
 
+### 21. Route the `.well-known` routes
+
+`Handler.Routes()` holds `authWellKnownChangePassword` and `authWellKnownPasskeyEndpoints` at `/.well-known/change-password` and `/.well-known/passkey-endpoints`, outside both prefixes ([The `.well-known` routes](configuration.md#the-well-known-routes)). Set `accesshttp.Config.Pages` to your account pages' paths and send `/.well-known/` on your HTTPS listener to those two handlers. A mux that dispatches on `Descriptor.Path` already holds them; one that forwards only your prefixes adds `/.well-known/`. If you serve either path yourself, leave the route out with `Handler.Without`.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

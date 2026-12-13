@@ -111,6 +111,9 @@ type PasskeyOps struct {
 	Signals func(u *access.User, creds []access.PasskeyCredential) json.RawMessage
 	// ID is the relying party's ID.
 	ID string
+	// Algorithms are the COSE algorithm identifiers BeginRegistration
+	// offers, in its order.
+	Algorithms []int
 }
 
 // PasskeyFinder answers the account an assertion is for and its credential

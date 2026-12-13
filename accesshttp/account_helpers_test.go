@@ -39,6 +39,17 @@ func (s stubAccount) State(ctx context.Context, c account.Client) (account.State
 	return stubbed(s, "State", func() (account.State, error) { return s.accountAPI.State(ctx, c) })
 }
 
+func (s stubAccount) MethodReadiness(ctx context.Context) ([]account.MethodReady, error) {
+	return stubbed(s, "MethodReadiness", func() ([]account.MethodReady, error) { return s.accountAPI.MethodReadiness(ctx) })
+}
+
+func (s stubAccount) RelyingParty(ctx context.Context) (account.RelyingParty, bool, error) {
+	if ok, err := s.answer("RelyingParty"); ok {
+		return account.RelyingParty{}, false, err
+	}
+	return s.accountAPI.RelyingParty(ctx)
+}
+
 func (s stubAccount) SetupWithPassword(ctx context.Context, c account.Client, in account.SetupPassword) (account.LoginResult, error) {
 	return stubbed(s, "SetupWithPassword", func() (account.LoginResult, error) { return s.accountAPI.SetupWithPassword(ctx, c, in) })
 }

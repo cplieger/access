@@ -214,7 +214,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - Page rendering. The browser client renders nothing.
 - A CSRF token, because every unsafe route refuses a request that does not prove it came from your app's own origin, without needing one.
 - OIDC token refresh, a registry of several providers, back-channel logout and the userinfo endpoint.
-- WebAuthn metadata-service verification, attestation conveyance, filtering authenticators by AAGUID, and the passkey well-known endpoints.
+- WebAuthn metadata-service verification, attestation conveyance and filtering authenticators by AAGUID.
 - Role hierarchies and permission sets. Each user has one role, and `HasRole` passes when it matches the role a route needs or when the user is an admin.
 - Encrypting or signing the session cookie, because it holds only a random token.
 - SMS and email codes, and recovery by an emailed link. The library stores no phone number or address.

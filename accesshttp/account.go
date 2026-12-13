@@ -26,6 +26,8 @@ type accountAPI interface {
 	RequireKeyPermission(p access.Principal, scope string) error
 
 	State(ctx context.Context, c account.Client) (account.State, error)
+	MethodReadiness(ctx context.Context) ([]account.MethodReady, error)
+	RelyingParty(ctx context.Context) (account.RelyingParty, bool, error)
 	SetupWithPassword(ctx context.Context, c account.Client, in account.SetupPassword) (account.LoginResult, error)
 	PasswordLogin(ctx context.Context, c account.Client, in account.Credentials) (account.LoginResult, error)
 	SignInWithCode(ctx context.Context, c account.Client, ticket access.Secret, code string) (account.LoginResult, error)

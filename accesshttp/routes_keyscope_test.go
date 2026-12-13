@@ -112,7 +112,11 @@ func TestMixedCredentialsMounted(t *testing.T) {
 			if !slices.Contains(rt.Codes, access.CodeBadRequest) {
 				t.Errorf("Codes %v, want bad_request listed", rt.Codes)
 			}
-			if ev := e.audits.all()[audits:]; len(ev) != 1 || ev[0].Reason != "mixed_credentials" || !strings.HasSuffix(ev[0].Kind, ".failure") {
+			ev := e.audits.all()[audits:]
+			switch {
+			case rt.WellKnown && len(ev) != 0:
+				t.Errorf("audit %+v, want none from a route reading no credential", ev)
+			case !rt.WellKnown && (len(ev) != 1 || ev[0].Reason != "mixed_credentials" || !strings.HasSuffix(ev[0].Kind, ".failure")):
 				t.Errorf("audit %+v, want one failure event with reason mixed_credentials", ev)
 			}
 			if got := activity(t); !got.Equal(before) {

@@ -15,7 +15,8 @@ import (
 // refusal, success for a sign-in or step-up, pending for a step that leaves
 // the sign-in pending, credential_set for a temporary password's
 // replacement and waiting for an account that waits for approval.
-// AuditKinds lists each kind once, every route's failure kind among them.
+// AuditKinds lists each kind once, every route's failure kind among them;
+// a route reading no credential has none.
 func TestAuditKinds(t *testing.T) {
 	kinds := AuditKinds()
 	seen := map[string]bool{}
@@ -26,7 +27,7 @@ func TestAuditKinds(t *testing.T) {
 		seen[k] = true
 	}
 	for name, kind := range routeFailureKinds {
-		if !seen[kind] {
+		if kind != "" && !seen[kind] {
 			t.Errorf("%s's refusal kind %q is not listed", name, kind)
 		}
 	}

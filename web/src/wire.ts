@@ -1105,6 +1105,34 @@ export const parseKeyCreatedResponse: Validator<KeyCreatedResponse> = object({
   details: req(parseKeyView),
 });
 
+/**
+ * The document at /.well-known/passkey-endpoints (W3C "A Well-Known URL for Relying Party Passkey
+ * Endpoints" §3.1), which credential managers read; the client calls no route for it.
+ */
+export interface PasskeyEndpointsResponse {
+  /** The passkey creation page, an absolute URL. */
+  readonly enroll?: string;
+  /** The passkey management page, an absolute URL. */
+  readonly manage?: string;
+  readonly capabilities?: {
+    /** The algorithms a registration offers, most preferred first. */
+    readonly pubKeyCredParams: readonly PublicKeyCredentialParameters[];
+  };
+}
+export const parsePasskeyEndpointsResponse: Validator<PasskeyEndpointsResponse> = object({
+  enroll: opt(str),
+  manage: opt(str),
+  capabilities: opt(
+    object({
+      pubKeyCredParams: req(
+        list(object({ alg: req(int), type: req(oneOf("public-key")) })) as Validator<
+          PublicKeyCredentialParameters[]
+        >,
+      ),
+    }),
+  ),
+});
+
 /** token is the plaintext, shown once. */
 export interface TokenResponse {
   readonly token: string;

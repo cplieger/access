@@ -246,6 +246,7 @@ describe("wire fixtures", () => {
       "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
       "FactorRemovalRequest.passkey",
+      "PasskeyEndpointsResponse.noCapabilities",
       "PasskeyRegisteredResponse.none",
       "PasswordChangeRequest.noCurrent",
       "PendingLinkResponse.noCreate",
@@ -1017,11 +1018,13 @@ describe("routes.json", () => {
     }
     const order = r.codes.map((a) => CODES.indexOf(a.code as (typeof CODES)[number]));
     expect(order).toEqual([...order].sort((x, y) => x - y));
-    expect(r.markers.length > 0).toBe(r.kind === "redirect");
+    expect(r.markers.length > 0).toBe(r.kind === "redirect" && !r.well_known);
+    // RFC 8615 §3: a well-known URI's path is fixed at the origin's root.
+    expect(r.path.startsWith("/.well-known/")).toBe(r.well_known);
   });
 
   it("the callback's auth_error marker takes each code it answers", () => {
-    const cb = routes.find((r) => r.kind === "redirect");
+    const cb = routes.find((r) => r.name === "authOIDCCallback");
     expect(cb?.markers.find((m) => m.key === "auth_error")?.values).toEqual(
       cb?.codes.map((a) => a.code),
     );

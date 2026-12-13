@@ -468,8 +468,9 @@ const noPendRefuted = "the finish's sessionOp sets no pend, and only op.pend giv
 const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only op.replaces sends heldBack to replaceTicket, so its ended-ticket refusal cannot fire there"
 
 var producerErrors = map[string]error{
-	modulePath + "/accesshttp.errMethodNotAllowed": errMethodNotAllowed,
-	modulePath + "/accesshttp.errCrossOrigin":      errCrossOrigin,
+	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
+	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
+	modulePath + "/accesshttp.errNoDocument":             errNoDocument,
 	requestErrorType:                                     &requestError{code: access.CodeBadBody, reason: "x"},
 	modulePath + ".ErrRecentAuthRequired":                access.ErrRecentAuthRequired,
 	modulePath + ".ErrUnauthenticated":                   access.ErrUnauthenticated,
