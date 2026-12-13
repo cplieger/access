@@ -285,7 +285,10 @@ export interface WireRoute {
   readonly passive: boolean;
   /** A fixed /.well-known/ path at the app's root, which the client calls none of. */
   readonly well_known: boolean;
-  readonly params: readonly { readonly name: string; readonly type: "integer" | "session_id" }[];
+  readonly params: readonly {
+    readonly name: string;
+    readonly type: "integer" | "session_id" | "invite_id";
+  }[];
   readonly markers: readonly { readonly key: string; readonly values: readonly string[] }[];
   readonly codes: readonly WireAnswer[];
 }
@@ -347,7 +350,7 @@ export const routes: readonly WireRoute[] = (() => {
         (p: unknown) =>
           isObject(p) &&
           typeof p["name"] === "string" &&
-          (p["type"] === "integer" || p["type"] === "session_id"),
+          (p["type"] === "integer" || p["type"] === "session_id" || p["type"] === "invite_id"),
       ) ||
       !Array.isArray(markers) ||
       !markers.every(

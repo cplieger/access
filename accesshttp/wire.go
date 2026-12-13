@@ -630,6 +630,7 @@ type TokenResponse struct {
 type TokenView struct {
 	CreatedAt time.Time           `json:"created_at"`
 	ExpiresAt time.Time           `json:"expires_at"`
+	ID        string              `json:"id"`                 // the authAdminInviteRevoke path value
 	Purpose   access.TokenPurpose `json:"purpose"`            // "invite"
 	Role      access.Role         `json:"role,omitempty"`     // invite only
 	Username  string              `json:"username,omitempty"` // invite only: the account it creates
@@ -798,7 +799,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
+		ID: t.ID, Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
 		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }

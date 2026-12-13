@@ -149,7 +149,7 @@ func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access
 	t.Helper()
 	now := time.Now()
 	h := tokenHashOf(plain)
-	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: h.Reveal()[:32], Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return h

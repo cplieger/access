@@ -211,7 +211,7 @@ func fixtures() []fixture {
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
-			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
+			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
 		}},
 		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{

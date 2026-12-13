@@ -131,6 +131,11 @@ func (s *countingStore) DeleteOneTimeTokens(ctx context.Context, a1 access.Token
 	return s.next.DeleteOneTimeTokens(ctx, a1)
 }
 
+func (s *countingStore) DeleteOneTimeToken(ctx context.Context, a1 string, a2 access.TokenPurpose) (access.OneTimeToken, error) {
+	s.count(ctx, "DeleteOneTimeToken")
+	return s.next.DeleteOneTimeToken(ctx, a1, a2)
+}
+
 func (s *countingStore) DeleteOneTimeTokensIssuedBy(ctx context.Context, a1 []int64) (int, error) {
 	s.count(ctx, "DeleteOneTimeTokensIssuedBy")
 	return s.next.DeleteOneTimeTokensIssuedBy(ctx, a1)

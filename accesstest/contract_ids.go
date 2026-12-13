@@ -543,6 +543,10 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 			_, err := tx.DeleteOneTimeTokens(ctx, sd.token.Purpose)
 			return err
 		}, "DeleteOneTimeTokens"},
+		{func(ctx context.Context) error {
+			_, err := tx.DeleteOneTimeToken(ctx, sd.token.ID, sd.token.Purpose)
+			return err
+		}, "DeleteOneTimeToken"},
 		{func(ctx context.Context) error { _, err := tx.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); return err }, "DeleteOneTimeTokensIssuedBy"},
 		{func(ctx context.Context) error {
 			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: "ctx", Method: access.MethodPassword})

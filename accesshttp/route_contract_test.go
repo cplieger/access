@@ -47,7 +47,7 @@ func routeFaults(d *Descriptor) []string {
 	var params []string
 	for _, p := range d.Params {
 		params = append(params, p.Name)
-		if p.Type != ParamInteger && p.Type != ParamSessionID {
+		if p.Type != ParamInteger && p.Type != ParamSessionID && p.Type != ParamInviteID {
 			faults = append(faults, fmt.Sprintf("parameter %s has type %q", p.Name, p.Type))
 		}
 	}

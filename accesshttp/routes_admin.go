@@ -137,6 +137,14 @@ func serveAdminInvite(h *Handler, c *call) error {
 	return nil
 }
 
+func serveAdminInviteRevoke(h *Handler, c *call) error {
+	if err := h.acct.RevokeInvite(c.r.Context(), c.p, c.hexID); err != nil {
+		return err
+	}
+	c.done()
+	return nil
+}
+
 func serveAdminKeys(h *Handler, c *call) error {
 	keys, err := h.acct.AllAPIKeys(c.r.Context(), account.As(c.p))
 	if err != nil {

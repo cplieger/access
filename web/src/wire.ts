@@ -1145,6 +1145,8 @@ export const parseTokenResponse: Validator<TokenResponse> = object({
 
 /** One live invite; it carries neither the token nor its hash. */
 export interface TokenView {
+  /** The path value adminRevokeInvite withdraws it by. */
+  readonly id: string;
   readonly purpose: TokenPurpose;
   readonly role?: Role;
   /** An invite's: the account it creates. */
@@ -1155,6 +1157,7 @@ export interface TokenView {
   readonly issuer_lineage?: readonly number[];
 }
 export const parseTokenView: Validator<TokenView> = object({
+  id: req(str),
   purpose: req(purpose),
   role: opt(role),
   username: opt(str),
@@ -1196,6 +1199,7 @@ export const EVENT_KINDS = [
   { kind: "role_changed", audience: "accounts" },
   { kind: "user_created", audience: "accounts" },
   { kind: "invite_issued", audience: "accounts" },
+  { kind: "invite_revoked", audience: "accounts" },
   { kind: "method_locked", audience: "accounts" },
   { kind: "method_reenabled", audience: "accounts" },
   { kind: "owner_set", audience: "accounts" },
@@ -1324,6 +1328,7 @@ export const AUDIT_KINDS = [
   "authAdminInvite.failure",
   "authAdminKeys.failure",
   "authAdminKeyRevoke.failure",
+  "authAdminInviteRevoke.failure",
   "authAdminTokens.failure",
   "authAdminSecurityLog.failure",
 ] as const;

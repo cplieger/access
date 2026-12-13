@@ -47,6 +47,7 @@ Each operation appends its entries in the order it reports its events to `OnEven
 | `registration_expired` | change | the sweep, for each account that waited for approval longer than 30 days (`account.WaitingRegistrationLifetime`), which it deletes with everything `DeleteUser` deletes, freeing its name |
 | `user_deleted` | change | `DeleteUser` |
 | `invite_issued` | change | `CreateInvite` |
+| `invite_revoked` | change | `RevokeInvite`, with the invite's `Role` |
 | `setup_token_issued` | change | `IssueSetupToken` |
 | `method_locked` | change | the failure-record sweep reporting a lock, or a binding of the method ending a lock the sweep has not reported yet, before that change's `method_reenabled` entries |
 | `method_reenabled` | change | a binding of the method, one per lock it ends in either trust context, before the binding's own entry: a password set or changed by `SetPassword`, or chosen in place of a temporary password; an authenticator app enrolled by `FinishTOTP` or a pending sign-in's enrolment; a recovery code issued or replaced by `RegenerateRecoveryCode`. Also a correct secret that clears its own attempt's lock after the sweep reported it: a password at sign-in, `StepUpPassword`, `SetPassword` or `RemovePassword`, a TOTP code at `SignInWithCode`, `StepUpCode` or as a change's proof, and a recovery code at `SignInWithRecoveryCode` |

@@ -78,6 +78,7 @@ var storeRefusals = map[string]map[string]error{
 	"RenamePasskey":              {"RenamePasskey": account.ErrNotFound},
 	"RenameSession":              {"UpdateSessionLabel": account.ErrNotFound},
 	"RevokeSession":              {"DeleteSession": account.ErrNotFound},
+	"RevokeInvite":               {"DeleteOneTimeToken": account.ErrNotFound},
 	"PasskeyRegisterFinish":      {"CreatePasskey": account.ErrDuplicateCredential},
 	"PendingPasskeyFinish":       {"CreatePasskey": account.ErrDuplicateCredential},
 	"SetCredentialPasskeyFinish": {"CreatePasskey": account.ErrDuplicateCredential},

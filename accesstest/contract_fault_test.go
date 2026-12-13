@@ -490,6 +490,12 @@ func (f *faultStore) DeleteOneTimeTokens(ctx context.Context, p access.TokenPurp
 	return n, err
 }
 
+func (f *faultStore) DeleteOneTimeToken(ctx context.Context, id string, p access.TokenPurpose) (access.OneTimeToken, error) {
+	var tok access.OneTimeToken
+	err := f.commit(func(tx *memTx) (err error) { tok, err = tx.DeleteOneTimeToken(ctx, id, p); return err })
+	return tok, err
+}
+
 func (f *faultStore) LiveOneTimeTokens(ctx context.Context, ps []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	return f.view().LiveOneTimeTokens(ctx, ps, now)
 }

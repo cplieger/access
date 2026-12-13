@@ -104,7 +104,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Session.LastIP", "access.Session.UserAgent",
 			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
-			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username",
+			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
 			// A session ID names a session; using one still needs its token.
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
 			"access.Principal.KeyLabel",
@@ -150,7 +150,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The name lock's keys: canonical usernames, each kept only
 			// while its verifier runs.
 			"keylock.Set[string].m",
-			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.IssuerLineage",
+			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
 		},
 	}
 }

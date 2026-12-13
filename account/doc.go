@@ -68,8 +68,8 @@
 //     ([ErrOIDCIdentityTaken]); WebAuthnHandle; credential ID across all
 //     users ([ErrDuplicateCredential]); key hash, a KeyHash and a non-zero
 //     PreviousHash sharing one index (rule 23); session hash and session
-//     ID; token hash. Two hashes are the same key exactly when Hash.Equal
-//     holds, and a hash read back is Equal to the one written.
+//     ID; token hash and token ID. Two hashes are the same key exactly when
+//     Hash.Equal holds, and a hash read back is Equal to the one written.
 //  5. Atomicity. RotateSession, ConsumeOneTimeToken and CreateInitialUser
 //     are each linearisable: concurrent calls on the same key give exactly
 //     one success. CreatePasskey's uniqueness holds under concurrent
@@ -93,6 +93,8 @@
 //     ref ([access.PasskeyRef], [access.KeyRef], [access.SessionRef]) matches
 //     nothing. DeleteOneTimeTokensIssuedBy removes exactly the tokens whose
 //     IssuedByKey it lists, and an empty list or a 0 matches nothing.
+//     DeleteOneTimeToken matches a token by its ID and its purpose both,
+//     and an empty ID matches nothing.
 //  7. Expiry at consume. ConsumeOneTimeToken refuses an expired token at
 //     the call, not only in a sweep, and LiveOneTimeTokens never lists a
 //     token whose ExpiresAt is not after now.

@@ -96,6 +96,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &issuedByAllStore{m} }),
 		fails: []string{"rule_06_scoping/issued_by"},
 	},
+	"delete-by-id-ignores-purpose": {
+		make:  memVariant(func(m *MemStore) account.Store { return &anyPurposeStore{m} }),
+		fails: []string{"rule_06_scoping/delete_by_id"},
+	},
 	"id-highest-live-plus-one": {
 		make:  memVariant(func(m *MemStore) account.Store { return &highestPlusOneStore{m} }),
 		fails: []string{"rule_17_ids_and_lineage/never_reused_users", "rule_17_ids_and_lineage/never_reused_keys"},
@@ -456,6 +460,18 @@ func recomputeIDs(committed *state) *state {
 
 func highestLive[V any](m map[int64]V) int64 {
 	return slices.Max(append(slices.Collect(maps.Keys(m)), 0))
+}
+
+// anyPurposeStore deletes a token by its ID whatever its purpose.
+type anyPurposeStore struct{ *MemStore }
+
+func (s *anyPurposeStore) DeleteOneTimeToken(ctx context.Context, id string, _ access.TokenPurpose) (access.OneTimeToken, error) {
+	for _, p := range []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite, purposeApp} {
+		if tok, err := s.MemStore.DeleteOneTimeToken(ctx, id, p); err == nil {
+			return tok, nil
+		}
+	}
+	return access.OneTimeToken{}, account.ErrNotFound
 }
 
 // issuedByAllStore deletes every key-issued token, whatever the list.

@@ -218,7 +218,7 @@ func censusUserNaming(t *testing.T) {
 
 func TestKeyAuthorityEveryWrite(t *testing.T) {
 	t.Parallel()
-	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "UpdateUser"}
+	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "RevokeInvite", "UpdateUser"}
 	var (
 		mu      sync.Mutex
 		reached []string

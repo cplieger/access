@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1149,6 +1150,18 @@ func adminOperations() []operation {
 					return err
 				},
 				want:  events(account.Event{Kind: account.EventInviteIssued, Role: access.RoleUser, Actor: actorOf(p)}),
+				actor: actorOf(p),
+			}
+		}},
+		{name: "RevokeInvite", class: classManageUsers, transport: plainRefused, asks: []account.Operation{account.OpInvite}, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
+			_, tok := access.NewOneTimeToken(access.PurposeInvite, 24*time.Hour, time.Now())
+			tok.Role, tok.Username, tok.IssuedByKey = access.RoleUser, "invitee"+strconv.FormatInt(w.seq.Add(1), 10), p.KeyID
+			if err := w.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
+				t.Fatalf("CreateOneTimeToken = %v", err)
+			}
+			return opCall{
+				run:   func(ctx context.Context) error { return w.svc.RevokeInvite(ctx, p, tok.ID) },
+				want:  events(account.Event{Kind: account.EventInviteRevoked, Role: access.RoleUser, Actor: actorOf(p)}),
 				actor: actorOf(p),
 			}
 		}},

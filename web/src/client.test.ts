@@ -10,7 +10,7 @@ import type {
   SetPasswordRequest,
   StepUpCodeRequest,
 } from "./wire.js";
-import { authReason } from "./wire.js";
+import { authReason, parseTokenView } from "./wire.js";
 import type { AuthClient, PublicKeyCredentialJSON, RemovalOptions } from "./client.js";
 import { fakeServer } from "./test-helpers/server.js";
 import { fixture, queries, routes } from "./test-helpers/wire.js";
@@ -249,6 +249,10 @@ const bindings: Readonly<Record<string, Binding>> = {
   authAdminKeys: { method: "adminKeys", call: (c) => c.adminKeys() },
   authAdminKeyRevoke: { method: "adminRevokeKey", call: (c) => c.adminRevokeKey(7) },
   authAdminTokens: { method: "adminTokens", call: (c) => c.adminTokens() },
+  authAdminInviteRevoke: {
+    method: "adminRevokeInvite",
+    call: (c) => c.adminRevokeInvite("7"),
+  },
   authAdminSecurityLog: { method: "adminSecurityLog", call: (c) => c.adminSecurityLog() },
 };
 
@@ -346,8 +350,8 @@ describe("the route table", () => {
     const methods = Object.keys(client).filter(
       (k) => typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(72);
-    expect(jsonRoutes).toHaveLength(72);
+    expect(methods).toHaveLength(73);
+    expect(jsonRoutes).toHaveLength(73);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -628,6 +632,22 @@ describe("queries", () => {
     if (!started.ok) {
       expect(authReason(started)).toBe("oidc_multi_factor_unset");
     }
+  });
+
+  // RFC 9110 §9.3.5: the invite is the resource the DELETE names, by the id its TokenView lists.
+  it("adminRevokeInvite sends DELETE /invites/{id} with the listed id", async () => {
+    const listed = parseTokenView(fixture("TokenView"));
+    expect(listed?.id).toMatch(/^[0-9a-f]{32}$/);
+    const s = stub(204);
+    expect(await s.client.adminRevokeInvite(listed?.id ?? "")).toMatchObject({ ok: true });
+    expect(await s.client.adminRevokeInvite("")).toMatchObject({
+      ok: false,
+      status: 0,
+      code: "invalid",
+    });
+    expect(s.sent.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([
+      `DELETE ${PREFIX}/invites/${listed?.id ?? ""}`,
+    ]);
   });
 
   it("adminTokens sends GET /tokens", async () => {

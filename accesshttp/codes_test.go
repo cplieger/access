@@ -383,7 +383,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 }
 
 // malformedPathValue is a path value each path kind refuses.
-var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz"}
+var malformedPathValue = map[pathID]string{pathInt: "0", pathSession: "zz", pathInvite: "zz"}
 
 // bodyLimit is the body cap s reads under, 0 for a bodiless route.
 func bodyLimit(s *routeSpec) int {

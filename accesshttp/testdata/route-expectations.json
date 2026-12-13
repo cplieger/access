@@ -1,5 +1,6 @@
 [
   {"name":"authAdminInvite","class":"key_permission","scope":"manage_users","resend":"creates_revocable","person_only":false},
+  {"name":"authAdminInviteRevoke","class":"key_permission","scope":"manage_users","resend":"converging","person_only":false},
   {"name":"authAdminKeyRevoke","class":"key_scope","scope":"admin","resend":"converging","person_only":false},
   {"name":"authAdminKeys","class":"key_scope","scope":"admin","resend":"","person_only":false},
   {"name":"authAdminOIDCUnlink","class":"key_permission","scope":"manage_users","resend":"converging","person_only":false},

@@ -111,6 +111,12 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 `Handler.Routes()` holds `authWellKnownChangePassword` and `authWellKnownPasskeyEndpoints` at `/.well-known/change-password` and `/.well-known/passkey-endpoints`, outside both prefixes ([The `.well-known` routes](configuration.md#the-well-known-routes)). Set `accesshttp.Config.Pages` to your account pages' paths and send `/.well-known/` on your HTTPS listener to those two handlers. A mux that dispatches on `Descriptor.Path` already holds them; one that forwards only your prefixes adds `/.well-known/`. If you serve either path yourself, leave the route out with `Handler.Without`.
 
+### 22. Store a token's ID and delete by it
+
+`access.OneTimeToken` gains `ID`, which `access.NewOneTimeToken` draws, and `account.TokenStore` gains `DeleteOneTimeToken(ctx, id, purpose)`, which `Service.RevokeInvite` calls ([Implementing the store](storage.md#the-contract-rules), rules 4 and 6). A route list or mux that names every route adds `authAdminInviteRevoke`.
+
+- Store: a store that implements `account.Store` keeps `OneTimeToken.ID`, unique across tokens, and adds `DeleteOneTimeToken`, which deletes and returns the token whose `ID` is `id` and whose `Purpose` is `purpose`, expired or not, and answers `account.ErrNotFound` with nothing deleted when no such token exists or `id` is empty. `accesstest.StoreContract` checks it under rules 4 and 6 (`rule_04_uniqueness/token_id`, `rule_06_scoping/delete_by_id`).
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

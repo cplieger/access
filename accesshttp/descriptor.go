@@ -71,6 +71,7 @@ type ParamType string
 const (
 	ParamInteger   ParamType = "integer"    // a decimal int64
 	ParamSessionID ParamType = "session_id" // a session's 32 lowercase hex characters
+	ParamInviteID  ParamType = "invite_id"  // an invite's 32 lowercase hex characters
 )
 
 // Param is a path wildcard of a route's Path, written {Name}, and the type
@@ -164,14 +165,19 @@ const (
 	pathNone pathID = iota
 	pathInt
 	pathSession
+	pathInvite
 )
 
 // paramType is the wire type of the path value.
 func (p pathID) paramType() ParamType {
-	if p == pathSession {
+	switch p {
+	case pathSession:
 		return ParamSessionID
+	case pathInvite:
+		return ParamInviteID
+	default:
+		return ParamInteger
 	}
-	return ParamInteger
 }
 
 // pathKey is the name of the path wildcard, which a route's path holds as
@@ -184,7 +190,7 @@ func (p pathID) typ() reflect.Type {
 	switch p {
 	case pathInt:
 		return reflect.TypeFor[int64]()
-	case pathSession:
+	case pathSession, pathInvite:
 		return reflect.TypeFor[string]()
 	default:
 		return nil
@@ -369,6 +375,7 @@ var specs = []routeSpec{
 	{name: "authAdminInvite", method: http.MethodPost, path: "/invites", doc: "Creates an invite for a named account and answers its token once.", success: http.StatusCreated, scope: scopeUsers, request: typeOf[InviteRequest](), response: typeOf[TokenResponse](), op: "CreateInvite", serve: serveAdminInvite, resend: ResendCreatesRevocable},
 	{name: "authAdminKeys", method: http.MethodGet, path: "/admin/apikeys", doc: "Lists every account's API keys.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[KeyView](), array: true, op: "AllAPIKeys", serve: serveAdminKeys},
 	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke, resend: ResendConverging},
+	{name: "authAdminInviteRevoke", method: http.MethodDelete, path: "/invites/{id}", doc: "Withdraws one live invite, by its listed ID.", success: http.StatusNoContent, scope: scopeUsers, pathID: pathInvite, op: "RevokeInvite", serve: serveAdminInviteRevoke, resend: ResendConverging},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
 	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
 	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page while password sign-in works.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: opWellKnown, serve: serveWellKnownChangePassword},
@@ -616,6 +623,8 @@ var opAnswers = map[string]answers{
 		open(access.CodeForbidden, account.ReasonAdminTarget, account.ReasonKeyNotCurrent, account.ReasonKeyRetiring, account.ReasonSingleOwner).
 		with(access.CodeInvalidBody, ReasonTTLNegative, ReasonTTLTooLong).
 		with(access.CodeUsernameInvalid, usernameReasons...),
+	"RevokeInvite": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
+		open(access.CodeForbidden, account.ReasonKeyNotCurrent, account.ReasonSingleOwner),
 	"AllAPIKeys": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		open(access.CodeForbidden, account.ReasonKeyNotCurrent),
 	"RevokeAnyAPIKey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).

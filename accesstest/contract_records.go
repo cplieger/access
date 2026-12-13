@@ -265,6 +265,7 @@ func (c *contract) uniqueness(t *testing.T) {
 		"session_hash":  dupSessionHash,
 		"session_id":    dupSessionID,
 		"token_hash":    dupTokenHash,
+		"token_id":      dupTokenID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, want := dup(t, c.store(t))
@@ -338,6 +339,14 @@ func dupTokenHash(t *testing.T, s account.Store) (got, want error) {
 	mustToken(t, s, a)
 	b := newToken(access.PurposeSetup, epoch.Add(time.Hour))
 	b.Hash = a.Hash
+	return s.CreateOneTimeToken(t.Context(), b), nil
+}
+
+func dupTokenID(t *testing.T, s account.Store) (got, want error) {
+	a := newToken(access.PurposeInvite, epoch.Add(time.Hour))
+	mustToken(t, s, a)
+	b := newToken(access.PurposeSetup, epoch.Add(time.Hour))
+	b.ID = a.ID
 	return s.CreateOneTimeToken(t.Context(), b), nil
 }
 

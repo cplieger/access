@@ -89,6 +89,10 @@
   },
   {
     "audience": "accounts",
+    "kind": "invite_revoked"
+  },
+  {
+    "audience": "accounts",
     "kind": "method_locked"
   },
   {

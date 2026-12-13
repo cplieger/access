@@ -362,6 +362,10 @@ func (s stubAccount) CreateInvite(ctx context.Context, p access.Principal, in ac
 	return stubbed(s, "CreateInvite", func() (account.IssuedToken, error) { return s.accountAPI.CreateInvite(ctx, p, in, ttl) })
 }
 
+func (s stubAccount) RevokeInvite(ctx context.Context, p access.Principal, id string) error {
+	return stubbedErr(s, "RevokeInvite", func() error { return s.accountAPI.RevokeInvite(ctx, p, id) })
+}
+
 func (s stubAccount) AllAPIKeys(ctx context.Context, a account.Actor) ([]account.ListedKey, error) {
 	return stubbed(s, "AllAPIKeys", func() ([]account.ListedKey, error) { return s.accountAPI.AllAPIKeys(ctx, a) })
 }

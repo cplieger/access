@@ -35,6 +35,7 @@ const (
 	EventRoleChanged         EventKind = "role_changed"
 	EventUserCreated         EventKind = "user_created"
 	EventInviteIssued        EventKind = "invite_issued"
+	EventInviteRevoked       EventKind = "invite_revoked"
 	EventMethodLocked        EventKind = "method_locked"    // a failure counter reached the cap; reported by the sweep, or by the Update that clears an unreported lock
 	EventMethodReenabled     EventKind = "method_reenabled" // a binding of the method ended a lock, or a correct secret its own reported one, after its commit
 	EventOwnerSet            EventKind = "owner_set"
@@ -135,6 +136,7 @@ var eventKinds = [...]struct {
 	{EventRoleChanged, LogClassChange, AudienceAccounts},
 	{EventUserCreated, LogClassChange, AudienceAccounts},
 	{EventInviteIssued, LogClassChange, AudienceAccounts},
+	{EventInviteRevoked, LogClassChange, AudienceAccounts},
 	{EventMethodLocked, LogClassChange, AudienceAccounts},
 	{EventMethodReenabled, LogClassChange, AudienceAccounts},
 	{EventOwnerSet, LogClassChange, AudienceAccounts},
@@ -185,7 +187,7 @@ type Event struct {
 	Method access.Method // sign-in, step-up, lock, re-enable and a refused second step
 	// Role is the new role of an EventRoleChanged or EventRoleSynced, the
 	// created user's of an EventUserCreated and the invite's of an
-	// EventInviteIssued.
+	// EventInviteIssued or EventInviteRevoked.
 	Role       access.Role
 	SessionIDs []string // sessions ended or rotated
 	Actor      EventActor

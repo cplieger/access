@@ -292,8 +292,8 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	setupPlain, setupHash := access.GenerateOpaqueToken()
 	expiredPlain, expiredHash := access.GenerateOpaqueToken()
 	for _, tok := range []access.OneTimeToken{
-		{Hash: setupHash, Purpose: access.PurposeSetup, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
-		{Hash: expiredHash, Purpose: access.PurposeInvite, Role: access.RoleUser, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
+		{ID: "5e7a0000000000000000000000000001", Hash: setupHash, Purpose: access.PurposeSetup, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		{ID: "e8a10000000000000000000000000002", Hash: expiredHash, Purpose: access.PurposeInvite, Role: access.RoleUser, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
 	} {
 		if err := e.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
 			t.Fatalf("CreateOneTimeToken(%s): %v", tok.Purpose, err)

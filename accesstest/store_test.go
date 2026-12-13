@@ -54,7 +54,7 @@ func TestMemStorePrintingDoesNotRevealHash(t *testing.T) {
 	if err := store.CreateAPIKey(ctx, &access.Key{KeyHash: access.NewHash(keyText), UserID: 1}); err != nil {
 		t.Fatalf("CreateAPIKey: %v", err)
 	}
-	if err := store.CreateOneTimeToken(ctx, access.OneTimeToken{Hash: access.NewHash(tokenText), Purpose: access.PurposeInvite, ExpiresAt: t0.Add(time.Hour)}); err != nil {
+	if err := store.CreateOneTimeToken(ctx, access.OneTimeToken{ID: "00000000000000000000000000000001", Hash: access.NewHash(tokenText), Purpose: access.PurposeInvite, ExpiresAt: t0.Add(time.Hour)}); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 
@@ -210,9 +210,11 @@ func TestMemStoreLiveTokens(t *testing.T) {
 	ctx := t.Context()
 	store := accesstest.NewMemStore()
 	var live []access.Hash
+	seq := 0
 	for _, p := range []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite, "app"} {
 		for _, expires := range []time.Time{t0.Add(time.Hour), t0} {
-			tok := access.OneTimeToken{Hash: access.NewHash(fmt.Sprint(p, expires)), Purpose: p, ExpiresAt: expires, Role: access.RoleUser}
+			seq++
+			tok := access.OneTimeToken{ID: fmt.Sprintf("%032x", seq), Hash: access.NewHash(fmt.Sprint(p, expires)), Purpose: p, ExpiresAt: expires, Role: access.RoleUser}
 			if err := store.CreateOneTimeToken(ctx, tok); err != nil {
 				t.Fatalf("CreateOneTimeToken: %v", err)
 			}

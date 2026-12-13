@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -113,5 +114,14 @@ func adminScenarios() map[scenarioKey]scenario {
 	out[scenarioKey{revoke, access.CodeForbidden}] = byAlice(revoke, "")
 	out[scenarioKey{revoke, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(revoke, aliceKey, ""))
 	out[scenarioKey{revoke, access.CodeNotFound}] = scenario{arrange: byRoot(revoke, missing, "")}
+
+	const withdraw = "authAdminInviteRevoke"
+	noInvite := func(*testing.T, *env) string { return strings.Repeat("ab", hexIDLen/2) }
+	out[scenarioKey{withdraw, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.rootSession(t)
+		return e.at(t, withdraw, noInvite(t, e), "", e.sessionCookie(t, "alice"))
+	}}
+	out[scenarioKey{withdraw, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(withdraw, noInvite, ""))
+	out[scenarioKey{withdraw, access.CodeNotFound}] = scenario{arrange: byRoot(withdraw, noInvite, "")}
 	return out
 }

@@ -28,16 +28,16 @@ type serveFunc func(h *Handler, c *call) error
 
 // call is one request on one route.
 type call struct {
-	w         http.ResponseWriter
-	r         *http.Request
-	spec      *routeSpec
-	desc      *Descriptor
-	query     reflect.Value // the decoded Query struct; invalid when the route has none
-	sessionID string        // pathSession
-	username  string        // the canonical username the audit names; "" when refused
-	client    account.Client
-	p         access.Principal
-	id        int64 // pathInt
+	w        http.ResponseWriter
+	r        *http.Request
+	spec     *routeSpec
+	desc     *Descriptor
+	query    reflect.Value // the decoded Query struct; invalid when the route has none
+	hexID    string        // pathSession, pathInvite
+	username string        // the canonical username the audit names; "" when refused
+	client   account.Client
+	p        access.Principal
+	id       int64 // pathInt
 }
 
 // queryOf is c's decoded Query. T must be its route's Query type: another

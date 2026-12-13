@@ -68,7 +68,7 @@ var kindClasses = func() map[account.EventKind]account.LogClass {
 		account.EventPasskeyAdded, account.EventPasskeyRemoved, account.EventOIDCLinked, account.EventOIDCUnlinked,
 		account.EventSetupTokenIssued, account.EventKeyMinted, account.EventKeyRevoked, account.EventKeyRotated,
 		account.EventUserDisabled, account.EventUserEnabled, account.EventUserDeleted, account.EventRoleChanged,
-		account.EventUserCreated, account.EventInviteIssued, account.EventMethodLocked, account.EventMethodReenabled,
+		account.EventUserCreated, account.EventInviteIssued, account.EventInviteRevoked, account.EventMethodLocked, account.EventMethodReenabled,
 		account.EventOwnerSet, account.EventOwnerRemoved, account.EventSSOModeChanged, account.EventRoleSynced,
 		account.EventTemporaryPasswordSet, account.EventTemporaryPasswordWithdrawn,
 		account.EventTOTPAdded, account.EventTOTPReplaced, account.EventTOTPRemoved, account.EventSecondFactorReset,

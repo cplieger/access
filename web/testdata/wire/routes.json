@@ -9588,6 +9588,126 @@
   },
   {
     "request": null,
+    "response": null,
+    "query": null,
+    "name": "authAdminInviteRevoke",
+    "method": "DELETE",
+    "path": "{prefix}/invites/{id}",
+    "kind": "json",
+    "class": "recent_auth",
+    "scope": "",
+    "resend": "converging",
+    "doc": "Withdraws one live invite, by its listed ID.",
+    "params": [
+      {
+        "name": "id",
+        "type": "invite_id"
+      }
+    ],
+    "markers": [],
+    "codes": [
+      {
+        "code": "auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_session_expired",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_invalid_credentials",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_key_invalid",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_recent_auth_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "person_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_https_required",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_forbidden",
+        "reasons": [
+          "key_not_current",
+          "single_owner"
+        ],
+        "open": true
+      },
+      {
+        "code": "accounts_unavailable",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "bad_request",
+        "reasons": [
+          "mixed_credentials"
+        ],
+        "open": false
+      },
+      {
+        "code": "auth_cross_origin",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
+        "code": "method_not_allowed",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      }
+    ],
+    "array": false,
+    "person_only": true,
+    "plain_http": false,
+    "full_sign_in": false,
+    "passive": false,
+    "well_known": false
+  },
+  {
+    "request": null,
     "response": "TokenView",
     "query": null,
     "name": "authAdminTokens",

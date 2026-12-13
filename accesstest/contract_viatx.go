@@ -215,6 +215,10 @@ func (v viaTx) DeleteOneTimeTokens(ctx context.Context, purpose access.TokenPurp
 	return via1(ctx, v.s, func(tx account.Tx) (int, error) { return tx.DeleteOneTimeTokens(ctx, purpose) })
 }
 
+func (v viaTx) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
+	return via1(ctx, v.s, func(tx account.Tx) (access.OneTimeToken, error) { return tx.DeleteOneTimeToken(ctx, id, purpose) })
+}
+
 func (v viaTx) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	return via1(ctx, v.s, func(tx account.Tx) ([]access.OneTimeToken, error) { return tx.LiveOneTimeTokens(ctx, purposes, now) })
 }

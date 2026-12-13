@@ -269,7 +269,7 @@ var recordFields = []string{
 	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
 	"access.Session.Label", "access.Session.LastIP",
 	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Scopes", "access.Key.LineageIDs",
-	"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.TOTP.Sealed",
+	"access.OneTimeToken.ID", "access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.TOTP.Sealed",
 }
 
 // logAttrs returns a LogValue group's attributes by key.
@@ -350,9 +350,9 @@ func TestRecordLogValue(t *testing.T) {
 		},
 		{
 			name: "OneTimeToken",
-			v:    OneTimeToken{Purpose: PurposeInvite, Role: RoleUser, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
+			v:    OneTimeToken{ID: "tok-7", Purpose: PurposeInvite, Role: RoleUser, IssuedByKey: 3, ExpiresAt: at, Hash: NewHash("h")},
 			want: map[string]any{
-				"purpose": "invite", "issued_by_key": int64(3), "expires_at": at,
+				"id": "tok-7", "purpose": "invite", "issued_by_key": int64(3), "expires_at": at,
 			},
 		},
 		{
@@ -392,14 +392,17 @@ func TestNewOneTimeToken(t *testing.T) {
 	if got, want := rec.Hash.Reveal(), HexSHA256(plain.Reveal()); got != want {
 		t.Errorf("Hash = %s, want HexSHA256(plaintext) = %s", got, want)
 	}
+	if id, err := hex.DecodeString(rec.ID); err != nil || len(id) != 16 || strings.ToLower(rec.ID) != rec.ID {
+		t.Errorf("ID %q, want 128 bits in lowercase hex", rec.ID)
+	}
 	want := OneTimeToken{
-		CreatedAt: now, ExpiresAt: now.Add(time.Hour), Hash: NewHash(HexSHA256(plain.Reveal())),
+		CreatedAt: now, ExpiresAt: now.Add(time.Hour), ID: rec.ID, Hash: NewHash(HexSHA256(plain.Reveal())),
 		Purpose: PurposeInvite,
 	}
 	if !reflect.DeepEqual(rec, want) {
 		t.Errorf("record = %+v, want %+v", rec, want)
 	}
-	if again, _ := NewOneTimeToken(PurposeInvite, time.Hour, now); again.Reveal() == plain.Reveal() {
-		t.Error("two tokens share a plaintext")
+	if again, other := NewOneTimeToken(PurposeInvite, time.Hour, now); again.Reveal() == plain.Reveal() || other.ID == rec.ID {
+		t.Error("two tokens share a plaintext or an ID")
 	}
 }

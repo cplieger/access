@@ -111,16 +111,18 @@ func TestPathValuesSession(t *testing.T) {
 		{"hex_one_short", valid[1:], ""},
 		{"hex_one_long", valid + "0", ""},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodDelete, "/", nil)
-			r.SetPathValue("id", tc.id)
-			var c call
-			err := pathValues(&routeSpec{pathID: pathSession}, r, &c)
-			re, refused := errors.AsType[*requestError](err)
-			if c.sessionID != tc.want || refused != (tc.want == "") || (refused && (re.code != access.CodeNotFound || re.reason != "")) || (!refused && err != nil) {
-				t.Errorf("pathValues(%q) = %v with session %q, want session %q (not_found when empty)", tc.id, err, c.sessionID, tc.want)
-			}
-		})
+		for _, kind := range []pathID{pathSession, pathInvite} {
+			t.Run(fmt.Sprint(tc.name, "/", kind.paramType()), func(t *testing.T) {
+				r := httptest.NewRequest(http.MethodDelete, "/", nil)
+				r.SetPathValue("id", tc.id)
+				var c call
+				err := pathValues(&routeSpec{pathID: kind}, r, &c)
+				re, refused := errors.AsType[*requestError](err)
+				if c.hexID != tc.want || refused != (tc.want == "") || (refused && (re.code != access.CodeNotFound || re.reason != "")) || (!refused && err != nil) {
+					t.Errorf("pathValues(%q) = %v with ID %q, want ID %q (not_found when empty)", tc.id, err, c.hexID, tc.want)
+				}
+			})
+		}
 	}
 }
 

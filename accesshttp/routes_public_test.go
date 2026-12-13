@@ -200,7 +200,7 @@ func TestRouteAuthInviteAcceptPassword(t *testing.T) {
 	t.Run("single_owner", func(t *testing.T) {
 		e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Policy = account.SingleOwnerPolicy{} }})
 		token, hash := access.GenerateOpaqueToken()
-		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "invitee", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := e.mem.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: "1a0e0000000000000000000000000001", Hash: hash, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "invitee", CreatedAt: time.Now(), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatalf("CreateOneTimeToken: %v", err)
 		}
 		w := do(e.route(t, "authInviteAcceptPassword"), e.post(t, "authInviteAcceptPassword", inviteBody(t, token, testPassword)))

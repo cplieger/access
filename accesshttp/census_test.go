@@ -261,8 +261,8 @@ func randomBytes(n int) []byte {
 // stored, so an admin's write past the policy finds no target.
 func censusPathValue(t testing.TB, rt Route) string {
 	switch specNamed(t, rt.Name).pathID {
-	case pathSession:
-		return strings.Repeat("ab", sessionIDLen/2)
+	case pathSession, pathInvite:
+		return strings.Repeat("ab", hexIDLen/2)
 	default:
 		return "999999"
 	}

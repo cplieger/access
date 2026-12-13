@@ -211,7 +211,7 @@ func serveSessionRename(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	if err := h.acct.RenameSession(c.r.Context(), c.p, account.SessionLabel{ID: c.sessionID, Label: req.Name}); err != nil {
+	if err := h.acct.RenameSession(c.r.Context(), c.p, account.SessionLabel{ID: c.hexID, Label: req.Name}); err != nil {
 		return err
 	}
 	c.done()
@@ -221,10 +221,10 @@ func serveSessionRename(h *Handler, c *call) error {
 // serveSessionRevoke clears the cookie when the caller ends its own
 // session, whose token no longer authenticates.
 func serveSessionRevoke(h *Handler, c *call) error {
-	if err := h.acct.RevokeSession(c.r.Context(), c.p, c.sessionID); err != nil {
+	if err := h.acct.RevokeSession(c.r.Context(), c.p, c.hexID); err != nil {
 		return err
 	}
-	if c.sessionID == c.p.SessionID {
+	if c.hexID == c.p.SessionID {
 		h.clearSession(c.w)
 	}
 	c.done()

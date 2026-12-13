@@ -57,6 +57,7 @@ var wantClasses = map[string]struct {
 	"authAdminSSOReadiness":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
 	"authAdminSSOApply":           {open: ClassRecentAuth, scoped: ClassRecentAuth},
 	"authAdminInvite":             {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminInviteRevoke":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
 	"authAdminKeys":               {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
 	"authAdminKeyRevoke":          {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
 	"authAdminTokens":             {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
@@ -176,7 +177,7 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
@@ -371,7 +372,7 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	byCollection := map[string]reflect.Type{
 		"users": idType(UserView{}), "passkeys": idType(PasskeyView{}), "apikeys": idType(KeyView{}),
-		"sessions": idType(SessionView{}),
+		"sessions": idType(SessionView{}), "invites": idType(TokenView{}),
 	}
 	for i := range specs {
 		s := &specs[i]

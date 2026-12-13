@@ -120,6 +120,10 @@ type TokenStore interface {
 	// deleted and reported as not found.
 	ConsumeOneTimeToken(ctx context.Context, hash access.Hash, now time.Time) (tok access.OneTimeToken, found bool, err error)
 	DeleteOneTimeTokens(ctx context.Context, purpose access.TokenPurpose) (int, error)
+	// DeleteOneTimeToken removes the token whose ID is id and whose Purpose
+	// is purpose, expired or not, and returns it as stored. ErrNotFound when
+	// no token of that purpose has id, and then it deletes nothing (rule 6).
+	DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error)
 	// LiveOneTimeTokens returns every token whose Purpose is in purposes
 	// and whose ExpiresAt is after now, in any order.
 	LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error)

@@ -735,6 +735,13 @@ func (t *faultTx) DeleteOneTimeTokens(ctx context.Context, purpose access.TokenP
 	return t.inner.DeleteOneTimeTokens(ctx, purpose)
 }
 
+func (t *faultTx) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
+	if err := t.s.write(ctx, t.update, "DeleteOneTimeToken", ""); err != nil {
+		return access.OneTimeToken{}, err
+	}
+	return t.inner.DeleteOneTimeToken(ctx, id, purpose)
+}
+
 func (t *faultTx) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	t.s.read(ctx, t.update, "LiveOneTimeTokens", "")
 	return t.inner.LiveOneTimeTokens(ctx, purposes, now)

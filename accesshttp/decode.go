@@ -216,8 +216,9 @@ func requireSecret(key, value string) (access.Secret, error) {
 	return access.NewSecret(value), nil
 }
 
-// sessionIDLen is a session ID's length: 128 random bits in lowercase hex.
-const sessionIDLen = 32
+// hexIDLen is a session or token ID's length: 128 random bits in lowercase
+// hex.
+const hexIDLen = 32
 
 // pathValues parses s's path value into c, or refuses it not_found, the
 // answer an unknown value gets: a value outside its grammar names no
@@ -230,12 +231,12 @@ func pathValues(s *routeSpec, r *http.Request, c *call) error {
 			return refused(access.CodeNotFound, "")
 		}
 		c.id = id
-	case pathSession:
+	case pathSession, pathInvite:
 		id := r.PathValue(pathKey)
-		if len(id) != sessionIDLen || strings.Trim(id, "0123456789abcdef") != "" {
+		if len(id) != hexIDLen || strings.Trim(id, "0123456789abcdef") != "" {
 			return refused(access.CodeNotFound, "")
 		}
-		c.sessionID = id
+		c.hexID = id
 	default:
 	}
 	return nil

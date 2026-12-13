@@ -274,6 +274,8 @@ export interface AuthClient {
   /** Names the account the invite creates; a name an account holds is `auth_username_taken`. */
   adminInvite(r: InviteRequest): Promise<ApiResult<TokenResponse>>;
   adminTokens(): Promise<ApiResult<readonly TokenView[]>>;
+  /** Withdraws one live invite by its TokenView id; a withdrawn, spent or expired one is `not_found`. */
+  adminRevokeInvite(id: string): Promise<ApiResult<void>>;
   adminKeys(): Promise<ApiResult<readonly KeyView[]>>;
   adminRevokeKey(id: number): Promise<ApiResult<void>>;
   /**
@@ -478,6 +480,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminUnlinkOIDC: (id) => empty("DELETE", p(`/users/${String(id)}/oidc`)),
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),
+    adminRevokeInvite: (id) => withSegment(id, (seg) => empty("DELETE", p(`/invites/${seg}`))),
     adminKeys: () => json("GET", p("/admin/apikeys"), keyList),
     adminRevokeKey: (id) => empty("DELETE", p(`/admin/apikeys/${String(id)}`)),
     adminSecurityLog: (q) =>

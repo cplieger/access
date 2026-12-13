@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -84,6 +85,67 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, p access.Prin
 		return createErr
 	}
 	j.add(Event{Kind: EventInviteIssued, At: rec.CreatedAt, Role: rec.Role, Actor: eventActor(As(p))})
+	return nil
+}
+
+// RevokeInvite deletes the live invite whose ID is id, for the principals
+// CreateInvite admits (plain: access.ErrHTTPSRequired), and journals an
+// EventInviteRevoked. Inside the Update a key's authority is re-read
+// (key_not_current), then Policy (OpInvite) decides on the actor alone,
+// before any write and before existence, so a refusal says nothing of the
+// ID. A key reaches only an invite it or a key it minted issued. An absent,
+// expired or other-purpose token, and an invite the key cannot reach, is
+// ErrNotFound and deletes nothing.
+func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	r, err := s.beginOver(p.Secure)
+	if err != nil {
+		return err
+	}
+	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
+		return admitErr
+	}
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+		ua, err := s.userAdminIn(ctx, tx, j, OpInvite, As(p))
+		if err != nil {
+			return err
+		}
+		if polErr := s.authorize(ctx, Decision{Op: OpInvite, Actor: ua.actor}); polErr != nil {
+			return refuse(polErr)
+		}
+		tok, err := tx.DeleteOneTimeToken(ctx, id, access.PurposeInvite)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return refuse(ErrNotFound)
+		case err != nil:
+			return err
+		case !tok.ExpiresAt.After(s.now()):
+			return refuse(ErrNotFound)
+		}
+		if reachErr := ua.reaches(ctx, tx, &tok); reachErr != nil {
+			return reachErr
+		}
+		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Role: tok.Role, Actor: eventActor(As(p))})
+		return nil
+	})
+}
+
+// reaches refuses, as ErrNotFound, a token a key actor's lineage did not
+// issue: one IssuedByKey names no stored key whose LineageIDs hold ua.key.
+// Any other actor reaches every token.
+func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToken) error {
+	if ua.key == nil {
+		return nil
+	}
+	if tok.IssuedByKey == 0 {
+		return refuse(ErrNotFound)
+	}
+	issuer, found, err := tx.APIKeyByID(ctx, tok.IssuedByKey)
+	switch {
+	case err != nil:
+		return err
+	case !found || !slices.Contains(issuer.LineageIDs, ua.key.ID):
+		return refuse(ErrNotFound)
+	}
 	return nil
 }
 
