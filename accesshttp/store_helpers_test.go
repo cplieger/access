@@ -191,6 +191,11 @@ func (s *countingStore) ListAPIKeys(ctx context.Context) ([]access.Key, error) {
 	return s.next.ListAPIKeys(ctx)
 }
 
+func (s *countingStore) APIKeyByID(ctx context.Context, a1 int64) (*access.Key, bool, error) {
+	s.count(ctx, "APIKeyByID")
+	return s.next.APIKeyByID(ctx, a1)
+}
+
 func (s *countingStore) ListAPIKeysByUserID(ctx context.Context, a1 int64) ([]access.Key, error) {
 	s.count(ctx, "ListAPIKeysByUserID")
 	return s.next.ListAPIKeysByUserID(ctx, a1)

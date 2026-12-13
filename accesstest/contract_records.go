@@ -32,6 +32,7 @@ func (c *contract) absence(t *testing.T) {
 		},
 		opSessionByHash: func() (bool, bool, error) { v, f, err := s.SessionByHash(ctx, h); return v == nil, f, err },
 		"APIKeyByHash":  func() (bool, bool, error) { v, f, err := s.APIKeyByHash(ctx, h); return v == nil, f, err },
+		"APIKeyByID":    func() (bool, bool, error) { v, f, err := s.APIKeyByID(ctx, 1); return v == nil, f, err },
 		"OneTimeTokenByHash": func() (bool, bool, error) {
 			v, f, err := s.OneTimeTokenByHash(ctx, h)
 			return v.Hash.IsZero(), f, err
@@ -135,15 +136,21 @@ func (c *contract) ownKey(t *testing.T) {
 			got.Scopes[0], got.LineageIDs[0] = mutated, 99
 		}
 	}
+	reads := map[string]func() (*access.Key, bool, error){
+		"APIKeyByHash": func() (*access.Key, bool, error) { return s.APIKeyByHash(ctx, k.KeyHash) },
+		"APIKeyByID":   func() (*access.Key, bool, error) { return s.APIKeyByID(ctx, k.ID) },
+	}
 	check := func(when string) {
-		got, found, err := s.APIKeyByHash(ctx, k.KeyHash)
-		if err != nil || !found {
-			t.Fatalf("APIKeyByHash = (%t, %v), want the key", found, err)
+		for _, name := range []string{"APIKeyByHash", "APIKeyByID"} {
+			got, found, err := reads[name]()
+			if err != nil || !found {
+				t.Fatalf("%s = (%t, %v), want the key", name, found, err)
+			}
+			if !slices.Equal(got.Scopes, wantScopes) || !slices.Equal(got.LineageIDs, wantLineage) {
+				t.Errorf("%s: %s key = scopes %v lineage %v, want %v %v", when, name, got.Scopes, got.LineageIDs, wantScopes, wantLineage)
+			}
+			mutate(got)
 		}
-		if !slices.Equal(got.Scopes, wantScopes) || !slices.Equal(got.LineageIDs, wantLineage) {
-			t.Errorf("%s: key = scopes %v lineage %v, want %v %v", when, got.Scopes, got.LineageIDs, wantScopes, wantLineage)
-		}
-		mutate(got)
 	}
 	check("after mutating the written key")
 	check("after mutating a returned key")

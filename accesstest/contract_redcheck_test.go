@@ -234,6 +234,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &deleteKeepsPreviousStore{m} }),
 		fails: []string{"rule_23_key_secrets/revoke_during_overlap"}, only: true,
 	},
+	"by-id-answers-lowest": {
+		make:  memVariant(func(m *MemStore) account.Store { return &lowestIDStore{m} }),
+		fails: []string{"rule_23_key_secrets/lookup_by_id"}, only: true,
+	},
 	"clear-ignores-use": {
 		make:  memVariant(func(m *MemStore) account.Store { return &clearIgnoresUseStore{m} }),
 		fails: []string{"rule_23_key_secrets/clear_retired"}, only: true,
@@ -913,6 +917,18 @@ func (s *currentOnlyLookupStore) APIKeyByHash(ctx context.Context, h access.Hash
 		return nil, false, err
 	}
 	return k, true, nil
+}
+
+// lowestIDStore answers APIKeyByID with the stored key of the lowest ID,
+// whichever ID it is asked for.
+type lowestIDStore struct{ *MemStore }
+
+func (s *lowestIDStore) APIKeyByID(ctx context.Context, _ int64) (*access.Key, bool, error) {
+	keys, err := s.ListAPIKeys(ctx)
+	if err != nil || len(keys) == 0 {
+		return nil, false, err
+	}
+	return &keys[0], true, nil
 }
 
 // restoreKey runs write on s and then puts back what keep copies from the

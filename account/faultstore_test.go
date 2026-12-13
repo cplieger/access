@@ -642,6 +642,17 @@ func (t *faultTx) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.K
 	return k, found, err
 }
 
+func (t *faultTx) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	if err := t.s.refusableRead(ctx, t.update, "APIKeyByID"); err != nil {
+		return nil, false, err
+	}
+	k, found, err := t.inner.APIKeyByID(ctx, id)
+	if found {
+		t.s.scrub(k)
+	}
+	return k, found, err
+}
+
 func (t *faultTx) ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error) {
 	if err := t.s.refusableRead(ctx, t.update, "ListAPIKeysByUserID"); err != nil {
 		return nil, err
@@ -1075,7 +1086,11 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("APIKeyByHash = %v, %v", found, err)
 		}
-		return [][]string{byUser[0].Scopes, all[0].Scopes, byHash.Scopes}
+		byID, found, err := tx.APIKeyByID(t.Context(), key.ID)
+		if err != nil || !found {
+			t.Fatalf("APIKeyByID = %v, %v", found, err)
+		}
+		return [][]string{byUser[0].Scopes, all[0].Scopes, byHash.Scopes, byID.Scopes}
 	}
 	has := func(views [][]string, scope string) []bool {
 		out := make([]bool, len(views))
@@ -1106,7 +1121,7 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatalf("descope = %v", err)
 		}
-		if !slices.Equal(got, []bool{true, true, true}) {
+		if !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the Update serialized before the de-scope read the scope as %v, want it in every view", got)
 		}
 		var after []bool
@@ -1116,10 +1131,10 @@ func TestFaultStoreDescope(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Update = %v", err)
 		}
-		if !slices.Equal(after, []bool{false, false, false}) {
+		if !slices.Equal(after, []bool{false, false, false, false}) {
 			t.Errorf("the Update serialized after the de-scope read the scope as %v, want it in no view", after)
 		}
-		if got := has(scopesIn(t, s, key), "read"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s, key), "read"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the scope left in place reads as %v, want it in every view", got)
 		}
 	})
@@ -1130,23 +1145,23 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err := s.descope(t.Context(), key.ID, "create_keys"); !errors.Is(err, errFault) {
 			t.Fatalf("failing descope = %v, want errFault", err)
 		}
-		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("after a failed de-scope the scope reads as %v, want it in every view", got)
 		}
 	})
 	t.Run("single_calls_follow_commit", func(t *testing.T) {
 		t.Parallel()
 		s, key := setup(t)
-		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Fatalf("before the de-scope the single calls read %v, want the scope in every view", got)
 		}
 		if err := s.descope(t.Context(), key.ID, "create_keys"); err != nil {
 			t.Fatalf("descope = %v", err)
 		}
-		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{false, false, false}) {
+		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{false, false, false, false}) {
 			t.Errorf("after the de-scope the single calls read %v, want the scope in no view", got)
 		}
-		if got := has(scopesIn(t, s.mem, key), "create_keys"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s.mem, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the MemStore row reads %v, want the overlay to leave it unchanged", got)
 		}
 	})

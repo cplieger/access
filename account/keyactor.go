@@ -32,23 +32,13 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 	if scope == "" || ref.ID == 0 {
 		return Actor{}, nil, notCurrent
 	}
-	var keys []access.Key
-	var err error
-	if ref.UserID != 0 {
-		keys, err = tx.ListAPIKeysByUserID(ctx, ref.UserID)
-	} else {
-		keys, err = tx.ListAPIKeys(ctx)
-	}
+	key, found, err := tx.APIKeyByID(ctx, ref.ID)
 	if err != nil {
 		return Actor{}, nil, err
 	}
-	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == ref.ID })
-	if i < 0 {
-		return Actor{}, nil, notCurrent
-	}
-	key := keys[i]
-	if (ref.UserID != 0 && key.UserID != ref.UserID) ||
-		keyExpired(&key, s.now()) ||
+	if !found ||
+		(ref.UserID != 0 && key.UserID != ref.UserID) ||
+		keyExpired(key, s.now()) ||
 		!slices.Contains(key.Scopes, scope) {
 		return Actor{}, nil, notCurrent
 	}
@@ -66,7 +56,7 @@ func (s *Service) keyAuthority(ctx context.Context, tx Tx, op Operation, ref acc
 		KeyLabel:         key.Label,
 		Scopes:           slices.Clone(key.Scopes),
 		AbsoluteDeadline: key.ExpiresAt,
-	}), &key, nil
+	}), key, nil
 }
 
 // requireCurrentSecret is the rule on an operation that creates or restores

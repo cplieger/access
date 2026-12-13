@@ -499,6 +499,7 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 		{func(ctx context.Context) error { return tx.RenamePasskey(ctx, pref, "ctx") }, "RenamePasskey"},
 		{func(ctx context.Context) error { return tx.CreateAPIKey(ctx, newKey(sd.user.ID)) }, "CreateAPIKey"},
 		{func(ctx context.Context) error { _, _, err := tx.APIKeyByHash(ctx, sd.key.KeyHash); return err }, "APIKeyByHash"},
+		{func(ctx context.Context) error { _, _, err := tx.APIKeyByID(ctx, sd.key.ID); return err }, "APIKeyByID"},
 		{func(ctx context.Context) error { _, err := tx.ListAPIKeysByUserID(ctx, sd.user.ID); return err }, opListUserKeys},
 		{func(ctx context.Context) error { _, err := tx.ListAPIKeys(ctx); return err }, opListAllKeys},
 		{func(ctx context.Context) error {

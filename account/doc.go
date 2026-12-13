@@ -264,7 +264,8 @@
 //  23. Key secrets. APIKeyByHash finds a key by its KeyHash or by its
 //     non-zero PreviousHash, and a zero hash finds nothing. Either hash
 //     reads the one current record, so a touch or a label write shows
-//     through both.
+//     through both, and so does APIKeyByID, which finds a key by its ID; an
+//     ID no key has, zero included, finds nothing.
 //     UpdateAPIKeySecret writes KeyHash, KeyPrefix, KeySuffix, PreviousHash
 //     and PreviousUntil and zeroes LastUsedAt in one atomic write (rule
 //     21); a stored hash the write keeps as neither KeyHash nor

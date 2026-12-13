@@ -433,6 +433,10 @@ func (f *faultStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.K
 	return f.view().APIKeyByHash(ctx, h)
 }
 
+func (f *faultStore) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	return f.view().APIKeyByID(ctx, id)
+}
+
 func (f *faultStore) ListAPIKeysByUserID(ctx context.Context, id int64) ([]access.Key, error) {
 	return f.view().ListAPIKeysByUserID(ctx, id)
 }

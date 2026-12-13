@@ -167,6 +167,10 @@ func (v viaTx) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.Key,
 	return via2(ctx, v.s, func(tx account.Tx) (*access.Key, bool, error) { return tx.APIKeyByHash(ctx, hash) })
 }
 
+func (v viaTx) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	return via2(ctx, v.s, func(tx account.Tx) (*access.Key, bool, error) { return tx.APIKeyByID(ctx, id) })
+}
+
 func (v viaTx) ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error) {
 	return via1(ctx, v.s, func(tx account.Tx) ([]access.Key, error) { return tx.ListAPIKeysByUserID(ctx, userID) })
 }

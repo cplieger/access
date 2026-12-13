@@ -427,15 +427,14 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 // RoleUser's pass, any other holder is a refused admin_target. An unknown
 // key is a refused ErrNotFound.
 func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	keys, err := tx.ListAPIKeys(ctx)
+	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
 		return 0, err
 	}
-	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
-	if i < 0 {
+	if !found {
 		return 0, refuse(ErrNotFound)
 	}
-	holder := keys[i].UserID
+	holder := key.UserID
 	p, ok := a.Principal()
 	if !ok || !p.IsAPIKey() || holder == p.User.ID {
 		return holder, nil

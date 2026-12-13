@@ -93,6 +93,12 @@ The client's `revokeSession` and `renameSession` answer `{ ok: false, status: 0,
 
 Call `RemovePasskey(ctx, c, p, id, account.Removal{Proof: proof})` and `RemoveTOTP(ctx, c, p, account.Removal{Proof: proof})` where you passed the proof. Set `Removal.EndOtherSessions` to remove and end all other sessions of the user in the same write; over HTTP send `end_other_sessions: true` in the body of `authTOTPRemove` or `authPasskeyRemove` (`accesshttp.FactorRemovalRequest`), and from the client pass `{ endOtherSessions: true }` as `removeTOTP`'s second argument or `removePasskey`'s third.
 
+### 18. Implement `APIKeyByID`
+
+`account.KeyStore` gains `APIKeyByID(ctx, id) (key, found, err)`, which `Service.KeyLive` and the key checks inside an operation's `Update` read ([Implementing the store](storage.md#key-secrets), rule 23).
+
+- Store: a store that implements `account.Store` adds `APIKeyByID`, answering the key whose `ID` is `id` as the same current record `APIKeyByHash` reads, a copy the caller owns, and nothing for an ID no key has, zero included. `accesstest.StoreContract` checks it under rules 1, 2, 18 and 23 (`rule_23_key_secrets/lookup_by_id`).
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

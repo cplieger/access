@@ -91,6 +91,9 @@ type KeyStore interface {
 	// PreviousHash, equals hash, as its current record; a zero hash finds
 	// nothing (rule 23).
 	APIKeyByHash(ctx context.Context, hash access.Hash) (key *access.Key, found bool, err error)
+	// APIKeyByID finds the key whose ID is id, as its current record; an ID
+	// no key has, zero included, finds nothing (rule 23).
+	APIKeyByID(ctx context.Context, id int64) (key *access.Key, found bool, err error)
 	ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error)
 	ListAPIKeys(ctx context.Context) ([]access.Key, error) // every user's
 	DeleteAPIKey(ctx context.Context, ref access.KeyRef) error

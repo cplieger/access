@@ -18,6 +18,7 @@ func (c *contract) keySecrets(t *testing.T) {
 		name string
 	}{
 		{c.lookupEitherHash, "lookup_either_hash"},
+		{c.lookupByID, "lookup_by_id"},
 		{c.secretWrite, "secret_write"},
 		{c.staleTouch, "stale_touch"},
 		{c.rotateOverPrevious, "rotate_over_previous"},
@@ -109,6 +110,31 @@ func (c *contract) lookupEitherHash(t *testing.T) {
 	}
 	if got := keyBy(t, s, access.Hash{}); got != nil {
 		t.Errorf("rule 23: APIKeyByHash(zero hash) found key %d, want nothing", got.ID)
+	}
+}
+
+// lookupByID: APIKeyByID reads the one current record, the same a hash
+// finds, and an ID no key has finds nothing.
+func (c *contract) lookupByID(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	first := touched(t, s, mustUser(t, s, "by-id-a").ID, epoch)
+	k := touched(t, s, mustUser(t, s, "by-id-b").ID, epoch)
+	rotate(t, s, k, rotation(k, overlapEnd))
+	for _, want := range []*access.Key{first, k} {
+		got, found, err := s.APIKeyByID(ctx, want.ID)
+		check(t, "APIKeyByID", err)
+		if !found {
+			t.Fatalf("rule 23: APIKeyByID(%d) found nothing, want the key", want.ID)
+		}
+		if d := sameKey(want, got); d != "" {
+			t.Errorf("rule 23: APIKeyByID(%d) differs at %s, want the stored key", want.ID, d)
+		}
+	}
+	check(t, "DeleteAPIKey", s.DeleteAPIKey(ctx, access.KeyRef{ID: first.ID, UserID: first.UserID}))
+	for _, id := range []int64{first.ID, 0, k.ID + 1} {
+		if got, found, err := s.APIKeyByID(ctx, id); err != nil || found || got != nil {
+			t.Errorf("rule 23: APIKeyByID(%d) = (%v, %t, %v), want (nil, false, nil)", id, got, found, err)
+		}
 	}
 }
 

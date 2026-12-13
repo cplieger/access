@@ -251,8 +251,8 @@ func TestKeyAuthorityEveryWrite(t *testing.T) {
 						first = append(first, c.name)
 					}
 				}
-				if !slices.Equal(first, []string{"ListAPIKeysByUserID", "UserByID"}) {
-					t.Errorf("%s's writing Update %d first read %v, want the key's ListAPIKeysByUserID and its user's UserByID", op.name, n, first)
+				if !slices.Equal(first, []string{"APIKeyByID", "UserByID"}) {
+					t.Errorf("%s's writing Update %d first read %v, want the key's APIKeyByID and its user's UserByID", op.name, n, first)
 				}
 			}
 		})

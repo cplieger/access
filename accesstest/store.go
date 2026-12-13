@@ -632,6 +632,14 @@ func (t *memTx) APIKeyByHash(_ context.Context, hash access.Hash) (*access.Key, 
 	return new(t.s.keys[id]).Clone(), true, nil
 }
 
+func (t *memTx) APIKeyByID(_ context.Context, id int64) (*access.Key, bool, error) {
+	k, ok := t.s.keys[id]
+	if !ok {
+		return nil, false, nil
+	}
+	return k.Clone(), true, nil
+}
+
 func (t *memTx) listKeys(match func(access.Key) bool) []access.Key {
 	out := []access.Key{}
 	for _, id := range slices.Sorted(maps.Keys(t.s.keys)) {
@@ -1344,6 +1352,11 @@ func (m *MemStore) CreateAPIKey(ctx context.Context, key *access.Key) error {
 // APIKeyByHash implements [account.KeyStore].
 func (m *MemStore) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.Key, bool, error) {
 	return m.view().APIKeyByHash(ctx, hash)
+}
+
+// APIKeyByID implements [account.KeyStore].
+func (m *MemStore) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	return m.view().APIKeyByID(ctx, id)
 }
 
 // ListAPIKeysByUserID implements [account.KeyStore].

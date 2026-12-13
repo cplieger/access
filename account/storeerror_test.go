@@ -57,7 +57,7 @@ func TestStoreErrorAfterApply(t *testing.T) {
 func isWrite(name string) bool {
 	switch name {
 	case "UserByID", "UserByUsername", "UserByOIDC", "UserByWebAuthnHandle", "ListUsers", "UserCount",
-		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "ListAPIKeysByUserID",
+		"SessionByHash", "SessionsByUserID", "PasskeysByUserID", "APIKeyByHash", "APIKeyByID", "ListAPIKeysByUserID",
 		"ListAPIKeys", "OneTimeTokenByHash", "LiveOneTimeTokens", "ListKeyAttributions", "AuthFailure",
 		"UnreportedLocks", "SSOMode", "SessionPolicy", "TemporaryPasswordByUserID", "TOTPByUserID", "RecoveryCodeByUserID", "ListTOTP", "UsersWaiting":
 		return false
