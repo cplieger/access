@@ -5,10 +5,10 @@
 ## Install
 
 ```sh
-npm install @cplieger/access
+npm install @cplieger/access @cplieger/httpwire@dev
 ```
 
-The package ships TypeScript source as ES modules and has no dependencies. The client sends through the transport you pass as `fetch`: an `@cplieger/reactive/fetch` instance from `createFetch`, so your base URL, credentials mode and error hook apply to every call, or any object whose `requestRaw(method, path, options)` resolves an `AuthResult` and never rejects for a failed request (`AuthTransport`). Each view keeps an instant as the server's RFC 3339 text: compare or format one through `parseInstant`, which answers its Unix milliseconds and throws a `SyntaxError` on any other text, never as text.
+The package ships TypeScript source as ES modules. Its one peer dependency is `@cplieger/httpwire` (1.0.0-dev.6 or later), whose `parseInstant` checks every instant in a body; it needs no `@cplieger/reactive`. The client sends through the transport you pass as `fetch`: an `@cplieger/reactive/fetch` instance from `createFetch`, so your base URL, credentials mode and error hook apply to every call, or any object whose `requestRaw(method, path, options)` resolves an `AuthResult` and never rejects for a failed request (`AuthTransport`). Each view keeps an instant as the server's RFC 3339 text: compare or format one through httpwire's `parseInstant`, which answers its Unix milliseconds and throws a `SyntaxError` on any other text, never as text.
 
 ## Usage
 
@@ -64,7 +64,7 @@ The OIDC branch navigates to the identity provider and never returns to the acti
 - A link or step-up finishes only on the session that began it. `readOIDCReturn` answering the error `person_required` means another session holds the browser, or the session changed since the start; the person starts the link or step-up again ([The session a link or step-up finishes on](https://github.com/cplieger/access/blob/dev/docs/oidc.md#the-session-a-link-or-step-up-finishes-on)).
 - `withStepUp` retries an action after a step-up.
 - `storePasswordCredential` offers the password to the browser's password manager, and `continuation` and `takeFragmentToken` carry state and a one-time token across a redirect.
-- A type for every JSON body the routes accept or return and a `parse*` validator for every one they return (the query structs are built by the client methods), `parseInstant`, the transport types `AuthTransport`, `AuthRequestOptions`, `AuthResult`, `AuthOk`, `AuthErr` and `AuthMethod`, `Refusal` and `AUTH_LOST_CODES`, `AttestationJSON` and `AssertionJSON` for a passkey finish's body, `authCode`, `authReason`, `AuthCode` and `AuthReason`, and `refusedFields`, `RefusedField`, `RefusedRange`, `RangeUnit` and `MAX_FIELDS`, and `EVENT_KINDS`, `EventKind`, `EventAudience` and `AUDIT_KINDS`.
+- A type for every JSON body the routes accept or return and a `parse*` validator for every one they return (the query structs are built by the client methods), the transport types `AuthTransport`, `AuthRequestOptions`, `AuthResult`, `AuthOk`, `AuthErr` and `AuthMethod`, `Refusal` and `AUTH_LOST_CODES`, `AttestationJSON` and `AssertionJSON` for a passkey finish's body, `authCode`, `authReason`, `AuthCode` and `AuthReason`, and `refusedFields`, `RefusedField`, `RefusedRange`, `RangeUnit` and `MAX_FIELDS`, and `EVENT_KINDS`, `EventKind`, `EventAudience` and `AUDIT_KINDS`.
 
 ## Compatibility
 

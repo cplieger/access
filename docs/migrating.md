@@ -121,15 +121,11 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 `account.UserChange` gains `Username`, which `UpdateUser` decides under the new `account.OpRename` with the account as `Target`. A custom `account.Policy` answers `OpRename`; one that answers an unknown operation with a refusal refuses every rename. To rename an account over HTTP, send `username` in `UserUpdateRequest`.
 
-### 24. Drop the client's peers
+### 24. Drop the client's reactive peer
 
-`@cplieger/access` no longer lists `@cplieger/httpwire` or `@cplieger/reactive` as peer dependencies: keep them only for your own imports. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`.
+`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`.
 
-### 25. Import `parseInstant` from `@cplieger/access`
-
-Import `parseInstant` from `@cplieger/access` and delete your own copy or your import of httpwire's for the client's instants.
-
-### 26. Replace the removed client exports
+### 25. Replace the removed client exports
 
 Use `shownOnce` from `@cplieger/ui/secret` in place of access's, and `client.sessions()` with your own state in place of `createSessionsModel`. The `parse*` validators of request types (`parseLoginRequest`, `parseSecondFactorProof`, `parseFactorRemovalRequest` and the rest) are gone from the root: requests are typed, and the client validates only answers.
 

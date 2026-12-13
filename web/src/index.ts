@@ -6,7 +6,6 @@ export type {
   Refusal,
   RemovalOptions,
 } from "./client.js";
-export { parseInstant } from "./instant.js";
 export { continuation, takeFragmentToken } from "./continuation.js";
 export {
   completePendingLink,

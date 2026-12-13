@@ -1,4 +1,4 @@
-import { parseInstant } from "./instant.js";
+import { parseInstant } from "@cplieger/httpwire";
 import type { AuthErr } from "./transport.js";
 
 /**

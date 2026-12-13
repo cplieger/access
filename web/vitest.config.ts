@@ -25,6 +25,9 @@ const projects = [
   },
   {
     extends: true,
+    // Vite finds a dependency that only production modules import after the run starts and
+    // reloads the page, failing a file on a cold cache; listing it optimizes it up front.
+    optimizeDeps: { include: ["@cplieger/httpwire"] },
     test: {
       name: "browser",
       include: ["src/**/*.test.ts"],
