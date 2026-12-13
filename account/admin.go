@@ -311,23 +311,9 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // enable grants an owner its authority again, so an owner lacking the
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
-	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
-	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
-	res.renamed = ch.Username != nil && *ch.Username != target.Username
 	res.user = target.Clone()
-	if !res.roleChanged && !res.enabledMoved && !res.renamed {
+	if !setChanged(target, ch, res) {
 		return nil
-	}
-	if res.renamed {
-		target.Username = *ch.Username
-	}
-	if res.roleChanged {
-		target.Role = cmp.Or(*ch.Role, access.RoleUser)
-	}
-	if res.enabledMoved {
-		target.Enabled = *ch.Enabled
-		res.approved = target.Enabled && target.WaitingApproval
-		target.WaitingApproval = false
 	}
 	if err := s.guardOwnerEnable(ctx, tx, r, target, res.enabledMoved); err != nil {
 		return err
@@ -355,6 +341,26 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 		action = access.AttributionDisabled
 	}
 	return s.attribute(ctx, tx, target.ID, action, ua.key)
+}
+
+// setChanged applies ch's fields that differ from target's to target,
+// recording which moved in res, and reports whether any did.
+func setChanged(target *access.User, ch UserChange, res *userUpdate) bool {
+	res.roleChanged = ch.Role != nil && cmp.Or(*ch.Role, access.RoleUser) != target.Role
+	res.enabledMoved = ch.Enabled != nil && *ch.Enabled != target.Enabled
+	res.renamed = ch.Username != nil && *ch.Username != target.Username
+	if res.renamed {
+		target.Username = *ch.Username
+	}
+	if res.roleChanged {
+		target.Role = cmp.Or(*ch.Role, access.RoleUser)
+	}
+	if res.enabledMoved {
+		target.Enabled = *ch.Enabled
+		res.approved = target.Enabled && target.WaitingApproval
+		target.WaitingApproval = false
+	}
+	return res.roleChanged || res.enabledMoved || res.renamed
 }
 
 // guardOwnerEnable refuses an enable (moved) that makes target, an owner,

@@ -25,7 +25,7 @@ func TestRenameUser(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, alice, dev)
 		session, token := p.signedInVia(t, alice, access.MethodPassword)
-		storeFailure(t, p.mem, p.svc, account.FailureCount{FailureRef: account.FailureRef{Method: access.MethodPassword}, Count: 3}, "carol")
+		storeFailure(t, p.mem, p.svc, account.FailureCount{Method: access.MethodPassword, Count: 3}, "carol")
 		start := time.Now()
 		got, err := p.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Username: new("Carol")})
 		if err != nil {
