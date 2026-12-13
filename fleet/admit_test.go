@@ -1,0 +1,363 @@
+package fleet_test
+
+import (
+	"encoding/base64"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpwire"
+)
+
+// The codes tableWant names, as access's code table and docs/gate.md
+// give them.
+const (
+	ar = errcode.Code(access.CodeAuthRequired)
+	se = errcode.Code(access.CodeSessionExpired)
+	ki = errcode.Code(access.CodeKeyInvalid)
+	pr = errcode.Code(access.CodePersonRequired)
+	kr = errcode.Code(access.CodeKeyRequired)
+	sc = errcode.Code(access.CodeScopeRequired)
+	fb = errcode.Code(access.CodeForbidden)
+	ra = errcode.Code(access.CodeRecentAuthRequired)
+	hr = errcode.Code(access.CodeHTTPSRequired)
+	br = errcode.Code(access.CodeBadRequest)
+	un = errcode.Code(access.CodeUnavailable)
+)
+
+// tableWant is each row's answer to each of credentials, in their order,
+// "" where the row runs. It is written from docs/gate.md "The classes" and
+// httpwire's Access rules: a session's Scope before its step-up, RecentAuth
+// stepping up sessions only, and a Scoped row naming one scheme admitting
+// only that credential.
+var tableWant = map[string][]errcode.Code{
+	//              none admin adm-stale user usr-stale key-read key-all key-none invalid gone agent mixed plain
+	"open.read":     {"", "", "", "", "", "", "", "", "", "", "", "", ""},
+	"me.read":       {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"me.recent":     {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
+	"me.passive":    {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"security.read": {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"roles.read":    {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
+	"feed.read":     {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
+	"feed.recent":   {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
+	"exports.read":  {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
+	"items.read":    {ar, "", "", "", "", "", "", sc, ki, se, fb, br, hr},
+	"items.admin":   {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, br, hr},
+	"keys.permit":   {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, br, hr},
+	"jobs.start":    {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
+	"drafts.read":   {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
+}
+
+// TestAdmit serves every row as every credential through httpwire.New and
+// holds each answer to tableWant: a refusal at access's status with its
+// challenge, and an admitted request running as the credential's
+// principal, which fleet.Principal answers as a fresh copy each call.
+func TestAdmit(t *testing.T) {
+	f := newFixture(t, setup{})
+	for _, rw := range rows {
+		want := tableWant[rw.name]
+		for i, c := range credentials {
+			t.Run(rw.name+" as "+c.name, func(t *testing.T) {
+				rec := f.do(t, rw.path, c)
+				if want[i] != "" {
+					checkRefused(t, f, rec, want[i])
+					return
+				}
+				checkRan(t, f, rw, c, rec)
+			})
+		}
+	}
+}
+
+func checkRefused(t *testing.T, f *fixture, rec *httptest.ResponseRecorder, want errcode.Code) {
+	t.Helper()
+	env, err := httpwire.DecodeEnvelope(rec.Body.Bytes())
+	if err != nil {
+		t.Fatalf("answered %d with no envelope: %v", rec.Code, err)
+	}
+	if env.Code != want || rec.Code != access.StatusOf(access.Code(want)) {
+		t.Errorf("answered %d %s, want %d %s", rec.Code, env.Code, access.StatusOf(access.Code(want)), want)
+	}
+	challenge := rec.Header().Get("WWW-Authenticate")
+	if rec.Code == http.StatusUnauthorized && !strings.HasPrefix(challenge, "Bearer ") {
+		t.Errorf("a 401 with WWW-Authenticate %q", challenge)
+	}
+	if want == sc && !strings.Contains(challenge, `error="insufficient_scope"`) {
+		t.Errorf("auth_scope_required with WWW-Authenticate %q", challenge)
+	}
+	if f.ran != nil {
+		t.Errorf("the row ran for a refused request")
+	}
+}
+
+func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if f.ran == nil || f.ran.row != rw.name {
+		t.Fatalf("answered %d %s without running the row", rec.Code, rec.Body.String())
+	}
+	p := f.ran.p
+	if rw.access.Class == httpwire.Public {
+		if p.Kind() != httpwire.ShapeAnonymous || f.ran.accessOK {
+			t.Errorf("a Public row ran as kind %d, fleet.Principal ok %v; want anonymous and false", p.Kind(), f.ran.accessOK)
+		}
+		return
+	}
+	ap := f.ran.ap
+	if id, isKey := f.keys[c.name]; isKey {
+		if p.Kind() != httpwire.ShapeKey || p.Credential() != "key:"+strconv.FormatInt(id, 10) || !ap.IsAPIKey() || ap.KeyID != id {
+			t.Errorf("ran as kind %d %q, access key %d; want key:%d", p.Kind(), p.Credential(), ap.KeyID, id)
+		}
+	} else {
+		id := f.sessions[c.name]
+		if p.Kind() != httpwire.ShapeSession || p.Credential() != "session:"+id || !ap.IsSession() || ap.SessionID != id {
+			t.Errorf("ran as kind %d %q, access session %q; want session:%s", p.Kind(), p.Credential(), ap.SessionID, id)
+		}
+	}
+	if !f.ran.accessOK || strings.HasSuffix(ap.User.Username, "!") || c.name == "key all" && ap.Scopes[0] != scopeRead {
+		t.Errorf("fleet.Principal answered ok %v, user %q, scopes %v: a change to one read reached the next", f.ran.accessOK, ap.User.Username, ap.Scopes)
+	}
+}
+
+// bypassWant is each row's answer to a bypassed request: the gate's class
+// table admits the bypass only where Allow does, on a Scoped row admitting
+// a session, and it never passes a recent sign-in.
+var bypassWant = map[string]errcode.Code{
+	"open.read": "", "me.read": pr, "me.recent": pr, "me.passive": pr, "security.read": pr, "roles.read": pr,
+	"feed.read": kr, "feed.recent": kr, "exports.read": kr,
+	"items.read": "", "items.admin": "", "keys.permit": ra, "jobs.start": kr, "drafts.read": pr,
+}
+
+// TestAdmitBypass holds the bypass to the gate's class table, admitted as
+// the one fixed credential bypass:admin by the session scheme.
+func TestAdmitBypass(t *testing.T) {
+	f := newFixture(t, setup{bypass: true})
+	none := credentialNamed("none")
+	for _, rw := range rows {
+		t.Run(rw.name, func(t *testing.T) {
+			rec := f.do(t, rw.path, none)
+			if want := bypassWant[rw.name]; want != "" {
+				checkRefused(t, f, rec, want)
+				return
+			}
+			if f.ran == nil {
+				t.Fatalf("answered %d %s without running the row", rec.Code, rec.Body.String())
+			}
+			p := f.ran.p
+			switch {
+			case rw.access.Class == httpwire.Public:
+				if p.Kind() != httpwire.ShapeAnonymous {
+					t.Errorf("a Public row ran as kind %d", p.Kind())
+				}
+			case p.Kind() != httpwire.ShapeSession || p.Credential() != "bypass:admin" || f.ran.ap.Method != access.MethodBypass:
+				t.Errorf("ran as kind %d %q, method %q; want the session bypass:admin", p.Kind(), p.Credential(), f.ran.ap.Method)
+			}
+		})
+	}
+}
+
+// TestAdmitMatchesStandaloneGate holds a Guard with a nil Allow to a
+// standalone gate built with a nil Allow: on each class's row, every
+// credential, the bypass and a custom verifier's included, is refused
+// with the gate's code and challenge or admitted where the gate admits it.
+func TestAdmitMatchesStandaloneGate(t *testing.T) {
+	for _, bypass := range []bool{false, true} {
+		f := newFixture(t, setup{defaultAllow: true, bypass: bypass})
+		creds := credentials
+		if bypass {
+			creds = []credential{credentialNamed("none")}
+		}
+		for _, rw := range rows {
+			rt, ok := standaloneRoute(rw)
+			if !ok {
+				continue
+			}
+			var got access.Error
+			ran := false
+			g, err := gate.New(gate.Config{Authenticator: f.authn, Errors: func(_ http.ResponseWriter, _ *http.Request, e access.Error) { got = e }},
+				[]gate.Route{rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { ran = true })})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range creds {
+				t.Run(rw.name+" as "+c.name+" bypass "+strconv.FormatBool(bypass), func(t *testing.T) {
+					got, ran = access.Error{}, false
+					gr := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com"+rw.path, http.NoBody)
+					if c.plain {
+						gr = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com"+rw.path, http.NoBody)
+					}
+					c.apply(f, gr)
+					grec := httptest.NewRecorder()
+					g.ServeHTTP(grec, gr)
+					rec := f.do(t, rw.path, c)
+					env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
+					switch {
+					case ran != (f.ran != nil):
+						t.Errorf("the gate ran the row %v, the Guard %v (answered %d %s)", ran, f.ran != nil, rec.Code, env.Code)
+					case !ran && env.Code != errcode.Code(got.Code):
+						t.Errorf("the Guard refused with %s, the gate with %s", env.Code, got.Code)
+					case !ran && rec.Header().Get("WWW-Authenticate") != grec.Header().Get("WWW-Authenticate"):
+						t.Errorf("the Guard challenged %q, the gate %q", rec.Header().Get("WWW-Authenticate"), grec.Header().Get("WWW-Authenticate"))
+					}
+				})
+			}
+		}
+	}
+}
+
+// standaloneRoute is the gate row a row of the fixture with no step-up
+// and no session scope is, as an app guarding it with gate alone writes it.
+func standaloneRoute(rw row) (gate.Route, bool) {
+	a := rw.access
+	rt := gate.Route{Name: rw.name, Method: http.MethodGet, Path: rw.path, Scope: a.Scope}
+	switch {
+	case a.RecentAuth || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped:
+		return gate.Route{}, false
+	case a.Class == httpwire.Session:
+		rt.Class = gate.Session
+	case a.Class == httpwire.Key:
+		rt.Class = gate.Key
+	case a.Class == httpwire.Scoped:
+		rt.Class = gate.Scoped
+	default:
+		return gate.Route{}, false
+	}
+	rt.Passive = a.Passive
+	return rt, true
+}
+
+// TestAdmitHints holds each answer's Account-Hint to its account: one
+// 22-character base64url hint for every session of an account, another
+// for each other account and the bypass, the refused session's on its
+// refusal, and "" on a refusal that read no principal.
+func TestAdmitHints(t *testing.T) {
+	f := newFixture(t, setup{})
+	hint := func(t *testing.T, path, cred string) string {
+		t.Helper()
+		v, err := strconv.Unquote(f.do(t, path, credentialNamed(cred)).Header().Get("Account-Hint"))
+		if err != nil {
+			t.Fatalf("Account-Hint as %s: %v", cred, err)
+		}
+		return v
+	}
+	admin, adminStale, user := hint(t, "/me", "admin"), hint(t, "/me", "admin stale"), hint(t, "/me", "user")
+	b := newFixture(t, setup{bypass: true})
+	bypass, err := strconv.Unquote(b.do(t, "/items", credentialNamed("none")).Header().Get("Account-Hint"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{admin, user, bypass} {
+		if raw, err := base64.RawURLEncoding.DecodeString(h); err != nil || len(raw) != 16 || len(h) != 22 {
+			t.Errorf("hint %q is not 128 bits of unpadded base64url", h)
+		}
+	}
+	switch {
+	case admin != adminStale:
+		t.Errorf("two sessions of alice name hints %q and %q", admin, adminStale)
+	case admin == user || bypass == admin || bypass == user:
+		t.Errorf("alice %q, bob %q and the bypass %q share a hint", admin, user, bypass)
+	}
+	for _, c := range []struct{ path, cred, want string }{
+		{"/feed", "admin", admin},            // the gate's class refusal
+		{"/roles", "user", user},             // the Guard's scope refusal
+		{"/me/recent", "admin stale", admin}, // the step-up refusal
+		{"/me", "none", ""},
+		{"/me", "session gone", ""},
+	} {
+		if got := hint(t, c.path, c.cred); got != c.want {
+			t.Errorf("%s as %s: Account-Hint %q, want %q", c.path, c.cred, got, c.want)
+		}
+	}
+}
+
+// TestAdmitAudit holds Config.Audit to the gate's events, each with the
+// request Admit was given rather than the gate's own.
+func TestAdmitAudit(t *testing.T) {
+	f := newFixture(t, setup{})
+	f.do(t, "/feed", credentialNamed("admin"))
+	f.do(t, "/roles", credentialNamed("user"))
+	f.do(t, "/me", credentialNamed("key invalid"))
+	f.do(t, "/me", credentialNamed("none"))
+	f.do(t, "/me", credentialNamed("admin"))
+	want := []struct{ path, kind, reason string }{
+		{"/api/feed", "gate.forbidden", "key_required"},
+		{"/api/roles", "gate.forbidden", "forbidden"},
+		{"/api/me", "gate.failure", "key_unknown"},
+	}
+	if len(f.audits) != len(want) {
+		t.Fatalf("Config.Audit got %d events, want %d: %+v", len(f.audits), len(want), f.audits)
+	}
+	for i, w := range want {
+		a := f.audits[i]
+		if a.method != http.MethodGet || a.path != w.path || a.event.Kind != w.kind || a.event.Reason != w.reason {
+			t.Errorf("event %d: %s %s %s %s, want GET %s %s %s", i, a.method, a.path, a.event.Kind, a.event.Reason, w.path, w.kind, w.reason)
+		}
+	}
+	if f.audits[1].event.UserID != f.bob || f.audits[1].event.SessionID != f.sessions["user"] {
+		t.Errorf("the scope refusal names user %d session %q, want bob's", f.audits[1].event.UserID, f.audits[1].event.SessionID)
+	}
+}
+
+// TestAdmitPassive holds a Passive row to verifying a session without
+// writing its activity, which any other row writes.
+func TestAdmitPassive(t *testing.T) {
+	f := newFixture(t, setup{})
+	last := func(t *testing.T) int64 {
+		t.Helper()
+		s, found, err := f.store.SessionByHash(t.Context(), access.SessionHash(f.tokens["admin"]))
+		if err != nil || !found {
+			t.Fatalf("SessionByHash = %v, %v", found, err)
+		}
+		return s.LastActivity.UnixNano()
+	}
+	before := last(t)
+	if rec := f.do(t, "/me/passive", credentialNamed("admin")); f.ran == nil {
+		t.Fatalf("the Passive row answered %d", rec.Code)
+	}
+	if after := last(t); after != before {
+		t.Errorf("a Passive row wrote the session's activity")
+	}
+	f.do(t, "/me", credentialNamed("admin"))
+	if after := last(t); after == before {
+		t.Errorf("a row that is not Passive wrote no activity")
+	}
+}
+
+// TestAdmitRecentAuthRulesInvalid holds a step-up check that cannot read
+// the Rules to auth_unavailable, logged at ERROR: the account service's
+// error has no refusal of its own.
+func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
+	var rs rulesSwitch
+	f := newFixture(t, setup{rules: rs.rules})
+	rs.bad.Store(true)
+	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
+	if !f.logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
+		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())
+	}
+}
+
+func TestNewRefusesNilAccounts(t *testing.T) {
+	if g, err := fleet.New(fleet.Config{}); g != nil || err == nil {
+		t.Errorf("New(Config{}) = %v, %v; want an error", g, err)
+	}
+}
+
+// TestSchemes holds Schemes to the session cookie the Authenticator reads
+// and the Bearer key.
+func TestSchemes(t *testing.T) {
+	f := newFixture(t, setup{})
+	c := f.authn.Cookie()
+	want := []httpwire.Scheme{
+		{Name: "session", Kind: httpwire.SchemeAPIKeyCookie, Param: c.CookieName()},
+		{Name: "key", Kind: httpwire.SchemeBearer},
+	}
+	if got := f.guard.Schemes(); !slices.Equal(got, want) {
+		t.Errorf("Schemes = %+v, want %+v", got, want)
+	}
+}

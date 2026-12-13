@@ -12,8 +12,9 @@ import (
 // guard refuses before anything runs. Each call answers a new map.
 func Specs() map[errcode.Code]httpwire.Spec {
 	out := map[errcode.Code]httpwire.Spec{}
-	// A class's codes only grow with Scope and RecentAuth, so each class
-	// with both set answers every code the class can.
+	// Every Access answers a subset of one of these: a class's codes grow
+	// with Scope and RecentAuth, and a Scoped row naming one scheme answers
+	// the Session or Key class's.
 	for _, class := range []httpwire.Class{httpwire.Session, httpwire.Key, httpwire.Scoped} {
 		a := httpwire.Access{Class: class, Scope: "scope", RecentAuth: true, PersonOnly: class == httpwire.Session}
 		for _, code := range codes(a) {

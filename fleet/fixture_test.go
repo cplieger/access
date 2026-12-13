@@ -1,0 +1,364 @@
+package fleet_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/httpserver/v3"
+	"github.com/cplieger/go/httpwire"
+)
+
+// The scopes the fixture's rows name and its keys hold.
+const (
+	scopeRead  = "read"
+	scopeWrite = "write"
+	scopeAdmin = "admin"
+)
+
+// agentHeader carries the custom verifier's credential: "ok" grants its
+// principal, which holds scope read.
+const agentHeader = "X-Agent"
+
+type agentVerifier struct{}
+
+func (agentVerifier) Verify(_ context.Context, r *http.Request) (access.Principal, bool, error) {
+	if r.Header.Get(agentHeader) != "ok" {
+		return access.Principal{}, false, nil
+	}
+	return access.Principal{User: &access.User{ID: 900, Username: "agent", Role: access.RoleAdmin, Enabled: true}, Method: "agent", Scopes: []string{scopeRead}}, true, nil
+}
+
+// appAllow is the fixture app's Allow: a session or the bypass passes the
+// scopes its role grants, an admin's every scope and a user's read, and
+// any other principal the scopes it holds.
+func appAllow(p access.Principal, scope string) bool {
+	if p.IsSession() || p.Method == access.MethodBypass {
+		return p.User.Role == access.RoleAdmin || scope == scopeRead
+	}
+	return p.HasScope(scope)
+}
+
+// setup is how newFixture builds its Guard.
+type setup struct {
+	rules        func() account.Rules
+	bypass       bool // the Authenticator's bypass hook answers true
+	defaultAllow bool // Config.Allow is nil
+}
+
+// audited is one event Config.Audit received, with the request's method
+// and path.
+type audited struct {
+	method, path string
+	event        access.AuditEvent
+}
+
+// served is what a row's handler saw.
+type served struct {
+	p        httpwire.Principal
+	row      string
+	ap       access.Principal // fleet.Principal's second read, after the first was changed
+	accessOK bool
+}
+
+// fixture is an account service over a MemStore holding alice, an admin,
+// and bob, a user, with a session of each kind and keys of each scope set,
+// and a Guard over it serving fixtureTable.
+type fixture struct {
+	store    *accesstest.MemStore
+	authn    *access.Authenticator
+	guard    *fleet.Guard
+	api      *httpwire.API
+	ran      *served
+	logs     *syncBuffer
+	tokens   map[string]string // credential name to its session token or key secret
+	sessions map[string]string // credential name to its session ID
+	keys     map[string]int64  // credential name to its key ID
+	audits   []audited
+	mu       sync.Mutex
+	alice    int64
+	bob      int64
+}
+
+func newFixture(t *testing.T, s setup) *fixture {
+	t.Helper()
+	ctx := t.Context()
+	f := &fixture{store: accesstest.NewMemStore(), logs: &syncBuffer{}, tokens: map[string]string{}, sessions: map[string]string{}, keys: map[string]int64{}}
+	alice := &access.User{Username: "alice", Role: access.RoleAdmin, Enabled: true}
+	bob := &access.User{Username: "bob", Role: access.RoleUser, Enabled: true}
+	for _, u := range []*access.User{alice, bob} {
+		if err := f.store.CreateUser(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.alice, f.bob = alice.ID, bob.ID
+	now := time.Now()
+	f.addSession(t, "admin", f.alice, now)
+	f.addSession(t, "admin stale", f.alice, now.Add(-time.Hour))
+	f.addSession(t, "user", f.bob, now)
+	f.addSession(t, "user stale", f.bob, now.Add(-time.Hour))
+	f.addKey(t, "key read", scopeRead)
+	f.addKey(t, "key all", scopeRead, scopeWrite, scopeAdmin)
+	f.addKey(t, "key none")
+	logger := slog.New(slog.NewTextHandler(f.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	cfg := access.Config{Verifier: agentVerifier{}, Logger: logger, Cookie: access.CookieConfig{Name: "fleet_session"}}
+	if s.bypass {
+		cfg.Bypass = func() bool { return true }
+	}
+	var err error
+	if f.authn, err = access.New(f.store, cfg); err != nil {
+		t.Fatal(err)
+	}
+	svc := newService(t, f.store, f.authn, s.rules, logger)
+	gcfg := fleet.Config{Accounts: svc, Allow: appAllow, Audit: f.recordAudit, Logger: logger}
+	if s.defaultAllow {
+		gcfg.Allow = nil
+	}
+	if f.guard, err = fleet.New(gcfg); err != nil {
+		t.Fatal(err)
+	}
+	f.api = f.serve(t)
+	return f
+}
+
+func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenticator, rules func() account.Rules, logger *slog.Logger) *account.Service {
+	t.Helper()
+	hasher, err := access.NewHasher(access.HasherConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lcfg := ratelimit.DefaultConfig()
+	lcfg.Devices = access.NewEphemeralSealer()
+	limiter, err := ratelimit.New(t.Context(), lcfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = limiter.Shutdown(context.Background()) })
+	if rules == nil {
+		rules = func() account.Rules { return account.Rules{} }
+	}
+	svc, err := account.New(t.Context(), account.Config{
+		Store: store, Policy: account.RolePolicy{}, Authenticator: authn, Hasher: hasher, Limiter: limiter,
+		Rules: rules, Logger: logger, FailureKey: []byte("fleet-test-failure-key-32-bytes!"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
+	return svc
+}
+
+// addSession stores a session of user authenticated at authTime and last
+// active a minute ago, so a request that counts as activity writes it.
+func (f *fixture) addSession(t *testing.T, name string, user int64, authTime time.Time) {
+	t.Helper()
+	token, hash := access.GenerateSessionToken()
+	id := fmt.Sprintf("%032x", len(f.sessions)+1)
+	s := &access.Session{ID: id, UserID: user, TokenHash: hash, AuthMethod: access.MethodPassword, CreatedAt: authTime, LastActivity: time.Now().Add(-time.Minute), AuthTime: authTime}
+	if err := f.store.CreateSession(t.Context(), s); err != nil {
+		t.Fatal(err)
+	}
+	f.tokens[name], f.sessions[name] = token.Reveal(), id
+}
+
+// addKey stores alice's key holding scopes.
+func (f *fixture) addKey(t *testing.T, name string, scopes ...string) {
+	t.Helper()
+	g, err := access.GenerateAPIKey("ak_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := &access.Key{UserID: f.alice, Label: name, Scopes: scopes, KeyHash: g.Hash, KeyPrefix: g.DisplayPrefix, KeySuffix: g.DisplaySuffix, CreatedAt: time.Now()}
+	if err := f.store.CreateAPIKey(t.Context(), k); err != nil {
+		t.Fatal(err)
+	}
+	f.tokens[name], f.keys[name] = g.Plaintext.Reveal(), k.ID
+}
+
+func (f *fixture) recordAudit(r *http.Request, e access.AuditEvent) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.audits = append(f.audits, audited{method: r.Method, path: r.URL.Path, event: e})
+}
+
+// credential is one way a request presents itself.
+type credential struct {
+	apply func(f *fixture, r *http.Request)
+	name  string
+	plain bool // sent over http
+}
+
+func cookie(name string) credential {
+	return credential{name: name, apply: func(f *fixture, r *http.Request) {
+		c := f.authn.Cookie()
+		r.AddCookie(&http.Cookie{Name: c.CookieName(), Value: f.tokens[name]})
+	}}
+}
+
+func bearer(name string) credential {
+	return credential{name: name, apply: func(f *fixture, r *http.Request) { r.Header.Set("Authorization", "Bearer "+f.tokens[name]) }}
+}
+
+// credentials are the fixture's credentials, in the column order of
+// tableWant.
+var credentials = []credential{
+	{name: "none", apply: func(*fixture, *http.Request) {}},
+	cookie("admin"), cookie("admin stale"), cookie("user"), cookie("user stale"),
+	bearer("key read"), bearer("key all"), bearer("key none"),
+	{name: "key invalid", apply: func(_ *fixture, r *http.Request) { r.Header.Set("Authorization", "Bearer ak_test-key-unknown") }},
+	{name: "session gone", apply: func(f *fixture, r *http.Request) {
+		c := f.authn.Cookie()
+		r.AddCookie(&http.Cookie{Name: c.CookieName(), Value: "no-such-session"})
+	}},
+	{name: "agent", apply: func(_ *fixture, r *http.Request) { r.Header.Set(agentHeader, "ok") }},
+	{name: "mixed", apply: func(f *fixture, r *http.Request) {
+		cookie("admin").apply(f, r)
+		bearer("key all").apply(f, r)
+	}},
+	{name: "plain", plain: true, apply: func(f *fixture, r *http.Request) { cookie("admin").apply(f, r) }},
+}
+
+func credentialNamed(name string) credential {
+	for _, c := range credentials {
+		if c.name == name {
+			return c
+		}
+	}
+	panic("no credential " + name)
+}
+
+// row is one fixtureTable row.
+type row struct {
+	name, path string
+	access     httpwire.Access
+}
+
+var (
+	sessionOnly = []string{fleet.SchemeSession}
+	keyOnly     = []string{fleet.SchemeKey}
+	both        = []string{fleet.SchemeSession, fleet.SchemeKey}
+)
+
+// rows has a row of every Access shape the Guard decides differently.
+var rows = []row{
+	{"open.read", "/open", httpwire.Access{Class: httpwire.Public}},
+	{"me.read", "/me", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly}},
+	{"me.recent", "/me/recent", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, RecentAuth: true}},
+	{"me.passive", "/me/passive", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, Passive: true}},
+	{"security.read", "/security", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true}},
+	{"roles.read", "/roles", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, Scope: scopeAdmin}},
+	{"feed.read", "/feed", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly}},
+	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: true}},
+	{"exports.read", "/exports", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, Scope: scopeWrite}},
+	{"items.read", "/items", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeRead}},
+	{"items.admin", "/items/admin", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin}},
+	{"keys.permit", "/keys/permit", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin, RecentAuth: true}},
+	{"jobs.start", "/jobs", httpwire.Access{Class: httpwire.Scoped, Schemes: keyOnly, Scope: scopeWrite}},
+	{"drafts.read", "/drafts", httpwire.Access{Class: httpwire.Scoped, Schemes: sessionOnly, Scope: scopeWrite}},
+}
+
+// serve builds the API of rows with the fixture's Guard, each handler
+// recording what it saw into f.ran.
+func (f *fixture) serve(t *testing.T) *httpwire.API {
+	t.Helper()
+	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes()}
+	var bs []httpwire.Binding
+	for _, rw := range rows {
+		table.Endpoints = append(table.Endpoints, httpwire.Endpoint{
+			Name: rw.name, Method: http.MethodGet, Path: rw.path, Summary: "Read " + rw.name, Description: "Reads " + rw.name + ".", Access: rw.access,
+		})
+		bs = append(bs, httpwire.Bind(rw.name, f.handler(rw.name)))
+	}
+	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := httpwire.New(table, bs,
+		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(keyRate),
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return api
+}
+
+type call = httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.None]
+
+func (f *fixture) handler(name string) httpwire.Handler[httpwire.None, httpwire.None, httpwire.None, httpwire.None, httpwire.None] {
+	return func(ctx context.Context, _ call) (httpwire.None, error) {
+		first, ok := fleet.Principal(ctx)
+		if ok {
+			first.User.Username += "!"
+			if len(first.Scopes) > 0 {
+				first.Scopes[0] = "changed"
+			}
+		}
+		again, _ := fleet.Principal(ctx)
+		f.ran = &served{row: name, p: httpwire.PrincipalOf(ctx), ap: again, accessOK: ok}
+		return httpwire.None{}, nil
+	}
+}
+
+// do serves c's request on the row at path and answers the recording.
+func (f *fixture) do(t *testing.T, path string, c credential) *httptest.ResponseRecorder {
+	t.Helper()
+	scheme := "https"
+	if c.plain {
+		scheme = "http"
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, scheme+"://example.com/api"+path, http.NoBody)
+	c.apply(f, r)
+	f.ran = nil
+	rec := httptest.NewRecorder()
+	f.api.ServeHTTP(rec, r)
+	return rec
+}
+
+// syncBuffer is a log sink safe for the gate's and the service's
+// goroutines.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func (b *syncBuffer) contains(s string) bool { return strings.Contains(b.String(), s) }
+
+// rulesSwitch answers the default Rules until bad is set, then Rules
+// whose RecentAuth checkRules refuses.
+type rulesSwitch struct{ bad atomic.Bool }
+
+func (s *rulesSwitch) rules() account.Rules {
+	if s.bad.Load() {
+		return account.Rules{RecentAuth: time.Second}
+	}
+	return account.Rules{}
+}

@@ -1,0 +1,213 @@
+package fleet
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/gate"
+	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpwire"
+)
+
+// bypassCredential is the bypass principal's credential: one fixed name,
+// since every bypassed request runs as the one synthetic admin.
+const bypassCredential = "bypass:admin"
+
+// gateForbidden is the audit kind of the gate's refusal of a principal it
+// read (docs/gate.md, "The audit").
+const gateForbidden = "gate.forbidden"
+
+// Admit decides r on a row with Access a: Anonymous on a Public row, with
+// no credential read; on any other row, access's gate, then Allow for a
+// session on a session-only row with a Scope, then, on a RecentAuth row,
+// the account service's recent sign-in for any principal but a key. It
+// admits a session as session:<ID>, a key as key:<ID> and the bypass as
+// bypass:admin, and refuses a custom verifier's principal auth_forbidden. A
+// refusal names the refused session's Account-Hint.
+func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
+	rt, sessionScope, ok := gateRoute(a)
+	if !ok {
+		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
+	}
+	ad := &admission{r: r, scope: sessionScope, recent: a.RecentAuth}
+	h := http.Header{}
+	g.gateFor(&rt).ServeHTTP(headerWriter(h), ad.request())
+	if e := ad.refusal; e != nil {
+		we := &httpwire.Error{Code: errcode.Code(e.Code), Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
+		return httpwire.Refuse(ad.refused, we, h.Get("WWW-Authenticate"))
+	}
+	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
+}
+
+// admission is one Admit call, carried on the gate request's context so
+// the gate's Errors, Audit and row handler record into it.
+type admission struct {
+	r        *http.Request // Admit's request, which Config.Audit gets
+	refusal  *access.Error
+	scheme   string
+	scope    string // the Scope a session must pass Allow for
+	refused  httpwire.Principal
+	admitted httpwire.Principal
+	recent   bool
+}
+
+type admissionKey struct{}
+
+func admissionOf(r *http.Request) *admission {
+	ad, _ := r.Context().Value(admissionKey{}).(*admission)
+	return ad
+}
+
+// request is Admit's request as the gate sees it: a GET of the root, the
+// one route of every gate a Guard builds.
+func (ad *admission) request() *http.Request {
+	c := ad.r.WithContext(context.WithValue(ad.r.Context(), admissionKey{}, ad))
+	u := *c.URL
+	u.Path, u.RawPath = "/", ""
+	c.Method, c.URL = http.MethodGet, &u
+	return c
+}
+
+// headerWriter is what the gate answers into: Admit reads only the
+// challenge its refusal sets.
+type headerWriter http.Header
+
+func (h headerWriter) Header() http.Header       { return http.Header(h) }
+func (headerWriter) Write(b []byte) (int, error) { return len(b), nil }
+func (headerWriter) WriteHeader(int)             {}
+
+// gateFor is the gate serving rt, built on first use.
+func (g *Guard) gateFor(rt *gate.Route) *gate.Gate {
+	if v, ok := g.gates.Load(*rt); ok {
+		gt, _ := v.(*gate.Gate)
+		return gt
+	}
+	cfg := gate.Config{Authenticator: g.authn, Errors: recordRefusal, Allow: g.allow, Audit: g.audit, Logger: g.cfg.Logger}
+	gt, err := gate.New(cfg, []gate.Route{*rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(g.decide)})
+	if err != nil {
+		panic("fleet: Admit: an Access httpwire.Derive refuses: " + err.Error())
+	}
+	v, _ := g.gates.LoadOrStore(*rt, gt)
+	gt, _ = v.(*gate.Gate)
+	return gt
+}
+
+func recordRefusal(_ http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: access.ErrorWriter's signature
+	admissionOf(r).refusal = &e
+}
+
+// audit hands Config.Audit each gate event with Admit's request, and keeps
+// the principal a gate.forbidden event names for the refusal's hint.
+func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic // hugeParam: gate.Config.Audit's signature
+	ad := admissionOf(r)
+	if e.Kind == gateForbidden {
+		ad.refused = refusedOf(&e)
+	}
+	if g.cfg.Audit != nil {
+		g.cfg.Audit(ad.r, e)
+	}
+}
+
+// decide runs on a request the gate row admitted, refusing through
+// gate.Refuse, so each refusal is audited and names its principal.
+func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
+	ad := admissionOf(r)
+	p, _ := gate.Principal(r.Context())
+	k := kindOf(&p)
+	if e, refused := g.refusal(r.Context(), ad, &p, k); refused {
+		gate.Refuse(w, r, e)
+		return
+	}
+	ad.admitted, ad.scheme = k.principal(p.SessionID, p.KeyID, p.User.ID, ext{clonePrincipal(&p)}), k.scheme()
+}
+
+// refusal is the refusal of p, admitted by the gate, in Admit's order.
+func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal, k kind) (access.Error, bool) {
+	switch {
+	case k == custom:
+		return access.NewError(access.CodeForbidden, "", nil), true
+	case ad.scope != "" && !g.allow(*p, ad.scope):
+		return access.NewError(access.CodeForbidden, "", nil), true
+	case !ad.recent || k == key:
+		return access.Error{}, false
+	}
+	err := g.cfg.Accounts.RequireRecentAuth(*p)
+	if err == nil {
+		return access.Error{}, false
+	}
+	e, mapped := access.ErrorFor(err)
+	if !mapped {
+		g.log().ErrorContext(ctx, "fleet: the recent sign-in check failed", "err_class", fmt.Sprintf("%T", err))
+		e = access.NewError(access.CodeUnavailable, "", err)
+	}
+	return e, true
+}
+
+// kind is how httpwire names an access principal.
+type kind uint8
+
+const (
+	custom kind = iota // a custom verifier's, which no httpwire kind names
+	session
+	key
+	bypass
+)
+
+func kindOf(p *access.Principal) kind {
+	switch {
+	case p.IsSession():
+		return session
+	case p.IsAPIKey():
+		return key
+	case p.Method == access.MethodBypass:
+		return bypass
+	}
+	return custom
+}
+
+// refusedOf is the principal a gate.forbidden event names. The event's
+// Method is empty for a session alone.
+func refusedOf(e *access.AuditEvent) httpwire.Principal {
+	k := custom
+	switch {
+	case e.Method == "" && e.SessionID != "":
+		k = session
+	case e.Method == access.MethodAPIKey:
+		k = key
+	case e.Method == access.MethodBypass:
+		k = bypass
+	}
+	return k.principal(e.SessionID, e.KeyID, e.UserID, nil)
+}
+
+func (k kind) principal(sessionID string, keyID, userID int64, x any) httpwire.Principal {
+	switch k {
+	case session:
+		return httpwire.SessionPrincipal("session:"+sessionID, hintOf(userID), x)
+	case key:
+		return httpwire.KeyPrincipal("key:"+strconv.FormatInt(keyID, 10), x)
+	case bypass:
+		return httpwire.SessionPrincipal(bypassCredential, hintOf(userID), x)
+	case custom:
+	}
+	return httpwire.Principal{}
+}
+
+func (k kind) scheme() string {
+	if k == key {
+		return SchemeKey
+	}
+	return SchemeSession
+}
+
+// hintOf is the Account-Hint of the account with this user ID: 128 bits of
+// its SHA-256, so every session of one account names one hint.
+func hintOf(userID int64) string {
+	sum := sha256.Sum256(strconv.AppendInt(nil, userID, 10))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}

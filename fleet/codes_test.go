@@ -13,20 +13,35 @@ import (
 )
 
 // everyAccess is every Access httpwire.Derive accepts, up to the scope's
-// value and the schemes, which no code depends on.
+// value, with each set of the Guard's schemes a class may name.
 func everyAccess() []httpwire.Access {
 	var out []httpwire.Access
 	for _, class := range []httpwire.Class{httpwire.Public, httpwire.Session, httpwire.Key, httpwire.Scoped} {
-		for _, scope := range []string{"", "read"} {
-			for flags := range 8 {
-				a := httpwire.Access{Class: class, Scope: scope, RecentAuth: flags&1 != 0, PersonOnly: flags&2 != 0, Passive: flags&4 != 0}
-				if derivable(a) {
-					out = append(out, a)
+		for _, schemes := range schemeSets(class) {
+			for _, scope := range []string{"", "read"} {
+				for flags := range 8 {
+					a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: flags&1 != 0, PersonOnly: flags&2 != 0, Passive: flags&4 != 0}
+					if derivable(a) {
+						out = append(out, a)
+					}
 				}
 			}
 		}
 	}
 	return out
+}
+
+func schemeSets(class httpwire.Class) [][]string {
+	switch class {
+	case httpwire.Public:
+		return [][]string{nil}
+	case httpwire.Session:
+		return [][]string{{fleet.SchemeSession}}
+	case httpwire.Key:
+		return [][]string{{fleet.SchemeKey}}
+	default:
+		return [][]string{{fleet.SchemeSession, fleet.SchemeKey}, {fleet.SchemeSession}, {fleet.SchemeKey}}
+	}
 }
 
 // derivable reports whether httpwire.Derive accepts a, by the rules of
@@ -43,7 +58,7 @@ func derivable(a httpwire.Access) bool {
 }
 
 func name(a httpwire.Access) string {
-	return fmt.Sprintf("class=%d scope=%q recent=%v person=%v passive=%v", a.Class, a.Scope, a.RecentAuth, a.PersonOnly, a.Passive)
+	return fmt.Sprintf("class=%d schemes=%v scope=%q recent=%v person=%v passive=%v", a.Class, a.Schemes, a.Scope, a.RecentAuth, a.PersonOnly, a.Passive)
 }
 
 // authenticating is what any row that reads a credential can answer:
@@ -54,13 +69,19 @@ var authenticating = []access.Code{
 }
 
 // wantCodes is the code set each Access answers, as access's classes give
-// it (docs/gate.md "The classes").
+// it (docs/gate.md "The classes"): a Scoped row naming one scheme admits
+// only that credential, as the Session or Key class does, and only a row
+// admitting a session steps one up.
 func wantCodes(a httpwire.Access) []access.Code {
 	if a.Class == httpwire.Public {
 		return nil
 	}
+	class := a.Class
+	if class == httpwire.Scoped && len(a.Schemes) == 1 {
+		class = map[string]httpwire.Class{fleet.SchemeSession: httpwire.Session, fleet.SchemeKey: httpwire.Key}[a.Schemes[0]]
+	}
 	want := slices.Clone(authenticating)
-	switch a.Class {
+	switch class {
 	case httpwire.Session:
 		want = append(want, access.CodePersonRequired)
 		if a.Scope != "" {
@@ -75,15 +96,16 @@ func wantCodes(a httpwire.Access) []access.Code {
 		want = append(want, access.CodeScopeRequired, access.CodeForbidden)
 	default:
 	}
-	if a.RecentAuth {
+	if a.RecentAuth && class != httpwire.Key {
 		want = append(want, access.CodeRecentAuthRequired)
 	}
 	return want
 }
 
 // TestCodes holds each Access's code set to its class: the gate's
-// refusals for the row's class, the step-up refusal on a RecentAuth row and
-// auth_forbidden for a PersonOnly row's scope, in access.Codes order, and
+// refusals for the class deciding the row, the step-up refusal on a
+// RecentAuth row admitting a session and auth_forbidden for a session-only
+// row's scope, in access.Codes order, and
 // never the gate's routing or cross-origin refusals, which httpwire and the
 // listener answer for a fleet row.
 func TestCodes(t *testing.T) {
