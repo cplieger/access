@@ -35,6 +35,9 @@ type Config struct {
 	// returns to its flow's redirect. A value access.ValidateRedirectURI
 	// refuses, empty included, is "/".
 	SignInPath string
+	// Pages are the app's own account pages the two .well-known routes
+	// name. Optional.
+	Pages AccountPages
 	// Admit runs on every route, with the route's name, after the plain,
 	// method, cross-origin and cookie-and-key refusals and before any
 	// credential or body is read. It admits with nil and refuses with an
@@ -47,9 +50,6 @@ type Config struct {
 	// detail, any other with the *access.Error's own Status (400 to 599)
 	// and Detail. The codes join every route's Codes.
 	AdmitCodes []access.Code
-	// Pages are the app's own account pages the two .well-known routes
-	// name. Optional.
-	Pages AccountPages
 }
 
 // AccountPages are paths of the app's own pages, each a local absolute
@@ -73,9 +73,9 @@ type Handler struct {
 	hook      func(r *http.Request, route string) error
 	logger    *slog.Logger
 	signIn    string
+	pages     AccountPages
 	hookCodes []access.Code
 	routes    []Route
-	pages     AccountPages
 }
 
 // Route is one descriptor and its handler, which the app mounts on its own

@@ -69,7 +69,7 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	if staleErr := freshCeremony(r, entry.ceremony, now); staleErr != nil {
 		return proven{}, staleErr
 	}
-	a, err := s.assertFor(ctx, set, u, entry.ceremony, bytes.NewReader(proof.assertion), now)
+	a, err := s.assertFor(ctx, &set, u, entry.ceremony, bytes.NewReader(proof.assertion), now)
 	if err != nil {
 		return proven{}, err
 	}

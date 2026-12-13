@@ -551,8 +551,8 @@ type Signals json.RawMessage
 // MarshalJSON answers s as it is.
 func (s Signals) MarshalJSON() ([]byte, error) { return json.RawMessage(s).MarshalJSON() }
 
-// PasskeyEndpointsResponse is authWellKnownPasskeyEndpoints' answer (W3C
-// "A Well-Known URL for Relying Party Passkey Endpoints" §3.1).
+// PasskeyEndpointsResponse is authWellKnownPasskeyEndpoints' answer
+// (W3C Passkey Endpoints §3.1).
 type PasskeyEndpointsResponse struct {
 	// Capabilities is absent when the relying party offers no algorithm.
 	Capabilities *PasskeyCapabilities `json:"capabilities,omitempty"`

@@ -12,8 +12,8 @@ import (
 var errNoDocument = errors.New("accesshttp: no document at this well-known path")
 
 // serveWellKnownChangePassword redirects to Pages.ChangePassword with a
-// 302 (W3C "A Well-Known URL for Changing Passwords" §3), never serving
-// the page itself (RFC 8615 §1.1).
+// 302 (W3C Change Password URL §3), never serving the page itself
+// (RFC 8615 §1.1).
 func serveWellKnownChangePassword(h *Handler, c *call) error {
 	states, err := h.acct.MethodReadiness(c.r.Context())
 	if err != nil {
@@ -36,9 +36,9 @@ func ready(states []account.MethodReady, m access.Method) bool {
 }
 
 // serveWellKnownPasskeyEndpoints answers the document only at the relying
-// party ID's https URL (W3C "A Well-Known URL for Relying Party Passkey
-// Endpoints" §3.2: its port is null), where a passkey works, so the pages'
-// URLs are built from the ID and never from Host.
+// party ID's https URL, where a passkey works (W3C Passkey Endpoints §3.2:
+// its port is null), so the pages' URLs are built from the ID and never
+// from Host.
 func serveWellKnownPasskeyEndpoints(h *Handler, c *call) error {
 	rp, ok, err := h.acct.RelyingParty(c.r.Context())
 	if err != nil {

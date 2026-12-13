@@ -291,6 +291,7 @@ const (
 	auditStepUp       = "stepup"
 	auditRegister     = "register"
 	routeOIDCCallback = "authOIDCCallback"
+	opWellKnown       = "WellKnown" // the two well-known routes' shared opAnswers key; no account operation
 )
 
 func typeOf[T any]() reflect.Type { return reflect.TypeFor[T]() }
@@ -370,8 +371,8 @@ var specs = []routeSpec{
 	{name: "authAdminKeyRevoke", method: http.MethodDelete, path: "/admin/apikeys/{id}", doc: "Revokes an account's API key; an admin key reaches only its own user's and regular users' keys.", success: http.StatusNoContent, scope: scopeAdmin, pathID: pathInt, op: "RevokeAnyAPIKey", serve: serveAdminKeyRevoke, resend: ResendConverging},
 	{name: "authAdminTokens", method: http.MethodGet, path: "/tokens", doc: "Lists the unspent one-time tokens, such as invites.", success: http.StatusOK, scope: scopeAdmin, response: typeOf[TokenView](), array: true, op: "Tokens", serve: serveAdminTokens},
 	{name: "authAdminSecurityLog", method: http.MethodGet, path: "/security-log", doc: "Answers a page of the security log.", success: http.StatusOK, scope: scopeAdmin, query: typeOf[AdminSecurityLogQuery](), response: typeOf[SecurityLogView](), op: "SecurityLog", serve: serveAdminSecurityLog},
-	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page while password sign-in works.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: "WellKnown", serve: serveWellKnownChangePassword},
-	{name: "authWellKnownPasskeyEndpoints", method: http.MethodGet, path: "/.well-known/passkey-endpoints", doc: "Answers a credential manager the app's passkey pages and the algorithms a registration offers while passkeys work.", success: http.StatusOK, wellKnown: true, class: ClassPublic, response: typeOf[PasskeyEndpointsResponse](), op: "WellKnown", serve: serveWellKnownPasskeyEndpoints},
+	{name: "authWellKnownChangePassword", method: http.MethodGet, path: "/.well-known/change-password", doc: "Redirects a password manager to the app's change-password page while password sign-in works.", success: http.StatusFound, wellKnown: true, class: ClassPublic, redirect: true, op: opWellKnown, serve: serveWellKnownChangePassword},
+	{name: "authWellKnownPasskeyEndpoints", method: http.MethodGet, path: "/.well-known/passkey-endpoints", doc: "Answers a credential manager the app's passkey pages and the algorithms a registration offers while passkeys work.", success: http.StatusOK, wellKnown: true, class: ClassPublic, response: typeOf[PasskeyEndpointsResponse](), op: opWellKnown, serve: serveWellKnownPasskeyEndpoints},
 }
 
 // The reasons each of these codes carries wherever it is answered, read
@@ -411,7 +412,7 @@ var oidcOffReasons = []string{"", ReasonOIDCMultiFactorUnset}
 // or user answers ErrSessionGone, which maps to CodeSessionExpired.
 var opAnswers = map[string]answers{
 	"State":     none(access.CodeAccountsUnavailable),
-	"WellKnown": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
+	opWellKnown: none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound),
 	"SetupWithPassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeSetupComplete, access.CodeSetupTokenRequired, access.CodeTokenInvalid).
 		open(access.CodeForbidden, ReasonNoUsableMethod).
 		with(access.CodeUsernameInvalid, usernameReasons...).

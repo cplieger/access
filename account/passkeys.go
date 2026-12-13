@@ -221,7 +221,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 			return userErr
 		}
 		var addErr error
-		if pk.Credential, addErr = s.addPasskey(ctx, tx, set, u.ID, &cred, ErrDuplicateCredential); addErr != nil {
+		if pk.Credential, addErr = s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential); addErr != nil {
 			return addErr
 		}
 		if pk.Removable, addErr = s.removable(ctx, tx, r, u, credential{method: access.MethodPasskey, passkeyID: pk.Credential.ID}); addErr != nil {
@@ -335,7 +335,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	asserted, err := s.reauthenticate(ctx, set, u, entry.ceremony, body, now)
+	asserted, err := s.reauthenticate(ctx, &set, u, entry.ceremony, body, now)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -571,7 +571,7 @@ func (s *Service) loginFinder() wiring.PasskeyFinder {
 
 // assertFor verifies the assertion in body for c, a reauthentication begun
 // for u, against u's passkeys as stored now; it writes nothing.
-func (s *Service) assertFor(ctx context.Context, set wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
+func (s *Service) assertFor(ctx context.Context, set *wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
 	finder := func(ctx context.Context, _, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
 		return s.heldCredential(ctx, u, credentialID)
 	}
@@ -594,7 +594,7 @@ func freshCeremony(r opRules, c wiring.Ceremony, now time.Time) error { //nolint
 }
 
 // reauthenticate is assertFor with the assertion's custody update recorded.
-func (s *Service) reauthenticate(ctx context.Context, set wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
+func (s *Service) reauthenticate(ctx context.Context, set *wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
 	a, err := s.assertFor(ctx, set, u, c, body, now)
 	if err != nil {
 		return wiring.PasskeyAssertion{}, err
@@ -673,7 +673,7 @@ func custodyIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rec *acce
 // addPasskey stores the registered cred for userID inside tx, named by set's
 // friendly name for its authenticator against the passkeys the user holds
 // there. refusals are the store refusals CreatePasskey answers (refusedBy).
-func (s *Service) addPasskey(ctx context.Context, tx Tx, set wiring.PasskeyOps, userID int64, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
+func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps, userID int64, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
 	held, err := tx.PasskeysByUserID(ctx, userID)
 	if err != nil {
 		return access.PasskeyCredential{}, err

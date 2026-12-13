@@ -273,7 +273,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		gate:        admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
 			var verifyErr error
-			if asserted, verifyErr = s.reauthenticate(ctx, set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
+			if asserted, verifyErr = s.reauthenticate(ctx, &set, &cer.user, cer.ceremony, body, s.now()); verifyErr != nil {
 				res.Fail()
 				return verifyErr
 			}

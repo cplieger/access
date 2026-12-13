@@ -248,7 +248,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
 				return spendErr
 			}
-			pk, addErr := s.addPasskey(ctx, tx, set, u.ID, &cred, ErrDuplicateCredential)
+			pk, addErr := s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential)
 			if addErr != nil {
 				return addErr
 			}

@@ -1106,8 +1106,8 @@ export const parseKeyCreatedResponse: Validator<KeyCreatedResponse> = object({
 });
 
 /**
- * The document at /.well-known/passkey-endpoints (W3C "A Well-Known URL for Relying Party Passkey
- * Endpoints" §3.1), which credential managers read; the client calls no route for it.
+ * The document at /.well-known/passkey-endpoints (W3C Passkey Endpoints §3.1), which credential
+ * managers read; the client calls no route for it.
  */
 export interface PasskeyEndpointsResponse {
   /** The passkey creation page, an absolute URL. */

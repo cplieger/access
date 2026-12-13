@@ -10,10 +10,10 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// TestRelyingPartyRead checks the read W3C "A Well-Known URL for Relying
-// Party Passkey Endpoints" §3.1 serves: the relying party ID and the
-// algorithms of a registration's pubKeyCredParams, in its order (WebAuthn L3
-// §5.4), and nothing while passkeys do not work.
+// TestRelyingPartyRead checks the read W3C Passkey Endpoints §3.1 serves:
+// the relying party ID and the algorithms of a registration's
+// pubKeyCredParams in its order (WebAuthn L3 §5.4), and nothing while
+// passkeys do not work.
 func TestRelyingPartyRead(t *testing.T) {
 	t.Parallel()
 	t.Run("ready", func(t *testing.T) {

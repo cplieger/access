@@ -148,7 +148,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 			if admitErr := s.admitRegistrantIn(ctx, tx, r, &user); admitErr != nil {
 				return nil, admitErr
 			}
-			if _, addErr := s.addPasskey(ctx, tx, set, user.ID, &cred); addErr != nil {
+			if _, addErr := s.addPasskey(ctx, tx, &set, user.ID, &cred); addErr != nil {
 				return nil, addErr
 			}
 			return &user, nil

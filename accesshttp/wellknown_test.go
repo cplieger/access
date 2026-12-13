@@ -30,9 +30,9 @@ func wellKnown(t *testing.T, e *env, name, method, host string) *httptest.Respon
 	return do(rt, r)
 }
 
-// TestWellKnownChangePassword checks W3C "A Well-Known URL for Changing
-// Passwords" §3: a 302 to the change-password page, never the page itself
-// (RFC 8615 §1.1), and the standard's rules 5.2, 11.1 and 11.5.
+// TestWellKnownChangePassword checks W3C Change Password URL §3: a 302 to
+// the change-password page, never the page itself (RFC 8615 §1.1), and the
+// standard's rules 5.2, 11.1 and 11.5.
 func TestWellKnownChangePassword(t *testing.T) {
 	t.Parallel()
 	const name = "authWellKnownChangePassword"
@@ -115,10 +115,10 @@ func (a relyingPartyAs) RelyingParty(context.Context) (account.RelyingParty, boo
 	return a.rp, true, nil
 }
 
-// TestWellKnownPasskeyEndpoints checks W3C "A Well-Known URL for Relying
-// Party Passkey Endpoints" §3 and §3.1: a 200 application/json document at
-// the relying party ID, never a redirect, holding enroll, manage and
-// capabilities.pubKeyCredParams in a registration's order.
+// TestWellKnownPasskeyEndpoints checks W3C Passkey Endpoints §3 and §3.1:
+// a 200 application/json document at the relying party ID, never a
+// redirect, holding enroll, manage and capabilities.pubKeyCredParams in a
+// registration's order.
 func TestWellKnownPasskeyEndpoints(t *testing.T) {
 	t.Parallel()
 	const name = "authWellKnownPasskeyEndpoints"
