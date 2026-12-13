@@ -44,6 +44,7 @@ type Service struct {
 	log           *slog.Logger
 	clock         func() time.Time
 	pending       *pendingCache
+	ready         *readiness // each sign-in method's last observed readiness
 	// names orders the verifiers of one account's temporary password: at
 	// most one holds a canonical username's lock, from admission through
 	// its success Update.
@@ -177,6 +178,8 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.checkStoredMode(ctx); err != nil {
 		return nil, err
 	}
+	s.ready = &readiness{}
+	s.ready.observe(s.now(), s.methodStates(s.operationRules(rules.withDefaults())))
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}

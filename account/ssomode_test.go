@@ -1081,17 +1081,17 @@ func TestStateSSO(t *testing.T) {
 func TestCheckRules(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	if err := p.svc.CheckRules(t.Context(), account.Rules{}); err != nil {
+	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{}); err != nil {
 		t.Errorf("CheckRules(zero) = %v", err)
 	}
 	var re *account.RulesError
-	if err := p.svc.CheckRules(t.Context(), account.Rules{Breach: account.BreachFailClosed}); !errors.As(err, &re) || re.Field != "Breach" {
+	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{Breach: account.BreachFailClosed}); !errors.As(err, &re) || re.Field != "Breach" {
 		t.Errorf("CheckRules(a breach mode with no Config.Breach) = %v, want the Breach RulesError", err)
 	}
 	if err := p.svc.Shutdown(t.Context()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	if err := p.svc.CheckRules(t.Context(), account.Rules{}); !errors.Is(err, account.ErrServiceClosed) {
+	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{}); !errors.Is(err, account.ErrServiceClosed) {
 		t.Errorf("CheckRules after Shutdown = %v", err)
 	}
 }

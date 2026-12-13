@@ -311,32 +311,32 @@ func TestCheckRulesKeepsBreakGlass(t *testing.T) {
 		}
 		return ""
 	}
-	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while the owner holds no second factor usable at an IP address = %v, want a RulesError on RequireSecondFactor", err)
 	}
 	off := secondFactorRule(false)
 	off.DisablePasswordLogin = true
-	if err := f.svc.CheckRules(t.Context(), off); field(err) != "DisablePasswordLogin" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, off); field(err) != "DisablePasswordLogin" {
 		t.Errorf("turning password sign-in off = %v, want a RulesError on DisablePasswordLogin", err)
 	}
 	sealTOTP(t, f.mem, f.sealer, root.u)
-	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); err != nil {
 		t.Errorf("turning the rule on once the owner holds TOTP = %v, want nil", err)
 	}
 	f.set(secondFactorRule(true))
 	noTOTP := secondFactorRule(true)
 	noTOTP.DisableTOTP = true
-	if err := f.svc.CheckRules(t.Context(), noTOTP); field(err) != "DisableTOTP" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, noTOTP); field(err) != "DisableTOTP" {
 		t.Errorf("turning TOTP off under the rule = %v, want a RulesError on DisableTOTP", err)
 	}
 	storeHolding(t, f, "pk", true, access.MethodPasskey)
 	other := secondFactorRule(true)
 	other.MaxSessionsPerUser = 3
-	if err := f.svc.CheckRules(t.Context(), other); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, other); err != nil {
 		t.Errorf("an unrelated save while an owner already lacks the path = %v, want nil", err)
 	}
 	f.set(secondFactorRule(false))
-	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while another owner is passkey-only = %v, want a RulesError on RequireSecondFactor", err)
 	}
 }

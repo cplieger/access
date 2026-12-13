@@ -200,7 +200,7 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 		r.Store(&account.Rules{})
 		f := newPW(t, pwOptions{rules: func() account.Rules { return *r.Load() }})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), ruleOn))
+		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 		r.Store(&ruleOn)
 		_, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		refused(t, "PasswordLogin after a reload", err)
@@ -208,7 +208,7 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	t.Run("passkeys_wired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		if err := f.svc.CheckRules(t.Context(), ruleOn); err != nil {
+		if err := f.svc.CheckRules(t.Context(), f.mem, ruleOn); err != nil {
 			t.Errorf("CheckRules with passkeys wired and TOTP unwired = %v, want nil", err)
 		}
 	})

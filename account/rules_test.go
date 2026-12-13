@@ -21,7 +21,7 @@ func TestRulesSecondFactorWithoutOrigin(t *testing.T) {
 		t.Errorf("Validate() of RequireSecondFactor with no HTTPSOrigin = %v, want nil", err)
 	}
 	f := newSF(t, account.Rules{}, pwOptions{})
-	if err := f.svc.CheckRules(t.Context(), rule); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, rule); err != nil {
 		t.Errorf("CheckRules(RequireSecondFactor, no HTTPSOrigin) = %v, want nil", err)
 	}
 	cfg := ownAuthenticator(t, f.cfg)
@@ -90,7 +90,7 @@ func TestOIDCMultiFactorRuleOnSave(t *testing.T) {
 				o.edit = rig.withOIDC
 			}
 			f := newSF(t, tc.current, o)
-			err := f.svc.CheckRules(t.Context(), tc.save)
+			err := f.svc.CheckRules(t.Context(), f.mem, tc.save)
 			var re *account.RulesError
 			switch {
 			case tc.ok && err != nil:

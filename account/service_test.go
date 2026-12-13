@@ -299,6 +299,8 @@ func TestServicePrinting(t *testing.T) {
 				// A session ID names a session, as Principal.SessionID does;
 				// only its token, which the store holds as a hash, signs in.
 				"account.pending.sessionID",
+				// A sign-in method's readiness names the method and a fixed cause.
+				"account.MethodReady.Method", "account.MethodReady.Cause",
 				// The name lock's keys: canonical usernames, as access.User
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",

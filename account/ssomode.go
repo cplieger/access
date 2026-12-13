@@ -503,15 +503,16 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 	return len(passkeys) > 0, err
 }
 
-// CheckRules reports whether r would pass every operation's Rules check. It
-// also refuses, each a *RulesError on its field: a registration mode while the
+// CheckRules reports whether r would pass every operation's Rules check,
+// reading stored state through tx: the app's own Update that writes r, so a
+// write racing the save is refused in the save's own transaction. It also
+// refuses, each a *RulesError on its field: a registration mode while the
 // stored SSO mode is SSOOnly; rules holding single sign-on, configured and on
 // now (Config.OIDC resolves a provider), off for want of Rules.OIDCMultiFactor
-// where the rules in force do not; rules that take the break-glass path from an
-// enabled owner who holds it, or turn RequireSecondFactor on while one lacks
-// it. An app calls it before it publishes a settings write or a reload; the
-// store write applying RequireSecondFactor checks the owners again.
-func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
+// where the rules in force do not; rules that take the break-glass path from
+// an enabled owner who holds it, or turn RequireSecondFactor on while one
+// lacks it. The store write applying RequireSecondFactor checks the owners again.
+func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
@@ -522,7 +523,7 @@ func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocr
 	if _, on := wiring.ResolveOIDC(s.oidc); on && r.multiFactorUnset() && !current.multiFactorUnset() {
 		return &RulesError{Field: fieldOIDCMultiFactor, Reason: "RequireSecondFactor with single sign-on on needs the provider's multi-factor claim"}
 	}
-	if err := s.breakGlassRulesIn(ctx, s.store, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
+	if err := s.breakGlassRulesIn(ctx, tx, s.operationRules(current.withDefaults()), s.operationRules(r.withDefaults())); err != nil {
 		if _, rulesErr := errors.AsType[*RulesError](err); rulesErr {
 			return err
 		}
@@ -531,7 +532,7 @@ func (s *Service) CheckRules(ctx context.Context, r Rules) error { //nolint:gocr
 	if r.Registration == RegistrationOff {
 		return nil
 	}
-	mode, err := storedMode(ctx, s.store)
+	mode, err := storedMode(ctx, tx)
 	switch {
 	case err != nil:
 		return storeErr(err)

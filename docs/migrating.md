@@ -99,6 +99,14 @@ Call `RemovePasskey(ctx, c, p, id, account.Removal{Proof: proof})` and `RemoveTO
 
 - Store: a store that implements `account.Store` adds `APIKeyByID`, answering the key whose `ID` is `id` as the same current record `APIKeyByHash` reads, a copy the caller owns, and nothing for an ID no key has, zero included. `accesstest.StoreContract` checks it under rules 1, 2, 18 and 23 (`rule_23_key_secrets/lookup_by_id`).
 
+### 19. Call `CheckRules` inside your rules save
+
+`Service.CheckRules(ctx, rules)` is `Service.CheckRules(ctx, tx, rules)`. Call it from inside the `Update` that writes the rules and pass that `Tx`; where no store write holds the rules (a reload from a file), pass the `Store`.
+
+### 20. Read method readiness
+
+Where your code combines `Rules` fields and your wiring to decide whether password, TOTP, passkey or single sign-on sign-in works, call `Service.MethodReadiness(ctx)` and show each method's `State`, `Cause` and `Since` instead.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

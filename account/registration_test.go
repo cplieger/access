@@ -419,7 +419,7 @@ func TestRegistrationUnderSingleUser(t *testing.T) {
 			if _, err := f.svc.State(t.Context(), localClient); !errors.As(err, &re) || re.Field != "Registration" {
 				t.Errorf("State after the reload = %v, want the same refusal at every operation", err)
 			}
-			if err := f.svc.CheckRules(t.Context(), regRules(mode, false)); !errors.As(err, &re) || re.Field != "Registration" {
+			if err := f.svc.CheckRules(t.Context(), f.mem, regRules(mode, false)); !errors.As(err, &re) || re.Field != "Registration" {
 				t.Errorf("CheckRules = %v, want a RulesError on Registration", err)
 			}
 			requireNoUsers(t, f.mem)
@@ -436,18 +436,18 @@ func TestCheckRulesRegistration(t *testing.T) {
 	f := newSF(t, regRules(account.RegistrationOff, false), pwOptions{})
 	passwordOwner(t, f.pwFixture, "root")
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {
-		if err := f.svc.CheckRules(t.Context(), regRules(mode, false)); err != nil {
+		if err := f.svc.CheckRules(t.Context(), f.mem, regRules(mode, false)); err != nil {
 			t.Errorf("CheckRules(%s) under alongside = %v, want nil", mode, err)
 		}
 	}
 	setMode(t, f.mem, account.SSOOnly)
 	for _, mode := range []account.RegistrationMode{account.RegistrationOpen, account.RegistrationApproval} {
 		var re *account.RulesError
-		if err := f.svc.CheckRules(t.Context(), regRules(mode, false)); !errors.As(err, &re) || re.Field != "Registration" || !errors.Is(err, account.ErrRulesInvalid) {
+		if err := f.svc.CheckRules(t.Context(), f.mem, regRules(mode, false)); !errors.As(err, &re) || re.Field != "Registration" || !errors.Is(err, account.ErrRulesInvalid) {
 			t.Errorf("CheckRules(%s) under only = %v, want a RulesError on Registration", mode, err)
 		}
 	}
-	if err := f.svc.CheckRules(t.Context(), regRules(account.RegistrationOff, false)); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, regRules(account.RegistrationOff, false)); err != nil {
 		t.Errorf("CheckRules(off) under only = %v, want nil", err)
 	}
 	f.set(regRules(account.RegistrationOpen, false))

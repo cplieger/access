@@ -132,6 +132,8 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.SetupPassword.Choice", "account.draftOf.choice",
 			// A session ID names a session; only its token signs in.
 			"account.pending.sessionID",
+			// A sign-in method's readiness names the method and a fixed cause.
+			"account.MethodReady.Method", "account.MethodReady.Cause",
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
 			// and the configured scope names.
