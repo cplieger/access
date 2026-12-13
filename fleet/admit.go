@@ -38,10 +38,13 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 	h := http.Header{}
 	g.gateFor(&rt).ServeHTTP(headerWriter(h), ad.request())
 	if e := ad.refusal; e != nil {
-		we := &httpwire.Error{Code: errcode.Code(e.Code), Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
-		return httpwire.Refuse(ad.refused, we, h.Get("WWW-Authenticate"))
+		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
 	}
 	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
+}
+
+func wireError(e *access.Error) *httpwire.Error {
+	return &httpwire.Error{Code: errcode.Code(e.Code), Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
 }
 
 // admission is one Admit call, carried on the gate request's context so
@@ -136,7 +139,17 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 	case !ad.recent || k == key:
 		return access.Error{}, false
 	}
-	err := g.cfg.Accounts.RequireRecentAuth(*p)
+	return g.stepUp(ctx, p, false)
+}
+
+// stepUp is the refusal of p by the account service's recent sign-in
+// check, or its recent full sign-in check when full is set.
+func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (access.Error, bool) {
+	check := g.cfg.Accounts.RequireRecentAuth
+	if full {
+		check = g.cfg.Accounts.RequireRecentFullAuth
+	}
+	err := check(*p)
 	if err == nil {
 		return access.Error{}, false
 	}

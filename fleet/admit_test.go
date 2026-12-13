@@ -240,18 +240,11 @@ func TestAdmitHints(t *testing.T) {
 	f := newFixture(t, setup{})
 	hint := func(t *testing.T, path, cred string) string {
 		t.Helper()
-		v, err := strconv.Unquote(f.do(t, path, credentialNamed(cred)).Header().Get("Account-Hint"))
-		if err != nil {
-			t.Fatalf("Account-Hint as %s: %v", cred, err)
-		}
-		return v
+		return f.hintOf(t, path, credentialNamed(cred))
 	}
 	admin, adminStale, user := hint(t, "/me", "admin"), hint(t, "/me", "admin stale"), hint(t, "/me", "user")
 	b := newFixture(t, setup{bypass: true})
-	bypass, err := strconv.Unquote(b.do(t, "/items", credentialNamed("none")).Header().Get("Account-Hint"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	bypass := b.hintOf(t, "/items", credentialNamed("none"))
 	for _, h := range []string{admin, user, bypass} {
 		if raw, err := base64.RawURLEncoding.DecodeString(h); err != nil || len(raw) != 16 || len(h) != 22 {
 			t.Errorf("hint %q is not 128 bits of unpadded base64url", h)
@@ -342,9 +335,31 @@ func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	}
 }
 
-func TestNewRefusesNilAccounts(t *testing.T) {
-	if g, err := fleet.New(fleet.Config{}); g != nil || err == nil {
-		t.Errorf("New(Config{}) = %v, %v; want an error", g, err)
+// TestNewRefuses holds New to refusing a Config it cannot serve: no
+// account service, and a scope vocabulary Shapes cannot answer.
+func TestNewRefuses(t *testing.T) {
+	f := newFixture(t, setup{})
+	over := make([]string, 13)
+	for i := range over {
+		over[i] = "s" + strconv.Itoa(i)
+	}
+	for _, c := range []struct {
+		name string
+		cfg  fleet.Config
+	}{
+		{"nil accounts", fleet.Config{}},
+		{"over 12 scopes", fleet.Config{Accounts: f.accounts, Scopes: over}},
+		{"scope outside the grammar", fleet.Config{Accounts: f.accounts, Scopes: []string{"read", "Write"}}},
+		{"scope twice", fleet.Config{Accounts: f.accounts, Scopes: []string{"read", "write", "read"}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if g, err := fleet.New(c.cfg); g != nil || err == nil {
+				t.Errorf("New = %v, %v; want an error", g, err)
+			}
+		})
+	}
+	if g, err := fleet.New(fleet.Config{Accounts: f.accounts, Scopes: over[:12]}); g == nil || err != nil {
+		t.Errorf("New with 12 scopes = %v, %v; want a Guard", g, err)
 	}
 }
 

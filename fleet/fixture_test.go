@@ -68,6 +68,7 @@ type audited struct {
 
 // served is what a row's handler saw.
 type served struct {
+	person   map[string]error // Person's answer for each of fixture.askPerson
 	p        httpwire.Principal
 	row      string
 	ap       access.Principal // fleet.Principal's second read, after the first was changed
@@ -78,19 +79,21 @@ type served struct {
 // and bob, a user, with a session of each kind and keys of each scope set,
 // and a Guard over it serving fixtureTable.
 type fixture struct {
-	store    *accesstest.MemStore
-	authn    *access.Authenticator
-	guard    *fleet.Guard
-	api      *httpwire.API
-	ran      *served
-	logs     *syncBuffer
-	tokens   map[string]string // credential name to its session token or key secret
-	sessions map[string]string // credential name to its session ID
-	keys     map[string]int64  // credential name to its key ID
-	audits   []audited
-	mu       sync.Mutex
-	alice    int64
-	bob      int64
+	store     *accesstest.MemStore
+	authn     *access.Authenticator
+	accounts  *account.Service
+	guard     *fleet.Guard
+	api       *httpwire.API
+	ran       *served
+	askPerson []string // the actions each handler asks the Guard's Person about
+	logs      *syncBuffer
+	tokens    map[string]string // credential name to its session token or key secret
+	sessions  map[string]string // credential name to its session ID
+	keys      map[string]int64  // credential name to its key ID
+	audits    []audited
+	mu        sync.Mutex
+	alice     int64
+	bob       int64
 }
 
 func newFixture(t *testing.T, s setup) *fixture {
@@ -106,10 +109,11 @@ func newFixture(t *testing.T, s setup) *fixture {
 	}
 	f.alice, f.bob = alice.ID, bob.ID
 	now := time.Now()
-	f.addSession(t, "admin", f.alice, now)
-	f.addSession(t, "admin stale", f.alice, now.Add(-time.Hour))
-	f.addSession(t, "user", f.bob, now)
-	f.addSession(t, "user stale", f.bob, now.Add(-time.Hour))
+	f.addSession(t, "admin", f.alice, now, time.Time{})
+	f.addSession(t, "admin stale", f.alice, now.Add(-time.Hour), time.Time{})
+	f.addSession(t, "admin stepped", f.alice, now.Add(-time.Hour), now)
+	f.addSession(t, "user", f.bob, now, time.Time{})
+	f.addSession(t, "user stale", f.bob, now.Add(-time.Hour), time.Time{})
 	f.addKey(t, "key read", scopeRead)
 	f.addKey(t, "key all", scopeRead, scopeWrite, scopeAdmin)
 	f.addKey(t, "key none")
@@ -122,8 +126,8 @@ func newFixture(t *testing.T, s setup) *fixture {
 	if f.authn, err = access.New(f.store, cfg); err != nil {
 		t.Fatal(err)
 	}
-	svc := newService(t, f.store, f.authn, s.rules, logger)
-	gcfg := fleet.Config{Accounts: svc, Allow: appAllow, Audit: f.recordAudit, Logger: logger}
+	f.accounts = newService(t, f.store, f.authn, s.rules, logger)
+	gcfg := fleet.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
 	if s.defaultAllow {
 		gcfg.Allow = nil
 	}
@@ -161,13 +165,14 @@ func newService(t *testing.T, store *accesstest.MemStore, authn *access.Authenti
 	return svc
 }
 
-// addSession stores a session of user authenticated at authTime and last
-// active a minute ago, so a request that counts as activity writes it.
-func (f *fixture) addSession(t *testing.T, name string, user int64, authTime time.Time) {
+// addSession stores a session of user signed in at authTime, stepped up
+// at stepUp (zero for never) and last active a minute ago, so a request
+// that counts as activity writes it.
+func (f *fixture) addSession(t *testing.T, name string, user int64, authTime, stepUp time.Time) {
 	t.Helper()
 	token, hash := access.GenerateSessionToken()
 	id := fmt.Sprintf("%032x", len(f.sessions)+1)
-	s := &access.Session{ID: id, UserID: user, TokenHash: hash, AuthMethod: access.MethodPassword, CreatedAt: authTime, LastActivity: time.Now().Add(-time.Minute), AuthTime: authTime}
+	s := &access.Session{ID: id, UserID: user, TokenHash: hash, AuthMethod: access.MethodPassword, CreatedAt: authTime, LastActivity: time.Now().Add(-time.Minute), AuthTime: authTime, StepUpTime: stepUp}
 	if err := f.store.CreateSession(t.Context(), s); err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +316,10 @@ func (f *fixture) handler(name string) httpwire.Handler[httpwire.None, httpwire.
 			}
 		}
 		again, _ := fleet.Principal(ctx)
-		f.ran = &served{row: name, p: httpwire.PrincipalOf(ctx), ap: again, accessOK: ok}
+		f.ran = &served{row: name, p: httpwire.PrincipalOf(ctx), ap: again, accessOK: ok, person: map[string]error{}}
+		for _, action := range f.askPerson {
+			f.ran.person[action] = f.guard.Person(ctx, action)
+		}
 		return httpwire.None{}, nil
 	}
 }

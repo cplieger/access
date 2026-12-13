@@ -6,6 +6,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -38,25 +40,42 @@ type Config struct {
 	// Logger receives the gate's log lines and the Guard's; nil is
 	// slog.Default() at each call.
 	Logger *slog.Logger
+	// Scopes are every Scope the app's rows name, which a shape lists where
+	// Allow passes them; at most 12, each in the code grammar, none twice.
+	Scopes []string
 }
 
 // Guard admits each row of an httpwire table through access's gate. Build
-// it with [New]; it is an httpwire.Guard.
+// it with [New]; it is an httpwire.Guard, ShapeGuard and PersonGuard.
 type Guard struct {
-	authn *access.Authenticator
-	allow func(access.Principal, string) bool
-	cfg   Config
-	gates sync.Map // gate.Route to its *gate.Gate
+	authn  *access.Authenticator
+	allow  func(access.Principal, string) bool
+	gates  sync.Map // gate.Route to its *gate.Gate
+	cfg    Config
+	scopes []string // Config.Scopes, sorted
 }
 
 var _ httpwire.Guard = (*Guard)(nil)
 
-// New builds a Guard over cfg. It refuses a nil Config.Accounts.
+// New builds a Guard over cfg. It refuses a nil Config.Accounts and
+// Config.Scopes outside its rules.
 func New(cfg Config) (*Guard, error) {
 	if cfg.Accounts == nil {
 		return nil, errors.New("fleet: New: nil Config.Accounts")
 	}
-	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator(), allow: cfg.Allow}
+	scopes := slices.Sorted(slices.Values(cfg.Scopes))
+	if len(scopes) > maxScopes {
+		return nil, fmt.Errorf("fleet: New: %d Config.Scopes, over %d", len(scopes), maxScopes)
+	}
+	for i, s := range scopes {
+		switch {
+		case !errcode.Code(s).Valid():
+			return nil, fmt.Errorf("fleet: New: Config.Scopes holds %q, outside the code grammar", s)
+		case i > 0 && scopes[i-1] == s:
+			return nil, fmt.Errorf("fleet: New: Config.Scopes holds %q twice", s)
+		}
+	}
+	g := &Guard{cfg: cfg, authn: cfg.Accounts.Authenticator(), allow: cfg.Allow, scopes: scopes}
 	if g.allow == nil {
 		g.allow = defaultAllow
 	}
