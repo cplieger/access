@@ -756,8 +756,8 @@ func (t *memTx) CreateOneTimeToken(_ context.Context, tok access.OneTimeToken) e
 }
 
 func (t *memTx) tokenByID(id string) (access.HashKey, access.OneTimeToken, bool) {
-	for key, tok := range t.s.tokens {
-		if tok.ID == id {
+	for key := range t.s.tokens {
+		if tok := t.s.tokens[key]; tok.ID == id {
 			return key, tok, true
 		}
 	}
@@ -800,8 +800,8 @@ func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now tim
 
 func (t *memTx) deleteTokens(match func(access.OneTimeToken) bool) int {
 	n := 0
-	for key, tok := range t.s.tokens {
-		if match(tok) {
+	for key := range t.s.tokens {
+		if match(t.s.tokens[key]) {
 			delete(t.s.tokens, key)
 			n++
 		}
@@ -815,8 +815,8 @@ func (t *memTx) DeleteOneTimeTokens(_ context.Context, purpose access.TokenPurpo
 
 func (t *memTx) LiveOneTimeTokens(_ context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	out := []access.OneTimeToken{}
-	for _, tok := range t.s.tokens {
-		if slices.Contains(purposes, tok.Purpose) && tok.ExpiresAt.After(now) {
+	for key := range t.s.tokens {
+		if tok := t.s.tokens[key]; slices.Contains(purposes, tok.Purpose) && tok.ExpiresAt.After(now) {
 			out = append(out, tok)
 		}
 	}
