@@ -1,0 +1,74 @@
+# access/fleet
+
+[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/access/fleet.svg)](https://pkg.go.dev/github.com/cplieger/access/fleet) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/access?filename=fleet%2Fgo.mod)](https://github.com/cplieger/access/blob/dev/fleet/go.mod)
+
+access/fleet guards a Go app's [httpwire](https://github.com/cplieger/go/tree/main/httpwire) API table with access. Each row admits the sessions and API keys that access's gate admits for it.
+
+It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/main/errcode), and on their own dependencies as `go.mod` lists them. It is licensed under Apache-2.0.
+
+## Why use it
+
+access/fleet is built for an app that declares its API in httpwire and keeps its accounts in access.
+
+- Every row is decided by access's gate, with the class table and refusal codes of `access/gate`.
+- The guard lists the codes each row can answer, and `Specs` gives each one's catalog entry from access's own code table.
+- Each admitted request names its principal: `session:<id>`, `key:<id>` or `bypass:admin`.
+- A person-only action asks for a recent sign-in, and four actions ask for a recent full sign-in.
+- `fleettest` gives an app's tests a guard over fixture accounts and the code each credential gets on each row.
+
+Consider `access/gate` alone if your app routes its API without httpwire.
+
+## Install
+
+```sh
+go get github.com/cplieger/access/fleet@latest
+```
+
+## Usage
+
+`accounts` is your `account.Service`, `notify` is a scope one of your rows names, and `endpoints`, `bindings`, `openapiJSON` and `keyRate` are your table's rows, handlers, document and key-rate limiter.
+
+```go
+guard, err := fleet.New(fleet.Config{Accounts: accounts, Scopes: []string{"notify"}})
+if err != nil {
+	return err
+}
+catalog, err := httpwire.NewCatalog(fleet.Specs())
+if err != nil {
+	return err
+}
+table := &httpwire.Table{Prefix: "/api", Catalog: catalog, Schemes: guard.Schemes(), Endpoints: endpoints}
+api, err := httpwire.New(table, bindings,
+	httpwire.WithGuard(guard), httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
+	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
+```
+
+`ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `fleet.Specs()`.
+
+In a test, `fleettest.Guard(t, "notify")` is a guard over fixture accounts, and `fleettest.Credentials(t, "notify")` presents each of them. Serve your table with that guard as each credential, and hold each answer to `fleettest.Expect(row.Access, credential)`.
+
+## API
+
+- `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard` and `PersonGuard`, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
+- `Specs` is the catalog entry of every code a `Guard` answers, and `Principal` reads the access principal of an admitted request.
+- `fleettest` holds `Guard`, `Credentials` and `Expect`.
+
+The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/access/fleet).
+
+## Documentation
+
+- [Guarding an httpwire table](https://github.com/cplieger/access/blob/dev/docs/fleet.md) explains how each row is decided, what each principal reports, and the test kit's accounts.
+
+## Contributing
+
+Issues and pull requests are welcome. The [shared contributing rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md) apply.
+
+## Disclaimer
+
+This project is built with care and follows security best practices, but it is intended for personal / self-hosted use. No guarantees of fitness for production environments. Use at your own risk.
+
+This project was built with AI assistance. The human maintainer defines architecture, supervises implementation, and makes all final decisions.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

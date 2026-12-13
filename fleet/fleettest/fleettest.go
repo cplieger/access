@@ -1,8 +1,7 @@
 // Package fleettest is the test kit of an app whose httpwire table a
 // fleet.Guard admits: a Guard over fixture accounts, the
 // httpwiretest.Credential set of those accounts, and Expect, the code the
-// Guard answers each credential on a row, which httpwiretest.AccessMatrix
-// takes.
+// Guard answers each credential on a row.
 package fleettest
 
 import (

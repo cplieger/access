@@ -82,8 +82,8 @@ func defaultAllow(p access.Principal, scope string) bool { //nolint:gocritic // 
 
 // Schemes are the Table.Schemes a Guard admits by: SchemeSession, the
 // Authenticator's session cookie, and SchemeKey, the Bearer API key. A
-// table none of whose rows admits a key leaves SchemeKey out, since
-// httpwire refuses a scheme no row accepts.
+// table leaves out the one none of its rows lists, since httpwire refuses
+// a scheme no row accepts.
 func (g *Guard) Schemes() []httpwire.Scheme {
 	c := g.authn.Cookie()
 	return []httpwire.Scheme{
