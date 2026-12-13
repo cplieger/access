@@ -269,6 +269,52 @@ func eventKindRows() []map[string]string {
 	return rows
 }
 
+// instantRows is the text Go's time.Time JSON writes for instants across
+// every fraction length, offsets and RFC 3339's first and last years, each
+// beside its Unix milliseconds truncated toward the earlier millisecond, the
+// rule a reader of the wire answers.
+func instantRows(t *testing.T) []map[string]any {
+	t.Helper()
+	east, west := time.FixedZone("", 5*3600+30*60), time.FixedZone("", -(23*3600 + 59*60))
+	var at []time.Time
+	for n := range 10 {
+		frac := 123456789
+		for range 9 - n {
+			frac /= 10
+		}
+		for range 9 - n {
+			frac *= 10
+		}
+		at = append(at, time.Date(2026, 11, 17, 10, 0, 5, frac, time.UTC))
+	}
+	at = append(at,
+		time.Date(2026, 11, 17, 10, 0, 5, 100_000_000, east),
+		time.Date(2026, 11, 17, 10, 0, 5, 0, west),
+		time.Date(1969, 12, 31, 23, 59, 59, 999_900_000, time.UTC),
+		time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC),
+		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 1, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999_999_999, time.UTC),
+	)
+	rows := make([]map[string]any, len(at))
+	for i, tm := range at {
+		b, err := json.Marshal(tm)
+		if err != nil {
+			t.Fatalf("json.Marshal(%v): %v", tm, err)
+		}
+		var text string
+		if err := json.Unmarshal(b, &text); err != nil {
+			t.Fatalf("json.Unmarshal(%s): %v", b, err)
+		}
+		ms := tm.UnixMilli()
+		if tm.Before(time.UnixMilli(ms)) {
+			ms--
+		}
+		rows[i] = map[string]any{"text": text, "unix_ms": ms}
+	}
+	return rows
+}
+
 func indexedJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.MarshalIndent(v, "", "  ")
@@ -644,6 +690,7 @@ func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 	out["reasons.json"] = indexedJSON(t, Reasons())
 	out["auditkinds.json"] = indexedJSON(t, AuditKinds())
 	out["eventkinds.json"] = indexedJSON(t, eventKindRows())
+	out["instants.json"] = indexedJSON(t, instantRows(t))
 	out["routes.json"] = indexedJSON(t, wireRoutes(t, routes))
 	out["types.json"] = indexedJSON(t, fields)
 	return out

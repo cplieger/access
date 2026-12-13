@@ -1,62 +1,259 @@
 /// <reference types="vite/client" />
 import {
-  parseAuthenticationResponseJSON,
   parseCeremonyResponse,
-  parseCodeRequest,
-  parseInviteAcceptRequest,
-  parseInviteRequest,
   parseKeyCreatedResponse,
   parseKeyView,
-  parseLoginRequest,
-  parseRegisterPasskeyBeginRequest,
-  parseRegisterPasswordRequest,
   parseRegistrationOutcome,
   parseMeResponse,
-  parseNameRequest,
-  parseNewKeyRequest,
-  parseNewUserRequest,
   parseOIDCStartResponse,
-  parseOwnerRequest,
-  parsePendingAttemptRequest,
-  parsePendingCreateRequest,
-  parsePendingLinkByAdminRequest,
   parseReadiness,
-  parseSSORequest,
   parsePasskeyView,
-  parsePasswordChangeRequest,
-  parsePasswordRemoveRequest,
-  parsePasswordRequest,
   parsePendingLinkResponse,
-  parseProfileRequest,
-  parseRedirectRequest,
-  parseSecondFactorProof,
-  parseFactorRemovalRequest,
   parseSecurityLogView,
   parseSessionView,
-  parseSetupPasswordRequest,
   parseSignInOutcome,
   parseSignedInResponse,
   parseStateResponse,
-  parseStepUpCodeRequest,
   parseTOTPBeginResponse,
   parsePendingTOTPBeginResponse,
   parseEnrolmentOutcome,
-  parseTOTPFinishRequest,
   parseRecoveryCodeIssuedResponse,
-  parseRegistrationResponseJSON,
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
-  parseSetPasswordRequest,
-  parseTicketRequest,
-  parseTokenRequest,
   parseTokenResponse,
   parsePasskeyEndpointsResponse,
   parseTokenView,
-  parseUserUpdateRequest,
   parseUserView,
   parseWebAuthnSignals,
 } from "../wire.js";
 import type { Validator } from "../wire.js";
+import {
+  object,
+  req,
+  opt,
+  str,
+  bool,
+  int,
+  strings as stringList,
+  role,
+  jsonObject,
+  anyOf,
+  ssoMode,
+} from "../wire.js";
+import type {
+  AssertionJSON,
+  AttestationJSON,
+  CodeRequest,
+  FactorRemovalRequest,
+  InviteAcceptRequest,
+  InviteRequest,
+  LoginRequest,
+  NameRequest,
+  NewKeyRequest,
+  NewUserRequest,
+  OwnerRequest,
+  PasswordChangeRequest,
+  PasswordRemoveRequest,
+  PasswordRequest,
+  PendingAttemptRequest,
+  PendingCreateRequest,
+  PendingLinkByAdminRequest,
+  ProfileRequest,
+  RedirectRequest,
+  RegisterPasskeyBeginRequest,
+  RegisterPasswordRequest,
+  SSORequest,
+  SecondFactorProof,
+  SetPasswordRequest,
+  SetupPasswordRequest,
+  StepUpCodeRequest,
+  TOTPFinishRequest,
+  TicketRequest,
+  TokenRequest,
+  UserUpdateRequest,
+} from "../wire.js";
+
+// The request validators: the client sends typed requests, so only the tests read one.
+const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
+  token: opt(str),
+  username: req(str),
+  password: req(str),
+  setup_choice: opt(jsonObject),
+});
+
+const parseLoginRequest: Validator<LoginRequest> = object({
+  username: req(str),
+  password: req(str),
+});
+
+const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({
+  username: req(str),
+  password: req(str),
+});
+
+const parseRegisterPasskeyBeginRequest: Validator<RegisterPasskeyBeginRequest> = object({
+  username: req(str),
+});
+
+const parseRedirectRequest: Validator<RedirectRequest> = object({ redirect: opt(str) });
+
+const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
+  token: req(str),
+  password: req(str),
+});
+
+const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
+
+const parsePasswordRequest: Validator<PasswordRequest> = object({ password: req(str) });
+
+const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
+  current_password: opt(str),
+  password: req(str),
+});
+
+const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({
+  current_password: req(str),
+});
+
+const parseNameRequest: Validator<NameRequest> = object({ name: req(str) });
+
+const parseNewKeyRequest: Validator<NewKeyRequest> = object({
+  label: req(str),
+  scopes: req(stringList),
+  expires_in_days: opt(int),
+});
+
+const parseNewUserRequest: Validator<NewUserRequest> = object({
+  username: req(str),
+  role: req(role),
+});
+
+const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
+  role: opt(role),
+  enabled: opt(bool),
+  username: opt(str),
+});
+
+const parseTokenRequest: Validator<TokenRequest> = object({ token: req(str) });
+
+const parseCodeRequest: Validator<CodeRequest> = object({
+  ticket: req(str),
+  code: req(str),
+});
+
+const parseTicketRequest: Validator<TicketRequest> = object({ ticket: req(str) });
+
+const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
+  ticket: req(str),
+  password: req(str),
+});
+
+const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
+
+const parseTOTPFinishRequest: Validator<TOTPFinishRequest> = object({
+  ticket: req(str),
+  code: req(str),
+  current_code: opt(str),
+});
+
+// A registration finish's body, accesshttp.RegistrationResponseJSON.
+const parseRegistrationResponseJSON: Validator<AttestationJSON> = object<AttestationJSON>({
+  id: req(str),
+  rawId: req(str),
+  type: req(str),
+  authenticatorAttachment: opt(str),
+  response: req(
+    object<AttestationJSON["response"]>({
+      attestationObject: req(str),
+      clientDataJSON: req(str),
+      authenticatorData: opt(str),
+      publicKey: opt(str),
+      publicKeyAlgorithm: opt(int),
+      transports: opt(stringList),
+    }),
+  ),
+  clientExtensionResults: req(
+    object<AttestationJSON["clientExtensionResults"]>({
+      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
+    }),
+  ),
+});
+
+// An assertion finish's body, accesshttp.AuthenticationResponseJSON.
+const parseAuthenticationResponseJSON: Validator<AssertionJSON> = object<AssertionJSON>({
+  id: req(str),
+  rawId: req(str),
+  type: req(str),
+  authenticatorAttachment: opt(str),
+  response: req(
+    object<AssertionJSON["response"]>({
+      authenticatorData: req(str),
+      clientDataJSON: req(str),
+      signature: req(str),
+      userHandle: opt(str),
+    }),
+  ),
+  clientExtensionResults: req(
+    object<AssertionJSON["clientExtensionResults"]>({
+      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
+    }),
+  ),
+});
+
+const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<SecondFactorProof>(
+  object<{ readonly code: string }>({ code: req(str) }),
+  object<{ readonly ceremony: string; readonly assertion: AssertionJSON }>({
+    ceremony: req(str),
+    assertion: req(parseAuthenticationResponseJSON),
+  }),
+);
+
+const parseFactorRemovalRequest: Validator<FactorRemovalRequest> =
+  anyOf<FactorRemovalRequest>(
+    object<{ readonly code: string; readonly end_other_sessions?: boolean }>({
+      code: req(str),
+      end_other_sessions: opt(bool),
+    }),
+    object<{
+      readonly ceremony: string;
+      readonly assertion: AssertionJSON;
+      readonly end_other_sessions?: boolean;
+    }>({
+      ceremony: req(str),
+      assertion: req(parseAuthenticationResponseJSON),
+      end_other_sessions: opt(bool),
+    }),
+    object<{ readonly end_other_sessions?: boolean }>({ end_other_sessions: opt(bool) }),
+  );
+
+const parsePendingAttemptRequest: Validator<PendingAttemptRequest> = object({
+  attempt: req(str),
+});
+
+const parsePendingCreateRequest: Validator<PendingCreateRequest> = object({
+  attempt: req(str),
+  username: req(str),
+});
+
+const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = object({
+  attempt: req(str),
+  username: req(str),
+  temporary_password: req(str),
+});
+
+const parseOwnerRequest: Validator<OwnerRequest> = object({
+  owner: req(bool),
+});
+
+const parseSSORequest: Validator<SSORequest> = object({
+  mode: req(ssoMode),
+});
+
+const parseInviteRequest: Validator<InviteRequest> = object({
+  username: req(str),
+  role: req(role),
+  hours: opt(int),
+});
 
 // Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json
 // in both directions.

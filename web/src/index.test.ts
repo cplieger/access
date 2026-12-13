@@ -2,6 +2,13 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import * as auth from "./index.js";
 import type {
   AuthClient,
+  AuthErr,
+  AuthMethod,
+  AuthOk,
+  AuthRequestOptions,
+  AuthResult,
+  AuthTransport,
+  Refusal,
   AuthClientOptions,
   AuthCode,
   AuthReason,
@@ -42,9 +49,7 @@ import type {
   RedirectRequest,
   RegisterOutcome,
   SessionView,
-  SessionsModel,
   SetupPasswordRequest,
-  ShownOnce,
   SignInOutcome,
   CredentialSetResponse,
   SignedInResponse,
@@ -98,6 +103,13 @@ import type {
 // longer exported.
 type Surface = [
   AuthClient,
+  AuthErr,
+  AuthMethod,
+  AuthOk<unknown>,
+  AuthRequestOptions<unknown>,
+  AuthResult<unknown>,
+  AuthTransport,
+  Refusal,
   AuthClientOptions,
   AuthCode,
   AuthReason,
@@ -138,9 +150,7 @@ type Surface = [
   RedirectRequest,
   RegisterOutcome,
   SessionView,
-  SessionsModel,
   SetupPasswordRequest,
-  ShownOnce,
   SignInOutcome,
   CredentialSetResponse,
   SignedInResponse,
@@ -195,6 +205,7 @@ expectTypeOf<Surface>().toBeArray();
 
 const helpers = [
   "AUDIT_KINDS",
+  "AUTH_LOST_CODES",
   "EVENT_KINDS",
   "MAX_FIELDS",
   "authCode",
@@ -203,10 +214,10 @@ const helpers = [
   "confirmPendingLink",
   "continuation",
   "createAuthClient",
-  "createSessionsModel",
   "loginSecondPasskey",
   "loginSetPasskey",
   "looksLikeTemporaryPassword",
+  "parseInstant",
   "pendingPasskey",
   "passkeyProof",
   "passkeySupport",
@@ -215,7 +226,6 @@ const helpers = [
   "refusedFields",
   "registerPasskey",
   "sendSignals",
-  "shownOnce",
   "signInWithPasskey",
   "signUpWithPasskey",
   "startOIDC",
@@ -225,68 +235,40 @@ const helpers = [
   "withStepUp",
 ];
 
-// One validator per wire type in wire.ts.
+// One validator per response type; request types are checked by the tests alone.
 const validators = [
   "parseCeremonyResponse",
   "parseCreationCeremonyResponse",
   "parseRequestCeremonyResponse",
-  "parseCodeRequest",
   "parseCurrentSessionView",
-  "parseInviteAcceptRequest",
-  "parseInviteRequest",
   "parseKeyCreatedResponse",
   "parseKeyView",
-  "parseLoginRequest",
   "parseMeResponse",
   "parseMethodLockView",
   "parseMethodsView",
-  "parseNameRequest",
-  "parseNewKeyRequest",
-  "parseNewUserRequest",
   "parseOIDCStartResponse",
-  "parseOwnerRequest",
   "parsePasskeyView",
-  "parsePasswordChangeRequest",
-  "parsePasswordRemoveRequest",
-  "parsePasswordRequest",
   "parsePending",
-  "parsePendingAttemptRequest",
-  "parsePendingCreateRequest",
-  "parsePendingLinkByAdminRequest",
   "parsePendingLinkResponse",
-  "parseProfileRequest",
   "parseReadiness",
-  "parseRedirectRequest",
-  "parseRegisterPasskeyBeginRequest",
-  "parseRegisterPasswordRequest",
   "parseRegistrationOutcome",
-  "parseSecondFactorProof",
-  "parseFactorRemovalRequest",
   "parseSessionView",
-  "parseSetPasswordRequest",
-  "parseSetupPasswordRequest",
-  "parseSSORequest",
   "parseSignInOutcome",
   "parseCredentialSetResponse",
   "parseSignedInResponse",
   "parseStateResponse",
-  "parseStepUpCodeRequest",
   "parseTOTPBeginResponse",
   "parsePendingTOTPBeginResponse",
   "parseEnrolmentOutcome",
-  "parseTOTPFinishRequest",
   "parseRecoveryCodeIssuedResponse",
   "parseRecoveryCodeResponse",
   "parsePasskeyRegisteredResponse",
   "parseTOTPView",
-  "parseTicketRequest",
-  "parseTokenRequest",
   "parseTokenResponse",
   "parsePasskeyEndpointsResponse",
   "parseTemporaryPasswordView",
   "parseTokenView",
   "parseUserMethodsView",
-  "parseUserUpdateRequest",
   "parseUserView",
   "parseWebAuthnSignals",
 ];
@@ -299,6 +281,19 @@ describe("package root (browser)", () => {
 
   it("exports exactly the published values", () => {
     expect(Object.keys(auth).sort()).toEqual([...helpers, ...validators].sort());
+  });
+
+  it("exports the codes that mean the caller is signed out", () => {
+    expect(auth.AUTH_LOST_CODES).toEqual([
+      "auth_required",
+      "auth_session_expired",
+      "auth_key_invalid",
+    ]);
+  });
+
+  it("keeps looksLikeTemporaryPassword's signature", () => {
+    expectTypeOf(auth.looksLikeTemporaryPassword).toEqualTypeOf<(value: string) => boolean>();
+    expect(auth.looksLikeTemporaryPassword.length).toBe(1);
   });
 
   it("exports continuation as an object with put and take", () => {

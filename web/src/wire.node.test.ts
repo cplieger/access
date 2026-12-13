@@ -1,4 +1,4 @@
-import type { ApiErr } from "@cplieger/reactive/fetch";
+import type { AuthErr } from "./transport.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   auditKinds,
@@ -56,6 +56,7 @@ const META = new Set([
   "reasons",
   "auditkinds",
   "eventkinds",
+  "instants",
   "queries",
   "types",
   "routes",
@@ -150,13 +151,14 @@ function withoutAt(v: unknown, path: readonly (string | number)[]): unknown {
   return copy;
 }
 
-function err(status: number, code?: string, body?: unknown): ApiErr {
+// A failure as the client settles it: the code and reason its refusal hook read.
+function err(status: number, code?: string, reason?: string): AuthErr {
   return {
     ok: false,
     status,
     error: "x",
     ...(code === undefined ? {} : { code }),
-    ...(body === undefined ? {} : { body }),
+    ...(reason === undefined ? {} : { reason }),
   };
 }
 
@@ -931,35 +933,29 @@ describe("AuthReason", () => {
     expect([...REASONS]).toEqual(reasons);
   });
 
-  it.each([...reasons])("lifts %s from a server error body", (reason) => {
-    expect(authReason(err(400, "invalid_body", { code: "invalid_body", reason }))).toBe(reason);
+  it.each([...reasons])("lifts %s from a server error", (reason) => {
+    expect(authReason(err(400, "invalid_body", reason))).toBe(reason);
   });
 
   it("reads an open reason as present but not known", () => {
-    const e = err(400, "auth_oidc_failed", { reason: "provider_error:access_denied" });
+    const e = err(400, "auth_oidc_failed", "provider_error:access_denied");
     expect(errorReason(e)).toBe("provider_error:access_denied");
     expect(authReason(e)).toBeUndefined();
   });
 
   it.each([
-    ["status 0", err(0, undefined, { reason: "session_gone" })],
-    ["a 2xx decode failure", err(200, "decode", { reason: "session_gone" })],
-    ["no body", err(401, "auth_session_expired")],
-    ["a body that is a list", err(401, "auth_session_expired", ["session_gone"])],
-    ["an empty reason", err(403, "auth_recent_auth_required", { reason: "" })],
-    ["a reason that is not a string", err(403, "auth_recent_auth_required", { reason: 1 })],
-    [
-      "an inherited reason",
-      err(403, "auth_recent_auth_required", Object.create({ reason: "session_gone" }) as object),
-    ],
+    ["status 0", err(0, undefined, "session_gone")],
+    ["a 2xx decode failure", err(200, "decode", "session_gone")],
+    ["no reason", err(401, "auth_session_expired")],
+    ["an empty reason", err(403, "auth_recent_auth_required", "")],
   ])("gives undefined for %s", (_name, e) => {
     expect(errorReason(e)).toBeUndefined();
     expect(authReason(e)).toBeUndefined();
   });
 
   it("gives undefined for an inherited name", () => {
-    expect(authReason(err(400, "invalid_body", { reason: "constructor" }))).toBeUndefined();
-    expect(errorReason(err(400, "invalid_body", { reason: "constructor" }))).toBe("constructor");
+    expect(authReason(err(400, "invalid_body", "constructor"))).toBeUndefined();
+    expect(errorReason(err(400, "invalid_body", "constructor"))).toBe("constructor");
   });
 });
 

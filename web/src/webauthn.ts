@@ -1,4 +1,4 @@
-import type { ApiErr, ApiResult } from "@cplieger/reactive/fetch";
+import type { AuthErr, AuthResult } from "./transport.js";
 import type { AuthClient } from "./client.js";
 import { authCode } from "./wire.js";
 import type {
@@ -27,7 +27,7 @@ export type RegisterOutcome =
   | { readonly kind: "duplicate" }
   | { readonly kind: "timeout" }
   | { readonly kind: "not-discoverable" }
-  | { readonly kind: "failed"; readonly error: ApiErr | DOMExceptionName };
+  | { readonly kind: "failed"; readonly error: AuthErr | DOMExceptionName };
 
 export type PasskeySignInOutcome =
   | { readonly kind: "signed-in"; readonly result: SignedInResponse }
@@ -36,7 +36,7 @@ export type PasskeySignInOutcome =
   | { readonly kind: "ceremony-expired" }
   | { readonly kind: "unknown-credential" }
   | { readonly kind: "verification-failed" }
-  | { readonly kind: "failed"; readonly error: ApiErr | DOMExceptionName };
+  | { readonly kind: "failed"; readonly error: AuthErr | DOMExceptionName };
 
 /** A step-up signs nobody in: /stepup/passkey/finish answers 204, so success carries no SignedInResponse. */
 export type StepUpOutcome =
@@ -288,7 +288,7 @@ type Created =
   | Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
 
 async function create(
-  begin: ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>,
+  begin: AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>,
 ): Promise<Created> {
   if (!begin.ok) {
     return { kind: "failed", error: begin };
@@ -323,7 +323,7 @@ type Got =
 // The page's choice of mediation and signal goes to get() alone, never in the server's options
 // (Credential Management Level 1 §2.3.1).
 async function get(
-  begin: ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>,
+  begin: AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>,
   o?: { readonly mediation?: "conditional"; readonly signal?: AbortSignal },
 ): Promise<Got> {
   if (!begin.ok) {
@@ -362,7 +362,7 @@ async function get(
 }
 
 async function assertionRefused(
-  res: ApiErr,
+  res: AuthErr,
   got: { readonly id: string; readonly rpId: string },
 ): Promise<Exclude<PasskeySignInOutcome, { kind: "signed-in" }>> {
   switch (authCode(res)) {
@@ -383,7 +383,7 @@ async function assertionRefused(
   }
 }
 
-function registrationRefused(res: ApiErr): Exclude<RegisterOutcome, { kind: "registered" }> {
+function registrationRefused(res: AuthErr): Exclude<RegisterOutcome, { kind: "registered" }> {
   switch (authCode(res)) {
     case "auth_not_discoverable":
       return { kind: "not-discoverable" };

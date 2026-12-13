@@ -56,9 +56,5 @@
   },
   "overrides": {
     "minimatch": "^11.0.12"
-  },
-  "peerDependencies": {
-    "@cplieger/httpwire": "^1.0.0-dev.6",
-    "@cplieger/reactive": "^2.4.0-dev.1 || ^2.5.0-dev || ^3.0.0-dev"
   }
 }

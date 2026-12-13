@@ -1,4 +1,4 @@
-import type { ApiResult } from "@cplieger/reactive/fetch";
+import type { AuthResult } from "./transport.js";
 import type { AuthClient } from "./client.js";
 import { knownCode } from "./wire.js";
 import type { AuthCode, MeResponse, OIDCStartResponse, PendingLinkResponse } from "./wire.js";
@@ -12,7 +12,7 @@ export function startOIDC(
   c: AuthClient,
   intent: "signin" | "link" | "stepup",
   redirect?: string,
-): Promise<ApiResult<OIDCStartResponse>> {
+): Promise<AuthResult<OIDCStartResponse>> {
   const r = redirect === undefined ? {} : { redirect };
   switch (intent) {
     case "signin":
@@ -69,7 +69,7 @@ export function readOIDCReturn(search: string): OIDCReturn {
  * admitted like the sign-in start: `auth_https_required` over plain HTTP,
  * `auth_oidc_unavailable` with OIDC off, and `rate_limited` past the per-IP request limit.
  */
-export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkResponse>> {
+export function pendingLink(c: AuthClient): Promise<AuthResult<PendingLinkResponse>> {
   return c.oidcPending();
 }
 
@@ -83,7 +83,7 @@ export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkRespons
 export function confirmPendingLink(
   c: AuthClient,
   attempt: string,
-): Promise<ApiResult<OIDCStartResponse>> {
+): Promise<AuthResult<OIDCStartResponse>> {
   return c.oidcStartConfirm({ attempt });
 }
 
@@ -94,6 +94,6 @@ export function confirmPendingLink(
 export function completePendingLink(
   c: AuthClient,
   attempt: string,
-): Promise<ApiResult<MeResponse>> {
+): Promise<AuthResult<MeResponse>> {
   return c.oidcLinkPending({ attempt });
 }

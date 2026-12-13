@@ -1,4 +1,4 @@
-import type { ApiErr, ApiResult } from "@cplieger/reactive/fetch";
+import type { AuthErr, AuthResult } from "./transport.js";
 import type { AuthClient } from "./client.js";
 import { assign } from "./navigate.js";
 import { startOIDC } from "./oidc.js";
@@ -39,11 +39,11 @@ export interface StepUpOptions {
 
 export type StepUpResult<T> =
   /** The action's own result, after at most one retry. */
-  | { readonly kind: "done"; readonly result: ApiResult<T> }
+  | { readonly kind: "done"; readonly result: AuthResult<T> }
   | { readonly kind: "cancelled" }
   | {
       readonly kind: "step-up-failed";
-      readonly error: ApiErr | Exclude<StepUpOutcome, { kind: "stepped-up" }>;
+      readonly error: AuthErr | Exclude<StepUpOutcome, { kind: "stepped-up" }>;
     }
   /** OIDC: the page is leaving; nothing was retried. */
   | { readonly kind: "redirecting" };
@@ -70,7 +70,7 @@ function defaultRedirect(): string {
  */
 export async function withStepUp<T>(
   c: AuthClient,
-  action: () => Promise<ApiResult<T>>,
+  action: () => Promise<AuthResult<T>>,
   o: StepUpOptions,
 ): Promise<StepUpResult<T>> {
   const first = await action();

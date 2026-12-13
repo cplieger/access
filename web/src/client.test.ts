@@ -1,5 +1,4 @@
 import { createFetch } from "@cplieger/reactive/fetch";
-import type { ApiResult } from "@cplieger/reactive/fetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { createAuthClient } from "./client.js";
 import type {
@@ -11,7 +10,8 @@ import type {
   StepUpCodeRequest,
 } from "./wire.js";
 import { authReason, parseTokenView } from "./wire.js";
-import type { AuthClient, PublicKeyCredentialJSON, RemovalOptions } from "./client.js";
+import type { AuthClient, PublicKeyCredentialJSON, Refusal, RemovalOptions } from "./client.js";
+import type { AuthResult } from "./transport.js";
 import { fakeServer } from "./test-helpers/server.js";
 import { fixture, queries, routes } from "./test-helpers/wire.js";
 import type { WireRoute } from "./test-helpers/wire.js";
@@ -75,7 +75,7 @@ function stub(status: number, body?: unknown): Stub {
   return { client, sent };
 }
 
-type Call = (c: AuthClient, body: never) => Promise<ApiResult<unknown>>;
+type Call = (c: AuthClient, body: never) => Promise<AuthResult<unknown>>;
 
 interface Binding {
   readonly method: keyof AuthClient;
@@ -321,7 +321,7 @@ describe("app-defined methods, roles and purposes", () => {
     methods: { ...me.methods, locks: me.methods.locks.map((l) => ({ ...l, method: "agent" })) },
   };
 
-  it.each<[string, unknown, (c: AuthClient) => Promise<ApiResult<unknown>>]>([
+  it.each<[string, unknown, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
     ["me()", appMe, (c) => c.me()],
     ["adminUsers()", [user], (c) => c.adminUsers()],
     ["sessions()", [session], (c) => c.sessions()],
@@ -459,7 +459,7 @@ describe.each(jsonRoutes)("$name", (route) => {
 
 // A proof rides the body only when the screen has one.
 describe("an optional proof", () => {
-  it.each<[string, (c: AuthClient) => Promise<ApiResult<unknown>>]>([
+  it.each<[string, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
     ["removeTOTP()", (c) => c.removeTOTP()],
     ["removePasskey(7)", (c) => c.removePasskey(7)],
     ["passkeyRegisterBegin()", (c) => c.passkeyRegisterBegin()],
@@ -475,7 +475,7 @@ describe("an optional proof", () => {
 // own body.
 describe("remove and end all other sessions", () => {
   const proof = { code: "123456" };
-  it.each<[string, (c: AuthClient, o?: RemovalOptions) => Promise<ApiResult<unknown>>]>([
+  it.each<[string, (c: AuthClient, o?: RemovalOptions) => Promise<AuthResult<unknown>>]>([
     ["removeTOTP", (c, o) => c.removeTOTP(proof, o)],
     ["removePasskey", (c, o) => c.removePasskey(7, proof, o)],
   ])("%s sends end_other_sessions beside the proof", async (_, call) => {
@@ -490,7 +490,7 @@ describe("remove and end all other sessions", () => {
     ]);
   });
 
-  it.each<[string, (c: AuthClient) => Promise<ApiResult<unknown>>]>([
+  it.each<[string, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
     ["removeTOTP", (c) => c.removeTOTP(undefined, { endOtherSessions: true })],
     ["removePasskey", (c) => c.removePasskey(7, undefined, { endOtherSessions: true })],
   ])("%s sends end_other_sessions with no proof", async (_, call) => {
@@ -656,6 +656,76 @@ describe("queries", () => {
     expect(s.sent.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`)).toEqual([
       `GET ${PREFIX}/tokens`,
     ]);
+  });
+});
+
+describe("the error-body contract", () => {
+  function nested(status: number, body: unknown, refusal?: (b: unknown) => Refusal): AuthClient {
+    const fetchFn = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    return createAuthClient({
+      fetch: createFetch({ fetchFn: fetchFn as typeof fetch }),
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      ...(refusal === undefined ? {} : { refusal }),
+    });
+  }
+  const envelope = { error: { code: "invalid_body", reason: "label_empty" } };
+  const fromError = (b: unknown): Refusal => {
+    const e = (b as { error?: { code?: string; reason?: string } }).error;
+    return {
+      ...(e?.code === undefined ? {} : { code: e.code }),
+      ...(e?.reason === undefined ? {} : { reason: e.reason }),
+    };
+  };
+
+  it("reads code and reason at the body's top level by default", async () => {
+    const r = await nested(409, { code: "auth_username_taken", reason: "taken" }).me();
+    expect(r.ok ? undefined : [r.code, r.reason]).toEqual(["auth_username_taken", "taken"]);
+  });
+
+  it.each([
+    ["a list", ["auth_required"]],
+    ["a code that is not a string", { code: 1, reason: 2 }],
+    ["an empty code and reason", { code: "", reason: "" }],
+  ])("reads no code or reason from %s by default", async (_name, body) => {
+    const r = await nested(401, body).me();
+    expect(r.ok ? "ok" : [r.code, r.reason]).toEqual([undefined, undefined]);
+  });
+
+  it("reads nothing from a nested envelope by default", async () => {
+    const r = await nested(409, envelope).me();
+    expect(r.ok ? "ok" : [r.code, r.reason]).toEqual([undefined, undefined]);
+  });
+
+  it("refusal hook reads a nested envelope", async () => {
+    const r = await nested(409, envelope, fromError).createKey({ label: "ci", scopes: [] });
+    expect(r.ok ? undefined : [r.status, r.code, r.reason]).toEqual([
+      409,
+      "invalid_body",
+      "label_empty",
+    ]);
+    expect(r.ok ? undefined : authReason(r)).toBe("label_empty");
+  });
+
+  it("refusal hook decides the code even where the top level carries one", async () => {
+    const r = await nested(409, { code: "wrong", ...envelope }, fromError).me();
+    expect(r.ok ? undefined : r.code).toBe("invalid_body");
+  });
+
+  it("keeps the transport's own code on a failure with no answer body", async () => {
+    const r = await createAuthClient({
+      fetch: createFetch({ fetchFn: () => Promise.reject(new TypeError("down")) }),
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      refusal: () => ({ code: "never" }),
+    }).me();
+    expect(r.ok ? undefined : [r.status, r.code]).toEqual([0, "network"]);
   });
 });
 

@@ -1,5 +1,5 @@
-import { parseInstant } from "@cplieger/httpwire";
-import type { ApiErr } from "@cplieger/reactive/fetch";
+import { parseInstant } from "./instant.js";
+import type { AuthErr } from "./transport.js";
 
 /**
  * A validator: reads an untrusted JSON value and returns a fresh, narrowed copy, or undefined
@@ -44,8 +44,10 @@ type Fields<T> = {
   >;
 };
 
-const req = <V>(check: Validator<V>): Field<V, false> => ({ check, optional: false });
-const opt = <V>(check: Validator<V>): Field<V, true> => ({ check, optional: true });
+/** @internal */
+export const req = <V>(check: Validator<V>): Field<V, false> => ({ check, optional: false });
+/** @internal */
+export const opt = <V>(check: Validator<V>): Field<V, true> => ({ check, optional: true });
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -53,7 +55,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 // strict refuses a key the type does not declare, as accesshttp's decoder does; a loose
 // object (the browser's WebAuthn options) drops it instead.
-function object<T>(fields: Fields<NoInfer<T>>, strict = true): Validator<T> {
+/** @internal */
+export function object<T>(fields: Fields<NoInfer<T>>, strict = true): Validator<T> {
   const spec: Readonly<Record<string, Field<unknown, boolean>>> = fields;
   const keys = Object.keys(spec);
   return (v) => {
@@ -105,7 +108,8 @@ export function list<V>(check: Validator<V>): Validator<readonly V[]> {
 
 // anyOf is the first arm that accepts v; with strict arms, a union whose
 // body carries two arms, or none, is refused.
-function anyOf<T>(...arms: readonly Validator<T>[]): Validator<T> {
+/** @internal */
+export function anyOf<T>(...arms: readonly Validator<T>[]): Validator<T> {
   return (v) => {
     for (const arm of arms) {
       const out = arm(v);
@@ -122,9 +126,12 @@ function oneOf<const L extends readonly string[]>(...values: L): Validator<L[num
   return (v) => (typeof v === "string" && set.has(v) ? v : undefined);
 }
 
-const str: Validator<string> = (v) => (typeof v === "string" ? v : undefined);
-const bool: Validator<boolean> = (v) => (typeof v === "boolean" ? v : undefined);
-const int: Validator<number> = (v) =>
+/** @internal */
+export const str: Validator<string> = (v) => (typeof v === "string" ? v : undefined);
+/** @internal */
+export const bool: Validator<boolean> = (v) => (typeof v === "boolean" ? v : undefined);
+/** @internal */
+export const int: Validator<number> = (v) =>
   typeof v === "number" && Number.isSafeInteger(v) ? v : undefined;
 const count: Validator<number> = (v) => {
   const n = int(v);
@@ -151,13 +158,16 @@ const BASE64URL = /^[A-Za-z0-9_-]*$/;
 const base64url: Validator<string> = (v) =>
   typeof v === "string" && BASE64URL.test(v) && v.length % 4 !== 1 ? v : undefined;
 const nonEmpty: Validator<string> = (v) => (typeof v === "string" && v !== "" ? v : undefined);
-const role: Validator<Role> = nonEmpty;
+/** @internal */
+export const role: Validator<Role> = nonEmpty;
 const method: Validator<Method> = nonEmpty;
 const purpose: Validator<TokenPurpose> = nonEmpty;
-const jsonObject: Validator<Readonly<Record<string, unknown>>> = (v) =>
+/** @internal */
+export const jsonObject: Validator<Readonly<Record<string, unknown>>> = (v) =>
   isRecord(v) ? v : undefined;
 const ids = list(id);
-const strings = list(str);
+/** @internal */
+export const strings = list(str);
 
 // Requests.
 
@@ -168,84 +178,52 @@ export interface SetupPasswordRequest {
   readonly password: string;
   readonly setup_choice?: Readonly<Record<string, unknown>>;
 }
-export const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
-  token: opt(str),
-  username: req(str),
-  password: req(str),
-  setup_choice: opt(jsonObject),
-});
 
 export interface LoginRequest {
   readonly username: string;
   readonly password: string;
 }
-export const parseLoginRequest: Validator<LoginRequest> = object({
-  username: req(str),
-  password: req(str),
-});
 
 /** registerPassword's body: the password is checked against the username too. */
 export interface RegisterPasswordRequest {
   readonly username: string;
   readonly password: string;
 }
-export const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({
-  username: req(str),
-  password: req(str),
-});
 
 export interface RegisterPasskeyBeginRequest {
   readonly username: string;
 }
-export const parseRegisterPasskeyBeginRequest: Validator<RegisterPasskeyBeginRequest> = object({
-  username: req(str),
-});
 
 export interface RedirectRequest {
   readonly redirect?: string;
 }
-export const parseRedirectRequest: Validator<RedirectRequest> = object({ redirect: opt(str) });
 
 export interface InviteAcceptRequest {
   readonly token: string;
   readonly password: string;
 }
-export const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
-  token: req(str),
-  password: req(str),
-});
 
 export interface ProfileRequest {
   readonly display_name: string;
 }
-export const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
 
 export interface PasswordRequest {
   readonly password: string;
 }
-export const parsePasswordRequest: Validator<PasswordRequest> = object({ password: req(str) });
 
 /** current_password is required when the user holds a password. */
 export interface PasswordChangeRequest {
   readonly current_password?: string;
   readonly password: string;
 }
-export const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
-  current_password: opt(str),
-  password: req(str),
-});
 
 export interface PasswordRemoveRequest {
   readonly current_password: string;
 }
-export const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({
-  current_password: req(str),
-});
 
 export interface NameRequest {
   readonly name: string;
 }
-export const parseNameRequest: Validator<NameRequest> = object({ name: req(str) });
 
 /** expires_in_days absent or 0 is a key that never expires. */
 export interface NewKeyRequest {
@@ -253,67 +231,42 @@ export interface NewKeyRequest {
   readonly scopes: readonly string[];
   readonly expires_in_days?: number;
 }
-export const parseNewKeyRequest: Validator<NewKeyRequest> = object({
-  label: req(str),
-  scopes: req(strings),
-  expires_in_days: opt(int),
-});
 
 /** The account is created with no sign-in method; the admin socket issues its temporary password. */
 export interface NewUserRequest {
   readonly username: string;
   readonly role: Role;
 }
-export const parseNewUserRequest: Validator<NewUserRequest> = object({
-  username: req(str),
-  role: req(role),
-});
 
 export interface UserUpdateRequest {
   readonly role?: Role;
   readonly enabled?: boolean;
   readonly username?: string;
 }
-export const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
-  role: opt(role),
-  enabled: opt(bool),
-  username: opt(str),
-});
 
 export interface TokenRequest {
   readonly token: string;
 }
-export const parseTokenRequest: Validator<TokenRequest> = object({ token: req(str) });
 
 export interface CodeRequest {
   readonly ticket: string;
   /** Six digits; spaces are ignored. */
   readonly code: string;
 }
-export const parseCodeRequest: Validator<CodeRequest> = object({
-  ticket: req(str),
-  code: req(str),
-});
 
 export interface TicketRequest {
   readonly ticket: string;
 }
-export const parseTicketRequest: Validator<TicketRequest> = object({ ticket: req(str) });
 
 /** A set_credential ticket and the password its holder chose. */
 export interface SetPasswordRequest {
   readonly ticket: string;
   readonly password: string;
 }
-export const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
-  ticket: req(str),
-  password: req(str),
-});
 
 export interface StepUpCodeRequest {
   readonly code: string;
 }
-export const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
 
 export interface TOTPFinishRequest {
   readonly ticket: string;
@@ -322,11 +275,6 @@ export interface TOTPFinishRequest {
   /** The replaced authenticator's code: required when one is enrolled. */
   readonly current_code?: string;
 }
-export const parseTOTPFinishRequest: Validator<TOTPFinishRequest> = object({
-  ticket: req(str),
-  code: req(str),
-  current_code: opt(str),
-});
 
 /**
  * A passkey registration in the browser's credential JSON (WebAuthn L3 §5.1.8), as the
@@ -348,28 +296,6 @@ export interface AttestationJSON {
   };
   readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
 }
-/** @internal A registration finish's body, accesshttp.RegistrationResponseJSON. */
-export const parseRegistrationResponseJSON: Validator<AttestationJSON> = object<AttestationJSON>({
-  id: req(str),
-  rawId: req(str),
-  type: req(str),
-  authenticatorAttachment: opt(str),
-  response: req(
-    object<AttestationJSON["response"]>({
-      attestationObject: req(str),
-      clientDataJSON: req(str),
-      authenticatorData: opt(str),
-      publicKey: opt(str),
-      publicKeyAlgorithm: opt(int),
-      transports: opt(strings),
-    }),
-  ),
-  clientExtensionResults: req(
-    object<AttestationJSON["clientExtensionResults"]>({
-      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
-    }),
-  ),
-});
 
 /** A passkey assertion in the browser's credential JSON (WebAuthn L3 §5.1.9). */
 export interface AssertionJSON {
@@ -385,26 +311,6 @@ export interface AssertionJSON {
   };
   readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
 }
-/** @internal An assertion finish's body, accesshttp.AuthenticationResponseJSON. */
-export const parseAuthenticationResponseJSON: Validator<AssertionJSON> = object<AssertionJSON>({
-  id: req(str),
-  rawId: req(str),
-  type: req(str),
-  authenticatorAttachment: opt(str),
-  response: req(
-    object<AssertionJSON["response"]>({
-      authenticatorData: req(str),
-      clientDataJSON: req(str),
-      signature: req(str),
-      userHandle: opt(str),
-    }),
-  ),
-  clientExtensionResults: req(
-    object<AssertionJSON["clientExtensionResults"]>({
-      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
-    }),
-  ),
-});
 
 /**
  * A current second factor, for a change that needs one while methods.second_factor_held (or,
@@ -413,13 +319,6 @@ export const parseAuthenticationResponseJSON: Validator<AssertionJSON> = object<
  */
 export type SecondFactorProof =
   { readonly code: string } | { readonly ceremony: string; readonly assertion: AssertionJSON };
-export const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<SecondFactorProof>(
-  object<{ readonly code: string }>({ code: req(str) }),
-  object<{ readonly ceremony: string; readonly assertion: AssertionJSON }>({
-    ceremony: req(str),
-    assertion: req(parseAuthenticationResponseJSON),
-  }),
-);
 
 /**
  * removeTOTP's and removePasskey's body: at most one proof arm, beside end_other_sessions, which
@@ -429,41 +328,17 @@ export type FactorRemovalRequest = (
   | SecondFactorProof
   | { readonly code?: never; readonly ceremony?: never; readonly assertion?: never }
 ) & { readonly end_other_sessions?: boolean };
-export const parseFactorRemovalRequest: Validator<FactorRemovalRequest> =
-  anyOf<FactorRemovalRequest>(
-    object<{ readonly code: string; readonly end_other_sessions?: boolean }>({
-      code: req(str),
-      end_other_sessions: opt(bool),
-    }),
-    object<{
-      readonly ceremony: string;
-      readonly assertion: AssertionJSON;
-      readonly end_other_sessions?: boolean;
-    }>({
-      ceremony: req(str),
-      assertion: req(parseAuthenticationResponseJSON),
-      end_other_sessions: opt(bool),
-    }),
-    object<{ readonly end_other_sessions?: boolean }>({ end_other_sessions: opt(bool) }),
-  );
 
 /** The confirm start's and the link's body: the attempt oidcPending answered. */
 export interface PendingAttemptRequest {
   readonly attempt: string;
 }
-export const parsePendingAttemptRequest: Validator<PendingAttemptRequest> = object({
-  attempt: req(str),
-});
 
 export interface PendingCreateRequest {
   /** PendingLinkResponse.attempt of the identity the page shows. */
   readonly attempt: string;
   readonly username: string;
 }
-export const parsePendingCreateRequest: Validator<PendingCreateRequest> = object({
-  attempt: req(str),
-  username: req(str),
-});
 
 export interface PendingLinkByAdminRequest {
   /** PendingLinkResponse.attempt of the identity the page shows. */
@@ -471,24 +346,17 @@ export interface PendingLinkByAdminRequest {
   readonly username: string;
   readonly temporary_password: string;
 }
-export const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = object({
-  attempt: req(str),
-  username: req(str),
-  temporary_password: req(str),
-});
 
 export interface OwnerRequest {
   readonly owner: boolean;
 }
-export const parseOwnerRequest: Validator<OwnerRequest> = object({
-  owner: req(bool),
-});
 
 /** @internal Go's account.SSOModeName constants, in SSOMode order. */
 export const SSO_MODES = ["alongside", "for_linked", "only"] as const;
 /** How single sign-on sits beside local sign-in for every account but the owners. */
 export type SSOMode = (typeof SSO_MODES)[number];
-const ssoMode = oneOf(...SSO_MODES);
+/** @internal */
+export const ssoMode = oneOf(...SSO_MODES);
 
 export const REGISTRATION_MODES = ["off", "open", "approval"] as const;
 /** Who may create their own account: no one, anyone, or anyone an admin then approves. */
@@ -497,9 +365,6 @@ export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
 export interface SSORequest {
   readonly mode: SSOMode;
 }
-export const parseSSORequest: Validator<SSORequest> = object({
-  mode: req(ssoMode),
-});
 
 /** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
@@ -507,11 +372,6 @@ export interface InviteRequest {
   readonly role: Role;
   readonly hours?: number;
 }
-export const parseInviteRequest: Validator<InviteRequest> = object({
-  username: req(str),
-  role: req(role),
-  hours: opt(int),
-});
 
 // Responses.
 
@@ -1625,17 +1485,24 @@ export const REASONS = [
  */
 export type AuthReason = (typeof REASONS)[number];
 
+/** The codes that mean the caller is no longer signed in: reactive's `authLostCodes` takes this list. */
+export const AUTH_LOST_CODES = [
+  "auth_required",
+  "auth_session_expired",
+  "auth_key_invalid",
+] as const satisfies readonly AuthCode[];
+
 const codeSet: ReadonlySet<string> = new Set(CODES);
 const reasonSet: ReadonlySet<string> = new Set(REASONS);
 
 // A server code is lifted only from a real error response; fetch's own codes carry status 0,
 // or a 2xx status for "decode", and must never read as a server's.
-function fromServer(e: ApiErr): boolean {
+function fromServer(e: AuthErr): boolean {
   return e.status >= 400 && e.status <= 599;
 }
 
 /** Returns undefined for a code outside the union, so a newer server code is never mistaken for a known one. */
-export function authCode(e: ApiErr): AuthCode | undefined {
+export function authCode(e: AuthErr): AuthCode | undefined {
   return fromServer(e) && e.code !== undefined ? knownCode(e.code) : undefined;
 }
 
@@ -1645,19 +1512,15 @@ export function knownCode(c: string): AuthCode | undefined {
 }
 
 /**
- * The error body's non-empty reason, known or not: what a caller tests for presence.
+ * The refusal's non-empty reason, known or not: what a caller tests for presence.
  * @internal
  */
-export function errorReason(e: ApiErr): string | undefined {
-  if (!fromServer(e) || !isRecord(e.body) || !Object.hasOwn(e.body, "reason")) {
-    return undefined;
-  }
-  const r = e.body["reason"];
-  return typeof r === "string" && r !== "" ? r : undefined;
+export function errorReason(e: AuthErr): string | undefined {
+  return fromServer(e) && e.reason !== undefined && e.reason !== "" ? e.reason : undefined;
 }
 
 /** Returns undefined for a reason outside the union, as authCode does for codes. */
-export function authReason(e: ApiErr): AuthReason | undefined {
+export function authReason(e: AuthErr): AuthReason | undefined {
   const r = errorReason(e);
   return r !== undefined && reasonSet.has(r) ? (r as AuthReason) : undefined;
 }
