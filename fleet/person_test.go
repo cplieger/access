@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/fleet"
+	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
 	"github.com/cplieger/go/httpwire"
 )
@@ -81,7 +83,7 @@ func checkPerson(t *testing.T, err error, want errcode.Code, reason string) {
 }
 
 // TestPersonRulesInvalid holds a Person check that cannot read the Rules
-// to auth_unavailable.
+// to auth_unavailable, which records no audit event.
 func TestPersonRulesInvalid(t *testing.T) {
 	var rs rulesSwitch
 	f := newFixture(t, setup{rules: rs.rules})
@@ -92,6 +94,9 @@ func TestPersonRulesInvalid(t *testing.T) {
 	}
 	for _, action := range f.askPerson {
 		checkPerson(t, f.ran.person[action], un, "")
+	}
+	if len(f.audits) != 0 {
+		t.Errorf("Config.Audit got %+v; the gate records no 503", f.audits)
 	}
 }
 
@@ -184,4 +189,108 @@ func (f *fixture) hintOf(t *testing.T, path string, c credential) string {
 		t.Fatalf("Account-Hint as %s: %v", c.name, err)
 	}
 	return v
+}
+
+// personAudit is one Person call inside a request admitted as cred on the
+// row at path, and the refusal access gives it: person_required for any
+// principal but a session, else the account service's recent sign-in
+// check, its full sign-in check when full is set.
+type personAudit struct {
+	cred, path, action string
+	class              gate.Class // a standalone gate row admitting cred at path
+	scope              string
+	person, full       bool
+}
+
+func (c personAudit) credential() credential {
+	if c.cred == "none" {
+		return credentialNamed(c.cred)
+	}
+	return cookieOrKey(c.cred)
+}
+
+var personAudits = []personAudit{
+	{cred: "key all", path: "/feed", action: "admin_account", class: gate.Key, person: true},
+	{cred: "key all", path: "/feed", action: "key_rotate", class: gate.Key, person: true},
+	{cred: "admin stale", path: "/me", action: "admin_account", class: gate.Session},
+	{cred: "user stale", path: "/me", action: "admin_account", class: gate.Session},
+	{cred: "admin stale", path: "/me", action: "key_rotate", class: gate.Session, full: true},
+	{cred: "admin stepped", path: "/me", action: "admin_account", class: gate.Session},
+	{cred: "admin stepped", path: "/me", action: "sign_in_methods", class: gate.Session, full: true},
+	{cred: "admin stepped", path: "/me", action: "trusted_proxies", class: gate.Session, full: true},
+	{cred: "admin stepped", path: "/me", action: "secret_retarget", class: gate.Session, full: true},
+	{cred: "admin stepped", path: "/me", action: "key_rotate", class: gate.Session, full: true},
+	{cred: "admin", path: "/me", action: "admin_account", class: gate.Session},
+	{cred: "admin", path: "/me", action: "key_rotate", class: gate.Session, full: true},
+	{cred: "none", path: "/items", action: "admin_account", class: gate.Scoped, scope: scopeRead, person: true},
+}
+
+// TestPersonAudit holds each refusal Person answers to the one event
+// gate.Refuse records for the same principal and refusal on a standalone
+// gate, handed to Config.Audit with the request Admit was given; an
+// action Person admits records nothing. The bypass is the "none" request.
+func TestPersonAudit(t *testing.T) {
+	f, b := newFixture(t, setup{}), newFixture(t, setup{bypass: true})
+	for _, c := range personAudits {
+		t.Run(c.cred+" "+c.action, func(t *testing.T) {
+			f := f
+			if c.cred == "none" {
+				f = b
+			}
+			want, wantN := f.refuseEvent(t, c)
+			f.askPerson, f.audits = []string{c.action}, nil
+			if f.do(t, c.path, c.credential()); f.ran == nil {
+				t.Fatalf("%s did not run as %s", c.path, c.cred)
+			}
+			if wantN == 0 {
+				if f.ran.person[c.action] != nil || len(f.audits) != 0 {
+					t.Errorf("Person = %v with events %+v; want nil and none", f.ran.person[c.action], f.audits)
+				}
+				return
+			}
+			if len(f.audits) != 1 {
+				t.Fatalf("Config.Audit got %d events, want 1: %+v", len(f.audits), f.audits)
+			}
+			got := f.audits[0]
+			if got.event != want || got.method != http.MethodGet || got.path != "/api"+c.path {
+				t.Errorf("Config.Audit got %s %s %+v, want GET /api%s %+v", got.method, got.path, got.event, c.path, want)
+			}
+		})
+	}
+}
+
+// refuseEvent is the event a standalone gate's Config.Audit gets when its
+// row of c.class admits c's request and its handler refuses the principal
+// through gate.Refuse with access's refusal for c, and how many it got.
+func (f *fixture) refuseEvent(t *testing.T, c personAudit) (access.AuditEvent, int) {
+	t.Helper()
+	var got access.AuditEvent
+	n := 0
+	refuse := func(w http.ResponseWriter, r *http.Request) {
+		p, _ := gate.Principal(r.Context())
+		if c.person {
+			gate.Refuse(w, r, access.NewError(access.CodePersonRequired, "", nil))
+			return
+		}
+		check := f.accounts.RequireRecentAuth
+		if c.full {
+			check = f.accounts.RequireRecentFullAuth
+		}
+		if err := check(p); err != nil {
+			e, _ := access.ErrorFor(err)
+			gate.Refuse(w, r, e)
+		}
+	}
+	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: c.path, Class: c.class, Scope: c.scope}
+	g, err := gate.New(gate.Config{
+		Authenticator: f.authn, Allow: appAllow, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
+		Audit: func(_ *http.Request, e access.AuditEvent) { got, n = e, n+1 },
+	}, []gate.Route{rt}, map[string]http.Handler{rt.Name: http.HandlerFunc(refuse)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com"+c.path, http.NoBody)
+	c.credential().apply(f, r)
+	g.ServeHTTP(httptest.NewRecorder(), r)
+	return got, n
 }

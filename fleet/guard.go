@@ -34,8 +34,8 @@ type Config struct {
 	// Allow decides a Scoped row, a Key row with a Scope and a session on a
 	// session-only row with a Scope; nil is gate.Config.Allow's default.
 	Allow func(p access.Principal, scope string) bool
-	// Audit receives each audit event of the gate, with the request Admit
-	// was given; nil is none.
+	// Audit receives the gate's audit event of each refusal Admit and
+	// Person record, with the request Admit was given; nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
 	// Logger receives the gate's log lines and the Guard's; nil is
 	// slog.Default() at each call.
@@ -103,9 +103,13 @@ func Principal(ctx context.Context) (access.Principal, bool) {
 	return clonePrincipal(&x.p), true
 }
 
-// ext is a Guard principal's Ext. Its type is unexported, so only
-// Principal reads it, and each read is a clone.
-type ext struct{ p access.Principal }
+// ext is a Guard principal's Ext: the gate request that admitted it,
+// which Person refuses it through, and its access principal, which
+// Principal answers a clone of.
+type ext struct {
+	gate *http.Request
+	p    access.Principal
+}
 
 func clonePrincipal(p *access.Principal) access.Principal {
 	q := *p

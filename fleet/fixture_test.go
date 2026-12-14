@@ -87,7 +87,7 @@ type fixture struct {
 	guard     *fleet.Guard
 	api       *httpwire.API
 	ran       *served
-	askPerson []string // the actions each handler asks the Guard's Person about
+	askPerson []string // the actions each handler asks the Guard's Person about, at once, so -race sees shared state
 	logs      *syncBuffer
 	tokens    map[string]string // credential name to its session token or key secret
 	sessions  map[string]string // credential name to its session ID
@@ -337,9 +337,17 @@ func (f *fixture) handler(name string) httpwire.Handler[httpwire.None, httpwire.
 		}
 		again, _ := fleet.Principal(ctx)
 		f.ran = &served{row: name, p: httpwire.PrincipalOf(ctx), ap: again, accessOK: ok, person: map[string]error{}}
+		var wg sync.WaitGroup
+		var mu sync.Mutex
 		for _, action := range f.askPerson {
-			f.ran.person[action] = f.guard.Person(ctx, action)
+			wg.Go(func() {
+				err := f.guard.Person(ctx, action)
+				mu.Lock()
+				defer mu.Unlock()
+				f.ran.person[action] = err
+			})
 		}
+		wg.Wait()
 		return httpwire.None{}, nil
 	}
 }

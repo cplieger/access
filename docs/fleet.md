@@ -10,7 +10,7 @@ This page explains how the `access/fleet` module admits each row of an [httpwire
 | --- | --- | --- |
 | `Accounts` | required | Your `account.Service`. Its `Authenticator` reads each credential, and its rules decide a recent sign-in |
 | `Allow` | a full session, or a key holding the scope | Decides a row's `Scope`, as the gate's [`Config.Allow`](gate.md#the-classes) does |
-| `Audit` | _(unset)_ | Receives each audit event of the gate, with the request the guard was given |
+| `Audit` | _(unset)_ | Receives the gate's audit event for each refusal the guard records, with the request the guard was given. See [The audit](#the-audit) |
 | `Logger` | `slog.Default()` at each call | Receives the gate's log lines and the guard's |
 | `Scopes` | _(unset)_ | Every scope your rows name, at most 12, each of lowercase letters, digits and underscores, none twice |
 
@@ -50,13 +50,23 @@ An admitted request runs as one httpwire principal:
 - An API key is the credential `key:<key ID>`.
 - The bypass is the session credential `bypass:admin`, by the session scheme.
 
-A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. Each refusal from the gate or the guard reaches `Config.Audit` as the gate's audit event, and a refusal of a session names that session's account hint.
+A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint.
 
 `guard.Shape` gives a principal's kind and the scopes from `Scopes` that `Allow` passes for it. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of `Scopes`. That is why `Scopes` holds at most 12.
 
 ## Person-only actions
 
 On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Four actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget` and `key_rotate`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those four. Any other principal, the bypass included, gets `person_required`.
+
+## The audit
+
+The guard records its refusals the way access's gate records its own, through `Config.Audit`, with the request the guard was given. That covers both `Admit`, which decides a row, and `Person`. The events are the ones the gate's [audit](gate.md#the-audit) lists:
+
+- A refused credential is a `gate.failure` event.
+- A refused principal is one `gate.forbidden` event, which names it. On a refusal by `Person`, its `Reason` is `person_required`, `recent_auth_required` or `full_sign_in`.
+- A request with no credential, a plain request and a 503 record no event. So a recent sign-in check that fails answers `auth_unavailable` with no event, and the guard logs it.
+
+httpwire answers some refusals itself, without asking the guard, and your app records those. One is the `person_required` that `httpwire.RequirePerson` answers an API key with.
 
 ## Testing your table
 

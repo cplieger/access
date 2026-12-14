@@ -117,17 +117,30 @@ func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic 
 	}
 }
 
-// decide runs on a request the gate row admitted, refusing through
-// gate.Refuse, so each refusal is audited and names its principal.
+// decide runs on a request the gate row admitted, and names the
+// principal it refuses, since an outage gives no gate.forbidden event.
 func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 	ad := admissionOf(r)
 	p, _ := gate.Principal(r.Context())
 	k := kindOf(&p)
 	if e, refused := g.refusal(r.Context(), ad, &p, k); refused {
-		gate.Refuse(w, r, e)
+		ad.refused = k.principal(p.SessionID, p.KeyID, p.User.ID, nil)
+		refuse(w, r, e)
 		return
 	}
-	ad.admitted, ad.scheme = k.principal(p.SessionID, p.KeyID, p.User.ID, ext{clonePrincipal(&p)}), k.scheme()
+	ad.admitted, ad.scheme = k.principal(p.SessionID, p.KeyID, p.User.ID, ext{p: clonePrincipal(&p), gate: r}), k.scheme()
+}
+
+// refuse answers e, a refusal of the principal the gate row admitted r
+// for, through gate.Refuse, which hands Config.Audit its gate.forbidden
+// event. An outage is answered with no event, as the gate answers a 503
+// of its own (docs/gate.md, "The audit").
+func refuse(w http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: as gate.Refuse
+	if e.Code == access.CodeUnavailable {
+		recordRefusal(w, r, e)
+		return
+	}
+	gate.Refuse(w, r, e)
 }
 
 // refusal is the refusal of p, admitted by the gate, in Admit's order.
@@ -160,9 +173,12 @@ func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (acc
 		return access.Error{}, false
 	}
 	e, mapped := access.ErrorFor(err)
-	if !mapped {
+	switch {
+	case !mapped:
 		g.log().ErrorContext(ctx, "fleet: the recent sign-in check failed", "err_class", fmt.Sprintf("%T", err))
 		e = access.NewError(access.CodeUnavailable, "", err)
+	case e.Code == access.CodeUnavailable:
+		g.log().WarnContext(ctx, "fleet: the recent sign-in check is unavailable", "err_class", fmt.Sprintf("%T", err))
 	}
 	return e, true
 }

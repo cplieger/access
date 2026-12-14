@@ -305,6 +305,70 @@ func TestAdmitAudit(t *testing.T) {
 	}
 }
 
+// auditOf is the audit kind docs/gate.md "The audit" gives an answer with
+// code c: none for an admitted request, a request with no credential and
+// a plain one; gate.failure for a refused credential; gate.forbidden for
+// a refused principal.
+func auditOf(c errcode.Code) string {
+	switch {
+	case slices.Contains([]errcode.Code{"", ar, hr}, c):
+		return ""
+	case slices.Contains([]errcode.Code{ki, se, br}, c):
+		return "gate.failure"
+	}
+	return "gate.forbidden"
+}
+
+// TestAdmitAuditOnce holds the answer of every row to every credential
+// and to the bypass to at most one audit event, of the kind auditOf gives
+// it; a gate.forbidden event names the refused principal, and the code
+// without its auth_ prefix as its reason.
+func TestAdmitAuditOnce(t *testing.T) {
+	f, b := newFixture(t, setup{}), newFixture(t, setup{bypass: true})
+	for _, rw := range rows {
+		for i, c := range append(slices.Clone(credentials), credential{name: "bypass"}) {
+			f, bypass, want := f, c.name == "bypass", bypassWant[rw.name]
+			if bypass {
+				f, c = b, credentialNamed("none")
+			} else {
+				want = tableWant[rw.name][i]
+			}
+			t.Run(rw.name+" as "+c.name+" bypass "+strconv.FormatBool(bypass), func(t *testing.T) {
+				f.audits = nil
+				f.do(t, rw.path, c)
+				kind := auditOf(want)
+				if kind == "" {
+					if len(f.audits) != 0 {
+						t.Errorf("answered %q with events %+v, want none", want, f.audits)
+					}
+					return
+				}
+				if len(f.audits) != 1 || f.audits[0].event.Kind != kind {
+					t.Fatalf("answered %q with events %+v, want one %s", want, f.audits, kind)
+				}
+				e := f.audits[0].event
+				if kind == "gate.forbidden" && (e.Reason != strings.TrimPrefix(string(want), "auth_") || !f.names(&e, c.name, bypass)) {
+					t.Errorf("answered %q with %+v, which does not name %s with its reason", want, e, c.name)
+				}
+			})
+		}
+	}
+}
+
+// names reports whether e names the fixture principal of credential cred,
+// or the bypass when bypass is set.
+func (f *fixture) names(e *access.AuditEvent, cred string, bypass bool) bool {
+	switch id, isKey := f.keys[cred]; {
+	case bypass:
+		return e.Method == access.MethodBypass && e.UserID == 0
+	case cred == "agent":
+		return e.Method == "agent" && e.UserID == 900
+	case isKey:
+		return e.Method == access.MethodAPIKey && e.KeyID == id && e.UserID == f.alice
+	}
+	return e.Method == "" && e.SessionID != "" && e.SessionID == f.sessions[cred]
+}
+
 // TestAdmitPassive holds a Passive row to verifying a session without
 // writing its activity, which any other row writes.
 func TestAdmitPassive(t *testing.T) {
@@ -331,15 +395,49 @@ func TestAdmitPassive(t *testing.T) {
 }
 
 // TestAdmitRecentAuthRulesInvalid holds a step-up check that cannot read
-// the Rules to auth_unavailable, logged at ERROR: the account service's
-// error has no refusal of its own.
+// the Rules to auth_unavailable naming the session's Account-Hint, logged
+// at ERROR, since the account service's error has no refusal of its own,
+// and recording no audit event, as the gate records no 503.
 func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	var rs rulesSwitch
 	f := newFixture(t, setup{rules: rs.rules})
+	admin := f.hintOf(t, "/me", credentialNamed("admin"))
 	rs.bad.Store(true)
-	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
+	rec := f.do(t, "/me/recent", credentialNamed("admin"))
+	checkRefused(t, f, rec, un)
+	if got := rec.Header().Get("Account-Hint"); got != strconv.Quote(admin) {
+		t.Errorf("Account-Hint %s, want alice's %q", got, admin)
+	}
 	if !f.logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
 		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())
+	}
+	if len(f.audits) != 0 {
+		t.Errorf("Config.Audit got %+v; the gate records no 503", f.audits)
+	}
+}
+
+// TestRecentAuthServiceClosed holds the step-up check of an account
+// service that has shut down to auth_unavailable on a RecentAuth row and
+// in Person, logged at WARN and recording no audit event, as the gate
+// answers a store outage of its own.
+func TestRecentAuthServiceClosed(t *testing.T) {
+	f := newFixture(t, setup{})
+	f.askPerson = []string{"admin_account", "key_rotate"}
+	if err := f.accounts.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	checkRefused(t, f, f.do(t, "/me/recent", credentialNamed("admin")), un)
+	if f.do(t, "/me", credentialNamed("admin")); f.ran == nil {
+		t.Fatal("/me did not run")
+	}
+	for _, action := range f.askPerson {
+		checkPerson(t, f.ran.person[action], un, "")
+	}
+	if len(f.audits) != 0 {
+		t.Errorf("Config.Audit got %+v; the gate records no 503", f.audits)
+	}
+	if !f.logs.contains("level=WARN msg=\"fleet: the recent sign-in check is unavailable\"") {
+		t.Errorf("no WARN line for the closed service:\n%s", f.logs.String())
 	}
 }
 
