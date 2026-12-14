@@ -378,3 +378,38 @@ describe("withStepUp: no step-up", () => {
     expect(prompt).not.toHaveBeenCalled();
   });
 });
+
+// WebAuthn Level 3 §5.1.4: the step-up's signal ends its get() prompt.
+describe("withStepUp: the passkey signal", () => {
+  it("passes its signal to the prompt and answers an abort cancelled, with no finish", async () => {
+    const abort = new AbortController();
+    const get = vi.spyOn(navigator.credentials, "get").mockImplementation(
+      ((o: CredentialRequestOptions) =>
+        new Promise((_, reject) => {
+          o.signal?.addEventListener("abort", () => {
+            reject(new DOMException("aborted", "AbortError"));
+          });
+          abort.abort();
+        })) as never,
+    );
+    const s = fakeServer({
+      [ACTION]: recent,
+      [ME]: me,
+      "POST /api/auth/stepup/passkey/begin": request,
+    });
+    expect(await run(s, { prompt: choose("passkey"), signal: abort.signal })).toEqual({
+      kind: "cancelled",
+    });
+    expect((get.mock.calls[0]?.[0] as CredentialRequestOptions).signal).toBe(abort.signal);
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/passkey/begin"]);
+  });
+
+  it("sends no begin for a signal already aborted", async () => {
+    const get = vi.spyOn(navigator.credentials, "get");
+    const s = fakeServer({ [ACTION]: recent, [ME]: me });
+    const out = await run(s, { prompt: choose("passkey"), signal: AbortSignal.abort() });
+    expect(out).toEqual({ kind: "cancelled" });
+    expect(get).not.toHaveBeenCalled();
+    expect(routes(s)).toEqual([ACTION, ME]);
+  });
+});

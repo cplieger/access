@@ -146,7 +146,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		t.Fatal(err)
 	}
 	cfg := authn.Cookie()
-	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(secretsPassword)})
+	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: "app.example.com"}, account.Credentials{Username: "alice", Password: access.NewSecret(secretsPassword)})
 	if err != nil || out.Pending != nil {
 		t.Fatalf("PasswordLogin = %+v, %v, want a session", out.Pending, err)
 	}

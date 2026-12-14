@@ -191,8 +191,13 @@ type Verdict =
   | { readonly kind: "timeout" | "cancelled" | "duplicate" }
   | { readonly kind: "failed"; readonly name: DOMExceptionName };
 
+// Chromium rejects every ceremony on a page with a certificate error, even one clicked through,
+// with this NotAllowedError (authentication_credentials_container.cc, CERTIFICATE_ERROR).
+const CERTIFICATE_REFUSAL = "WebAuthn is not supported on sites with TLS certificate errors.";
+
 // AbortSignal.timeout() aborts with TimeoutError, not AbortError; AbortError is the caller
-// cancelling its own (conditional) ceremony, NotAllowedError the user dismissing the prompt.
+// cancelling its own ceremony, NotAllowedError the user dismissing the prompt, except Chromium's
+// certificate refusal, which is an origin refusal and so SecurityError, as WebAuthn names it.
 function classifyDOMException(e: unknown): Verdict {
   if (!(e instanceof DOMException)) {
     return { kind: "failed", name: "" };
@@ -200,8 +205,11 @@ function classifyDOMException(e: unknown): Verdict {
   switch (e.name) {
     case "TimeoutError":
       return { kind: "timeout" };
-    case "AbortError":
     case "NotAllowedError":
+      return e.message === CERTIFICATE_REFUSAL
+        ? { kind: "failed", name: "SecurityError" }
+        : { kind: "cancelled" };
+    case "AbortError":
       return { kind: "cancelled" };
     case "InvalidStateError":
       return { kind: "duplicate" };
@@ -287,21 +295,41 @@ type Created =
     }
   | Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
 
+/** What every function that opens a passkey prompt takes: signal ends the prompt. */
+export interface PromptOptions {
+  readonly signal?: AbortSignal;
+}
+
+// An aborted signal sends no begin and no finish: create and get check it before the begin and
+// again after the prompt, which a signal aborted meanwhile may not have rejected. A function, so
+// the second read is not narrowed to the first's answer.
+function aborted(o?: PromptOptions): boolean {
+  return o?.signal?.aborted === true;
+}
+
 async function create(
-  begin: AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>,
+  begin: () => Promise<AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>,
+  o?: PromptOptions,
 ): Promise<Created> {
-  if (!begin.ok) {
-    return { kind: "failed", error: begin };
+  if (aborted(o)) {
+    return { kind: "cancelled" };
   }
-  const json = begin.data.public_key;
+  const res = await begin();
+  if (!res.ok) {
+    return { kind: "failed", error: res };
+  }
+  const json = res.data.public_key;
   try {
-    const cred = await credentials()?.create({ publicKey: toCreationOptions(json) });
-    if (cred === null || cred === undefined) {
+    const cred = await credentials()?.create({
+      publicKey: toCreationOptions(json),
+      ...(o?.signal === undefined ? {} : { signal: o.signal }),
+    });
+    if (cred === null || cred === undefined || aborted(o)) {
       return { kind: "cancelled" };
     }
     return {
       kind: "credential",
-      ceremony: begin.data.ceremony,
+      ceremony: res.data.ceremony,
       json: attestationBody(cred as PublicKeyCredential, json.extensions?.credProps === true),
     };
   } catch (e: unknown) {
@@ -323,13 +351,17 @@ type Got =
 // The page's choice of mediation and signal goes to get() alone, never in the server's options
 // (Credential Management Level 1 §2.3.1).
 async function get(
-  begin: AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>,
-  o?: { readonly mediation?: "conditional"; readonly signal?: AbortSignal },
+  begin: () => Promise<AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>,
+  o?: PromptOptions & { readonly mediation?: "conditional" },
 ): Promise<Got> {
-  if (!begin.ok) {
-    return { kind: "failed", error: begin };
+  if (aborted(o)) {
+    return { kind: "cancelled" };
   }
-  const json = begin.data.public_key;
+  const res = await begin();
+  if (!res.ok) {
+    return { kind: "failed", error: res };
+  }
+  const json = res.data.public_key;
   const request: CredentialRequestOptions = {
     publicKey: toRequestOptions(json),
     ...(o?.mediation === undefined ? {} : { mediation: o.mediation }),
@@ -337,12 +369,12 @@ async function get(
   };
   try {
     const cred = await credentials()?.get(request);
-    if (cred === null || cred === undefined) {
+    if (cred === null || cred === undefined || aborted(o)) {
       return { kind: "cancelled" };
     }
     return {
       kind: "credential",
-      ceremony: begin.data.ceremony,
+      ceremony: res.data.ceremony,
       json: assertionBody(cred as PublicKeyCredential),
       id: cred.id,
       rpId: json.rpId ?? location.hostname,
@@ -394,12 +426,12 @@ function registrationRefused(res: AuthErr): Exclude<RegisterOutcome, { kind: "re
   }
 }
 
-/** Signs in with a passkey; mediation "conditional" runs the autofill ceremony, and signal aborts it. */
+/** Signs in with a passkey; mediation "conditional" runs the autofill ceremony. */
 export async function signInWithPasskey(
   c: AuthClient,
-  o?: { readonly mediation?: "conditional"; readonly signal?: AbortSignal },
+  o?: PromptOptions & { readonly mediation?: "conditional" },
 ): Promise<PasskeySignInOutcome> {
-  const got = await get(await c.loginPasskeyBegin(), o);
+  const got = await get(() => c.loginPasskeyBegin(), o);
   if (got.kind !== "credential") {
     return got;
   }
@@ -411,8 +443,9 @@ export async function signInWithPasskey(
 export async function loginSecondPasskey(
   c: AuthClient,
   ticket: string,
+  o?: PromptOptions,
 ): Promise<SecondPasskeyOutcome> {
-  const got = await get(await c.loginSecondPasskeyBegin({ ticket }));
+  const got = await get(() => c.loginSecondPasskeyBegin({ ticket }), o);
   if (got.kind !== "credential") {
     return got;
   }
@@ -421,8 +454,12 @@ export async function loginSecondPasskey(
 }
 
 /** Registers a passkey in place of the temporary password that minted ticket: credential_set, no session. */
-export async function loginSetPasskey(c: AuthClient, ticket: string): Promise<SetPasskeyOutcome> {
-  const made = await create(await c.loginSetPasskeyBegin({ ticket }));
+export async function loginSetPasskey(
+  c: AuthClient,
+  ticket: string,
+  o?: PromptOptions,
+): Promise<SetPasskeyOutcome> {
+  const made = await create(() => c.loginSetPasskeyBegin({ ticket }), o);
   if (made.kind !== "credential") {
     return made;
   }
@@ -434,8 +471,9 @@ export async function loginSetPasskey(c: AuthClient, ticket: string): Promise<Se
 export async function pendingPasskey(
   c: AuthClient,
   ticket: string,
+  o?: PromptOptions,
 ): Promise<PasskeyEnrolmentOutcome> {
-  const made = await create(await c.pendingPasskeyBegin({ ticket }));
+  const made = await create(() => c.pendingPasskeyBegin({ ticket }), o);
   if (made.kind !== "credential") {
     return made;
   }
@@ -447,8 +485,8 @@ export async function pendingPasskey(
  * An assertion from one of the signed-in user's passkeys, as the proof removeTOTP,
  * removePasskey, passkeyRegisterBegin and registerPasskey take; the server spends it once.
  */
-export async function passkeyProof(c: AuthClient): Promise<PasskeyProofOutcome> {
-  const got = await get(await c.stepUpPasskeyBegin());
+export async function passkeyProof(c: AuthClient, o?: PromptOptions): Promise<PasskeyProofOutcome> {
+  const got = await get(() => c.stepUpPasskeyBegin(), o);
   if (got.kind !== "credential") {
     return got;
   }
@@ -462,8 +500,9 @@ export async function passkeyProof(c: AuthClient): Promise<PasskeyProofOutcome> 
 export async function registerPasskey(
   c: AuthClient,
   proof?: SecondFactorProof,
+  o?: PromptOptions,
 ): Promise<RegisterOutcome> {
-  const made = await create(await c.passkeyRegisterBegin(proof));
+  const made = await create(() => c.passkeyRegisterBegin(proof), o);
   if (made.kind !== "credential") {
     return made;
   }
@@ -482,8 +521,9 @@ export async function registerPasskey(
 export async function signUpWithPasskey(
   c: AuthClient,
   r: RegisterPasskeyBeginRequest,
+  o?: PromptOptions,
 ): Promise<PasskeyEnrolmentOutcome> {
-  const made = await create(await c.registerPasskeyBegin(r));
+  const made = await create(() => c.registerPasskeyBegin(r), o);
   if (made.kind !== "credential") {
     return made;
   }
@@ -491,8 +531,9 @@ export async function signUpWithPasskey(
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
 }
 
-export async function stepUpWithPasskey(c: AuthClient): Promise<StepUpOutcome> {
-  const got = await get(await c.stepUpPasskeyBegin());
+/** Re-authenticates the signed-in user with a passkey for a recent-sign-in check. */
+export async function stepUpWithPasskey(c: AuthClient, o?: PromptOptions): Promise<StepUpOutcome> {
+  const got = await get(() => c.stepUpPasskeyBegin(), o);
   if (got.kind !== "credential") {
     return got;
   }

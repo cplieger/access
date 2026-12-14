@@ -186,16 +186,16 @@ func inventory(t *testing.T) []inventoryRow {
 	e.createUser(t, "root", access.RoleAdmin)
 	e.createUser(t, "alice", access.RoleUser)
 	alice := e.user(t, "alice")
-	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
+	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
 	}
-	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
+	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
 	cookie := e.cookie(signed.Token)
 	principal := e.principal(t, cookie)
-	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
+	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}

@@ -57,7 +57,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 			if !r.RequireSecondFactor {
 				return nil, nil, nil
 			}
-			return s.stagePassword(ctx, tx, r, &entry, u, hash)
+			return s.stagePassword(ctx, tx, r, c.Host, &entry, u, hash)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
@@ -107,8 +107,8 @@ func (s *Service) verifyOnce(ctx context.Context, text string, hash access.Hash)
 // stagePassword is SetCredentialPassword's replacement under the rule,
 // inside its Update: a NextEnrol ticket of entry's origin holding hash,
 // with the methods ticketMethods gives u, or its refusal.
-func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, NextEnrol, false)
+func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, host string, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, host, NextEnrol, false)
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}

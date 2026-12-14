@@ -44,7 +44,7 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // ticket, which only a held place allows: full is the refusal of that
 // place's reservation, answered before the spend. reenabled is
 // resetFailures' answer.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, host string, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	switch {
 	case err != nil:
@@ -55,7 +55,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
 		return nil, nil, false, err
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, NextSetCredential, false)
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, host, NextSetCredential, false)
 	switch {
 	case err != nil:
 		return nil, nil, false, err

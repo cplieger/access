@@ -715,3 +715,174 @@ describe("toCreationOptions and toRequestOptions", () => {
     expect(parseRequestOptionsFromJSON).toHaveBeenCalledWith({ challenge: "AA" });
   });
 });
+
+// WebAuthn Level 3 §5.1.3 and §5.1.4: an aborted signal ends create() and get() with an
+// AbortError, and a signal already aborted makes them reject before any prompt.
+describe("every passkey prompt takes a signal", () => {
+  type Prompt = (s: ReturnType<typeof fakeServer>, o: { signal: AbortSignal }) => Promise<unknown>;
+  const ticket = "t-1";
+  const prompts: readonly (readonly [string, "get" | "create", string, string | null, Prompt])[] = [
+    [
+      "signInWithPasskey",
+      "get",
+      "/api/auth/login/passkey/begin",
+      "/api/auth/login/passkey/finish",
+      (s, o) => signInWithPasskey(s.client, o),
+    ],
+    [
+      "loginSecondPasskey",
+      "get",
+      "/api/auth/login/second-passkey/begin",
+      "/api/auth/login/second-passkey/finish",
+      (s, o) => loginSecondPasskey(s.client, ticket, o),
+    ],
+    [
+      "loginSetPasskey",
+      "create",
+      "/api/auth/login/set-passkey/begin",
+      "/api/auth/login/set-passkey/finish",
+      (s, o) => loginSetPasskey(s.client, ticket, o),
+    ],
+    [
+      "pendingPasskey",
+      "create",
+      "/api/auth/pending/passkey/begin",
+      "/api/auth/pending/passkey/finish",
+      (s, o) => pendingPasskey(s.client, ticket, o),
+    ],
+    [
+      "passkeyProof",
+      "get",
+      "/api/auth/stepup/passkey/begin",
+      null,
+      (s, o) => passkeyProof(s.client, o),
+    ],
+    [
+      "registerPasskey",
+      "create",
+      "/api/auth/passkeys/begin",
+      "/api/auth/passkeys/finish",
+      (s, o) => registerPasskey(s.client, undefined, o),
+    ],
+    [
+      "signUpWithPasskey",
+      "create",
+      "/api/auth/register/passkey/begin",
+      "/api/auth/register/passkey/finish",
+      (s, o) => signUpWithPasskey(s.client, { username: "carol" }, o),
+    ],
+    [
+      "stepUpWithPasskey",
+      "get",
+      "/api/auth/stepup/passkey/begin",
+      "/api/auth/stepup/passkey/finish",
+      (s, o) => stepUpWithPasskey(s.client, o),
+    ],
+  ];
+
+  for (const [name, leg, begin, finish, prompt] of prompts) {
+    const server = () =>
+      fakeServer({
+        [`POST ${begin}`]: leg === "get" ? request : creation,
+        ...(finish === null ? {} : { [`POST ${finish}`]: refusal(400, "auth_ceremony_invalid") }),
+      });
+    const authenticator = (impl: (o: CredentialCreationOptions) => Promise<unknown>) => {
+      const f = vi.fn(impl);
+      vi.spyOn(navigator.credentials, leg).mockImplementation(f as never);
+      return f;
+    };
+
+    it(`${name}: an aborted signal sends no begin and opens no prompt`, async () => {
+      bareplatform();
+      const ask = authenticator(attests);
+      const s = server();
+      expect(await prompt(s, { signal: AbortSignal.abort() })).toEqual({ kind: "cancelled" });
+      expect(s.sent).toEqual([]);
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it(`${name}: an abort during the prompt answers cancelled and sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      const ask = authenticator(
+        (o) =>
+          new Promise((_, reject) => {
+            o.signal?.addEventListener("abort", () => {
+              reject(new DOMException("aborted", "AbortError"));
+            });
+            abort.abort();
+          }),
+      );
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+      const arg = ask.mock.calls[0]?.[0] as CredentialCreationOptions;
+      expect(arg.signal).toBe(abort.signal);
+      expect(JSON.stringify(s.sent[0]?.body ?? null)).not.toContain("signal");
+    });
+
+    it(`${name}: a signal aborted as the prompt resolves sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(() => {
+        abort.abort();
+        return leg === "get" ? resolves() : attests();
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    it(`${name}: a live signal goes to the prompt and the ceremony finishes`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      const ask = authenticator(leg === "get" ? resolves : attests);
+      const s = server();
+      await prompt(s, { signal: abort.signal });
+      expect((ask.mock.calls[0]?.[0] as CredentialCreationOptions).signal).toBe(abort.signal);
+      expect(s.sent.map((x) => x.route)).toEqual(
+        finish === null ? [`POST ${begin}`] : [`POST ${begin}`, `POST ${finish}`],
+      );
+    });
+  }
+});
+
+// Chromium rejects a ceremony on a page with a certificate error with this NotAllowedError
+// (authentication_credentials_container.cc, CERTIFICATE_ERROR); WebAuthn names an origin
+// refusal SecurityError.
+describe("Chromium's certificate refusal", () => {
+  const certificate = (): Promise<unknown> =>
+    Promise.reject(
+      new DOMException(
+        "WebAuthn is not supported on sites with TLS certificate errors.",
+        "NotAllowedError",
+      ),
+    );
+
+  it("answers failed SecurityError on the get and create legs", async () => {
+    bareplatform();
+    credentialsGet(certificate);
+    credentialsCreate(certificate);
+    const s = fakeServer({
+      "POST /api/auth/login/passkey/begin": request,
+      "POST /api/auth/passkeys/begin": creation,
+    });
+    const want = { kind: "failed", error: "SecurityError" };
+    expect(await signInWithPasskey(s.client)).toEqual(want);
+    expect(await registerPasskey(s.client)).toEqual(want);
+  });
+
+  it("leaves every other NotAllowedError cancelled", async () => {
+    bareplatform();
+    const other = [
+      "The operation either timed out or was not allowed.",
+      "WebAuthn is not supported on sites with TLS certificate errors",
+      "webauthn is not supported on sites with tls certificate errors.",
+    ];
+    for (const message of other) {
+      credentialsGet(() => Promise.reject(new DOMException(message, "NotAllowedError")));
+      const s = fakeServer({ "POST /api/auth/login/passkey/begin": request });
+      expect(await signInWithPasskey(s.client)).toEqual({ kind: "cancelled" });
+    }
+  });
+});

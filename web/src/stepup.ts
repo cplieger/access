@@ -35,6 +35,8 @@ export interface StepUpOptions {
   readonly redirect?: string;
   /** Default location.assign. */
   readonly navigate?: (url: string) => void;
+  /** Ends a passkey step-up's prompt, as stepUpWithPasskey's does. */
+  readonly signal?: AbortSignal;
 }
 
 export type StepUpResult<T> =
@@ -118,7 +120,7 @@ export async function withStepUp<T>(
       return res.ok ? retry() : { kind: "step-up-failed", error: res };
     }
     case "passkey": {
-      const out = await stepUpWithPasskey(c);
+      const out = await stepUpWithPasskey(c, o.signal === undefined ? {} : { signal: o.signal });
       switch (out.kind) {
         case "stepped-up":
           return retry();

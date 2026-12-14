@@ -34,6 +34,7 @@ export {
 export type {
   DOMExceptionName,
   PasskeyProofOutcome,
+  PromptOptions,
   PasskeySignInOutcome,
   RegisterOutcome,
   SecondPasskeyOutcome,

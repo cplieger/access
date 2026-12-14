@@ -81,9 +81,9 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
 			if !a.viaTemporary {
-				return s.pendAt(ctx, tx, r, u, a.res.Trusted())
+				return s.pendAt(ctx, tx, r, u, c.Host, a.res.Trusted())
 			}
-			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, a, u, &temporary, full)
+			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, c.Host, a, u, &temporary, full)
 			reenabled = cleared
 			return entry, refused, err
 		},

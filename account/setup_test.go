@@ -43,7 +43,7 @@ func setupToken(t testing.TB, svc *account.Service) access.Secret {
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
 	Direct:    true,
-	Host:      "nas.lan:8374",
+	Host:      "app.example.com:8374",
 	UserAgent: "test-agent",
 	Secure:    true,
 }

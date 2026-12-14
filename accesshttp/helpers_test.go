@@ -341,7 +341,7 @@ func completed(out account.LoginResult, err error) (account.SignedIn, error) {
 // session cookie.
 func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 	t.Helper()
-	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)}))
+	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}

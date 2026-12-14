@@ -88,7 +88,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
 	err = s.update(ctx, func(tx Tx) error {
 		var countErr error
-		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, entry, ref)
+		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, c.Host, entry, ref)
 		return countErr
 	})
 	if s.hooks.codeCounted != nil {
@@ -142,7 +142,7 @@ func clearRecoveryIn(ctx context.Context, tx Tx, u *access.User, m *recoveryMatc
 // stored code (none ends the ticket), one count on ref, and the NextEnrol
 // set a match moves to, decided here so the match asks Rules.MethodUsable
 // nothing more.
-func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, entry *pending, ref FailureRef) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, host string, entry *pending, ref FailureRef) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	u, err := s.ticketUserIn(ctx, tx, entry)
 	if err != nil {
 		return recoveryMatch{}, nil, err
@@ -158,7 +158,7 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, entry *
 		return recoveryMatch{}, nil, err
 	}
 	m.hash = rec.Hash
-	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, NextEnrol, false)
+	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, host, NextEnrol, false)
 	return m, refused, err
 }
 

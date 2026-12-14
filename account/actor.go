@@ -7,8 +7,9 @@ import (
 // Client is what the transport knows about the caller, as data.
 type Client struct {
 	// Host is the request's Host header (r.Host) as the transport received
-	// it, port included; only the setup rule reads it. Empty when the
-	// transport has none.
+	// it, port included: the setup rule reads it, and a passkey is offered
+	// only where it is the relying party ID or a name under it. Empty when
+	// the transport has none.
 	Host      string
 	UserAgent string        // sanitised and capped before storage
 	Device    access.Secret // the device cookie as presented; zero when absent
