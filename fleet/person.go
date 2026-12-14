@@ -3,17 +3,11 @@ package fleet
 import (
 	"context"
 	"net/http"
-	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/fleet/internal/policy"
 	"github.com/cplieger/go/httpwire"
 )
-
-// fullSignInActions are the person-only actions that need a recent full
-// sign-in: the security standard's rule 4.2 (how anyone signs in, who the
-// app believes a client is, where a secret goes) and rule 3.4 (rotating a
-// key), as account.Service.RotateAPIKey requires.
-var fullSignInActions = []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate"}
 
 var _ httpwire.PersonGuard = (*Guard)(nil)
 
@@ -32,7 +26,7 @@ func (g *Guard) Person(ctx context.Context, action string) error {
 	}
 	e, refused := access.NewError(access.CodePersonRequired, "", nil), true
 	if x.p.IsSession() {
-		e, refused = g.stepUp(ctx, &x.p, slices.Contains(fullSignInActions, action))
+		e, refused = g.stepUp(ctx, &x.p, policy.FullSignIn(action))
 	}
 	if !refused {
 		return nil

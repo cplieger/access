@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/access/fleet.svg)](https://pkg.go.dev/github.com/cplieger/access/fleet) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/access?filename=fleet%2Fgo.mod)](https://github.com/cplieger/access/blob/dev/fleet/go.mod)
 
-access/fleet guards a Go app's [httpwire](https://github.com/cplieger/go/tree/main/httpwire) API table with access. Each row admits the sessions and API keys that access's gate admits for it.
+access/fleet guards a Go app's [httpwire](https://github.com/cplieger/go/tree/main/httpwire) API table with access. Each row admits the sessions and API keys that access's gate admits for it. A write's origin is checked by httpserver's gate, which checks only a write carrying the session cookie, so an API key write and a write under `Config.Bypass` get no origin check ([Cross-origin writes](https://github.com/cplieger/access/blob/dev/docs/fleet.md#cross-origin-writes)).
 
 It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/main/errcode), and on their own dependencies as `go.mod` lists them. It is licensed under Apache-2.0.
 
@@ -44,7 +44,7 @@ api, err := httpwire.New(table, bindings,
 	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
 ```
 
-`ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `fleet.Specs()`.
+`ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `fleet.Specs()`. Serve `api` behind httpserver's `HTTPSGate`, whose `GateConfig.CredentialNames` answers `api.CredentialNames()` merged with your own names.
 
 In a test, `fleettest.Guard(t, "notify")` is a guard over fixture accounts, `fleettest.Credentials(t, "notify")` presents each of them, and `fleettest.Expect` is the code the guard answers each one on a row. httpwire's access matrix serves every row of your table as each credential and holds each answer to `Expect`:
 

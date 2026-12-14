@@ -27,7 +27,8 @@ import (
 )
 
 // fixtureAccount is one of the accounts Guard stores, each with a session
-// past its recent sign-in and one within it.
+// past its recent sign-in, one that stepped up by a code since and one
+// that signed in in full within it.
 type fixtureAccount struct {
 	name  string
 	role  access.Role
@@ -49,11 +50,10 @@ const (
 
 // Guard is a fleet.Guard with the gate's default Allow and scopes as
 // Config.Scopes, over an in-memory store holding an owner, an admin and a
-// user, each with a session past its recent sign-in and one within it,
-// and the admin's keys holding every scope, none, and every scope but
-// expired: the accounts Credentials presents, given the same scopes. It
-// fails t on scopes fleet.New refuses; its account service stops at t's
-// cleanup.
+// user, each with the three sessions of fixtureAccount, and the admin's
+// keys holding every scope, none, and every scope but expired: the
+// accounts Credentials presents, given the same scopes. It fails t on
+// scopes fleet.New refuses; its account service stops at t's cleanup.
 func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 	t.Helper()
 	ctx := t.Context()
@@ -73,8 +73,9 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 		if a.name == "admin" {
 			admin = u.ID
 		}
-		addSession(ctx, t, store, u.ID, a.name+" session", now.Add(-time.Hour))
-		addSession(ctx, t, store, u.ID, a.name+" session, recent", now)
+		addSession(ctx, t, store, u.ID, a.name+" session", now.Add(-time.Hour), time.Time{})
+		addSession(ctx, t, store, u.ID, a.name+" session, stepped up", now.Add(-time.Hour), now)
+		addSession(ctx, t, store, u.ID, a.name+" session, recent", now, time.Time{})
 	}
 	addKey(ctx, t, store, admin, keyAll, scopes, time.Time{})
 	addKey(ctx, t, store, admin, keyNone, nil, time.Time{})
@@ -88,10 +89,11 @@ func Guard(t testing.TB, scopes ...string) *fleet.Guard {
 
 // Credentials are one httpwiretest.Credential per principal of a Guard
 // built with the same scopes: no credential; the owner's, the admin's and
-// the user's sessions, Session past their recent sign-in and SessionRecent
-// within it, each holding every scope, as the default Allow passes a
-// session; a Key holding every scope and one holding none; and the
-// expired key, KeyInvalid. It fails t on scopes fleet.New refuses.
+// the user's sessions, Session past their recent sign-in, SessionStepUp
+// stepped up by a code since and SessionRecent signed in in full within
+// it, each holding every scope, as the default Allow passes a session; a
+// Key holding every scope and one holding none; and the expired key,
+// KeyInvalid. It fails t on scopes fleet.New refuses.
 func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 	t.Helper()
 	vocab, err := policy.Scopes(scopes)
@@ -102,6 +104,7 @@ func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 	for _, a := range fixtureAccounts {
 		out = append(out,
 			sessionCredential(a.name+" session", httpwiretest.Session, vocab),
+			sessionCredential(a.name+" session, stepped up", httpwiretest.SessionStepUp, vocab),
 			sessionCredential(a.name+" session, recent", httpwiretest.SessionRecent, vocab))
 	}
 	return append(out,
@@ -114,8 +117,9 @@ func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 // c, for the Credentials of its scopes, in the order the Guard decides: a
 // key's scopes against the Scope of the gate row fleet decides the row by,
 // a kind the row does not take, then a session's recent sign-in on a
-// RecentAuth row or a PersonOnly row listing PersonActions, which Person
-// decides. A session passes every Scope, as the gate's default Allow does.
+// RecentAuth row and, on a PersonOnly row, for each of its PersonActions,
+// which Person decides. A session passes every Scope, as the gate's
+// default Allow does.
 func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 	a := ep.Access
 	row, ok := policy.RowOf(a)
@@ -135,15 +139,38 @@ func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
 		case !row.Keys:
 			code = access.CodePersonRequired
 		}
-	case httpwiretest.Session, httpwiretest.SessionRecent:
+	case httpwiretest.Session, httpwiretest.SessionStepUp, httpwiretest.SessionRecent:
 		switch {
 		case !row.Sessions:
 			code = access.CodeKeyRequired
-		case c.Kind == httpwiretest.Session && (a.RecentAuth || a.PersonOnly && len(ep.PersonActions) > 0):
+		case !passes(c.Kind, a.RecentAuth) || a.PersonOnly && slices.ContainsFunc(ep.PersonActions, func(action string) bool {
+			return !passes(c.Kind, personRecency(action))
+		}):
 			code = access.CodeRecentAuthRequired
 		}
 	}
 	return errcode.Code(code)
+}
+
+// passes reports whether a session credential of kind passes a recent
+// sign-in of form r, the zero form asking none.
+func passes(kind httpwiretest.CredentialKind, r httpwire.Recency) bool {
+	switch kind {
+	case httpwiretest.SessionRecent:
+		return true
+	case httpwiretest.SessionStepUp:
+		return r != httpwire.RecentFullSignIn
+	default:
+		return r == 0
+	}
+}
+
+// personRecency is the recent sign-in the Guard's Person asks for action.
+func personRecency(action string) httpwire.Recency {
+	if policy.FullSignIn(action) {
+		return httpwire.RecentFullSignIn
+	}
+	return httpwire.RecentStepUp
 }
 
 var _ httpwiretest.Expect = Expect
@@ -185,13 +212,14 @@ func present(add func(*http.Request)) func(*http.Request) *http.Request {
 	}
 }
 
-// addSession stores user's session signed in at authTime and last active
-// a minute ago, so neither of its timeouts has run.
-func addSession(ctx context.Context, t testing.TB, store *accesstest.MemStore, user int64, name string, authTime time.Time) {
+// addSession stores user's session signed in at authTime, stepped up by a
+// code at stepUp (zero for never) and last active a minute ago, so neither
+// of its timeouts has run.
+func addSession(ctx context.Context, t testing.TB, store *accesstest.MemStore, user int64, name string, authTime, stepUp time.Time) {
 	t.Helper()
 	s := &access.Session{
 		ID: secret("session id " + name)[:32], UserID: user, TokenHash: access.SessionHash(secret(name)),
-		AuthMethod: access.MethodPassword, CreatedAt: authTime, LastActivity: time.Now().Add(-time.Minute), AuthTime: authTime,
+		AuthMethod: access.MethodPassword, CreatedAt: authTime, LastActivity: time.Now().Add(-time.Minute), AuthTime: authTime, StepUpTime: stepUp,
 	}
 	if err := store.CreateSession(ctx, s); err != nil {
 		t.Fatalf("fleettest: Guard: %v", err)

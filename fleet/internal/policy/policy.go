@@ -18,6 +18,16 @@ const (
 	SchemeKey     = "key"
 )
 
+// fullSignInActions are the person-only actions that need a recent full
+// sign-in: the security standard's rule 4.2 (how anyone signs in, who the
+// app believes a client is, where a secret goes) and rule 3.4 (rotating a
+// key), as account.Service.RotateAPIKey requires.
+var fullSignInActions = []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate"}
+
+// FullSignIn reports whether the person-only action needs a recent full
+// sign-in, which a step-up by a code alone does not give.
+func FullSignIn(action string) bool { return slices.Contains(fullSignInActions, action) }
+
 // maxScopes bounds a scope vocabulary, since a Guard's Shapes answer every
 // subset of it for each of a session and a key: 2^n shapes each.
 const maxScopes = 12
@@ -58,9 +68,7 @@ type Row struct {
 // row, which reads no credential. The gate class follows the kinds the
 // row takes: a Scoped row naming one scheme is a Session or Key gate row,
 // and a row taking no key is a Session gate row, so the gate refuses a key
-// there before it records the key's use. The gate row is a GET, so the
-// gate runs none of its own cross-origin check: httpserver's listener
-// gates make the one check for every row.
+// there before it records the key's use.
 func RowOf(a httpwire.Access) (Row, bool) {
 	if a.Class == httpwire.Public {
 		return Row{}, false
@@ -68,6 +76,10 @@ func RowOf(a httpwire.Access) (Row, bool) {
 	// Every served row names a scheme, but httpwire.Derive asks the guard's
 	// codes for a row's PersonActions with an Access naming none.
 	every := len(a.Schemes) == 0
+	// A GET gate row, so the gate makes none of its own cross-origin check
+	// and a Guard makes none: an app's httpserver gate checks a write that
+	// carries the session cookie, and docs/fleet.md names the writes no
+	// layer checks.
 	row := Row{
 		Scope:    a.Scope,
 		Gate:     gate.Route{Name: "row", Method: http.MethodGet, Path: "/{$}", Scope: a.Scope, Passive: a.Passive},

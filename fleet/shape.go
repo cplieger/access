@@ -58,7 +58,7 @@ func (*Guard) Admits(s httpwire.Shape, a httpwire.Access) bool {
 	switch {
 	case !ok:
 		return true
-	case a.RecentAuth:
+	case a.RecentAuth != 0:
 		return false
 	}
 	var takes bool

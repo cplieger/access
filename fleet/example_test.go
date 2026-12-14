@@ -21,8 +21,8 @@ import (
 var openapiJSON = []byte(`{"openapi":"3.1.0"}`)
 
 // ExampleNew guards a table of a Session row and a Key row, which only a
-// key holding the notify scope may call, and serves the Key row a request
-// carrying no credential.
+// key holding the notify scope may call, and serves the Session row a
+// request carrying no credential.
 func ExampleNew() {
 	accounts, stop := exampleAccounts()
 	defer stop()
@@ -50,7 +50,7 @@ func ExampleNew() {
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) })))
 
 	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "https://example.com/api/notify", http.NoBody))
+	api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://example.com/api/me", http.NoBody))
 	env := must(httpwire.DecodeEnvelope(rec.Body.Bytes()))
 	fmt.Println(rec.Code, env.Code)
 	// Output: 401 auth_required

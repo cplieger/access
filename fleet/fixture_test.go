@@ -311,20 +311,21 @@ var (
 var rows = []row{
 	{"open.read", "/open", httpwire.Access{Class: httpwire.Public}},
 	{"me.read", "/me", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly}},
-	{"me.recent", "/me/recent", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, RecentAuth: true}},
+	{"me.recent", "/me/recent", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, RecentAuth: httpwire.RecentStepUp}},
+	{"me.full", "/me/full", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, RecentAuth: httpwire.RecentFullSignIn}},
 	{"me.passive", "/me/passive", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, Passive: true}},
 	{"me.keyed", "/me/keyed", httpwire.Access{Class: httpwire.Session, Schemes: keyOnly}},
 	{"security.read", "/security", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true}},
 	{"roles.read", "/roles", httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, Scope: scopeAdmin}},
 	{"feed.read", "/feed", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly}},
-	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: true}},
+	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: httpwire.RecentStepUp}},
 	{"feed.cookie", "/feed/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly}},
 	{"exports.read", "/exports", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, Scope: scopeWrite}},
 	{"exports.cookie", "/exports/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly, Scope: scopeWrite}},
 	{"items.read", "/items", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeRead}},
 	{"items.admin", "/items/admin", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin}},
-	{"keys.permit", "/keys/permit", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin, RecentAuth: true}},
-	{"jobs.start", "/jobs", httpwire.Access{Class: httpwire.Scoped, Schemes: keyOnly, Scope: scopeWrite}},
+	{"keys.permit", "/keys/permit", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin, RecentAuth: httpwire.RecentStepUp}},
+	{"jobs.run", "/jobs", httpwire.Access{Class: httpwire.Scoped, Schemes: keyOnly, Scope: scopeWrite}},
 	{"drafts.read", "/drafts", httpwire.Access{Class: httpwire.Scoped, Schemes: sessionOnly, Scope: scopeWrite}},
 }
 
@@ -399,6 +400,12 @@ func (f *fixture) do(t *testing.T, path string, c credential) *httptest.Response
 	rec := httptest.NewRecorder()
 	f.api.ServeHTTP(rec, r)
 	return rec
+}
+
+// gated is t's context marked as passed by httpserver's gate, which an
+// httpwire table with a cookie scheme requires of every write.
+func gated(t *testing.T) context.Context {
+	return httpserver.WithTestAuthority(t.Context(), "example.com")
 }
 
 // syncBuffer is a log sink safe for the gate's and the service's

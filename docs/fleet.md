@@ -20,7 +20,14 @@ Give the table `guard.Schemes()` as `Table.Schemes`. It names two schemes: `flee
 
 Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It holds every code the guard can answer, each with access's status, access's message as the remediation and access's retry delay. Each one is marked as having had no effect and as answered before any lookup, because the guard refuses before anything runs.
 
-The guard makes no cross-origin check of its own. httpwire checks every write that carries the session cookie before the guard runs. Pass `httpwire.WithOrigins` the strings of the origins `account.Service.Origins` answers, so a write without `Sec-Fetch-Site` may come from the origins your sign-in routes admit.
+## Cross-origin writes
+
+The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port, with a `GateConfig.CredentialNames` that answers `api.CredentialNames()` merged with your own names. For a table holding `fleet.SchemeSession`, that names the session cookie. The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. httpwire answers `internal_not_run` to a write of such a table that no gate passed.
+
+Two kinds of write carry no session cookie, so the gate does not check them, where access's own gate checks every write on a row that takes a session:
+
+- An API key write gets no origin check. A browser never attaches a key by itself, so a page on another site cannot make it send one.
+- A write under `access.Config.Bypass` gets no origin check either, and the bypass admits every request as its admin. What stops a page on another site is httpwire's `Account-Expect` rule. A write by a session principal, the bypass included, must name its account in that header, or it is answered 409 `account_mismatch` before the handler runs. A page on another site cannot send the header without a CORS preflight, which your app does not answer. Keep `Config.Bypass` off on any instance that a browser which also visits other sites can reach.
 
 ## How a row is decided
 
@@ -36,7 +43,7 @@ So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of call
 
 Every row but a `Public` one also answers the refusals of a credential the `Authenticator` refuses, listed in [The classes](gate.md#the-classes): `auth_required`, `auth_session_expired`, `auth_key_invalid`, `auth_invalid_credentials`, `auth_https_required`, `auth_bad_request` and `auth_unavailable`. A row with `Passive` set reads the session without counting the request as activity.
 
-On a `RecentAuth` row, a session past the recent sign-in window of [`account.Rules`](configuration.md#rules) is refused with 403 `auth_recent_auth_required`. A key is never asked for a recent sign-in.
+On a row whose `RecentAuth` is `httpwire.RecentStepUp`, a session that has neither signed in nor stepped up within the recent sign-in window of [`account.Rules`](configuration.md#rules) is refused with 403 `auth_recent_auth_required`. On a `httpwire.RecentFullSignIn` row only a full sign-in counts, and the refusal carries the reason `full_sign_in`. A key is never asked for a recent sign-in.
 
 The bypass principal of `access.Config.Bypass` passes only where the gate's class table admits it. That is a row that takes a session and a key, where `Allow` passes it, and never a recent sign-in. A custom verifier's principal is refused, with the gate's own code where its class refuses it and with `auth_forbidden` elsewhere.
 
@@ -50,7 +57,9 @@ An admitted request runs as one httpwire principal:
 - An API key is the credential `key:<key ID>`.
 - The bypass is the session credential `bypass:admin`, by the session scheme.
 
-A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint.
+A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint. The hint is derived from the account's user ID and is no secret: it reaches only that account's own client.
+
+An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked.
 
 `guard.Shape` gives a principal's kind and the scopes from `Scopes` that `Allow` passes for it. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of `Scopes`. That is why `Scopes` holds at most 12.
 
@@ -72,13 +81,13 @@ httpwire answers some refusals itself, without asking the guard, and your app re
 
 The `fleet/fleettest` package builds the guard and the credentials for your table's tests. Pass both the same scopes, the ones your rows name.
 
-`fleettest.Guard(t, scopes...)` is a guard with the default `Allow` over an in-memory store. The store holds an owner, an admin and a user. Each has a session that signed in an hour ago and one that signed in now. The admin also has three keys. One holds every scope, one holds none, and one holds every scope and has expired. The guard logs to the test's output, and its account service stops when the test ends.
+`fleettest.Guard(t, scopes...)` is a guard with the default `Allow` over an in-memory store. The store holds an owner, an admin and a user. Each has three sessions: one that signed in an hour ago, one that signed in an hour ago and stepped up by an authenticator-app code now, and one that signed in now. The admin also has three keys. One holds every scope, one holds none, and one holds every scope and has expired. The guard logs to the test's output, and its account service stops when the test ends.
 
-`fleettest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session, the two live keys and the expired key, which is the `KeyInvalid` credential.
+`fleettest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session as a `Session`, `SessionStepUp` or `SessionRecent` credential, the two live keys and the expired key, which is the `KeyInvalid` credential.
 
-`fleettest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it refuses the sessions that signed in an hour ago with `auth_recent_auth_required` where the row sets `RecentAuth` or is person-only and lists actions, as the guard and its `Person` do.
+`fleettest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it gives `auth_recent_auth_required` as the guard and its `Person` do. The sessions that signed in an hour ago get it where the row sets `RecentAuth` or is person-only and lists actions. The stepped-up sessions get it where the row asks `RecentFullSignIn` or is person-only and lists one of the four full sign-in actions.
 
-Pass the three to httpwire's access matrix with your `table` and the options you build your API with. It serves every row of the table as each credential and holds each answer to `Expect`:
+Pass the three to httpwire's access matrix with your `table` and the options you build your API with. It serves every row of the table as each credential, each request marked as passed by httpserver's gate, and holds each answer to `Expect`:
 
 ```go
 httpwiretest.AccessMatrix(t, table, fleettest.Guard(t, scopes...), fleettest.Credentials(t, scopes...), fleettest.Expect,

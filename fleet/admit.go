@@ -26,11 +26,11 @@ const gateForbidden = "gate.forbidden"
 // Admit decides r on a row with Access a: Anonymous on a Public row, with
 // no credential read; else access's gate, whose class follows the kinds
 // the row takes, then auth_key_required for a session the row does not
-// take, Allow for a session on a session-only row with a Scope, and on a
-// RecentAuth row the recent sign-in of any principal but a key. It admits
-// session:<ID>, key:<ID> and bypass:admin, refuses a custom verifier's
-// principal with the gate's code where its class refuses it, else
-// auth_forbidden, and names a refused session's Account-Hint.
+// take, Allow on a session-only row's Scope, and on a RecentAuth row the
+// recent sign-in, full for RecentFullSignIn, of any principal but a key.
+// It admits session:<ID>, key:<ID> and bypass:admin, refuses a custom
+// verifier's principal with the gate's code or else auth_forbidden, and
+// names a refused session's Account-Hint.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -58,7 +58,7 @@ type admission struct {
 	refused  httpwire.Principal
 	admitted httpwire.Principal
 	row      policy.Row
-	recent   bool
+	recent   httpwire.Recency
 }
 
 type admissionKey struct{}
@@ -154,10 +154,10 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 		return access.NewError(access.CodeKeyRequired, "", nil), true
 	case row.Gate.Class == gate.Session && row.Scope != "" && !g.allow(*p, row.Scope):
 		return access.NewError(access.CodeForbidden, "", nil), true
-	case !ad.recent || k == key:
+	case ad.recent == 0 || k == key:
 		return access.Error{}, false
 	}
-	return g.stepUp(ctx, p, false)
+	return g.stepUp(ctx, p, ad.recent == httpwire.RecentFullSignIn)
 }
 
 // stepUp is the refusal of p by the account service's recent sign-in

@@ -1,6 +1,7 @@
 package fleet_test
 
 import (
+	"context"
 	"encoding/base64"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/cplieger/access/fleet"
 	"github.com/cplieger/access/gate"
 	"github.com/cplieger/go/errcode"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/httpwire"
 )
 
@@ -46,6 +48,7 @@ var tableWant = map[string][]errcode.Code{
 	"open.read":      {"", "", "", "", "", "", "", "", "", "", "", "", ""},
 	"me.read":        {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
 	"me.recent":      {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
+	"me.full":        {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
 	"me.passive":     {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
 	"me.keyed":       {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
 	"security.read":  {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
@@ -58,7 +61,7 @@ var tableWant = map[string][]errcode.Code{
 	"items.read":     {ar, "", "", "", "", "", "", sc, ki, se, fb, br, hr},
 	"items.admin":    {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, br, hr},
 	"keys.permit":    {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, br, hr},
-	"jobs.start":     {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
+	"jobs.run":       {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
 	"drafts.read":    {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
 }
 
@@ -137,9 +140,9 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 // a session, and it never passes a recent sign-in; a row taking no key is
 // a Session gate row.
 var bypassWant = map[string]errcode.Code{
-	"open.read": "", "me.read": pr, "me.recent": pr, "me.passive": pr, "me.keyed": pr, "security.read": pr, "roles.read": pr,
+	"open.read": "", "me.read": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.read": pr, "roles.read": pr,
 	"feed.read": kr, "feed.recent": kr, "feed.cookie": pr, "exports.read": kr, "exports.cookie": pr,
-	"items.read": "", "items.admin": "", "keys.permit": ra, "jobs.start": kr, "drafts.read": pr,
+	"items.read": "", "items.admin": "", "keys.permit": ra, "jobs.run": kr, "drafts.read": pr,
 }
 
 // TestAdmitBypass holds the bypass to the gate's class table, admitted as
@@ -226,7 +229,7 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 	a := rw.access
 	rt := gate.Route{Name: rw.name, Method: http.MethodGet, Path: rw.path, Scope: a.Scope}
 	switch {
-	case a.RecentAuth || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped,
+	case a.RecentAuth != 0 || a.Scope != "" && a.Class == httpwire.Session || len(a.Schemes) == 1 && a.Class == httpwire.Scoped,
 		a.Class == httpwire.Session && !slices.Contains(a.Schemes, fleet.SchemeSession),
 		a.Class == httpwire.Key && !slices.Contains(a.Schemes, fleet.SchemeKey):
 		return gate.Route{}, false
@@ -241,6 +244,63 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 	}
 	rt.Passive = a.Passive
 	return rt, true
+}
+
+// TestAdmitBypassWrite pins what stops a bypassed write from another site
+// on a Scoped POST row, which httpserver's gate passes since it carries no
+// session cookie: httpwire's Account-Expect rule, which every write by a
+// session principal must pass, and the Guard reports the bypass as one.
+// With no Account-Expect the row answers 409 account_mismatch and never
+// runs. With the bypass's own hint it runs, so the barrier is that a
+// browser cannot send the field cross-site without a CORS preflight, which
+// the app does not answer.
+func TestAdmitBypassWrite(t *testing.T) {
+	f := newFixture(t, setup{bypass: true})
+	hint := f.hintOf(t, "/items", credentialNamed("none"))
+	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ran *httpwire.Principal
+	write := func(ctx context.Context, _ call) (httpwire.None, error) {
+		ran = new(httpwire.PrincipalOf(ctx))
+		return httpwire.None{}, nil
+	}
+	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{{
+		Name: "items.write", Method: http.MethodPost, Path: "/items", Summary: "Write an item", Description: "Writes an item.",
+		Access: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeWrite},
+	}}}
+	table.Areas = areas(table.Endpoints)
+	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("items.write", write)},
+		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(keyRate),
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expect := range []bool{false, true} {
+		t.Run("Account-Expect "+strconv.FormatBool(expect), func(t *testing.T) {
+			ran = nil
+			r := httptest.NewRequestWithContext(gated(t), http.MethodPost, "https://example.com/api/items", http.NoBody)
+			r.Header.Set("Sec-Fetch-Site", "cross-site")
+			r.Header.Set("Origin", "https://other.example")
+			if expect {
+				r.Header.Set("Account-Expect", strconv.Quote(hint))
+			}
+			rec := httptest.NewRecorder()
+			api.ServeHTTP(rec, r)
+			env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
+			switch {
+			case !expect && (rec.Code != http.StatusConflict || env.Code != httpwire.CodeAccountMismatch || ran != nil):
+				t.Errorf("answered %d %s (ran %v), want 409 account_mismatch with the row not run", rec.Code, env.Code, ran != nil)
+			case expect && (ran == nil || ran.Credential() != "bypass:admin"):
+				t.Errorf("answered %d %s, want the row run as bypass:admin", rec.Code, env.Code)
+			}
+		})
+	}
 }
 
 // TestAdmitRefusedKeyUnused holds a key on a row that takes no key to a
@@ -352,8 +412,9 @@ func auditOf(c errcode.Code) string {
 
 // TestAdmitAuditOnce holds the answer of every row to every credential
 // and to the bypass to at most one audit event, of the kind auditOf gives
-// it; a gate.forbidden event names the refused principal, and the code
-// without its auth_ prefix as its reason.
+// it; a gate.forbidden event names the refused principal, and as its
+// reason full_sign_in for a RecentFullSignIn row's step-up refusal, as
+// access.RequireRecentFullAuth gives it, else the code without auth_.
 func TestAdmitAuditOnce(t *testing.T) {
 	f, b := newFixture(t, setup{}), newFixture(t, setup{bypass: true})
 	for _, rw := range rows {
@@ -378,7 +439,11 @@ func TestAdmitAuditOnce(t *testing.T) {
 					t.Fatalf("answered %q with events %+v, want one %s", want, f.audits, kind)
 				}
 				e := f.audits[0].event
-				if kind == "gate.forbidden" && (e.Reason != strings.TrimPrefix(string(want), "auth_") || !f.names(&e, c.name, bypass)) {
+				reason := strings.TrimPrefix(string(want), "auth_")
+				if want == ra && rw.access.RecentAuth == httpwire.RecentFullSignIn {
+					reason = "full_sign_in"
+				}
+				if kind == "gate.forbidden" && (e.Reason != reason || !f.names(&e, c.name, bypass)) {
 					t.Errorf("answered %q with %+v, which does not name %s with its reason", want, e, c.name)
 				}
 			})
@@ -422,6 +487,37 @@ func TestAdmitPassive(t *testing.T) {
 	f.do(t, "/me", credentialNamed("admin"))
 	if after := last(t); after == before {
 		t.Errorf("a row that is not Passive wrote no activity")
+	}
+}
+
+// TestAdmitRecency holds each RecentAuth form to access's check of it: a
+// step-up by a code passes RecentStepUp, only a full sign-in passes
+// RecentFullSignIn, whose refusal carries the reason full_sign_in.
+func TestAdmitRecency(t *testing.T) {
+	f := newFixture(t, setup{})
+	for _, c := range []struct {
+		path, cred   string
+		want, reason string
+	}{
+		{"/me/recent", "admin stepped", "", ""},
+		{"/me/full", "admin stepped", string(ra), "full_sign_in"},
+		{"/me/recent", "admin stale", string(ra), ""},
+		{"/me/full", "admin stale", string(ra), "full_sign_in"},
+		{"/me/full", "admin", "", ""},
+	} {
+		t.Run(c.path+" as "+c.cred, func(t *testing.T) {
+			rec := f.do(t, c.path, cookie(c.cred))
+			if c.want == "" {
+				if f.ran == nil {
+					t.Errorf("answered %d %s without running the row", rec.Code, rec.Body.String())
+				}
+				return
+			}
+			env, err := httpwire.DecodeEnvelope(rec.Body.Bytes())
+			if err != nil || string(env.Code) != c.want || env.Reason != c.reason || f.ran != nil {
+				t.Errorf("answered %d %s, want %s with reason %q and the row not run", rec.Code, rec.Body.String(), c.want, c.reason)
+			}
+		})
 	}
 }
 

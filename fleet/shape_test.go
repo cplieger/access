@@ -106,7 +106,7 @@ func TestAdmits(t *testing.T) {
 	anon := httpwire.Shape{Principal: httpwire.ShapeAnonymous}
 	for _, rw := range rows {
 		for _, c := range admittedShapes {
-			want := tableWant[rw.name][col[c.cred]] == "" && !rw.access.RecentAuth
+			want := tableWant[rw.name][col[c.cred]] == "" && rw.access.RecentAuth == 0
 			if got := f.guard.Admits(c.want, rw.access); got != want {
 				t.Errorf("%s: Admits(%s's shape) = %v, want %v", rw.name, c.cred, got, want)
 			}

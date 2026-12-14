@@ -19,10 +19,12 @@ func everyAccess() []httpwire.Access {
 	for _, class := range []httpwire.Class{httpwire.Public, httpwire.Session, httpwire.Key, httpwire.Scoped} {
 		for _, schemes := range schemeSets(class) {
 			for _, scope := range []string{"", "read"} {
-				for flags := range 8 {
-					a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: flags&1 != 0, PersonOnly: flags&2 != 0, Passive: flags&4 != 0}
-					if derivable(a) {
-						out = append(out, a)
+				for _, recent := range []httpwire.Recency{0, httpwire.RecentStepUp, httpwire.RecentFullSignIn} {
+					for flags := range 4 {
+						a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: recent, PersonOnly: flags&1 != 0, Passive: flags&2 != 0}
+						if derivable(a) {
+							out = append(out, a)
+						}
 					}
 				}
 			}
@@ -45,7 +47,7 @@ func schemeSets(class httpwire.Class) [][]string {
 func derivable(a httpwire.Access) bool {
 	switch {
 	case a.PersonOnly && a.Class != httpwire.Session,
-		a.Class == httpwire.Public && (a.RecentAuth || a.Passive || a.Scope != ""),
+		a.Class == httpwire.Public && (a.RecentAuth != 0 || a.Passive || a.Scope != ""),
 		a.Class == httpwire.Scoped && a.Scope == "",
 		a.Class == httpwire.Session && !a.PersonOnly && a.Scope != "":
 		return false
@@ -104,7 +106,7 @@ func wantCodes(a httpwire.Access) []access.Code {
 	if !sessions && class != httpwire.Key {
 		want = append(want, access.CodeKeyRequired)
 	}
-	if a.RecentAuth && sessions {
+	if a.RecentAuth != 0 && sessions {
 		want = append(want, access.CodeRecentAuthRequired)
 	}
 	return want

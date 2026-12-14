@@ -30,7 +30,7 @@ func codes(a httpwire.Access) []errcode.Code {
 	if row.Sessions && row.Gate.Class == gate.Session && row.Scope != "" {
 		can = append(can, access.CodeForbidden)
 	}
-	if a.RecentAuth && row.Sessions {
+	if a.RecentAuth != 0 && row.Sessions {
 		can = append(can, access.CodeRecentAuthRequired)
 	}
 	var out []errcode.Code

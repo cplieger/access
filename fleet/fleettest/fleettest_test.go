@@ -88,15 +88,14 @@ func catalog(t *testing.T) *httpwire.Catalog {
 	return c
 }
 
-// do serves ep as c over HTTPS, with the Account-Expect hint on a write.
+// do serves ep as c over HTTPS, on a request httpserver's gate passed,
+// with the Account-Expect hint on a write.
 func (k *kit) do(t *testing.T, ep *httpwire.Endpoint, c httpwiretest.Credential, hint string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := c.Apply(httptest.NewRequestWithContext(t.Context(), ep.Method, "https://example.com/api"+ep.Path, http.NoBody))
-	if ep.Method != http.MethodGet {
-		r.Header.Set("Sec-Fetch-Site", "same-origin")
-		if hint != "" {
-			r.Header.Set("Account-Expect", strconv.Quote(hint))
-		}
+	ctx := httpserver.WithTestAuthority(t.Context(), "example.com")
+	r := c.Apply(httptest.NewRequestWithContext(ctx, ep.Method, "https://example.com/api"+ep.Path, http.NoBody))
+	if ep.Method != http.MethodGet && hint != "" {
+		r.Header.Set("Account-Expect", strconv.Quote(hint))
 	}
 	k.ran = nil
 	rec := httptest.NewRecorder()
@@ -121,8 +120,8 @@ func derivable(t *testing.T, g *fleet.Guard) []httpwire.Access {
 	for _, class := range []httpwire.Class{httpwire.Public, httpwire.Session, httpwire.Key, httpwire.Scoped} {
 		for _, schemes := range [][]string{nil, {fleet.SchemeSession}, {fleet.SchemeKey}, {fleet.SchemeSession, fleet.SchemeKey}} {
 			for _, scope := range []string{"", "read", "admin"} {
-				for flags := range 8 {
-					a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: flags&1 != 0, PersonOnly: flags&2 != 0, Passive: flags&4 != 0}
+				for flags := range 12 {
+					a := httpwire.Access{Class: class, Schemes: schemes, Scope: scope, RecentAuth: httpwire.Recency(flags % 3), PersonOnly: flags&4 != 0, Passive: flags&8 != 0}
 					var named []httpwire.Scheme
 					for _, s := range g.Schemes() {
 						if slices.Contains(schemes, s.Name) {
@@ -140,26 +139,31 @@ func derivable(t *testing.T, g *fleet.Guard) []httpwire.Access {
 	return out
 }
 
-// kitRows is a GET row of every derivable Access, then three writes
-// listing key_rotate: a PersonOnly one with RecentAuth, a PersonOnly one
-// without, and a Session one, whose handler would decide the action
-// itself.
+// kitRows is a GET row of every derivable Access, then four writes: a
+// PersonOnly one listing key_rotate with RecentAuth and one without, a
+// PersonOnly one listing admin_account, which a step-up by a code passes,
+// and a Session one listing key_rotate, whose handler would decide the
+// action itself.
 func kitRows(t *testing.T, g *fleet.Guard) []httpwire.Endpoint {
 	t.Helper()
 	accesses := derivable(t, g)
 	checkCoverage(t, accesses)
-	rows := make([]httpwire.Endpoint, 0, len(accesses)+3)
+	rows := make([]httpwire.Endpoint, 0, len(accesses)+4)
 	for i, a := range accesses {
 		rows = append(rows, endpoint(i, http.MethodGet, a))
 	}
 	session := []string{fleet.SchemeSession}
-	for _, a := range []httpwire.Access{
-		{Class: httpwire.Session, Schemes: session, PersonOnly: true, RecentAuth: true},
-		{Class: httpwire.Session, Schemes: session, PersonOnly: true},
-		{Class: httpwire.Session, Schemes: session},
+	for _, w := range []struct {
+		action string
+		a      httpwire.Access
+	}{
+		{"key_rotate", httpwire.Access{Class: httpwire.Session, Schemes: session, PersonOnly: true, RecentAuth: httpwire.RecentStepUp}},
+		{"key_rotate", httpwire.Access{Class: httpwire.Session, Schemes: session, PersonOnly: true}},
+		{"admin_account", httpwire.Access{Class: httpwire.Session, Schemes: session, PersonOnly: true}},
+		{"key_rotate", httpwire.Access{Class: httpwire.Session, Schemes: session}},
 	} {
-		ep := endpoint(len(rows), http.MethodPost, a)
-		ep.PersonActions = []string{"key_rotate"}
+		ep := endpoint(len(rows), http.MethodPost, w.a)
+		ep.PersonActions = []string{w.action}
 		rows = append(rows, ep)
 	}
 	return rows
@@ -177,8 +181,8 @@ func TestExpect(t *testing.T) {
 	for _, c := range creds {
 		kinds[c.Kind] = true
 	}
-	if len(kinds) != 5 {
-		t.Fatalf("credentials of %d kinds, want all five to hold Expect with", len(kinds))
+	if len(kinds) != 6 {
+		t.Fatalf("credentials of %d kinds, want all six to hold Expect with", len(kinds))
 	}
 	k := newKit(t, guard, kitRows(t, guard))
 	hints := map[string]string{}
@@ -227,7 +231,7 @@ func checkCoverage(t *testing.T, accesses []httpwire.Access) {
 	}
 	for _, want := range []string{
 		fmt.Sprint("class ", httpwire.Public), fmt.Sprint("class ", httpwire.Session), fmt.Sprint("class ", httpwire.Key), fmt.Sprint("class ", httpwire.Scoped),
-		"recent true", "person true", "passive true", "scope ", "scope read", "scope admin",
+		fmt.Sprint("recent ", httpwire.RecentStepUp), fmt.Sprint("recent ", httpwire.RecentFullSignIn), "person true", "passive true", "scope ", "scope read", "scope admin",
 		"scoped [session]", "scoped [key]", "scoped [session key]",
 	} {
 		if !seen[want] {
@@ -276,9 +280,10 @@ var accounts = map[string]struct {
 
 // TestCredentials holds the kit's credential set to its fixture: one with
 // no credential, an owner's, an admin's and a user's session each past its
-// recent sign-in and within it, a key holding every scope, one holding
-// none and an expired one, each admitted as the account it names, and
-// each Apply adding its credential to a copy of its request.
+// recent sign-in, stepped up by a code since and signed in in full within
+// it, a key holding every scope, one holding none and an expired one, each
+// admitted as the account it names, and each Apply adding its credential
+// to a copy of its request.
 func TestCredentials(t *testing.T) {
 	guard := fleettest.Guard(t, vocabulary...)
 	creds := fleettest.Credentials(t, vocabulary...)
@@ -301,7 +306,7 @@ func TestCredentials(t *testing.T) {
 			t.Errorf("%s: Apply changed its request: %v", c.Name, r.Header)
 		}
 		switch c.Kind {
-		case httpwiretest.Session, httpwiretest.SessionRecent:
+		case httpwiretest.Session, httpwiretest.SessionStepUp, httpwiretest.SessionRecent:
 			if !slices.Equal(c.Scopes, []string{"read", "write"}) {
 				t.Errorf("%s: Scopes %q, want every scope of the vocabulary, sorted", c.Name, c.Scopes)
 			}
@@ -327,14 +332,14 @@ func TestCredentials(t *testing.T) {
 		case httpwiretest.None, httpwiretest.KeyInvalid:
 		}
 	}
-	want := map[httpwiretest.CredentialKind]int{httpwiretest.None: 1, httpwiretest.Session: 3, httpwiretest.SessionRecent: 3, httpwiretest.Key: 2, httpwiretest.KeyInvalid: 1}
+	want := map[httpwiretest.CredentialKind]int{httpwiretest.None: 1, httpwiretest.Session: 3, httpwiretest.SessionStepUp: 3, httpwiretest.SessionRecent: 3, httpwiretest.Key: 2, httpwiretest.KeyInvalid: 1}
 	for kind, n := range want {
 		if kinds[kind] != n {
 			t.Errorf("%d credentials of kind %d, want %d", kinds[kind], kind, n)
 		}
 	}
 	for name := range accounts {
-		if !users[name][httpwiretest.Session] || !users[name][httpwiretest.SessionRecent] {
+		if !users[name][httpwiretest.Session] || !users[name][httpwiretest.SessionStepUp] || !users[name][httpwiretest.SessionRecent] {
 			t.Errorf("no session of each kind for the %s account", name)
 		}
 	}

@@ -17,7 +17,7 @@ func Specs() map[errcode.Code]httpwire.Spec {
 	// codes grow with Scope and RecentAuth, and a Scoped row's are among
 	// the two.
 	for _, class := range []httpwire.Class{httpwire.Session, httpwire.Key} {
-		a := httpwire.Access{Class: class, Scope: "scope", RecentAuth: true}
+		a := httpwire.Access{Class: class, Scope: "scope", RecentAuth: httpwire.RecentStepUp}
 		for _, code := range codes(a) {
 			e := access.NewError(access.Code(code), "", nil)
 			out[code] = httpwire.Spec{Status: access.StatusOf(e.Code), Remediation: e.Detail, RetryAfter: e.RetryAfter, NoEffect: true, PreLookup: true}

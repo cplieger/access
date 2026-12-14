@@ -119,7 +119,7 @@ func TestPersonOnlyRow(t *testing.T) {
 	}
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes()[:1], Endpoints: []httpwire.Endpoint{{
 		Name: "keys.rotate", Method: http.MethodPost, Path: "/keys/rotate", Summary: "Rotate a key", Description: "Rotates a key.",
-		Access:        httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, RecentAuth: true},
+		Access:        httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true, RecentAuth: httpwire.RecentStepUp},
 		PersonActions: []string{"key_rotate"},
 	}, {
 		Name: "keys.rotate_any", Method: http.MethodPost, Path: "/keys/rotate-any", Summary: "Rotate any key", Description: "Rotates any key.",
@@ -166,12 +166,11 @@ func TestPersonOnlyRow(t *testing.T) {
 	}
 }
 
-// postPerson serves api a same-origin POST to path as cred, naming a
-// session's own account in Account-Expect.
+// postPerson serves api a POST to path as cred that httpserver's gate
+// passed, naming a session's own account in Account-Expect.
 func (f *fixture) postPerson(t *testing.T, api *httpwire.API, path, cred string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://example.com/api"+path, http.NoBody)
-	r.Header.Set("Sec-Fetch-Site", "same-origin")
+	r := httptest.NewRequestWithContext(gated(t), http.MethodPost, "https://example.com/api"+path, http.NoBody)
 	cookieOrKey(cred).apply(f, r)
 	if _, isKey := f.keys[cred]; !isKey {
 		r.Header.Set("Account-Expect", strconv.Quote(f.hintOf(t, "/me", cookie(cred))))
