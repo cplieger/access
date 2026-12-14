@@ -61,7 +61,7 @@ An admitted request runs as one httpwire principal:
 
 A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
 
-An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked.
+An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/fleet carries a hold's context, the row's handler calls `Authenticator.Recheck` on the principal `fleet.Principal` answers at the stream's keepalive interval, and ends the stream when it answers an error, as rule 2.10 of the [security standard](app-security-standard.md) says.
 
 `guard.Shape` gives a principal's kind and the scopes from `Scopes` that `Allow` passes for it. `guard.Shapes` lists the anonymous shape and, for each of a session and a key, one shape per subset of `Scopes`. That is why `Scopes` holds at most 12.
 
