@@ -121,6 +121,7 @@ func TestPersonOnlyRow(t *testing.T) {
 		Access:        httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly, PersonOnly: true},
 		PersonActions: []string{"key_rotate"},
 	}}}
+	table.Areas = areas(table.Endpoints)
 	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("keys.rotate", rotate), httpwire.Bind("keys.rotate_any", rotate)},
 		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))

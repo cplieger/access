@@ -30,6 +30,7 @@ func ExampleNew() {
 	guard := must(fleet.New(fleet.Config{Accounts: accounts, Scopes: []string{"notify"}}))
 	table := &httpwire.Table{
 		Prefix: "/api", Catalog: must(httpwire.NewCatalog(fleet.Specs())), Schemes: guard.Schemes(),
+		Areas: []httpwire.Area{{Name: "me", Description: "The signed-in account."}, {Name: "notify", Description: "Notifications."}},
 		Endpoints: []httpwire.Endpoint{{
 			Name: "me.read", Method: http.MethodGet, Path: "/me",
 			Summary: "Read the account", Description: "Reads the signed-in account.",

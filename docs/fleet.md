@@ -66,7 +66,14 @@ The `fleet/fleettest` package builds the guard and the credentials for your tabl
 
 `fleettest.Credentials(t, scopes...)` presents those accounts as `httpwiretest.Credential` values. They are no credential, each session, the two live keys and the expired key, which is the `KeyInvalid` credential.
 
-`fleettest.Expect(a, c)` is the code the guard refuses credential `c` with on a row whose `Access` is `a`, or `""` where it admits it. Serve your table with the kit's guard as each credential, and hold each answer to it. It has two limits:
+`fleettest.Expect(row, c)` is the code the guard refuses credential `c` with on `row`, or `""` where it admits it. On a row that takes a session, it refuses the sessions that signed in an hour ago with `auth_recent_auth_required` where the row sets `RecentAuth` or is person-only and lists actions, as the guard and its `Person` do.
 
-- It reads only the row's `Access`, so it cannot see the actions a person-only row lists. On such a row without `RecentAuth`, `Person` refuses the session that signed in an hour ago where `Expect` admits it, so set `RecentAuth` on a person-only row that lists actions.
-- Each admitted key request spends one token of httpwire's key rate. `httpserver.KeyedRate` holds 40 by default and adds 20 a second, so a test that admits one key on more than 40 rows at once passes `httpwire.WithKeyRate` a limiter with a larger `Burst`.
+Pass the three to httpwire's access matrix with your `table` and the options you build your API with. It serves every row of the table as each credential and holds each answer to `Expect`:
+
+```go
+httpwiretest.AccessMatrix(t, table, fleettest.Guard(t, scopes...), fleettest.Credentials(t, scopes...), fleettest.Expect,
+	httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
+	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
+```
+
+Each admitted key request spends one token of httpwire's key rate. `httpserver.KeyedRate` holds 40 by default and adds 20 a second, so a test that admits one key on more than 40 rows at once passes `httpwire.WithKeyRate` a limiter with a larger `Burst`.

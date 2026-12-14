@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -249,6 +250,18 @@ func credentialNamed(name string) credential {
 	panic("no credential " + name)
 }
 
+// areas describes the area of each of eps, as httpwire.Derive requires.
+func areas(eps []httpwire.Endpoint) []httpwire.Area {
+	var out []httpwire.Area
+	for _, ep := range eps {
+		name, _, _ := strings.Cut(ep.Name, ".")
+		if !slices.ContainsFunc(out, func(a httpwire.Area) bool { return a.Name == name }) {
+			out = append(out, httpwire.Area{Name: name, Description: "The " + name + " rows."})
+		}
+	}
+	return out
+}
+
 // row is one fixtureTable row.
 type row struct {
 	name, path string
@@ -297,6 +310,7 @@ func (f *fixture) serve(t *testing.T) *httpwire.API {
 		})
 		bs = append(bs, httpwire.Bind(rw.name, f.handler(rw.name)))
 	}
+	table.Areas = areas(table.Endpoints)
 	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
 	if err != nil {
 		t.Fatal(err)

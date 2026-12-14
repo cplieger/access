@@ -1,7 +1,8 @@
 // Package fleettest is the test kit of an app whose httpwire table a
 // fleet.Guard admits: a Guard over fixture accounts, the
 // httpwiretest.Credential set of those accounts, and Expect, the code the
-// Guard answers each credential on a row.
+// Guard answers each credential on a row, the three
+// httpwiretest.AccessMatrix takes.
 package fleettest
 
 import (
@@ -109,15 +110,14 @@ func Credentials(t testing.TB, scopes ...string) []httpwiretest.Credential {
 		keyCredential(keyExpired, httpwiretest.KeyInvalid, nil))
 }
 
-// Expect is the code a Guard refuses c with on a row of Access a, "" where
-// it admits c, for the Credentials of its scopes, in the order Admit
-// decides: a key's scopes against the Scope of the gate row fleet decides
-// the row by, a kind the row does not take, and a session's recent
-// sign-in on a RecentAuth row. A session passes every Scope, as the gate's
-// default Allow does. Expect reads only a, so it admits a session past its
-// recent sign-in on a PersonOnly row whose PersonActions the Guard's
-// Person then refuses, unless a sets RecentAuth.
-func Expect(a httpwire.Access, c httpwiretest.Credential) errcode.Code {
+// Expect is the code a Guard refuses c with on row ep, "" where it admits
+// c, for the Credentials of its scopes, in the order the Guard decides: a
+// key's scopes against the Scope of the gate row fleet decides the row by,
+// a kind the row does not take, then a session's recent sign-in on a
+// RecentAuth row or a PersonOnly row listing PersonActions, which Person
+// decides. A session passes every Scope, as the gate's default Allow does.
+func Expect(ep *httpwire.Endpoint, c httpwiretest.Credential) errcode.Code {
+	a := ep.Access
 	row, ok := policy.RowOf(a)
 	if !ok {
 		return ""
@@ -139,12 +139,14 @@ func Expect(a httpwire.Access, c httpwiretest.Credential) errcode.Code {
 		switch {
 		case !row.Sessions:
 			code = access.CodeKeyRequired
-		case a.RecentAuth && c.Kind == httpwiretest.Session:
+		case c.Kind == httpwiretest.Session && (a.RecentAuth || a.PersonOnly && len(ep.PersonActions) > 0):
 			code = access.CodeRecentAuthRequired
 		}
 	}
 	return errcode.Code(code)
 }
+
+var _ httpwiretest.Expect = Expect
 
 // secret is the fixture secret named label, 64 hex characters, the same
 // at every call, so Credentials presents what Guard stores.

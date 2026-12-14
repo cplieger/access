@@ -26,7 +26,7 @@ go get github.com/cplieger/access/fleet@latest
 
 ## Usage
 
-`accounts` is your `account.Service`, `notify` is a scope one of your rows names, and `endpoints`, `bindings`, `openapiJSON` and `keyRate` are your table's rows, handlers, document and key-rate limiter.
+`accounts` is your `account.Service`, `notify` is a scope one of your rows names, and `areas`, `endpoints`, `bindings`, `openapiJSON` and `keyRate` are your table's area descriptions, rows, handlers, document and key-rate limiter.
 
 ```go
 guard, err := fleet.New(fleet.Config{Accounts: accounts, Scopes: []string{"notify"}})
@@ -37,7 +37,7 @@ catalog, err := httpwire.NewCatalog(fleet.Specs())
 if err != nil {
 	return err
 }
-table := &httpwire.Table{Prefix: "/api", Catalog: catalog, Schemes: guard.Schemes(), Endpoints: endpoints}
+table := &httpwire.Table{Prefix: "/api", Catalog: catalog, Schemes: guard.Schemes(), Areas: areas, Endpoints: endpoints}
 api, err := httpwire.New(table, bindings,
 	httpwire.WithGuard(guard), httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
 	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
@@ -45,7 +45,13 @@ api, err := httpwire.New(table, bindings,
 
 `ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `fleet.Specs()`.
 
-In a test, `fleettest.Guard(t, "notify")` is a guard over fixture accounts, and `fleettest.Credentials(t, "notify")` presents each of them. Serve your table with that guard as each credential, and hold each answer to `fleettest.Expect(row.Access, credential)`.
+In a test, `fleettest.Guard(t, "notify")` is a guard over fixture accounts, `fleettest.Credentials(t, "notify")` presents each of them, and `fleettest.Expect` is the code the guard answers each one on a row. httpwire's access matrix serves every row of your table as each credential and holds each answer to `Expect`:
+
+```go
+httpwiretest.AccessMatrix(t, table, fleettest.Guard(t, "notify"), fleettest.Credentials(t, "notify"), fleettest.Expect,
+	httpwire.WithSchema(openapiJSON), httpwire.WithKeyRate(keyRate),
+	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
+```
 
 ## API
 

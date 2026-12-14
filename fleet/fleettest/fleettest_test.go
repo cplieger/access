@@ -24,6 +24,9 @@ import (
 // is read or write, in it, or admin, outside it.
 var vocabulary = []string{"write", "read"}
 
+// rowsArea describes the area every endpoint row is in.
+var rowsArea = []httpwire.Area{{Name: "rows", Description: "The kit's rows."}}
+
 type call = httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.None]
 
 // ran is what a row's handler saw.
@@ -45,7 +48,7 @@ type kit struct {
 func newKit(t *testing.T, guard *fleet.Guard, rows []httpwire.Endpoint) *kit {
 	t.Helper()
 	k := &kit{guard: guard, rows: rows}
-	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Endpoints: rows}
+	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: rows}
 	bs := make([]httpwire.Binding, 0, len(rows))
 	for _, ep := range rows {
 		bs = append(bs, httpwire.Bind(ep.Name, func(ctx context.Context, _ call) (httpwire.None, error) {
@@ -54,16 +57,26 @@ func newKit(t *testing.T, guard *fleet.Guard, rows []httpwire.Endpoint) *kit {
 			return httpwire.None{}, nil
 		}))
 	}
-	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{Burst: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	k.api, err = httpwire.New(table, bs, httpwire.WithGuard(guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)),
-		httpwire.WithKeyRate(keyRate), httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
+	var err error
+	k.api, err = httpwire.New(table, bs, append(options(t), httpwire.WithGuard(guard))...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return k
+}
+
+// options are the API options every kit table is served with, but the
+// guard.
+func options(t *testing.T) []httpwire.Option {
+	t.Helper()
+	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{Burst: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []httpwire.Option{
+		httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(keyRate),
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }),
+	}
 }
 
 func catalog(t *testing.T) *httpwire.Catalog {
@@ -116,7 +129,7 @@ func derivable(t *testing.T, g *fleet.Guard) []httpwire.Access {
 							named = append(named, s)
 						}
 					}
-					tb := &httpwire.Table{Catalog: cat, Schemes: named, Endpoints: []httpwire.Endpoint{endpoint(0, http.MethodGet, a)}}
+					tb := &httpwire.Table{Catalog: cat, Schemes: named, Areas: rowsArea, Endpoints: []httpwire.Endpoint{endpoint(0, http.MethodGet, a)}}
 					if _, err := httpwire.Derive(tb, g.Codes); err == nil {
 						out = append(out, a)
 					}
@@ -127,11 +140,35 @@ func derivable(t *testing.T, g *fleet.Guard) []httpwire.Access {
 	return out
 }
 
-// TestExpect serves a row of every derivable Access, and a PersonOnly
-// write listing key_rotate, as every credential of the kit through
-// httpwire.New with the kit's Guard, and holds each answer to Expect: a
-// refusal at access's status with no row run, or the row run as the
-// credential's principal, its shape holding exactly the credential's
+// kitRows is a GET row of every derivable Access, then three writes
+// listing key_rotate: a PersonOnly one with RecentAuth, a PersonOnly one
+// without, and a Session one, whose handler would decide the action
+// itself.
+func kitRows(t *testing.T, g *fleet.Guard) []httpwire.Endpoint {
+	t.Helper()
+	accesses := derivable(t, g)
+	checkCoverage(t, accesses)
+	rows := make([]httpwire.Endpoint, 0, len(accesses)+3)
+	for i, a := range accesses {
+		rows = append(rows, endpoint(i, http.MethodGet, a))
+	}
+	session := []string{fleet.SchemeSession}
+	for _, a := range []httpwire.Access{
+		{Class: httpwire.Session, Schemes: session, PersonOnly: true, RecentAuth: true},
+		{Class: httpwire.Session, Schemes: session, PersonOnly: true},
+		{Class: httpwire.Session, Schemes: session},
+	} {
+		ep := endpoint(len(rows), http.MethodPost, a)
+		ep.PersonActions = []string{"key_rotate"}
+		rows = append(rows, ep)
+	}
+	return rows
+}
+
+// TestExpect serves every kitRows row as every credential of the kit
+// through httpwire.New with the kit's Guard, and holds each answer to
+// Expect: a refusal at access's status with no row run, or the row run as
+// the credential's principal, its shape holding exactly the credential's
 // scopes.
 func TestExpect(t *testing.T) {
 	guard := fleettest.Guard(t, vocabulary...)
@@ -143,23 +180,14 @@ func TestExpect(t *testing.T) {
 	if len(kinds) != 5 {
 		t.Fatalf("credentials of %d kinds, want all five to hold Expect with", len(kinds))
 	}
-	accesses := derivable(t, guard)
-	checkCoverage(t, accesses)
-	var rows []httpwire.Endpoint
-	for i, a := range accesses {
-		rows = append(rows, endpoint(i, http.MethodGet, a))
-	}
-	rotate := endpoint(len(rows), http.MethodPost, httpwire.Access{Class: httpwire.Session, Schemes: []string{fleet.SchemeSession}, PersonOnly: true, RecentAuth: true})
-	rotate.PersonActions = []string{"key_rotate"}
-	rows = append(rows, rotate)
-	k := newKit(t, guard, rows)
+	k := newKit(t, guard, kitRows(t, guard))
 	hints := map[string]string{}
 	for i := range k.rows {
 		ep := &k.rows[i]
 		for _, c := range creds {
 			t.Run(ep.Name+" as "+c.Name, func(t *testing.T) {
 				rec := k.do(t, ep, c, hints[c.Name])
-				want := fleettest.Expect(ep.Access, c)
+				want := fleettest.Expect(ep, c)
 				if want != "" {
 					checkRefused(t, k, rec, want)
 					return
@@ -171,6 +199,14 @@ func TestExpect(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestAccessMatrix runs httpwiretest.AccessMatrix over kitRows with the
+// kit's Guard, Credentials and Expect, as an app's test does.
+func TestAccessMatrix(t *testing.T) {
+	guard := fleettest.Guard(t, vocabulary...)
+	table := &httpwire.Table{Catalog: catalog(t), Prefix: "/api", Schemes: guard.Schemes(), Areas: rowsArea, Endpoints: kitRows(t, guard)}
+	httpwiretest.AccessMatrix(t, table, guard, fleettest.Credentials(t, vocabulary...), fleettest.Expect, options(t)...)
 }
 
 // checkCoverage fails t unless the derivable Accesses hold every class,
