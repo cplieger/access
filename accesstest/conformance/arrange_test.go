@@ -173,7 +173,7 @@ func (w *world) enrolling(t testing.TB, name string) (account.Client, access.Sec
 }
 
 // withDevice is r presenting the device cookie cl carries.
-func (w *world) withDevice(r *http.Request, cl account.Client) *http.Request { //nolint:gocritic // hugeParam: the request's Client
+func (w *world) withDevice(r *http.Request, cl account.Client) *http.Request {
 	cfg := w.authn.Cookie().Derive("device", http.SameSiteLaxMode)
 	r.AddCookie(&http.Cookie{Name: cfg.CookieName(), Value: cl.Device.Reveal()})
 	return r

@@ -91,7 +91,7 @@ type events struct {
 	mu    sync.Mutex
 }
 
-func (e *events) add(ev access.AuditEvent) { //nolint:gocritic // hugeParam: Config.Audit's signature
+func (e *events) add(ev access.AuditEvent) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.items = append(e.items, ev)
@@ -103,7 +103,7 @@ func (e *events) all() []access.AuditEvent {
 	return slices.Clone(e.items)
 }
 
-func newWorld(t testing.TB, pol policy, o options) *world { //nolint:gocritic // hugeParam: a test's options, read once
+func newWorld(t testing.TB, pol policy, o options) *world {
 	t.Helper()
 	w := &world{mem: accesstest.NewMemStore(), sealer: access.NewEphemeralSealer(), audits: &events{}}
 	authn, err := access.New(w.mem, access.Config{Bypass: func() bool { return o.bypass }, Logger: quiet})
@@ -184,7 +184,7 @@ func newWorld(t testing.TB, pol policy, o options) *world { //nolint:gocritic //
 
 // writeError is the envelope configuration.md shows: code, detail, reason
 // and fields at the top level.
-func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) { //nolint:gocritic // hugeParam: access.ErrorWriter's signature
+func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(struct {
