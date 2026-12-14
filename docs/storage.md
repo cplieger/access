@@ -171,4 +171,4 @@ store := accesstest.NewMemStore()
 err := store.CreateUser(ctx, &access.User{Username: "test", Role: access.RoleUser, Enabled: true})
 ```
 
-Run `accesstest.StoreContract` against your own store to check every rule above.
+Run `accesstest.StoreContract` against your own store to check every rule above. access's own tests also run the contract on stores built to break one rule each, a read that skips the writer's lock, a consume that keeps an expired token, a key looked up by the lowest ID, a delete by ID that ignores the purpose and more, and require each run to fail on that rule's case, so a case that cannot fail is caught.

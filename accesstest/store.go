@@ -1,6 +1,8 @@
 // Package accesstest supports tests of access and its stores: [MemStore] is an
 // in-memory [account.Store] for consumer tests, not for production, and
-// [StoreContract] runs account's store contract against any store.
+// [StoreContract] runs account's store contract against any store. Its
+// conformance directory holds access's own conformance suite, run through
+// the Go call and the mounted handler under both policies.
 package accesstest
 
 import (
