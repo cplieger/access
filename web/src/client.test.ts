@@ -11,7 +11,7 @@ import type {
 } from "./wire.js";
 import { authReason, parseTokenView } from "./wire.js";
 import type { AuthClient, PublicKeyCredentialJSON, Refusal, RemovalOptions } from "./client.js";
-import type { AuthResult } from "./transport.js";
+import type { AuthErr, AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
 import { fakeServer } from "./test-helpers/server.js";
 import { fixture, queries, routes } from "./test-helpers/wire.js";
 import type { WireRoute } from "./test-helpers/wire.js";
@@ -74,6 +74,41 @@ function stub(status: number, body?: unknown): Stub {
   });
   return { client, sent };
 }
+
+interface Handed {
+  readonly path: string;
+  readonly redirect: AuthRequestOptions<unknown>["redirect"];
+}
+
+interface Recording {
+  readonly client: AuthClient;
+  readonly handed: Handed[];
+}
+
+// A transport that answers every request with answer and records what the client handed it.
+function recording(answer: AuthResult<unknown>, base?: string): Recording {
+  const handed: Handed[] = [];
+  const fetch: AuthTransport = {
+    requestRaw<T>(_m: string, path: string, o?: AuthRequestOptions<T>): Promise<AuthResult<T>> {
+      handed.push({ path, redirect: o?.redirect });
+      return Promise.resolve(answer as AuthResult<T>);
+    },
+  };
+  const client = createAuthClient({
+    fetch,
+    ...(base === undefined ? {} : { base }),
+    prefix: PREFIX,
+    oidcPrefix: OIDC_PREFIX,
+  });
+  return { client, handed };
+}
+
+const NO_CONTENT: AuthResult<unknown> = {
+  ok: true,
+  status: 204,
+  data: undefined,
+  headers: new Headers(),
+};
 
 type Call = (c: AuthClient, body: never) => Promise<AuthResult<unknown>>;
 
@@ -437,6 +472,54 @@ describe.each(jsonRoutes)("$name", (route) => {
     });
   }
 
+  // WHATWG Fetch §4.4, HTTP-redirect fetch: a followed 307 or 308 resends the body to the
+  // redirect's target, so every call refuses a redirect.
+  it(`${b.method} hands the transport the route's absolute URL with redirect "error"`, async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    await b.call(client, request as never);
+    expect(handed).toHaveLength(1);
+    const url = new URL(handed[0]?.path ?? "");
+    expect([url.origin, url.pathname]).toEqual([location.origin, expectedPath(route)]);
+    expect(handed[0]?.redirect).toBe("error");
+  });
+
+  // A network failure on a write may have reached the server, and a cross-origin 307 with no
+  // CORS headers reads as one, so the client sends once and answers the failure.
+  it(`${b.method} sends once on a network failure`, async () => {
+    const failure: AuthErr = { ok: false, status: 0, sent: true, code: "network", error: "x" };
+    const { client, handed } = recording(failure);
+    expect(await b.call(client, request as never)).toEqual(failure);
+    expect(handed).toHaveLength(1);
+  });
+
+  // The standard's rules 5.1 and 11.8, W3C Secure Contexts §3.1 and WHATWG URL's origin: a
+  // call whose route refuses a plain request goes only to a secure origin and the page's own.
+  if (route.plain_http) {
+    it(`${b.method} is sent to a plain or another origin`, async () => {
+      for (const base of ["http://app.test", "https://other.test"]) {
+        const { client, handed } = recording(NO_CONTENT, base);
+        expect((await b.call(client, request as never)).ok).toBe(true);
+        expect(handed).toHaveLength(1);
+      }
+    });
+  } else {
+    it.each([
+      ["http://app.test", "auth_https_required"],
+      ["https://other.test", "auth_cross_origin"],
+      [`https://${location.host}`, "auth_cross_origin"],
+      [`http://127.0.0.1:${location.port}`, "auth_cross_origin"],
+    ])(`${b.method} sends nothing to %s and answers %s`, async (base, code) => {
+      const { client, handed } = recording(NO_CONTENT, base);
+      expect(await b.call(client, request as never)).toMatchObject({
+        ok: false,
+        status: 0,
+        sent: false,
+        code,
+      });
+      expect(handed).toEqual([]);
+    });
+  }
+
   // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
   // any credential; the client hands that refusal back as it came, sending the request once.
   if (route.name !== "authState") {
@@ -643,6 +726,7 @@ describe("queries", () => {
     expect(await s.client.adminRevokeInvite("")).toMatchObject({
       ok: false,
       status: 0,
+      sent: false,
       code: "invalid",
     });
     expect(s.sent.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([
@@ -748,11 +832,13 @@ describe("path parameters", () => {
       expect(await s.client.revokeSession(id)).toMatchObject({
         ok: false,
         status: 0,
+        sent: false,
         code: "invalid",
       });
       expect(await s.client.renameSession(id, { name: "x" })).toMatchObject({
         ok: false,
         status: 0,
+        sent: false,
         code: "invalid",
       });
       expect(s.sent).toEqual([]);

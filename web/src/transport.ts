@@ -30,7 +30,10 @@ export interface AuthOk<T> {
 export interface AuthErr {
   readonly ok: false;
   readonly status: number;
-  /** On a network, timeout or cancelled failure: whether the request may have reached the server. */
+  /**
+   * On a network, timeout or cancelled failure: whether the request may have reached the server.
+   * false on the client's own refusals, which send nothing.
+   */
   readonly sent?: boolean;
   readonly error: string;
   readonly code?: string;
@@ -51,6 +54,8 @@ export type AuthResult<T> = AuthOk<T> | AuthErr;
 /**
  * What the client sends through. `@cplieger/reactive`'s `createFetch` instance satisfies it, and
  * so does any object whose `requestRaw` resolves a failure as an `AuthErr` instead of rejecting.
+ * The client passes an absolute URL as `path`, so the transport joins no base URL to it, and
+ * `redirect: "error"` on every call, which it honours without contacting the redirect's target.
  */
 export interface AuthTransport {
   requestRaw<T>(

@@ -129,6 +129,14 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 Use `shownOnce` from `@cplieger/ui/secret` in place of access's, and `client.sessions()` with your own state in place of `createSessionsModel`. The `parse*` validators of request types (`parseLoginRequest`, `parseSecondFactorProof`, `parseFactorRemovalRequest` and the rest) are gone from the root: requests are typed, and the client validates only answers.
 
+### 26. Give the client a transport with no `baseUrl`
+
+Build the transport you pass as `fetch` with no `baseUrl`, since the client now hands it an absolute URL. Pass `base`, an absolute URL, to `createAuthClient` when the page is not served from the API's origin or when no page exists, as in Node. Serve the page over `https:`, or over `http:` only on `localhost`, an IPv4 literal in 127.0.0.0/8 or `[::1]`, and serve the routes on the page's origin. Use the browser's native `fetch`, with no XMLHttpRequest polyfill and no service worker that rebuilds the client's requests; a custom `fetchFn` returns the original `Response` or its `clone()`.
+
+### 27. Read the client's local refusals
+
+Treat `code` `"redirect"`, `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server, and retry none. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
