@@ -137,6 +137,10 @@ Build the transport you pass as `fetch` with no `baseUrl`, since the client now 
 
 Treat `code` `"redirect"`, `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server, and retry none. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
 
+### 28. Keep escaped dots and separators out of gate row paths
+
+If a `gate.Route` `Path` has a segment that percent-decodes to `.` or `..`, one holding `%2F`, `%5C` or a raw `\`, or one with a malformed escape, such as `/files/a%2Fb`, change the row's path, or `gate.New` refuses the table.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

@@ -14,7 +14,7 @@ g, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError}, []gate
 - a nil `Authenticator` or `Errors`;
 - an empty or repeated `Name`;
 - a `Method` other than GET, POST, PUT, PATCH or DELETE;
-- a `Path` that does not start with `/`, is not clean, names a host, ends in `/`, or holds `{$}` anywhere but the root row `/{$}`;
+- a `Path` that does not start with `/`, is not clean, names a host, ends in `/`, holds `{$}` anywhere but the root row `/{$}`, or has a segment that does not percent-decode or decodes to `.`, `..` or text holding `/` or `\`, since such a row could match only paths the gate refuses ([Matching](#matching));
 - two rows with one method and path, or patterns `http.ServeMux` refuses to register together;
 - a `Scope` on a `Public` or `Session` row, none on a `Scoped` row, or one that is not a single [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) scope-token (printable ASCII other than space, `"` and `\`);
 - `Passive` on a `Public` row;
@@ -53,7 +53,7 @@ A request carrying both a cookie of the session's name and an `Authorization` he
 
 The gate registers each row on its own `http.ServeMux` as `METHOD PATH`, so the precedence between rows is ServeMux's: `GET /files/upload` wins over `GET /files/{name}`, and `POST /files/upload` is its own row. A GET row also answers HEAD. The gate then answers, in order:
 
-1. A path that is not canonical, such as `//x` or `/a/./b`, gets 404 `not_found` with no `Location`, so ServeMux's redirect never runs.
+1. A path that is not canonical, such as `//x` or `/a/./b`, gets 404 `not_found` with no `Location`, so ServeMux's redirect never runs. So does a path with a segment that percent-decodes to `.` or `..`, such as `/a/%2e%2e/b`, or to text holding `/` or `\`, such as `/files/a%2Fb` or `/files/a%5Cb`: ServeMux matches the segment as written and would hand a `{name}` wildcard `..` or `a/b`. An escape of any other character, such as `/files/%74ools`, only spells the same path ([RFC 3986 section 6.2.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.2)) and reaches the row decoded.
 2. A request a row matches is served by that row.
 3. A path some row has under another method gets 405 `method_not_allowed`, with `Allow` listing those methods, and `HEAD` beside `GET`.
 4. Anything else gets 404 `not_found`.
@@ -71,7 +71,7 @@ mux.Handle("/metrics", g)
 
 Mount the gate on patterns with no method. Under a method-qualified pattern such as `GET /metrics`, your mux answers a POST with its own text 405 before the gate runs, where the gate would answer `method_not_allowed` through your `ErrorWriter`.
 
-Your mux cleans a path before the gate sees it. A non-canonical path under the mount, such as `/api//items`, and the bare prefix `/api` for an `/api/` mount, get your mux's 307 to the cleaned path. The target is canonical and goes through the gate again, and a redirect grants nothing. The gate's own 404 for a non-canonical path applies when it is mounted where nothing cleans the path first, such as behind `http.StripPrefix` under another router.
+Your mux cleans a path before the gate sees it. A non-canonical path under the mount, such as `/api//items`, and the bare prefix `/api` for an `/api/` mount, get your mux's 307 to the cleaned path. The target is canonical and goes through the gate again, and a redirect grants nothing. The gate's own 404 for a non-canonical path applies when it is mounted where nothing cleans the path first, such as behind `http.StripPrefix` under another router. Your mux leaves a percent-encoded segment as it is, so a segment that decodes to a dot segment or holds a separator reaches the gate under any mount and gets the gate's 404.
 
 The gate never serves the auth routes, so nothing authenticates an auth route twice, and it does not touch first-user setup.
 

@@ -35,7 +35,7 @@ const (
 type Route struct {
 	Name    string // unique; the app's name for the route
 	Method  string // GET, POST, PUT, PATCH or DELETE; a GET row also answers HEAD
-	Path    string // a ServeMux path: starts with "/", clean, no host, no trailing "/"; the root alone is "/{$}"
+	Path    string // a ServeMux path: starts with "/", clean, no host, no trailing "/", every segment percent-decoding to neither a dot segment nor text holding "/" or "\"; the root alone is "/{$}"
 	Scope   string // required on Scoped, optional on Key, refused on Public and Session; one RFC 6750 scope-token
 	Class   Class
 	Passive bool // authenticate under access.Passive; refused on Public
@@ -164,13 +164,13 @@ func register(mux *http.ServeMux, rw *row) (err error) {
 
 // ServeHTTP serves r on the row its method and path match, and answers
 // every other request through Config.Errors: 404 not_found for a path
-// that is not canonical or that no row has, and 405 method_not_allowed
-// with Allow for a path whose rows want another method. It resolves r's
-// client once ([access.Authenticator.ResolveClient]), so the row, the audit
-// event, Config.Errors and the row's handler read one answer.
+// ServeMux would clean, one with a segment that percent-decodes to "." or
+// ".." or to text holding "/" or "\", or one no row has, and 405
+// method_not_allowed with Allow for a path whose rows want another method.
+// It resolves r's client once ([access.Authenticator.ResolveClient]), so the
+// row, the audit event, Config.Errors and the row's handler read one answer.
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r, _ = g.cfg.Authenticator.ResolveClient(r)
-	// ServeMux would answer a path it cleans with a redirect.
 	if !canonical(r.URL.EscapedPath()) {
 		g.refuse(w, r, "", access.NewError(access.CodeNotFound, "", errNotFound))
 		return
