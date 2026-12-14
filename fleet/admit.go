@@ -24,13 +24,13 @@ const bypassCredential = "bypass:admin"
 const gateForbidden = "gate.forbidden"
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with
-// no credential read; else access's gate, whose class follows the kinds
-// the row takes, then auth_key_required for a session the row does not
-// take, Allow on a session-only row's Scope, and on a RecentAuth row the
-// recent sign-in, full for RecentFullSignIn, of any principal but a key.
-// It admits session:<ID>, key:<ID> and bypass:admin, refuses a custom
-// verifier's principal with the gate's code or else auth_forbidden, and
-// names a refused session's Account-Hint.
+// no credential read; else access's gate, whose class follows the kinds the
+// row takes, then auth_key_required for a session the row does not take,
+// Allow on a session-only row's Scope, and the recent sign-in the row's
+// RecentAuth asks of all but a key. It admits session:<ID>, key:<ID> and
+// bypass:admin, refuses a custom verifier's principal with the gate's code
+// or else auth_forbidden, and names a refused session's Account-Hint. A
+// later httpwire refusal leaves an admitted key's use recorded.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {

@@ -22,7 +22,9 @@ Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It ho
 
 ## Cross-origin writes
 
-The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port, with a `GateConfig.CredentialNames` that answers `api.CredentialNames()` merged with your own names. For a table holding `fleet.SchemeSession`, that names the session cookie. The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. httpwire answers `internal_not_run` to a write of such a table that no gate passed.
+The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port, with a `GateConfig.CredentialNames` that answers `api.CredentialNames()` merged with your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
+
+The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate passed, httpwire answers `internal_not_run`.
 
 Two kinds of write carry no session cookie, so the gate does not check them, where access's own gate checks every write on a row that takes a session:
 
@@ -39,7 +41,7 @@ A `Public` row admits every request as anonymous and reads no credential. Every 
 | a key only | `Key` with the row's `Scope` | a session: 403 `auth_key_required`. A key `Allow` refuses: 403 `auth_scope_required` |
 | a session and a key | `Scoped` | a key `Allow` refuses: 403 `auth_scope_required`. Any other caller `Allow` refuses: 403 `auth_forbidden` |
 
-So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open.
+So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open. A later httpwire refusal with `account_mismatch`, `rate_limited` or `held_limit` leaves an admitted key's use recorded, as with access's own handlers.
 
 Every row but a `Public` one also answers the refusals of a credential the `Authenticator` refuses, listed in [The classes](gate.md#the-classes): `auth_required`, `auth_session_expired`, `auth_key_invalid`, `auth_invalid_credentials`, `auth_https_required`, `auth_bad_request` and `auth_unavailable`. A row with `Passive` set reads the session without counting the request as activity.
 
@@ -57,7 +59,7 @@ An admitted request runs as one httpwire principal:
 - An API key is the credential `key:<key ID>`.
 - The bypass is the session credential `bypass:admin`, by the session scheme.
 
-A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint. The hint is derived from the account's user ID and is no secret: it reaches only that account's own client.
+A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
 
 An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked.
 
