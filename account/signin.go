@@ -23,23 +23,23 @@ const (
 	NextEnrol Next = "enrol"
 )
 
-// Pending is a sign-in whose first factor verified and that needs Next. Its
-// Ticket lasts ten minutes, held by the client in memory and sent in a body
-// only. A restart, the user's next password sign-in, SetPassword,
-// RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
-// deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC link,
-// ApplySSO, MigrateSSO and SetOwner when they leave the user's local methods
-// dormant. Rules.DisablePasswordLogin ends a password's ticket at its next
-// step, and a role, owner or enabled-state change ends a temporary
-// password's. Methods are what Next accepts on this request's transport, the
-// only one it finishes on, passkey only on a Client.Host that is the
-// relying party ID or a name under it. Recovered marks a NextEnrol that
-// completes a recovery.
+// Pending is a sign-in whose first factor verified and that needs Next.
 type Pending struct {
-	Ticket    access.Secret
-	Next      Next
+	// Ticket lasts ten minutes, held by the client in memory and sent in a
+	// body only. A restart, the user's next password sign-in, SetPassword,
+	// RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
+	// deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC
+	// link, ApplySSO, MigrateSSO and SetOwner leaving the user's local
+	// methods dormant. Rules.DisablePasswordLogin ends a password's ticket
+	// at its next step, a role, owner or enabled-state change a temporary
+	// password's.
+	Ticket access.Secret
+	Next   Next
+	// Methods are what Next accepts on this request's transport, the only
+	// one it finishes on, passkey only on a Client.Host that is the relying
+	// party ID or a name under it.
 	Methods   []access.Method
-	Recovered bool
+	Recovered bool // a NextEnrol that completes a recovery
 }
 
 // LoginResult is a password sign-in's answer: Pending when the sign-in
