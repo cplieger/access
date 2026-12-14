@@ -2,7 +2,9 @@
 // in-memory [account.Store] for consumer tests, not for production, and
 // [StoreContract] runs account's store contract against any store. Its
 // conformance directory holds access's own conformance suite, run through
-// the Go call and the mounted handler under both policies.
+// the Go call and the mounted handler under both policies; the browser
+// client runs its cases, testdata/conformance/cases.json, against the same
+// handler.
 package accesstest
 
 import (

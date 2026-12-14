@@ -239,6 +239,11 @@ func TestServicePrinting(t *testing.T) {
 	if got := account.FailureName(f.svc, "alice"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
 	}
+	// The sweep goroutine stores the Service's atomic fields, which fmt and
+	// reflect read without atomics, so it ends before the first read.
+	if err := f.svc.Shutdown(t.Context()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
 	t.Run("routes", func(t *testing.T) {
 		t.Parallel()
 		// %p and the value form reach the fields by reflection, without any

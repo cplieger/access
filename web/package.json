@@ -27,6 +27,7 @@
     "LICENSE",
     "NOTICE"
   ],
+  "sseFixture": "../internal/conformance",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.tests.json",
     "typecheck:tests": "tsc -p tsconfig.tests.json",

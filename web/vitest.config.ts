@@ -76,6 +76,19 @@ function redirectFixture(): Plugin {
   };
 }
 
+// The conformance project runs the client against the Go fixture CI builds from package.json's
+// sseFixture and names in SSE_FIXTURE. Unset outside CI it is left out with a warning; in CI a
+// missing fixture fails the run, since vitest exits 0 with a project left out.
+const conformanceFixture = process.env["SSE_FIXTURE"] ?? "";
+if (conformanceFixture === "") {
+  if (process.env["CI"]) {
+    throw new Error("SSE_FIXTURE is unset: CI builds the conformance fixture from sseFixture");
+  }
+  console.warn(
+    "[vitest] conformance project skipped: build ../internal/conformance and set SSE_FIXTURE to it",
+  );
+}
+
 // `extends: true` is what makes a project inherit the root `test` block; without it
 // every strictness option below is silently dropped for that project.
 const projects = [
@@ -85,8 +98,27 @@ const projects = [
       name: "node",
       environment: "node",
       include: ["src/**/*.node.test.ts"],
+      exclude: ["src/**/*.conformance.node.test.ts", "node_modules/**"],
     },
   },
+  ...(conformanceFixture === ""
+    ? []
+    : [
+        {
+          extends: true,
+          test: {
+            name: "conformance",
+            environment: "node",
+            include: ["src/**/*.conformance.node.test.ts"],
+            // The fixture's worlds are shared state each file resets, so files run one at a time.
+            fileParallelism: false,
+            testTimeout: 120_000,
+            // The packed client is TypeScript under a node_modules folder, which Node will not
+            // strip types from, so vitest transforms it.
+            server: { deps: { inline: [/node_modules\/@cplieger\//] } },
+          },
+        },
+      ]),
   {
     extends: true,
     plugins: [redirectFixture()],
@@ -116,6 +148,9 @@ const projects = [
 export default defineConfig({
   test: {
     projects,
+    // A no-op with SSE_FIXTURE unset; it lives here, not on the conformance project, so the
+    // config names it whether or not that project runs.
+    globalSetup: ["./src/test-helpers/conformance-setup.ts"],
     setupFiles: ["./src/fc-strict-setup.ts"],
     exclude: ["node_modules/**"],
     isolate: true,
