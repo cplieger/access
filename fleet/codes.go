@@ -12,8 +12,8 @@ import (
 
 // Codes are the codes the guard may answer on a row with Access a, in
 // access.Codes order: the gate's for the class that decides the row but
-// its 405, which httpwire answers for a fleet row, then the refusals of a
-// kind the row does not take, auth_recent_auth_required on a RecentAuth
+// its 405, which httpwire answers for a fleet row, then auth_key_required
+// on a row taking no session, auth_recent_auth_required on a RecentAuth
 // row that takes a session and auth_forbidden on a session-only row with
 // a Scope.
 func (*Guard) Codes(a httpwire.Access) []errcode.Code { return codes(a) }
@@ -26,9 +26,6 @@ func codes(a httpwire.Access) []errcode.Code {
 	can := gate.Codes(row.Gate)
 	if !row.Sessions {
 		can = append(can, access.CodeKeyRequired)
-	}
-	if !row.Keys {
-		can = append(can, access.CodePersonRequired)
 	}
 	if row.Sessions && row.Gate.Class == gate.Session && row.Scope != "" {
 		can = append(can, access.CodeForbidden)

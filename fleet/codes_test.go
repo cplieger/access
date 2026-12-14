@@ -67,10 +67,11 @@ var authenticating = []access.Code{
 // wantCodes is the code set each Access answers, as access's classes give
 // it (docs/gate.md "The classes") for the kinds the row takes, those its
 // class admits and its Schemes name, since httpwire's binder runs a row
-// only on a principal admitted by one of its schemes: a Scoped row taking
-// one kind is decided as that kind's class, a row refuses a key it does
-// not take person_required and such a session auth_key_required, and only
-// a row taking a session steps one up.
+// only on a principal admitted by one of its schemes: a row taking no key
+// is decided as a Session row, which refuses a key person_required, a
+// Scoped row taking only keys as a Key row, a row refuses a session it
+// does not take auth_key_required, and only a row taking a session steps
+// one up.
 func wantCodes(a httpwire.Access) []access.Code {
 	if a.Class == httpwire.Public {
 		return nil
@@ -79,9 +80,9 @@ func wantCodes(a httpwire.Access) []access.Code {
 	keys := a.Class != httpwire.Session && slices.Contains(a.Schemes, fleet.SchemeKey)
 	class := a.Class
 	switch {
-	case class == httpwire.Scoped && sessions && !keys:
+	case !keys:
 		class = httpwire.Session
-	case class == httpwire.Scoped && keys && !sessions:
+	case class == httpwire.Scoped && !sessions:
 		class = httpwire.Key
 	}
 	want := slices.Clone(authenticating)
@@ -102,9 +103,6 @@ func wantCodes(a httpwire.Access) []access.Code {
 	}
 	if !sessions && class != httpwire.Key {
 		want = append(want, access.CodeKeyRequired)
-	}
-	if !keys && class != httpwire.Session {
-		want = append(want, access.CodePersonRequired)
 	}
 	if a.RecentAuth && sessions {
 		want = append(want, access.CodeRecentAuthRequired)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/fleet"
@@ -37,27 +38,28 @@ const (
 // "" where the row runs. It is written from docs/gate.md "The classes" and
 // httpwire's Access rules: a session's Scope before its step-up, RecentAuth
 // stepping up sessions only, a Scoped row naming one scheme admitting only
-// that credential, and a row whose Schemes lack its class's scheme
-// admitting no one, refusing a key person_required and a session
-// auth_key_required.
+// that credential, and a row taking no key a Session gate row, which
+// refuses every principal but a session person_required, and a session the
+// row does not take auth_key_required.
 var tableWant = map[string][]errcode.Code{
-	//              none admin adm-stale user usr-stale key-read key-all key-none invalid gone agent mixed plain
-	"open.read":     {"", "", "", "", "", "", "", "", "", "", "", "", ""},
-	"me.read":       {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
-	"me.recent":     {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
-	"me.passive":    {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
-	"me.keyed":      {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
-	"security.read": {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
-	"roles.read":    {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
-	"feed.read":     {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
-	"feed.recent":   {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
-	"feed.cookie":   {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, kr, br, hr},
-	"exports.read":  {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
-	"items.read":    {ar, "", "", "", "", "", "", sc, ki, se, fb, br, hr},
-	"items.admin":   {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, br, hr},
-	"keys.permit":   {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, br, hr},
-	"jobs.start":    {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
-	"drafts.read":   {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
+	//               none admin adm-stale user usr-stale key-read key-all key-none invalid gone agent mixed plain
+	"open.read":      {"", "", "", "", "", "", "", "", "", "", "", "", ""},
+	"me.read":        {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"me.recent":      {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
+	"me.passive":     {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"me.keyed":       {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
+	"security.read":  {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
+	"roles.read":     {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
+	"feed.read":      {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
+	"feed.recent":    {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
+	"feed.cookie":    {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
+	"exports.read":   {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
+	"exports.cookie": {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
+	"items.read":     {ar, "", "", "", "", "", "", sc, ki, se, fb, br, hr},
+	"items.admin":    {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, br, hr},
+	"keys.permit":    {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, br, hr},
+	"jobs.start":     {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
+	"drafts.read":    {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
 }
 
 // TestAdmit serves every row as every credential through httpwire.New and
@@ -132,10 +134,11 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 
 // bypassWant is each row's answer to a bypassed request: the gate's class
 // table admits the bypass only where Allow does, on a Scoped row admitting
-// a session, and it never passes a recent sign-in.
+// a session, and it never passes a recent sign-in; a row taking no key is
+// a Session gate row.
 var bypassWant = map[string]errcode.Code{
 	"open.read": "", "me.read": pr, "me.recent": pr, "me.passive": pr, "me.keyed": pr, "security.read": pr, "roles.read": pr,
-	"feed.read": kr, "feed.recent": kr, "feed.cookie": kr, "exports.read": kr,
+	"feed.read": kr, "feed.recent": kr, "feed.cookie": pr, "exports.read": kr, "exports.cookie": pr,
 	"items.read": "", "items.admin": "", "keys.permit": ra, "jobs.start": kr, "drafts.read": pr,
 }
 
@@ -238,6 +241,34 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 	}
 	rt.Passive = a.Passive
 	return rt, true
+}
+
+// TestAdmitRefusedKeyUnused holds a key on a row that takes no key to a
+// refusal made before the gate records the key's use, as RecordUse's
+// contract asks: the refused current secret leaves LastUsedAt zero, so the
+// rotation's previous secret still verifies until a row that takes the
+// key admits the current one.
+func TestAdmitRefusedKeyUnused(t *testing.T) {
+	f := newFixture(t, setup{})
+	for _, path := range []string{"/me/keyed", "/feed/cookie", "/exports/cookie"} {
+		t.Run(path, func(t *testing.T) {
+			name := "rotated " + path
+			f.addRotatedKey(t, name, scopeRead, scopeWrite, scopeAdmin)
+			checkRefused(t, f, f.do(t, path, bearer(name)), pr)
+			if k := f.storedKey(t, name); !k.LastUsedAt.IsZero() || !k.PreviousSecretUsable(time.Now()) {
+				t.Fatalf("the refused key has LastUsedAt %v, which ends its overlap", k.LastUsedAt)
+			}
+			if f.do(t, "/feed", bearer(name+" previous")); f.ran == nil {
+				t.Fatal("/feed refused the previous secret inside its overlap")
+			}
+			if f.do(t, "/feed", bearer(name)); f.ran == nil {
+				t.Fatal("/feed refused the current secret")
+			}
+			if k := f.storedKey(t, name); k.LastUsedAt.IsZero() || k.PreviousSecretUsable(time.Now()) {
+				t.Errorf("an admitted current secret left LastUsedAt zero and the overlap open")
+			}
+		})
+	}
 }
 
 // TestAdmitHints holds each answer's Account-Hint to its account: one

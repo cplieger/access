@@ -198,6 +198,39 @@ func (f *fixture) addKey(t *testing.T, name string, scopes ...string) {
 	f.tokens[name], f.keys[name] = g.Plaintext.Reveal(), k.ID
 }
 
+// addRotatedKey stores alice's key holding scopes inside a rotation's
+// overlap: its current secret never used, and its previous secret, the
+// credential "<name> previous", verifying for another hour.
+func (f *fixture) addRotatedKey(t *testing.T, name string, scopes ...string) {
+	t.Helper()
+	var g [2]access.GeneratedKey
+	for i := range g {
+		var err error
+		if g[i], err = access.GenerateAPIKey("ak_"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	k := &access.Key{
+		UserID: f.alice, Label: name, Scopes: scopes, KeyHash: g[0].Hash, KeyPrefix: g[0].DisplayPrefix, KeySuffix: g[0].DisplaySuffix,
+		CreatedAt: now.Add(-time.Hour), PreviousHash: g[1].Hash, PreviousUntil: now.Add(time.Hour),
+	}
+	if err := f.store.CreateAPIKey(t.Context(), k); err != nil {
+		t.Fatal(err)
+	}
+	f.tokens[name], f.tokens[name+" previous"], f.keys[name] = g[0].Plaintext.Reveal(), g[1].Plaintext.Reveal(), k.ID
+}
+
+// storedKey is the stored key whose current secret is the credential name.
+func (f *fixture) storedKey(t *testing.T, name string) *access.Key {
+	t.Helper()
+	k, found, err := f.store.APIKeyByHash(t.Context(), access.APIKeyHash(f.tokens[name]))
+	if err != nil || !found {
+		t.Fatalf("APIKeyByHash(%s) = %v, %v", name, found, err)
+	}
+	return k
+}
+
 func (f *fixture) recordAudit(r *http.Request, e access.AuditEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -287,6 +320,7 @@ var rows = []row{
 	{"feed.recent", "/feed/recent", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, RecentAuth: true}},
 	{"feed.cookie", "/feed/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly}},
 	{"exports.read", "/exports", httpwire.Access{Class: httpwire.Key, Schemes: keyOnly, Scope: scopeWrite}},
+	{"exports.cookie", "/exports/cookie", httpwire.Access{Class: httpwire.Key, Schemes: sessionOnly, Scope: scopeWrite}},
 	{"items.read", "/items", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeRead}},
 	{"items.admin", "/items/admin", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin}},
 	{"keys.permit", "/keys/permit", httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeAdmin, RecentAuth: true}},

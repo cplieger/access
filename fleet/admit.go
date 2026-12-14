@@ -24,12 +24,13 @@ const bypassCredential = "bypass:admin"
 const gateForbidden = "gate.forbidden"
 
 // Admit decides r on a row with Access a: Anonymous on a Public row, with
-// no credential read; else access's gate, then the refusal of a kind the
-// row does not take (a session auth_key_required, a key person_required),
-// Allow for a session on a session-only row with a Scope, and on a
+// no credential read; else access's gate, whose class follows the kinds
+// the row takes, then auth_key_required for a session the row does not
+// take, Allow for a session on a session-only row with a Scope, and on a
 // RecentAuth row the recent sign-in of any principal but a key. It admits
 // session:<ID>, key:<ID> and bypass:admin, refuses a custom verifier's
-// principal auth_forbidden, and names a refused session's Account-Hint.
+// principal with the gate's code where its class refuses it, else
+// auth_forbidden, and names a refused session's Account-Hint.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -149,8 +150,6 @@ func (g *Guard) refusal(ctx context.Context, ad *admission, p *access.Principal,
 	switch {
 	case k == custom:
 		return access.NewError(access.CodeForbidden, "", nil), true
-	case k == key && !row.Keys:
-		return access.NewError(access.CodePersonRequired, "", nil), true
 	case k != key && !row.Sessions:
 		return access.NewError(access.CodeKeyRequired, "", nil), true
 	case row.Gate.Class == gate.Session && row.Scope != "" && !g.allow(*p, row.Scope):

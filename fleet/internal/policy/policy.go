@@ -56,11 +56,11 @@ type Row struct {
 
 // RowOf is how a Guard decides a row with Access a, false for a Public
 // row, which reads no credential. The gate class follows the kinds the
-// row takes, so a Scoped row naming one scheme is a Session or Key gate
-// row; a row taking neither keeps its class's gate row, and Admit refuses
-// whom that admits. The gate row is a GET, so the gate runs none of its
-// own cross-origin check: httpserver's listener gates make the one check
-// for every row.
+// row takes: a Scoped row naming one scheme is a Session or Key gate row,
+// and a row taking no key is a Session gate row, so the gate refuses a key
+// there before it records the key's use. The gate row is a GET, so the
+// gate runs none of its own cross-origin check: httpserver's listener
+// gates make the one check for every row.
 func RowOf(a httpwire.Access) (Row, bool) {
 	if a.Class == httpwire.Public {
 		return Row{}, false
@@ -75,9 +75,9 @@ func RowOf(a httpwire.Access) (Row, bool) {
 		Keys:     a.Class != httpwire.Session && (every || slices.Contains(a.Schemes, SchemeKey)),
 	}
 	switch {
-	case row.Sessions && row.Keys, a.Class == httpwire.Scoped && !row.Sessions && !row.Keys:
+	case row.Sessions && row.Keys:
 		row.Gate.Class = gate.Scoped
-	case row.Keys, a.Class == httpwire.Key:
+	case row.Keys:
 		row.Gate.Class = gate.Key
 	default:
 		row.Gate.Class, row.Gate.Scope = gate.Session, ""
