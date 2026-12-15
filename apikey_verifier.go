@@ -47,8 +47,9 @@ func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal
 	return keyPrincipal(k, user, hash, previous), true, nil
 }
 
-// RecordUse records p's key use once a route admits p; Authenticate records
-// none, so a key a route refuses changes nothing. It writes LastUsedAt once
+// RecordUse records p's key use once the route's admission admits p, before
+// its handler runs: a key the admission refuses changes nothing, and a
+// handler's later refusal keeps the record. It writes LastUsedAt once
 // the stored one is [Config].ActivityThrottle old and ctx is not [Passive],
 // and a first use, which ends a rotation's overlap, always. A failed first
 // write while the previous secret still verifies is [ErrAuthBackend], which
