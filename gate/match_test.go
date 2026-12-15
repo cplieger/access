@@ -101,11 +101,11 @@ func TestMatching(t *testing.T) {
 	})
 }
 
-// TestEncodedSegments holds the gate to RFC 3986: a segment that
-// percent-decodes to a dot segment (section 5.2.4 removes it) or to text
-// holding "/" or "\" (ServeMux hands a wildcard the decoded value) is not
-// canonical, while an escape of any other character only aliases it (section
-// 6.2.2.2) and reaches the row decoded.
+// TestEncodedSegments: a segment that percent-decodes to a dot segment,
+// which RFC 3986 section 5.2.4 removes, or to text holding "/" or "\"
+// (ServeMux hands a wildcard the decoded value) is not canonical, while an
+// escape of any other character only aliases it, per RFC 3986 section
+// 6.2.2.2, and reaches the row decoded.
 func TestEncodedSegments(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
