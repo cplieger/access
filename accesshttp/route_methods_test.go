@@ -36,9 +36,9 @@ func serveOn(mux *http.ServeMux, r *http.Request) *httptest.ResponseRecorder {
 }
 
 // TestMethodsByShape holds each route's method to RFC 9110 section 9.3: a
-// read is a GET, a removal without content a DELETE (section 9.3.5 gives
-// DELETE content no meaning), and every other change a POST; none is a PUT
-// or a PATCH, which replace or patch a document no route serves whole.
+// read is a GET, a removal without content a DELETE (RFC 9110 section 9.3.5
+// gives DELETE content no meaning), and every other change a POST; none is
+// a PUT or a PATCH, which replace or patch a document no route serves whole.
 func TestMethodsByShape(t *testing.T) {
 	for _, d := range Descriptors(DescriptorConfig{Prefix: "/a", OIDCPrefix: "/o"}) {
 		switch d.Method {

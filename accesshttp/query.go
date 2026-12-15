@@ -38,10 +38,7 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		return reflect.Value{}, nil
 	}
 	out := reflect.New(s.query).Elem()
-	if s.name == routeOIDCCallback && slices.ContainsFunc(callbackParams, func(key string) bool {
-		vals, malformed := valuesOf(pairs, key)
-		return malformed || len(vals) > 1
-	}) {
+	if s.name == routeOIDCCallback && callbackVoided(pairs) {
 		return out, nil
 	}
 	var fs []errcode.Field
@@ -67,6 +64,15 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		return reflect.Value{}, refused(access.CodeBadQuery, "", fs...)
 	}
 	return out, nil
+}
+
+// callbackVoided reports a callback repeating one of callbackParams or
+// holding a malformed one.
+func callbackVoided(pairs []queryPair) bool {
+	return slices.ContainsFunc(callbackParams, func(key string) bool {
+		vals, malformed := valuesOf(pairs, key)
+		return malformed || len(vals) > 1
+	})
 }
 
 // unknownKeys is an unknown field per key of pairs that names no member of

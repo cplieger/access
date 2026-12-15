@@ -259,7 +259,7 @@ func TestDescriptorsEqualsNewRoutes(t *testing.T) {
 // 302 Found on a redirect (RFC 9110 §15.4.3), 201 Created where the request
 // made a resource its Location names (RFC 9110 §15.3.2: a user, an invite, an
 // API key), 204 No Content where no body is sent (RFC 9110 §15.3.5), else
-// 200 OK (§15.3.1), a ceremony's finish included.
+// 200 OK (RFC 9110 §15.3.1), a ceremony's finish included.
 func TestRouteSuccess(t *testing.T) {
 	created := []string{"authAdminUserCreate", "authAdminInvite", "authKeyCreate"}
 	for i := range specs {
