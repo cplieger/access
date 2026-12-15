@@ -94,9 +94,10 @@ func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) ht
 }
 
 func (h *Handler) serve(c *call) {
-	if c.r.Method != c.desc.Method && (!c.spec.wellKnown || c.r.Method != http.MethodHead) {
+	head := c.spec.answersHead()
+	if c.r.Method != c.desc.Method && (!head || c.r.Method != http.MethodHead) {
 		allow := c.desc.Method
-		if c.spec.wellKnown {
+		if head {
 			allow += ", " + http.MethodHead
 		}
 		c.w.Header().Set("Allow", allow)
@@ -261,6 +262,10 @@ func (c *call) answer(v any) {
 	}
 	writeJSON(c.w, c.spec.success, v)
 }
+
+// created names the item a create made by Location, the URI its other
+// routes act on: the route's own path and the item's ID (RFC 9110 §15.3.2).
+func (c *call) created(id string) { c.w.Header().Set("Location", c.desc.Path+"/"+id) }
 
 // done answers the route's success with no body.
 func (c *call) done() { c.w.WriteHeader(c.spec.success) }

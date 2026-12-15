@@ -610,9 +610,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("authInviteAcceptOIDC", "POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("authOIDCPending", "GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
-      json("authOIDCCreatePending", "POST", p("/oidc/pending/create"), parseSignedInResponse, {
-        body: r,
-      }),
+      json(
+        "authOIDCCreatePending",
+        "POST",
+        p("/oidc/pending/create-account"),
+        parseSignedInResponse,
+        {
+          body: r,
+        },
+      ),
     oidcLinkByAdmin: (r) =>
       json("authOIDCLinkByAdmin", "POST", p("/oidc/pending/link"), parseSignedInResponse, {
         body: r,
@@ -645,7 +651,8 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         finish(c, cred),
       ),
     me: () => json("authMe", "GET", p("/me"), parseMeResponse),
-    updateProfile: (r) => json("authProfile", "PUT", p("/profile"), parseMeResponse, { body: r }),
+    updateProfile: (r) =>
+      json("authProfile", "POST", p("/profile/set-display-name"), parseMeResponse, { body: r }),
     stepUpPassword: (r) => empty("authStepUpPassword", "POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("authStepUpCode", "POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("authTOTPBegin", "POST", p("/totp/begin"), parseTOTPBeginResponse),
@@ -653,7 +660,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       json("authTOTPFinish", "POST", p("/totp/finish"), parseRecoveryCodeIssuedResponse, {
         body: r,
       }),
-    removeTOTP: (proof, o) => empty("authTOTPRemove", "DELETE", p("/totp"), removal(proof, o)),
+    removeTOTP: (proof, o) => empty("authTOTPRemove", "POST", p("/totp/remove"), removal(proof, o)),
     regenerateRecoveryCode: (proof) =>
       json("authRecoveryCodeRegenerate", "POST", p("/recovery-code"), parseRecoveryCodeResponse, {
         body: proof,
@@ -671,8 +678,10 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         ignoreBody: true,
       }),
     setPassword: (r) =>
-      json("authPasswordSet", "PUT", p("/password"), parseRecoveryCodeIssuedResponse, { body: r }),
-    removePassword: (r) => empty("authPasswordRemove", "DELETE", p("/password"), r),
+      json("authPasswordSet", "POST", p("/password/set"), parseRecoveryCodeIssuedResponse, {
+        body: r,
+      }),
+    removePassword: (r) => empty("authPasswordRemove", "POST", p("/password/remove"), r),
     passkeys: () => json("authPasskeys", "GET", p("/passkeys"), passkeyList),
     passkeyRegisterBegin: (proof) =>
       json(
@@ -690,14 +699,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
         parsePasskeyRegisteredResponse,
         finish(c, cred),
       ),
-    renamePasskey: (id, r) => empty("authPasskeyRename", "PUT", p(`/passkeys/${String(id)}`), r),
+    renamePasskey: (id, r) =>
+      empty("authPasskeyRename", "POST", p(`/passkeys/${String(id)}/rename`), r),
     removePasskey: (id, proof, o) =>
-      empty("authPasskeyRemove", "DELETE", p(`/passkeys/${String(id)}`), removal(proof, o)),
+      empty("authPasskeyRemove", "POST", p(`/passkeys/${String(id)}/remove`), removal(proof, o)),
     webauthnSignals: () =>
       json("authWebAuthnSignals", "GET", p("/webauthn/signals"), parseWebAuthnSignals),
     sessions: () => json("authSessions", "GET", p("/sessions"), sessionList),
     renameSession: (id, r) =>
-      withSegment(id, (seg) => empty("authSessionRename", "PUT", p(`/sessions/${seg}`), r)),
+      withSegment(id, (seg) => empty("authSessionRename", "POST", p(`/sessions/${seg}/rename`), r)),
     revokeSession: (id) =>
       withSegment(id, (seg) => empty("authSessionRevoke", "DELETE", p(`/sessions/${seg}`))),
     revokeOtherSessions: () =>
@@ -705,7 +715,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     keys: () => json("authKeys", "GET", p("/apikeys"), keyList),
     createKey: (r) =>
       json("authKeyCreate", "POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
-    renameKey: (id, r) => empty("authKeyRename", "PUT", p(`/apikeys/${String(id)}`), r),
+    renameKey: (id, r) => empty("authKeyRename", "POST", p(`/apikeys/${String(id)}/rename`), r),
     rotateKey: (id) =>
       json("authKeyRotate", "POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
     revokeKey: (id) => empty("authKeyRevoke", "DELETE", p(`/apikeys/${String(id)}`)),
@@ -714,12 +724,16 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     adminCreateUser: (r) =>
       json("authAdminUserCreate", "POST", p("/users"), parseUserView, { body: r }),
     adminUpdateUser: (id, r) =>
-      json("authAdminUserUpdate", "PUT", p(`/users/${String(id)}`), parseUserView, { body: r }),
+      json("authAdminUserUpdate", "POST", p(`/users/${String(id)}/update`), parseUserView, {
+        body: r,
+      }),
     adminSetOwner: (id, r) =>
-      json("authAdminOwner", "PUT", p(`/users/${String(id)}/owner`), parseUserView, { body: r }),
+      json("authAdminOwner", "POST", p(`/users/${String(id)}/set-owner`), parseUserView, {
+        body: r,
+      }),
     adminSSOReadiness: (mode) =>
       json("authAdminSSOReadiness", "GET", p(`/sso/readiness${query({ mode })}`), parseReadiness),
-    adminApplySSO: (mode) => empty("authAdminSSOApply", "PUT", p("/sso"), { mode }),
+    adminApplySSO: (mode) => empty("authAdminSSOApply", "POST", p("/sso/apply"), { mode }),
     adminDeleteUser: (id) => empty("authAdminUserDelete", "DELETE", p(`/users/${String(id)}`)),
     adminUnlinkOIDC: (id) => empty("authAdminOIDCUnlink", "DELETE", p(`/users/${String(id)}/oidc`)),
     adminInvite: (r) =>

@@ -1,5 +1,5 @@
 /** The HTTP methods the client sends. */
-export type AuthMethod = "GET" | "POST" | "PUT" | "DELETE";
+export type AuthMethod = "GET" | "POST" | "DELETE";
 
 /** One request's options, as the client passes them to the transport. */
 export interface AuthRequestOptions<T> {

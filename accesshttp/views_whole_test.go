@@ -74,7 +74,7 @@ func TestViewsWhole(t *testing.T) {
 		cross := string(access.AttachmentCrossPlatform)
 		for _, edit := range []func([]byte) []byte{reported(t, &cross, []string{"usb", "nfc"}), reported(t, nil, nil)} {
 			w := do(e.route(t, "authPasskeyRegisterFinish"), e.registerFinish(t, cookie, accesstest.NewPasskeyDevice(t), edit, nil))
-			e.requireStatus(t, w, http.StatusCreated)
+			e.requireStatus(t, w, http.StatusOK)
 			// An enrolment rotates the session (OWASP ASVS 5.0 V7.2.4).
 			for _, c := range w.Result().Cookies() {
 				if c.Name == cookie.Name && c.Value != "" {

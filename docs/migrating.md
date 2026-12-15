@@ -141,6 +141,30 @@ Treat `code` `"redirect"`, `"auth_https_required"` and `"auth_cross_origin"` wit
 
 If a `gate.Route` `Path` has a segment that percent-decodes to `.` or `..`, one holding `%2F`, `%5C` or a raw `\`, or one with a malformed escape, such as `/files/a%2Fb`, change the row's path, or `gate.New` refuses the table.
 
+### 29. Call the moved routes at their new methods and paths
+
+Route names stay, and the client follows with no code change. Where you call a route by its path, or test one by its method and path, use the new ones:
+
+| Route | Old | New |
+| --- | --- | --- |
+| `authProfile` | `PUT {Prefix}/profile` | `POST {Prefix}/profile/set-display-name` |
+| `authPasswordSet` | `PUT {Prefix}/password` | `POST {Prefix}/password/set` |
+| `authPasswordRemove` | `DELETE {Prefix}/password` | `POST {Prefix}/password/remove` |
+| `authTOTPRemove` | `DELETE {Prefix}/totp` | `POST {Prefix}/totp/remove` |
+| `authPasskeyRename` | `PUT {Prefix}/passkeys/{id}` | `POST {Prefix}/passkeys/{id}/rename` |
+| `authPasskeyRemove` | `DELETE {Prefix}/passkeys/{id}` | `POST {Prefix}/passkeys/{id}/remove` |
+| `authSessionRename` | `PUT {Prefix}/sessions/{id}` | `POST {Prefix}/sessions/{id}/rename` |
+| `authKeyRename` | `PUT {Prefix}/apikeys/{id}` | `POST {Prefix}/apikeys/{id}/rename` |
+| `authAdminUserUpdate` | `PUT {Prefix}/users/{id}` | `POST {Prefix}/users/{id}/update` |
+| `authAdminOwner` | `PUT {Prefix}/users/{id}/owner` | `POST {Prefix}/users/{id}/set-owner` |
+| `authAdminSSOApply` | `PUT {Prefix}/sso` | `POST {Prefix}/sso/apply` |
+| `authOIDCCreatePending` | `POST {Prefix}/oidc/pending/create` | `POST {Prefix}/oidc/pending/create-account` |
+
+- Expect 200 from `authPasskeyRegisterFinish`, not 201.
+- Send `authAdminUsers`, `authAdminSecurityLog` and `authAdminSSOReadiness` only the query keys each takes: any other key answers 400 `bad_query` with an `unknown` field at it.
+- In a custom transport, drop the `"PUT"` case: `AuthMethod` is `"GET" | "POST" | "DELETE"`.
+- `account.IssuedToken` gains `ID`, the invite's ID. `authKeyCreate`, `authAdminUserCreate` and `authAdminInvite` now set `Location` to the created item's path, and every GET route but `authOIDCCallback` answers HEAD.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

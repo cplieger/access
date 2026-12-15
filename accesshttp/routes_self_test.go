@@ -445,7 +445,7 @@ func TestRouteAuthPasskeyRegisterFinish(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		got := decoded[PasskeyRegisteredResponse](t, e, do(e.route(t, "authPasskeyRegisterFinish"), e.registerFinish(t, cookie, nil, nil, nil)), http.StatusCreated)
+		got := decoded[PasskeyRegisteredResponse](t, e, do(e.route(t, "authPasskeyRegisterFinish"), e.registerFinish(t, cookie, nil, nil, nil)), http.StatusOK)
 		view := got.Passkey
 		if got.RecoveryCode != "" {
 			t.Errorf("recovery_code %q, want none: alice holds no second factor", got.RecoveryCode)

@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -267,6 +268,7 @@ func serveKeyCreate(h *Handler, c *call) error {
 	if !created.Issued.Token.IsZero() {
 		h.setIssued(c.w, created.Issued)
 	}
+	c.created(strconv.FormatInt(created.Key.ID, 10))
 	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, "", time.Now())})
 	return nil
 }

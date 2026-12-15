@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -17,6 +18,7 @@ func serveAdminUserCreate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	c.created(strconv.FormatInt(u.ID, 10))
 	c.answer(userView(u))
 	return nil
 }
@@ -133,6 +135,7 @@ func serveAdminInvite(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	c.created(it.ID)
 	writeToken(c, it)
 	return nil
 }

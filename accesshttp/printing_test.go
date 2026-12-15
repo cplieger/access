@@ -119,6 +119,8 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.Client.Host", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username",
 			"account.ListedToken.IssuerLineage",
+			// An invite's ID names it; using it still needs its token.
+			"account.IssuedToken.ID",
 			// The app's name in an authenticator, shown in every otpauth URI.
 			"account.TOTPConfig.Issuer",
 			// A pending sign-in's step and methods are its public answer;

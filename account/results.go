@@ -203,6 +203,7 @@ type RotatedKey struct {
 // IssuedToken is a minted invite token; Plaintext is shown once.
 type IssuedToken struct {
 	ExpiresAt time.Time // the stored expiry, capped at an issuing key's
+	ID        string    // the token's ID, which RevokeInvite takes
 	Plaintext access.Secret
 }
 

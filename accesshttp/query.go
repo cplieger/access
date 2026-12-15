@@ -24,10 +24,11 @@ var callbackParams = []string{"code", "state", "error", "error_description", "er
 
 // decodeQuery decodes r's query into a new value of s.query, or returns a
 // nil Value for a route that accepts none. A token route refuses a token
-// in its query: a URL is logged and kept in history, a body is not. A
+// in its query: a URL is logged and kept in history, a body is not. A JSON
+// route refuses a key its Query lacks, as an unknown body member is. A
 // callback repeating one of callbackParams, or holding a malformed one,
 // decodes as the zero query, whose empty state Finish refuses before any
-// token call.
+// token call; any other key it ignores (RFC 6749 §3.1).
 func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	pairs := queryPairs(r.URL.RawQuery)
 	if s.tokenBody && slices.ContainsFunc(pairs, func(p queryPair) bool { return p.names("token") }) {
@@ -44,6 +45,9 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		return out, nil
 	}
 	var fs []errcode.Field
+	if !s.redirect {
+		fs = unknownKeys(pairs, s.query)
+	}
 	for i := range s.query.NumField() {
 		f := s.query.Field(i)
 		key, _, _ := strings.Cut(f.Tag.Get("json"), ",")
@@ -63,6 +67,35 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		return reflect.Value{}, refused(access.CodeBadQuery, "", fs...)
 	}
 	return out, nil
+}
+
+// unknownKeys is an unknown field per key of pairs that names no member of
+// t, each once, and a malformed field at a malformed pair naming none.
+func unknownKeys(pairs []queryPair, t reflect.Type) []errcode.Field {
+	declared := func(p queryPair) bool {
+		for f := range t.Fields() {
+			if key, _, _ := strings.Cut(f.Tag.Get("json"), ","); p.names(key) {
+				return true
+			}
+		}
+		return false
+	}
+	var fs []errcode.Field
+	seen := map[string]bool{}
+	for _, p := range pairs {
+		if declared(p) {
+			continue
+		}
+		f := errcode.Field{Path: p.key, Code: errcode.FieldUnknown}
+		if p.malformed {
+			f = errcode.Field{Path: p.keys[0], Code: errcode.FieldMalformed}
+		}
+		if !seen[f.Path] {
+			seen[f.Path] = true
+			fs = append(fs, f)
+		}
+	}
+	return fs
 }
 
 // queryPair is one '&'-separated pair of a raw query. url.ParseQuery drops

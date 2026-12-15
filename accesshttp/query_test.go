@@ -62,13 +62,12 @@ func TestQueryDecode(t *testing.T) {
 		want               any
 	}{
 		{"key", "authAdminUsers", "key=42", AdminUsersQuery{Key: 42}},
-		{"key_absent", "authAdminUsers", "other=1", AdminUsersQuery{}},
+		{"key_absent", "authAdminUsers", "", AdminUsersQuery{}},
 		{"callback_once_each", "authOIDCCallback", "state=s&code=c&iss=https%3A%2F%2Fidp&session_state=a&session_state=b&x=%ZZ", OIDCCallbackQuery{State: "s", Code: "c"}},
 		{"callback_repeat_voids", "authOIDCCallback", "state=s1&state=s2&code=c", OIDCCallbackQuery{}},
 		{"callback_repeated_iss_voids", "authOIDCCallback", "state=s&code=c&iss=a&iss=a", OIDCCallbackQuery{}},
 		{"callback_malformed_voids", "authOIDCCallback", "state=%ZZ&code=c", OIDCCallbackQuery{}},
 		{"callback_semicolon_voids", "authOIDCCallback", "state=s&code=c;x", OIDCCallbackQuery{}},
-		{"malformed_unknown_key_ignored", "authAdminUsers", "other=%ZZ&key=7", AdminUsersQuery{Key: 7}},
 		{"escaped_key", "authAdminUsers", "%6Bey=7", AdminUsersQuery{Key: 7}},
 		{"empty_pairs_skipped", "authAdminUsers", "&&key=7", AdminUsersQuery{Key: 7}},
 	}
@@ -96,6 +95,14 @@ func TestQueryDecode(t *testing.T) {
 		{"key_after_semicolon", "authAdminUsers", "x=1;key=2", malformed},
 		{"key_escaped_and_plain", "authAdminUsers", "%6Bey=1&key=2", duplicate},
 		{"key_escaped_malformed", "authAdminUsers", "%6Bey=%ZZ", malformed},
+		{"unknown_key", "authAdminUsers", "other=1", "bad_query  other:unknown"},
+		{"unknown_beside_key", "authAdminUsers", "key=7&other=1", "bad_query  other:unknown"},
+		{"unknown_repeated_once", "authAdminUsers", "other=1&other=2", "bad_query  other:unknown"},
+		{"unknown_malformed", "authAdminUsers", "other=%ZZ&key=7", "bad_query  other:malformed"},
+		{"unknown_outside_grammar", "authAdminUsers", "1x=1", "bad_query "},
+		{"unknown_and_refused", "authAdminUsers", "key=0&other=1", "bad_query  other:unknown key:malformed"},
+		{"log_unknown", "authAdminSecurityLog", "kind=signed_in", "bad_query  kind:unknown"},
+		{"readiness_unknown", "authAdminSSOReadiness", "mode=for_linked&x=1", "bad_query  x:unknown"},
 	}
 	for _, tc := range refused {
 		t.Run(tc.name, func(t *testing.T) {

@@ -58,7 +58,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	if err != nil {
 		return IssuedToken{}, err
 	}
-	return IssuedToken{Plaintext: plaintext, ExpiresAt: rec.ExpiresAt}, nil
+	return IssuedToken{Plaintext: plaintext, ExpiresAt: rec.ExpiresAt, ID: rec.ID}, nil
 }
 
 // inviteIn is CreateInvite's Update: p's authority, the Policy on rec's
