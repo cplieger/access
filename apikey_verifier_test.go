@@ -39,7 +39,6 @@ func TestBearerHeader(t *testing.T) {
 		{name: "tab separator", headers: []string{"Bearer\t" + f.key}},
 		{name: "scheme glued to the key", headers: []string{"Bearer" + f.key}},
 		{name: "leading space", headers: []string{" Bearer " + f.key}},
-		{name: "two headers", headers: []string{"Bearer " + f.key, "Bearer " + f.key}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -59,6 +58,17 @@ func TestBearerHeader(t *testing.T) {
 			}
 		})
 	}
+	// RFC 9110 sec. 11.6.2: Authorization holds one credential, so two lines
+	// are refused as more than one credential, never read as no key sent.
+	t.Run("two headers", func(t *testing.T) {
+		t.Parallel()
+		r := httptest.NewRequest(http.MethodGet, "https://app.example/api", nil)
+		r.Header.Add("Authorization", "Bearer "+f.key)
+		r.Header.Add("Authorization", "Bearer "+f.key)
+		if p, err := a.Authenticate(r); !errors.Is(err, ErrMixedCredentials) || !isZeroPrincipal(p) {
+			t.Errorf("Authenticate = (%+v, %v), want ErrMixedCredentials", p, err)
+		}
+	})
 	t.Run("X-API-Key is not read", func(t *testing.T) {
 		t.Parallel()
 		r := httptest.NewRequest(http.MethodGet, "https://app.example/api", nil)
