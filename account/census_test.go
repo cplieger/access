@@ -116,8 +116,9 @@ func censusAnswer(op *operation, scoped bool, who string) error {
 		return keyAnswer("keys_key", session)
 	case classOutOfBand:
 		return account.ErrPolicyRefused
+	default:
+		return nil
 	}
-	return nil
 }
 
 // scopedName names a census world.

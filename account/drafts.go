@@ -94,12 +94,13 @@ func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 		return &acc.user, s.createFirstUser(ctx, tx, d.token, &acc.user)
 	case ViaRegistration:
 		return &acc.user, s.admitRegistrantIn(ctx, tx, r, &acc.user)
+	default:
+		if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
+			return nil, err
+		}
+		if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {
+			return nil, err
+		}
+		return &acc.user, nil
 	}
-	if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
-		return nil, err
-	}
-	if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {
-		return nil, err
-	}
-	return &acc.user, nil
 }

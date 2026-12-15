@@ -174,8 +174,9 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 			set = append(set, access.MethodPasskey)
 		}
 		return set, nil
+	default:
+		return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
 	}
-	return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
 }
 
 // secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable

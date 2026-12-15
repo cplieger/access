@@ -80,8 +80,9 @@ func (e *PasswordError) Error() string {
 		return fmt.Sprintf("access: password must be at least %d characters", e.Min)
 	case PasswordTooLong:
 		return fmt.Sprintf("access: password must be at most %d characters", e.Max)
+	default:
+		return "access: password refused: " + string(e.Reason)
 	}
-	return "access: password refused: " + string(e.Reason)
 }
 
 // ErrBreachCheckUnavailable reports that [CheckBreachedPassword] got no

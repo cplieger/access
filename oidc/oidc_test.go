@@ -118,6 +118,7 @@ func TestFlowFrame(t *testing.T) {
 			case wiring.OIDCConfirm:
 				s.flow.Subject = string(rapid.SliceOfN(rapid.ByteRange(0x20, 0x7e), 1, maxSubjectBytes).Draw(t, "subject"))
 				s.flow.Attempt = rapid.StringN(1, -1, maxAttemptBytes).Draw(t, "attempt")
+			case wiring.OIDCSignIn, wiring.OIDCRecover:
 			}
 			got, ok := decodeFlowState(s.encode())
 			if !ok {

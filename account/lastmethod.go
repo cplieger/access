@@ -30,8 +30,9 @@ func holds(ctx context.Context, tx Tx, u *access.User, c credential) (bool, erro
 			return false, err
 		}
 		return slices.ContainsFunc(passkeys, func(pk access.PasskeyCredential) bool { return pk.ID == c.passkeyID }), nil
+	default:
+		return false, nil
 	}
-	return false, nil
 }
 
 // requireHeld is the precondition of every removal of u's own credential c,

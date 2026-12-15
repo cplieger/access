@@ -260,6 +260,7 @@ func textsIn(v reflect.Value) []string {
 			out = append(out, textsIn(it.Value())...)
 		}
 		return out
+	default:
+		return nil
 	}
-	return nil
 }
