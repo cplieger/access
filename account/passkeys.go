@@ -424,15 +424,13 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 }
 
 // RemovePasskey removes p's own passkey id, for a full session within
-// RecentAuth, in one Update, with passkeys on or not, so stale passkeys
-// stay removable. A passkey the user does not hold is ErrNotFound, a
-// removal that leaves no method able to sign the user in now
-// ErrLastMethod, and one the second-factor guard refuses
-// ErrLastSecondFactor, each with nothing written or counted. While the
-// user holds a second factor it takes rm.Proof (verifyProof's answers).
-// With rm.EndOtherSessions the same write ends every other session of the
-// user. The removal commits only on p's live session (ErrSessionGone
-// otherwise).
+// RecentAuth, in one Update, with passkeys on or not. A passkey the user
+// does not hold is ErrNotFound, a removal leaving no method that signs the
+// user in now ErrLastMethod, and one the second-factor guard refuses
+// ErrLastSecondFactor, each writing or counting nothing. While the user
+// holds a second factor it takes rm.Proof (verifyProof's answers). With
+// rm.EndOtherSessions the same write ends the user's other sessions. It
+// commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, rm Removal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {

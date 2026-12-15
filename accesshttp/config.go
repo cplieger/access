@@ -112,7 +112,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 	if err := checkPages(cfg.Pages); err != nil {
 		return nil, err
 	}
-	if err := checkOwnerCodes(acct.OwnerCodes()); err != nil {
+	if err := checkOwnerCodes(acct.OwnerCodes(), cfg.AdmitCodes); err != nil {
 		return nil, err
 	}
 	h := &Handler{
@@ -167,12 +167,15 @@ func checkAdmit(hook bool, codes []access.Code) error {
 }
 
 // checkOwnerCodes refuses an account.Config.FirstOwner code in
-// reservedCodes or one a route that may create the first owner answers
-// itself.
-func checkOwnerCodes(codes []access.Code) error {
+// reservedCodes or admit, or one a route that may create the first owner
+// answers itself.
+func checkOwnerCodes(codes, admit []access.Code) error {
 	for _, c := range codes {
-		if slices.Contains(reservedCodes, c) {
+		switch {
+		case slices.Contains(reservedCodes, c):
 			return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is a code access answers itself", c)
+		case slices.Contains(admit, c):
+			return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is also a Config.AdmitCodes code", c)
 		}
 		for i := range specs {
 			s := &specs[i]

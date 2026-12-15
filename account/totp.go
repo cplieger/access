@@ -208,13 +208,11 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 // RemoveTOTP deletes p's own TOTP record and its failure records, for a
 // full session (none held: ErrNotFound); an owner it would leave without the
 // break-glass path is ErrOwnerNeedsBreakGlass. While TOTP is usable it takes
-// a proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
+// rm.Proof (verifyProof's answers), and under Rules.RequireSecondFactor it is
 // ErrLastSecondFactor for a user it would leave holding none. A record TOTP
-// no longer reads is removed with no proof, any sent ignored, but only
-// within RecentAuth (access.RequireRecentAuth's answers). The proof is
-// rm.Proof; with rm.EndOtherSessions the same write ends every other session
-// of the user. The removal commits only on p's live session (ErrSessionGone
-// otherwise).
+// no longer reads is removed with no proof, but only within RecentAuth. With
+// rm.EndOtherSessions the same write ends the user's other sessions. It
+// commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, rm Removal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {

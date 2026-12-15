@@ -504,14 +504,13 @@ func (s *Service) holdsLocal(ctx context.Context, tx Tx, u *access.User) (bool, 
 }
 
 // CheckRules reports whether r would pass every operation's Rules check,
-// reading stored state through tx: the app's own Update that writes r, so a
-// write racing the save is refused in the save's own transaction. It also
-// refuses, each a *RulesError on its field: a registration mode while the
-// stored SSO mode is SSOOnly; rules holding single sign-on, configured and on
-// now (Config.OIDC resolves a provider), off for want of Rules.OIDCMultiFactor
-// where the rules in force do not; rules that take the break-glass path from
-// an enabled owner who holds it, or turn RequireSecondFactor on while one
-// lacks it. The store write applying RequireSecondFactor checks the owners again.
+// reading stored state through tx, the Update that writes r, so a racing
+// write is refused in the save's own transaction. It also refuses, each a
+// *RulesError on its field: a registration mode under the stored SSOOnly;
+// rules holding single sign-on, on now (Config.OIDC resolves a provider),
+// off for want of Rules.OIDCMultiFactor where the rules in force do not; and
+// rules taking the break-glass path from an enabled owner who holds it, or
+// turning RequireSecondFactor on while one lacks it.
 func (s *Service) CheckRules(ctx context.Context, tx Tx, r Rules) error { //nolint:gocritic // hugeParam: as Rules.Validate
 	if s.closed.Load() {
 		return ErrServiceClosed

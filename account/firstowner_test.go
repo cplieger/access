@@ -201,6 +201,66 @@ func TestFirstOwnerSkippingCommit(t *testing.T) {
 	requireNoUsers(t, f.mem)
 }
 
+// lateOwner keeps commit and answers nil without running it.
+type lateOwner struct {
+	commit func(context.Context) (string, error)
+}
+
+func (*lateOwner) OwnerCodes() []errcode.Code { return lifecycleCodes }
+
+func (o *lateOwner) Owner(_ context.Context, _ []byte, commit func(context.Context) (string, error)) error {
+	o.commit = commit
+	return nil
+}
+
+// TestFirstOwnerLateCommit: a commit run after Owner returned writes
+// nothing, since setup has already answered.
+func TestFirstOwnerLateCommit(t *testing.T) {
+	t.Parallel()
+	o := &lateOwner{}
+	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
+	if _, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner")); err == nil {
+		t.Fatal("SetupWithPassword with commit never run = nil, want an *OwnerError")
+	}
+	if person, err := o.commit(t.Context()); err == nil {
+		t.Errorf("late commit = %q, nil, want a refusal", person)
+	}
+	requireNoUsers(t, f.mem)
+}
+
+// concurrentOwner runs commit from two goroutines at once.
+type concurrentOwner struct{ errs [2]error }
+
+func (*concurrentOwner) OwnerCodes() []errcode.Code { return lifecycleCodes }
+
+func (o *concurrentOwner) Owner(ctx context.Context, _ []byte, commit func(context.Context) (string, error)) error {
+	var wg sync.WaitGroup
+	for i := range o.errs {
+		wg.Go(func() { _, o.errs[i] = commit(ctx) })
+	}
+	wg.Wait()
+	return errors.Join(o.errs[0], o.errs[1])
+}
+
+// TestFirstOwnerCommit_Concurrent: two concurrent commits write once; the
+// other answers an error, so setup answers the hook's broken contract and
+// one owner exists.
+func TestFirstOwnerCommit_Concurrent(t *testing.T) {
+	t.Parallel()
+	o := &concurrentOwner{}
+	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	if (o.errs[0] == nil) == (o.errs[1] == nil) {
+		t.Errorf("commit answers %v, %v, want exactly one nil", o.errs[0], o.errs[1])
+	}
+	if _, ok := errors.AsType[*account.OwnerError](err); !ok {
+		t.Errorf("SetupWithPassword = %v, want an *OwnerError", err)
+	}
+	if n, countErr := f.mem.UserCount(t.Context()); countErr != nil || n != 1 {
+		t.Errorf("UserCount = %d, %v, want 1", n, countErr)
+	}
+}
+
 // TestNewRefusesOwnerCodes checks errcode's code grammar on every code
 // Config.FirstOwner declares.
 func TestNewRefusesOwnerCodes(t *testing.T) {

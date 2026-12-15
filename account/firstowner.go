@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"sync"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/nilcheck"
@@ -15,9 +16,9 @@ import (
 // FirstOwner is a hook first setup runs around the write that creates the
 // first owner, once every check of the setup has passed and its IP attempt
 // is reserved. Owner receives the request's setup_choice bytes, nil when it
-// has none, and commit, which runs that write once and answers the new
-// owner's PersonID. Owner answering nil answers commit's outcome, and
-// answering commit's error answers it as setup does; any other error is an
+// has none, and commit, which runs that write at most once, before Owner
+// returns, and answers the new owner's PersonID. Owner answering nil or
+// commit's error answers commit's outcome; any other error is an
 // *OwnerError. A refusal carries an *access.Error whose Code OwnerCodes
 // lists; OwnerCodes declares at least one.
 type FirstOwner interface {
@@ -27,8 +28,8 @@ type FirstOwner interface {
 
 // OwnerError is a setup's answer when Config.FirstOwner's Owner refused,
 // Err being Owner's error, or broke its contract: answered nil without
-// running commit, or ran commit twice. The owner exists only if commit
-// succeeded before Owner answered.
+// running commit. The owner exists only if commit succeeded before Owner
+// answered.
 type OwnerError struct{ Err error }
 
 func (e *OwnerError) Error() string { return "account: first owner hook: " + e.Err.Error() }
@@ -38,6 +39,7 @@ func (e *OwnerError) Unwrap() error { return e.Err }
 var (
 	errOwnerSkipped = errors.New("account: FirstOwner.Owner answered nil without running commit")
 	errCommitTwice  = errors.New("account: FirstOwner.Owner ran commit twice")
+	errCommitLate   = errors.New("account: FirstOwner.Owner's commit ran after Owner returned")
 )
 
 // PersonID is the person ID of the user whose ID is userID: its decimal
@@ -103,11 +105,17 @@ func checkFirstOwner(h FirstOwner) error {
 // *OwnerError when Owner refused or broke its contract.
 func (s *Service) owned(ctx context.Context, choice []byte, write func(context.Context) error, committed func() (string, error)) error {
 	var (
-		ran                 bool
+		mu                  sync.Mutex // held across write, so a concurrent commit waits for its answer
+		ran, returned       bool
 		writeErr, commitErr error
 	)
 	hookErr := s.firstOwner.Owner(ctx, choice, func(ctx context.Context) (string, error) {
-		if ran {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case returned:
+			return "", errCommitLate
+		case ran:
 			return "", errCommitTwice
 		}
 		ran = true
@@ -119,6 +127,9 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 		}
 		return person, commitErr
 	})
+	mu.Lock()
+	defer mu.Unlock()
+	returned = true
 	switch {
 	case hookErr != nil && commitErr != nil && errors.Is(hookErr, commitErr) && !s.declared(hookErr):
 		return writeErr

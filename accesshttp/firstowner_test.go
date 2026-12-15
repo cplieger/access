@@ -226,6 +226,24 @@ type ownerCodesOf struct {
 
 func (o ownerCodesOf) OwnerCodes() []access.Code { return o.codes }
 
+// TestOwnerCodesAdmitCollision: New refuses a code both the Admit hook and
+// the FirstOwner hook declare, which two hooks would answer on one route.
+func TestOwnerCodesAdmitCollision(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, envOptions{})
+	admit := func(*http.Request, string) error { return nil }
+	build := func(admitCodes []access.Code) error {
+		_, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", Admit: admit, AdmitCodes: admitCodes}, ownerCodesOf{e.svc, []access.Code{"setup_busy"}})
+		return err
+	}
+	if err := build([]access.Code{"setup_busy"}); err == nil {
+		t.Error("New with setup_busy in both hooks' codes = nil, want a refusal")
+	}
+	if err := build([]access.Code{"maintenance"}); err != nil {
+		t.Errorf("New with distinct hook codes = %v, want nil", err)
+	}
+}
+
 // TestParallelSetupsOneOwner checks the standard's rule 5.3 at the route:
 // two setups spending one token in parallel make one owner, and the other
 // is refused as setup complete or the token spent.

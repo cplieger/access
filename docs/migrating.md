@@ -1,8 +1,10 @@
 # Upgrading between dev releases
 
+To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
+
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
-## Upgrading to v1.0.0-dev.31
+## The browser client owns its transport, and every route follows one contract
 
 This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -63,7 +65,7 @@ Replace a filter of `Routes()` by route name with `h.Select(names...)`, which mo
 
 ### 10. Refuse at admission with `Config.Admit`
 
-Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route.
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list.
 
 ### 11. Read an auth route's refused credential as a gate row's
 
