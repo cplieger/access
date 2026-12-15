@@ -21,7 +21,7 @@ require (
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.12 // indirect
 	github.com/cplieger/go/textsafe v1.2.0-dev.2 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.2 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
