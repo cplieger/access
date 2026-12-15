@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAuthClient } from "./client.js";
 import type { AuthClient } from "./client.js";
-import type { AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
+import type { AuthResult, AuthTransport } from "./transport.js";
 
 interface Recorded {
   readonly client: AuthClient;
@@ -11,7 +11,7 @@ interface Recorded {
 function recorded(base?: string): Recorded {
   const urls: string[] = [];
   const fetch: AuthTransport = {
-    requestRaw<T>(_m: string, path: string, _o?: AuthRequestOptions<T>): Promise<AuthResult<T>> {
+    requestRaw<T>(_m: string, path: string): Promise<AuthResult<T>> {
       urls.push(path);
       return Promise.resolve({
         ok: true,

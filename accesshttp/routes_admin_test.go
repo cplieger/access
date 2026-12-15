@@ -56,9 +56,8 @@ func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
 	return p
 }
 
-// keyUsed authenticates key as a route that admitted it would: its use
-// recorded.
-func (e *env) keyUsed(t testing.TB, key access.Secret) {
+// useKey records key's use as a route that admitted it does.
+func (e *env) useKey(t testing.TB, key access.Secret) {
 	t.Helper()
 	if err := e.authn.RecordUse(t.Context(), e.keyPrincipal(t, key)); err != nil {
 		t.Fatalf("RecordUse: %v", err)

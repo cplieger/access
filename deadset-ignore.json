@@ -1,29 +1,4 @@
 {
   "description": "Adjudications for github.com/cplieger/access.",
-  "ignore": [
-    {
-      "code": "DS1102",
-      "symbol": "go://github.com/cplieger/access/accesshttp#pathID.typ",
-      "path": "accesshttp/descriptor.go",
-      "reason": "A route fact kept on the route spec for the endpoint export; until it ships, the descriptor tests are its only reader."
-    },
-    {
-      "code": "DS1301",
-      "symbol": "go://github.com/cplieger/access/accesshttp#reasonSet.listed",
-      "path": "accesshttp/descriptor.go",
-      "reason": "A route fact kept on the route spec for the endpoint export; until it ships, the descriptor tests are its only reader."
-    },
-    {
-      "code": "DS1301",
-      "symbol": "go://github.com/cplieger/access/accesshttp#reasonSet.open",
-      "path": "accesshttp/descriptor.go",
-      "reason": "A route fact kept on the route spec for the endpoint export; until it ships, the descriptor tests are its only reader."
-    },
-    {
-      "code": "DS1301",
-      "symbol": "go://github.com/cplieger/access/accesshttp#answer.reasonSet",
-      "path": "accesshttp/descriptor.go",
-      "reason": "A route fact kept on the route spec for the endpoint export; until it ships, the descriptor tests are its only reader."
-    }
-  ]
+  "ignore": []
 }

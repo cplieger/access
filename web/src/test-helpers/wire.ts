@@ -36,7 +36,6 @@ import {
   int,
   strings as stringList,
   role,
-  jsonObject,
   anyOf,
   ssoMode,
 } from "../wire.js";
@@ -74,6 +73,10 @@ import type {
 } from "../wire.js";
 
 // The request validators: the client sends typed requests, so only the tests read one.
+const jsonObject: Validator<Readonly<Record<string, unknown>>> = (v) =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
 const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
   token: opt(str),
   username: req(str),

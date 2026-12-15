@@ -182,8 +182,8 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 // a timeout lowered during a long drain applies from the next call, and emits
 // each call's EventSessionsExpired before the next call. It calls again
 // while a call returns a full batch; a failed call or an ended ctx ends the
-// leg, earlier calls' events standing. It returns how many sessions it
-// deleted; a failed call is logged here and the next tick retries.
+// leg, earlier calls' events standing, and a failed call is logged for the
+// next tick to retry. It returns how many sessions it deleted.
 func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 	deleted := 0
 	for {

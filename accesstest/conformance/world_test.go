@@ -10,9 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -68,7 +66,6 @@ type world struct {
 	client *http.Client
 	sealer *access.Sealer
 	hasher *access.Hasher
-	audits *events
 	// provider is what Config.OIDC resolves to; nil is single sign-on off.
 	provider atomic.Pointer[oidc.Provider]
 	idp      *accesstest.IdP
@@ -85,27 +82,9 @@ type options struct {
 	bypass bool
 }
 
-// events is every AuditEvent the handler sent.
-type events struct {
-	items []access.AuditEvent
-	mu    sync.Mutex
-}
-
-func (e *events) add(ev access.AuditEvent) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.items = append(e.items, ev)
-}
-
-func (e *events) all() []access.AuditEvent {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return slices.Clone(e.items)
-}
-
 func newWorld(t testing.TB, pol policy, o options) *world {
 	t.Helper()
-	w := &world{mem: accesstest.NewMemStore(), sealer: access.NewEphemeralSealer(), audits: &events{}}
+	w := &world{mem: accesstest.NewMemStore(), sealer: access.NewEphemeralSealer()}
 	authn, err := access.New(w.mem, access.Config{Bypass: func() bool { return o.bypass }, Logger: quiet})
 	if err != nil {
 		t.Fatalf("access.New: %v", err)
@@ -158,7 +137,7 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 	t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
 	w.svc = svc
 	h, err := accesshttp.New(accesshttp.Config{
-		Account: svc, Errors: writeError, Audit: func(_ *http.Request, ev access.AuditEvent) { w.audits.add(ev) },
+		Account: svc, Errors: writeError,
 		Logger: quiet, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc", SignInPath: "/signin",
 		Pages: accesshttp.AccountPages{ChangePassword: "/account/password"},
 	})
@@ -196,7 +175,7 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 }
 
 // createUser stores a user with password straight into the store.
-func (w *world) createUser(t testing.TB, name string, role access.Role, owner bool) *access.User {
+func (w *world) createUser(t testing.TB, name string, role access.Role, owner bool) {
 	t.Helper()
 	hash, err := w.hasher.Hash(t.Context(), password)
 	if err != nil {
@@ -207,7 +186,6 @@ func (w *world) createUser(t testing.TB, name string, role access.Role, owner bo
 	if err := w.mem.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
-	return u
 }
 
 // user is name as stored.

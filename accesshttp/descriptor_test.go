@@ -402,6 +402,19 @@ func TestRoutePathParams(t *testing.T) {
 	}
 }
 
+// typ is the type the path value decodes to, the type of the call field
+// pathValues sets from it.
+func (p pathID) typ() reflect.Type {
+	switch p {
+	case pathInt:
+		return reflect.TypeFor[int64]()
+	case pathSession, pathInvite:
+		return reflect.TypeFor[string]()
+	default:
+		return nil
+	}
+}
+
 // reasons merges as by code: the union of the listed reasons, sorted, and
 // open when any part marks the code open.
 func (as answers) reasons() map[access.Code]reasonSet {

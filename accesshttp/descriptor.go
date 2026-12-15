@@ -184,19 +184,6 @@ func (p pathID) paramType() ParamType {
 // {id}.
 const pathKey = "id"
 
-// typ is the type the path value decodes to, the type of the call field
-// pathValues sets from it.
-func (p pathID) typ() reflect.Type {
-	switch p {
-	case pathInt:
-		return reflect.TypeFor[int64]()
-	case pathSession, pathInvite:
-		return reflect.TypeFor[string]()
-	default:
-		return nil
-	}
-}
-
 // reasonSet is the Reason values one code can carry on a route: each of
 // listed, "" being the answer with none, and, when open, one the route
 // does not fix: an IdP's error code on auth_oidc_failed, the Policy's on

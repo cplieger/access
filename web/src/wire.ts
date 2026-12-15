@@ -162,9 +162,6 @@ const nonEmpty: Validator<string> = (v) => (typeof v === "string" && v !== "" ? 
 export const role: Validator<Role> = nonEmpty;
 const method: Validator<Method> = nonEmpty;
 const purpose: Validator<TokenPurpose> = nonEmpty;
-/** @internal */
-export const jsonObject: Validator<Readonly<Record<string, unknown>>> = (v) =>
-  isRecord(v) ? v : undefined;
 const ids = list(id);
 /** @internal */
 export const strings = list(str);
