@@ -407,8 +407,8 @@ func TestPlainDecidedBeforeOrigin(t *testing.T) {
 
 // TestMixedCredentialsEveryRow pins standard rule 3.7 on every
 // authenticating row: a request carrying the session cookie and a Bearer
-// key, whichever of them is live, answers 400 bad_request with reason
-// mixed_credentials and the challenge error="invalid_request" (RFC 6750
+// key, whichever of them is live, answers 400 auth_mixed_credentials
+// with no reason and the challenge error="invalid_request" (RFC 6750
 // sec. 2 and sec. 3.1), its handler never runs, and the row's Codes list
 // the code; a Public row reads neither credential.
 func TestMixedCredentialsEveryRow(t *testing.T) {
@@ -435,8 +435,8 @@ func TestMixedCredentialsEveryRow(t *testing.T) {
 				}
 				var body refusalBody
 				_ = json.Unmarshal([]byte(a.body), &body)
-				if a.status != http.StatusBadRequest || body.Code != access.CodeBadRequest || body.Reason != "mixed_credentials" {
-					t.Errorf("%s %s = %d %q, want 400 bad_request reason mixed_credentials", rt.Method, rt.Path, a.status, a.body)
+				if a.status != http.StatusBadRequest || body.Code != "auth_mixed_credentials" || body.Reason != "" {
+					t.Errorf("%s %s = %d %q, want 400 auth_mixed_credentials with no reason", rt.Method, rt.Path, a.status, a.body)
 				}
 				if got, want := a.header.Get("WWW-Authenticate"), `Bearer realm="access", error="invalid_request"`; got != want {
 					t.Errorf("WWW-Authenticate = %q, want %q", got, want)
@@ -444,8 +444,8 @@ func TestMixedCredentialsEveryRow(t *testing.T) {
 				if _, ran := s.principal(rt.Name); ran {
 					t.Errorf("%s's handler ran", rt.Name)
 				}
-				if !slices.Contains(gate.Codes(rt), access.CodeBadRequest) {
-					t.Errorf("Codes(%s) = %v, want bad_request listed", rt.Name, gate.Codes(rt))
+				if !slices.Contains(gate.Codes(rt), "auth_mixed_credentials") {
+					t.Errorf("Codes(%s) = %v, want auth_mixed_credentials listed", rt.Name, gate.Codes(rt))
 				}
 			})
 		}

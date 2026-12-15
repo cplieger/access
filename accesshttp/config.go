@@ -141,7 +141,7 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 // reservedCodes are the codes access answers at its own stages around
 // Admit, which a hook's code would make ambiguous.
 var reservedCodes = []access.Code{
-	access.CodeBadRequest, access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery,
+	access.CodeMixedCredentials, access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery,
 	access.CodeBodyTooLarge, access.CodeUnsupportedMediaType, access.CodeNotFound, access.CodeMethodNotAllowed,
 	access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeInternalError,
 	access.CodeHTTPSRequired, access.CodeCrossOrigin,

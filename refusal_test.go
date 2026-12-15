@@ -36,7 +36,7 @@ var specCodes = []struct {
 	{"rate_limited", "Too many attempts. Try again later.", 429},
 	{"auth_busy", "The server is busy. Try again shortly.", 503},
 	{"accounts_unavailable", "The service is unavailable. Try again shortly.", 503},
-	{"bad_request", "The request is malformed.", 400},
+	{"auth_mixed_credentials", "Send one credential, a session cookie or an API key, not both.", 400},
 	{"bad_body", "The request body is not valid JSON.", 400},
 	{"invalid_body", "A field of the request body is not valid.", 400},
 	{"bad_query", "A query parameter is not valid.", 400},
@@ -151,7 +151,7 @@ func TestStatusOf(t *testing.T) {
 func TestGenericTransportCodes(t *testing.T) {
 	t.Parallel()
 	want := map[access.Code]int{
-		"bad_request": 400, "bad_body": 400, "invalid_body": 400, "bad_query": 400,
+		"bad_body": 400, "invalid_body": 400, "bad_query": 400,
 		"body_too_large": 413, "unsupported_media_type": 415, "not_found": 404,
 		"method_not_allowed": 405, "rate_limited": 429, "accounts_unavailable": 503,
 		"internal_error": 500,
@@ -164,8 +164,8 @@ func TestGenericTransportCodes(t *testing.T) {
 	if e := access.NewError("accounts_unavailable", "", nil); e.RetryAfter <= 0 {
 		t.Errorf("accounts_unavailable RetryAfter = %v, want a positive Retry-After (RFC 9110 §10.2.3)", e.RetryAfter)
 	}
-	if e, ok := access.ErrorFor(access.ErrMixedCredentials); !ok || e.Code != "bad_request" || e.Reason != "mixed_credentials" {
-		t.Errorf("ErrorFor(ErrMixedCredentials) = %s %q, %t; want bad_request mixed_credentials", e.Code, e.Reason, ok)
+	if e, ok := access.ErrorFor(access.ErrMixedCredentials); !ok || e.Code != "auth_mixed_credentials" || e.Reason != "" {
+		t.Errorf("ErrorFor(ErrMixedCredentials) = %s %q, %t; want auth_mixed_credentials with no reason", e.Code, e.Reason, ok)
 	}
 }
 

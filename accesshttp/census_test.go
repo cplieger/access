@@ -229,7 +229,7 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
 		{name: "agent_store_down", fault: access.CodeAccountsUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
-		{name: "cookie_and_key", fault: access.CodeBadRequest, public: true, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
+		{name: "cookie_and_key", fault: access.CodeMixedCredentials, public: true, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
 	}
 	return c
 }

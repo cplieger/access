@@ -10,11 +10,11 @@ This release completes the route and client contract. Work through the steps bel
 
 ### 1. Read the fleet's transport codes
 
-`auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason now answers:
+`auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason or refusal now answers:
 
 | Reason or refusal | Old code | New code |
 | --- | --- | --- |
-| `mixed_credentials` | `auth_bad_request` | `bad_request` |
+| `mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines | `auth_bad_request` | `auth_mixed_credentials`, with no reason |
 | `content_type` | `auth_bad_request` | `unsupported_media_type` (415) |
 | `body` (an unreadable body), `malformed_json`, `trailing_data` | `auth_bad_request` | `bad_body` |
 | `body` (a JSON value that is not an object), `unknown_field` | `auth_bad_request` | `invalid_body` |
@@ -27,7 +27,7 @@ This release completes the route and client contract. Work through the steps bel
 | a method the route does not serve | `auth_method_not_allowed` | `method_not_allowed` |
 | a limiter refusal | `auth_rate_limited` | `rate_limited` |
 
-- In Go, `access.CodeBadRequest` is `bad_request` and answers only `mixed_credentials`. Use `access.CodeBadBody`, `access.CodeInvalidBody`, `access.CodeBadQuery` and `access.CodeUnsupportedMediaType` for the others.
+- In Go, `access.CodeBadRequest` is gone: match `access.CodeMixedCredentials` for a request carrying more than one credential, and `access.CodeBadBody`, `access.CodeInvalidBody`, `access.CodeBadQuery` and `access.CodeUnsupportedMediaType` for the others. A request with two `Authorization` lines and no session cookie now answers `auth_mixed_credentials`, where it answered `auth_required`.
 - `access.CodeBodyTooLarge`, `access.CodeNotFound`, `access.CodeMethodNotAllowed` and `access.CodeRateLimited` keep their names and take the new values.
 - `access.CodeInternalError`, `internal_error` (500), joins the code table.
 

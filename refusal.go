@@ -53,8 +53,8 @@ const (
 	CodeRateLimited             Code = "rate_limited"
 	CodeBusy                    Code = "auth_busy"
 	CodeAccountsUnavailable     Code = "accounts_unavailable"
-	CodeBadRequest              Code = "bad_request" // the request as a whole: reason mixed_credentials
-	CodeBadBody                 Code = "bad_body"    // not one JSON value: unreadable, malformed or trailing data
+	CodeMixedCredentials        Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
+	CodeBadBody                 Code = "bad_body"               // not one JSON value: unreadable, malformed or trailing data
 	CodeInvalidBody             Code = "invalid_body"
 	CodeBadQuery                Code = "bad_query"
 	CodeUnsupportedMediaType    Code = "unsupported_media_type"
@@ -116,7 +116,7 @@ var codeTable = [...]codeRow{
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
 	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest},
+	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest},
 	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest},
 	{CodeInvalidBody, "A field of the request body is not valid.", http.StatusBadRequest},
 	{CodeBadQuery, "A query parameter is not valid.", http.StatusBadRequest},
@@ -214,8 +214,7 @@ func NewError(code Code, reason string, err error) Error {
 // ErrorFor maps an error [Authenticator.Authenticate], [RequireRecentAuth]
 // or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
 // so the answer names no stored state, except for [ErrRecentAuthRequired]
-// the reason the refusal carries and for [ErrMixedCredentials]
-// mixed_credentials. It reports false for any other error.
+// the reason the refusal carries. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
@@ -225,8 +224,6 @@ func ErrorFor(err error) (Error, bool) {
 	switch code {
 	case CodeRecentAuthRequired:
 		reason = failreason.Of(err)
-	case CodeBadRequest:
-		reason = failreason.MixedCredentials
 	default:
 	}
 	return NewError(code, reason, err), true
@@ -237,7 +234,7 @@ func authenticationCode(err error) (Code, bool) {
 		return CodeHTTPSRequired, true
 	}
 	if errors.Is(err, ErrMixedCredentials) {
-		return CodeBadRequest, true
+		return CodeMixedCredentials, true
 	}
 	if errors.Is(err, ErrRecentAuthRequired) {
 		return CodeRecentAuthRequired, true

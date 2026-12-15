@@ -33,8 +33,8 @@ const (
 	SecondFactorRule = "second_factor_rule"
 	// CredentialInvalid is a custom verifier's refusal.
 	CredentialInvalid = "credential_invalid" //nolint:gosec // G101: a refusal reason, not a credential
-	// MixedCredentials is a request carrying both a session cookie and a
-	// Bearer credential; it is also the refusal's public Reason.
+	// MixedCredentials is a request carrying more than one credential, the
+	// reason its audit event carries.
 	MixedCredentials = "mixed_credentials" //nolint:gosec // G101: a refusal reason, not a credential
 )
 

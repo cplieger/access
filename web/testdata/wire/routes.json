@@ -22,9 +22,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -94,9 +94,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -268,9 +268,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -382,9 +382,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -509,9 +509,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -635,9 +635,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -770,9 +770,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -896,9 +896,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1027,9 +1027,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1153,9 +1153,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1281,9 +1281,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1406,9 +1406,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1560,9 +1560,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1700,9 +1700,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1864,9 +1864,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -1951,9 +1951,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2058,9 +2058,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2123,9 +2123,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2264,9 +2264,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2398,9 +2398,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2504,9 +2504,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2616,9 +2616,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2696,9 +2696,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -2812,7 +2812,7 @@
           "auth_forbidden",
           "rate_limited",
           "accounts_unavailable",
-          "bad_request",
+          "auth_mixed_credentials",
           "auth_second_factor_required",
           "auth_token_invalid",
           "auth_identity_taken",
@@ -2884,9 +2884,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3005,9 +3005,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3087,9 +3087,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3258,9 +3258,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3442,9 +3442,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3618,9 +3618,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3712,9 +3712,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -3863,9 +3863,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4015,9 +4015,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4156,9 +4156,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4321,9 +4321,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4408,9 +4408,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4550,9 +4550,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4704,9 +4704,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4834,9 +4834,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -4991,9 +4991,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -5168,9 +5168,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -5342,9 +5342,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -5505,9 +5505,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -5641,9 +5641,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -5827,9 +5827,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -6033,9 +6033,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -6219,9 +6219,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -6320,9 +6320,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -6534,9 +6534,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -6695,9 +6695,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -6849,9 +6849,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7042,9 +7042,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7135,9 +7135,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7226,9 +7226,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7365,9 +7365,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7472,9 +7472,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7572,9 +7572,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7680,9 +7680,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7835,9 +7835,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -7997,9 +7997,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8109,9 +8109,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8214,9 +8214,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8324,9 +8324,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8491,9 +8491,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8661,9 +8661,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8800,9 +8800,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -8917,9 +8917,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9072,9 +9072,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9194,9 +9194,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9318,9 +9318,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9468,9 +9468,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9567,9 +9567,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9687,9 +9687,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9792,9 +9792,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9883,9 +9883,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -9945,9 +9945,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },
@@ -10003,9 +10003,9 @@
         "open": false
       },
       {
-        "code": "bad_request",
+        "code": "auth_mixed_credentials",
         "reasons": [
-          "mixed_credentials"
+          ""
         ],
         "open": false
       },

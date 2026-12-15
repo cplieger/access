@@ -12,7 +12,7 @@
   "rate_limited",
   "auth_busy",
   "accounts_unavailable",
-  "bad_request",
+  "auth_mixed_credentials",
   "bad_body",
   "invalid_body",
   "bad_query",

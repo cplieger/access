@@ -164,7 +164,7 @@ func TestAdmitOrder(t *testing.T) {
 			"cross_origin":      {crossSite, access.CodeCrossOrigin},
 			"method":            {wrongMethod, access.CodeMethodNotAllowed},
 			"plain":             {requestAt(plainOrigin, login.Path, login, body), access.CodeHTTPSRequired},
-			"cookie_beside_key": {mixed, access.CodeBadRequest},
+			"cookie_beside_key": {mixed, access.CodeMixedCredentials},
 		} {
 			if got, _ := e.answer(t, login, tc.r); got != tc.want {
 				t.Errorf("%s: answered %s, want %s", name, got, tc.want)

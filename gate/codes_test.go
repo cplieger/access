@@ -13,7 +13,7 @@ import (
 // access.Codes() order.
 var authenticating = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeBadRequest,
+	access.CodeHTTPSRequired, access.CodeMixedCredentials,
 }
 
 func codesWith(extra ...access.Code) []access.Code {

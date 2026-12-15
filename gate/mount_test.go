@@ -78,8 +78,8 @@ func TestMount(t *testing.T) {
 	t.Run("cookie_and_key", func(t *testing.T) {
 		t.Parallel()
 		a := do(t, f, outer, http.MethodGet, "/api/agent", sessionCred, keyReadCred)
-		if a.status != http.StatusBadRequest || a.code != access.CodeBadRequest {
-			t.Errorf("GET /api/agent with a cookie and a key = %d %q, want 400 %s", a.status, a.code, access.CodeBadRequest)
+		if a.status != http.StatusBadRequest || a.code != access.CodeMixedCredentials {
+			t.Errorf("GET /api/agent with a cookie and a key = %d %q, want 400 %s", a.status, a.code, access.CodeMixedCredentials)
 		}
 	})
 }

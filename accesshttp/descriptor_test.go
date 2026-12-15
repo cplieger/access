@@ -153,7 +153,7 @@ func TestCodesOrder(t *testing.T) {
 			if d.Class != ClassPublic {
 				want = append(slices.Clone(authCodes), refusals[d.Class]...)
 			}
-			want = append(want, access.CodeMethodNotAllowed, access.CodeBadRequest)
+			want = append(want, access.CodeMethodNotAllowed, access.CodeMixedCredentials)
 			if d.Method != http.MethodGet {
 				want = append(want, access.CodeCrossOrigin)
 			}

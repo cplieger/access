@@ -67,7 +67,14 @@ func TestTransportCodeMap(t *testing.T) {
 			e.createUser(t, "alice", access.RoleUser)
 			return "authKeyRevoke", requestFor(e.route(t, "authKeyRevoke"), "x1", "", e.sessionCookie(t, "alice"))
 		}},
-		{name: "cookie_and_bearer", code: "bad_request", reason: "mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
+		{name: "two_authorization_lines", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
+			e.createUser(t, "alice", access.RoleUser)
+			key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
+			r := withBearer(request(e.route(t, "authMe"), ""), key.Plaintext)
+			r.Header.Add("Authorization", "Bearer "+key.Plaintext.Reveal())
+			return "authMe", r
+		}},
+		{name: "cookie_and_bearer", code: "auth_mixed_credentials", build: func(t *testing.T, e *env) (string, *http.Request) {
 			e.createUser(t, "alice", access.RoleUser)
 			key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
 			return "authMe", withBearer(request(e.route(t, "authMe"), "", e.sessionCookie(t, "alice")), key.Plaintext)

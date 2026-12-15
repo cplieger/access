@@ -42,9 +42,6 @@ const (
 	// ReasonEnableWithoutSecondFactor is auth_second_factor_required: an
 	// admin turning the rule on holds no usable second factor.
 	ReasonEnableWithoutSecondFactor = "enable_without_second_factor"
-	// ReasonMixedCredentials is bad_request: a session cookie and a
-	// Bearer credential on one request.
-	ReasonMixedCredentials = failreason.MixedCredentials
 	// ReasonFullSignIn is auth_recent_auth_required: the action needs a
 	// recent full sign-in, which an authenticator-app code alone is not.
 	ReasonFullSignIn = failreason.FullSignIn
@@ -65,7 +62,7 @@ var ownReasons = []string{
 	ReasonTrailingData, ReasonMalformedJSON, ReasonContentType, ReasonBody,
 	ReasonUnknownField, ReasonTokenInQuery, ReasonRegistrationFull, ReasonEnrolNeedsKnownDevice, ReasonNoUsableMethod,
 	ReasonSecondFactorProofRequired, ReasonLastSecondFactor, ReasonSecondFactorHeld, ReasonTOTPNeedsPassword,
-	ReasonEnableWithoutSecondFactor, ReasonMixedCredentials, ReasonFullSignIn,
+	ReasonEnableWithoutSecondFactor, ReasonFullSignIn,
 	ReasonOIDCAssurance, ReasonOIDCMultiFactorUnset,
 }
 

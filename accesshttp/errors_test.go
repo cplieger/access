@@ -47,7 +47,7 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable"},
 		{name: "service_closed", err: account.ErrServiceClosed, code: "accounts_unavailable"},
 		{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: "accounts_unavailable"},
-		{name: "mixed_credentials", err: access.ErrMixedCredentials, code: "bad_request", reason: "mixed_credentials"},
+		{name: "mixed_credentials", err: access.ErrMixedCredentials, code: "auth_mixed_credentials"},
 		{name: "decode", err: refusedField(access.CodeInvalidBody, "password", errcode.FieldRequired), code: "invalid_body"},
 		{name: "bad_body", err: refused(access.CodeBadBody, ReasonMalformedJSON), code: "bad_body", reason: "malformed_json"},
 		{name: "media_type", err: refused(access.CodeUnsupportedMediaType, ReasonContentType), code: "unsupported_media_type", reason: "content_type"},

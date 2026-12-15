@@ -659,7 +659,7 @@ func guardAnswers(c Class, fullSignIn bool) answers {
 // operation's (opAnswers), which mount answers first on every route but
 // State.
 func (s *routeSpec) transportAnswers() answers {
-	as := none(access.CodeMethodNotAllowed).with(access.CodeBadRequest, ReasonMixedCredentials)
+	as := none(access.CodeMethodNotAllowed, access.CodeMixedCredentials)
 	if s.method != http.MethodGet {
 		as = append(as, none(access.CodeCrossOrigin)...)
 	}

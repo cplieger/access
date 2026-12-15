@@ -19,7 +19,7 @@ import (
 // Codes is every code Answer answers.
 var Codes = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeBadRequest,
+	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeMixedCredentials,
 }
 
 // Plain is a's refusal of r when r did not arrive over HTTPS: Authenticate's

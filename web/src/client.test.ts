@@ -1,8 +1,8 @@
 import { createFetch } from "@cplieger/reactive/fetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { createAuthClient } from "./client.js";
-import type { AuthReason } from "./wire.js";
-import { authReason, parseTokenView } from "./wire.js";
+import type { AuthCode, AuthReason } from "./wire.js";
+import { authCode, authReason, parseTokenView } from "./wire.js";
 import type { AuthClient, PublicKeyCredentialJSON, Refusal, RemovalOptions } from "./client.js";
 import type { AuthErr, AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
 import { fakeServer } from "./test-helpers/server.js";
@@ -473,13 +473,16 @@ describe("queries", () => {
   });
 
   // RFC 6750 §2: a request carrying the session cookie and a Bearer key is refused 400
-  // bad_request; the client reads its reason as a known AuthReason.
-  it("me gives a cookie-and-key refusal's mixed_credentials reason as an AuthReason", async () => {
-    const body = { code: "bad_request", error: "x", reason: "mixed_credentials" };
+  // auth_mixed_credentials, a known AuthCode, with no reason.
+  it("me gives a cookie-and-key refusal as the auth_mixed_credentials AuthCode", async () => {
+    const body = { code: "auth_mixed_credentials", error: "x" };
     const result = await stub(400, body).client.me();
-    expect(result).toMatchObject({ ok: false, status: 400, code: "bad_request", body });
+    expect(result).toMatchObject({ ok: false, status: 400, code: "auth_mixed_credentials", body });
     if (!result.ok) {
-      expect(authReason(result)).toBe("mixed_credentials");
+      const code = authCode(result);
+      expectTypeOf(code).toEqualTypeOf<AuthCode | undefined>();
+      expect(code).toBe("auth_mixed_credentials");
+      expect(authReason(result)).toBeUndefined();
     }
   });
 
