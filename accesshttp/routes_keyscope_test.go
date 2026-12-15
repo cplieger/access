@@ -31,7 +31,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 			t.Errorf("GET /apikeys by key = %d %s", w.Code, w.Body)
 		}
 		if w := do(e.route(t, "authKeyRename"), withBearer(e.at(t, "authKeyRename", id, jsonBody(t, NameRequest{Name: "deploy"})), k.Plaintext)); w.Code != http.StatusNoContent {
-			t.Errorf("PUT /apikeys/{id} by key = %d %s", w.Code, w.Body)
+			t.Errorf("POST /apikeys/{id}/rename by key = %d %s", w.Code, w.Body)
 		}
 		if w := do(e.route(t, "authKeyRevoke"), withBearer(e.at(t, "authKeyRevoke", id, ""), k.Plaintext)); w.Code != http.StatusNoContent {
 			t.Errorf("DELETE /apikeys/{id} by key = %d %s", w.Code, w.Body)

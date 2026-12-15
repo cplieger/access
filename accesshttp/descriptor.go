@@ -111,7 +111,7 @@ type Descriptor struct {
 	Query    reflect.Type // the accepted query arguments; nil when none
 	Response reflect.Type // nil when the 2xx body is not decoded
 	Name     string       // stable, a valid TS identifier, e.g. "authLoginPassword"
-	Method   string       // GET, POST, or DELETE with no body; a GET route but authOIDCCallback also answers HEAD
+	Method   string       // GET, POST, or DELETE with no body; every GET route but authOIDCCallback also answers HEAD
 	Path     string       // full path including the configured prefix
 	Class    Class
 	Scope    string // ClassKeyScope and ClassKeyPermission only
