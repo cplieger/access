@@ -123,6 +123,15 @@ export interface RemovalOptions {
 /** A finish route's body as the ceremonies build it. */
 export type PublicKeyCredentialJSON = AttestationJSON | AssertionJSON;
 
+declare const settledMark: unique symbol;
+
+/**
+ * A result whose error answer the client read through `refusal`, once: what each of its calls
+ * returns, and what `settle` answers for an app's own call. The mark is in the type alone, so a
+ * copy stays settled, `settle` refuses one, and `withStepUp` takes only a settled result.
+ */
+export type Settled<T> = AuthResult<T> & { readonly [settledMark]: true };
+
 /**
  * One method per JSON route of accesshttp under the two prefixes, each decoded through wire.ts: a
  * 2xx body that is not the route's type is the fetch instance's "decode" failure. The OIDC
@@ -135,147 +144,143 @@ export interface AuthClient {
   /**
    * The result of an app's own call through the same transport, read as the client reads its own
    * calls: an error answer's code and reason come from `refusal`, so `authCode`, `authReason` and
-   * `withStepUp` read it as they read the client's.
+   * `withStepUp` read it as they read the client's. It takes no result the client returned.
    */
-  settle<T>(r: AuthResult<T>): AuthResult<T>;
-  state(): Promise<AuthResult<StateResponse>>;
+  settle<T>(r: AuthResult<T> & { readonly [settledMark]?: never }): Settled<T>;
+  state(): Promise<Settled<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
-  setupPassword(r: SetupPasswordRequest): Promise<AuthResult<SignInOutcome>>;
-  loginPassword(r: LoginRequest): Promise<AuthResult<SignInOutcome>>;
+  setupPassword(r: SetupPasswordRequest): Promise<Settled<SignInOutcome>>;
+  loginPassword(r: LoginRequest): Promise<Settled<SignInOutcome>>;
   /** A pending sign-in's code step; continue with the answer's newest ticket. */
-  loginCode(ticket: string, code: string): Promise<AuthResult<SignInOutcome>>;
+  loginCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** loginSecondPasskey's begin: a ceremony limited to the ticket's user's passkeys. */
   loginSecondPasskeyBegin(
     r: TicketRequest,
-  ): Promise<AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   loginSecondPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<SignInOutcome>>;
+  ): Promise<Settled<SignInOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
-  loginRecoveryCode(ticket: string, code: string): Promise<AuthResult<SignInOutcome>>;
+  loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
-  loginSetPassword(ticket: string, password: string): Promise<AuthResult<SignInOutcome>>;
+  loginSetPassword(ticket: string, password: string): Promise<Settled<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
     r: TicketRequest,
-  ): Promise<AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   loginSetPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<SignInOutcome>>;
+  ): Promise<Settled<SignInOutcome>>;
   /** A pending enrolment's TOTP begin; the ticket keeps the secret for pendingTOTPFinish. */
-  pendingTOTPBegin(r: TicketRequest): Promise<AuthResult<PendingTOTPBeginResponse>>;
+  pendingTOTPBegin(r: TicketRequest): Promise<Settled<PendingTOTPBeginResponse>>;
   /** Binds the authenticator pendingTOTPBegin showed: signed in, or credential_set after a temporary password. */
-  pendingTOTPFinish(ticket: string, code: string): Promise<AuthResult<EnrolmentOutcome>>;
+  pendingTOTPFinish(ticket: string, code: string): Promise<Settled<EnrolmentOutcome>>;
   /** pendingPasskey's begin: a registration for the ticket's user. */
   pendingPasskeyBegin(
     r: TicketRequest,
-  ): Promise<AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   pendingPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<EnrolmentOutcome>>;
+  ): Promise<Settled<EnrolmentOutcome>>;
   /** A modal and a conditional sign-in begin alike; signInWithPasskey sets the mediation. */
-  loginPasskeyBegin(): Promise<AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
+  loginPasskeyBegin(): Promise<Settled<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   loginPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<SignedInResponse>>;
-  logout(): Promise<AuthResult<void>>;
+  ): Promise<Settled<SignedInResponse>>;
+  logout(): Promise<Settled<void>>;
   /** Sign in by single sign-on: go to the answer's URL. */
-  oidcStartSignIn(r: RedirectRequest): Promise<AuthResult<OIDCStartResponse>>;
-  oidcStartLink(r: RedirectRequest): Promise<AuthResult<OIDCStartResponse>>;
-  oidcStartStepUp(r: RedirectRequest): Promise<AuthResult<OIDCStartResponse>>;
+  oidcStartSignIn(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
+  oidcStartLink(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
+  oidcStartStepUp(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
-  oidcStartConfirm(r: PendingAttemptRequest): Promise<AuthResult<OIDCStartResponse>>;
+  oidcStartConfirm(r: PendingAttemptRequest): Promise<Settled<OIDCStartResponse>>;
   /**
    * Recover an account by single sign-on: go to the answer's URL, which returns with
    * oidc=not_linked and the identity waiting for oidcLinkByAdmin. It creates and signs in no account.
    */
-  oidcStartRecover(): Promise<AuthResult<OIDCStartResponse>>;
+  oidcStartRecover(): Promise<Settled<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
-  inviteAcceptOIDC(r: TokenRequest): Promise<AuthResult<OIDCStartResponse>>;
-  oidcPending(): Promise<AuthResult<PendingLinkResponse>>;
+  inviteAcceptOIDC(r: TokenRequest): Promise<Settled<OIDCStartResponse>>;
+  oidcPending(): Promise<Settled<PendingLinkResponse>>;
   /** The pending screen's "Create a new account"; a taken name keeps the pending state. */
-  oidcCreatePending(r: PendingCreateRequest): Promise<AuthResult<SignedInResponse>>;
+  oidcCreatePending(r: PendingCreateRequest): Promise<Settled<SignedInResponse>>;
   /** Under sso "only": link the pending identity to an account with its admin's temporary password. */
-  oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<AuthResult<SignedInResponse>>;
-  oidcLinkPending(r: PendingAttemptRequest): Promise<AuthResult<MeResponse>>;
-  oidcUnlink(): Promise<AuthResult<void>>;
+  oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<Settled<SignedInResponse>>;
+  oidcLinkPending(r: PendingAttemptRequest): Promise<Settled<MeResponse>>;
+  oidcUnlink(): Promise<Settled<void>>;
   /**
    * Creates the account the invite names: signed in, or a pending enrol under "Require a second
    * factor", with the invite not yet spent. An invite whose name was taken since answers as a spent
    * one, `auth_token_invalid`.
    */
-  inviteAcceptPassword(r: InviteAcceptRequest): Promise<AuthResult<SignInOutcome>>;
+  inviteAcceptPassword(r: InviteAcceptRequest): Promise<Settled<SignInOutcome>>;
   /** Only while state().registration is not "off": signed in, pending enrol under the rule, or waiting. */
-  registerPassword(r: RegisterPasswordRequest): Promise<AuthResult<RegistrationOutcome>>;
+  registerPassword(r: RegisterPasswordRequest): Promise<Settled<RegistrationOutcome>>;
   /** signUpWithPasskey's begin. */
   registerPasskeyBegin(
     r: RegisterPasskeyBeginRequest,
-  ): Promise<AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   registerPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<EnrolmentOutcome>>;
-  me(): Promise<AuthResult<MeResponse>>;
-  updateProfile(r: ProfileRequest): Promise<AuthResult<MeResponse>>;
-  stepUpPassword(r: PasswordRequest): Promise<AuthResult<void>>;
+  ): Promise<Settled<EnrolmentOutcome>>;
+  me(): Promise<Settled<MeResponse>>;
+  updateProfile(r: ProfileRequest): Promise<Settled<MeResponse>>;
+  stepUpPassword(r: PasswordRequest): Promise<Settled<void>>;
   /** Offered only while methods.totp.usable. */
-  stepUpCode(code: string): Promise<AuthResult<void>>;
+  stepUpCode(code: string): Promise<Settled<void>>;
   /** From Account under recent sign-in and HTTPS, for a user with a password. */
-  beginTOTP(): Promise<AuthResult<TOTPBeginResponse>>;
+  beginTOTP(): Promise<Settled<TOTPBeginResponse>>;
   /** current_code is the replaced authenticator's code, required when one is enrolled. */
-  finishTOTP(r: TOTPFinishRequest): Promise<AuthResult<RecoveryCodeIssuedResponse>>;
+  finishTOTP(r: TOTPFinishRequest): Promise<Settled<RecoveryCodeIssuedResponse>>;
   /**
    * A proof while methods.totp.usable; none for an authenticator the app turned off, which
    * needs a recent sign-in instead (withStepUp). o.endOtherSessions also ends every other session.
    */
-  removeTOTP(proof?: SecondFactorProof, o?: RemovalOptions): Promise<AuthResult<void>>;
+  removeTOTP(proof?: SecondFactorProof, o?: RemovalOptions): Promise<Settled<void>>;
   /** Under recent sign-in and HTTPS, with a current code or passkey: the new code, shown once. */
-  regenerateRecoveryCode(proof: SecondFactorProof): Promise<AuthResult<RecoveryCodeResponse>>;
+  regenerateRecoveryCode(proof: SecondFactorProof): Promise<Settled<RecoveryCodeResponse>>;
   stepUpPasskeyBegin(): Promise<
     AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>
   >;
   stepUpPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<void>>;
+  ): Promise<Settled<void>>;
   /** recovery_code is set when a first password issued one: show it once. */
-  setPassword(r: PasswordChangeRequest): Promise<AuthResult<RecoveryCodeIssuedResponse>>;
-  removePassword(r: PasswordRemoveRequest): Promise<AuthResult<void>>;
-  passkeys(): Promise<AuthResult<readonly PasskeyView[]>>;
+  setPassword(r: PasswordChangeRequest): Promise<Settled<RecoveryCodeIssuedResponse>>;
+  removePassword(r: PasswordRemoveRequest): Promise<Settled<void>>;
+  passkeys(): Promise<Settled<readonly PasskeyView[]>>;
   /** proof while methods.second_factor_held. */
   passkeyRegisterBegin(
     proof?: SecondFactorProof,
-  ): Promise<AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   passkeyRegisterFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<AuthResult<PasskeyRegisteredResponse>>;
-  renamePasskey(id: number, r: NameRequest): Promise<AuthResult<void>>;
+  ): Promise<Settled<PasskeyRegisteredResponse>>;
+  renamePasskey(id: number, r: NameRequest): Promise<Settled<void>>;
   /** proof while methods.second_factor_held; o.endOtherSessions also ends every other session. */
-  removePasskey(
-    id: number,
-    proof?: SecondFactorProof,
-    o?: RemovalOptions,
-  ): Promise<AuthResult<void>>;
-  webauthnSignals(): Promise<AuthResult<WebAuthnSignals>>;
-  sessions(): Promise<AuthResult<readonly SessionView[]>>;
-  renameSession(id: string, r: NameRequest): Promise<AuthResult<void>>;
-  revokeSession(id: string): Promise<AuthResult<void>>;
-  revokeOtherSessions(): Promise<AuthResult<void>>;
+  removePasskey(id: number, proof?: SecondFactorProof, o?: RemovalOptions): Promise<Settled<void>>;
+  webauthnSignals(): Promise<Settled<WebAuthnSignals>>;
+  sessions(): Promise<Settled<readonly SessionView[]>>;
+  renameSession(id: string, r: NameRequest): Promise<Settled<void>>;
+  revokeSession(id: string): Promise<Settled<void>>;
+  revokeOtherSessions(): Promise<Settled<void>>;
   /** A session, or a key with the create-keys scope; renameKey and revokeKey admit the same, and a key may revoke itself. */
-  keys(): Promise<AuthResult<readonly KeyView[]>>;
+  keys(): Promise<Settled<readonly KeyView[]>>;
   /**
    * A label another unexpired key of the user carries, compared after NFC and
    * case folding, is auth_key_label_taken; an empty one is invalid_body with
    * reason label_empty.
    */
-  createKey(r: NewKeyRequest): Promise<AuthResult<KeyCreatedResponse>>;
+  createKey(r: NewKeyRequest): Promise<Settled<KeyCreatedResponse>>;
   /** The label follows createKey's rule; the key's own label is free, so a key can be recased. */
-  renameKey(id: number, r: NameRequest): Promise<AuthResult<void>>;
+  renameKey(id: number, r: NameRequest): Promise<Settled<void>>;
   /**
    * A new secret for the same key, which needs recent auth. The secret the
    * key's clients use keeps working until the new one is first used or
@@ -283,28 +288,28 @@ export interface AuthClient {
    * it and its previous_until, and the secret the earlier rotation answered
    * stops working at once. A leaked key is revoked, not rotated.
    */
-  rotateKey(id: number): Promise<AuthResult<KeyCreatedResponse>>;
-  revokeKey(id: number): Promise<AuthResult<void>>;
+  rotateKey(id: number): Promise<Settled<KeyCreatedResponse>>;
+  revokeKey(id: number): Promise<Settled<void>>;
   /** key lists the users any key in that key's lineage acted on (GET /users?key=). */
-  adminUsers(o?: { readonly key?: number }): Promise<AuthResult<readonly UserView[]>>;
-  adminCreateUser(r: NewUserRequest): Promise<AuthResult<UserView>>;
-  adminUpdateUser(id: number, r: UserUpdateRequest): Promise<AuthResult<UserView>>;
+  adminUsers(o?: { readonly key?: number }): Promise<Settled<readonly UserView[]>>;
+  adminCreateUser(r: NewUserRequest): Promise<Settled<UserView>>;
+  adminUpdateUser(id: number, r: UserUpdateRequest): Promise<Settled<UserView>>;
   /** Owners only, under recent auth; an owner needs a password or a passkey. */
-  adminSetOwner(id: number, r: OwnerRequest): Promise<AuthResult<UserView>>;
+  adminSetOwner(id: number, r: OwnerRequest): Promise<Settled<UserView>>;
   /** Admins, or a key with the admin scope, with no step-up. A refusal is the body's: an owner sees its own change's. */
-  adminSSOReadiness(mode: SSOMode): Promise<AuthResult<Readiness>>;
+  adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
-  adminApplySSO(mode: SSOMode): Promise<AuthResult<void>>;
-  adminDeleteUser(id: number): Promise<AuthResult<void>>;
+  adminApplySSO(mode: SSOMode): Promise<Settled<void>>;
+  adminDeleteUser(id: number): Promise<Settled<void>>;
   /** Removes the user's identity-provider link and ends all their sessions; refused as auth_last_method when the link is the only way in. */
-  adminUnlinkOIDC(id: number): Promise<AuthResult<void>>;
+  adminUnlinkOIDC(id: number): Promise<Settled<void>>;
   /** Names the account the invite creates; a name an account holds is `auth_username_taken`. */
-  adminInvite(r: InviteRequest): Promise<AuthResult<TokenResponse>>;
-  adminTokens(): Promise<AuthResult<readonly TokenView[]>>;
+  adminInvite(r: InviteRequest): Promise<Settled<TokenResponse>>;
+  adminTokens(): Promise<Settled<readonly TokenView[]>>;
   /** Withdraws one live invite by its TokenView id; a withdrawn, spent or expired one is `not_found`. */
-  adminRevokeInvite(id: string): Promise<AuthResult<void>>;
-  adminKeys(): Promise<AuthResult<readonly KeyView[]>>;
-  adminRevokeKey(id: number): Promise<AuthResult<void>>;
+  adminRevokeInvite(id: string): Promise<Settled<void>>;
+  adminKeys(): Promise<Settled<readonly KeyView[]>>;
+  adminRevokeKey(id: number): Promise<Settled<void>>;
   /**
    * Newest first, or oldest first when oldestFirst is true; after and before are bounds only.
    * kinds empty or absent is every kind.
@@ -318,7 +323,7 @@ export interface AuthClient {
     readonly kinds?: readonly string[];
     readonly limit?: number;
     readonly oldestFirst?: boolean;
-  }): Promise<AuthResult<SecurityLogView>>;
+  }): Promise<Settled<SecurityLogView>>;
 }
 
 // The fetch instance's decoder contract is to throw on a mismatch, which it turns into a
@@ -345,20 +350,25 @@ function query(params: Readonly<Record<string, string | readonly string[] | unde
   return s === "" ? "" : `?${s}`;
 }
 
+// unsent is a refusal the client made before sending: no answer arrived, so none is read.
+const unsent = (e: AuthErr): Settled<never> => e as Settled<never>;
+
 // RFC 3986 §5.2.4 removes "." and ".." segments, and "" names the collection, so none of the
 // three can address one resource; the request is refused before it is sent.
 function withSegment<T>(
   id: string,
-  send: (seg: string) => Promise<AuthResult<T>>,
-): Promise<AuthResult<T>> {
+  send: (seg: string) => Promise<Settled<T>>,
+): Promise<Settled<T>> {
   if (id === "" || id === "." || id === "..") {
-    return Promise.resolve({
-      ok: false,
-      status: 0,
-      sent: false,
-      code: "invalid",
-      error: "the path segment is empty or a dot segment",
-    });
+    return Promise.resolve(
+      unsent({
+        ok: false,
+        status: 0,
+        sent: false,
+        code: "invalid",
+        error: "the path segment is empty or a dot segment",
+      }),
+    );
   }
   return send(encodeURIComponent(id));
 }
@@ -439,17 +449,7 @@ const num = (n: number | undefined): string | undefined =>
 export function createAuthClient(opts: AuthClientOptions): AuthClient {
   const { fetch: transport, prefix, oidcPrefix } = opts;
   const read = opts.refusal ?? topLevel;
-  // The results this client settled, so withStepUp's settle of a client call's result reads its
-  // body once.
-  const settled = new WeakSet<AuthErr>();
-  const settleOnce = <T>(r: AuthResult<T>): AuthResult<T> => {
-    if (r.ok || settled.has(r)) {
-      return r;
-    }
-    const e = settle(r, read);
-    settled.add(e);
-    return e;
-  };
+  const settleOwn = <T>(r: AuthResult<T>): Settled<T> => (r.ok ? r : settle(r, read)) as Settled<T>;
   const page = (globalThis as { readonly location?: Location }).location;
   const base = opts.base ?? page?.href;
   if (base === undefined) {
@@ -463,23 +463,23 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     method: AuthMethod,
     path: string,
     o: AuthRequestOptions<T>,
-  ): Promise<AuthResult<T>> {
+  ): Promise<Settled<T>> {
     const url = new URL(path, root);
     const refused = localRefusal(url);
     if (refused !== undefined) {
-      return refused;
+      return unsent(refused);
     }
-    return settleOnce(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
+    return settleOwn(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
   }
   function json<T>(
     method: AuthMethod,
     path: string,
     validate: Validator<T>,
     o: AuthRequestOptions<T> = {},
-  ): Promise<AuthResult<T>> {
+  ): Promise<Settled<T>> {
     return send<T>(method, path, { ...o, decoder: decoder(validate) });
   }
-  function empty(method: AuthMethod, path: string, body?: unknown): Promise<AuthResult<void>> {
+  function empty(method: AuthMethod, path: string, body?: unknown): Promise<Settled<void>> {
     return send<undefined>(method, path, {
       ignoreBody: true,
       ...(body === undefined ? {} : { body }),
@@ -508,7 +508,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   return {
     prefix,
     oidcPrefix,
-    settle: settleOnce,
+    settle: settleOwn,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),

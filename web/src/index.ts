@@ -5,6 +5,7 @@ export type {
   PublicKeyCredentialJSON,
   Refusal,
   RemovalOptions,
+  Settled,
 } from "./client.js";
 export { continuation, takeFragmentToken } from "./continuation.js";
 export {

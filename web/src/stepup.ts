@@ -1,5 +1,5 @@
 import type { AuthErr, AuthResult } from "./transport.js";
-import type { AuthClient } from "./client.js";
+import type { AuthClient, Settled } from "./client.js";
 import { assign } from "./navigate.js";
 import { startOIDC } from "./oidc.js";
 import { stepUpWithPasskey } from "./webauthn.js";
@@ -70,23 +70,23 @@ function defaultRedirect(): string {
 }
 
 /**
- * Runs action, an app's own call or one of c's, and reads its result through c.settle; on an
+ * Runs action, one of c's calls or an app's own call passed through c.settle; on an
  * auth_recent_auth_required refusal with no reason or the reason full_sign_in, asks prompt for a
  * method, re-authenticates and retries action once. Any other reason is returned as done. The
  * OIDC branch navigates away and never re-runs action. Keeps nothing in browser storage.
  */
 export async function withStepUp<T>(
   c: AuthClient,
-  action: () => Promise<AuthResult<T>>,
+  action: () => Promise<Settled<T>>,
   o: StepUpOptions,
 ): Promise<StepUpResult<T>> {
-  const first = c.settle(await action());
+  const first = await action();
   if (first.ok || authCode(first) !== "auth_recent_auth_required") {
     return { kind: "done", result: first };
   }
   const retry = async (): Promise<StepUpResult<T>> => ({
     kind: "done",
-    result: c.settle(await action()),
+    result: await action(),
   });
   const reason = errorReason(first);
   if (reason !== undefined && reason !== "full_sign_in") {
