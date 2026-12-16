@@ -107,7 +107,7 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 	})
 	t.Run("a_later_start_moves_nothing", func(t *testing.T) {
 		t.Parallel()
-		fs, p, _ := upgraded(t)
+		_, p, _ := upgraded(t)
 		if _, err := start(t, p); err != nil {
 			t.Fatalf("first New: %v", err)
 		}
@@ -115,19 +115,15 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 		if err := p.mem.PutAuthFailure(t.Context(), late); err != nil {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
-		fs.resetRecord()
-		next, err := start(t, p)
-		if err != nil {
+		moved := account.FailureRef{Name: account.FailureName(p.svc, "alice"), Method: access.MethodPassword}
+		if err := p.mem.DeleteAuthFailure(t.Context(), moved); err != nil {
+			t.Fatalf("DeleteAuthFailure: %v", err)
+		}
+		if _, err := start(t, p); err != nil {
 			t.Fatalf("second New: %v", err)
 		}
-		rec, _, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(next, "alice"), Method: access.MethodPassword})
-		if err != nil || !rec.Locked || rec.Count != account.FailureCap {
-			t.Errorf("alice's password record after a second start = %+v, %v; want the moved lock, untouched by a legacy record written after the marker", rec, err)
-		}
-		for _, c := range fs.recorded() {
-			if c.name == "AuthFailure" && c.arg == late.Name {
-				t.Fatalf("the second start read %+v; want a start with the marker to read the marker alone", c.ref)
-			}
+		if rec, found, err := p.mem.AuthFailure(t.Context(), moved); err != nil || found {
+			t.Errorf("alice's password record after a second start = %+v, %t, %v; want none: a start with the marker moves no legacy record written after it", rec, found, err)
 		}
 	})
 	t.Run("a_failed_move_refuses_and_keeps_the_store", func(t *testing.T) {
@@ -161,15 +157,39 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 			t.Errorf("locks under alice's ID name after the retry = %d, want 6", locked)
 		}
 	})
-	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+	// A store error that carries a context error while New's context is
+	// live is the store's own failure.
+	t.Run("a_store_error_carrying_a_context_error_is_a_backend_failure", func(t *testing.T) {
+		t.Parallel()
+		fs, p, _ := upgraded(t)
+		legacy := account.LegacyFailureName(p.svc, "alice")
+		fs.refuseCall("PutAuthFailure", fmt.Errorf("store: record %s: %w", legacy, errors.Join(context.Canceled, errFault)))
+		_, err := start(t, p)
+		if !errors.Is(err, account.ErrFailureKeysUnmoved) || !errors.Is(err, access.ErrAuthBackend) || errors.Is(err, context.Canceled) {
+			t.Fatalf("New whose store failed with a context error inside = %v, want ErrFailureKeysUnmoved and ErrAuthBackend, no context error", err)
+		}
+	})
+	ended := map[error]func(t *testing.T) context.Context{
+		context.Canceled: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			return ctx
+		},
+		context.DeadlineExceeded: func(t *testing.T) context.Context {
+			ctx, cancel := context.WithDeadline(t.Context(), time.Unix(0, 0))
+			t.Cleanup(cancel)
+			return ctx
+		},
+	}
+	for cause, ctxOf := range ended {
 		t.Run("a_move_the_context_ended_answers_"+strings.ReplaceAll(cause.Error(), " ", "_"), func(t *testing.T) {
 			t.Parallel()
 			fs, p, _ := upgraded(t)
 			legacy := account.LegacyFailureName(p.svc, "alice")
-			fs.refuseCall("PutAuthFailure", fmt.Errorf("store: record %s: %w", legacy, cause))
-			_, err := start(t, p)
+			fs.refuseCall("PutAuthFailure", fmt.Errorf("store: record %s: %w", legacy, errFault))
+			_, err := account.New(ctxOf(t), otherProcess(t, p.cfg))
 			if !errors.Is(err, account.ErrFailureKeysUnmoved) || !errors.Is(err, cause) || errors.Is(err, access.ErrAuthBackend) {
-				t.Fatalf("New whose move ended on %v = %v, want ErrFailureKeysUnmoved with that cause and no backend failure", cause, err)
+				t.Fatalf("New whose context ended (%v) = %v, want ErrFailureKeysUnmoved with that cause and no backend failure", cause, err)
 			}
 			if strings.Contains(err.Error(), legacy) {
 				t.Errorf("refusal %q quotes the store text", err)

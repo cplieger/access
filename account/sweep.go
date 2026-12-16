@@ -230,8 +230,8 @@ func (s *Service) sweepFailuresLogged(ctx context.Context) bool {
 // failureKeysMoved kept. Reading the users and pruning in one transaction
 // keeps a user created meanwhile from losing a count. Each reported lock's
 // EventMethodLocked is appended in the same Update that clears its mark, so
-// a failed append leaves it to the next sweep. After the commit it refills the untrusted allowance, so a
-// failed prune leaves it spent.
+// a failed append leaves it to the next sweep. After the commit it refills
+// the untrusted allowance, so a failed prune leaves it spent.
 func (s *Service) sweepFailures(ctx context.Context) error {
 	if s.hooks.failureSweep != nil {
 		s.hooks.failureSweep(ctx)
@@ -352,20 +352,18 @@ func (s *Service) failureMAC() hash.Hash {
 // it, since a name is hex; every prune keeps it.
 var failureKeysMoved = FailureRef{Name: "moved:user-id-names", Method: access.MethodPassword}
 
-// errFailureKeysUnmoved refuses a start whose failure records could not
-// all move to their user-ID names. It names no user and quotes no store
-// text, and no failure record has changed.
-var errFailureKeysUnmoved = errors.New("account: New stopped before the failure records moved to their user-ID names, rather than start with a lock lost; no failure record changed")
+// errFailureKeysUnmoved refuses a start whose move of the failure records
+// to their user-ID names failed. It names no user and quotes no store text.
+var errFailureKeysUnmoved = errors.New("account: New stopped before the failure records moved to their user-ID names, rather than start with a lock lost")
 
 // moveFailureKeys moves, once per store, every user's failure records from
 // the legacyFailureName of its username to its ID name, keeping each count,
 // lock and trust context, in one Update with the marker failureKeysMoved:
 // a store holds every old record or every moved one, and a later start
 // reads the marker alone. A failure is errFailureKeysUnmoved, since a lock
-// never expires and New must not start with one lost: joined with
-// context.Canceled or context.DeadlineExceeded when the move ended on one,
-// else with access.ErrAuthBackend. A record whose old name is no user's is
-// not found here; the sweep prunes it, as before.
+// never expires: joined with ctx's error once ctx has ended, whatever the
+// store answered, else with access.ErrAuthBackend. The sweep prunes a
+// record whose old name is no user's.
 func (s *Service) moveFailureKeys(ctx context.Context) error {
 	err := s.change(ctx, origin{}, func(tx Tx, _ *journal) error {
 		if _, moved, err := tx.AuthFailure(ctx, failureKeysMoved); err != nil || moved {
@@ -383,13 +381,11 @@ func (s *Service) moveFailureKeys(ctx context.Context) error {
 		}
 		return tx.PutAuthFailure(ctx, FailureCount{FailureRef: failureKeysMoved})
 	})
-	if err == nil {
+	switch {
+	case err == nil:
 		return nil
-	}
-	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
-		if errors.Is(err, cause) {
-			return fmt.Errorf("%w: %w", errFailureKeysUnmoved, cause)
-		}
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w: %w", errFailureKeysUnmoved, ctx.Err())
 	}
 	return backend(errFailureKeysUnmoved)
 }
