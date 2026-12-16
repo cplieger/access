@@ -32,10 +32,7 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
 		return PasswordSet{}, modeErr
 	}
-	held, err := holds(ctx, s.store, u, credential{method: access.MethodPassword})
-	if err != nil {
-		return PasswordSet{}, storeErr(err)
-	}
+	held := !u.PasswordHash.IsZero()
 	switch {
 	case held && current.IsZero():
 		return PasswordSet{}, ErrCurrentPasswordRequired

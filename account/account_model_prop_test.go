@@ -19,6 +19,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/ratelimit"
+	"golang.org/x/text/unicode/norm"
 	"pgregory.net/rapid"
 )
 
@@ -56,9 +57,10 @@ func TestAccountModel(t *testing.T) {
 	})
 }
 
-// modelHasher is a salted SHA-256 standing in for Argon2id, keeping the
-// Hash and Verify contract, so a run of thousands of steps derives in
-// microseconds; the state machine is the subject, not the KDF.
+// modelHasher is a salted SHA-256 of the password's NFC form standing in
+// for Argon2id, keeping access.Hasher's Hash and Verify contract, so a run
+// of thousands of steps derives in microseconds; the state machine is the
+// subject, not the KDF.
 type modelHasher struct{}
 
 func (modelHasher) Hash(_ context.Context, password string) (access.Hash, error) {
@@ -84,7 +86,7 @@ func (modelPermit) Verify(password string, encoded access.Hash) (ok, needsRehash
 func (modelPermit) Release() {}
 
 func modelDigest(salt []byte, password string) string {
-	sum := sha256.Sum256(append(slices.Clone(salt), password...))
+	sum := sha256.Sum256(append(slices.Clone(salt), norm.NFC.String(password)...))
 	return hex.EncodeToString(salt) + "$" + hex.EncodeToString(sum[:])
 }
 
@@ -180,7 +182,7 @@ func (m *accountModel) next() int {
 }
 
 func (m *accountModel) newPassword() string {
-	return fmt.Sprintf("model-horse-%d-battery-staple", m.next())
+	return fmt.Sprintf("model-horse-%d-caf\u00e9-staple", m.next())
 }
 
 func (m *accountModel) client() account.Client { return clientAt(m.next()) }
@@ -427,15 +429,27 @@ func (m *accountModel) replaySpent(rt *rapid.T) {
 func (m *accountModel) setPassword(rt *rapid.T) {
 	s := m.pickSession(rt, "session", nil)
 	u := m.users[s.userID]
-	current := u.password
+	// current is u's password as typed, in either canonically equivalent
+	// spelling.
+	current := rapid.SampledFrom([]string{u.password, norm.NFD.String(u.password)}).Draw(rt, "current")
 	correct := rapid.Bool().Draw(rt, "correct")
 	if !correct {
 		current = wrongPassword
 	}
 	pw := m.newPassword()
+	unchanged := correct && rapid.Bool().Draw(rt, "unchanged")
+	if unchanged {
+		pw = norm.NFD.String(u.password)
+	}
 	set, err := m.f.svc.SetPassword(m.t.Context(), m.client(), m.principal(rt, s), access.NewSecret(current), access.NewSecret(pw))
 	if !correct {
 		requireErr(rt, "SetPassword with a wrong current password", err, account.ErrInvalidCredentials)
+		return
+	}
+	if pe, ok := errors.AsType[*access.PasswordError](err); unchanged && (!ok || pe.Reason != access.PasswordUnchanged) {
+		rt.Fatalf("SetPassword(%s) to its own password respelled = %v, want PasswordUnchanged", u.name, err)
+	}
+	if unchanged {
 		return
 	}
 	if err != nil {
