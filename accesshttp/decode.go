@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/cplieger/access"
@@ -19,11 +20,6 @@ import (
 // maxBodyBytes caps every JSON body (WebAuthn finish bodies have their own
 // cap, access.MaxPasskeyResponseBytes).
 const maxBodyBytes = 4 << 10
-
-// secretFields are the request keys that hold a password or a token. The
-// decoder never reports them missing: the handler wraps each in a Secret,
-// and an empty one is account's or the handler's refusal to name.
-var secretFields = map[string]bool{"password": true, "token": true, "current_password": true}
 
 // decodeJSON decodes r's body strictly into a T, wireStage's then
 // typedStage's. Its errors are a *http.MaxBytesError or a
@@ -75,9 +71,10 @@ func wireStage(data []byte) error {
 
 // typedStage refuses as invalid_body a value that is not an object of t's
 // members: every member t lacks, holding null or a value its type refuses,
-// in body order, then every required member missing, in t's order. A
-// required member is one with neither omitempty nor omitzero that is not a
-// secret field.
+// in body order with one per array element it refuses, then every required
+// member missing, in t's order. A required member is one with neither
+// omitempty nor omitzero; a member only some requests need carries one, and
+// its operation refuses it absent.
 func typedStage(t reflect.Type, data []byte) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if tok, _ := dec.ReadToken(); tok.Kind() != '{' {
@@ -103,14 +100,12 @@ func typedStage(t reflect.Type, data []byte) error {
 		case value.Kind() == 'n':
 			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldMalformed})
 		default:
-			if err := json.Unmarshal(value, reflect.New(f.Type).Interface()); err != nil {
-				fs = append(fs, errcode.Field{Path: memberPath(key, err), Code: errcode.FieldMalformed})
-			}
+			fs = append(fs, valueFields(jsontext.Pointer("").AppendToken(key), f.Type, value)...)
 		}
 	}
 	for f := range t.Fields() {
 		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if !present[name] && !strings.Contains(opts, "omitempty") && !strings.Contains(opts, "omitzero") && !secretFields[name] {
+		if !present[name] && !strings.Contains(opts, "omitempty") && !strings.Contains(opts, "omitzero") {
 			fs = append(fs, errcode.Field{Path: name, Code: errcode.FieldRequired})
 		}
 	}
@@ -120,17 +115,28 @@ func typedStage(t reflect.Type, data []byte) error {
 	return refused(access.CodeInvalidBody, reason, fs...)
 }
 
-// memberPath is the path of the value err refused inside member key, or
-// key when err names none in errcode's grammar.
-func memberPath(key string, err error) string {
-	se, ok := errors.AsType[*json.SemanticError](err)
-	if !ok {
-		return key
+// valueFields is every field value refuses as a t at pointer at: one per
+// element an array refuses, else the value the decoder's error points to,
+// or at itself when errcode's grammar cannot spell that.
+func valueFields(at jsontext.Pointer, t reflect.Type, value jsontext.Value) []errcode.Field {
+	err := json.Unmarshal(value, reflect.New(t).Interface())
+	if err == nil {
+		return nil
 	}
-	if p, ok := pointerPath(jsontext.Pointer("/" + key + string(se.JSONPointer))); ok {
-		return p
+	var elems []jsontext.Value
+	if t.Kind() == reflect.Slice && value.Kind() == '[' && json.Unmarshal(value, &elems) == nil {
+		var fs []errcode.Field
+		for i, el := range elems {
+			fs = append(fs, valueFields(at.AppendToken(strconv.Itoa(i)), t.Elem(), el)...)
+		}
+		return fs
 	}
-	return key
+	if se, ok := errors.AsType[*json.SemanticError](err); ok {
+		if f := fieldAt(at+se.JSONPointer, errcode.FieldMalformed); f != nil {
+			return f
+		}
+	}
+	return fieldAt(at, errcode.FieldMalformed)
 }
 
 // readBody reads r's JSON body whole, refusing another Content-Type and a

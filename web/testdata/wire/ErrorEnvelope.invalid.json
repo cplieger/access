@@ -12,6 +12,11 @@
       "path": "admin",
       "code": "unknown",
       "message": "This value is not part of the request."
+    },
+    {
+      "path": "password",
+      "code": "required",
+      "message": "This value is required."
     }
   ]
 }

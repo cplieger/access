@@ -35,6 +35,7 @@ func TestDecodeStrict(t *testing.T) {
 		{"trailing_data", "application/json", `{"username":"a","password":"p"} {}`, "bad_body trailing_data"},
 		{"missing_required", "application/json", `{"password":"p"}`, "invalid_body  username:required"},
 		{"type_mismatch", "application/json", `{"username":7,"password":"p"}`, "invalid_body  username:malformed"},
+		{"every_path", "application/json", `{"username":7}`, "invalid_body  username:malformed password:required"},
 		{"not_an_object", "application/json", `[1]`, "invalid_body body"},
 	}
 	for _, tc := range refused {
@@ -45,10 +46,10 @@ func TestDecodeStrict(t *testing.T) {
 			}
 		})
 	}
-	t.Run("nested_type_mismatch_names_the_item", func(t *testing.T) {
-		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1]}`)
-		if got := refusalOf(err); got != "invalid_body  scopes[1]:malformed" {
-			t.Errorf("decode = %q, want scopes[1] malformed", got)
+	t.Run("nested_type_mismatch_names_every_item", func(t *testing.T) {
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"k","scopes":["read",1,"write",true]}`)
+		if got := refusalOf(err); got != "invalid_body  scopes[1]:malformed scopes[3]:malformed" {
+			t.Errorf("decode = %q, want scopes[1] and scopes[3] malformed", got)
 		}
 	})
 	t.Run("charset_parameter", func(t *testing.T) {
@@ -63,10 +64,10 @@ func TestDecodeStrict(t *testing.T) {
 			t.Errorf("decode = %v, want *http.MaxBytesError", err)
 		}
 	})
-	t.Run("secret_field_absent_is_empty", func(t *testing.T) {
-		got, err := decodeBody[PasswordRemoveRequest](t, "application/json", `{}`)
-		if err != nil || got.CurrentPassword != "" {
-			t.Errorf("decode = %+v, %v; want an empty current_password", got, err)
+	t.Run("secret_field_absent_is_required", func(t *testing.T) {
+		_, err := decodeBody[PasswordRemoveRequest](t, "application/json", `{}`)
+		if got := refusalOf(err); got != "invalid_body  current_password:required" {
+			t.Errorf("decode {} = %q, want current_password required", got)
 		}
 	})
 	t.Run("password_as_number", func(t *testing.T) {
