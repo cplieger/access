@@ -173,6 +173,9 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.moveFailureKeys(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.sweepFailures(ctx); err != nil {
 		return nil, err
 	}

@@ -1,0 +1,156 @@
+package account_test
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+)
+
+// TestFailureKeysMovedOnce: a store written by a release before user-ID
+// failure names keeps every lock through the upgrade. The first start
+// moves each user's records, for every counted method in both trust
+// contexts, in one Update with its marker; a later start reads the marker
+// alone; a start whose move fails refuses with a fixed text and leaves the
+// store as it was, so the next start moves it all.
+func TestFailureKeysMovedOnce(t *testing.T) {
+	t.Parallel()
+	methods := []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
+	lockedAt := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	// upgraded is a store as the release before left it: alice's records
+	// under her legacy name, all locked, and no marker.
+	upgraded := func(t *testing.T) (*faultStore, *pwFixture, *access.User) {
+		t.Helper()
+		fs := newFaultStore()
+		p := newPW(t, pwOptions{store: fs})
+		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		mustOwner(t, p.mem, "root")
+		if err := p.mem.DeleteAuthFailure(t.Context(), account.FailureKeysMoved); err != nil {
+			t.Fatalf("DeleteAuthFailure(marker): %v", err)
+		}
+		legacy := account.LegacyFailureName(p.svc, "alice")
+		for _, m := range methods {
+			for _, trusted := range []bool{false, true} {
+				rec := account.FailureCount{Name: legacy, Method: m, Trusted: trusted, Count: account.FailureCap, Locked: true, LockedAt: lockedAt}
+				if err := p.mem.PutAuthFailure(t.Context(), rec); err != nil {
+					t.Fatalf("PutAuthFailure: %v", err)
+				}
+			}
+		}
+		return fs, p, alice
+	}
+	start := func(t *testing.T, p *pwFixture) (*account.Service, error) {
+		t.Helper()
+		svc, err := account.New(t.Context(), otherProcess(t, p.cfg))
+		if err == nil {
+			t.Cleanup(func() { _ = svc.Shutdown(context.Background()) })
+		}
+		return svc, err
+	}
+	// held reports which of alice's records sit under name: locked as they
+	// were, absent, or changed.
+	held := func(t *testing.T, p *pwFixture, name string) (locked, absent int) {
+		t.Helper()
+		for _, m := range methods {
+			for _, trusted := range []bool{false, true} {
+				rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: name, Method: m, Trusted: trusted})
+				switch {
+				case err != nil:
+					t.Fatalf("AuthFailure: %v", err)
+				case !found:
+					absent++
+				case rec.Locked && rec.Count == account.FailureCap && rec.LockedAt.Equal(lockedAt):
+					locked++
+				default:
+					t.Errorf("%s %s trusted=%t = %+v, want the lock as it was", name, m, trusted, rec)
+				}
+			}
+		}
+		return locked, absent
+	}
+	marked := func(t *testing.T, p *pwFixture) bool {
+		t.Helper()
+		_, found, err := p.mem.AuthFailure(t.Context(), account.FailureKeysMoved)
+		if err != nil {
+			t.Fatalf("AuthFailure(marker): %v", err)
+		}
+		return found
+	}
+
+	t.Run("locked_before_is_locked_after", func(t *testing.T) {
+		t.Parallel()
+		_, p, _ := upgraded(t)
+		legacy := account.LegacyFailureName(p.svc, "alice")
+		next, err := start(t, p)
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		if locked, _ := held(t, p, account.FailureName(next, "alice")); locked != 6 {
+			t.Errorf("locks under alice's ID name after the upgrade = %d, want all 6 (3 methods, 2 trust contexts)", locked)
+		}
+		if _, absent := held(t, p, legacy); absent != 6 {
+			t.Errorf("records left under the legacy name = %d, want none", 6-absent)
+		}
+		if !marked(t, p) {
+			t.Error("no marker after the move")
+		}
+		if _, err := completed(next.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); err == nil {
+			t.Error("PasswordLogin with the right password after the upgrade succeeded, want the lock to hold")
+		}
+	})
+	t.Run("a_later_start_moves_nothing", func(t *testing.T) {
+		t.Parallel()
+		_, p, _ := upgraded(t)
+		if _, err := start(t, p); err != nil {
+			t.Fatalf("first New: %v", err)
+		}
+		late := account.FailureCount{Name: account.LegacyFailureName(p.svc, "alice"), Method: access.MethodPassword, Count: 1}
+		if err := p.mem.PutAuthFailure(t.Context(), late); err != nil {
+			t.Fatalf("PutAuthFailure: %v", err)
+		}
+		next, err := start(t, p)
+		if err != nil {
+			t.Fatalf("second New: %v", err)
+		}
+		rec, _, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: account.FailureName(next, "alice"), Method: access.MethodPassword})
+		if err != nil || !rec.Locked || rec.Count != account.FailureCap {
+			t.Errorf("alice's password record after a second start = %+v, %v; want the moved lock, untouched by a legacy record written after the marker", rec, err)
+		}
+	})
+	t.Run("a_failed_move_refuses_and_keeps_the_store", func(t *testing.T) {
+		t.Parallel()
+		fs, p, alice := upgraded(t)
+		legacy := account.LegacyFailureName(p.svc, "alice")
+		fs.failCallNth("PutAuthFailure", 3)
+		_, err := start(t, p)
+		if !errors.Is(err, account.ErrFailureKeysUnmoved) {
+			t.Fatalf("New with a failing write = %v, want ErrFailureKeysUnmoved", err)
+		}
+		for _, leak := range []string{"alice", strconv.FormatInt(alice.ID, 10), legacy} {
+			if strings.Contains(err.Error(), leak) {
+				t.Errorf("refusal %q names %q", err, leak)
+			}
+		}
+		if locked, _ := held(t, p, legacy); locked != 6 {
+			t.Errorf("legacy locks after the failed move = %d, want all 6 kept", locked)
+		}
+		if locked, _ := held(t, p, account.FailureName(p.svc, "alice")); locked != 0 {
+			t.Errorf("ID-name locks after the failed move = %d, want none: a half move", locked)
+		}
+		if marked(t, p) {
+			t.Error("marker written by a failed move")
+		}
+		next, err := start(t, p)
+		if err != nil {
+			t.Fatalf("New after the store recovers: %v", err)
+		}
+		if locked, _ := held(t, p, account.FailureName(next, "alice")); locked != 6 {
+			t.Errorf("locks under alice's ID name after the retry = %d, want 6", locked)
+		}
+	})
+}
