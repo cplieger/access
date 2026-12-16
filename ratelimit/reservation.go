@@ -13,6 +13,7 @@ type Reservation struct {
 	account   Account
 	device    deviceKey // set for an attempt with an account; its id is valid only when trusted
 	trusted   bool
+	masked    bool // the account's window was full: r keeps no account and charged the IP alone
 	settled   bool
 	ipOmitted bool // the Attempt's OmitIP: r added no IP entry
 }
@@ -23,7 +24,12 @@ type Reservation struct {
 // valid device cookie, else the untrusted bucket). Attempts on that bucket
 // still being checked stay counted, and it never touches other accounts'
 // failures in the IP window. The device cookie is Limiter.DeviceCookie's.
+// A masked reservation verified nothing, so it settles as Fail.
 func (r *Reservation) Succeed() {
+	if r.masked {
+		r.Fail()
+		return
+	}
 	r.settle(func() {
 		r.removeIP()
 		switch {
@@ -74,6 +80,10 @@ func (r *Reservation) removeIP() {
 // Trusted reports whether the attempt carried a valid device cookie for its
 // account.
 func (r *Reservation) Trusted() bool { return r.trusted }
+
+// Masked reports whether a MaskAccountLimit attempt found its account's
+// window full and was admitted on the IP dimension alone.
+func (r *Reservation) Masked() bool { return r.masked }
 
 // settle runs f under the limiter's lock unless r is already settled.
 func (r *Reservation) settle(f func()) {

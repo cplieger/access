@@ -214,20 +214,32 @@ type Attempt struct {
 	// step-up, a current-password check), and needs an Account. A zero IP
 	// without OmitIP is still the shared "unknown" key.
 	OmitIP bool
+	// MaskAccountLimit admits an attempt whose account window for untrusted
+	// clients is full as a masked Reservation that charges the IP dimension
+	// alone, so the answer never tells that others failed on the account.
+	// It needs an Account and the IP dimension.
+	MaskAccountLimit bool
 }
 
-var errNoDimension = errors.New("ratelimit: an Attempt with OmitIP needs an Account")
+var (
+	errNoDimension    = errors.New("ratelimit: an Attempt with OmitIP needs an Account")
+	errMaskDimensions = errors.New("ratelimit: an Attempt with MaskAccountLimit needs an Account and the IP dimension")
+)
 
 // Attempt reserves one failure slot in every applicable dimension under the
 // lock and refuses with *RefusedError when any is full: the IP dimension
 // unless OmitIP, then the device bucket for a valid device cookie of the
-// attempt's account, else the account's untrusted bucket. An OmitIP attempt
-// with no Account is an error that is not a *RefusedError. A reservation is
-// a recorded failure until Succeed or Cancel, so an abandoned one never
-// leaks a free attempt.
+// attempt's account, else the account's untrusted bucket, which a
+// MaskAccountLimit attempt finds full as a masked admission instead. An
+// OmitIP attempt with no Account, or a MaskAccountLimit one without both, is
+// an error that is not a *RefusedError. A reservation is a recorded failure
+// until Succeed or Cancel, so an abandoned one never leaks a free attempt.
 func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
-	if a.OmitIP && a.Account.isZero() {
+	switch {
+	case a.OmitIP && a.Account.isZero():
 		return nil, errNoDimension
+	case a.MaskAccountLimit && (a.OmitIP || a.Account.isZero()):
+		return nil, errMaskDimensions
 	}
 	if !a.OmitIP {
 		l.warnUnknown(a.IP)
@@ -237,15 +249,17 @@ func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
 		r.device.acct = a.Account
 		r.device.id, r.trusted = l.openDevice(a.Account, a.Device, l.now())
 	}
-	if err := l.reserve(r); err != nil {
+	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
 // reserve checks every dimension that applies to r under l.mu and, when
-// none refuses, adds r's entry to each.
-func (l *Limiter) reserve(r *Reservation) error {
+// none refuses, adds r's entry to each. With mask, a full untrusted account
+// window refuses nothing: r becomes masked and keeps no account, so it
+// charges the IP alone and a refusal never carries the account's wait.
+func (l *Limiter) reserve(r *Reservation, mask bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -262,7 +276,11 @@ func (l *Limiter) reserve(r *Reservation) error {
 	case r.trusted:
 		refuse(l.device.name, l.device.check(r.device, now))
 	case !r.account.isZero():
-		refuse(l.account.name, l.account.check(r.account, now))
+		if wait := l.account.check(r.account, now); wait > 0 && mask {
+			r.masked, r.account = true, Account{}
+		} else {
+			refuse(l.account.name, wait)
+		}
 	}
 	if ref.RetryAfter > 0 {
 		return &ref

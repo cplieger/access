@@ -1550,6 +1550,112 @@ func BenchmarkAttempt(b *testing.B) {
 	})
 }
 
+// An anonymous sign-in opts in to MaskAccountLimit, so its answer never
+// tells that others failed on the account (access's docs/app-security-standard.md
+// rule 1.7): one Attempt decides it under the lock, a full untrusted window
+// admitting a reservation that charges the IP alone.
+func TestMaskAccountLimit(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.IP = Rate{Limit: 2, Window: 15 * time.Minute}
+	cfg.Account = Rate{Limit: 1, Window: time.Hour}
+	cfg.Device = Rate{Limit: 1, Window: time.Hour}
+	ip, other := ipOf("192.0.2.1"), ipOf("192.0.2.2")
+	masked := func(ip IP, id int64, device access.Secret) Attempt {
+		return Attempt{IP: ip, Account: UserKey(id), Device: device, MaskAccountLimit: true}
+	}
+	ipEntries := func(l *Limiter, ip IP) int {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if w := l.ip.windows[ip.bucket(64)]; w != nil {
+			return len(w.entries)
+		}
+		return 0
+	}
+
+	t.Run("an open window admits as usual", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		if r := admit(t, l, masked(ip, 1, access.Secret{})); r.Masked() {
+			t.Error("Masked() = true for an account with room")
+		}
+		refuseIn(t, l, Attempt{IP: other, Account: UserKey(1)}, "account")
+	})
+	t.Run("a full window admits a masked attempt on the IP alone", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		admit(t, l, Attempt{IP: other, Account: UserKey(1)}).Fail()
+		r := admit(t, l, masked(ip, 1, access.Secret{}))
+		if !r.Masked() || r.Trusted() {
+			t.Fatalf("Masked() = %t, Trusted() = %t; want a masked, untrusted reservation", r.Masked(), r.Trusted())
+		}
+		if n := ipEntries(l, ip); n != 1 {
+			t.Errorf("IP window holds %d entries, want the masked attempt's one", n)
+		}
+		l.mu.Lock()
+		n := len(l.account.windows[UserKey(1)].entries)
+		l.mu.Unlock()
+		if n != 1 {
+			t.Errorf("account window holds %d entries, want the one failure before: a masked attempt adds none", n)
+		}
+	})
+	t.Run("Fail and Succeed keep the IP charge, Cancel removes it", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		admit(t, l, Attempt{IP: other, Account: UserKey(1)}).Fail()
+		admit(t, l, masked(ip, 1, access.Secret{})).Cancel()
+		if n := ipEntries(l, ip); n != 0 {
+			t.Errorf("IP entries after Cancel = %d, want 0", n)
+		}
+		admit(t, l, masked(ip, 1, access.Secret{})).Succeed()
+		admit(t, l, masked(ip, 1, access.Secret{})).Fail()
+		if n := ipEntries(l, ip); n != 2 {
+			t.Errorf("IP entries after Succeed and Fail = %d, want 2: both settle as a failure", n)
+		}
+		refuseIn(t, l, Attempt{IP: ip}, "ip")
+		refuseIn(t, l, Attempt{IP: ipOf("192.0.2.3"), Account: UserKey(1)}, "account")
+	})
+	t.Run("a full IP answers its own wait, whatever the account's", func(t *testing.T) {
+		t.Parallel()
+		for _, acct := range []time.Duration{5 * time.Minute, 50 * time.Minute} {
+			c := cfg
+			c.IP = Rate{Limit: 1, Window: 10 * time.Minute}
+			c.Account = Rate{Limit: 1, Window: acct}
+			l, _ := newTest(t, c)
+			admit(t, l, Attempt{IP: ip, Account: UserKey(1)}).Fail()
+			if ref := refuse(t, l, masked(ip, 1, access.Secret{})); ref.Dimension != "ip" || ref.RetryAfter != 10*time.Minute {
+				t.Errorf("account window %v: refused %+v, want ip after 10m", acct, *ref)
+			}
+			if ref := refuse(t, l, masked(ip, 2, access.Secret{})); ref.Dimension != "ip" || ref.RetryAfter != 10*time.Minute {
+				t.Errorf("account window %v, a fresh account: refused %+v, want ip after 10m", acct, *ref)
+			}
+		}
+	})
+	t.Run("a valid device cookie's full bucket still refuses", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+		admit(t, l, masked(ip, 1, cookie)).Fail()
+		refuseIn(t, l, masked(other, 1, cookie), "device")
+	})
+	t.Run("masking needs an Account and the IP dimension", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		for _, a := range []Attempt{
+			{IP: ip, MaskAccountLimit: true},
+			{IP: ip, Account: UserKey(1), OmitIP: true, MaskAccountLimit: true},
+		} {
+			r, err := l.Attempt(a)
+			if _, refused := errors.AsType[*RefusedError](err); err == nil || refused || r != nil {
+				t.Errorf("Attempt(%+v) = (%v, %v), want (nil, an error that is not a refusal)", a, r, err)
+			}
+		}
+		if n := ipEntries(l, ip); n != 0 {
+			t.Errorf("IP entries after the refused calls = %d, want 0", n)
+		}
+	})
+}
+
 func TestAttemptOmitIP(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
