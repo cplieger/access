@@ -468,7 +468,7 @@ accesshttp and `access/gate` write no error body themselves. Every refusal reach
 - `Reason` is a stable sub-reason a client may branch on, such as `label_too_long`.
 - `Detail` is safe to show and never holds a secret or a raw cause.
 - `Fields` are the refused members of a `bad_body`, `invalid_body` or `bad_query` refusal, as an [`errcode.FieldErrors`](https://pkg.go.dev/github.com/cplieger/go/errcode#FieldErrors). Write them as `"fields": access.FieldViews(e.Fields)` when it is not empty: each item is `{"path", "code", "message", "range"?: {"min"?, "max"?, "of"}}`, at most `access.MaxFields` (100) of them. `code` is one of errcode's eight field codes or an access code, and `message`, from `access.FieldMessage`, is safe to show. A refusal of the request as a whole carries none, and a client's member name outside errcode's path grammar is left out while its code and reason still answer.
-- `Err` is for your log only. Never send it.
+- `Err` is the cause, for your code to branch on with `errors.Is` and `errors.As` inside the process. Never send it, and never log its text: a store driver's or an HTTP client's error can hold a connection string, a URL or record data. Log the `Code`, the `Reason` and the error's Go type instead, as access's own log lines do (`err_class`).
 
 ```go
 func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {

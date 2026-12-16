@@ -17,7 +17,7 @@ type ErrorWriter func(w http.ResponseWriter, r *http.Request, e Error)
 
 // Error is one refusal, handed to the ErrorWriter.
 type Error struct {
-	Err    error  // for the app's log; never sent
+	Err    error  // the cause, for errors.Is and As; never sent, and its text never logged
 	Code   Code   // stable data a client branches on
 	Detail string // safe to show; never a secret or a raw cause
 	Reason string // a stable sub-reason a client may branch on
