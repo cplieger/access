@@ -263,6 +263,39 @@ func TestFirstOwnerLateCommit(t *testing.T) {
 	requireNoUsers(t, f.mem)
 }
 
+// twiceOwner runs commit, then runs it again and answers what the second
+// run answered.
+type twiceOwner struct{ second error }
+
+func (*twiceOwner) OwnerCodes() []errcode.Code { return lifecycleCodes }
+
+func (o *twiceOwner) Owner(ctx context.Context, _ []byte, commit func(context.Context) (string, error)) error {
+	if _, err := commit(ctx); err != nil {
+		return err
+	}
+	_, o.second = commit(ctx)
+	return o.second
+}
+
+// TestFirstOwnerCommitTwice: a commit that succeeded stands. The second
+// commit is refused and setup answers the hook's broken contract, while
+// the owner the first one created exists.
+func TestFirstOwnerCommitTwice(t *testing.T) {
+	t.Parallel()
+	o := &twiceOwner{}
+	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	if o.second == nil {
+		t.Error("the second commit = nil, want a refusal")
+	}
+	if _, ok := errors.AsType[*account.OwnerError](err); !ok {
+		t.Errorf("SetupWithPassword = %v, want an *OwnerError", err)
+	}
+	if n, countErr := f.mem.UserCount(t.Context()); countErr != nil || n != 1 {
+		t.Errorf("UserCount = %d, %v, want the first commit's owner", n, countErr)
+	}
+}
+
 // concurrentOwner runs commit from two goroutines at once.
 type concurrentOwner struct{ errs [2]error }
 
