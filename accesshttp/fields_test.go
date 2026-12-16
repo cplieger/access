@@ -32,6 +32,8 @@ func TestBodyStages(t *testing.T) {
 		{"null_root", `null`, "invalid_body body"},
 		{"null_member", `{"username":null,"password":"p"}`, "invalid_body  username:malformed"},
 		{"every_failing_member", `{"username":7,"password":null,"admin":true}`, "invalid_body unknown_field username:malformed password:malformed admin:unknown"},
+		{"empty_password_beside_another_refusal", `{"username":7,"password":""}`, "invalid_body  username:malformed password:required"},
+		{"empty_password", `{"username":"a","password":""}`, "invalid_body  password:required"},
 	}
 	for _, c := range login {
 		t.Run(c.name, func(t *testing.T) {
@@ -54,6 +56,17 @@ func TestBodyStages(t *testing.T) {
 			}
 		})
 	}
+	t.Run("null_array_element", func(t *testing.T) {
+		_, err := decodeBody[NewKeyRequest](t, "application/json", `{"label":"ci","scopes":["read",null,7]}`)
+		if got, want := refusalOf(err), "invalid_body  scopes[1]:malformed scopes[2]:malformed"; got != want {
+			t.Errorf("decode = %q, want %q", got, want)
+		}
+	})
+	t.Run("an_assertion_is_one_opaque_value", func(t *testing.T) {
+		if _, err := decodeBody[SecondFactorProof](t, "application/json", `{"ceremony":"c","assertion":[null]}`); err != nil {
+			t.Errorf("decode = %v, want the assertion left to proofOf", err)
+		}
+	})
 	t.Run("nested_repeat_names_its_path", func(t *testing.T) {
 		body := `{"ceremony":"c","assertion":{"response":{"clientDataJSON":"a","clientDataJSON":"b"}}}`
 		_, err := decodeBody[SecondFactorProof](t, "application/json", body)

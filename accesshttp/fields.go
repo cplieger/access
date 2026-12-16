@@ -28,13 +28,14 @@ func validFields(fs []errcode.Field) errcode.FieldErrors {
 	return out
 }
 
-// fieldAt is a field at the member p points to, or none for the root.
-func fieldAt(p jsontext.Pointer, code errcode.Code) []errcode.Field {
+// malformedAt is a malformed field at the member p points to, or none for
+// the root.
+func malformedAt(p jsontext.Pointer) []errcode.Field {
 	path, ok := pointerPath(p)
 	if !ok {
 		return nil
 	}
-	return []errcode.Field{{Path: path, Code: code}}
+	return []errcode.Field{{Path: path, Code: errcode.FieldMalformed}}
 }
 
 // pointerPath is RFC 6901 pointer p in errcode's path grammar: a member

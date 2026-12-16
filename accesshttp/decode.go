@@ -61,7 +61,7 @@ func wireStage(data []byte) error {
 		if se, ok := errors.AsType[*jsontext.SyntacticError](err); ok {
 			at = se.JSONPointer
 		}
-		return refused(access.CodeBadBody, ReasonMalformedJSON, fieldAt(at, errcode.FieldMalformed)...)
+		return refused(access.CodeBadBody, ReasonMalformedJSON, malformedAt(at)...)
 	}
 	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
 		return refused(access.CodeBadBody, ReasonTrailingData)
@@ -70,11 +70,11 @@ func wireStage(data []byte) error {
 }
 
 // typedStage refuses as invalid_body a value that is not an object of t's
-// members: every member t lacks, holding null or a value its type refuses,
-// in body order with one per array element it refuses, then every required
-// member missing, in t's order. A required member is one with neither
-// omitempty nor omitzero; a member only some requests need carries one, and
-// its operation refuses it absent.
+// members: every member t lacks, holding a value its type refuses or ""
+// under `wire:"nonempty"`, in body order with one per array element it
+// refuses, then every required member missing, in t's order. A required
+// member is one with neither omitempty nor omitzero; a member only some
+// requests need carries one, and its operation refuses it absent.
 func typedStage(t reflect.Type, data []byte) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if tok, _ := dec.ReadToken(); tok.Kind() != '{' {
@@ -97,8 +97,8 @@ func typedStage(t reflect.Type, data []byte) error {
 		case !ok:
 			reason = ReasonUnknownField
 			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldUnknown})
-		case value.Kind() == 'n':
-			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldMalformed})
+		case f.Tag.Get("wire") == "nonempty" && string(value) == `""`:
+			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldRequired})
 		default:
 			fs = append(fs, valueFields(jsontext.Pointer("").AppendToken(key), f.Type, value)...)
 		}
@@ -115,28 +115,33 @@ func typedStage(t reflect.Type, data []byte) error {
 	return refused(access.CodeInvalidBody, reason, fs...)
 }
 
-// valueFields is every field value refuses as a t at pointer at: one per
-// element an array refuses, else the value the decoder's error points to,
-// or at itself when errcode's grammar cannot spell that.
+// valueFields is every field value refuses as a t at pointer at: null,
+// which the decoder would read as the zero value; one per element an array
+// refuses; else the value the decoder's error points to, or at itself when
+// errcode's grammar cannot spell that. A []byte, json.RawMessage included,
+// is one value, its content its reader's to judge.
 func valueFields(at jsontext.Pointer, t reflect.Type, value jsontext.Value) []errcode.Field {
-	err := json.Unmarshal(value, reflect.New(t).Interface())
-	if err == nil {
-		return nil
+	if value.Kind() == 'n' {
+		return malformedAt(at)
 	}
 	var elems []jsontext.Value
-	if t.Kind() == reflect.Slice && value.Kind() == '[' && json.Unmarshal(value, &elems) == nil {
+	if t.Kind() == reflect.Slice && t.Elem().Kind() != reflect.Uint8 && value.Kind() == '[' && json.Unmarshal(value, &elems) == nil {
 		var fs []errcode.Field
 		for i, el := range elems {
 			fs = append(fs, valueFields(at.AppendToken(strconv.Itoa(i)), t.Elem(), el)...)
 		}
 		return fs
 	}
+	err := json.Unmarshal(value, reflect.New(t).Interface())
+	if err == nil {
+		return nil
+	}
 	if se, ok := errors.AsType[*json.SemanticError](err); ok {
-		if f := fieldAt(at+se.JSONPointer, errcode.FieldMalformed); f != nil {
+		if f := malformedAt(at + se.JSONPointer); f != nil {
 			return f
 		}
 	}
-	return fieldAt(at, errcode.FieldMalformed)
+	return malformedAt(at)
 }
 
 // readBody reads r's JSON body whole, refusing another Content-Type and a
@@ -203,8 +208,9 @@ func decodeRemoval(w http.ResponseWriter, r *http.Request) (account.Removal, err
 }
 
 // proofOf is the proof req's one set arm carries, refusing a body naming
-// both arms, or half of the passkey one, by the field it should not or
-// does not hold.
+// both arms, half of the passkey one, or an assertion that is not the
+// object a credential's JSON is (WebAuthn Level 3 §5.1.9), by the field,
+// before account takes the ceremony.
 func proofOf(req SecondFactorProof) (account.SecondFactorProof, error) {
 	passkey := req.Ceremony != "" || len(req.Assertion) > 0
 	switch {
@@ -218,17 +224,10 @@ func proofOf(req SecondFactorProof) (account.SecondFactorProof, error) {
 		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "ceremony", errcode.FieldRequired)
 	case len(req.Assertion) == 0:
 		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "assertion", errcode.FieldRequired)
+	case req.Assertion.Kind() != '{':
+		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "assertion", errcode.FieldMalformed)
 	}
 	return account.ProofPasskey(req.Ceremony, req.Assertion), nil
-}
-
-// requireSecret wraps a decoded password or token field; an empty one is
-// the required member key.
-func requireSecret(key, value string) (access.Secret, error) {
-	if value == "" {
-		return access.Secret{}, refusedField(access.CodeInvalidBody, key, errcode.FieldRequired)
-	}
-	return access.NewSecret(value), nil
 }
 
 // hexIDLen is a session or token ID's length: 128 random bits in lowercase

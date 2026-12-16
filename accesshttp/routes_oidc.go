@@ -77,10 +77,7 @@ func serveInviteAcceptOIDC(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token, err := requireSecret("token", req.Token)
-	if err != nil {
-		return err
-	}
+	token := access.NewSecret(req.Token)
 	authURL, err := h.acct.AcceptInviteOIDCBegin(c.r.Context(), c.client, c.w, c.r, token)
 	if err != nil {
 		return err
@@ -194,10 +191,7 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	secret, err := requireSecret("temporary_password", req.TemporaryPassword)
-	if err != nil {
-		return err
-	}
+	secret := access.NewSecret(req.TemporaryPassword)
 	c.username = canonical(req.Username)
 	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, attempt, req.Username, secret)
 	if err != nil {

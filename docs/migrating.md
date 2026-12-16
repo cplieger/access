@@ -53,7 +53,7 @@ Read the refused member's name from `fields[].path` (`refusedFields(body)` in th
 
 ### 7. Send no `null` member
 
-Leave an optional member out instead of sending `null`, which answers `invalid_body` with a `malformed` field. A key's `scopes` is required: send `[]` for none.
+Leave an optional member out instead of sending `null`, which answers `invalid_body` with a `malformed` field, as a `null` array element does. A key's `scopes` is required: send `[]` for none.
 
 ### 8. Read a passkey finish's body type from its `Descriptor`
 

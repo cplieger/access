@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
@@ -9,10 +10,7 @@ func serveLoginCode(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	out, err := h.acct.SignInWithCode(c.r.Context(), c.client, ticket, req.Code)
 	if err != nil {
 		return err
@@ -26,10 +24,7 @@ func serveLoginSecondPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	origin, err := requestOrigin(c.r)
 	if err != nil {
 		return err
@@ -60,10 +55,7 @@ func serveLoginRecoveryCode(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	out, err := h.acct.SignInWithRecoveryCode(c.r.Context(), c.client, ticket, req.Code)
 	if err != nil {
 		return err
@@ -77,14 +69,8 @@ func serveLoginSetPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
+	password := access.NewSecret(req.Password)
 	out, err := h.acct.SetCredentialPassword(c.r.Context(), c.client, ticket, password)
 	if err != nil {
 		return err
@@ -98,10 +84,7 @@ func serveLoginSetPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	origin, err := requestOrigin(c.r)
 	if err != nil {
 		return err
@@ -132,10 +115,7 @@ func servePendingTOTPBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	e, err := h.acct.PendingTOTPBegin(c.r.Context(), c.client, ticket)
 	if err != nil {
 		return err
@@ -149,10 +129,7 @@ func servePendingTOTPFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	in, err := h.acct.PendingTOTPFinish(c.r.Context(), c.client, ticket, req.Code)
 	if err != nil {
 		return err
@@ -166,10 +143,7 @@ func servePendingPasskeyBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	origin, err := requestOrigin(c.r)
 	if err != nil {
 		return err
@@ -229,10 +203,7 @@ func serveTOTPFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	ticket, err := requireSecret("ticket", req.Ticket)
-	if err != nil {
-		return err
-	}
+	ticket := access.NewSecret(req.Ticket)
 	in := account.TOTPFinish{Ticket: ticket, Code: req.Code, CurrentCode: req.CurrentCode}
 	done, err := h.acct.FinishTOTP(c.r.Context(), c.client, c.p, in)
 	if err != nil {

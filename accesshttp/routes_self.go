@@ -36,10 +36,7 @@ func serveStepUpPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	is, err := h.acct.StepUpPassword(c.r.Context(), c.client, c.p, password)
 	if err != nil {
 		return err
@@ -58,10 +55,7 @@ func servePasswordSet(h *Handler, c *call) error {
 		return err
 	}
 	current := access.NewSecret(req.CurrentPassword)
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	set, err := h.acct.SetPassword(c.r.Context(), c.client, c.p, current, password)
 	if err != nil {
 		return err

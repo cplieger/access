@@ -11,15 +11,16 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// Every password or token field of a request is a string: the handler's
-// first statement wraps it in access.NewSecret, and an empty one is missing.
-// No request struct is printed, logged, stored or passed on.
+// Every password or token field of a request is a string the handler wraps
+// in access.NewSecret. One every request needs carries `wire:"nonempty"`,
+// so decoding refuses it empty as required beside every other refused
+// member. No request struct is printed, logged, stored or passed on.
 
 // SetupPasswordRequest is authSetupPassword's body.
 type SetupPasswordRequest struct {
 	Token    string `json:"token,omitempty"` // required when the setup rule asks for one
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 	// SetupChoice is passed unchanged to account.Config.FirstOwner: a JSON
 	// object of at most 1 KiB, refused unknown with no hook.
 	SetupChoice json.RawMessage `json:"setup_choice,omitempty"`
@@ -27,7 +28,7 @@ type SetupPasswordRequest struct {
 
 // TokenRequest is authInviteAcceptOIDC's body.
 type TokenRequest struct {
-	Token string `json:"token"`
+	Token string `json:"token" wire:"nonempty"`
 }
 
 // PendingAttemptRequest is authOIDCStartConfirm's and authOIDCLinkPending's
@@ -48,26 +49,26 @@ type PendingCreateRequest struct {
 type PendingLinkByAdminRequest struct {
 	Attempt           string `json:"attempt"`
 	Username          string `json:"username"`
-	TemporaryPassword string `json:"temporary_password"`
+	TemporaryPassword string `json:"temporary_password" wire:"nonempty"`
 }
 
 // CodeRequest is a pending sign-in step's body: its ticket and a code, six
 // digits once spaces are removed, or authLoginRecoveryCode's 16 symbols.
 type CodeRequest struct {
-	Ticket string `json:"ticket"`
+	Ticket string `json:"ticket" wire:"nonempty"`
 	Code   string `json:"code"`
 }
 
 // TicketRequest is the body of a pending sign-in's begin route.
 type TicketRequest struct {
-	Ticket string `json:"ticket"`
+	Ticket string `json:"ticket" wire:"nonempty"`
 }
 
 // SetPasswordRequest is authLoginSetPassword's body: a set_credential
 // ticket and the password its holder chose.
 type SetPasswordRequest struct {
-	Ticket   string `json:"ticket"`
-	Password string `json:"password"`
+	Ticket   string `json:"ticket" wire:"nonempty"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // StepUpCodeRequest is authStepUpCode's body.
@@ -78,7 +79,7 @@ type StepUpCodeRequest struct {
 // TOTPFinishRequest is authTOTPFinish's body. CurrentCode is the replaced
 // authenticator's code, required when the user holds one.
 type TOTPFinishRequest struct {
-	Ticket      string `json:"ticket"`
+	Ticket      string `json:"ticket" wire:"nonempty"`
 	Code        string `json:"code"`
 	CurrentCode string `json:"current_code,omitempty"`
 }
@@ -153,13 +154,13 @@ type AuthenticatorAssertionResponseJSON struct {
 // LoginRequest is authLoginPassword's body.
 type LoginRequest struct {
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // RegisterPasswordRequest is authRegisterPassword's body.
 type RegisterPasswordRequest struct {
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // RegisterPasskeyBeginRequest is authRegisterPasskeyBegin's body.
@@ -174,8 +175,8 @@ type RedirectRequest struct {
 
 // InviteAcceptRequest is authInviteAcceptPassword's body.
 type InviteAcceptRequest struct {
-	Token    string `json:"token"`
-	Password string `json:"password"`
+	Token    string `json:"token" wire:"nonempty"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // ProfileRequest is authProfile's body.
@@ -185,14 +186,14 @@ type ProfileRequest struct {
 
 // PasswordRequest is authStepUpPassword's body.
 type PasswordRequest struct {
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // PasswordChangeRequest is authPasswordSet's body. CurrentPassword is
 // required when the user holds a password.
 type PasswordChangeRequest struct {
 	CurrentPassword string `json:"current_password,omitempty"`
-	Password        string `json:"password"`
+	Password        string `json:"password" wire:"nonempty"`
 }
 
 // PasswordRemoveRequest is authPasswordRemove's body: the password being

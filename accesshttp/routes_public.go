@@ -38,10 +38,7 @@ func serveSetupPassword(h *Handler, c *call) error {
 		return err
 	}
 	token := access.NewSecret(req.Token)
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	if choiceErr := setupChoice(req.SetupChoice, len(h.acct.OwnerCodes()) > 0); choiceErr != nil {
 		return choiceErr
 	}
@@ -79,10 +76,7 @@ func serveLoginPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	c.username = canonical(req.Username)
 	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username})
 	if err != nil {
@@ -166,14 +160,8 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token, err := requireSecret("token", req.Token)
-	if err != nil {
-		return err
-	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	token := access.NewSecret(req.Token)
+	password := access.NewSecret(req.Password)
 	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password})
 	if err != nil {
 		return err
