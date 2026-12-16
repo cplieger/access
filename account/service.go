@@ -112,8 +112,9 @@ type testHooks struct {
 // 6750 scope-token or equals another, a SameSite=Strict session cookie
 // beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
 // and a Rules() value checkRules refuses, each naming its field. It trims
-// the security log, sweeps the failure records and applies the session
-// policy, returning any one's store error, then sweeps until Shutdown.
+// the security log, moves the failure records to their user-ID names once
+// (moveFailureKeys), sweeps the failure records and applies the session
+// policy, returning any one's error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
