@@ -243,6 +243,41 @@ func proofCases() []proofCase {
 				call: func(ctx context.Context) error { _, err := w.svc.StepUpCode(ctx, client(), p, code); return err },
 			}
 		}},
+		// A change spends the current password it verified and the session it
+		// rotates, so a resend of the same body is refused.
+		{route: "authPasswordSet", events: []account.EventKind{account.EventPasswordChanged}, arrange: func(t testing.TB, w *world) attempt {
+			c := sessionCred(w.session(t, "root", 0))
+			p := w.principal(t, c)
+			return attempt{
+				req: func() *http.Request {
+					return w.post(t, "authPasswordSet", "", jsonOf(t, accesshttp.PasswordChangeRequest{CurrentPassword: password, Password: newPassword}), c)
+				},
+				call: func(ctx context.Context) error {
+					_, err := w.svc.SetPassword(ctx, client(), p, access.NewSecret(password), access.NewSecret(newPassword))
+					return err
+				},
+			}
+		}},
+		// The proof is a TOTP step or a passkey ceremony, each spent once
+		// (RFC 6238 sec. 5.2), so a resend issues no second code.
+		{route: "authRecoveryCodeRegenerate", events: []account.EventKind{account.EventRecoveryCodeReplaced}, arrange: func(t testing.TB, w *world) attempt {
+			code := codeNow(w.giveTOTP(t, "root"))
+			held := access.RecoveryCode{UserID: w.user(t, "root").ID, Hash: access.NewHash(access.HexSHA256("held")), CreatedAt: time.Now().Add(-time.Minute)}
+			if err := w.mem.SetRecoveryCode(t.Context(), held); err != nil {
+				t.Fatalf("SetRecoveryCode: %v", err)
+			}
+			c := sessionCred(w.session(t, "root", 0))
+			p := w.principal(t, c)
+			return attempt{
+				req: func() *http.Request {
+					return w.post(t, "authRecoveryCodeRegenerate", "", jsonOf(t, accesshttp.SecondFactorProof{Code: code}), c)
+				},
+				call: func(ctx context.Context) error {
+					_, err := w.svc.RegenerateRecoveryCode(ctx, client(), p, account.ProofCode(code))
+					return err
+				},
+			}
+		}},
 		{route: "authTOTPFinish", events: []account.EventKind{account.EventTOTPAdded, account.EventRecoveryCodeIssued}, arrange: func(t testing.TB, w *world) attempt {
 			c := sessionCred(w.session(t, "root", 0))
 			p := w.principal(t, c)
