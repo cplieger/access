@@ -118,6 +118,7 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 `access.OneTimeToken` gains `ID`, which `access.NewOneTimeToken` draws, and `account.TokenStore` gains `DeleteOneTimeToken(ctx, id, purpose)`, which `Service.RevokeInvite` calls ([Implementing the store](storage.md#the-contract-rules), rules 4 and 6). A route list or mux that names every route adds `authAdminInviteRevoke`.
 
 - Store: a store that implements `account.Store` keeps `OneTimeToken.ID`, unique across tokens, and adds `DeleteOneTimeToken`, which deletes and returns the token whose `ID` is `id` and whose `Purpose` is `purpose`, expired or not, and answers `account.ErrNotFound` with nothing deleted when no such token exists or `id` is empty. `accesstest.StoreContract` checks it under rules 4 and 6 (`rule_04_uniqueness/token_id`, `rule_06_scoping/delete_by_id`).
+- Store: before the app serves this release, give every one-time token you already hold an `ID`, 32 random lowercase hex characters unique across tokens, as `access.NewOneTimeToken` draws it. A live invite stored with no ID is listed and can be redeemed, but no admin can withdraw it.
 
 ### 23. Decide `OpRename` in your Policy
 
