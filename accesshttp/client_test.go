@@ -137,7 +137,7 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 // X-Forwarded-Proto lines from that proxy are ambiguous and stay plain.
 func TestForwardedProtoNeedsTrustedProxy(t *testing.T) {
 	t.Parallel()
-	proxy := netip.MustParseAddr("10.0.0.1")
+	proxy := netip.MustParseAddr("198.51.100.1")
 	// trusting honours the header from proxy alone, and only as one line
 	// (app-security-standard.md rule 5.1), as a resolver should.
 	trusting := func(r *http.Request) access.ClientAddr {
@@ -155,10 +155,10 @@ func TestForwardedProtoNeedsTrustedProxy(t *testing.T) {
 		proto    []string
 		secure   bool
 	}{
-		{name: "default_resolver_ignores_the_header", peer: "10.0.0.1:4444", proto: []string{"https"}, secure: false},
+		{name: "default_resolver_ignores_the_header", peer: "198.51.100.1:4444", proto: []string{"https"}, secure: false},
 		{name: "untrusted_peer", resolver: trusting, peer: "192.0.2.9:4444", proto: []string{"https"}, secure: false},
-		{name: "trusted_proxy", resolver: trusting, peer: "10.0.0.1:4444", proto: []string{"https"}, secure: true},
-		{name: "trusted_proxy_two_lines", resolver: trusting, peer: "10.0.0.1:4444", proto: []string{"https", "http"}, secure: false},
+		{name: "trusted_proxy", resolver: trusting, peer: "198.51.100.1:4444", proto: []string{"https"}, secure: true},
+		{name: "trusted_proxy_two_lines", resolver: trusting, peer: "198.51.100.1:4444", proto: []string{"https", "http"}, secure: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

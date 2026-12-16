@@ -24,7 +24,7 @@ func TestMixed_RFC6750(t *testing.T) {
 		{name: "bearer_and_cookie", auth: []string{"Bearer ak_x"}, cookie: []string{"other=1; auth_session=s"}, want: true},
 		{name: "bearer_lower_case_and_cookie", auth: []string{"bearer ak_x"}, cookie: []string{"auth_session=s"}, want: true},
 		{name: "bearer_and_unparsable_cookie_value", auth: []string{"Bearer ak_x"}, cookie: []string{`auth_session=a\b`}, unparsable: true, want: true},
-		{name: "bearer_and_unparsable_quoted_value", auth: []string{"Bearer ak_x"}, cookie: []string{"auth_session=\"a\x7fb\""}, unparsable: true, want: true},
+		{name: "bearer_and_unparsable_quoted_value", auth: []string{"Bearer ak_x"}, cookie: []string{`auth_session="a\b"`}, unparsable: true, want: true},
 		{name: "bearer_and_empty_cookie_value", auth: []string{"Bearer ak_x"}, cookie: []string{"auth_session="}, want: true},
 		{name: "bearer_and_cookie_on_a_second_line", auth: []string{"Bearer ak_x"}, cookie: []string{"a=1", " auth_session=s"}, want: true},
 		{name: "bearer_and_other_cookie", auth: []string{"Bearer ak_x"}, cookie: []string{"auth_session_x=s; xauth_session=s"}},
