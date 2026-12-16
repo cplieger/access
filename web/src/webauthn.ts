@@ -503,6 +503,7 @@ export async function pendingPasskey(
 /**
  * An assertion from one of the signed-in user's passkeys, as the proof removeTOTP,
  * removePasskey, passkeyRegisterBegin and registerPasskey take; the server spends it once.
+ * The caller sends it, so a signal aborted before it is handed back answers cancelled.
  */
 export async function passkeyProof(c: AuthClient, o?: PromptOptions): Promise<PasskeyProofOutcome> {
   const got = await get(
@@ -510,7 +511,10 @@ export async function passkeyProof(c: AuthClient, o?: PromptOptions): Promise<Pa
     (ceremony, assertion) => Promise.resolve({ ceremony, assertion }),
     o,
   );
-  return got.kind === "sent" ? { kind: "proof", proof: got.res } : got;
+  if (got.kind !== "sent") {
+    return got;
+  }
+  return aborted(o) ? { kind: "cancelled" } : { kind: "proof", proof: got.res };
 }
 
 /**

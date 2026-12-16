@@ -461,6 +461,24 @@ describe("passkeyProof", () => {
     expect(await passkeyProof(s.client)).toEqual({ kind: "cancelled" });
   });
 
+  // The proof is the caller's to send, so a signal aborted after the prompt settled, while the
+  // assertion is read, still answers cancelled and hands no proof back.
+  it("is cancelled by an abort once the prompt has settled", async () => {
+    bareplatform();
+    const ctl = new AbortController();
+    const cred = assertionCredential() as { id: string };
+    const { id } = cred;
+    Object.defineProperty(cred, "id", {
+      get: () => {
+        ctl.abort();
+        return id;
+      },
+    });
+    credentialsGet(() => Promise.resolve(cred));
+    const s = fakeServer({ "POST /api/auth/stepup/passkey/begin": request });
+    expect(await passkeyProof(s.client, { signal: ctl.signal })).toEqual({ kind: "cancelled" });
+  });
+
   it("sends a proof with the registration begin when one is given", async () => {
     bareplatform();
     credentialsCreate(() => Promise.resolve(null));
