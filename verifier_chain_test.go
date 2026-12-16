@@ -549,13 +549,15 @@ func TestCustomPrincipalRefused(t *testing.T) {
 }
 
 // TestBearerShapeGate pins that only a value GenerateAPIKey could return is
-// looked up; every malformed row breaks one part of that shape.
+// looked up; every malformed row breaks one part of that shape. A value
+// outside token68 is no credential at all (RFC 6750 sec. 2.1).
 func TestBearerShapeGate(t *testing.T) {
 	t.Parallel()
 	random := strings.Repeat("0123abcd", 8)
 	for _, tt := range []struct {
 		name, value string
 		lookedUp    bool
+		none        bool // not a token68: no credential
 	}{
 		{name: "prefixed key", value: "ak_" + random, lookedUp: true},
 		{name: "unprefixed key", value: random, lookedUp: true},
@@ -565,7 +567,9 @@ func TestBearerShapeGate(t *testing.T) {
 		{name: "81 bytes of a", value: strings.Repeat("a", 81)},
 		{name: "dash in the prefix", value: "ak-" + random},
 		{name: "dot in the prefix", value: "ak." + random},
-		{name: "non-ASCII prefix", value: "ключ" + random},
+		{name: "non-ASCII prefix", value: "ключ" + random, none: true},
+		{name: "space inside", value: "ak_ " + random, none: true},
+		{name: "equals sign inside", value: "ak_=" + random, none: true},
 		{name: "random part one byte short", value: random[1:]},
 		{name: "exactly 8 bytes", value: "abcdefgh"},
 		{name: "non-hex g in the random part", value: strings.Repeat("a", 63) + "g"},
@@ -576,7 +580,10 @@ func TestBearerShapeGate(t *testing.T) {
 			store := &recordingStore{fakeSessionStore: newFakeSessionStore()}
 			a := mustAuthenticator(t, store, Config{})
 			_, err := a.Authenticate(bearerRequest(tt.value))
-			if !errors.Is(err, ErrInvalidCredential) || !errors.Is(err, ErrInvalidAPIKey) {
+			switch {
+			case tt.none && err != ErrUnauthenticated: //nolint:errorlint // bare: no verifier claimed the header
+				t.Fatalf("Authenticate error = %v, want bare ErrUnauthenticated", err)
+			case !tt.none && (!errors.Is(err, ErrInvalidCredential) || !errors.Is(err, ErrInvalidAPIKey)):
 				t.Fatalf("Authenticate error = %v, want ErrInvalidCredential wrapping ErrInvalidAPIKey", err)
 			}
 			wantReads := int32(0)

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -298,7 +297,7 @@ func TestRefusalCarriesNoPresentedBytes(t *testing.T) {
 		generated := rapid.Custom(func(rt *rapid.T) string {
 			return rapid.StringMatching(`[A-Za-z0-9_]{0,16}`).Draw(rt, "prefix") + rapid.StringMatching(`[0-9a-f]{64}`).Draw(rt, "random")
 		})
-		arbitrary := rapid.String().Filter(func(s string) bool { return strings.TrimLeft(s, " ") != "" })
+		arbitrary := rapid.StringMatching(`[A-Za-z0-9._~+/-]{1,90}=*`) // any token68: another value is no credential
 		value := rapid.OneOf(generated, arbitrary)
 		rapid.Check(t, func(rt *rapid.T) {
 			for _, v := range []string{value.Draw(rt, "first"), value.Draw(rt, "second")} {

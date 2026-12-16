@@ -54,9 +54,9 @@ func FuzzValidateRedirectURI(f *testing.F) {
 }
 
 // bearerShape is the header grammar the API-key verifier reads: the Bearer
-// scheme in any case, one or more spaces, then a value that starts with no
-// space (RFC 9110 §11.4, RFC 6750 §2.1).
-var bearerShape = regexp.MustCompile(`(?i)^bearer +[^ ]`)
+// scheme in any case, one or more spaces, then a token68 value (RFC 9110
+// §11.2 and §11.4, RFC 6750 §2.1).
+var bearerShape = regexp.MustCompile(`(?i)^bearer +[A-Za-z0-9._~+/-]+=*$`)
 
 // FuzzBearerHeader pins that only a Bearer header is read: such a value is
 // refused as an unknown key, and every other header is not the verifier's
@@ -66,6 +66,7 @@ func FuzzBearerHeader(f *testing.F) {
 		"Bearer ak_x", "bearer ak_x", "BEARER ak_x", "bEaReR ak_x", "Bearer  ak_x",
 		"Bearer", "Bearer ", "Bearer   ", "Bearer\tak_x", "Bearerak_x", " Bearer ak_x",
 		"Basic dXNlcjpwYXNz", "Token ak_x", "", "Bearer \xff", "Bearer\xa0ak_x",
+		"Bearer ak_x ", "Bearer ak x", "Bearer ak=x", "Bearer ak_x==", "Bearer ==", "Bearer ak,x",
 	} {
 		f.Add(seed)
 	}
