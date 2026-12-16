@@ -83,7 +83,7 @@ func TestAudit(t *testing.T) {
 		{name: "forbidden_bypass", path: "/scoped", bypass: true, want: forbidden("forbidden", access.MethodBypass, 0, 0)},
 		{name: "none_cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}},
 		{name: "none_cross_origin_neither_header", method: http.MethodPost, path: "/scoped", creds: []cred{sessionCred, nonBrowser}},
-		{name: "mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}, want: failure("mixed_credentials", "", 0)},
+		{name: "none_mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}},
 		{name: "none_no_credential", path: "/sess", creds: []cred{noCred}},
 		{name: "none_store_down", path: "/sess", creds: []cred{withAgent("down")}},
 		{name: "none_unmapped", path: "/sess", creds: []cred{withAgent("boom")}},

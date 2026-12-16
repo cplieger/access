@@ -12,7 +12,6 @@ import (
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/crossorigin"
 	"github.com/cplieger/access/internal/errclass"
-	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/internal/refusal"
 )
 
@@ -120,7 +119,7 @@ func (h *Handler) serve(c *call) {
 func (h *Handler) prepare(c *call) error {
 	session := h.acct.Authenticator().Cookie()
 	if c.client.Secure && bearer.Mixed(c.r, session.CookieName()) {
-		return failreason.Wrap(access.ErrMixedCredentials, failreason.MixedCredentials)
+		return access.ErrMixedCredentials
 	}
 	if h.hook != nil {
 		if err := h.hook(c.r, c.desc.Name); err != nil {
@@ -186,7 +185,7 @@ func (h *Handler) refusal(c *call, err error) access.Error {
 // beforeCredential reports a refusal made before any credential was read,
 // which the standard's rule 10.5 leaves to the app's request log: the
 // cross-origin, method and plain refusals, a request carrying no
-// credential, and on a public route a malformed request, whose credential
+// credential or more than one, and on a public route a malformed request, whose credential
 // is in the part it could not read, and every refusal of a route reading
 // none. A hook's refusal never reaches it.
 func beforeCredential(c *call, err error, code access.Code) bool {
@@ -194,7 +193,7 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 		return true
 	}
 	switch code {
-	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired:
+	case access.CodeCrossOrigin, access.CodeMethodNotAllowed, access.CodeHTTPSRequired, access.CodeAuthRequired, access.CodeMixedCredentials:
 		return true
 	case access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery, access.CodeUnsupportedMediaType, access.CodeNotFound, access.CodeBodyTooLarge:
 		return c.desc.Class == ClassPublic && malformed(err)

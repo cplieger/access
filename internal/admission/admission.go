@@ -51,7 +51,9 @@ type Refusal struct {
 	KeyID  int64 // the refused key's, for the audit event
 	// Audit reports a refused credential, the one refusal the caller
 	// audits: no credential, auth_https_required and a 503 count as no
-	// failed sign-in (the standard's rule 12.2).
+	// failed sign-in (the standard's rule 12.2), and a request carrying
+	// more than one credential is refused before either is read, which
+	// rule 10.5 leaves to the request log.
 	Audit bool
 }
 
@@ -78,7 +80,7 @@ func Answer(r *http.Request, log *slog.Logger, tree, route string, err error) Re
 	}
 	rf := Refusal{Error: e}
 	switch e.Code {
-	case access.CodeAuthRequired, access.CodeAccountsUnavailable, access.CodeHTTPSRequired:
+	case access.CodeAuthRequired, access.CodeAccountsUnavailable, access.CodeHTTPSRequired, access.CodeMixedCredentials:
 		return rf
 	default:
 	}

@@ -117,7 +117,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 		return Principal{}, ErrHTTPSRequired
 	}
 	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
-		return Principal{}, failreason.Wrap(ErrMixedCredentials, failreason.MixedCredentials)
+		return Principal{}, ErrMixedCredentials
 	}
 	if a.bypassed() {
 		// A deep copy per request, so no consumer can mutate the principal

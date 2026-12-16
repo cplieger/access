@@ -111,7 +111,6 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `session_expired` | a session cookie past its idle or absolute limit |
 | `session_unknown` | a session cookie no stored session has |
 | `credential_invalid` | a credential your custom verifier refused |
-| `mixed_credentials` | a session cookie and a Bearer credential, or two `Authorization` lines, on one request, none of them read |
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
