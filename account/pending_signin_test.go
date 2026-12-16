@@ -12,6 +12,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
 )
@@ -382,9 +383,8 @@ func TestStepOneSettles(t *testing.T) {
 		out, err := f.step1(t.Context(), clientAt(2), "alice", goodPassword)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		f.failN(t, clientAt(3), "alice", 1)
-		var refused *ratelimit.RefusedError
-		if _, err := f.step1(t.Context(), clientAt(4), "alice", goodPassword); !errors.As(err, &refused) || refused.Dimension != "account" {
-			t.Errorf("after two failures, a pending step 1 and a third failure = %v, want the account bucket full", err)
+		if _, err := f.step1(t.Context(), clientAt(4), "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
+			t.Errorf("after two failures, a pending step 1 and a third failure = %v (reason %q), want the account bucket full, answered as a wrong password", err, failreason.Of(err))
 		}
 	})
 	t.Run("wrong_passwords_fill_the_ip_budget", func(t *testing.T) {

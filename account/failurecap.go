@@ -72,6 +72,11 @@ type passwordAttempt struct {
 	// it; no other check reads the record.
 	signIn, passwordOff    bool
 	liveTemp, viaTemporary bool
+	// limited marks a sign-in the account's window refused: its count
+	// writes the record back unchanged and its compare fails at full cost,
+	// so it answers as a wrong password after the same calls and never
+	// signs in.
+	limited bool
 }
 
 // newAttempt names res's record for the user whose ID is userID, as
@@ -124,12 +129,9 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		s.logger().Error("account: a stored password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with until its user signs in and it is rehashed", "user_id", a.user.ID, "err", err)
 		a.res.Fail()
 		return ErrInvalidCredentials
-	case !ok && lockedBefore:
-		a.res.Fail()
-		return failreason.Wrap(ErrInvalidCredentials, failreason.MethodLocked)
 	case !ok:
 		a.res.Fail()
-		return ErrInvalidCredentials
+		return a.wrongPassword(lockedBefore)
 	}
 	a.verified, a.viaTemporary = hash, viaTemporary
 	if s.hooks.afterVerify != nil {
@@ -139,6 +141,19 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		s.rehash(ctx, a, text)
 	}
 	return nil
+}
+
+// wrongPassword is a's answer for a password that did not verify:
+// ErrInvalidCredentials, carrying for the audit why no password could
+// verify when the account's window refused or the record was locked before.
+func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
+	switch {
+	case a.limited:
+		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountLimited)
+	case lockedBefore:
+		return failreason.Wrap(ErrInvalidCredentials, failreason.MethodLocked)
+	}
+	return ErrInvalidCredentials
 }
 
 // settleBeforeCount settles res for an attempt that ended in err before any
@@ -157,12 +172,13 @@ func settleBeforeCount(res *ratelimit.Reservation, err error) {
 // compared is the one hash a's compare verifies, with the text it
 // verifies: a live temporary password's, against password in its normalised
 // form; else PasswordHash unless passwordOff, password as typed; else the
-// zero hash, which fails at full cost so every arm derives once.
+// zero hash, which fails at full cost so every arm derives once. A limited
+// attempt compares the zero hash.
 func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (hash access.Hash, text string, viaTemporary bool) {
 	text = password.Reveal()
 	u := a.user
 	switch {
-	case u == nil || !u.Enabled || lockedBefore:
+	case u == nil || !u.Enabled || lockedBefore || a.limited:
 		return access.Hash{}, text, false
 	case a.liveTemp:
 		return a.temporary.Hash, crockford.Normalize(text), true
@@ -244,7 +260,8 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // count is one Update reading the name's user, the stored SSO mode, at a
 // sign-in the user's temporary password, and a's record, adding one,
 // locking at FailureCap, and writing the record, the same calls whether or
-// not a user has the name. It reports whether the record was already locked,
+// not a user has the name. A limited attempt adds nothing and writes the
+// record back as read, so others' failures never count twice. It reports whether the record was already locked,
 // and answers errRebound, writing nothing, when the name's user is not the
 // one a was keyed on.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore bool, err error) {
@@ -271,7 +288,9 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		}
 		lockedBefore = rec.Locked
 		rec.FailureRef = a.ref
-		rec.Count++
+		if !a.limited {
+			rec.Count++
+		}
 		if rec.Count >= FailureCap && !rec.Locked {
 			rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
 			a.lockedAt = rec.LockedAt

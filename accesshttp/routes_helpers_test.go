@@ -442,14 +442,16 @@ var trustLimits = envOptions{limits: func(c *ratelimit.Config) { c.Account = rat
 
 // requireTrustedDevice checks that device is a device cookie the limiter
 // trusts for name: once a failure without it spends name's untrusted
-// budget, a password sign-in without it is refused and one presenting it
-// is admitted. e is built with trustLimits.
+// budget, a password sign-in without it is refused as a wrong password,
+// its audit naming account_limited, and one presenting it is admitted. e
+// is built with trustLimits.
 func (e *env) requireTrustedDevice(t *testing.T, name string, device *http.Cookie) {
 	t.Helper()
 	rt := e.route(t, "authLoginPassword")
 	do(rt, e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: name, Password: "not-" + testPassword})))
-	if w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name))); w.Code != http.StatusTooManyRequests {
-		t.Fatalf("fixture: an untrusted sign-in after the failure answered %d, want 429", w.Code)
+	w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name)))
+	if audits := e.audits.all(); w.Code != http.StatusUnauthorized || len(audits) == 0 || audits[len(audits)-1].Reason != "account_limited" {
+		t.Fatalf("fixture: an untrusted sign-in after the failure answered %d, audits %+v; want 401 from the full window (account_limited)", w.Code, audits)
 	}
 	trusted := do(rt, e.post(t, "authLoginPassword", signInBody(t, name), &http.Cookie{Name: device.Name, Value: device.Value}))
 	if trusted.Code != http.StatusOK {

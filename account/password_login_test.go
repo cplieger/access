@@ -95,6 +95,19 @@ func TestEqualWorkArms(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
+	const accountWindow = 3
+	// fullWindow fills alice's window of attempts without a device cookie
+	// from other addresses, as others' failures would.
+	fullWindow := func(t *testing.T, p *pwFixture) {
+		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		for i := range accountWindow {
+			res, err := p.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(100 + i).IP()), Account: ratelimit.UserKey(u.ID)})
+			if err != nil {
+				t.Fatalf("Attempt: %v", err)
+			}
+			res.Fail()
+		}
+	}
 	arms := []struct {
 		seed     func(*testing.T, *pwFixture)
 		name     string
@@ -116,12 +129,15 @@ func TestEqualWorkArms(t *testing.T) {
 			}
 		}},
 		{name: "locked", password: goodPassword, seed: locked, reason: failreason.MethodLocked},
+		{name: "account_window_full", password: goodPassword, seed: fullWindow, reason: failreason.AccountLimited},
 	}
 	shapes := map[string][]string{}
 	for _, arm := range arms {
 		t.Run(arm.name, func(t *testing.T) {
 			fs := newFaultStore()
-			p := newPW(t, pwOptions{store: fs})
+			p := newPW(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
+				c.Account = ratelimit.Rate{Limit: accountWindow, Window: time.Hour}
+			}})
 			username := "alice"
 			if arm.seed == nil {
 				username = "nobody"
