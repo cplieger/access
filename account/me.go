@@ -96,7 +96,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 		SecondFactorHeld:  held,
 		PasswordStepUp:    !held && !r.DisablePasswordLogin && !u.PasswordHash.IsZero() && !mode.dormantFor(u),
 	}
-	name := failureName(s.failureMAC(), u.Username)
+	name := failureName(s.failureMAC(), u.ID, u.Username)
 	for _, method := range countedMethods {
 		lock, lockErr := lockOf(ctx, tx, name, method)
 		if lockErr != nil {

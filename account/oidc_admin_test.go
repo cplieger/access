@@ -394,6 +394,7 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		t.Helper()
 		fs, waits := newFaultStore(), newNameWaits()
 		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, hooks: waits.hooks()}, nil)
+		waits.keyedBy(f.svc)
 		return f, fs, waits, alice, issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 	}
 	// An admin link of the secret for "ALICE" waits for a step 1 of

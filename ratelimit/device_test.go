@@ -21,7 +21,7 @@ func deviceOf(t *testing.T, l *Limiter, clk *testClock, acct Account, cookie acc
 
 func TestDeviceCookieKeepsID(t *testing.T) {
 	t.Parallel()
-	alice := AccountKey("alice")
+	alice := UserKey(1)
 	src := ipOf("192.0.2.1")
 
 	t.Run("a trusted sign-in keeps the device", func(t *testing.T) {
@@ -97,7 +97,7 @@ func TestDeviceCookieOtherAccountUntrusted(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
 	cfg.Account = Rate{Limit: 1, Window: time.Hour}
-	alice, bob := AccountKey("alice"), AccountKey("bob")
+	alice, bob := UserKey(1), UserKey(2)
 
 	t.Run("another account's cookie counts as untrusted", func(t *testing.T) {
 		t.Parallel()
@@ -122,8 +122,8 @@ func TestDeviceCookieOtherAccountUntrusted(t *testing.T) {
 		t.Parallel()
 		l, clk := newTest(t, cfg)
 		name := strings.Repeat("a", 256)
-		cookie := l.DeviceCookie(AccountKey(name), access.Secret{})
-		if _, ok := l.openDevice(AccountKey(name+" "), cookie, clk.now()); ok {
+		cookie := l.DeviceCookie(NameKey(name), access.Secret{})
+		if _, ok := l.openDevice(NameKey(name+" "), cookie, clk.now()); ok {
 			t.Error("a canonical name's cookie is valid for a refused name with the same key bytes")
 		}
 	})
@@ -169,7 +169,7 @@ func TestDeviceCookieOtherAccountUntrusted(t *testing.T) {
 // payload with any byte after the ID is no device cookie.
 func TestDevicePayload(t *testing.T) {
 	t.Parallel()
-	alice := AccountKey("alice")
+	alice := UserKey(1)
 	src := ipOf("192.0.2.1")
 	for _, tc := range []struct {
 		name    string

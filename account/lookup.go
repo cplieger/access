@@ -17,6 +17,14 @@ func userByName(ctx context.Context, users UserStore, canonical string) (*access
 	return u, true, nil
 }
 
+// idOf is u's ID when found, else 0.
+func idOf(u *access.User, found bool) int64 {
+	if !found {
+		return 0
+	}
+	return u.ID
+}
+
 // sessionByHash is the session sessions stores under hash; a store
 // answering a session of another token hash, as a loose or prefix lookup
 // can, has found none (rule 4).

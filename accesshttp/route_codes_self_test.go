@@ -58,11 +58,15 @@ func (e *env) sessionIDOf(t testing.TB, cookie *http.Cookie) string {
 	return e.principal(t, cookie).SessionID
 }
 
-// spendAccount fails one untrusted attempt on name's account, the whole
+// spendAccount fails one untrusted attempt on name's user, the whole
 // budget under trustLimits.
 func (e *env) spendAccount(t testing.TB, name string) {
 	t.Helper()
-	res, err := e.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey(name)})
+	u, found, err := e.mem.UserByUsername(t.Context(), name)
+	if err != nil || !found {
+		t.Fatalf("UserByUsername(%q) = %v, %v", name, found, err)
+	}
+	res, err := e.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})
 	if err != nil {
 		t.Fatalf("Attempt: %v", err)
 	}

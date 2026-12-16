@@ -46,8 +46,9 @@ type Service struct {
 	pending       *pendingCache
 	ready         *readiness // each sign-in method's last observed readiness
 	// names orders the verifiers of one account's temporary password: at
-	// most one holds a canonical username's lock, from admission through
-	// its success Update.
+	// most one holds the account's lock, keyed by its failure-record name
+	// (the user's ID, or a typed name no user holds), from admission
+	// through its success Update.
 	names *keylock.Set[string]
 	// allowance bounds the untrusted counted password attempts between two
 	// failure-record prunes.
@@ -99,8 +100,8 @@ type testHooks struct {
 	beforeVerify func(ctx context.Context)
 	// afterVerify runs once Verify returned true, before the rehash.
 	afterVerify func(ctx context.Context)
-	// nameLockWait runs before a verifier waits on canonical's name lock.
-	nameLockWait func(ctx context.Context, canonical string)
+	// nameLockWait runs before a verifier waits on the account lock key.
+	nameLockWait func(ctx context.Context, key string)
 	// codeCounted runs after a code's count Update committed, before its
 	// success Update.
 	codeCounted func(ctx context.Context)

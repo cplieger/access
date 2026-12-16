@@ -569,7 +569,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	if _, found := record(t, f.mem, f.svc, "alice", false); found {
 		t.Error("the refusal wrote a password failure record")
 	}
-	res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey("alice")})
+	res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})
 	if err != nil {
 		t.Errorf("the account's one attempt after the refusal = %v, want admitted: the refusal charged the limiter", err)
 	} else {

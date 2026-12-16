@@ -548,8 +548,9 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 			if utf8.RuneCountInString(u.Username) != account.MaxUsernameLength {
 				t.Errorf("stored username %q, want %d runes", u.Username, account.MaxUsernameLength)
 			}
-			if _, found, _ := f.mem.AuthFailure(t.Context(), stale.FailureRef); found {
-				t.Error("the new name's failure record survives its creation")
+			ref := account.FailureRef{Name: account.FailureName(f.svc, canonical), Method: access.MethodPassword}
+			if _, found, _ := f.mem.AuthFailure(t.Context(), ref); ref.Name == stale.Name || found {
+				t.Error("the new user inherited the name's failure record")
 			}
 		})
 	}

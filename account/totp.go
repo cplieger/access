@@ -293,7 +293,7 @@ func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access
 	if err := tx.DeleteTOTP(ctx, u.ID); err != nil {
 		return err
 	}
-	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP}); err != nil {
+	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP}); err != nil {
 		return err
 	}
 	j.add(Event{Kind: EventTOTPRemoved, At: s.now(), UserID: u.ID, Actor: actor})
@@ -344,7 +344,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Issued{}, err
 	}
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u.Username, c), Session: rot.session}, nil
+	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(u.ID, c), Session: rot.session}, nil
 }
 
 // stepUpCodeUser is StepUpCode's refusals before the limiter, in its godoc's

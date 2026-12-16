@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"sync/atomic"
@@ -66,9 +67,13 @@ func (f *sfFixture) nextStep() time.Time {
 	return next
 }
 
-// knownDevice is a device cookie for name sealed by a secure sign-in.
+// knownDevice is a device cookie for name's user sealed by a secure sign-in.
 func (f *sfFixture) knownDevice(name string) access.Secret {
-	return f.limiter.DeviceCookie(ratelimit.AccountKey(name), access.Secret{})
+	u, found, err := f.mem.UserByUsername(context.Background(), name)
+	if err != nil || !found {
+		panic(fmt.Sprintf("knownDevice(%q): found %v, %v", name, found, err))
+	}
+	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
 }
 
 // storeTOTP gives u a TOTP record; nothing here opens it.
@@ -717,7 +722,8 @@ func TestRehashAtStepOne(t *testing.T) {
 }
 
 // TestCountedMethods checks the census: every method with a failure record
-// is counted, so user creation and Me cover it.
+// is counted, so Me covers it. A user's records are its ID's, so failures
+// typed against a name before it was a user never reach the new user.
 func TestCountedMethods(t *testing.T) {
 	t.Parallel()
 	want := []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
@@ -734,9 +740,13 @@ func TestCountedMethods(t *testing.T) {
 	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice", Role: access.RoleUser}); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
+	fresh := account.FailureName(f.svc, "alice")
+	if fresh == name {
+		t.Fatal("the new user's records share the name's record name")
+	}
 	for _, m := range want {
-		if _, found, _ := f.mem.AuthFailure(t.Context(), account.FailureRef{Name: name, Method: m}); found {
-			t.Errorf("the new user's %s failure record survived its creation", m)
+		if _, found, _ := f.mem.AuthFailure(t.Context(), account.FailureRef{Name: fresh, Method: m}); found {
+			t.Errorf("the new user inherited the name's %s failure record", m)
 		}
 	}
 }

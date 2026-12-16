@@ -2,7 +2,7 @@
 // of failures per IP key, per account and per trusted device, and counts
 // requests on anonymous routes per IP key. What it guarantees is a bound
 // on failed attempts, and on those requests, per window, per
-// key, under the key rules of IPKey and AccountKey, for the
+// key, under the key rules of IPKey, UserKey and NameKey, for the
 // Config.MaxEntries keys each dimension used most recently; its windows
 // live in memory and reset on restart.
 //
@@ -278,6 +278,20 @@ func (l *Limiter) reserve(r *Reservation) error {
 		l.device.add(r.device, e)
 	case !r.account.isZero():
 		l.account.add(r.account, e)
+	}
+	return nil
+}
+
+// CheckIP refuses with *RefusedError when ip's failure window is full, and
+// reserves nothing: a sign-in calls it before it reads the store for the
+// typed name, so a client the IP dimension refuses costs no store read.
+// The Attempt that follows checks the window again.
+func (l *Limiter) CheckIP(ip IP) error {
+	l.warnUnknown(ip)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if wait := l.ip.check(ip.bucket(l.ipv6Prefix), l.now()); wait > 0 {
+		return &RefusedError{Dimension: l.ip.name, RetryAfter: wait}
 	}
 	return nil
 }

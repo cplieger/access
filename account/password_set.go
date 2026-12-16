@@ -118,7 +118,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(p.User.Username, c), Session: ch.rot.session}, nil
+	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(p.User.ID, c), Session: ch.rot.session}, nil
 }
 
 // RemovePassword removes p's own password, for a full session within RecentAuth
@@ -170,7 +170,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	}
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
-	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User.Username, c), Session: rot.session}, nil
+	return Issued{Token: rot.token, DeviceCookie: s.deviceCookie(p.User.ID, c), Session: rot.session}, nil
 }
 
 // removePasswordIn is RemovePassword's change: the verified hash still
@@ -255,11 +255,11 @@ func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User
 // skips the rehash.
 func (s *Service) ownAttempt(c Client, p access.Principal) (*passwordAttempt, error) { //nolint:gocritic // hugeParam: the request's Client and Principal
 	canonical := p.User.Username
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey(canonical), Device: c.Device})
+	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(p.User.ID), Device: c.Device})
 	if err != nil {
 		return nil, err
 	}
-	a := s.newAttempt(res, canonical)
+	a := s.newAttempt(res, p.User.ID, canonical)
 	a.replaces = true
 	return a, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"hash"
 	"time"
@@ -242,7 +243,7 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 		keep := make([]string, 0, len(users))
 		userOf := make(map[string]int64, len(users))
 		for i := range users {
-			name := failureName(mac, users[i].Username)
+			name := failureName(mac, users[i].ID, "")
 			keep = append(keep, name)
 			userOf[name] = users[i].ID
 		}
@@ -343,10 +344,16 @@ func (s *Service) failureMAC() hash.Hash {
 	return hmac.New(sha256.New, []byte(s.failureKey.Reveal()))
 }
 
-// failureName is the record name of a canonical username: the hex of its
-// HMAC under mac's key, so the name itself is never stored.
-func failureName(mac hash.Hash, canonical string) string {
+// failureName is the record name of the user whose ID is userID, or, for
+// userID 0, of canonical, a name no user holds: the hex of an HMAC under
+// mac's key, so no name is ever stored. A user's records follow its ID, so
+// a rename keeps them and a new user given a freed name inherits none.
+func failureName(mac hash.Hash, userID int64, canonical string) string {
 	mac.Reset()
-	mac.Write([]byte(canonical))
+	if userID != 0 {
+		mac.Write(binary.BigEndian.AppendUint64([]byte{'u'}, uint64(userID))) //nolint:gosec // G115: the ID's bits, not its value
+	} else {
+		mac.Write(append([]byte{'n'}, canonical...))
+	}
 	return hex.EncodeToString(mac.Sum(nil))
 }

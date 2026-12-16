@@ -312,7 +312,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	if res != nil {
 		res.Succeed()
 	}
-	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user.Username, c)}}, nil
+	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user.ID, c)}}, nil
 }
 
 // writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
@@ -374,10 +374,19 @@ func (s *Service) heldBack(op *sessionOp, slot *pendingSlot, user *access.User, 
 	return completion{Pending: minted}, nil
 }
 
-// deviceCookie is the device cookie a completed sign-in or step-up of
-// username from c answers.
-func (s *Service) deviceCookie(username string, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
-	return s.limiter.DeviceCookie(ratelimit.AccountKey(username), c.Device)
+// deviceCookie is the device cookie a completed sign-in or step-up of the
+// user whose ID is userID from c answers.
+func (s *Service) deviceCookie(userID int64, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
+	return s.limiter.DeviceCookie(ratelimit.UserKey(userID), c.Device)
+}
+
+// accountKey is u's limiter key: its ID, or, for a draft that is no user
+// yet, its name, on which no device is trusted.
+func accountKey(u *access.User) ratelimit.Account {
+	if u.ID == 0 {
+		return ratelimit.NameKey(u.Username)
+	}
+	return ratelimit.UserKey(u.ID)
 }
 
 // admitAndPrepare runs op's admission, then its prepare, cancelling the
@@ -490,17 +499,6 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 	}
 	j.add(Event{Kind: EventSignedIn, At: d.session.CreatedAt, UserID: u.ID, Method: op.method, SessionIDs: []string{d.session.ID}})
 	return nil
-}
-
-// createUser creates user through create, which assigns its ID, and deletes
-// the new name's failure records in the same Update, so failures typed
-// against the name before it was a user lock nothing. refusals are the
-// store refusals create answers (refusedBy).
-func (s *Service) createUser(ctx context.Context, tx Tx, user *access.User, create func(context.Context, *access.User) error, refusals ...error) error {
-	if err := create(ctx, user); err != nil {
-		return refusedBy(err, refusals...)
-	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), user.Username), countedMethods)
 }
 
 // sanitizeUserAgent drops invalid UTF-8, controls, format characters (Cf,

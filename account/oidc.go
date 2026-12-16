@@ -316,7 +316,7 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OI
 		return nil, err
 	}
 	fresh := s.newOIDCUser(name, role, claims.Identity)
-	if createErr := s.createUser(ctx, tx, fresh, tx.CreateUser); createErr != nil {
+	if createErr := tx.CreateUser(ctx, fresh); createErr != nil {
 		return nil, createErr
 	}
 	return fresh, nil
@@ -518,7 +518,7 @@ func (s *Service) createPendingIn(ctx context.Context, tx Tx, binding []byte, na
 		return nil, false, nameErr
 	}
 	fresh := s.newOIDCUser(name, role, id)
-	if err := s.createUser(ctx, tx, fresh, tx.CreateUser, ErrUsernameTaken); err != nil {
+	if err := refusedBy(tx.CreateUser(ctx, fresh), ErrUsernameTaken); err != nil {
 		return nil, false, err
 	}
 	return fresh, link.provesUnder(&r.Rules), nil

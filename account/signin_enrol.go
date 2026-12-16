@@ -85,7 +85,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		return recoveryMatch{}, nil, err
 	}
 	defer permit.Release()
-	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
+	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.ID, entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
 	err = s.update(ctx, func(tx Tx) error {
 		var countErr error
 		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, c.Host, entry, ref)
@@ -359,7 +359,7 @@ func (s *Service) spendRecoveryIn(ctx context.Context, tx Tx, j *journal, entry 
 			return err
 		}
 	}
-	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
+	if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode}); err != nil {
 		return err
 	}
 	ended, endErr := tx.DeleteUserSessions(ctx, u.ID, "")

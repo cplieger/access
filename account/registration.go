@@ -238,7 +238,7 @@ func (s *Service) registrantIn(ctx context.Context, tx Tx, r opRules, u *access.
 	if r.Registration == RegistrationApproval {
 		u.Enabled, u.WaitingApproval = false, true
 	}
-	return s.createUser(ctx, tx, u, tx.CreateUser, ErrUsernameTaken)
+	return refusedBy(tx.CreateUser(ctx, u), ErrUsernameTaken)
 }
 
 // ownerSetUp refuses a registration while tx holds no user, so the first

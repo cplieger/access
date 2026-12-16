@@ -199,8 +199,8 @@ type AttributionStore interface {
 // FailureRef names one failure record.
 type FailureRef struct {
 	// Name is the hex HMAC-SHA256, under the service's failure key, of the
-	// canonical typed username, whether or not a user has that name. The
-	// name itself is never stored.
+	// ID of the user the attempts were on, or of the canonical typed
+	// username when no user has it. No name or ID is stored in the clear.
 	Name    string
 	Method  access.Method
 	Trusted bool // the attempts carried a valid device cookie for that account

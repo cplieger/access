@@ -314,7 +314,7 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		}
 	}
 	acc.user.Username, acc.user.Role = tok.Username, tok.Role
-	if createErr := s.createUser(ctx, tx, &acc.user, tx.CreateUser, ErrUsernameTaken); createErr != nil {
+	if createErr := refusedBy(tx.CreateUser(ctx, &acc.user), ErrUsernameTaken); createErr != nil {
 		if _, taken := errors.AsType[*refusal](createErr); taken {
 			return refuse(access.ErrTokenInvalid)
 		}

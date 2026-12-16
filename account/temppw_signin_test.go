@@ -318,6 +318,7 @@ func TestTemporaryPasswordLock(t *testing.T) {
 		}
 		fs, waits := newFaultStore(), newNameWaits()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs, budget: budget, hooks: waits.hooks()})
+		waits.keyedBy(f.svc)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
@@ -368,6 +369,7 @@ func TestTemporaryPasswordLock(t *testing.T) {
 		t.Parallel()
 		fs, waits := newFaultStore(), newNameWaits()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: ipLimit(2), hooks: waits.hooks()})
+		waits.keyedBy(f.svc)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)

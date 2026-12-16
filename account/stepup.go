@@ -21,11 +21,11 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	canonical := p.User.Username
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey(canonical), Device: c.Device})
+	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(p.User.ID), Device: c.Device})
 	if err != nil {
 		return Issued{}, err
 	}
-	a := s.newAttempt(res, canonical)
+	a := s.newAttempt(res, p.User.ID, canonical)
 	if verifyErr := s.verifyCounted(ctx, a, canonical, password, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
@@ -56,7 +56,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	a.res.Succeed()
-	device := s.deviceCookie(p.User.Username, c)
+	device := s.deviceCookie(p.User.ID, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
 }
 

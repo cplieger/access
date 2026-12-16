@@ -47,7 +47,10 @@ const untrustedRetry = time.Second
 type passwordAttempt struct {
 	// user is the name's user as the count Update read it; nil when no user
 	// has the name.
-	user     *access.User
+	user *access.User
+	// userID is the name's user's ID as read before the limiter, 0 for no
+	// user: the attempt's key, which the count Update re-checks.
+	userID   int64
 	res      *ratelimit.Reservation
 	verified access.Hash // the stored hash the comparison verified
 	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
@@ -71,13 +74,19 @@ type passwordAttempt struct {
 	liveTemp, viaTemporary bool
 }
 
-// newAttempt names res's record for canonical: the password's record in
-// res's trust context.
-func (s *Service) newAttempt(res *ratelimit.Reservation, canonical string) *passwordAttempt {
-	return &passwordAttempt{res: res, ref: FailureRef{
-		Name: failureName(s.failureMAC(), canonical), Method: access.MethodPassword, Trusted: res.Trusted(),
+// newAttempt names res's record for the user whose ID is userID, as
+// canonical resolved before the limiter, or for canonical when userID is 0:
+// the password's record in res's trust context.
+func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical string) *passwordAttempt {
+	return &passwordAttempt{res: res, userID: userID, ref: FailureRef{
+		Name: failureName(s.failureMAC(), userID, canonical), Method: access.MethodPassword, Trusted: res.Trusted(),
 	}}
 }
+
+// errRebound is count's answer when the name no longer resolves to the
+// user it resolved to before the limiter, a rename meanwhile: the attempt
+// counts as a wrong password, and nothing is written.
+var errRebound = errors.New("account: the name resolves to another user since the attempt began")
 
 // verifyCounted admits, counts and compares a's attempt, with an allowance
 // slot when slot is set, then rehashes an old hash. nil means password
@@ -91,7 +100,11 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	}
 	defer permit.Release()
 	lockedBefore, err := s.count(ctx, a, canonical)
-	if err != nil {
+	switch {
+	case errors.Is(err, errRebound):
+		a.res.Fail()
+		return ErrInvalidCredentials
+	case err != nil:
 		settleBeforeCount(a.res, err)
 		return err
 	}
@@ -208,14 +221,19 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // count is one Update reading the name's user, the stored SSO mode, at a
 // sign-in the user's temporary password, and a's record, adding one,
 // locking at FailureCap, and writing the record, the same calls whether or
-// not a user has the name. It reports whether the record was already locked.
+// not a user has the name. It reports whether the record was already locked,
+// and answers errRebound, writing nothing, when the name's user is not the
+// one a was keyed on.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore bool, err error) {
 	err = s.update(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
 		u, found, readErr := userByName(ctx, tx, canonical)
-		if readErr != nil {
+		switch {
+		case readErr != nil:
 			return readErr
+		case idOf(u, found) != a.userID:
+			return errRebound
 		}
 		if tempErr := s.readTemporary(ctx, tx, a, u, found); tempErr != nil {
 			return tempErr

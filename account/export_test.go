@@ -21,7 +21,7 @@ type Hooks struct {
 	Admitted            func(ctx context.Context)
 	BeforeVerify        func(ctx context.Context)
 	AfterVerify         func(ctx context.Context)
-	NameLockWait        func(ctx context.Context, canonical string)
+	NameLockWait        func(ctx context.Context, key string)
 	CodeCounted         func(ctx context.Context)
 }
 
@@ -177,9 +177,14 @@ func LeaveAllowance(s *Service, n int) {
 	s.allowance.state.Store(st&^(1<<allowanceUsedBits-1) | uint64(MaxUntrustedCounts-n))
 }
 
-// FailureName is the failure-record name s gives a canonical username.
+// FailureName is the failure-record name s gives what a person types as
+// canonical: its user's, or the name's when no user holds it.
 func FailureName(s *Service, canonical string) string {
-	return failureName(s.failureMAC(), canonical)
+	u, found, err := userByName(context.Background(), s.store, canonical)
+	if err != nil {
+		panic(err)
+	}
+	return failureName(s.failureMAC(), idOf(u, found), canonical)
 }
 
 // CurrentKeyActor runs the key-authority check inside tx, for a run of its
@@ -388,11 +393,12 @@ func TemporaryPasswordFrom(random [temporaryPasswordRandomBytes]byte) string {
 // TemporaryPasswordForm is a presented value's canonical form, and whether it is one.
 func TemporaryPasswordForm(presented string) (string, bool) { return temporaryPasswordForm(presented) }
 
-// LockName takes s's name lock on username's canonical form.
+// LockName takes the account lock sign-in takes for username: its user's,
+// or its canonical form's when no user holds it.
 func LockName(ctx context.Context, s *Service, username string) (unlock func(), err error) {
 	canonical, err := canonicalUsername(username)
 	if err != nil {
 		return nil, err
 	}
-	return s.names.Lock(ctx, canonical)
+	return s.names.Lock(ctx, FailureName(s, canonical))
 }

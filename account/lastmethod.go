@@ -160,7 +160,7 @@ func (s *Service) availability(ctx context.Context, tx Tx, st MethodState, u *ac
 // passwordSignsIn reports whether u's password is unlocked in at least one
 // trust context.
 func (s *Service) passwordSignsIn(ctx context.Context, tx Tx, u *access.User) (bool, error) {
-	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.Username), access.MethodPassword)
+	locked, err := lockedInBoth(ctx, tx, failureName(s.failureMAC(), u.ID, u.Username), access.MethodPassword)
 	return !locked, err
 }
 

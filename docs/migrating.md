@@ -167,6 +167,19 @@ Route names stay, and the client follows with no code change. Where you call a r
 - In a custom transport, drop the `"PUT"` case: `AuthMethod` is `"GET" | "POST" | "DELETE"`.
 - `account.IssuedToken` gains `ID`, the invite's ID. `authKeyCreate`, `authAdminUserCreate` and `authAdminInvite` now set `Location` to the created item's path, and every GET route but `authOIDCCallback` answers HEAD.
 
+### 30. Key the limiter on the user, not the name
+
+A user's failures, locks and trusted browsers now follow its ID, so a rename keeps them and a new user given a freed name inherits none.
+
+- In `ratelimit`, `AccountKey` is gone. Key an attempt on a known user with `UserKey(user.ID)`, and on a typed name no user holds with `NameKey(name)`. `DeviceCookie` seals a cookie for a `UserKey` only.
+- Every device cookie issued before the upgrade is untrusted once: each browser counts as new until its next completed sign-in. Under `Rules.RequireSecondFactor`, a user who still has to bind a factor does so from a browser that has signed in since.
+- Failure records written before the upgrade are named after the typed name, so no user's count or lock carries over. The next failure sweep prunes them, with no `method_locked` or `method_reenabled` event for them.
+- Password sign-in now reads the typed name's user once before the limiter, after the IP check (`ratelimit.Limiter.CheckIP`), whether or not a user has the name.
+
+### 31. Read a mixed-credential refusal from your request log
+
+A request carrying the session cookie beside a Bearer credential, or two `Authorization` lines, is refused before either credential is read. `accesshttp`'s and the gate's `Config.Audit` no longer receive it, and the audit reason `mixed_credentials` is gone. Your request log records it with its status and code, as it does every refusal made before a credential is read.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

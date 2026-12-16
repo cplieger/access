@@ -37,7 +37,7 @@ type codeCheck struct {
 // newCodeCheck is a check of raw for u in res's trust context.
 func (s *Service) newCodeCheck(res *ratelimit.Reservation, u *access.User, raw string) codeCheck {
 	return codeCheck{
-		ref:     FailureRef{Name: failureName(s.failureMAC(), u.Username), Method: access.MethodTOTP, Trusted: res.Trusted()},
+		ref:     FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: access.MethodTOTP, Trusted: res.Trusted()},
 		userID:  u.ID,
 		raw:     raw,
 		field:   fieldCode,

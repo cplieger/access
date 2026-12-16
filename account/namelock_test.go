@@ -10,27 +10,40 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// nameWaits counts every wait on a name's lock, by canonical name, so a test
-// knows a verifier has reached the lock before it lets the holder go.
+// nameWaits counts every wait on an account's lock, by the lock's key, so a
+// test knows a verifier has reached the lock before it lets the holder go.
+// of maps a typed name to that key once the Service exists.
 type nameWaits struct {
 	n  map[string]int
+	of func(name string) string
 	mu sync.Mutex
 }
 
 func newNameWaits() *nameWaits { return &nameWaits{n: make(map[string]int)} }
 
 func (w *nameWaits) hooks() account.Hooks {
-	return account.Hooks{NameLockWait: func(_ context.Context, canonical string) {
+	return account.Hooks{NameLockWait: func(_ context.Context, key string) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		w.n[canonical]++
+		w.n[key]++
 	}}
+}
+
+// keyedBy makes count read name's waits under svc's lock key for it.
+func (w *nameWaits) keyedBy(svc *account.Service) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.of = func(name string) string { return account.FailureName(svc, name) }
 }
 
 func (w *nameWaits) count(name string) int {
 	w.mu.Lock()
+	of := w.of
+	w.mu.Unlock()
+	key := of(name)
+	w.mu.Lock()
 	defer w.mu.Unlock()
-	return w.n[name]
+	return w.n[key]
 }
 
 // wait waits until name's lock has been waited on n times in all.

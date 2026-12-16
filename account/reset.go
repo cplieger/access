@@ -71,7 +71,7 @@ func (s *Service) deleteSecondFactorIn(ctx context.Context, tx Tx, u *access.Use
 	if err := tx.DeleteRecoveryCode(ctx, u.ID); err != nil {
 		return err
 	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode})
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode})
 }
 
 // secondFactorStoredIn reports whether userID holds a TOTP record or a

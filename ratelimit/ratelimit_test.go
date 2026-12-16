@@ -192,17 +192,17 @@ func TestAttemptConcurrentExact(t *testing.T) {
 	cases := map[string]func(cookie access.Secret, i int) Attempt{
 		"ip": func(access.Secret, int) Attempt { return Attempt{IP: ipOf("192.0.2.1")} },
 		"account": func(_ access.Secret, i int) Attempt {
-			return Attempt{IP: nthIP(i), Account: AccountKey("alice")}
+			return Attempt{IP: nthIP(i), Account: UserKey(1)}
 		},
 		"device": func(cookie access.Secret, i int) Attempt {
-			return Attempt{IP: nthIP(i), Account: AccountKey("alice"), Device: cookie}
+			return Attempt{IP: nthIP(i), Account: UserKey(1), Device: cookie}
 		},
 	}
 	for name, mk := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l, _ := newTest(t, cfg)
-			cookie := l.DeviceCookie(AccountKey("alice"), access.Secret{})
+			cookie := l.DeviceCookie(UserKey(1), access.Secret{})
 			attempts := make([]Attempt, n)
 			for i := range attempts {
 				attempts[i] = mk(cookie, i)
@@ -249,7 +249,7 @@ func TestAbandonedReservationCounts(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			l, _ := newTest(t, cfg)
-			a := Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("alice")}
+			a := Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(1)}
 			for range 3 {
 				settle(admit(t, l, a))
 			}
@@ -263,7 +263,7 @@ func TestSettleOnce(t *testing.T) {
 	cfg := testConfig()
 	cfg.IP = Rate{Limit: 2, Window: time.Hour}
 	cfg.Account = Rate{Limit: 2, Window: time.Hour}
-	alice := func(ip string) Attempt { return Attempt{IP: ipOf(ip), Account: AccountKey("alice")} }
+	alice := func(ip string) Attempt { return Attempt{IP: ipOf(ip), Account: UserKey(1)} }
 
 	t.Run("Succeed after Fail does nothing", func(t *testing.T) {
 		t.Parallel()
@@ -324,16 +324,16 @@ func TestCancelDoesNotCount(t *testing.T) {
 	t.Run("account", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("alice")}).Cancel()
-		admit(t, l, Attempt{IP: ipOf("192.0.2.2"), Account: AccountKey("alice")})
-		refuseIn(t, l, Attempt{IP: ipOf("192.0.2.3"), Account: AccountKey("alice")}, "account")
+		admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(1)}).Cancel()
+		admit(t, l, Attempt{IP: ipOf("192.0.2.2"), Account: UserKey(1)})
+		refuseIn(t, l, Attempt{IP: ipOf("192.0.2.3"), Account: UserKey(1)}, "account")
 	})
 	t.Run("device", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		cookie := l.DeviceCookie(AccountKey("alice"), access.Secret{})
+		cookie := l.DeviceCookie(UserKey(1), access.Secret{})
 		trusted := func(ip string) Attempt {
-			return Attempt{IP: ipOf(ip), Account: AccountKey("alice"), Device: cookie}
+			return Attempt{IP: ipOf(ip), Account: UserKey(1), Device: cookie}
 		}
 		admit(t, l, trusted("192.0.2.1")).Cancel()
 		admit(t, l, trusted("192.0.2.2"))
@@ -344,7 +344,7 @@ func TestCancelDoesNotCount(t *testing.T) {
 		c := cfg
 		c.Account = Rate{Limit: 2, Window: time.Hour}
 		l, _ := newTest(t, c)
-		alice := func(ip string) Attempt { return Attempt{IP: ipOf(ip), Account: AccountKey("alice")} }
+		alice := func(ip string) Attempt { return Attempt{IP: ipOf(ip), Account: UserKey(1)} }
 		admit(t, l, alice("192.0.2.1")).Fail()
 		admit(t, l, alice("192.0.2.2")).Cancel()
 		admit(t, l, alice("192.0.2.3"))
@@ -364,11 +364,11 @@ func TestSucceedKeepsOtherAccounts(t *testing.T) {
 		t.Helper()
 		l, _ := newTest(t, cfg)
 		for range 3 {
-			admit(t, l, Attempt{IP: shared, Account: AccountKey("bob")}).Fail()
+			admit(t, l, Attempt{IP: shared, Account: UserKey(2)}).Fail()
 		}
-		admit(t, l, Attempt{IP: shared, Account: AccountKey("alice")}).Fail()
-		admit(t, l, Attempt{IP: ipOf("192.0.2.2"), Account: AccountKey("alice")}).Fail()
-		admit(t, l, Attempt{IP: shared, Account: AccountKey("alice")}).Succeed()
+		admit(t, l, Attempt{IP: shared, Account: UserKey(1)}).Fail()
+		admit(t, l, Attempt{IP: ipOf("192.0.2.2"), Account: UserKey(1)}).Fail()
+		admit(t, l, Attempt{IP: shared, Account: UserKey(1)}).Succeed()
 		return l
 	}
 
@@ -384,14 +384,14 @@ func TestSucceedKeepsOtherAccounts(t *testing.T) {
 		t.Parallel()
 		l := setup(t)
 		for i := range 3 {
-			admit(t, l, Attempt{IP: nthIP(i), Account: AccountKey("alice")})
+			admit(t, l, Attempt{IP: nthIP(i), Account: UserKey(1)})
 		}
-		refuseIn(t, l, Attempt{IP: nthIP(3), Account: AccountKey("alice")}, "account")
+		refuseIn(t, l, Attempt{IP: nthIP(3), Account: UserKey(1)}, "account")
 	})
 	t.Run("other accounts' buckets stay", func(t *testing.T) {
 		t.Parallel()
 		l := setup(t)
-		refuseIn(t, l, Attempt{IP: nthIP(0), Account: AccountKey("bob")}, "account")
+		refuseIn(t, l, Attempt{IP: nthIP(0), Account: UserKey(2)}, "account")
 	})
 }
 
@@ -461,11 +461,11 @@ func TestAccountKeySpellings(t *testing.T) {
 		t.Parallel()
 		all := spellings("admin")
 		distinct := map[string]bool{}
-		want := AccountKey("admin")
+		want := NameKey("admin")
 		for _, s := range all {
 			distinct[s] = true
-			if got := AccountKey(s); got != want {
-				t.Errorf("AccountKey(%q) = %+v, want %+v", s, got, want)
+			if got := NameKey(s); got != want {
+				t.Errorf("NameKey(%q) = %+v, want %+v", s, got, want)
 			}
 		}
 		if len(distinct) != 1024 {
@@ -475,31 +475,31 @@ func TestAccountKeySpellings(t *testing.T) {
 	t.Run("a refused name keys as its first 256 bytes", func(t *testing.T) {
 		t.Parallel()
 		long := strings.Repeat("a", 300)
-		k := AccountKey(long + " x")
+		k := NameKey(long + " x")
 		if k != accountOf(true, long[:256]) {
-			t.Errorf("AccountKey(refused) = %+v, want the key of raw %q", k, long[:256])
+			t.Errorf("NameKey(refused) = %+v, want the key of raw %q", k, long[:256])
 		}
-		if AccountKey(strings.Repeat("a", 256)+" y") != k {
+		if NameKey(strings.Repeat("a", 256)+" y") != k {
 			t.Error("two refused names sharing 256 bytes keyed apart")
 		}
 	})
 	t.Run("a refused name never equals a canonical one", func(t *testing.T) {
 		t.Parallel()
 		name := strings.Repeat("a", 256)
-		if AccountKey(name+" ") == AccountKey(name) {
+		if NameKey(name+" ") == NameKey(name) {
 			t.Errorf("refused %q keyed as canonical %q", name+" ", name)
 		}
 	})
 	t.Run("an accepted name is not capped", func(t *testing.T) {
 		t.Parallel()
-		if AccountKey(strings.Repeat("a", 300)) == AccountKey(strings.Repeat("a", 301)) {
+		if NameKey(strings.Repeat("a", 300)) == NameKey(strings.Repeat("a", 301)) {
 			t.Error("two accepted names longer than 256 bytes share a key")
 		}
 	})
 	t.Run("empty is an account, not IP-only", func(t *testing.T) {
 		t.Parallel()
-		if AccountKey("").isZero() {
-			t.Error(`AccountKey("") is the zero Account`)
+		if NameKey("").isZero() {
+			t.Error(`NameKey("") is the zero Account`)
 		}
 	})
 }
@@ -532,8 +532,8 @@ func TestIdentityKey(t *testing.T) {
 		t.Parallel()
 		k := IdentityKey(id("https://idp.example.com", "alice"))
 		for _, name := range []string{"alice", "https://idp.example.com", "https://idp.example.comalice", "https://idp.example.com alice"} {
-			if AccountKey(name) == k {
-				t.Errorf("AccountKey(%q) equals the identity's key", name)
+			if NameKey(name) == k {
+				t.Errorf("NameKey(%q) equals the identity's key", name)
 			}
 		}
 	})
@@ -543,7 +543,7 @@ func TestIdentityKey(t *testing.T) {
 		cfg.Account = Rate{Limit: 1, Window: time.Hour}
 		l, _ := newTest(t, cfg)
 		admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: IdentityKey(id("https://idp.example.com", "alice"))}).Fail()
-		admit(t, l, Attempt{IP: ipOf("192.0.2.2"), Account: AccountKey("alice")})
+		admit(t, l, Attempt{IP: ipOf("192.0.2.2"), Account: UserKey(1)})
 		refuseIn(t, l, Attempt{IP: ipOf("192.0.2.3"), Account: IdentityKey(id("https://idp.example.com", "alice"))}, "account")
 	})
 }
@@ -559,7 +559,7 @@ func TestLongNameCostsOneFixedEntry(t *testing.T) {
 	runtime.ReadMemStats(&before)
 	for i := range names {
 		name := string(rune('a'+i)) + strings.Repeat("a", nameLen)
-		admit(t, l, Attempt{IP: nthIP(i), Account: AccountKey(name)}).Fail()
+		admit(t, l, Attempt{IP: nthIP(i), Account: NameKey(name)}).Fail()
 	}
 	runtime.GC()
 	runtime.ReadMemStats(&after)
@@ -580,7 +580,7 @@ func TestDeviceBucketIsolation(t *testing.T) {
 	cfg.IP = Rate{Limit: 1000, Window: time.Hour}
 	cfg.Account = Rate{Limit: 3, Window: time.Hour}
 	cfg.Device = Rate{Limit: 3, Window: time.Hour}
-	alice := AccountKey("alice")
+	alice := UserKey(1)
 	browser := ipOf("198.51.100.7")
 	// setup signs the browser in once, then locks alice's untrusted bucket
 	// from three other addresses.
@@ -658,8 +658,8 @@ func TestDeviceCookiePayloadSize(t *testing.T) {
 	t.Parallel()
 	l, clk := newTest(t, testConfig())
 	for name, acct := range map[string]Account{
-		"canonical name":     AccountKey("alice"),
-		"capped raw account": AccountKey(strings.Repeat("a", 1000)),
+		"user":            UserKey(1),
+		"largest user ID": UserKey(1<<63 - 1),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -684,9 +684,9 @@ func TestEvictionKeepsTarget(t *testing.T) {
 	cfg.IP = Rate{Limit: 1 << 20, Window: time.Hour}
 	cfg.Account = Rate{Limit: 100, Window: time.Hour}
 	cfg.MaxEntries = 50
-	target := Attempt{IP: ipOf("203.0.113.9"), Account: AccountKey("admin")}
+	target := Attempt{IP: ipOf("203.0.113.9"), Account: NameKey("admin")}
 	junk := func(i int) Attempt {
-		return Attempt{IP: target.IP, Account: AccountKey(fmt.Sprintf("junk%d", i))}
+		return Attempt{IP: target.IP, Account: NameKey(fmt.Sprintf("junk%d", i))}
 	}
 
 	t.Run("a 99-count target outlasts MaxEntries-1 new keys", func(t *testing.T) {
@@ -726,8 +726,8 @@ func TestEvictionKeepsTarget(t *testing.T) {
 func TestEvictionForgetsLeastRecent(t *testing.T) {
 	t.Parallel()
 	src := ipOf("203.0.113.9")
-	target := Attempt{IP: src, Account: AccountKey("target")}
-	filler := Attempt{IP: src, Account: AccountKey("filler")}
+	target := Attempt{IP: src, Account: UserKey(5)}
+	filler := Attempt{IP: src, Account: UserKey(8)}
 
 	t.Run("alternating keys pass the limit of a full map", func(t *testing.T) {
 		t.Parallel()
@@ -782,7 +782,7 @@ func TestNewKeyNeverRefusedAtCapacity(t *testing.T) {
 		l, _ := newTest(t, c)
 		src := ipOf("203.0.113.9")
 		for i := range c.MaxEntries + 5 {
-			admit(t, l, Attempt{IP: src, Account: AccountKey(fmt.Sprintf("a%d", i))}).Fail()
+			admit(t, l, Attempt{IP: src, Account: NameKey(fmt.Sprintf("a%d", i))}).Fail()
 		}
 		checkAccounts(t, l, "a5", "a6", "a7")
 	})
@@ -812,7 +812,7 @@ func TestTouchRefreshesRecency(t *testing.T) {
 	cfg.Account = Rate{Limit: 2, Window: time.Hour}
 	cfg.MaxEntries = 2
 	src := ipOf("203.0.113.9")
-	acct := func(name string) Attempt { return Attempt{IP: src, Account: AccountKey(name)} }
+	acct := func(name string) Attempt { return Attempt{IP: src, Account: NameKey(name)} }
 
 	t.Run("an admitted attempt", func(t *testing.T) {
 		t.Parallel()
@@ -864,7 +864,7 @@ func checkAccounts(t *testing.T, l *Limiter, names ...string) {
 		t.Errorf("tracking %d accounts, want %d", len(l.account.windows), len(names))
 	}
 	for _, n := range names {
-		if _, ok := l.account.windows[AccountKey(n)]; !ok {
+		if _, ok := l.account.windows[NameKey(n)]; !ok {
 			t.Errorf("account %q was evicted", n)
 		}
 	}
@@ -917,7 +917,7 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 	cfg.MaxEntries = 2
 	ipA, ipB, ipC := ipOf("192.0.2.1"), ipOf("192.0.2.2"), ipOf("192.0.2.3")
 	keyA, keyB := ipA.bucket(64), ipB.bucket(64)
-	alice, bob := AccountKey("alice"), AccountKey("bob")
+	alice, bob := UserKey(1), UserKey(2)
 
 	t.Run("refused in account from an untracked IP", func(t *testing.T) {
 		t.Parallel()
@@ -959,8 +959,8 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 		admit(t, l, Attempt{IP: ipA, Account: bob}).Fail()
 		before := stateOfAttempts(l)
 		refuseIn(t, l, Attempt{IP: ipA, Account: alice}, "ip")
-		refuseIn(t, l, Attempt{IP: ipA, Account: AccountKey("carol")}, "ip")
-		dave := AccountKey("dave")
+		refuseIn(t, l, Attempt{IP: ipA, Account: UserKey(3)}, "ip")
+		dave := UserKey(4)
 		refuseIn(t, l, Attempt{IP: ipA, Account: dave, Device: l.DeviceCookie(dave, access.Secret{})}, "ip")
 		after := stateOfAttempts(l)
 		checkKept(t, "ip", before.ip, after.ip, keyA)
@@ -1007,7 +1007,7 @@ func TestRetryAfterExact(t *testing.T) {
 		cfg.IP = Rate{Limit: 1, Window: 10 * time.Minute}
 		cfg.Account = Rate{Limit: 1, Window: 50 * time.Minute}
 		l, _ := newTest(t, cfg)
-		a := Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("alice")}
+		a := Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(1)}
 		admit(t, l, a)
 		ref := refuse(t, l, a)
 		if ref.Dimension != "account" || ref.RetryAfter != 50*time.Minute {
@@ -1120,15 +1120,15 @@ func TestPrune(t *testing.T) {
 	cfg := testConfig()
 	cfg.Device = Rate{Limit: 10, Window: 2 * time.Hour}
 	l, clk := newTest(t, cfg)
-	stale := Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("stale")}
+	stale := Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(6)}
 	admit(t, l, stale).Fail()
-	cookie := l.DeviceCookie(AccountKey("alice"), access.Secret{})
-	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("alice"), Device: cookie}).Fail()
+	cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: UserKey(1), Device: cookie}).Fail()
 	if err := l.Request(stale.IP); err != nil {
 		t.Fatal(err)
 	}
 	clk.advance(time.Hour)
-	fresh := Attempt{IP: ipOf("192.0.2.2"), Account: AccountKey("fresh")}
+	fresh := Attempt{IP: ipOf("192.0.2.2"), Account: UserKey(7)}
 	admit(t, l, fresh).Fail()
 	l.pruneAll()
 	l.requestMu.Lock()
@@ -1288,8 +1288,8 @@ const evictionMsg = "evicted keys at their limit"
 // limit of 1, evict one window at its limit.
 func evictAtLimit(t *testing.T, l *Limiter) {
 	t.Helper()
-	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("a")}).Fail()
-	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: AccountKey("b")}).Fail()
+	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: NameKey("a")}).Fail()
+	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: NameKey("b")}).Fail()
 }
 
 func evictionConfig(logger *slog.Logger) Config {
@@ -1351,9 +1351,9 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 	l, _ := newTest(t, cfg)
 	// Every attempt below uses a new IP, so each after the first evicts the
 	// previous IP at its limit: three ip evictions, one of each other kind.
-	admit(t, l, Attempt{IP: nthIP(1), Account: AccountKey("a")}).Fail()
-	admit(t, l, Attempt{IP: nthIP(2), Account: AccountKey("b")}).Fail()
-	c := AccountKey("c")
+	admit(t, l, Attempt{IP: nthIP(1), Account: NameKey("a")}).Fail()
+	admit(t, l, Attempt{IP: nthIP(2), Account: NameKey("b")}).Fail()
+	c := UserKey(3)
 	for i, cookie := range []access.Secret{l.DeviceCookie(c, access.Secret{}), l.DeviceCookie(c, access.Secret{})} {
 		r := admit(t, l, Attempt{IP: nthIP(3 + i), Account: c, Device: cookie})
 		if !r.Trusted() {
@@ -1411,7 +1411,7 @@ func TestEvictionWarningDoesNotBlockAdmission(t *testing.T) {
 	<-h.entered
 	for name, try := range map[string]func() error{
 		"attempt": func() error {
-			_, err := l.Attempt(Attempt{IP: ipOf("192.0.2.2"), Account: AccountKey("c")})
+			_, err := l.Attempt(Attempt{IP: ipOf("192.0.2.2"), Account: NameKey("c")})
 			return err
 		},
 		"request": func() error { return l.Request(ipOf("192.0.2.2")) },
@@ -1507,7 +1507,7 @@ func BenchmarkAttempt(b *testing.B) {
 	var next atomic.Int64
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
-		a := Attempt{IP: nthIP(int(next.Add(1))), Account: AccountKey("alice")}
+		a := Attempt{IP: nthIP(int(next.Add(1))), Account: UserKey(1)}
 		for pb.Next() {
 			r, err := l.Attempt(a)
 			if err != nil {
@@ -1526,8 +1526,8 @@ func TestAttemptOmitIP(t *testing.T) {
 	cfg.Account = Rate{Limit: 1, Window: time.Hour}
 	cfg.Device = Rate{Limit: 1, Window: time.Hour}
 	ip := ipOf("192.0.2.1")
-	omitted := func(name string, device access.Secret) Attempt {
-		return Attempt{IP: ip, Account: AccountKey(name), Device: device, OmitIP: true}
+	omitted := func(id int64, device access.Secret) Attempt {
+		return Attempt{IP: ip, Account: UserKey(id), Device: device, OmitIP: true}
 	}
 
 	t.Run("spent IP window not checked", func(t *testing.T) {
@@ -1535,40 +1535,40 @@ func TestAttemptOmitIP(t *testing.T) {
 		l, _ := newTest(t, cfg)
 		admit(t, l, Attempt{IP: ip}).Fail()
 		refuseIn(t, l, Attempt{IP: ip}, "ip")
-		admit(t, l, omitted("alice", access.Secret{})).Fail()
+		admit(t, l, omitted(1, access.Secret{})).Fail()
 	})
 	t.Run("IP not charged", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		admit(t, l, omitted("alice", access.Secret{})).Fail()
-		admit(t, l, omitted("bob", access.Secret{})).Cancel()
-		admit(t, l, omitted("carol", access.Secret{})).Succeed()
+		admit(t, l, omitted(1, access.Secret{})).Fail()
+		admit(t, l, omitted(2, access.Secret{})).Cancel()
+		admit(t, l, omitted(3, access.Secret{})).Succeed()
 		admit(t, l, Attempt{IP: ip})
 		refuseIn(t, l, Attempt{IP: ip}, "ip")
 	})
 	t.Run("zero IP is still the unknown key", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		admit(t, l, Attempt{Account: AccountKey("alice")}).Fail()
-		refuseIn(t, l, Attempt{Account: AccountKey("bob")}, "ip")
-		admit(t, l, Attempt{Account: AccountKey("carol"), OmitIP: true})
+		admit(t, l, Attempt{Account: UserKey(1)}).Fail()
+		refuseIn(t, l, Attempt{Account: UserKey(2)}, "ip")
+		admit(t, l, Attempt{Account: UserKey(3), OmitIP: true})
 	})
 	t.Run("account window still refuses", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		admit(t, l, omitted("alice", access.Secret{})).Fail()
-		refuseIn(t, l, omitted("alice", access.Secret{}), "account")
+		admit(t, l, omitted(1, access.Secret{})).Fail()
+		refuseIn(t, l, omitted(1, access.Secret{}), "account")
 	})
 	t.Run("device window still refuses", func(t *testing.T) {
 		t.Parallel()
 		l, _ := newTest(t, cfg)
-		cookie := l.DeviceCookie(AccountKey("alice"), access.Secret{})
-		r := admit(t, l, omitted("alice", cookie))
+		cookie := l.DeviceCookie(UserKey(1), access.Secret{})
+		r := admit(t, l, omitted(1, cookie))
 		if !r.Trusted() {
 			t.Fatal("the device cookie was not trusted")
 		}
 		r.Fail()
-		refuseIn(t, l, omitted("alice", cookie), "device")
+		refuseIn(t, l, omitted(1, cookie), "device")
 	})
 	t.Run("no account", func(t *testing.T) {
 		t.Parallel()
@@ -1593,7 +1593,7 @@ const unknownWarnMsg = "no client address"
 func TestLimiterWarnsUnknownBucket(t *testing.T) {
 	t.Parallel()
 	unknown := IPKey(netip.Addr{})
-	acct := AccountKey("alice")
+	acct := UserKey(1)
 	newWarned := func(t *testing.T) (*Limiter, *testClock, *capture.Recorder) {
 		t.Helper()
 		cfg := testConfig()

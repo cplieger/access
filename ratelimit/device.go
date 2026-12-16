@@ -33,12 +33,12 @@ func newDeviceID() deviceID {
 	return id
 }
 
-// DeviceCookie returns a fresh device cookie for acct after a completed
-// sign-in, and is the only place one is sealed. It keeps the device ID of a
-// presented cookie that is valid for acct, so a device stays one device. It
-// returns the zero Secret for the zero Account.
+// DeviceCookie returns a fresh device cookie for acct, a UserKey, after a
+// completed sign-in, and is the only place one is sealed. It keeps the
+// device ID of a presented cookie that is valid for acct, so a device stays
+// one device. It returns the zero Secret for any other Account.
 func (l *Limiter) DeviceCookie(acct Account, presented access.Secret) access.Secret {
-	if acct.isZero() {
+	if !acct.user {
 		return access.Secret{}
 	}
 	now := l.now()
@@ -49,10 +49,10 @@ func (l *Limiter) DeviceCookie(acct Account, presented access.Secret) access.Sec
 	return l.sealDevice(acct, id, now)
 }
 
-// openDevice returns the device ID of presented when it is a device cookie
-// sealed for acct and unexpired at now.
+// openDevice returns the device ID of presented when acct is a UserKey and
+// presented is a device cookie sealed for it and unexpired at now.
 func (l *Limiter) openDevice(acct Account, presented access.Secret, now time.Time) (id deviceID, ok bool) {
-	if presented.IsZero() {
+	if !acct.user || presented.IsZero() {
 		return deviceID{}, false
 	}
 	payload, err := l.devices.Open(devicePurpose, presented.Reveal(), now)

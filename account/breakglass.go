@@ -39,7 +39,7 @@ func (s *Service) breakGlassIn(ctx context.Context, tx Tx, r opRules, u *access.
 // factorUsableIn reports whether u holds a TOTP record or a recovery code,
 // leaving out gone, that is not locked in both trust contexts.
 func (s *Service) factorUsableIn(ctx context.Context, tx Tx, u *access.User, gone []access.Method) (bool, error) {
-	name := failureName(s.failureMAC(), u.Username)
+	name := failureName(s.failureMAC(), u.ID, u.Username)
 	for _, m := range []access.Method{access.MethodTOTP, access.MethodRecoveryCode} {
 		if slices.Contains(gone, m) {
 			continue

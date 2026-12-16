@@ -1,7 +1,9 @@
 package account_test
 
 import (
+	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,7 +40,7 @@ func TestRenameUser(t *testing.T) {
 			t.Errorf("updated_at %v, want the rename's time, after %v", got.UpdatedAt, start)
 		}
 		if _, found := failureOf(t, p.mem, p.svc, "carol", access.MethodPassword, false); found {
-			t.Error("the new name's failure record survived the rename")
+			t.Error("the renamed user inherited the new name's failure record")
 		}
 		if _, err := p.login(t.Context(), localClient, "carol", goodPassword); err != nil {
 			t.Errorf("password sign-in by the new name = %v", err)
@@ -56,6 +58,76 @@ func TestRenameUser(t *testing.T) {
 		evs := eventsOf(p.events, account.EventUserRenamed)
 		if len(evs) != 1 || evs[0].UserID != alice.ID || evs[0].Actor.UserID != root.ID {
 			t.Errorf("EventUserRenamed = %+v, want one for alice by root", evs)
+		}
+	})
+	t.Run("reused_name_inherits_nothing", func(t *testing.T) {
+		t.Parallel()
+		// State keyed by a renameable name is a bug class (R-AC2 A1): the
+		// limiter, the failure records and the device cookie follow the
+		// user's ID, so after alice becomes bob and a new alice is made,
+		// bob keeps them and the new alice inherits none.
+		f := newSF(t, account.Rules{}, pwOptions{})
+		root := mustOwner(t, f.mem, "root")
+		pr := f.sessionPrincipal(t, root, time.Now())
+		old := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		browser := clientAt(1)
+		in, err := f.step1(t.Context(), browser, "alice", goodPassword)
+		if err != nil || in.SignedIn.DeviceCookie.IsZero() {
+			t.Fatalf("alice's sign-in = %+v, %v; want a session and a device cookie", in.SignedIn, err)
+		}
+		browser.Device = in.SignedIn.DeviceCookie
+		f.failN(t, clientAt(2), "alice", 3)
+		if _, err := f.svc.UpdateUser(t.Context(), pr, old.ID, account.UserChange{Username: new("bob")}); err != nil {
+			t.Fatalf("UpdateUser(rename) = %v", err)
+		}
+		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+		if rec, found := failureOf(t, f.mem, f.svc, "bob", access.MethodPassword, false); !found || rec.Count != 3 {
+			t.Errorf("bob's failure record = %+v, %t; want the 3 failures made as alice", rec, found)
+		}
+		if rec, found := failureOf(t, f.mem, f.svc, "alice", access.MethodPassword, false); found {
+			t.Errorf("the new alice's failure record = %+v, want none", rec)
+		}
+		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
+		if _, err := f.step1(t.Context(), browser, "alice", goodPassword); !errors.Is(err, account.ErrEnrolNeedsKnownDevice) {
+			t.Errorf("the new alice from the old browser = %v, want ErrEnrolNeedsKnownDevice: the cookie is bob's", err)
+		}
+		if out, err := f.step1(t.Context(), browser, "bob", goodPassword); err != nil || out.Pending == nil || out.Pending.Next != account.NextEnrol {
+			t.Errorf("bob from his browser = %+v, %v; want the enrolment a known device reaches", out.Pending, err)
+		}
+	})
+	t.Run("rename_during_a_sign_in_counts_nothing", func(t *testing.T) {
+		t.Parallel()
+		// Step 1 keys its attempt on the user the name resolved to before
+		// the limiter. A rename that gives the name to another user before
+		// the count makes the count read another ID: the attempt is a
+		// wrong password that writes no record and signs no one in.
+		var (
+			p    *pwFixture
+			once sync.Once
+		)
+		rebind := func(ctx context.Context) {
+			once.Do(func() {
+				u, _, err := p.mem.UserByUsername(ctx, "alice")
+				if err != nil {
+					t.Errorf("UserByUsername: %v", err)
+					return
+				}
+				u.Username = "bob"
+				if err := p.mem.UpdateUser(ctx, u); err != nil {
+					t.Errorf("UpdateUser: %v", err)
+				}
+				passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			})
+		}
+		p = newPW(t, pwOptions{hooks: account.Hooks{Admitted: rebind}})
+		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		if out, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("step 1 across the rename = %+v, %v; want ErrInvalidCredentials", out, err)
+		}
+		for _, name := range []string{"alice", "bob"} {
+			if rec, found := failureOf(t, p.mem, p.svc, name, access.MethodPassword, false); found {
+				t.Errorf("%s's failure record = %+v, want none", name, rec)
+			}
 		}
 	})
 	t.Run("taken", func(t *testing.T) {

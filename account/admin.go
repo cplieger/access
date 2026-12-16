@@ -324,11 +324,6 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 		return refusedBy(err, ErrUsernameTaken)
 	}
 	res.user = target.Clone()
-	if res.renamed {
-		if err := tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), target.Username), countedMethods); err != nil {
-			return err
-		}
-	}
 	disabled := res.enabledMoved && !target.Enabled
 	if err := revokeForChange(ctx, tx, target.ID, disabled, res); err != nil {
 		return err

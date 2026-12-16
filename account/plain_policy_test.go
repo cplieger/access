@@ -37,7 +37,7 @@ func requireUncounted(t *testing.T, w *opWorld, c account.Client) {
 	attempts := []ratelimit.Attempt{{IP: ratelimit.IPKey(c.IP())}}
 	for _, u := range []*access.User{w.root, w.alice} {
 		if u != nil {
-			attempts = append(attempts, ratelimit.Attempt{Account: ratelimit.AccountKey(u.Username), OmitIP: true})
+			attempts = append(attempts, ratelimit.Attempt{Account: ratelimit.UserKey(u.ID), OmitIP: true})
 		}
 	}
 	for _, a := range attempts {

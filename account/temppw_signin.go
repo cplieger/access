@@ -6,13 +6,14 @@ import (
 	"github.com/cplieger/access"
 )
 
-// lockName waits for canonical's name lock (Service.names) until ctx ends,
-// which answers ctx.Err(); unlock releases it.
-func (s *Service) lockName(ctx context.Context, canonical string) (unlock func(), err error) {
+// lockAccount waits for the lock of the account whose failure records are
+// named name (failureName: a user's ID, or a name no user holds) until ctx
+// ends, which answers ctx.Err(); unlock releases it.
+func (s *Service) lockAccount(ctx context.Context, name string) (unlock func(), err error) {
 	if s.hooks.nameLockWait != nil {
-		s.hooks.nameLockWait(ctx, canonical)
+		s.hooks.nameLockWait(ctx, name)
 	}
-	return s.names.Lock(ctx, canonical)
+	return s.names.Lock(ctx, name)
 }
 
 // liveTemporaryIn is the head of every write after a temporary password

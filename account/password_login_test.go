@@ -142,14 +142,15 @@ func TestEqualWorkArms(t *testing.T) {
 			for _, c := range calls {
 				shape = append(shape, fmt.Sprintf("%s@%d", c.name, c.update))
 			}
-			// Every arm reads the name's temporary password, user
-			// ID 0 for an unknown name, so a record's absence costs the same.
-			want := []string{"Update" + count, "UserByUsername" + count, "TemporaryPasswordByUserID" + count, "SSOMode" + count, "AuthFailure" + count, "PutAuthFailure" + count}
+			// Every arm reads the name's user once before the limiter,
+			// then its temporary password, user ID 0 for an unknown name,
+			// so a record's absence costs the same.
+			want := []string{"UserByUsername@0", "Update" + count, "UserByUsername" + count, "TemporaryPasswordByUserID" + count, "SSOMode" + count, "AuthFailure" + count, "PutAuthFailure" + count}
 			if !slices.Equal(shape, want) {
 				t.Fatalf("store calls = %v, want %v and nothing after", shape, want)
 			}
-			if name := calls[4].arg; !isHexName(name) || calls[5].arg != name {
-				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[4].arg)
+			if name := calls[5].arg; !isHexName(name) || calls[6].arg != name {
+				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[6].arg)
 			}
 			if got := p.events.all(); len(got) != 0 {
 				t.Errorf("events = %v, want none", got)

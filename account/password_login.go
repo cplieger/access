@@ -14,8 +14,10 @@ type Credentials struct {
 }
 
 // PasswordLogin is a password sign-in's step 1. It refuses before any store
-// call a plain c, a bad name, a *ratelimit.RefusedError
-// and access.ErrHashBusy (ctx ending a wait for the name's lock included).
+// call a plain c, a bad name and an IP the limiter refuses, then reads the
+// name's user once, found or not, and keys the attempt on that user's ID, or
+// on the name when no user has it, before refusing a *ratelimit.RefusedError
+// and access.ErrHashBusy (ctx ending a wait for the account's lock included).
 // It compares one hash, counted, locking at FailureCap: the user's live
 // temporary password, else PasswordHash unless Rules.DisablePasswordLogin;
 // every other arm is one ErrInvalidCredentials after the same work. A
@@ -28,6 +30,7 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 	}
 	var (
 		canonical string
+		userID    int64
 		a         *passwordAttempt
 		reenabled bool
 		temporary access.TemporaryPassword
@@ -47,15 +50,28 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nameErr
 			},
 			limit: func() (*ratelimit.Reservation, error) {
-				return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.AccountKey(canonical), Device: c.Device})
+				ip := ratelimit.IPKey(c.IP())
+				if err := s.limiter.CheckIP(ip); err != nil {
+					return nil, err
+				}
+				u, found, err := userByName(ctx, s.store, canonical)
+				if err != nil {
+					return nil, storeErr(err)
+				}
+				userID = idOf(u, found)
+				key := ratelimit.NameKey(canonical)
+				if found {
+					key = ratelimit.UserKey(userID)
+				}
+				return s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: c.Device})
 			},
 		},
 		prepare: func(res *ratelimit.Reservation) error {
+			a = s.newAttempt(res, userID, canonical)
 			var lockErr error
-			if unlock, lockErr = s.lockName(ctx, canonical); lockErr != nil {
+			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {
 				return busy(lockErr)
 			}
-			a = s.newAttempt(res, canonical)
 			a.signIn, a.passwordOff = true, r.DisablePasswordLogin
 			return s.verifyCounted(ctx, a, canonical, in.Password, !a.res.Trusted())
 		},
