@@ -296,9 +296,10 @@ export interface PromptOptions {
 }
 
 // An aborted signal sends no begin and no finish: create and get check it before the begin, once
-// the begin answers and once the prompt settles either way, and send the finish in that same
-// continuation, since a prompt aborted meanwhile may not have rejected or may reject with the
-// signal's own reason. A function, so a later read is not narrowed to an earlier answer.
+// the begin answers, when the prompt rejects, and right before the finish, in the continuation
+// that sends it, since a prompt aborted meanwhile may not have rejected, may reject with the
+// signal's own reason, or may abort while its credential is read. A function, so a later read is
+// not narrowed to an earlier answer.
 function aborted(o?: PromptOptions): boolean {
   return o?.signal?.aborted === true;
 }
@@ -325,7 +326,7 @@ async function create<R>(
       publicKey: toCreationOptions(json),
       ...(o?.signal === undefined ? {} : { signal: o.signal }),
     });
-    if (cred === null || cred === undefined || aborted(o)) {
+    if (cred === null || cred === undefined) {
       return { kind: "cancelled" };
     }
     body = attestationBody(cred as PublicKeyCredential, json.extensions?.credProps === true);
@@ -335,6 +336,9 @@ async function create<R>(
     }
     const v = classifyDOMException(e);
     return v.kind === "failed" ? { kind: "failed", error: v.name } : v;
+  }
+  if (aborted(o)) {
+    return { kind: "cancelled" };
   }
   return { kind: "sent", res: await send(res.data.ceremony, body) };
 }
@@ -372,7 +376,7 @@ async function get<R>(
   let id: string;
   try {
     const cred = await credentials()?.get(request);
-    if (cred === null || cred === undefined || aborted(o)) {
+    if (cred === null || cred === undefined) {
       return { kind: "cancelled" };
     }
     body = assertionBody(cred as PublicKeyCredential);
@@ -391,6 +395,9 @@ async function get<R>(
       default:
         return { kind: v.kind };
     }
+  }
+  if (aborted(o)) {
+    return { kind: "cancelled" };
   }
   const rpId = json.rpId ?? location.hostname;
   return { kind: "sent", res: await send(res.data.ceremony, body), id, rpId };

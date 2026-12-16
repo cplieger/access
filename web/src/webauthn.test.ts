@@ -851,6 +851,25 @@ describe("every passkey prompt takes a signal", () => {
       expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
     });
 
+    it(`${name}: a signal aborted while the credential is read sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(async () => {
+        const cred = (await (leg === "get" ? resolves() : attests())) as object;
+        return new Proxy(cred, {
+          get(target, key, receiver) {
+            if (key === "response") {
+              abort.abort();
+            }
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
     for (const [what, answer] of [
       ["answers", leg === "get" ? request : creation],
       ["is refused", refusal(503, "accounts_unavailable")],
