@@ -58,10 +58,13 @@ func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Requ
 }
 
 // OIDCStartLink begins linking a single sign-on identity to p's user from
-// p's session, admitted as OIDCStartStepUp is and with p's session also
-// signed in within RecentAuth (else access.ErrRecentAuthRequired) before
-// ErrOIDCUnavailable. The callback links the identity the provider proves to
-// that user under that session, and returns to redirect.
+// p's session, which sets the flow cookie on w and answers the authorization
+// URL. It answers ErrServiceClosed, then access.ErrHTTPSRequired unless c and
+// p are both secure, then ErrSessionRequired unless p is a session, then
+// access.ErrRecentAuthRequired unless it signed in within RecentAuth, then
+// ErrOIDCUnavailable, and charges no limiter. The callback links the
+// identity the provider proves to that user under that session, and returns
+// to redirect.
 func (s *Service) OIDCStartLink(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	rules, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {

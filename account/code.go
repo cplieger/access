@@ -142,9 +142,10 @@ func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (locked
 	return f.LockedAt, tx.PutAuthFailure(ctx, f)
 }
 
-// settleRefused settles res for a check whose count Update answered err,
-// so wrote no count: hold's allowance slot goes back, a refused code, a
-// locked one included, fails res, and any other answer cancels it.
+// settleRefused settles res for a check that answered err: hold's allowance
+// slot goes back, a refused code, a locked one included, fails res, and any
+// other answer cancels it. countCode calls it after its count committed, and
+// a recovery code's check when its count Update answered err, so wrote none.
 func settleRefused(res *ratelimit.Reservation, hold *countHold, err error) {
 	hold.refund()
 	if errors.Is(err, ErrCodeInvalid) {
