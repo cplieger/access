@@ -12,11 +12,11 @@ import (
 // SetPassword sets p's own password, for a full session within RecentAuth
 // (plain c or p: access.ErrHTTPSRequired; a dormant user: ErrSSOOnly). A
 // user holding a password gives it as current, counted like StepUpPassword
-// (zero: ErrCurrentPasswordRequired before any limiter call); a password
-// equal to it in NFC (sameNFC) is a PasswordError PasswordUnchanged before
-// any check or count, so a resend of a change finds its current replaced.
-// One Update writes the hash, ends its locks and runs changeCredential; a
-// first password, where current is ignored, also runs issueRecoveryIn.
+// (zero: ErrCurrentPasswordRequired before any limiter call); one equal to
+// it in NFC is a PasswordError PasswordUnchanged before the password policy
+// and the limiter, so a resend of a change finds its current replaced. One
+// Update writes the hash, ends its locks, rotates p's session and ends the
+// user's others; a first password, where current is ignored, also issues a recovery code.
 func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {

@@ -354,7 +354,7 @@ var failureKeysMoved = FailureRef{Name: "moved:user-id-names", Method: access.Me
 
 // errFailureMoveUnconfirmed refuses a start whose store did not confirm
 // the move of the failure records to their user-ID names: it may have kept
-// it (storage rule 10), and the next start then reads the marker. It names
+// it (storage rule 10), and a later successful start reads the marker. It names
 // no user and quotes no store text.
 var errFailureMoveUnconfirmed = errors.New("account: could not confirm the move of the failure records to their user-ID names; New refuses to start rather than lose a lock")
 
