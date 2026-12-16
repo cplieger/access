@@ -54,3 +54,27 @@ func TestAccountWindowAnswersAsWrongPassword(t *testing.T) {
 		}
 	}
 }
+
+// TestDefaultAccountRateMasksBeforeLock is the default account rate's
+// reason: it sits below FailureCap, so FailureCap failures without a device
+// cookie in one window, each from its own address, count the rate and are
+// masked past it, and the password stays unlocked.
+func TestDefaultAccountRateMasksBeforeLock(t *testing.T) {
+	t.Parallel()
+	d := ratelimit.DefaultConfig()
+	if d.Account.Limit >= account.FailureCap {
+		t.Fatalf("DefaultConfig().Account.Limit = %d, want below FailureCap %d", d.Account.Limit, account.FailureCap)
+	}
+	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {
+		c.IP, c.Account, c.Device = d.IP, d.Account, d.Device
+	}})
+	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	for i := range account.FailureCap {
+		if _, err := p.login(t.Context(), clientAt(10+i), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("failure %d = %v, want ErrInvalidCredentials", i, err)
+		}
+	}
+	if rec, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); rec.Count != d.Account.Limit || rec.Locked {
+		t.Errorf("alice's untrusted record after %d failures = %+v, want count %d, unlocked", account.FailureCap, rec, d.Account.Limit)
+	}
+}

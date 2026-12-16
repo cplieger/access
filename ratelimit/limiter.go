@@ -66,13 +66,15 @@ type Config struct {
 }
 
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
-// 100 per hour per account, 10 per hour per device, 60 requests per minute
+// 20 per hour per account, 10 per hour per device, 60 requests per minute
 // per IP, an IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
+// The account rate sits below account's lock at 100 consecutive failures,
+// so untrusted clients reach that lock no faster than 20 an hour.
 // Devices is left nil for the caller to set.
 func DefaultConfig() Config {
 	return Config{
 		IP:         Rate{Limit: 10, Window: 15 * time.Minute},
-		Account:    Rate{Limit: 100, Window: time.Hour},
+		Account:    Rate{Limit: 20, Window: time.Hour},
 		Device:     Rate{Limit: 10, Window: time.Hour},
 		Request:    Rate{Limit: 60, Window: time.Minute},
 		IPv6Prefix: 64,

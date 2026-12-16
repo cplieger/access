@@ -104,7 +104,7 @@ func TestDefaultConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	want := Config{
 		IP:         Rate{Limit: 10, Window: 15 * time.Minute},
-		Account:    Rate{Limit: 100, Window: time.Hour},
+		Account:    Rate{Limit: 20, Window: time.Hour},
 		Device:     Rate{Limit: 10, Window: time.Hour},
 		Request:    Rate{Limit: 60, Window: time.Minute},
 		IPv6Prefix: 64,

@@ -362,9 +362,15 @@ func (e *env) requireFailureTrusted(t *testing.T, name string, device *http.Cook
 	}
 }
 
+// lockable lets one window of untrusted failures reach FailureCap, which
+// the default account rate, below it, masks first.
+func lockable(c *ratelimit.Config) {
+	c.Account = ratelimit.Rate{Limit: account.FailureCap, Window: time.Hour}
+}
+
 // lockUntrusted signs alice in from a new browser, which keeps its device
 // cookie, then fails FailureCap untrusted password attempts from as many
-// addresses, which locks alice's untrusted context.
+// addresses, which locks alice's untrusted context under lockable.
 func (e *env) lockUntrusted(t *testing.T) *browser {
 	t.Helper()
 	b := newBrowser(t)
@@ -497,7 +503,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 	})
 	t.Run("no_device_protocol_off", func(t *testing.T) {
 		t.Run("ephemeral", func(t *testing.T) {
-			e := newEnv(t, envOptions{})
+			e := newEnv(t, envOptions{limits: lockable})
 			e.createUser(t, "alice", access.RoleUser)
 			e.requireUntrustedLocked(t, e.lockUntrusted(t), true)
 		})
@@ -508,7 +514,10 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 				if err != nil {
 					t.Fatalf("NewSealer: %v", err)
 				}
-				return envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }}
+				return envOptions{limits: func(c *ratelimit.Config) {
+					c.Devices = sealer
+					lockable(c)
+				}}
 			}
 			first := newEnv(t, ring())
 			first.createUser(t, "root", access.RoleAdmin)
