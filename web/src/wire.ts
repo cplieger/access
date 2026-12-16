@@ -1564,7 +1564,7 @@ function refusedRange(v: unknown): RefusedRange | null {
   }
   const bound = (b: unknown): b is number | undefined => b === undefined || Number.isSafeInteger(b);
   const { min, max } = v;
-  if (!bound(min) || !bound(max)) {
+  if (!bound(min) || !bound(max) || (min !== undefined && max !== undefined && min > max)) {
     return null;
   }
   return {
@@ -1574,6 +1574,48 @@ function refusedRange(v: unknown): RefusedRange | null {
   };
 }
 
+// errcode's Field.Valid grammar: a code of a-z, 0-9 and "_"; a path of member segments joined
+// by ".", each an ASCII letter then letters, digits and "_", each followed by any elements
+// "[...]" of 1 to 128 bytes of well-formed UTF-8 holding no "[", "]", "/" or control character.
+const FIELD_CODE = /^[a-z0-9_]+$/;
+const MEMBER = /^[A-Za-z][A-Za-z0-9_]*/;
+const MAX_ELEMENT_BYTES = 128;
+// eslint-disable-next-line no-control-regex -- the control characters are what it refuses
+const ELEMENT_REFUSED = /[[\]/\u0000-\u001f\u007f-\u009f]/;
+
+function validElement(el: string): boolean {
+  if (ELEMENT_REFUSED.test(el) || !el.isWellFormed()) {
+    return false;
+  }
+  const n = new TextEncoder().encode(el).length;
+  return n >= 1 && n <= MAX_ELEMENT_BYTES;
+}
+
+function validPath(p: string): boolean {
+  let i = 0;
+  for (;;) {
+    const m = MEMBER.exec(p.slice(i));
+    if (m === null) {
+      return false;
+    }
+    i += m[0].length;
+    while (p[i] === "[") {
+      const end = p.indexOf("]", i + 1);
+      if (end < 0 || !validElement(p.slice(i + 1, end))) {
+        return false;
+      }
+      i = end + 1;
+    }
+    if (i === p.length) {
+      return true;
+    }
+    if (p[i] !== ".") {
+      return false;
+    }
+    i++;
+  }
+}
+
 function refusedField(v: unknown): RefusedField | null {
   if (!isRecord(v) || !hasOnly(v, ["path", "code", "message", "range"])) {
     return null;
@@ -1581,9 +1623,9 @@ function refusedField(v: unknown): RefusedField | null {
   const { path, code, message } = v;
   if (
     typeof path !== "string" ||
-    path === "" ||
+    !validPath(path) ||
     typeof code !== "string" ||
-    code === "" ||
+    !FIELD_CODE.test(code) ||
     typeof message !== "string"
   ) {
     return null;
@@ -1591,13 +1633,17 @@ function refusedField(v: unknown): RefusedField | null {
   if (v["range"] === undefined) {
     return { path, code, message };
   }
+  if (code !== "range") {
+    return null;
+  }
   const range = refusedRange(v["range"]);
   return range === null ? null : { path, code, message, range };
 }
 
 /**
  * The refused fields of an error body's `fields` member, in order. A body with none, or whose
- * list is not one of at most MAX_FIELDS well-formed items, answers an empty list.
+ * list is not one of at most MAX_FIELDS items errcode's `Field.Valid` accepts (a range only on a
+ * `range` code, its bounds in order), answers an empty list.
  */
 export function refusedFields(body: unknown): readonly RefusedField[] {
   if (!isRecord(body) || !Array.isArray(body["fields"]) || body["fields"].length > MAX_FIELDS) {

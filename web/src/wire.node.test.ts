@@ -915,10 +915,34 @@ describe("refusedFields", () => {
       "a bound that is no safe integer",
       { fields: [{ ...item, code: "range", range: { max: 2 ** 53, of: "value" } }] },
     ],
+    ["a path that starts with a digit", { fields: [{ ...item, path: "1ticket" }] }],
+    ["a path with an empty segment", { fields: [{ ...item, path: "a..b" }] }],
+    ["a path with an empty element", { fields: [{ ...item, path: "scopes[]" }] }],
+    ["an element holding a slash", { fields: [{ ...item, path: "custom[a/b]" }] }],
+    ["an element holding a control character", { fields: [{ ...item, path: "custom[a\u0007]" }] }],
+    ["an element of 129 bytes", { fields: [{ ...item, path: `custom[${"é".repeat(64)}a]` }] }],
+    ["an element with a lone surrogate", { fields: [{ ...item, path: "custom[\ud800]" }] }],
+    ["a code outside a-z, 0-9 and _", { fields: [{ ...item, code: "Required" }] }],
+    [
+      "a range on another code",
+      { fields: [{ ...item, code: "too_long", range: { max: 1, of: "characters" } }] },
+    ],
+    [
+      "a range whose min is above its max",
+      { fields: [{ ...item, code: "range", range: { min: 2, max: 1, of: "value" } }] },
+    ],
     ["one bad item among good ones", { fields: [item, { path: "x" }] }],
     ["101 items", { fields: Array.from({ length: MAX_FIELDS + 1 }, () => item) }],
   ])("answers none for %s", (_name, body) => {
     expect(refusedFields(body)).toEqual([]);
+  });
+
+  it("reads every path shape errcode allows", () => {
+    const paths = ["expirationTime", "items[2].key", "custom[host.reenrol_required]", "a_1[x][y]"];
+    const body = { fields: paths.map((path) => ({ ...item, path })) };
+    expect(refusedFields(body).map((f) => f.path)).toEqual(paths);
+    const long = `custom[${"é".repeat(64)}]`; // 128 bytes
+    expect(refusedFields({ fields: [{ ...item, path: long }] })).toHaveLength(1);
   });
 
   it("reads 100 items", () => {
