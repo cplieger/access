@@ -143,7 +143,7 @@ func TestTOTPUnwired(t *testing.T) {
 		if err != nil || st.TOTP {
 			t.Errorf("State = %+v, %v; want TOTP false", st, err)
 		}
-		me, err := w.svc.Me(t.Context(), w.pr)
+		me, err := w.svc.Me(t.Context(), localClient, w.pr)
 		if got := me.Methods.TOTP; err != nil || !got.Enrolled || got.Usable || !got.Removable {
 			t.Errorf("Me TOTP = %+v, %v; want enrolled, not usable, removable", got, err)
 		}
@@ -170,7 +170,7 @@ func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	me, err := f.svc.Me(t.Context(), pr)
+	me, err := f.svc.Me(t.Context(), localClient, pr)
 	if err != nil || me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
 		t.Errorf("Me = %+v, %v; want no second factor held and password step-up offered", me.Methods, err)
 	}

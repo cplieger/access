@@ -101,11 +101,11 @@ func (s stubAccount) PendingOIDC(c account.Client, r *http.Request) (account.Pen
 	return stubbed(s, "PendingOIDC", func() (account.PendingLinkView, error) { return s.accountAPI.PendingOIDC(c, r) })
 }
 
-func (s stubAccount) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
+func (s stubAccount) LinkPendingOIDC(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
 	if ok, err := s.answer("LinkPendingOIDC"); ok {
 		return account.Issued{}, account.Me{}, err
 	}
-	return s.accountAPI.LinkPendingOIDC(ctx, p, w, r, attempt)
+	return s.accountAPI.LinkPendingOIDC(ctx, c, p, w, r, attempt)
 }
 
 func (s stubAccount) AcceptInviteOIDCBegin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, token access.Secret) (string, error) {
@@ -156,12 +156,12 @@ func (s stubAccount) RemovePassword(ctx context.Context, c account.Client, p acc
 	return stubbed(s, "RemovePassword", func() (account.Issued, error) { return s.accountAPI.RemovePassword(ctx, c, p, current) })
 }
 
-func (s stubAccount) Me(ctx context.Context, p access.Principal) (account.Me, error) {
-	return stubbed(s, "Me", func() (account.Me, error) { return s.accountAPI.Me(ctx, p) })
+func (s stubAccount) Me(ctx context.Context, c account.Client, p access.Principal) (account.Me, error) {
+	return stubbed(s, "Me", func() (account.Me, error) { return s.accountAPI.Me(ctx, c, p) })
 }
 
-func (s stubAccount) UpdateProfile(ctx context.Context, p access.Principal, displayName string) (account.Me, error) {
-	return stubbed(s, "UpdateProfile", func() (account.Me, error) { return s.accountAPI.UpdateProfile(ctx, p, displayName) })
+func (s stubAccount) UpdateProfile(ctx context.Context, c account.Client, p access.Principal, displayName string) (account.Me, error) {
+	return stubbed(s, "UpdateProfile", func() (account.Me, error) { return s.accountAPI.UpdateProfile(ctx, c, p, displayName) })
 }
 
 func (s stubAccount) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {

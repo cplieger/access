@@ -304,10 +304,8 @@ func (s *Service) deleteTOTPIn(ctx context.Context, tx Tx, j *journal, u *access
 // StepUpTime now and AuthMethod MethodTOTP, leaving AuthTime, the last full
 // sign-in, unchanged (access.RequireRecentFullAuth), with the device cookie
 // in Issued. A plain c or p is access.ErrHTTPSRequired, any but a full
-// session ErrSessionRequired, a TOTP that is not usable ErrTOTPDisabled and
-// a dormant user ErrSSOOnly. The code is counted and matched once, so a code
-// used here is code_reused anywhere else; a user with no record is
-// code_invalid.
+// session ErrSessionRequired, then totpStepUp's refusals. The code is counted
+// and matched once, so a code used here is code_reused anywhere else.
 func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, code string) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	u, err := s.stepUpCodeUser(ctx, c, p)
 	if err != nil {
@@ -357,14 +355,33 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 	if sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
-	if !s.totpOn(r) {
-		return nil, ErrTOTPDisabled
-	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
 		return nil, err
 	}
-	return u, s.localAllowed(ctx, u)
+	return u, answer(s.totpStepUp(ctx, s.store, r, c, u))
+}
+
+// totpStepUp is the code's step-up admission of u from c under r, read
+// through tx, which StepUpCode and Methods.StepUp both ask: TOTP usable
+// (ErrTOTPDisabled), u local (ErrSSOOnly) and holding a record
+// (code_invalid) unlocked in c's trust context (method_locked). It answers a
+// refusal or a store error.
+func (s *Service) totpStepUp(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value and the request's Client
+	if !s.totpOn(r) {
+		return refuse(ErrTOTPDisabled)
+	}
+	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
+		return err
+	}
+	_, found, err := tx.TOTPByUserID(ctx, u.ID)
+	switch {
+	case err != nil:
+		return err
+	case !found:
+		return refuse(&CodeError{Reason: ReasonCodeInvalid})
+	}
+	return s.refuseLocked(ctx, tx, c, u, access.MethodTOTP, &CodeError{Reason: ReasonMethodLocked})
 }
 
 // resealOutcome is what one record's re-seal did.

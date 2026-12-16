@@ -217,7 +217,7 @@ func oidcProofCases() []proofCase {
 					return b.pendingRequest(t, "authOIDCLinkPending", jsonOf(t, accesshttp.PendingAttemptRequest{Attempt: at}))
 				},
 				call: func(ctx context.Context) error {
-					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at))
+					_, _, err := w.svc.LinkPendingOIDC(ctx, client(), p, httptest.NewRecorder(), b.goRequest(ctx), account.PendingAttempt(at))
 					return err
 				},
 			}

@@ -259,12 +259,11 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	return u, nil
 }
 
-// StepUpPasskeyBegin starts re-proving p's user with one of its passkeys under
-// the current relying party's ID, for a full session. A plain p is
-// access.ErrHTTPSRequired, passkeys off ErrPasskeysUnavailable, a dormant user
-// ErrSSOOnly, and a user holding no such passkey ErrNotFound. The ceremony
-// replaces the user's earlier step-up ceremony; while its list is full a
-// newcomer is a *ratelimit.RefusedError.
+// StepUpPasskeyBegin starts re-proving p's user at origin with one of its
+// passkeys under the current relying party's ID. A plain p is
+// access.ErrHTTPSRequired, any but a full session ErrSessionRequired, then
+// passkeyStepUp's refusals. The ceremony replaces the user's earlier step-up
+// ceremony; while its list is full a newcomer is a *ratelimit.RefusedError.
 func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -273,24 +272,15 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 	if sessErr := requireSession(p); sessErr != nil {
 		return PendingCeremony{}, sessErr
 	}
-	set, on := r.passkeyOps()
-	if !on {
-		return PendingCeremony{}, ErrPasskeysUnavailable
-	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
-		return PendingCeremony{}, modeErr
-	}
-	creds, err := s.storedPasskeys(ctx, u)
+	creds, err := s.passkeyStepUp(ctx, s.store, &r, u, origin)
 	if err != nil {
-		return PendingCeremony{}, err
+		return PendingCeremony{}, answer(err)
 	}
-	if creds = currentRP(creds, set.ID); len(creds) == 0 {
-		return PendingCeremony{}, ErrNotFound
-	}
+	set, _ := r.passkeyOps()
 	now := s.now()
 	options, ceremony, err := set.BeginReauthentication(u, creds, origin, now)
 	if err != nil {
@@ -356,6 +346,34 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	}
 	device := s.deviceCookie(u.ID, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
+}
+
+// passkeyStepUp is the passkey's step-up admission of u at page under r,
+// read through tx, which StepUpPasskeyBegin and Methods.StepUp both ask:
+// passkeys on (ErrPasskeysUnavailable), u local (ErrSSOOnly), holding a
+// passkey under the relying party's ID (ErrNotFound) and page an origin the
+// relying party accepts (its *access.OriginError). It answers those passkeys,
+// or a refusal or a store error.
+func (s *Service) passkeyStepUp(ctx context.Context, tx Tx, r *opRules, u *access.User, page access.Origin) ([]access.PasskeyCredential, error) {
+	set, on := r.passkeyOps()
+	if !on {
+		return nil, refuse(ErrPasskeysUnavailable)
+	}
+	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
+		return nil, err
+	}
+	stored, err := tx.PasskeysByUserID(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	creds := currentRP(stored, set.ID)
+	if len(creds) == 0 {
+		return nil, refuse(ErrNotFound)
+	}
+	if err := set.CheckOrigin(page); err != nil {
+		return nil, refuse(err)
+	}
+	return creds, nil
 }
 
 // stepUpHeldIn is a passkey step-up's check inside the Update that rotates

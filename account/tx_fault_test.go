@@ -268,7 +268,7 @@ func txScenarios() []txScenario {
 			p := w.recent(t, w.alice)
 			pending := linkCookie(t, w.svc, w.rig.identity(), p)
 			return func(ctx context.Context) error {
-				_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
+				_, _, err := w.svc.LinkPendingOIDC(ctx, localClient, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
 				return err
 			}, dormantLinkCheck(w, p.SessionID)
 		}},

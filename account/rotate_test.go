@@ -47,7 +47,7 @@ func TestRotationKeepsSession(t *testing.T) {
 		}},
 		{name: "oidc_pending_link", rotate: func(t *testing.T, p *pkFixture, rig *oidcRig, pr access.Principal) (account.Issued, error) {
 			pending := linkCookie(t, p.svc, rig.identity(), pr)
-			is, _, err := p.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(p.svc, pending))
+			is, _, err := p.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(p.svc, pending))
 			return is, err
 		}},
 		{name: "password_removal", rotate: func(t *testing.T, p *pkFixture, _ *oidcRig, pr access.Principal) (account.Issued, error) {

@@ -329,11 +329,11 @@ func TestMethodsRecoveryCode(t *testing.T) {
 	f := newSF(t, account.Rules{}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	pr := f.sessionPrincipal(t, u, time.Now())
-	if me, err := f.svc.Me(t.Context(), pr); err != nil || me.Methods.RecoveryCode {
+	if me, err := f.svc.Me(t.Context(), localClient, pr); err != nil || me.Methods.RecoveryCode {
 		t.Fatalf("Me = %t, %v; want recovery_code false with none held", me.Methods.RecoveryCode, err)
 	}
 	storeRecoveryCode(t, f.mem, u)
-	if me, err := f.svc.Me(t.Context(), pr); err != nil || !me.Methods.RecoveryCode {
+	if me, err := f.svc.Me(t.Context(), localClient, pr); err != nil || !me.Methods.RecoveryCode {
 		t.Errorf("Me = %t, %v; want recovery_code true", me.Methods.RecoveryCode, err)
 	}
 }

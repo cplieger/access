@@ -227,12 +227,12 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	me, err := f.svc.Me(t.Context(), pr)
+	me, err := f.svc.Me(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("Me: %v", err)
 	}
 	if me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
-		t.Errorf("Me methods: second_factor_held %t, password_step_up %t, want false and true", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword))
+		t.Errorf("Me methods: second_factor_held %t, step_up lists the password %t, want false and true", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword))
 	}
 	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	c := clientAt(2)
@@ -241,8 +241,8 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	pending(t, out, err, account.NextEnrol, access.MethodPasskey)
 }
 
-// TestMethodsSecondFactorHeld is MeResponse.methods.second_factor_held and
-// password_step_up.
+// TestMethodsSecondFactorHeld pins MeResponse.methods.second_factor_held and
+// whether step_up lists the password.
 func TestMethodsSecondFactorHeld(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -269,12 +269,12 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 			if tc.passkey {
 				addPasskey(t, f.mem, u, f.rp.ID())
 			}
-			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 			if err != nil {
 				t.Fatalf("Me: %v", err)
 			}
 			if me.Methods.SecondFactorHeld != tc.held || slices.Contains(me.Methods.StepUp, access.MethodPassword) != tc.passwordStep {
-				t.Errorf("second_factor_held %t, password_step_up %t, want %t and %t", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword), tc.held, tc.passwordStep)
+				t.Errorf("second_factor_held %t, step_up lists the password %t, want %t and %t", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword), tc.held, tc.passwordStep)
 			}
 		})
 	}
@@ -283,8 +283,8 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, f.rp.ID())
-		if me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now())); err != nil || slices.Contains(me.Methods.StepUp, access.MethodPassword) {
-			t.Errorf("Me = %v, password_step_up %t, want false for a user with no password", err, slices.Contains(me.Methods.StepUp, access.MethodPassword))
+		if me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now())); err != nil || slices.Contains(me.Methods.StepUp, access.MethodPassword) {
+			t.Errorf("Me = %v, step_up lists the password %t, want false for a user with no password", err, slices.Contains(me.Methods.StepUp, access.MethodPassword))
 		}
 	})
 }
@@ -654,7 +654,7 @@ func TestTicketsEnd(t *testing.T) {
 		f, rig, u, p := dormant(t, account.SSOForLinked, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		pending := linkCookie(t, f.svc, rig.identity(), pr)
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
 			t.Fatalf("LinkPendingOIDC: %v", err)
 		}
 		gone(t, f, p)
@@ -664,7 +664,7 @@ func TestTicketsEnd(t *testing.T) {
 		f, rig, u, p := dormant(t, account.SSOAlongside, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		pending := linkCookie(t, f.svc, rig.identity(), pr)
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
 			t.Fatalf("LinkPendingOIDC: %v", err)
 		}
 		if _, ok := account.TicketOf(f.svc, p.Ticket); !ok {

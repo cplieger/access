@@ -453,7 +453,7 @@ func TestPendingLinkRechecks(t *testing.T) {
 		cleared(t, f.svc, rec)
 		pr, _ := f.signedInVia(t, alice, access.MethodPassword)
 		rec = httptest.NewRecorder()
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie)); !errors.Is(err, account.ErrNotFound) {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie)); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("LinkPendingOIDC of another issuer's link = %v, want ErrNotFound", err)
 		}
 		cleared(t, f.svc, rec)

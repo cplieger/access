@@ -93,11 +93,11 @@ func TestPendingWriteNamesItsAttempt(t *testing.T) {
 		})
 		for name, attempt := range map[string]account.PendingAttempt{"stale": account.AttemptOf(f.svc, first), "none": ""} {
 			rec := httptest.NewRecorder()
-			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), second), attempt)
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, rec, pendingRequest(t.Context(), second), attempt)
 			refusedKept(t, f.svc, "a link of the "+name+" attempt", rec, err)
 			requireUnlinked(t, f, alice)
 		}
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second)); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), second), account.AttemptOf(f.svc, second)); err != nil {
 			t.Fatalf("a link of the current attempt = %v", err)
 		}
 		if got := storedUser(t, f.mem, alice.ID).OIDC; got != f.rig.identity() {

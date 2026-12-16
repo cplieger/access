@@ -208,7 +208,7 @@ func serveOIDCLinkPending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.p, c.w, c.r, attempt)
+	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.client, c.p, c.w, c.r, attempt)
 	if err != nil {
 		return err
 	}

@@ -162,6 +162,36 @@ func TestDeviceCookieOtherAccountUntrusted(t *testing.T) {
 	})
 }
 
+// TestTrustedIsAttemptsContext pins Trusted to the trust context Attempt
+// gives the same cookie, for every cookie Attempt tells apart.
+func TestTrustedIsAttemptsContext(t *testing.T) {
+	t.Parallel()
+	alice, bob := UserKey(1), UserKey(2)
+	l, clk := newTest(t, testConfig())
+	cookie := l.DeviceCookie(alice, access.Secret{})
+	for _, tc := range []struct {
+		name    string
+		acct    Account
+		cookie  access.Secret
+		advance time.Duration
+		want    bool
+	}{
+		{name: "its own account", acct: alice, cookie: cookie, want: true},
+		{name: "another account", acct: bob, cookie: cookie},
+		{name: "no cookie", acct: alice},
+		{name: "a name key", acct: NameKey("alice"), cookie: l.DeviceCookie(NameKey("alice"), access.Secret{})},
+		{name: "expired", acct: alice, cookie: cookie, advance: deviceLifetime + time.Second},
+	} {
+		clk.advance(tc.advance)
+		got := l.Trusted(tc.acct, tc.cookie)
+		r := admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: tc.acct, Device: tc.cookie})
+		if got != tc.want || r.Trusted() != tc.want {
+			t.Errorf("%s: Trusted = %t, Attempt trusted = %t, want %t", tc.name, got, r.Trusted(), tc.want)
+		}
+		r.Cancel()
+	}
+}
+
 // TestDevicePayload pins the sealed format, the account's digest then the
 // device ID, so a cookie binds one device to one account and carries
 // nothing else (OWASP, "Slow Down Online Guessing Attacks with Device

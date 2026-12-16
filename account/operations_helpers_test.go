@@ -604,8 +604,13 @@ func publicOperations() []operation {
 			}, want: none}
 		}},
 		{name: "OIDCStartStepUp", class: classSession, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(context.Context) error {
-				_, err := w.svc.OIDCStartStepUp(w.client, p, httptest.NewRecorder(), startRequest(t), "/settings")
+			if p.User != nil {
+				if u, found, _ := w.mem.UserByID(t.Context(), p.User.ID); found && u.OIDC.IsZero() {
+					linkIdentity(t, w.mem, u, access.OIDCIdentity{Issuer: oidcIssuer, Subject: "step-up-" + u.Username})
+				}
+			}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.OIDCStartStepUp(w.client, p, httptest.NewRecorder(), startRequest(t).WithContext(ctx), "/settings")
 				return err
 			}, want: none}
 		}},
@@ -754,10 +759,13 @@ func signedIn(in account.SignedIn, m access.Method) account.Event {
 func sessionOperations() []operation {
 	return []operation{
 		{name: "Me", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Me(ctx, p); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error { _, err := w.svc.Me(ctx, w.client, p); return err }, want: none}
 		}},
 		{name: "UpdateProfile", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.UpdateProfile(ctx, p, "Display Name"); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error {
+				_, err := w.svc.UpdateProfile(ctx, w.client, p, "Display Name")
+				return err
+			}, want: none}
 		}},
 		{name: "StepUpPassword", class: classSession, transport: plainRefused, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{
@@ -966,7 +974,7 @@ func recentOperations() []operation {
 			pending := linkCookie(t, w.svc, access.OIDCIdentity{Issuer: oidcIssuer, Subject: w.name("pending-")}, p)
 			return opCall{
 				run: func(ctx context.Context) error {
-					_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
+					_, _, err := w.svc.LinkPendingOIDC(ctx, w.client, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
 					return err
 				},
 				want: events(account.Event{Kind: account.EventOIDCLinked, UserID: u.ID, Actor: actorOf(p)}),

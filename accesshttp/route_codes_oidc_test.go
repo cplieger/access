@@ -424,9 +424,13 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 		e.useIdP(t, accesstest.IdPOptions{}, nil)
 		return signInStart(t, e.route(t, signIn), "/"+strings.Repeat("a", 512))
 	}}
-	for _, route := range []string{"authOIDCStartLink", "authOIDCStartStepUp"} {
+	const stepUp = "authOIDCStartStepUp"
+	for _, route := range []string{"authOIDCStartLink", stepUp} {
 		start := func(t *testing.T, e *env, body string) *http.Request {
 			b := e.signedInBrowser(t, "alice")
+			if route == stepUp {
+				e.linkUser(t, "alice", idpIdentity(testIssuer))
+			}
 			return b.with(request(e.route(t, route), body))
 		}
 		out[scenarioKey{route, access.CodeInvalidBody}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
@@ -442,7 +446,18 @@ func addStartScenarios(out map[scenarioKey]scenario) {
 			e.shutdown(t)
 			return r
 		}}
+		if route == stepUp {
+			out[scenarioKey{route, access.CodeSessionExpired}] = scenario{opts: vanishes, arrange: func(t *testing.T, e *env) *http.Request {
+				e.useIdP(t, accesstest.IdPOptions{}, nil)
+				return start(t, e, jsonBody(t, RedirectRequest{}))
+			}}
+		}
 	}
+	out[scenarioKey{stepUp, access.CodeNotFound}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.useIdP(t, accesstest.IdPOptions{}, nil)
+		b := e.signedInBrowser(t, "alice")
+		return b.with(request(e.route(t, stepUp), jsonBody(t, RedirectRequest{})))
+	}}
 	const confirm = "authOIDCStartConfirm"
 	// confirmPost is the confirm start's post, holding the pending cookie
 	// of a sign-in at e's IdP when withPending.

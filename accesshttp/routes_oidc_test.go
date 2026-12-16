@@ -249,6 +249,7 @@ func TestCallbackRedirects(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			b := e.signedInBrowser(t, "alice")
+			e.linkUser(t, "alice", idpIdentity(testIssuer))
 			rt := e.route(t, route)
 			w := b.send(rt, request(rt, jsonBody(t, RedirectRequest{Redirect: "/" + strings.Repeat("a", 512)})))
 			errs := e.errs.all()

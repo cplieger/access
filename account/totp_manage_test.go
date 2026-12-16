@@ -400,7 +400,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
 			t.Error("the guard's refusal counted the code")
 		}
-		me, err := f.svc.Me(t.Context(), pr)
+		me, err := f.svc.Me(t.Context(), localClient, pr)
 		if err != nil || me.Methods.TOTP.Removable || !me.Methods.TOTP.Usable {
 			t.Errorf("Me totp = %+v, %v; want usable and not removable", me.Methods.TOTP, err)
 		}
@@ -768,7 +768,7 @@ func TestMeTOTP(t *testing.T) {
 			if tc.stale {
 				addPasskey(t, f.mem, u, "old.example.com")
 			}
-			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 			if err != nil {
 				t.Fatalf("Me = %v", err)
 			}

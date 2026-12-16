@@ -85,7 +85,7 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Authenticate: %v", err)
 			}
-			me, err := p.svc.Me(t.Context(), pr)
+			me, err := p.svc.Me(t.Context(), localClient, pr)
 			if err != nil {
 				t.Fatalf("Me = %v", err)
 			}
@@ -153,7 +153,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 		name string
 	}{
 		{name: "password_sign_in", run: func() error { _, err := p.step1(t.Context(), localClient, "alice", goodPassword); return err }},
-		{name: "me", run: func() error { _, err := p.svc.Me(t.Context(), pr); return err }},
+		{name: "me", run: func() error { _, err := p.svc.Me(t.Context(), localClient, pr); return err }},
 		{name: "state", run: func() error { _, err := p.svc.State(t.Context(), localClient); return err }},
 		{name: "signals", run: func() error { _, err := p.svc.WebAuthnSignals(t.Context(), pr); return err }},
 		{name: "passkey_sign_in_begin", run: func() (err error) {

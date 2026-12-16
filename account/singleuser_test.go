@@ -593,7 +593,7 @@ func rowSSOMode(t *testing.T, ap appPolicy) {
 // the kept declaration.
 func rowSingleUser(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
-	if me, err := w.svc.Me(t.Context(), w.ownerP); err != nil || me.SingleUser != ap.single {
+	if me, err := w.svc.Me(t.Context(), localClient, w.ownerP); err != nil || me.SingleUser != ap.single {
 		t.Errorf("Me.SingleUser = %t, %v; want %t", me.SingleUser, err, ap.single)
 	}
 }

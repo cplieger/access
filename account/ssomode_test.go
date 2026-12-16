@@ -209,7 +209,7 @@ func TestSSOModeSessionRefusals(t *testing.T) {
 			storeMode(t, f.mem, account.SSOForLinked)
 			pr, _ := f.signedInVia(t, u, access.MethodOIDC)
 			want := func(err error) bool { return errors.Is(err, account.ErrSSOOnly) != owner }
-			me, err := f.svc.Me(t.Context(), pr)
+			me, err := f.svc.Me(t.Context(), localClient, pr)
 			if err != nil || me.SSOOnly == owner {
 				t.Errorf("Me = SSOOnly %t, %v; want %t", me.SSOOnly, err, !owner)
 			}
@@ -996,7 +996,7 @@ func TestLinkUnderMode(t *testing.T) {
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
 			pr, _ := f.principalOf(t, &sess)
 			cookie := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
-			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		},
 	}

@@ -2459,7 +2459,8 @@
       {
         "code": "auth_session_expired",
         "reasons": [
-          ""
+          "",
+          "session_gone"
         ],
         "open": false
       },
@@ -2550,6 +2551,13 @@
         "reasons": [
           "",
           "oidc_multi_factor_unset"
+        ],
+        "open": false
+      },
+      {
+        "code": "not_found",
+        "reasons": [
+          ""
         ],
         "open": false
       },

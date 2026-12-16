@@ -13,22 +13,20 @@ vi.mock("./navigate.js", () => ({ assign: vi.fn() }));
 
 const ACTION = "POST /api/auth/sessions/revoke-others";
 const ME = "GET /api/auth/me";
-const STATE = "GET /api/auth/state";
 const recent = refusal(403, "auth_recent_auth_required");
 const noContent: Answer = { status: 204 };
 const me: Answer = { status: 200, body: fixture("MeResponse") };
-// The fixture's https_required lists oidc, which would hide single sign-on.
-const stateWith = (o: Record<string, unknown> = {}): Answer => {
-  const body = fixture("StateResponse");
-  return { status: 200, body: { ...(isObject(body) ? body : {}), https_required: [], ...o } };
-};
-const state = stateWith();
 const request: Answer = {
   status: 200,
   body: { ceremony: "c-get", public_key: { challenge: "Y2g" } },
 };
 
 forbidStorage();
+
+/** The body of the request s received at route, the method and the path with its query. */
+function bodySentTo(s: FakeServer, route: string): unknown {
+  return s.sent.find((x) => x.route === route)?.body;
+}
 
 beforeEach(() => {
   vi.stubGlobal("PublicKeyCredential", {});
@@ -81,13 +79,12 @@ describe("withStepUp: password", () => {
     const s = fakeServer({
       [ACTION]: [recent, noContent],
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/password": noContent,
     });
     const out = await run(s, { prompt, password: () => Promise.resolve("hunter22") });
     expect(out).toMatchObject({ kind: "done", result: { ok: true, status: 204 } });
-    expect(routes(s)).toEqual([ACTION, ME, STATE, "POST /api/auth/stepup/password", ACTION]);
-    expect(s.sent[3]?.body).toEqual({ password: "hunter22" });
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/password", ACTION]);
+    expect(bodySentTo(s, "POST /api/auth/stepup/password")).toEqual({ password: "hunter22" });
     const view = fixture("MeResponse");
     expect(prompt).toHaveBeenCalledExactlyOnceWith(isObject(view) ? view["methods"] : undefined, [
       "password",
@@ -101,7 +98,6 @@ describe("withStepUp: password", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/password": noContent,
     });
     const out = await run(s, {
@@ -112,20 +108,19 @@ describe("withStepUp: password", () => {
       kind: "done",
       result: { ok: false, code: "auth_recent_auth_required" },
     });
-    expect(routes(s)).toEqual([ACTION, ME, STATE, "POST /api/auth/stepup/password", ACTION]);
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/password", ACTION]);
   });
 
   it("is cancelled when the user gives no password", async () => {
-    const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state });
+    const s = fakeServer({ [ACTION]: recent, [ME]: me });
     expect(await run(s, { prompt: choose("password") })).toEqual({ kind: "cancelled" });
-    expect(routes(s)).toEqual([ACTION, ME, STATE]);
+    expect(routes(s)).toEqual([ACTION, ME]);
   });
 
   it("fails without a retry when the password is refused", async () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/password": refusal(401, "auth_invalid_credentials"),
     });
     const out = await run(s, {
@@ -136,7 +131,7 @@ describe("withStepUp: password", () => {
       kind: "step-up-failed",
       error: { ok: false, status: 401, code: "auth_invalid_credentials" },
     });
-    expect(routes(s)).toEqual([ACTION, ME, STATE, "POST /api/auth/stepup/password"]);
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/password"]);
   });
 });
 
@@ -157,31 +152,29 @@ describe("withStepUp: code", () => {
     const s = fakeServer({
       [ACTION]: [recent, noContent],
       [ME]: me,
-      [STATE]: state,
       [STEP]: noContent,
     });
     const out = await run(s, { prompt: choose("totp"), code: () => Promise.resolve("123456") });
     expect(out).toMatchObject({ kind: "done", result: { ok: true, status: 204 } });
-    expect(routes(s)).toEqual([ACTION, ME, STATE, STEP, ACTION]);
-    expect(s.sent[3]?.body).toEqual({ code: "123456" });
+    expect(routes(s)).toEqual([ACTION, ME, STEP, ACTION]);
+    expect(bodySentTo(s, STEP)).toEqual({ code: "123456" });
   });
 
   it("is cancelled when the user gives no code", async () => {
-    const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state });
+    const s = fakeServer({ [ACTION]: recent, [ME]: me });
     expect(await run(s, { prompt: choose("totp") })).toEqual({ kind: "cancelled" });
-    expect(routes(s)).toEqual([ACTION, ME, STATE]);
+    expect(routes(s)).toEqual([ACTION, ME]);
   });
 
   it("fails without a retry when the code is refused", async () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       [STEP]: refusal(401, "auth_code_invalid", "code_reused"),
     });
     const out = await run(s, { prompt: choose("totp"), code: () => Promise.resolve("123456") });
     expect(out).toMatchObject({ kind: "step-up-failed", error: { code: "auth_code_invalid" } });
-    expect(routes(s)).toEqual([ACTION, ME, STATE, STEP]);
+    expect(routes(s)).toEqual([ACTION, ME, STEP]);
   });
 });
 
@@ -198,7 +191,6 @@ describe("withStepUp: what it offers", () => {
       const s = fakeServer({
         [ACTION]: recent,
         [ME]: meWith(passwordStepUp, totpUsable),
-        [STATE]: state,
       });
       await run(s, { prompt });
       expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), offered);
@@ -213,7 +205,6 @@ describe("withStepUp: what it offers", () => {
       const s = fakeServer({
         [ACTION]: recent,
         [ME]: meWith(passwordStepUp, totpUsable),
-        [STATE]: state,
       });
       const out = await run(s, {
         prompt: choose(choice),
@@ -221,7 +212,7 @@ describe("withStepUp: what it offers", () => {
         code: () => Promise.resolve("123456"),
       });
       expect(out).toEqual({ kind: "cancelled" });
-      expect(routes(s)).toEqual([ACTION, ME, STATE]);
+      expect(routes(s)).toEqual([ACTION, ME]);
     });
   }
 });
@@ -237,17 +228,17 @@ describe("withStepUp: a full sign-in", () => {
   for (const [passwordStepUp, offered] of cases) {
     it(`offers ${offered.join(", ")} and no code with the password ${String(passwordStepUp)} in step_up`, async () => {
       const prompt = choose("cancel");
-      const s = fakeServer({ [ACTION]: full, [ME]: meWith(passwordStepUp, true), [STATE]: state });
+      const s = fakeServer({ [ACTION]: full, [ME]: meWith(passwordStepUp, true) });
       await run(s, { prompt });
       expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), offered);
     });
   }
 
   it("answers a code choice cancelled, with no request", async () => {
-    const s = fakeServer({ [ACTION]: full, [ME]: meWith(true, true), [STATE]: state });
+    const s = fakeServer({ [ACTION]: full, [ME]: meWith(true, true) });
     const out = await run(s, { prompt: choose("totp"), code: () => Promise.resolve("123456") });
     expect(out).toEqual({ kind: "cancelled" });
-    expect(routes(s)).toEqual([ACTION, ME, STATE]);
+    expect(routes(s)).toEqual([ACTION, ME]);
   });
 
   it("steps up with a passkey and retries the action once", async () => {
@@ -255,7 +246,6 @@ describe("withStepUp: a full sign-in", () => {
     const s = fakeServer({
       [ACTION]: [full, noContent],
       [ME]: meWith(false, true),
-      [STATE]: state,
       "POST /api/auth/stepup/passkey/begin": request,
       "POST /api/auth/stepup/passkey/finish": noContent,
     });
@@ -264,7 +254,6 @@ describe("withStepUp: a full sign-in", () => {
     expect(routes(s)).toEqual([
       ACTION,
       ME,
-      STATE,
       "POST /api/auth/stepup/passkey/begin",
       "POST /api/auth/stepup/passkey/finish",
       ACTION,
@@ -278,7 +267,6 @@ describe("withStepUp: passkey", () => {
     const s = fakeServer({
       [ACTION]: [recent, noContent],
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/passkey/begin": request,
       "POST /api/auth/stepup/passkey/finish": noContent,
     });
@@ -287,7 +275,6 @@ describe("withStepUp: passkey", () => {
     expect(routes(s)).toEqual([
       ACTION,
       ME,
-      STATE,
       "POST /api/auth/stepup/passkey/begin",
       "POST /api/auth/stepup/passkey/finish",
       ACTION,
@@ -301,11 +288,10 @@ describe("withStepUp: passkey", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/passkey/begin": request,
     });
     expect(await run(s, { prompt: choose("passkey") })).toEqual({ kind: "cancelled" });
-    expect(routes(s)).toEqual([ACTION, ME, STATE, "POST /api/auth/stepup/passkey/begin"]);
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/passkey/begin"]);
   });
 
   it("fails with the ceremony's outcome and no retry", async () => {
@@ -313,7 +299,6 @@ describe("withStepUp: passkey", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/passkey/begin": request,
       "POST /api/auth/stepup/passkey/finish": refusal(401, "auth_assertion_failed"),
     });
@@ -335,7 +320,7 @@ describe("withStepUp: OIDC", () => {
 
   it("starts with the redirect option, navigates to the IdP and never re-runs the action", async () => {
     const navigate = vi.fn();
-    const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state, [START]: start });
+    const s = fakeServer({ [ACTION]: recent, [ME]: me, [START]: start });
     const out = await run(s, {
       prompt: choose("oidc"),
       redirect: "/security?continue=n",
@@ -343,8 +328,8 @@ describe("withStepUp: OIDC", () => {
     });
     expect(out).toEqual({ kind: "redirecting" });
     expect(navigate).toHaveBeenCalledExactlyOnceWith(url);
-    expect(routes(s)).toEqual([ACTION, ME, STATE, START]);
-    expect(s.sent[3]?.body).toEqual({ redirect: "/security?continue=n" });
+    expect(routes(s)).toEqual([ACTION, ME, START]);
+    expect(bodySentTo(s, START)).toEqual({ redirect: "/security?continue=n" });
   });
 
   const defaults: readonly (readonly [string, string, string])[] = [
@@ -355,9 +340,9 @@ describe("withStepUp: OIDC", () => {
   for (const [what, at, want] of defaults) {
     it(`defaults the redirect to ${what}, within 512 UTF-8 bytes`, async () => {
       history.replaceState(history.state, "", at);
-      const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state, [START]: start });
+      const s = fakeServer({ [ACTION]: recent, [ME]: me, [START]: start });
       await run(s, { prompt: choose("oidc"), navigate: vi.fn() });
-      expect(s.sent[3]?.body).toEqual({
+      expect(bodySentTo(s, START)).toEqual({
         redirect: want === "path+query" ? location.pathname + location.search : want,
       });
       if (want === "path+query") {
@@ -371,7 +356,6 @@ describe("withStepUp: OIDC", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       [START]: refusal(400, "invalid_body", "redirect_too_long"),
     });
     const out = await run(s, { prompt: choose("oidc"), navigate });
@@ -381,7 +365,7 @@ describe("withStepUp: OIDC", () => {
 
   it("navigates with location.assign by default", async () => {
     history.replaceState(history.state, "", "/security");
-    const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state, [START]: start });
+    const s = fakeServer({ [ACTION]: recent, [ME]: me, [START]: start });
     const out = await withStepUp(s.client, () => s.client.revokeOtherSessions(), {
       prompt: choose("oidc"),
       password: () => Promise.resolve(null),
@@ -389,15 +373,15 @@ describe("withStepUp: OIDC", () => {
     });
     expect(out).toEqual({ kind: "redirecting" });
     expect(assign).toHaveBeenCalledExactlyOnceWith(url);
-    expect(s.sent[3]?.body).toEqual({ redirect: "/security" });
+    expect(bodySentTo(s, START)).toEqual({ redirect: "/security" });
   });
 });
 
 describe("withStepUp: no step-up", () => {
   it("is cancelled when the prompt cancels", async () => {
-    const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state });
+    const s = fakeServer({ [ACTION]: recent, [ME]: me });
     expect(await run(s, { prompt: choose("cancel") })).toEqual({ kind: "cancelled" });
-    expect(routes(s)).toEqual([ACTION, ME, STATE]);
+    expect(routes(s)).toEqual([ACTION, ME]);
   });
 
   it("fails without a prompt when the account's methods cannot be read", async () => {
@@ -405,7 +389,6 @@ describe("withStepUp: no step-up", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: refusal(503, "accounts_unavailable"),
-      [STATE]: state,
     });
     expect(await run(s, { prompt })).toMatchObject({
       kind: "step-up-failed",
@@ -431,23 +414,22 @@ describe("withStepUp: the passkey signal", () => {
     const s = fakeServer({
       [ACTION]: recent,
       [ME]: me,
-      [STATE]: state,
       "POST /api/auth/stepup/passkey/begin": request,
     });
     expect(await run(s, { prompt: choose("passkey"), signal: abort.signal })).toEqual({
       kind: "cancelled",
     });
     expect((get.mock.calls[0]?.[0] as CredentialRequestOptions).signal).toBe(abort.signal);
-    expect(routes(s)).toEqual([ACTION, ME, STATE, "POST /api/auth/stepup/passkey/begin"]);
+    expect(routes(s)).toEqual([ACTION, ME, "POST /api/auth/stepup/passkey/begin"]);
   });
 
   it("sends no begin for a signal already aborted", async () => {
     const get = vi.spyOn(navigator.credentials, "get");
-    const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: state });
+    const s = fakeServer({ [ACTION]: recent, [ME]: me });
     const out = await run(s, { prompt: choose("passkey"), signal: AbortSignal.abort() });
     expect(out).toEqual({ kind: "cancelled" });
     expect(get).not.toHaveBeenCalled();
-    expect(routes(s)).toEqual([ACTION, ME, STATE]);
+    expect(routes(s)).toEqual([ACTION, ME]);
   });
 });
 
@@ -466,7 +448,7 @@ describe("withStepUp: an app's own action", () => {
 
   it("offers no code for a full_sign_in reason its body carries", async () => {
     const prompt = choose("cancel");
-    const s = fakeServer({ [ME]: me, [STATE]: state });
+    const s = fakeServer({ [ME]: me });
     await withStepUp(s.client, own("full_sign_in"), {
       prompt,
       password: () => Promise.resolve(null),
@@ -493,8 +475,7 @@ describe("withStepUp: an app's own action", () => {
   });
 });
 
-// The server's step_up decides every method; a passkey is offered only where the server's
-// host-qualified state offers one too.
+// The server's step_up decides every method for this page; withStepUp reads nothing else.
 describe("withStepUp: the methods the account can use here", () => {
   const view = fixture("MeResponse");
   const meMethods = (m: Record<string, unknown>): Answer => {
@@ -504,46 +485,29 @@ describe("withStepUp: the methods the account can use here", () => {
       body: { ...(isObject(view) ? view : {}), methods: { ...methods, ...m } },
     };
   };
-  const cases: readonly (readonly [string, Answer, Answer, readonly string[]])[] = [
-    ["passkeys off on this host", me, stateWith({ passkeys: false }), ["password", "oidc", "totp"]],
+  const cases: readonly (readonly [string, Answer, readonly string[]])[] = [
     [
       "a step_up without a passkey",
       meMethods({ step_up: ["password", "oidc", "totp"] }),
-      state,
       ["password", "oidc", "totp"],
     ],
-    ["a step_up of single sign-on only", meMethods({ step_up: ["oidc"] }), state, ["oidc"]],
+    ["a step_up of single sign-on only", meMethods({ step_up: ["oidc"] }), ["oidc"]],
+    ["an empty step_up", meMethods({ step_up: [] }), []],
   ];
-  for (const [what, meAnswer, stateAnswer, offered] of cases) {
-    it(`offers ${offered.join(", ")} with ${what}`, async () => {
+  for (const [what, meAnswer, offered] of cases) {
+    it(`offers ${offered.join(", ") || "nothing"} with ${what}`, async () => {
       const prompt = choose("cancel");
-      const s = fakeServer({ [ACTION]: recent, [ME]: meAnswer, [STATE]: stateAnswer });
+      const s = fakeServer({ [ACTION]: recent, [ME]: meAnswer });
       await run(s, { prompt });
       expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), offered);
     });
   }
 
-  it("reads no state when step_up lists no passkey", async () => {
+  it("offers a passkey step_up lists with no state read, as under a mount without authState", async () => {
     const prompt = choose("cancel");
-    const s = fakeServer({ [ACTION]: recent, [ME]: meMethods({ step_up: ["password", "totp"] }) });
+    const s = fakeServer({ [ACTION]: recent, [ME]: meMethods({ step_up: ["passkey", "totp"] }) });
     await run(s, { prompt });
-    expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), ["password", "totp"]);
+    expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), ["passkey", "totp"]);
     expect(routes(s)).toEqual([ACTION, ME]);
   });
-
-  for (const [what, answer] of [
-    ["a mount without authState", refusal(404, "not_found")],
-    ["accounts unavailable", refusal(503, "accounts_unavailable")],
-  ] as const) {
-    it(`offers every method but the passkey when the state cannot be read: ${what}`, async () => {
-      const prompt = choose("cancel");
-      const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: answer });
-      await run(s, { prompt });
-      expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
-        "password",
-        "oidc",
-        "totp",
-      ]);
-    });
-  }
 });

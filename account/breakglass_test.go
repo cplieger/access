@@ -399,7 +399,7 @@ func TestOwnerTOTPRemovableReadsBreakGlass(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, secondFactorRule(true), pwOptions{})
 			h := storeHolding(t, f, "root", true, tc.holds...)
-			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, h.u, time.Now()))
+			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()))
 			if err != nil || me.Methods.TOTP.Removable != tc.want {
 				t.Errorf("Me().Methods.TOTP.Removable = %t, %v; want %t", me.Methods.TOTP.Removable, err, tc.want)
 			}

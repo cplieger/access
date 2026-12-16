@@ -121,8 +121,8 @@ func TestStepUpPassword(t *testing.T) {
 		if err != nil && err.Error() != account.ErrInvalidCredentials.Error() {
 			t.Errorf("locked step-up text = %q, want the sentinel's %q", err, account.ErrInvalidCredentials)
 		}
-		if got := p.counted.zeroCompared(); got != zero+1 {
-			t.Errorf("zero-hash comparisons = %d, want %d: a locked record compares against the zero hash", got, zero+1)
+		if got := p.counted.zeroCompared(); got != zero {
+			t.Errorf("zero-hash comparisons = %d, want %d: the admission refuses a locked record before any comparison", got, zero)
 		}
 	})
 	t.Run("not_a_session", func(t *testing.T) {

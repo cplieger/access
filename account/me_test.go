@@ -18,7 +18,10 @@ func TestMeLocks(t *testing.T) {
 	p := newPK(t, pwOptions{})
 	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-	me, err := p.svc.Me(t.Context(), pr)
+	trusted := localClient
+	trusted.Device = p.deviceCookie(t, localClient, "alice", goodPassword)
+	signedIn := len(p.events.all())
+	me, err := p.svc.Me(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}
@@ -27,7 +30,7 @@ func TestMeLocks(t *testing.T) {
 		t.Errorf("Me with no lock = %+v, want alice with a password, no passkey, no lock", me)
 	}
 	p.failN(t, clientAt(1), "alice", 1)
-	if me, err = p.svc.Me(t.Context(), pr); err != nil {
+	if me, err = p.svc.Me(t.Context(), localClient, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
 	if !methodsEqual(me.Methods, want) {
@@ -38,16 +41,23 @@ func TestMeLocks(t *testing.T) {
 	}
 	p.failN(t, clientAt(1), "alice", account.FailureCap-1)
 	untrusted, _ := record(t, p.mem, p.svc, "alice", false)
-	if me, err = p.svc.Me(t.Context(), pr); err != nil {
+	if me, err = p.svc.Me(t.Context(), localClient, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
 	want.PasskeyCount = 1
 	want.Locks = []account.MethodLock{{Method: access.MethodPassword, Untrusted: true}}
+	want.StepUp = []access.Method{}
 	if !methodsEqual(me.Methods, want) {
 		t.Errorf("Me.Methods with the untrusted context locked = %+v, want %+v", me.Methods, want)
 	}
+	if me, err = p.svc.Me(t.Context(), trusted, pr); err != nil {
+		t.Fatalf("Me = %v", err)
+	}
+	if !slices.Equal(me.Methods.StepUp, []access.Method{access.MethodPassword}) {
+		t.Errorf("StepUp from a trusted device with the untrusted context locked = %v, want the password", me.Methods.StepUp)
+	}
 	seedLock(t, p.mem, p.svc, "alice", true, true)
-	if me, err = p.svc.Me(t.Context(), pr); err != nil {
+	if me, err = p.svc.Me(t.Context(), trusted, pr); err != nil {
 		t.Fatalf("Me = %v", err)
 	}
 	want.Locks = []account.MethodLock{{Method: access.MethodPassword, Untrusted: true, Trusted: true}}
@@ -57,8 +67,8 @@ func TestMeLocks(t *testing.T) {
 	if rec, _ := record(t, p.mem, p.svc, "alice", false); rec != untrusted {
 		t.Errorf("record after Me = %+v, want %+v unchanged: Me writes nothing", rec, untrusted)
 	}
-	if got := p.events.all(); len(got) != 0 {
-		t.Errorf("events = %v, want none", got)
+	if got := p.events.all(); len(got) != signedIn {
+		t.Errorf("events = %v, want only the trusted device's sign-in: Me records none", got)
 	}
 }
 
@@ -72,7 +82,7 @@ func TestMeMethods(t *testing.T) {
 	}
 	me := func(t *testing.T, f *fixture, u *access.User) account.Me {
 		t.Helper()
-		m, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+		m, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 		if err != nil {
 			t.Fatalf("Me = %v", err)
 		}
@@ -110,7 +120,7 @@ func TestMePasswordLoginDisabled(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{rules: func() account.Rules { return account.Rules{DisablePasswordLogin: true} }})
 	u := mustUser(t, f.mem, "alice", access.RoleUser)
-	me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+	me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}
@@ -127,7 +137,7 @@ func TestMeRefuses(t *testing.T) {
 		"key":    f.keyPrincipal(t, u, "read"),
 		"bypass": f.bypassPrincipal(t),
 	} {
-		if _, err := f.svc.Me(t.Context(), pr); !errors.Is(err, account.ErrSessionRequired) {
+		if _, err := f.svc.Me(t.Context(), localClient, pr); !errors.Is(err, account.ErrSessionRequired) {
 			t.Errorf("Me(%s) = %v, want ErrSessionRequired", name, err)
 		}
 	}
@@ -135,7 +145,7 @@ func TestMeRefuses(t *testing.T) {
 	if err := f.mem.DeleteUser(t.Context(), u.ID); err != nil {
 		t.Fatalf("DeleteUser: %v", err)
 	}
-	if _, err := f.svc.Me(t.Context(), pr); !errors.Is(err, account.ErrSessionGone) {
+	if _, err := f.svc.Me(t.Context(), localClient, pr); !errors.Is(err, account.ErrSessionGone) {
 		t.Errorf("Me for a user deleted since its principal = %v, want ErrSessionGone", err)
 	}
 }
@@ -153,7 +163,7 @@ func TestMeCurrentSessionCapped(t *testing.T) {
 	}
 	pr, _ := f.principalOf(t, sess)
 	stored := storedSession(t, f.mem, u.ID, sess.ID)
-	me, err := f.svc.Me(t.Context(), pr)
+	me, err := f.svc.Me(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}
@@ -198,7 +208,7 @@ func TestMeStepUp(t *testing.T) {
 	pr, _ := p.signedInVia(t, u, access.MethodPassword)
 	check := func(what string, want bool, beginErr error) {
 		t.Helper()
-		me, err := p.svc.Me(t.Context(), pr)
+		me, err := p.svc.Me(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("Me = %v", err)
 		}

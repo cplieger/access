@@ -18,9 +18,8 @@ function isStepUpMethod(m: string): m is StepUpMethod {
 
 /**
  * Asks the user how to re-authenticate, given the methods the account holds and what withStepUp
- * offers: what methods.step_up lists, a passkey only where state().passkeys also holds, and the
- * code never for a full_sign_in refusal. A choice outside offered is answered cancelled, with no
- * request.
+ * offers: what methods.step_up lists for this page, and the code never for a full_sign_in refusal.
+ * A choice outside offered is answered cancelled, with no request.
  */
 export type StepUpPrompt = (
   methods: MeResponse["methods"],
@@ -98,13 +97,9 @@ export async function withStepUp<T>(
     return { kind: "step-up-failed", error: me };
   }
   const { methods } = me.data;
-  // The relying party decides the page's origin, which only state() reads: a page where it
-  // cannot be read, as under a mount without authState, offers no passkey.
-  const passkeyHere =
-    methods.step_up.includes("passkey") && (await c.state().then((s) => s.ok && s.data.passkeys));
   const offered = methods.step_up
     .filter(isStepUpMethod)
-    .filter((m) => (m !== "passkey" || passkeyHere) && (m !== "totp" || reason === undefined));
+    .filter((m) => m !== "totp" || reason === undefined);
   const choice = await o.prompt(methods, offered);
   if (choice !== "cancel" && !offered.includes(choice)) {
     return { kind: "cancelled" };

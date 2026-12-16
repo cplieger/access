@@ -49,6 +49,13 @@ func (l *Limiter) DeviceCookie(acct Account, presented access.Secret) access.Sec
 	return l.sealDevice(acct, id, now)
 }
 
+// Trusted reports whether presented is a device cookie Attempt counts in
+// acct's device bucket: the trust context of acct's attempts from it.
+func (l *Limiter) Trusted(acct Account, presented access.Secret) bool {
+	_, ok := l.openDevice(acct, presented, l.now())
+	return ok
+}
+
 // openDevice returns the device ID of presented when acct is a UserKey and
 // presented is a device cookie sealed for it and unexpired at now.
 func (l *Limiter) openDevice(acct Account, presented access.Secret, now time.Time) (id deviceID, ok bool) {

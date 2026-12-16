@@ -142,7 +142,7 @@ func TestPendingLinkSession(t *testing.T) {
 		_, left, err := createPending(t, f.svc, in, pending, "carol")
 		requirePendingEnded(t, "a creation after a sign-in", left, err)
 		rec := httptest.NewRecorder()
-		_, _, err = f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending))
+		_, _, err = f.svc.LinkPendingOIDC(t.Context(), localClient, pr, rec, pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending))
 		requirePendingEnded(t, "a link after a sign-in", pendingCookieOf(f.svc, rec), err)
 		requireUnlinked(t, f, alice)
 		if _, found, err := f.mem.UserByUsername(t.Context(), "carol"); err != nil || found {

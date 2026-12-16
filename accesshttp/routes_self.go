@@ -10,7 +10,7 @@ import (
 )
 
 func serveMe(h *Handler, c *call) error {
-	me, err := h.acct.Me(c.r.Context(), c.p)
+	me, err := h.acct.Me(c.r.Context(), c.client, c.p)
 	if err != nil {
 		return err
 	}
@@ -23,7 +23,7 @@ func serveProfile(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	me, err := h.acct.UpdateProfile(c.r.Context(), c.p, req.DisplayName)
+	me, err := h.acct.UpdateProfile(c.r.Context(), c.client, c.p, req.DisplayName)
 	if err != nil {
 		return err
 	}

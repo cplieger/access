@@ -237,7 +237,7 @@ func TestUpdateProfile(t *testing.T) {
 	u := mustUser(t, f.mem, "alice", access.RoleUser)
 	pr := f.sessionPrincipal(t, u, time.Now())
 	name := strings.Repeat("ü", 128)
-	got, err := f.svc.UpdateProfile(t.Context(), pr, name)
+	got, err := f.svc.UpdateProfile(t.Context(), localClient, pr, name)
 	if err != nil {
 		t.Fatalf("UpdateProfile = %v", err)
 	}
@@ -257,7 +257,7 @@ func TestUpdateProfile(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var textErr *account.TextError
-			if _, err := f.svc.UpdateProfile(t.Context(), pr, tc.in); !errors.As(err, &textErr) || *textErr != (account.TextError{Field: "display_name", Reason: tc.reason, MaxRunes: tc.maxRunes}) {
+			if _, err := f.svc.UpdateProfile(t.Context(), localClient, pr, tc.in); !errors.As(err, &textErr) || *textErr != (account.TextError{Field: "display_name", Reason: tc.reason, MaxRunes: tc.maxRunes}) {
 				t.Errorf("UpdateProfile(%q) = %v, want display_name %s", tc.in, err, tc.reason)
 			}
 		})
@@ -265,7 +265,7 @@ func TestUpdateProfile(t *testing.T) {
 	if storedUser(t, f.mem, u.ID).DisplayName != name {
 		t.Error("a refused name was stored")
 	}
-	if _, err := f.svc.UpdateProfile(t.Context(), f.keyPrincipal(t, u, "read"), "x"); !errors.Is(err, account.ErrSessionRequired) {
+	if _, err := f.svc.UpdateProfile(t.Context(), localClient, f.keyPrincipal(t, u, "read"), "x"); !errors.Is(err, account.ErrSessionRequired) {
 		t.Errorf("UpdateProfile from a key = %v, want ErrSessionRequired", err)
 	}
 }

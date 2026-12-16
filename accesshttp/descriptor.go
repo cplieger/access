@@ -400,8 +400,8 @@ func reasonStrings[R ~string](rs []R) []string {
 	return out
 }
 
-// oidcSessionStartAnswers are the link and step-up starts' answers: the
-// begin's redirect refusal, and no limiter charge.
+// oidcSessionStartAnswers are the link and step-up starts' shared answers:
+// the begin's redirect refusal, and no limiter charge.
 var oidcSessionStartAnswers = none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 	with(access.CodeOIDCUnavailable, oidcOffReasons...).
 	with(access.CodeInvalidBody, ReasonRedirectTooLong)
@@ -501,7 +501,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeOIDCUnavailable, oidcOffReasons...).
 		open(access.CodeForbidden, account.ReasonSingleOwner),
 	"OIDCStartLink":   oidcSessionStartAnswers,
-	"OIDCStartStepUp": oidcSessionStartAnswers,
+	"OIDCStartStepUp": oidcSessionStartAnswers.with(access.CodeNotFound, "").with(access.CodeSessionExpired, ReasonSessionGone),
 	"OIDCStartConfirm": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeOIDCUnavailable, oidcOffReasons...),
 	"OIDCStartRecover": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable).

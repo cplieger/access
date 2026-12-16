@@ -194,9 +194,14 @@ func (v vanishing) drop(ctx context.Context, p access.Principal) {
 	_ = v.mem.DeleteUser(ctx, p.User.ID)
 }
 
-func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
+func (v vanishing) LinkPendingOIDC(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r, attempt)
+	return v.accountAPI.LinkPendingOIDC(ctx, c, p, w, r, attempt)
+}
+
+func (v vanishing) OIDCStartStepUp(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	v.drop(r.Context(), p)
+	return v.accountAPI.OIDCStartStepUp(c, p, w, r, redirect)
 }
 
 func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {
@@ -229,14 +234,14 @@ func (v vanishing) Passkeys(ctx context.Context, p access.Principal) ([]account.
 	return v.accountAPI.Passkeys(ctx, p)
 }
 
-func (v vanishing) Me(ctx context.Context, p access.Principal) (account.Me, error) {
+func (v vanishing) Me(ctx context.Context, c account.Client, p access.Principal) (account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.Me(ctx, p)
+	return v.accountAPI.Me(ctx, c, p)
 }
 
-func (v vanishing) UpdateProfile(ctx context.Context, p access.Principal, displayName string) (account.Me, error) {
+func (v vanishing) UpdateProfile(ctx context.Context, c account.Client, p access.Principal, displayName string) (account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.UpdateProfile(ctx, p, displayName)
+	return v.accountAPI.UpdateProfile(ctx, c, p, displayName)
 }
 
 func (v vanishing) RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error) {

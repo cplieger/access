@@ -2,18 +2,19 @@ package account
 
 import (
 	"context"
-	"slices"
+	"errors"
 
 	"github.com/cplieger/access"
 )
 
-// Me returns p's own view: the user as stored, its sign-in methods with
-// their failure-cap locks, whether the SSO mode keeps them dormant, and p's
-// session with the deadlines p was verified under. Only a full session may
-// call it (ErrSessionRequired); a user deleted since p was verified is
+// Me returns p's own view from c: the user as stored, its sign-in methods
+// with their failure-cap locks and the step-up methods c may use, whether the
+// SSO mode keeps them dormant, and p's session with the deadlines p was
+// verified under. A plain c or p is access.ErrHTTPSRequired, any but a full
+// session ErrSessionRequired; a user deleted since p was verified is
 // ErrSessionGone. It writes nothing.
-func (s *Service) Me(ctx context.Context, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginOver(p.Secure)
+func (s *Service) Me(ctx context.Context, c Client, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return Me{}, err
 	}
@@ -27,17 +28,17 @@ func (s *Service) Me(ctx context.Context, p access.Principal) (Me, error) { //no
 	case !found:
 		return Me{}, ErrSessionGone
 	}
-	me, err := s.meIn(ctx, s.store, r, u, p)
+	me, err := s.meIn(ctx, s.store, r, c, u, p)
 	if err != nil {
 		return Me{}, storeErr(err)
 	}
 	return me, nil
 }
 
-// meIn is p's own view of u under r, its methods read from tx (the store
-// itself for single calls). A read error is returned as it is.
-func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the Principal Authenticate returned
-	m, err := s.methods(ctx, tx, r, u)
+// meIn is p's own view of u from c under r, its methods read from tx (the
+// store itself for single calls). A read error is returned as it is.
+func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, c Client, u *access.User, p access.Principal) (Me, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, the request's Client and the Principal Authenticate returned
+	m, err := s.methods(ctx, tx, r, c, u)
 	if err != nil {
 		return Me{}, err
 	}
@@ -60,11 +61,9 @@ func (s *Service) meIn(ctx context.Context, tx Tx, r opRules, u *access.User, p 
 
 // methods is what u can sign in with under r, read from tx (the store
 // itself for single calls): its passkey count, its TOTP record and recovery
-// code, whether it
-// holds a second factor and may step up by password, and the locks of its
-// failure records.
-// A read error is returned as it is.
-func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User) (Methods, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// code, whether it holds a second factor, the methods c may step up with,
+// and the locks of its failure records. A read error is returned as it is.
+func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) (Methods, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the request's Client
 	passkeys, err := s.passkeyRows(ctx, tx, u.ID)
 	if err != nil {
 		return Methods{}, err
@@ -73,15 +72,15 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 	if err != nil {
 		return Methods{}, err
 	}
-	mode, err := storedMode(ctx, tx)
-	if err != nil {
-		return Methods{}, err
-	}
 	totpState, err := s.totpState(ctx, tx, r, u)
 	if err != nil {
 		return Methods{}, err
 	}
 	_, recoveryCode, err := tx.RecoveryCodeByUserID(ctx, u.ID)
+	if err != nil {
+		return Methods{}, err
+	}
+	stepUp, err := s.stepUpMethods(ctx, tx, r, c, u)
 	if err != nil {
 		return Methods{}, err
 	}
@@ -95,7 +94,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,
-		StepUp:            stepUpMethods(&r, u, passkeys, totpState, held, mode.dormantFor(u)),
+		StepUp:            stepUp,
 	}
 	name := failureName(s.failureMAC(), u.ID, u.Username)
 	for _, method := range countedMethods {
@@ -110,25 +109,32 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 	return m, nil
 }
 
-// stepUpMethods is Methods.StepUp for u under r: StepUpPassword's,
-// StepUpPasskeyBegin's, OIDCStartStepUp's and StepUpCode's checks on u's
-// passkeys and TOTP record, held its second-factor state and dormant its
-// SSO mode's.
-func stepUpMethods(r *opRules, u *access.User, passkeys []access.PasskeyCredential, totp TOTPState, held, dormant bool) []access.Method {
+// stepUpMethods is Methods.StepUp: each method whose own step-up admission
+// (passwordStepUp, passkeyStepUp at c's page origin, oidcStepUp,
+// totpStepUp) admits u from c under r, read through tx, so the offer never
+// names a start that refuses. A store error is returned as it is.
+func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client, u *access.User) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and the request's Client
+	admissions := []struct {
+		admit  func() error
+		method access.Method
+	}{
+		{method: access.MethodPassword, admit: func() error { return s.passwordStepUp(ctx, tx, r, c, u) }},
+		{method: access.MethodPasskey, admit: func() error { _, err := s.passkeyStepUp(ctx, tx, &r, u, pageOrigin(c)); return err }},
+		{method: access.MethodOIDC, admit: func() error { return oidcStepUp(&r, u) }},
+		{method: access.MethodTOTP, admit: func() error { return s.totpStepUp(ctx, tx, r, c, u) }},
+	}
 	out := []access.Method{}
-	if !held && !r.DisablePasswordLogin && !u.PasswordHash.IsZero() && !dormant {
-		out = append(out, access.MethodPassword)
+	for _, a := range admissions {
+		err := a.admit()
+		if _, refused := errors.AsType[*refusal](err); refused {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, a.method)
 	}
-	if set, on := r.passkeyOps(); on && !dormant && slices.ContainsFunc(passkeys, func(pk access.PasskeyCredential) bool { return pk.RPID == set.ID }) {
-		out = append(out, access.MethodPasskey)
-	}
-	if !u.OIDC.IsZero() && r.oidcOff == nil {
-		out = append(out, access.MethodOIDC)
-	}
-	if totp.Usable && !dormant {
-		out = append(out, access.MethodTOTP)
-	}
-	return out
+	return out, nil
 }
 
 // totpState is u's TOTP record as its own view reads it through tx.

@@ -315,7 +315,7 @@ func TestDecisionsAtCommit(t *testing.T) {
 		cookie := pf.linkable(t, p)
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, w.fs, func(ctx context.Context) error {
-			_, _, err := w.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie))
+			_, _, err := w.svc.LinkPendingOIDC(ctx, localClient, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(w.svc, cookie))
 			return err
 		}, func() { w.live.edit(withdraw) })
 		if left := pendingCookieOf(w.svc, rec); !errors.Is(err, account.ErrNotAdmitted) || left == nil || left.MaxAge >= 0 {
