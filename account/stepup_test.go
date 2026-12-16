@@ -219,52 +219,83 @@ func TestStepUpLimitsAccountAndDevice(t *testing.T) {
 
 // TestStepUpLockedRefusedBeforeLimiter pins the step-up refusal order: a
 // method locked in the request's trust context is refused before the
-// limiter, a code before its syntax, so a full account window never turns
-// the answer into a wait, and the refused attempts take no attempt and no
-// hash permit.
+// limiter, a code before its syntax, so the answer is the lock's whether
+// the account window is open or full, and the refused step-ups take no
+// attempt and no hash permit.
 func TestStepUpLockedRefusedBeforeLimiter(t *testing.T) {
 	t.Parallel()
 	oneAttempt := func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }
-	windowUntouched := func(t *testing.T, l *ratelimit.Limiter, u *access.User) {
+	attempt := func(u *access.User) ratelimit.Attempt {
+		return ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)}
+	}
+	// fill spends the window's one attempt, so a limiter asked before the
+	// lock answers its own refusal.
+	fill := func(t *testing.T, l *ratelimit.Limiter, u *access.User) {
 		t.Helper()
-		res, err := l.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})
+		res, err := l.Attempt(attempt(u))
 		if err != nil {
-			t.Fatalf("account attempt after the refused step-ups = %v, want admitted: a refused step-up took the window's one attempt", err)
+			t.Fatalf("the window's one attempt = %v, want admitted", err)
 		}
 		res.Fail()
+		if _, err := l.Attempt(attempt(u)); !errors.Is(err, ratelimit.ErrRefused) {
+			t.Fatalf("an attempt in the full window = %v, want ErrRefused", err)
+		}
 	}
-	t.Run("password", func(t *testing.T) {
-		t.Parallel()
-		p := newPW(t, pwOptions{limiter: oneAttempt})
-		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		pr, _ := p.signedInVia(t, u, access.MethodPasskey)
-		seedLock(t, p.mem, p.svc, "alice", false, false)
-		for range 3 {
-			_, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
-			if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.MethodLocked {
-				t.Fatalf("step-up of a locked password = %v (reason %q), want ErrInvalidCredentials, method_locked", err, failreason.Of(err))
+	// windowAsLeft checks the refused step-ups took no attempt and gave
+	// none back: an open window still admits its one, a full one refuses.
+	windowAsLeft := func(t *testing.T, l *ratelimit.Limiter, u *access.User, full bool) {
+		t.Helper()
+		res, err := l.Attempt(attempt(u))
+		switch {
+		case full && !errors.Is(err, ratelimit.ErrRefused):
+			t.Errorf("attempt after the refused step-ups = %v, want ErrRefused: the window is still full", err)
+		case !full && err != nil:
+			t.Errorf("attempt after the refused step-ups = %v, want admitted: a refused step-up took the window's one attempt", err)
+		case !full:
+			res.Fail()
+		}
+	}
+	for _, full := range []bool{false, true} {
+		window := map[bool]string{false: "open_window", true: "full_window"}[full]
+		t.Run("password_"+window, func(t *testing.T) {
+			t.Parallel()
+			p := newPW(t, pwOptions{limiter: oneAttempt})
+			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			pr, _ := p.signedInVia(t, u, access.MethodPasskey)
+			seedLock(t, p.mem, p.svc, "alice", false, false)
+			if full {
+				fill(t, p.limiter, u)
 			}
-		}
-		if n := p.counted.reserved.Load(); n != 0 {
-			t.Errorf("the refused step-ups reserved %d hash permits, want none", n)
-		}
-		windowUntouched(t, p.limiter, u)
-	})
-	t.Run("code", func(t *testing.T) {
-		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{limiter: oneAttempt})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		secret := sealTOTP(t, f.mem, f.sealer, u)
-		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}, "alice")
-		pr, _ := f.signedInVia(t, u, access.MethodPasskey)
-		for _, code := range []string{codeNow(secret), "not a code", codeNow(secret)} {
-			_, err := f.svc.StepUpCode(t.Context(), localClient, pr, code)
-			if ce, ok := errors.AsType[*account.CodeError](err); !ok || ce.Reason != account.ReasonMethodLocked {
-				t.Fatalf("step-up with %q on a locked code = %v, want a CodeError with reason method_locked", code, err)
+			for range 3 {
+				_, err := p.stepUp(t.Context(), localClient, pr, goodPassword)
+				if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.MethodLocked {
+					t.Fatalf("step-up of a locked password = %v (reason %q), want ErrInvalidCredentials, method_locked", err, failreason.Of(err))
+				}
 			}
-		}
-		windowUntouched(t, f.limiter, u)
-	})
+			if n := p.counted.reserved.Load(); n != 0 {
+				t.Errorf("the refused step-ups reserved %d hash permits, want none", n)
+			}
+			windowAsLeft(t, p.limiter, u, full)
+		})
+		t.Run("code_"+window, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{limiter: oneAttempt})
+			u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			secret := sealTOTP(t, f.mem, f.sealer, u)
+			storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap, Locked: true, LockedAt: time.Now().Add(-time.Hour)}, "alice")
+			pr, _ := f.signedInVia(t, u, access.MethodPasskey)
+			if full {
+				fill(t, f.limiter, u)
+			}
+			for _, code := range []string{codeNow(secret), "not a code", codeNow(secret)} {
+				_, err := f.svc.StepUpCode(t.Context(), localClient, pr, code)
+				if ce, ok := errors.AsType[*account.CodeError](err); !ok || ce.Reason != account.ReasonMethodLocked {
+					t.Fatalf("step-up with %q on a locked code = %v, want a CodeError with reason method_locked", code, err)
+				}
+			}
+			windowAsLeft(t, f.limiter, u, full)
+		})
+	}
 }
 
 func TestStepUpPasswordLoginDisabled(t *testing.T) {
