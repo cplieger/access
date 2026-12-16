@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -269,6 +270,8 @@ type twiceOwner struct{ second error }
 
 func (*twiceOwner) OwnerCodes() []errcode.Code { return lifecycleCodes }
 
+func (o *twiceOwner) secondErr() error { return o.second }
+
 func (o *twiceOwner) Owner(ctx context.Context, _ []byte, commit func(context.Context) (string, error)) error {
 	if _, err := commit(ctx); err != nil {
 		return err
@@ -277,22 +280,39 @@ func (o *twiceOwner) Owner(ctx context.Context, _ []byte, commit func(context.Co
 	return o.second
 }
 
+// swallowingOwner runs commit twice and answers nil, dropping the second
+// run's refusal.
+type swallowingOwner struct{ twiceOwner }
+
+func (o *swallowingOwner) Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error {
+	_ = o.twiceOwner.Owner(ctx, choice, commit)
+	return nil
+}
+
 // TestFirstOwnerCommitTwice: a commit that succeeded stands. The second
-// commit is refused and setup answers the hook's broken contract, while
-// the owner the first one created exists.
+// commit is refused and setup answers the hook's broken contract, also
+// when the hook drops that refusal, while the owner the first one created
+// exists.
 func TestFirstOwnerCommitTwice(t *testing.T) {
 	t.Parallel()
-	o := &twiceOwner{}
-	f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
-	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
-	if o.second == nil {
-		t.Error("the second commit = nil, want a refusal")
-	}
-	if _, ok := errors.AsType[*account.OwnerError](err); !ok {
-		t.Errorf("SetupWithPassword = %v, want an *OwnerError", err)
-	}
-	if n, countErr := f.mem.UserCount(t.Context()); countErr != nil || n != 1 {
-		t.Errorf("UserCount = %d, %v, want the first commit's owner", n, countErr)
+	for name, o := range map[string]interface {
+		account.FirstOwner
+		secondErr() error
+	}{"answers_the_refusal": &twiceOwner{}, "drops_the_refusal": &swallowingOwner{}} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, noSetupToken(), pwOptions{edit: func(c *account.Config) { c.FirstOwner = o }})
+			_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+			if o.secondErr() == nil {
+				t.Error("the second commit = nil, want a refusal")
+			}
+			if oe, ok := errors.AsType[*account.OwnerError](err); !ok || strings.Contains(oe.Error(), "refused the setup") {
+				t.Errorf("SetupWithPassword = %v, want an *OwnerError naming the second commit", err)
+			}
+			if n, countErr := f.mem.UserCount(t.Context()); countErr != nil || n != 1 {
+				t.Errorf("UserCount = %d, %v, want the first commit's owner", n, countErr)
+			}
+		})
 	}
 }
 

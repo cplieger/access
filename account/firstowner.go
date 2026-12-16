@@ -125,6 +125,7 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 	var (
 		mu            sync.Mutex // held across write, so a concurrent commit waits for its answer
 		ran, returned bool
+		twice         bool // commit ran again, refused errCommitTwice
 		writeErr      error
 		failed        *commitError // nil while commit succeeded or has not run
 	)
@@ -135,6 +136,7 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 		case returned:
 			return "", errCommitLate
 		case ran:
+			twice = true
 			return "", errCommitTwice
 		}
 		ran = true
@@ -157,6 +159,8 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 		return writeErr
 	case hookErr != nil:
 		return &OwnerError{Err: hookErr}
+	case twice:
+		return &OwnerError{Err: errCommitTwice}
 	case !ran:
 		return &OwnerError{Err: errOwnerSkipped}
 	}
