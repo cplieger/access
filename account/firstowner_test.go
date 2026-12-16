@@ -289,6 +289,40 @@ func (o *swallowingOwner) Owner(ctx context.Context, choice []byte, commit func(
 	return nil
 }
 
+// failedTwiceOwner runs commit while arm makes its write fail, runs it
+// again, and answers the first run's error unchanged.
+type failedTwiceOwner struct {
+	arm    func()
+	second error
+}
+
+func (*failedTwiceOwner) OwnerCodes() []errcode.Code { return lifecycleCodes }
+
+func (o *failedTwiceOwner) Owner(ctx context.Context, _ []byte, commit func(context.Context) (string, error)) error {
+	o.arm()
+	_, first := commit(ctx)
+	_, o.second = commit(ctx)
+	return first
+}
+
+// TestFirstOwnerCommitTwiceAfterFailedWrite: a hook whose first commit
+// failed and that ran commit again broke its contract, also when it then
+// answers the first commit's error unchanged; no owner exists.
+func TestFirstOwnerCommitTwiceAfterFailedWrite(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	o := &failedTwiceOwner{arm: func() { fs.failWrite(1) }}
+	f := newSF(t, noSetupToken(), pwOptions{store: fs, edit: func(c *account.Config) { c.FirstOwner = o }})
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+	if o.second == nil {
+		t.Error("the second commit = nil, want a refusal")
+	}
+	if oe, ok := errors.AsType[*account.OwnerError](err); !ok || !strings.Contains(oe.Error(), "commit twice") {
+		t.Errorf("SetupWithPassword = %v, want an *OwnerError naming the second commit", err)
+	}
+	requireNoUsers(t, f.mem)
+}
+
 // TestFirstOwnerCommitTwice: a commit that succeeded stands. The second
 // commit is refused and setup answers the hook's broken contract, also
 // when the hook drops that refusal, while the owner the first one created
