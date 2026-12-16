@@ -99,7 +99,8 @@ export interface AuthClientOptions {
   readonly fetch: AuthTransport;
   /**
    * The absolute URL every route path resolves against. Unset, the page's `location.href`; with
-   * neither, `createAuthClient` throws a `TypeError`.
+   * neither, `createAuthClient` throws a `TypeError`. A route path starts with `/`, so only its
+   * origin counts: `prefix` and `oidcPrefix` place the routes on it.
    */
   readonly base?: string;
   /** accesshttp.Config.Prefix. */
@@ -123,9 +124,10 @@ export interface RemovalOptions {
 export type PublicKeyCredentialJSON = AttestationJSON | AssertionJSON;
 
 /**
- * One method per JSON route of accesshttp, each decoded through wire.ts: a 2xx body that is not
- * the route's type is the fetch instance's "decode" failure. The one redirect route, the OIDC
- * callback, is the identity provider's navigation back to the app.
+ * One method per JSON route of accesshttp under the two prefixes, each decoded through wire.ts: a
+ * 2xx body that is not the route's type is the fetch instance's "decode" failure. The OIDC
+ * callback, a redirect, is the identity provider's navigation back to the app, and password and
+ * credential managers read the two `.well-known` routes, so none of the three has a method.
  */
 export interface AuthClient {
   readonly prefix: string;
