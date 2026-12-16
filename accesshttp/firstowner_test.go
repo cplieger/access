@@ -203,16 +203,26 @@ func TestOwnerCodesOnDescriptors(t *testing.T) {
 	}
 }
 
-// TestOwnerCodesCollision: New refuses a hook code the setup routes or
-// access's own stages answer.
+// TestOwnerCodesCollision: New refuses a hook code the setup routes answer,
+// and a reserved one: access's own stages and bad_request.
 func TestOwnerCodesCollision(t *testing.T) {
 	t.Parallel()
-	for _, c := range []errcode.Code{"auth_setup_complete", "auth_token_invalid", "internal_error", "rate_limited"} {
-		t.Run(string(c), func(t *testing.T) {
+	for _, tc := range []struct {
+		code errcode.Code
+		want string
+	}{
+		{"auth_setup_complete", "answers itself"},
+		{"auth_token_invalid", "answers itself"},
+		{"internal_error", "is a reserved code"},
+		{"rate_limited", "is a reserved code"},
+		{"bad_request", "is a reserved code"},
+	} {
+		t.Run(string(tc.code), func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, envOptions{})
-			if _, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc"}, ownerCodesOf{e.svc, []access.Code{access.Code(c)}}); err == nil {
-				t.Errorf("New with owner code %s = nil, want a refusal", c)
+			_, err := newHandler(Config{Errors: e.h.errors, Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc"}, ownerCodesOf{e.svc, []access.Code{access.Code(tc.code)}})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("New with owner code %s = %v, want a refusal saying %q", tc.code, err, tc.want)
 			}
 		})
 	}
