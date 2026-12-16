@@ -133,27 +133,32 @@ func TestHandlerResolvesClientOnce(t *testing.T) {
 // A plain request carrying X-Forwarded-Proto: https stays plain under the
 // default resolver and from a peer the app's resolver does not trust, so
 // authState offers no passkey and the begin answers https_required; from
-// the trusted proxy it is Secure, and the offer and the begin agree.
+// the trusted proxy it is Secure, and the offer and the begin agree. Two
+// X-Forwarded-Proto lines from that proxy are ambiguous and stay plain.
 func TestForwardedProtoNeedsTrustedProxy(t *testing.T) {
 	t.Parallel()
 	proxy := netip.MustParseAddr("10.0.0.1")
-	// trusting honours the header from proxy alone, as a resolver should.
+	// trusting honours the header from proxy alone, and only as one line
+	// (app-security-standard.md rule 5.1), as a resolver should.
 	trusting := func(r *http.Request) access.ClientAddr {
 		peer := netip.MustParseAddrPort(r.RemoteAddr).Addr()
 		if peer != proxy {
 			return access.ClientAddr{Peer: peer, Secure: r.TLS != nil}
 		}
-		return access.ClientAddr{Peer: peer, Forwarded: netip.MustParseAddr("192.0.2.7"), Secure: r.Header.Get("X-Forwarded-Proto") == "https"}
+		proto := r.Header.Values("X-Forwarded-Proto")
+		return access.ClientAddr{Peer: peer, Forwarded: netip.MustParseAddr("192.0.2.7"), Secure: len(proto) == 1 && proto[0] == "https"}
 	}
 	for _, tc := range []struct {
 		name     string
 		resolver func(*http.Request) access.ClientAddr
 		peer     string
+		proto    []string
 		secure   bool
 	}{
-		{name: "default_resolver_ignores_the_header", peer: "10.0.0.1:4444", secure: false},
-		{name: "untrusted_peer", resolver: trusting, peer: "192.0.2.9:4444", secure: false},
-		{name: "trusted_proxy", resolver: trusting, peer: "10.0.0.1:4444", secure: true},
+		{name: "default_resolver_ignores_the_header", peer: "10.0.0.1:4444", proto: []string{"https"}, secure: false},
+		{name: "untrusted_peer", resolver: trusting, peer: "192.0.2.9:4444", proto: []string{"https"}, secure: false},
+		{name: "trusted_proxy", resolver: trusting, peer: "10.0.0.1:4444", proto: []string{"https"}, secure: true},
+		{name: "trusted_proxy_two_lines", resolver: trusting, peer: "10.0.0.1:4444", proto: []string{"https", "http"}, secure: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -161,7 +166,9 @@ func TestForwardedProtoNeedsTrustedProxy(t *testing.T) {
 			forwarded := func(rt Route) *http.Request {
 				r := httptest.NewRequestWithContext(t.Context(), rt.Method, "http://app.example.com"+rt.Path, http.NoBody)
 				r.RemoteAddr = tc.peer
-				r.Header.Set("X-Forwarded-Proto", "https")
+				for _, v := range tc.proto {
+					r.Header.Add("X-Forwarded-Proto", v)
+				}
 				r.Header.Set("Origin", testOrigin)
 				r.Header.Set("Sec-Fetch-Site", "same-origin")
 				return r
