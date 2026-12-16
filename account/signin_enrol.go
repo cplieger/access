@@ -166,14 +166,25 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, page ac
 // stepTicket, then a live NextEnrol ticket listing passkey (else
 // access.ErrTokenInvalid).
 func (s *Service) enrolTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
-	r, entry, found, err := s.stepTicket(ticket, c)
+	r, err := s.beginOver(c.Secure)
+	if err != nil {
+		return opRules{}, pending{}, err
+	}
+	entry, err := s.enrolEntry(&r, ticket)
+	return r, entry, err
+}
+
+// enrolEntry is enrolTicket's ticket read under r, the rules the call
+// already read.
+func (s *Service) enrolEntry(r *opRules, ticket access.Secret) (pending, error) {
+	entry, found, err := s.ticketUnder(r, ticket)
 	switch {
 	case err != nil:
-		return opRules{}, pending{}, err
+		return pending{}, err
 	case !enrolling(&entry, found, access.MethodPasskey):
-		return opRules{}, pending{}, access.ErrTokenInvalid
+		return pending{}, access.ErrTokenInvalid
 	}
-	return r, entry, nil
+	return entry, nil
 }
 
 // totpEnrolTicket is enrolTicket for totp, with ErrTOTPDisabled for a
@@ -471,7 +482,8 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 // draftSetupHolds', the limiter's, the registration's, the hasher's,
 // ErrDuplicateCredential and enrolAccountIn's (enrolAnswered's end the ticket).
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	if _, err := s.beginOver(c.Secure); err != nil {
+	r, err := s.beginOver(c.Secure)
+	if err != nil {
 		return EnrolmentResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
 	cer, ok := s.pending.take(ceremonyID, purposeEnrolPasskey, s.now())
@@ -479,7 +491,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		return EnrolmentResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	r, entry, err := s.enrolTicket(ticket, c)
+	entry, err := s.enrolEntry(&r, ticket)
 	switch {
 	case err != nil:
 		return EnrolmentResult{}, err

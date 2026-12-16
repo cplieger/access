@@ -20,12 +20,19 @@ func (s *Service) stepTicket(ticket access.Secret, c Client) (r opRules, entry p
 	if r, err = s.beginOver(c.Secure); err != nil {
 		return opRules{}, pending{}, false, err
 	}
+	entry, found, err = s.ticketUnder(&r, ticket)
+	return r, entry, found, err
+}
+
+// ticketUnder is stepTicket's ticket read under r, the rules the step
+// already read, as a ceremony's finish reads them before its take.
+func (s *Service) ticketUnder(r *opRules, ticket access.Secret) (entry pending, found bool, err error) {
 	entry, found = s.pending.peekTicket(ticket.Reveal(), s.now())
 	if found && r.DisablePasswordLogin && entry.byPassword() {
 		s.pending.drop(ticket.Reveal())
-		return opRules{}, pending{}, false, access.ErrTokenInvalid
+		return pending{}, false, access.ErrTokenInvalid
 	}
-	return r, entry, found, nil
+	return entry, found, nil
 }
 
 // byPassword reports whether v is an existing user's ticket a password
@@ -248,7 +255,8 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 // ticket gone access.ErrTokenInvalid, the limiter's, and the assertion's,
 // which keep the ticket, the first journalling EventSecondFactorFailed.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	if _, err := s.beginOver(c.Secure); err != nil {
+	r, err := s.beginOver(c.Secure)
+	if err != nil {
 		return LoginResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
 	cer, ok := s.pending.take(ceremonyID, purposeSecondFactor, s.now())
@@ -256,7 +264,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	r, entry, found, err := s.stepTicket(ticket, c)
+	entry, found, err := s.ticketUnder(&r, ticket)
 	switch {
 	case err != nil:
 		return LoginResult{}, err

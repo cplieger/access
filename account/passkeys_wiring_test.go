@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 )
 
@@ -116,7 +117,9 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 }
 
 // TestPasskeyResolvedOncePerOperation: every operation reads Config.Passkeys
-// once, so none mixes two relying parties, whatever guards and views it runs.
+// once, so none mixes two relying parties, whatever guards and views it runs;
+// a pending sign-in's passkey finish reads it before its take and never
+// again.
 func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	t.Parallel()
 	var (
@@ -135,8 +138,27 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	p.enrol(t, alice, dev)
+	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	bobClient := localClient // a known device, which a first enrolment needs
+	bobClient.Device = p.limiter.DeviceCookie(ratelimit.UserKey(bob.ID), access.Secret{})
+	carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+	temp, err := p.svc.SetTemporaryPassword(t.Context(), socket, carol.ID, account.TemporaryPasswordOptions{})
+	if err != nil {
+		t.Fatalf("SetTemporaryPassword: %v", err)
+	}
 	strict.Store(true)
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
+	var sfTicket, enrolTicket, setTicket access.Secret
+	ticketOf := func(to *access.Secret, out account.LoginResult, err error) error {
+		if err == nil && out.Pending == nil {
+			return errors.New("no pending sign-in")
+		}
+		if err == nil {
+			*to = out.Pending.Ticket
+		}
+		return err
+	}
+	var sf, enrol, set account.PendingCeremony
 	once := func(t *testing.T, op string, run func() error) {
 		t.Helper()
 		calls.Store(0)
@@ -152,7 +174,42 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 		run  func() error
 		name string
 	}{
-		{name: "password_sign_in", run: func() error { _, err := p.step1(t.Context(), localClient, "alice", goodPassword); return err }},
+		{name: "password_sign_in", run: func() error {
+			out, err := p.step1(t.Context(), localClient, "alice", goodPassword)
+			return ticketOf(&sfTicket, out, err)
+		}},
+		{name: "second_factor_begin", run: func() (err error) {
+			sf, err = p.svc.SecondFactorPasskeyBegin(t.Context(), localClient, sfTicket, p.origin)
+			return err
+		}},
+		{name: "second_factor_finish", run: func() error {
+			_, err := p.svc.SecondFactorPasskeyFinish(t.Context(), localClient, sf.ID, bytes.NewReader(dev.Assert(sf.Options)))
+			return err
+		}},
+		{name: "enrolling_sign_in", run: func() error {
+			out, err := p.step1(t.Context(), bobClient, "bob", goodPassword)
+			return ticketOf(&enrolTicket, out, err)
+		}},
+		{name: "pending_passkey_begin", run: func() (err error) {
+			enrol, err = p.svc.PendingPasskeyBegin(t.Context(), bobClient, enrolTicket, p.origin)
+			return err
+		}},
+		{name: "pending_passkey_finish", run: func() error {
+			_, err := p.svc.PendingPasskeyFinish(t.Context(), bobClient, enrol.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(enrol.Options)))
+			return err
+		}},
+		{name: "temporary_password_sign_in", run: func() error {
+			out, err := p.step1(t.Context(), localClient, "carol", temp.Password.Reveal())
+			return ticketOf(&setTicket, out, err)
+		}},
+		{name: "set_credential_passkey_begin", run: func() (err error) {
+			set, err = p.svc.SetCredentialPasskeyBegin(t.Context(), localClient, setTicket, p.origin)
+			return err
+		}},
+		{name: "set_credential_passkey_finish", run: func() error {
+			_, err := p.svc.SetCredentialPasskeyFinish(t.Context(), localClient, set.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(set.Options)))
+			return err
+		}},
 		{name: "me", run: func() error { _, err := p.svc.Me(t.Context(), localClient, pr); return err }},
 		{name: "state", run: func() error { _, err := p.svc.State(t.Context(), localClient); return err }},
 		{name: "signals", run: func() error { _, err := p.svc.WebAuthnSignals(t.Context(), pr); return err }},
