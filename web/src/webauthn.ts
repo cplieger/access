@@ -296,10 +296,10 @@ export interface PromptOptions {
 }
 
 // An aborted signal sends no begin and no finish: create and get check it before the begin, once
-// the begin answers, when the prompt rejects, and right before the finish, in the continuation
-// that sends it, since a prompt aborted meanwhile may not have rejected, may reject with the
-// signal's own reason, or may abort while its credential is read. A function, so a later read is
-// not narrowed to an earlier answer.
+// the begin answers, when the prompt rejects, and right before the finish, after its last argument
+// is read, since a prompt aborted meanwhile may not have rejected, may reject with the signal's
+// own reason, or may abort while its credential or the begin's answer is read. A function, so a
+// later read is not narrowed to an earlier answer.
 function aborted(o?: PromptOptions): boolean {
   return o?.signal?.aborted === true;
 }
@@ -337,10 +337,11 @@ async function create<R>(
     const v = classifyDOMException(e);
     return v.kind === "failed" ? { kind: "failed", error: v.name } : v;
   }
+  const { ceremony } = res.data;
   if (aborted(o)) {
     return { kind: "cancelled" };
   }
-  return { kind: "sent", res: await send(res.data.ceremony, body) };
+  return { kind: "sent", res: await send(ceremony, body) };
 }
 
 /** Why get sent no finish. */
@@ -396,11 +397,12 @@ async function get<R>(
         return { kind: v.kind };
     }
   }
+  const { ceremony } = res.data;
+  const rpId = json.rpId ?? location.hostname;
   if (aborted(o)) {
     return { kind: "cancelled" };
   }
-  const rpId = json.rpId ?? location.hostname;
-  return { kind: "sent", res: await send(res.data.ceremony, body), id, rpId };
+  return { kind: "sent", res: await send(ceremony, body), id, rpId };
 }
 
 async function assertionRefused(

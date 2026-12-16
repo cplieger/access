@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeServer, refusal } from "./test-helpers/server.js";
 import type { Answer } from "./test-helpers/server.js";
-import { fixture } from "./test-helpers/wire.js";
+import { fixture, isObject } from "./test-helpers/wire.js";
+import type { AuthClient } from "./client.js";
+import type { AuthResult } from "./transport.js";
 import { authCode } from "./wire.js";
 import {
   passkeySupport,
@@ -867,6 +869,65 @@ describe("every passkey prompt takes a signal", () => {
       });
       const s = server();
       expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    it(`${name}: a signal aborted as reading the credential throws sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(async () => {
+        const cred = (await (leg === "get" ? resolves() : attests())) as object;
+        return new Proxy(cred, {
+          get(target, key, receiver) {
+            if (key === "response") {
+              abort.abort();
+              throw new DOMException("the credential is gone", "InvalidStateError");
+            }
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    // An AuthClient of the app's own may answer through accessors: here the begin's ceremony is
+    // a getter that aborts the signal.
+    it(`${name}: a signal aborted while the begin's ceremony is read sends no finish`, async () => {
+      bareplatform();
+      authenticator(leg === "get" ? resolves : attests);
+      const abort = new AbortController();
+      const s = server();
+      const client = new Proxy(s.client, {
+        get(target, key, receiver) {
+          const v: unknown = Reflect.get(target, key, receiver);
+          if (typeof v !== "function") {
+            return v;
+          }
+          return async (...args: unknown[]): Promise<unknown> => {
+            const r = (await (v as (...a: unknown[]) => Promise<unknown>).apply(
+              target,
+              args,
+            )) as AuthResult<unknown>;
+            if (!r.ok || !isObject(r.data) || typeof r.data["ceremony"] !== "string") {
+              return r;
+            }
+            const ceremony = r.data["ceremony"];
+            const data = Object.defineProperty({ ...r.data }, "ceremony", {
+              enumerable: true,
+              get() {
+                abort.abort();
+                return ceremony;
+              },
+            });
+            return { ...r, data };
+          };
+        },
+      }) satisfies AuthClient;
+      expect(await prompt({ ...s, client }, { signal: abort.signal })).toEqual({
+        kind: "cancelled",
+      });
       expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
     });
 
