@@ -4,7 +4,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -134,6 +136,64 @@ func TestReadinessCauses(t *testing.T) {
 			t.Errorf("MethodReadiness after Shutdown = %v, want ErrServiceClosed", err)
 		}
 	})
+}
+
+// TestReadinessRaceKeepsTheLaterRead checks R-AC2-16's Since under a
+// reload: a read that took the old Rules and finishes after a read of the
+// new ones does not replace the newer observation, so the next read keeps
+// the newer read's Since.
+func TestReadinessRaceKeepsTheLaterRead(t *testing.T) {
+	t.Parallel()
+	var (
+		rules   atomic.Pointer[account.Rules]
+		armed   atomic.Bool
+		entered = make(chan struct{})
+		release = make(chan struct{})
+	)
+	rules.Store(&account.Rules{})
+	f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) {
+		c.Rules = func() account.Rules {
+			r := *rules.Load()
+			if armed.CompareAndSwap(true, false) {
+				close(entered)
+				<-release
+			}
+			return r
+		}
+	}})
+	f.nextStep()
+	armed.Store(true)
+	type answer struct {
+		got []account.MethodReady
+		err error
+	}
+	older, newer := make(chan answer, 1), make(chan answer, 1)
+	go func() {
+		got, err := f.svc.MethodReadiness(t.Context())
+		older <- answer{got, err}
+	}()
+	<-entered // the older read holds the old Rules
+	rules.Store(&account.Rules{DisableTOTP: true})
+	f.nextStep()
+	go func() {
+		got, err := f.svc.MethodReadiness(t.Context())
+		newer <- answer{got, err}
+	}()
+	select { // without the fix the newer read finishes first
+	case a := <-newer:
+		newer <- a
+	case <-time.After(200 * time.Millisecond):
+	}
+	close(release)
+	a, b := <-older, <-newer
+	if a.err != nil || b.err != nil {
+		t.Fatalf("MethodReadiness = %v, %v", a.err, b.err)
+	}
+	f.nextStep()
+	last := readyAt(t, f.svc)[access.MethodTOTP]
+	if last.Cause != account.CauseOff || !last.Since.Equal(b.got[1].Since) {
+		t.Errorf("TOTP after the race = %q since %v, want %q since the newer read's %v", last.Cause, last.Since, account.CauseOff, b.got[1].Since)
+	}
 }
 
 // TestReadinessStateString checks the wire names a settings screen reads.

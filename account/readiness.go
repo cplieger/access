@@ -72,20 +72,27 @@ type readiness struct {
 	mu   sync.Mutex
 }
 
-// observe records now as each answer's Since where its state or cause
-// differs from the last observed one, and answers the recorded values.
-func (r *readiness) observe(now time.Time, got []MethodReady) []MethodReady {
+// observe runs read and records now's time as each answer's Since where
+// its state or cause differs from the last observed one, and answers the
+// recorded values. The read runs under the lock, so of two reads racing a
+// reload the later read is the one recorded.
+func (r *readiness) observe(now func() time.Time, read func() ([]MethodReady, error)) ([]MethodReady, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	got, err := read()
+	if err != nil {
+		return nil, err
+	}
+	at := now()
 	for i := range got {
 		if prev := r.seen[i]; prev.State == got[i].State && prev.Cause == got[i].Cause {
 			got[i].Since = prev.Since
 		} else {
-			got[i].Since = now
+			got[i].Since = at
 		}
 		r.seen[i] = got[i]
 	}
-	return got
+	return got, nil
 }
 
 // MethodReadiness answers, for each sign-in method in the order password,
@@ -97,11 +104,13 @@ func (s *Service) MethodReadiness(_ context.Context) ([]MethodReady, error) {
 	if s.closed.Load() {
 		return nil, ErrServiceClosed
 	}
-	r, err := s.loadRules()
-	if err != nil {
-		return nil, err
-	}
-	return s.ready.observe(s.now(), s.methodStates(r)), nil
+	return s.ready.observe(s.now, func() ([]MethodReady, error) {
+		r, err := s.loadRules()
+		if err != nil {
+			return nil, err
+		}
+		return s.methodStates(r), nil
+	})
 }
 
 // methodStates derives each method's state from the one opRules every

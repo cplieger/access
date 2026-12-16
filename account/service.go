@@ -180,7 +180,11 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		return nil, err
 	}
 	s.ready = &readiness{}
-	s.ready.observe(s.now(), s.methodStates(s.operationRules(rules.withDefaults())))
+	if _, err := s.ready.observe(s.now, func() ([]MethodReady, error) {
+		return s.methodStates(s.operationRules(rules.withDefaults())), nil
+	}); err != nil {
+		return nil, err
+	}
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
 		return nil, err
 	}
