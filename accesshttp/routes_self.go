@@ -106,7 +106,7 @@ func serveStepUpPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	is, err := h.acct.StepUpPasskeyFinish(c.r.Context(), c.client, c.p, c.r.Header.Get(ceremonyHeader), body)
+	is, err := h.acct.StepUpPasskeyFinish(c.r.Context(), c.client, c.p, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func servePasskeyRegisterFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	reg, err := h.acct.PasskeyRegisterFinish(c.r.Context(), c.p, c.r.Header.Get(ceremonyHeader), body)
+	reg, err := h.acct.PasskeyRegisterFinish(c.r.Context(), c.p, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}

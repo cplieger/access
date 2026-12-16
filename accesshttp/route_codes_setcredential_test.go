@@ -130,7 +130,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := finishOwn(nil, nil, nil)(t, e)
-		r.Header.Set(ceremonyHeader, "not-a-ceremony")
+		r.Header.Set(CeremonyHeader, "not-a-ceremony")
 		return r
 	}}
 	out[scenarioKey{finishRoute, access.CodeNotDiscoverable}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {

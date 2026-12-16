@@ -312,6 +312,8 @@ func (h *Handler) routesWhere(keep func(name string) bool) []Route {
 		rt.Answers = cloneAnswers(rt.Answers)
 		rt.Params = slices.Clone(rt.Params)
 		rt.Markers = cloneMarkers(rt.Markers)
+		rt.RequestHeaders = slices.Clone(rt.RequestHeaders)
+		rt.ResponseHeaders = slices.Clone(rt.ResponseHeaders)
 		out = append(out, rt)
 	}
 	return out

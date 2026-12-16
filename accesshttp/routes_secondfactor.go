@@ -47,7 +47,7 @@ func serveLoginSecondPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.acct.SecondFactorPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	out, err := h.acct.SecondFactorPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func serveLoginSetPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	set, err := h.acct.SetCredentialPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	set, err := h.acct.SetCredentialPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func servePendingPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	in, err := h.acct.PendingPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	in, err := h.acct.PendingPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}

@@ -345,7 +345,7 @@ func (e *env) begin(t testing.TB, name, rawQuery, body string, cookies ...*http.
 func finish(rt Route, ceremonyID string, credential []byte, cookies ...*http.Cookie) *http.Request {
 	r := request(rt, string(credential), cookies...)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set(ceremonyHeader, ceremonyID)
+	r.Header.Set(CeremonyHeader, ceremonyID)
 	return r
 }
 

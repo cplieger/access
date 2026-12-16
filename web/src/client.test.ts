@@ -217,7 +217,7 @@ describe.each(jsonRoutes)("$name", (route) => {
 
   it(`${b.method} sends the route's method, path and body once, and decodes its answer`, async () => {
     const answer = responseBody(route, b);
-    const { client, sent } = stub(route.response === null ? 204 : 200, answer);
+    const { client, sent } = stub(route.status, answer);
     const result = await b.call(client, request as never);
 
     expect(sent).toHaveLength(1);
@@ -225,13 +225,14 @@ describe.each(jsonRoutes)("$name", (route) => {
     expect(req?.method).toBe(route.method);
     expect(req?.url.pathname).toBe(expectedPath(route));
     expect(req?.url.search).toBe(b.search ?? "");
-    if (b.credential === true) {
-      expect(["AuthenticationResponseJSON", "RegistrationResponseJSON"]).toContain(route.request);
-      expect(req?.body).toEqual(credential);
-      expect(req?.headers.get("X-Auth-Ceremony")).toBe(CEREMONY);
-    } else {
-      expect(req?.body).toEqual(request);
-      expect(req?.headers.has("X-Auth-Ceremony")).toBe(false);
+    // The route's request_headers are what it requires beside its body: a finish's ceremony.
+    expect(b.credential === true).toBe(route.request_headers.length > 0);
+    expect(req?.body).toEqual(b.credential === true ? credential : request);
+    expect(req?.headers.has("X-Auth-Ceremony")).toBe(
+      route.request_headers.includes("X-Auth-Ceremony"),
+    );
+    for (const name of route.request_headers) {
+      expect(req?.headers.get(name), name).toBe(CEREMONY);
     }
     expect(req?.headers.get("Content-Type")).toBe(
       req?.body === undefined ? null : "application/json",

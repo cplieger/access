@@ -316,7 +316,7 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authLoginPasskeyFinish", access.CodeCeremonyInvalid}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.loginFinish(t, nil)
-			r.Header.Set(ceremonyHeader, "not-a-ceremony")
+			r.Header.Set(CeremonyHeader, "not-a-ceremony")
 			return r
 		}},
 		{"authLoginPasskeyFinish", access.CodeUnknownCredential}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -333,7 +333,7 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authLoginPasskeyFinish", access.CodeAssertionFailed}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.loginFinish(t, nil)
-			return finish(e.route(t, "authLoginPasskeyFinish"), r.Header.Get(ceremonyHeader), []byte(`{}`))
+			return finish(e.route(t, "authLoginPasskeyFinish"), r.Header.Get(CeremonyHeader), []byte(`{}`))
 		}},
 
 		{"authInviteAcceptPassword", access.CodeForbidden}: {opts: envOptions{edit: refuse(account.OpCreateUser)}, arrange: func(t *testing.T, e *env) *http.Request {

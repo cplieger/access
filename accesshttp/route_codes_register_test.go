@@ -160,7 +160,7 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{route, access.CodeCeremonyInvalid}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
 		r := e.signUpFinish(t, "carol", nil, nil)
-		r.Header.Set(ceremonyHeader, "not-a-ceremony")
+		r.Header.Set(CeremonyHeader, "not-a-ceremony")
 		return r
 	}}
 	out[scenarioKey{route, access.CodeNotDiscoverable}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {

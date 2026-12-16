@@ -36,6 +36,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": true,
@@ -203,6 +206,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -338,6 +344,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -465,6 +474,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -591,6 +603,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -712,6 +727,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -838,6 +858,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -983,6 +1006,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1109,6 +1135,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1237,6 +1266,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1348,6 +1382,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1516,6 +1553,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1642,6 +1682,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1820,6 +1863,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -1907,6 +1955,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2021,6 +2072,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2079,6 +2135,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2185,6 +2244,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2326,6 +2388,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -2460,6 +2525,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -2572,6 +2640,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2645,6 +2716,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2771,6 +2845,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -2961,6 +3038,11 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [
+      "Location"
+    ],
+    "status": 302,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -3034,6 +3116,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -3193,6 +3278,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -3355,6 +3443,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -3538,6 +3629,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -3653,6 +3747,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -3805,6 +3902,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -3966,6 +4066,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -4114,6 +4217,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -4248,6 +4354,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -4335,6 +4446,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -4463,6 +4577,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -4624,6 +4741,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -4761,6 +4881,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -4911,6 +5034,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -5074,6 +5202,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -5248,6 +5379,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -5411,6 +5545,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -5540,6 +5677,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -5733,6 +5873,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -5946,6 +6089,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -6146,6 +6292,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -6233,6 +6382,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": true,
     "person_only": true,
     "plain_http": false,
@@ -6447,6 +6599,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -6618,6 +6773,11 @@
         "open": false
       }
     ],
+    "request_headers": [
+      "X-Auth-Ceremony"
+    ],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -6757,6 +6917,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -6969,6 +7132,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -7063,6 +7229,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -7149,6 +7318,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": true,
     "person_only": true,
     "plain_http": false,
@@ -7288,6 +7460,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -7393,6 +7568,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -7493,6 +7671,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -7586,6 +7767,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": true,
     "person_only": true,
     "plain_http": false,
@@ -7751,6 +7935,11 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [
+      "Location"
+    ],
+    "status": 201,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -7905,6 +8094,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8025,6 +8217,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8137,6 +8332,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8235,6 +8433,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": true,
     "person_only": true,
     "plain_http": false,
@@ -8393,6 +8594,11 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [
+      "Location"
+    ],
+    "status": 201,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8568,6 +8774,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8721,6 +8930,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8828,6 +9040,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -8978,6 +9193,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9100,6 +9318,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9229,6 +9450,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9389,6 +9613,11 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [
+      "Location"
+    ],
+    "status": 201,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9482,6 +9711,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": true,
     "person_only": true,
     "plain_http": false,
@@ -9595,6 +9827,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9715,6 +9950,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 204,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9806,6 +10044,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": true,
     "person_only": true,
     "plain_http": false,
@@ -9908,6 +10149,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": true,
     "plain_http": false,
@@ -9966,6 +10210,11 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [
+      "Location"
+    ],
+    "status": 302,
     "array": false,
     "person_only": false,
     "plain_http": false,
@@ -10024,6 +10273,9 @@
         "open": false
       }
     ],
+    "request_headers": [],
+    "response_headers": [],
+    "status": 200,
     "array": false,
     "person_only": false,
     "plain_http": false,

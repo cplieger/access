@@ -51,7 +51,7 @@ func serveRegisterPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.acct.RegisterPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	out, err := h.acct.RegisterPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}

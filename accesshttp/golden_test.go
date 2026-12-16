@@ -349,6 +349,9 @@ type wireRoute struct {
 	Params     []wireParam  `json:"params"`
 	Markers    []wireMarker `json:"markers"`
 	Codes      []wireAnswer `json:"codes"`
+	ReqHeaders []string     `json:"request_headers"`
+	ResHeaders []string     `json:"response_headers"`
+	Status     int          `json:"status"`
 	Array      bool         `json:"array"`
 	PersonOnly bool         `json:"person_only"`
 	PlainHTTP  bool         `json:"plain_http"`
@@ -422,6 +425,7 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 			Class: rt.Class, Scope: rt.Scope, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
 			FullSignIn: rt.FullSignIn, Passive: rt.Passive, WellKnown: rt.WellKnown,
 			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
+			Status: rt.Status, ReqHeaders: append([]string{}, rt.RequestHeaders...), ResHeaders: append([]string{}, rt.ResponseHeaders...),
 		}
 		for _, p := range rt.Params {
 			row.Params = append(row.Params, wireParam(p))
@@ -757,7 +761,8 @@ func TestGoldenWire(t *testing.T) {
 			if row.Name != rt.Name || row.Method != rt.Method || path != rt.Path || row.Kind != rt.Kind || row.Array != rt.Array || row.Doc != rt.Doc ||
 				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) || !sameTypeName(row.Query, rt.Query) ||
 				row.Class != rt.Class || row.Scope != rt.Scope || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
-				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || row.WellKnown != rt.WellKnown || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) {
+				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || row.WellKnown != rt.WellKnown || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) ||
+				row.Status != rt.Status || !slices.Equal(row.ReqHeaders, rt.RequestHeaders) || !slices.Equal(row.ResHeaders, rt.ResponseHeaders) {
 				t.Errorf("routes.json row %d = %+v, want route %s %s %s", i, row, rt.Name, rt.Method, rt.Path)
 				continue
 			}

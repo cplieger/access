@@ -490,6 +490,12 @@ export interface WireRoute {
   }[];
   readonly markers: readonly { readonly key: string; readonly values: readonly string[] }[];
   readonly codes: readonly WireAnswer[];
+  /** The status a success answers. */
+  readonly status: number;
+  /** The headers the route requires beyond its credential: X-Auth-Ceremony on a passkey finish. */
+  readonly request_headers: readonly string[];
+  /** The headers a success carries for the client to read: Location on a 201 or a 302. */
+  readonly response_headers: readonly string[];
 }
 
 const RESEND = new Set([
@@ -536,7 +542,10 @@ export const routes: readonly WireRoute[] = (() => {
       typeof r["plain_http"] !== "boolean" ||
       typeof r["full_sign_in"] !== "boolean" ||
       typeof r["passive"] !== "boolean" ||
-      typeof r["well_known"] !== "boolean"
+      typeof r["well_known"] !== "boolean" ||
+      typeof r["status"] !== "number" ||
+      !isStrings(r["request_headers"]) ||
+      !isStrings(r["response_headers"])
     ) {
       throw malformed();
     }
@@ -588,6 +597,9 @@ export const routes: readonly WireRoute[] = (() => {
       params: params as WireRoute["params"],
       markers: markers as WireRoute["markers"],
       codes: codes as WireRoute["codes"],
+      status: r["status"],
+      request_headers: r["request_headers"],
+      response_headers: r["response_headers"],
     };
   });
 })();

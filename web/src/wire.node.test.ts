@@ -1019,6 +1019,11 @@ describe("routes.json", () => {
     expect(r.markers.length > 0).toBe(r.kind === "redirect" && !r.well_known);
     // RFC 8615 §3: a well-known URI's path is fixed at the origin's root.
     expect(r.path.startsWith("/.well-known/")).toBe(r.well_known);
+    // RFC 9110 §15.3.2 and §15.4.3: a create and a redirect name their target in Location.
+    expect([200, 201, 204, 302]).toContain(r.status);
+    expect(r.status === 302).toBe(r.kind === "redirect");
+    expect(r.status === 204).toBe(r.response === null && r.kind === "json");
+    expect(r.response_headers).toEqual(r.status === 201 || r.status === 302 ? ["Location"] : []);
   });
 
   it("the callback's auth_error marker takes each code it answers", () => {
@@ -1038,13 +1043,14 @@ describe("routes.json", () => {
     expect(routes.filter((r) => r.plain_http).map((r) => r.name)).toEqual(["authState"]);
   });
 
-  it("names each passkey finish's credential JSON as its request", () => {
-    const finishes = routes.filter((r) => r.name.endsWith("PasskeyFinish"));
-    expect(finishes.length).toBeGreaterThan(0);
-    for (const r of finishes) {
-      expect(["RegistrationResponseJSON", "AuthenticationResponseJSON"], r.name).toContain(
-        r.request,
-      );
+  // WebAuthn L3 §5.1.8 and §5.1.9: a finish's body is the browser's credential JSON as it came,
+  // so the ceremony its begin answered travels in X-Auth-Ceremony.
+  it("requires X-Auth-Ceremony exactly on the routes whose request is a credential JSON", () => {
+    const credentialJSON = ["RegistrationResponseJSON", "AuthenticationResponseJSON"];
+    const finishes = routes.filter((r) => credentialJSON.includes(r.request ?? ""));
+    expect(finishes).toHaveLength(7);
+    for (const r of routes) {
+      expect(r.request_headers, r.name).toEqual(finishes.includes(r) ? ["X-Auth-Ceremony"] : []);
     }
   });
 });

@@ -57,7 +57,7 @@ Leave an optional member out instead of sending `null`, which answers `invalid_b
 
 ### 8. Read a passkey finish's body type from its `Descriptor`
 
-A code generator or route census that reads `Descriptor.Request` gets `RegistrationResponseJSON` or `AuthenticationResponseJSON` on each passkey finish, where it got `nil`; generate the body from it, and drop any list of routes whose body you treated as opaque. Take each route's access level, codes with their reasons, path parameter types and resend class from `Descriptor.Class`, `Scope`, `PersonOnly`, `Answers`, `Params` and `Resend` (or `web/testdata/wire/routes.json`) instead of a table of your own. In TypeScript, `PublicKeyCredentialJSON` is `AttestationJSON | AssertionJSON`.
+A code generator or route census that reads `Descriptor.Request` gets `RegistrationResponseJSON` or `AuthenticationResponseJSON` on each passkey finish, where it got `nil`; generate the body from it, and drop any list of routes whose body you treated as opaque. Send each passkey finish with the headers in `Descriptor.RequestHeaders` (`X-Auth-Ceremony`, the ceremony its begin answered). Take each route's access level, codes with their reasons, path parameter types, resend class, success status and response headers from `Descriptor.Class`, `Scope`, `PersonOnly`, `Answers`, `Params`, `Resend`, `Status` and `ResponseHeaders` (or `web/testdata/wire/routes.json`) instead of a table of your own. In TypeScript, `PublicKeyCredentialJSON` is `AttestationJSON | AssertionJSON`.
 
 ### 9. Mount a named subset with `Select` or `Without`
 

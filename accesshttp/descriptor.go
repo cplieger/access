@@ -126,8 +126,17 @@ type Descriptor struct {
 	Answers []Answer
 	Params  []Param  // one per wildcard of Path
 	Markers []Marker // a redirect route's query keys on its target
-	Passive bool     // verification does not count as activity
-	Array   bool     // Response is a JSON array of Response
+	// RequestHeaders are the headers the route requires beyond its
+	// credential and Content-Type: CeremonyHeader on a passkey finish.
+	RequestHeaders []string
+	// ResponseHeaders are the headers a success carries for the client to
+	// read: Location on a 201 or a 302.
+	ResponseHeaders []string
+	// Status is the status a success answers: 200, 201 with a Location
+	// naming the item made, 204 with no body, or 302 to its Location.
+	Status  int
+	Passive bool // verification does not count as activity
+	Array   bool // Response is a JSON array of Response
 	// PersonOnly: only a signed-in person's session is admitted, never a
 	// key (classes session and recent_auth).
 	PersonOnly bool
@@ -785,27 +794,30 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 		}
 	}
 	return Descriptor{
-		Name:       s.name,
-		Method:     s.method,
-		Path:       path,
-		Class:      class,
-		Scope:      scope,
-		Passive:    s.passive,
-		Kind:       kind,
-		FullSignIn: s.fullSignIn,
-		Request:    s.wireRequest(),
-		Query:      s.query,
-		Response:   s.response,
-		Array:      s.array,
-		Codes:      codes,
-		Answers:    answers,
-		Params:     params,
-		Markers:    markers,
-		Resend:     s.resend,
-		PersonOnly: class == ClassSession || class == ClassRecentAuth,
-		PlainHTTP:  s.plainOK,
-		WellKnown:  s.wellKnown,
-		Doc:        s.doc,
+		Name:            s.name,
+		Method:          s.method,
+		Path:            path,
+		Class:           class,
+		Scope:           scope,
+		Passive:         s.passive,
+		Kind:            kind,
+		FullSignIn:      s.fullSignIn,
+		Request:         s.wireRequest(),
+		Query:           s.query,
+		Response:        s.response,
+		Array:           s.array,
+		Codes:           codes,
+		Answers:         answers,
+		Params:          params,
+		Markers:         markers,
+		Status:          s.success,
+		RequestHeaders:  s.requestHeaders(),
+		ResponseHeaders: s.responseHeaders(),
+		Resend:          s.resend,
+		PersonOnly:      class == ClassSession || class == ClassRecentAuth,
+		PlainHTTP:       s.plainOK,
+		WellKnown:       s.wellKnown,
+		Doc:             s.doc,
 	}
 }
 
@@ -813,6 +825,25 @@ func (s *routeSpec) descriptor(dc *DescriptorConfig) Descriptor {
 // but the callback, whose GET spends its flow and sets the session.
 func (s *routeSpec) answersHead() bool {
 	return s.method == http.MethodGet && s.name != routeOIDCCallback
+}
+
+// requestHeaders is what the route requires besides its credential: a
+// passkey finish's body is the browser's credential JSON as it came, so
+// the ceremony its begin answered travels in CeremonyHeader.
+func (s *routeSpec) requestHeaders() []string {
+	if s.request == nil && s.cer != ceremonyNone {
+		return []string{CeremonyHeader}
+	}
+	return nil
+}
+
+// responseHeaders is what a success carries for the client to read: the
+// Location of a create (RFC 9110 §15.3.2) or of a redirect (§15.4.3).
+func (s *routeSpec) responseHeaders() []string {
+	if s.success == http.StatusCreated || s.success == http.StatusFound {
+		return []string{"Location"}
+	}
+	return nil
 }
 
 // wireRequest is the route's body type: its request, or on a WebAuthn
@@ -830,8 +861,6 @@ func (s *routeSpec) wireRequest() reflect.Type {
 	}
 }
 
-// hookAnswers is what an Admit hook declaring codes can answer: each of
-// them with a reason of its own, and internal_error.
 // ownerAnswers is hookAnswers of codes on a route that may create the
 // first owner, none on any other.
 func (s *routeSpec) ownerAnswers(codes []access.Code) answers {
@@ -841,6 +870,8 @@ func (s *routeSpec) ownerAnswers(codes []access.Code) answers {
 	return hookAnswers(codes)
 }
 
+// hookAnswers is what an Admit hook declaring codes can answer: each of
+// them with a reason of its own, and internal_error.
 func hookAnswers(codes []access.Code) answers {
 	if len(codes) == 0 {
 		return nil
