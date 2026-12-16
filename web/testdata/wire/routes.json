@@ -659,7 +659,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },
@@ -1191,7 +1193,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },
@@ -1752,7 +1756,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },
@@ -2011,7 +2017,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },
@@ -4271,7 +4279,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },
@@ -4966,7 +4976,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },
@@ -6698,7 +6710,9 @@
       {
         "code": "bad_body",
         "reasons": [
-          "body"
+          "body",
+          "malformed_json",
+          "trailing_data"
         ],
         "open": false
       },

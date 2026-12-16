@@ -673,12 +673,10 @@ func (s *routeSpec) transportAnswers() answers {
 		as = append(as, none(access.CodeCrossOrigin)...)
 	}
 	if s.request != nil || s.cer != ceremonyNone {
-		as = append(as, none(access.CodeBodyTooLarge)...).with(access.CodeUnsupportedMediaType, ReasonContentType)
+		as = append(as, none(access.CodeBodyTooLarge)...).with(access.CodeUnsupportedMediaType, ReasonContentType).
+			with(access.CodeBadBody, ReasonBody, ReasonMalformedJSON, ReasonTrailingData)
 		if s.request != nil {
-			as = as.with(access.CodeBadBody, ReasonBody, ReasonMalformedJSON, ReasonTrailingData).
-				with(access.CodeInvalidBody, "", ReasonBody, ReasonUnknownField)
-		} else {
-			as = as.with(access.CodeBadBody, ReasonBody)
+			as = as.with(access.CodeInvalidBody, "", ReasonBody, ReasonUnknownField)
 		}
 	}
 	switch {
