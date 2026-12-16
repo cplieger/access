@@ -111,7 +111,7 @@ The answer's `https_origin` is `Rules.HTTPSOrigin` as the issue read it: show it
 
 ### Keeping it off plain HTTP
 
-A temporary password sent over plain HTTP is refused before it is read, as every credential is, so it is neither verified nor spent; but it has crossed the network in clear. A sign-in screen served over plain HTTP, such as the one an app's state route answers with `secure` false, offers no password entry and links to `https_origin`. `looksLikeTemporaryPassword` lets a screen refuse to send a value it recognises as a temporary password from any page, with copy such as "If this is your password, sign in on `https://<host>`." and no way to send it anyway.
+A temporary password sent over plain HTTP is refused before it is read, as every credential is, so it is neither verified nor spent; but it has crossed the network in clear. A sign-in screen served over plain HTTP offers no password entry and says the app needs HTTPS ([HTTPS only](plain-http.md#what-the-screens-learn)). `looksLikeTemporaryPassword` lets a screen refuse to send a value it recognises as a temporary password from any page, with copy such as "If this is your password, sign in on `https://<host>`." and no way to send it anyway.
 
 The recogniser catches the displayed form anywhere in the value, a 16-character run whose check passes, and any value one edit from a temporary password. Measured on random passwords, it also takes about one 15- or 16-character password in 200 for a temporary one, and about one in 1,000 at 128 characters. It takes one diceware passphrase in 500 at four words and one in 150 at seven. Those hold two four-letter words in a row between two words of four letters or more, such as "tree bird fish wolf".
 

@@ -120,10 +120,10 @@ func unknownKeys(pairs []queryPair, t reflect.Type) []errcode.Field {
 	return fs
 }
 
-// queryPair is one '&'-separated pair of a raw query. url.ParseQuery drops
-// a pair that fails to unescape or holds ';' without an error, which would
-// turn a malformed key=%ZZ into an absent key; a malformed pair is kept
-// here, with every key it may name.
+// queryPair is one '&'-separated pair of a raw query. url.ParseQuery's map
+// drops a pair that fails to unescape or holds ';', reporting only the
+// first such error, so a malformed key=%ZZ would read as an absent key; a
+// malformed pair is kept here, with every key it may name.
 type queryPair struct {
 	key, value string
 	keys       []string // malformed only: each ';' segment's raw and unescaped key
