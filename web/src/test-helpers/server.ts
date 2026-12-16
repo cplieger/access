@@ -1,6 +1,6 @@
 import { createFetch } from "@cplieger/reactive/fetch";
 import { createAuthClient } from "../client.js";
-import type { AuthClient } from "../client.js";
+import type { AuthClient, AuthClientOptions } from "../client.js";
 
 const PREFIX = "/api/auth";
 const OIDC_PREFIX = "/api/auth/oidc";
@@ -36,6 +36,7 @@ export function refusal(status: number, code: string, reason?: string): Answer {
  */
 export function fakeServer(
   answers: Readonly<Record<string, Answer | readonly Answer[]>>,
+  refusal?: AuthClientOptions["refusal"],
 ): FakeServer {
   const sent: Sent[] = [];
   const calls = new Map<string, number>();
@@ -73,6 +74,7 @@ export function fakeServer(
     fetch: createFetch({ fetchFn }),
     prefix: PREFIX,
     oidcPrefix: OIDC_PREFIX,
+    ...(refusal === undefined ? {} : { refusal }),
   });
   return { client, sent };
 }

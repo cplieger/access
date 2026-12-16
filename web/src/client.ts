@@ -437,6 +437,17 @@ const num = (n: number | undefined): string | undefined =>
 export function createAuthClient(opts: AuthClientOptions): AuthClient {
   const { fetch: transport, prefix, oidcPrefix } = opts;
   const read = opts.refusal ?? topLevel;
+  // The results this client settled, so withStepUp's settle of a client call's result reads its
+  // body once.
+  const settled = new WeakSet<AuthErr>();
+  const settleOnce = <T>(r: AuthResult<T>): AuthResult<T> => {
+    if (r.ok || settled.has(r)) {
+      return r;
+    }
+    const e = settle(r, read);
+    settled.add(e);
+    return e;
+  };
   const page = (globalThis as { readonly location?: Location }).location;
   const base = opts.base ?? page?.href;
   if (base === undefined) {
@@ -456,8 +467,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     if (refused !== undefined) {
       return refused;
     }
-    const r = await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" });
-    return r.ok ? r : settle(r, read);
+    return settleOnce(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
   }
   function json<T>(
     method: AuthMethod,
@@ -496,7 +506,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   return {
     prefix,
     oidcPrefix,
-    settle: (r) => (r.ok ? r : settle(r, read)),
+    settle: settleOnce,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),

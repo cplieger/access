@@ -475,6 +475,49 @@ describe("withStepUp: an app's own action", () => {
   });
 });
 
+// One answer's error body is read through the refusal hook once, whether the client or the
+// app made the call.
+describe("withStepUp: one refusal read per answer", () => {
+  const nested = (body: unknown): { code?: string; reason?: string } => {
+    const e = isObject(body) && isObject(body["error"]) ? body["error"] : {};
+    return typeof e["code"] === "string" ? { code: e["code"] } : {};
+  };
+  const recentNested: Answer = {
+    status: 403,
+    body: { error: { code: "auth_recent_auth_required" } },
+  };
+
+  it("reads a client call's nested refusal once and steps up on it", async () => {
+    const read = vi.fn(nested);
+    const prompt = choose("cancel");
+    const s = fakeServer({ [ACTION]: recentNested, [ME]: me }, read);
+    const out = await run(s, { prompt });
+    expect(out).toEqual({ kind: "cancelled" });
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it("reads an app's own nested refusal once and steps up on it", async () => {
+    const read = vi.fn(nested);
+    const prompt = choose("cancel");
+    const s = fakeServer({ [ME]: me }, read);
+    const out = await withStepUp(
+      s.client,
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 403,
+          error: "Forbidden",
+          body: { error: { code: "auth_recent_auth_required" } },
+        }),
+      { prompt, password: () => Promise.resolve(null), code: () => Promise.resolve(null) },
+    );
+    expect(out).toEqual({ kind: "cancelled" });
+    expect(prompt).toHaveBeenCalledOnce();
+    expect(read).toHaveBeenCalledOnce();
+  });
+});
+
 // The server's step_up decides every method for this page; withStepUp reads nothing else.
 describe("withStepUp: the methods the account can use here", () => {
   const view = fixture("MeResponse");
