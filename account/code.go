@@ -143,8 +143,8 @@ func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (locked
 }
 
 // settleRefused settles res for a refused check: a counted code fails it,
-// and an answer given before the count cancels it and gives hold's
-// allowance slot back.
+// and any other answer, for which no count was written, cancels it and
+// gives hold's allowance slot back.
 func settleRefused(res *ratelimit.Reservation, hold *countHold, err error) {
 	if errors.Is(err, ErrCodeInvalid) {
 		res.Fail()

@@ -19,8 +19,8 @@ import (
 // has none, and commit, which runs that write at most once, before Owner
 // returns, and answers the new owner's PersonID. Owner answering nil or
 // commit's error itself, unwrapped and unjoined, answers commit's outcome;
-// any other error is an *OwnerError. A refusal carries an *access.Error whose Code OwnerCodes
-// lists; OwnerCodes declares at least one.
+// any other error is an *OwnerError. A refusal carries an *access.Error
+// whose Code OwnerCodes lists; OwnerCodes declares at least one.
 type FirstOwner interface {
 	Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error
 	OwnerCodes() []errcode.Code

@@ -101,7 +101,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	defer permit.Release()
 	lockedBefore, err := s.count(ctx, a, canonical)
 	if err != nil {
-		permit.refund() // the count wrote nothing
+		permit.refund() // no count was written
 	}
 	switch {
 	case errors.Is(err, errRebound):
@@ -187,7 +187,10 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 
 // countHold is what a counted check holds from its admission to its
 // compare: the hash permit, and the allowance slot an untrusted attempt
-// took, which refund gives back when the check writes no count.
+// took, which refund gives back when the check writes no count. The slot
+// follows what was written, not how the limiter settles: errRebound writes
+// nothing, so it refunds the slot while the limiter still fails the
+// attempt as a wrong password.
 type countHold struct {
 	hashPermit
 	allowance *allowance

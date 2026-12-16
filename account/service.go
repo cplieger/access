@@ -50,7 +50,7 @@ type Service struct {
 	// (the user's ID, or a typed name no user holds), from admission
 	// through its success Update.
 	names *keylock.Set[string]
-	// allowance bounds the untrusted counted password attempts between two
+	// allowance bounds the untrusted counted attempts between two
 	// failure-record prunes.
 	allowance *allowance
 	cancel    context.CancelFunc
