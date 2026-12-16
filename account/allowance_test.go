@@ -211,4 +211,11 @@ func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
 	if got := account.AllowanceUsed(f.svc); got != before {
 		t.Errorf("untrusted slots taken = %d, want %d: an uncounted recovery code spends none", got, before)
 	}
+	lockMethod(t, f, "alice", access.MethodRecoveryCode, false)
+	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrCodeInvalid) {
+		t.Fatalf("recovery code whose record is locked = %v, want ErrCodeInvalid", err)
+	}
+	if got := account.AllowanceUsed(f.svc); got != before {
+		t.Errorf("untrusted slots taken = %d, want %d: a locked recovery code, which counts nothing, spends none", got, before)
+	}
 }
