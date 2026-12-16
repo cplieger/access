@@ -168,7 +168,9 @@ describe("first setup through the client", () => {
 });
 
 // The standard's rule 5.1 and the W3C Secure Contexts specification: the client sends nothing
-// off a secure origin exactly where the server refuses a plain request.
+// off a secure origin where the server refuses a plain request. Where no page exists, as here
+// in Node, state() follows that rule too, since a transport there may carry a key (README,
+// "Before sending any call"), so the client refuses it as well, though the server admits it.
 describe("the plain-HTTP pin", () => {
   // A plain request to path on the plain world, answering its code.
   async function serverCode(origin: string, method: string, path: string): Promise<string> {
@@ -186,7 +188,7 @@ describe("the plain-HTTP pin", () => {
       .replace("{id}", "7");
 
   it.each(POLICIES)(
-    "%s: the client refuses locally exactly the routes the server refuses over plain HTTP",
+    "%s: with no page, the client refuses locally the routes the server refuses over plain HTTP, and state()",
     async (policy) => {
       const plain = world("plain");
       await reset(plain, { policy });
@@ -209,18 +211,23 @@ describe("the plain-HTTP pin", () => {
       expect([...refusedLocally].sort()).toEqual(
         clientRoutes
           .map((r) => r.name)
-          .filter((n) => refusedByServer.has(n))
+          .filter((n) => refusedByServer.has(n) || n === "authState")
           .sort(),
       );
     },
   );
 
-  // A plain request for authMe on the loopback world with Host host, answering its code.
-  function loopbackCode(origin: string, host: string): Promise<string> {
+  // A plain request for authMe on the loopback world with Host host and any extra headers,
+  // answering its code.
+  function loopbackCode(
+    origin: string,
+    host: string,
+    extra: Record<string, string> = {},
+  ): Promise<string> {
     const u = new URL(origin);
     return new Promise((resolve, reject) => {
       const req = httpRequest(
-        { host: u.hostname, port: u.port, path: "/api/auth/me", headers: { Host: host } },
+        { host: u.hostname, port: u.port, path: "/api/auth/me", headers: { ...extra, Host: host } },
         (res) => {
           let text = "";
           res.setEncoding("utf8");
@@ -257,6 +264,21 @@ describe("the plain-HTTP pin", () => {
           server: admitted.includes(host) ? "auth_required" : "auth_https_required",
           refusedLocally: !admitted.includes(host),
         });
+      }
+    },
+  );
+
+  it.each(POLICIES)(
+    "%s: a forwarding header, even empty, ends the loopback exception",
+    async (policy) => {
+      const loopback = world("loopback");
+      await reset(loopback, { policy });
+      const port = new URL(loopback).port;
+      for (const name of ["Forwarded", "X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Proto"]) {
+        for (const value of ["", "127.0.0.1"]) {
+          const server = await loopbackCode(loopback, `localhost:${port}`, { [name]: value });
+          expect({ name, value, server }).toEqual({ name, value, server: "auth_https_required" });
+        }
       }
     },
   );

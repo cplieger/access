@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/cplieger/access"
@@ -60,8 +59,6 @@ type holdings struct {
 	keys     []access.Key
 }
 
-var snapshots sync.Map // *world -> holdings
-
 // controls answers each /__control/ request, by method and path.
 var controls = map[string]func(h *host, w *world, r *http.Request) (any, error){
 	"POST /__control/reset": func(h *host, _ *world, r *http.Request) (any, error) {
@@ -103,13 +100,13 @@ var controls = map[string]func(h *host, w *world, r *http.Request) (any, error){
 	},
 	"POST /__control/snapshot": func(_ *host, w *world, r *http.Request) (any, error) {
 		hs, err := w.holdings(r.Context(), r.URL.Query().Get("user"))
-		snapshots.Store(w, hs)
+		w.snapshot.Store(&hs)
 		return struct{}{}, err
 	},
 	"GET /__control/unchanged": func(_ *host, w *world, r *http.Request) (any, error) {
 		hs, err := w.holdings(r.Context(), r.URL.Query().Get("user"))
-		before, _ := snapshots.Load(w)
-		return map[string]bool{"unchanged": reflect.DeepEqual(before, hs)}, err
+		before := w.snapshot.Load()
+		return map[string]bool{"unchanged": before != nil && reflect.DeepEqual(*before, hs)}, err
 	},
 	"GET /__control/log": func(_ *host, w *world, r *http.Request) (any, error) {
 		return w.logKinds(r.Context())

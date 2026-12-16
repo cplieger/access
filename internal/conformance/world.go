@@ -90,6 +90,9 @@ type world struct {
 	mux     *http.ServeMux
 	sealer  *access.Sealer
 	hasher  *access.Hasher
+	// snapshot is the last /__control/snapshot's holdings; it lives as
+	// long as the world, so a reset leaves nothing behind.
+	snapshot atomic.Pointer[holdings]
 }
 
 func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
@@ -195,8 +198,12 @@ func loopbackAddr(r *http.Request) access.ClientAddr {
 	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
 		c.Peer = ap.Addr().Unmap()
 	}
-	h := r.Header
-	c.Direct = h.Get("Forwarded") == "" && h.Get("X-Forwarded-For") == "" && h.Get("X-Real-Ip") == "" && h.Get("X-Forwarded-Proto") == ""
+	c.Direct = true
+	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Real-Ip", "X-Forwarded-Proto"} {
+		if len(r.Header.Values(name)) > 0 { // present, an empty value included
+			c.Direct = false
+		}
+	}
 	if c.Direct && c.Peer.IsLoopback() && trustworthyHost(r.Host) {
 		c.Secure = true
 	}
