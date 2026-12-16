@@ -470,12 +470,14 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 // draftSetupHolds', the limiter's, the registration's, the hasher's,
 // ErrDuplicateCredential and enrolAccountIn's, of which those enrolAnswered
 // lists end the ticket. A Recovered ticket spends its recovery as TOTP's does.
+// A plain c is access.ErrHTTPSRequired before the ceremony is taken, so
+// a secure retry can still finish it.
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	if _, err := s.beginOver(c.Secure); err != nil {
+		return EnrolmentResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
+	}
 	cer, ok := s.pending.take(ceremonyID, purposeEnrolPasskey, s.now())
 	if !ok {
-		if _, err := s.beginOver(c.Secure); err != nil {
-			return EnrolmentResult{}, err
-		}
 		return EnrolmentResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID

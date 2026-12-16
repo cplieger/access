@@ -246,12 +246,14 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 // access.ErrCeremonyInvalid; then stepTicket's refusals, a ticket gone
 // access.ErrTokenInvalid, the limiter's, and the assertion's, which keep
 // the ticket, the first journalling EventSecondFactorFailed.
+// A plain c is access.ErrHTTPSRequired before the ceremony is taken, so
+// a secure retry can still finish it.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	if _, err := s.beginOver(c.Secure); err != nil {
+		return LoginResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
+	}
 	cer, ok := s.pending.take(ceremonyID, purposeSecondFactor, s.now())
 	if !ok {
-		if _, err := s.beginOver(c.Secure); err != nil {
-			return LoginResult{}, err
-		}
 		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID

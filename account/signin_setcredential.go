@@ -213,12 +213,14 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's ticket
 // refusals, the limiter's, the registration's, ErrDuplicateCredential, and
 // a user the ticket no longer signs in, ending it.
+// A plain c is access.ErrHTTPSRequired before the ceremony is taken, so
+// a secure retry can still finish it.
 func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	if _, err := s.beginOver(c.Secure); err != nil {
+		return CredentialSet{}, err // before the take: a plain retry keeps the ceremony for its secure one
+	}
 	cer, ok := s.pending.take(ceremonyID, purposeSetPasskey, s.now())
 	if !ok {
-		if _, err := s.beginOver(c.Secure); err != nil {
-			return CredentialSet{}, err
-		}
 		return CredentialSet{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
