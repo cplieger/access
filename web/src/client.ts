@@ -435,6 +435,60 @@ function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
   };
 }
 
+// plainSend sends the one plain_http route from a plain page to its own origin through the
+// page's own fetch, never the app's transport: credentials "omit" and no header but Accept, so
+// no cookie, Authorization header or other credential a transport adds can leave in clear. Its
+// answers take the transport's shapes: a redirect is refused unfollowed as code "redirect", a
+// 2xx body that is not the route's type is code "decode".
+async function plainSend<T>(
+  method: AuthMethod,
+  url: URL,
+  o: AuthRequestOptions<T>,
+): Promise<AuthResult<T>> {
+  let res: Response;
+  try {
+    res = await globalThis.fetch(url.href, {
+      method,
+      credentials: "omit",
+      redirect: "manual",
+      headers: { Accept: "application/json" },
+      ...(o.signal === undefined ? {} : { signal: o.signal }),
+    });
+  } catch {
+    return { ok: false, status: 0, sent: true, error: "The request failed." };
+  }
+  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
+    return { ok: false, status: 0, sent: true, code: "redirect", error: "A redirect was refused." };
+  }
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    body = undefined;
+  }
+  if (!res.ok) {
+    return {
+      ok: false,
+      status: res.status,
+      error: "The request was refused.",
+      headers: res.headers,
+      ...(body === undefined ? {} : { body }),
+    };
+  }
+  try {
+    const data = o.decoder === undefined ? (body as T) : o.decoder(body);
+    return { ok: true, status: res.status, data, headers: res.headers };
+  } catch {
+    return {
+      ok: false,
+      status: res.status,
+      code: "decode",
+      error: "The answer was not understood.",
+      headers: res.headers,
+    };
+  }
+}
+
 const num = (n: number | undefined): string | undefined =>
   n === undefined ? undefined : String(n);
 
@@ -461,7 +515,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     if (refused !== undefined) {
       return refused;
     }
-    const r = await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" });
+    const r = secureOrigin(url)
+      ? await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" })
+      : await plainSend<T>(method, url, o);
     return r.ok ? r : settle(r, read);
   }
   function json<T>(

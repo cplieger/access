@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createAuthClient } from "./client.js";
 import type { AuthClient } from "./client.js";
 import type { AuthResult, AuthTransport } from "./transport.js";
+import { fixture } from "./test-helpers/wire.js";
 
 interface Recorded {
   readonly client: AuthClient;
@@ -89,9 +90,16 @@ describe("a credential call off a secure origin", () => {
   });
 
   // A page served over plain HTTP may ask its own origin what the sign-in screen offers, since
-  // the browser sends no __Host- Secure cookie there; nothing else goes, and nothing goes elsewhere.
-  it("sends state alone from a plain page to its own origin", async () => {
+  // the browser sends no __Host- Secure cookie there. That one call goes through the page's own
+  // fetch with credentials omitted and no header but Accept, never the app's transport, which may
+  // add an Authorization header (RFC 6750 §5.2); nothing else goes, and nothing goes elsewhere.
+  it("sends state alone from a plain page to its own origin, outside the transport", async () => {
     vi.stubGlobal("location", new URL("http://app.example/login"));
+    const sent: { url: string; init: RequestInit | undefined }[] = [];
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      sent.push({ url, init });
+      return Promise.resolve(Response.json(fixture("StateResponse")));
+    });
     try {
       const { client, urls } = recorded();
       expect((await client.state()).ok).toBe(true);
@@ -111,7 +119,54 @@ describe("a credential call off a secure origin", () => {
         sent: false,
         code: "auth_cross_origin",
       });
-      expect([...urls, ...other.urls]).toEqual(["http://app.example/api/auth/state"]);
+      expect([...urls, ...other.urls]).toEqual([]);
+      expect(sent).toEqual([
+        {
+          url: "http://app.example/api/auth/state",
+          init: {
+            method: "GET",
+            credentials: "omit",
+            redirect: "manual",
+            headers: { Accept: "application/json" },
+          },
+        },
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // The plain call answers as the transport would: a redirect unfollowed, a refusal's code and
+  // reason through the refusal hook, a body that is not the route's type as "decode", a failed
+  // fetch as status 0.
+  it.each([
+    [
+      "redirect",
+      () => new Response(null, { status: 302, headers: { Location: "https://evil.example/" } }),
+      { ok: false, status: 0, code: "redirect" },
+    ],
+    [
+      "refusal",
+      () => Response.json({ code: "auth_rate_limited", reason: "ip" }, { status: 429 }),
+      { ok: false, status: 429, code: "auth_rate_limited", reason: "ip" },
+    ],
+    [
+      "wrong body",
+      () => Response.json({ secure: "no" }),
+      { ok: false, status: 200, code: "decode" },
+    ],
+    [
+      "network",
+      () => {
+        throw new TypeError("fetch failed");
+      },
+      { ok: false, status: 0, sent: true },
+    ],
+  ] as const)("answers a plain state %s as the transport would", async (_name, answer, want) => {
+    vi.stubGlobal("location", new URL("http://app.example/login"));
+    vi.stubGlobal("fetch", () => Promise.resolve().then(answer));
+    try {
+      expect(await recorded().client.state()).toMatchObject(want);
     } finally {
       vi.unstubAllGlobals();
     }
