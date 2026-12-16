@@ -25,33 +25,35 @@ type faultStore struct {
 	mem *accesstest.MemStore
 	// faultTx serves the single calls outside Update, with update 0.
 	faultTx
-	beforeUpdate func(ctx context.Context, n int) // runs as an Update starts
-	open         *batch                           // the grouped commit still collecting
-	calls        []storeCall
-	commits      []commitRecord
-	descoped     map[int64][]string // scopes removed per key, from their Update's commit on
-	mu           sync.Mutex
-	omu          sync.RWMutex // guards descoped
-	gmu          sync.Mutex   // guards open
-	readDelay    atomic.Int64 // nanoseconds every single-call read sleeps
-	publishDelay atomic.Int64 // nanoseconds every publish, or a grouping window, takes
-	groupSize    atomic.Int64 // a grouped commit runs once this many Updates joined; 0: after the window
-	updates      atomic.Int64
-	writes       atomic.Int64           // writes inside Updates since the last arm
-	seq          atomic.Int64           // orders commits and a test's own marks
-	failAt       atomic.Int64           // the write, counted from the arm, that fails; 0 off
-	panicAt      atomic.Int64           // likewise, panicking instead
-	published    atomic.Int64           // durable commits; a grouped one counts once
-	updateNanos  atomic.Int64           // wall time spent inside Update calls
-	failNamed    atomic.Pointer[string] // the next write of this name inside an Update fails
-	namedSkip    atomic.Int64           // writes of failNamed's name that pass before it fails
-	refuseNamed  atomic.Pointer[namedRefusal]
-	failApplied  atomic.Bool // the next Update publishes, then returns errFault
-	honourCtx    atomic.Bool // an Update whose ctx has ended returns its error
-	grouping     atomic.Bool
-	msTimes      atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
-	reRuns       atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
-	locksFirst   atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
+	beforeUpdate  func(ctx context.Context, n int) // runs as an Update starts
+	open          *batch                           // the grouped commit still collecting
+	calls         []storeCall
+	commits       []commitRecord
+	descoped      map[int64][]string // scopes removed per key, from their Update's commit on
+	mu            sync.Mutex
+	omu           sync.RWMutex // guards descoped
+	gmu           sync.Mutex   // guards open
+	readDelay     atomic.Int64 // nanoseconds every single-call read sleeps
+	publishDelay  atomic.Int64 // nanoseconds every publish, or a grouping window, takes
+	groupSize     atomic.Int64 // a grouped commit runs once this many Updates joined; 0: after the window
+	updates       atomic.Int64
+	writes        atomic.Int64           // writes inside Updates since the last arm
+	seq           atomic.Int64           // orders commits and a test's own marks
+	failAt        atomic.Int64           // the write, counted from the arm, that fails; 0 off
+	panicAt       atomic.Int64           // likewise, panicking instead
+	published     atomic.Int64           // durable commits; a grouped one counts once
+	updateNanos   atomic.Int64           // wall time spent inside Update calls
+	failNamed     atomic.Pointer[string] // the next write of this name inside an Update fails
+	namedSkip     atomic.Int64           // writes of failNamed's name that pass before it fails
+	refuseNamed   atomic.Pointer[namedRefusal]
+	failApplied   atomic.Bool            // the next Update publishes, then returns errFault
+	failAppliedOf atomic.Pointer[string] // the next Update writing this name publishes, then returns errFault
+	failAppliedIn atomic.Int64           // that Update's ordinal, once it wrote the name
+	honourCtx     atomic.Bool            // an Update whose ctx has ended returns its error
+	grouping      atomic.Bool
+	msTimes       atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
+	reRuns        atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
+	locksFirst    atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
 }
 
 var _ account.Store = (*faultStore)(nil)
@@ -119,6 +121,10 @@ func (s *faultStore) panicWrite(n int) {
 // failAfterApply makes the next Update publish its writes and then return
 // errFault (rule 10).
 func (s *faultStore) failAfterApply() { s.failApplied.Store(true) }
+
+// failAfterApplyOf makes the next Update that writes name publish its
+// writes and then return errFault; an Update that fails anyway spends it.
+func (s *faultStore) failAfterApplyOf(name string) { s.failAppliedOf.Store(&name) }
 
 // group makes concurrent Updates share one commit, collected for delay.
 func (s *faultStore) group(delay time.Duration) {
@@ -231,6 +237,9 @@ func (s *faultStore) writeCall(c storeCall) error {
 	if c.update == 0 {
 		return nil
 	}
+	if of := s.failAppliedOf.Load(); of != nil && *of == c.name && s.failAppliedOf.CompareAndSwap(of, nil) {
+		s.failAppliedIn.Store(int64(c.update))
+	}
 	if named := s.failNamed.Load(); named != nil && *named == c.name && s.namedSkip.Add(-1) < 0 && s.failNamed.CompareAndSwap(named, nil) {
 		return errFault
 	}
@@ -291,7 +300,7 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	if d := time.Duration(s.publishDelay.Load()); d > 0 {
 		time.Sleep(d) // a durable medium's publish
 	}
-	if s.failApplied.Swap(false) {
+	if s.failApplied.Swap(false) || s.failAppliedIn.CompareAndSwap(int64(n), 0) {
 		return errFault
 	}
 	return nil
@@ -966,6 +975,20 @@ func TestFaultStore(t *testing.T) {
 		})
 		if !errors.Is(err, errFault) || stored(s, "a") {
 			t.Errorf("Update failing its second write = %v, a stored %t; want errFault and nothing stored", err, stored(s, "a"))
+		}
+	})
+	t.Run("fail_after_apply_of", func(t *testing.T) {
+		t.Parallel()
+		s := newFaultStore()
+		s.failAfterApplyOf("PutAuthFailure")
+		if err := s.Update(t.Context(), func(account.Tx) error { return nil }); err != nil {
+			t.Errorf("an Update writing nothing = %v, want nil", err)
+		}
+		if err := s.Update(t.Context(), put("a")); !errors.Is(err, errFault) || !stored(s, "a") {
+			t.Errorf("Update = %v, a stored %t; want errFault with the write published", err, stored(s, "a"))
+		}
+		if err := s.Update(t.Context(), put("b")); err != nil {
+			t.Errorf("the next Update = %v, want nil", err)
 		}
 	})
 	t.Run("fail_after_apply", func(t *testing.T) {

@@ -407,8 +407,9 @@ func LockName(ctx context.Context, s *Service, username string) (unlock func(), 
 // failure names.
 var FailureKeysMoved = failureKeysMoved
 
-// ErrFailureKeysUnmoved is New's refusal when the move fails.
-var ErrFailureKeysUnmoved = errFailureKeysUnmoved
+// ErrFailureMoveUnconfirmed is New's refusal when the store does not
+// confirm the move.
+var ErrFailureMoveUnconfirmed = errFailureMoveUnconfirmed
 
 // LegacyFailureName is the failure-record name a release before user-ID
 // names gave canonical, under s's key.

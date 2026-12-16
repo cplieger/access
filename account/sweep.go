@@ -352,16 +352,18 @@ func (s *Service) failureMAC() hash.Hash {
 // it, since a name is hex; every prune keeps it.
 var failureKeysMoved = FailureRef{Name: "moved:user-id-names", Method: access.MethodPassword}
 
-// errFailureKeysUnmoved refuses a start whose move of the failure records
-// to their user-ID names failed. It names no user and quotes no store text.
-var errFailureKeysUnmoved = errors.New("account: New stopped before the failure records moved to their user-ID names, rather than start with a lock lost")
+// errFailureMoveUnconfirmed refuses a start whose store did not confirm
+// the move of the failure records to their user-ID names: it may have kept
+// it (storage rule 10), and the next start then reads the marker. It names
+// no user and quotes no store text.
+var errFailureMoveUnconfirmed = errors.New("account: could not confirm the move of the failure records to their user-ID names; New refuses to start rather than lose a lock")
 
 // moveFailureKeys moves, once per store, every user's failure records from
 // the legacyFailureName of its username to its ID name, keeping each count,
 // lock and trust context, in one Update with the marker failureKeysMoved:
 // a store holds every old record or every moved one, and a later start
-// reads the marker alone. A failure is errFailureKeysUnmoved, since a lock
-// never expires: joined with ctx's error once ctx has ended, whatever the
+// reads the marker alone. An unconfirmed move is errFailureMoveUnconfirmed,
+// since a lock never expires: joined with ctx's error once ctx has ended, whatever the
 // store answered, else with access.ErrAuthBackend. The sweep prunes a
 // record whose old name is no user's.
 func (s *Service) moveFailureKeys(ctx context.Context) error {
@@ -385,9 +387,9 @@ func (s *Service) moveFailureKeys(ctx context.Context) error {
 	case err == nil:
 		return nil
 	case ctx.Err() != nil:
-		return fmt.Errorf("%w: %w", errFailureKeysUnmoved, ctx.Err())
+		return fmt.Errorf("%w: %w", errFailureMoveUnconfirmed, ctx.Err())
 	}
-	return backend(errFailureKeysUnmoved)
+	return backend(errFailureMoveUnconfirmed)
 }
 
 // moveUserFailures moves one user's records from the name from to the name

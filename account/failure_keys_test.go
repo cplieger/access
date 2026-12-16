@@ -17,9 +17,11 @@ import (
 // failure names keeps every lock through the upgrade. The first start
 // moves each user's records, for every counted method in both trust
 // contexts, in one Update with its marker; a later start reads the marker
-// alone; a start whose move fails refuses with a fixed text, a backend
-// failure or the context's own end, and leaves the records as they were,
-// so the next start moves them all.
+// alone. A start whose store does not confirm the move refuses with a
+// fixed text, a backend failure or the context's own end: a failed Update
+// leaves the records as they were, so the next start moves them all, and
+// one the store kept despite its error leaves the marker for the next
+// start to read.
 func TestFailureKeysMovedOnce(t *testing.T) {
 	t.Parallel()
 	methods := []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
@@ -132,8 +134,8 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 		legacy := account.LegacyFailureName(p.svc, "alice")
 		fs.failCallNth("PutAuthFailure", 3)
 		_, err := start(t, p)
-		if !errors.Is(err, account.ErrFailureKeysUnmoved) || !errors.Is(err, access.ErrAuthBackend) {
-			t.Fatalf("New with a failing write = %v, want ErrFailureKeysUnmoved and ErrAuthBackend", err)
+		if !errors.Is(err, account.ErrFailureMoveUnconfirmed) || !errors.Is(err, access.ErrAuthBackend) {
+			t.Fatalf("New with a failing write = %v, want ErrFailureMoveUnconfirmed and ErrAuthBackend", err)
 		}
 		for _, leak := range []string{"alice", strconv.FormatInt(alice.ID, 10), legacy} {
 			if strings.Contains(err.Error(), leak) {
@@ -157,6 +159,35 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 			t.Errorf("locks under alice's ID name after the retry = %d, want 6", locked)
 		}
 	})
+	t.Run("a_move_the_store_kept_after_an_error_is_read_back", func(t *testing.T) {
+		t.Parallel()
+		fs, p, _ := upgraded(t)
+		legacy := account.LegacyFailureName(p.svc, "alice")
+		fs.failAfterApplyOf("PutAuthFailure")
+		_, err := start(t, p)
+		if !errors.Is(err, account.ErrFailureMoveUnconfirmed) || !errors.Is(err, access.ErrAuthBackend) {
+			t.Fatalf("New whose store kept the move and then failed = %v, want ErrFailureMoveUnconfirmed and ErrAuthBackend", err)
+		}
+		if refusal := "account: could not confirm the move of the failure records"; !strings.Contains(err.Error(), refusal) {
+			t.Errorf("refusal %q, want it to say %q: the store kept the move, so no text may say it did not happen", err, refusal)
+		}
+		if !marked(t, p) {
+			t.Fatal("no marker: the store did not keep the move, so the case tests nothing")
+		}
+		next, err := start(t, p)
+		if err != nil {
+			t.Fatalf("New after the store recovers: %v", err)
+		}
+		if locked, _ := held(t, p, account.FailureName(next, "alice")); locked != 6 {
+			t.Errorf("locks under alice's ID name after the restart = %d, want all 6", locked)
+		}
+		if _, absent := held(t, p, legacy); absent != 6 {
+			t.Errorf("records left under the legacy name = %d, want none", 6-absent)
+		}
+		if _, err := completed(next.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); err == nil {
+			t.Error("PasswordLogin with the right password after the restart succeeded, want the lock to hold")
+		}
+	})
 	// A store error that carries a context error while New's context is
 	// live is the store's own failure.
 	t.Run("a_store_error_carrying_a_context_error_is_a_backend_failure", func(t *testing.T) {
@@ -165,8 +196,8 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 		legacy := account.LegacyFailureName(p.svc, "alice")
 		fs.refuseCall("PutAuthFailure", fmt.Errorf("store: record %s: %w", legacy, errors.Join(context.Canceled, errFault)))
 		_, err := start(t, p)
-		if !errors.Is(err, account.ErrFailureKeysUnmoved) || !errors.Is(err, access.ErrAuthBackend) || errors.Is(err, context.Canceled) {
-			t.Fatalf("New whose store failed with a context error inside = %v, want ErrFailureKeysUnmoved and ErrAuthBackend, no context error", err)
+		if !errors.Is(err, account.ErrFailureMoveUnconfirmed) || !errors.Is(err, access.ErrAuthBackend) || errors.Is(err, context.Canceled) {
+			t.Fatalf("New whose store failed with a context error inside = %v, want ErrFailureMoveUnconfirmed and ErrAuthBackend, no context error", err)
 		}
 	})
 	ended := map[error]func(t *testing.T) context.Context{
@@ -188,8 +219,8 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 			legacy := account.LegacyFailureName(p.svc, "alice")
 			fs.refuseCall("PutAuthFailure", fmt.Errorf("store: record %s: %w", legacy, errFault))
 			_, err := account.New(ctxOf(t), otherProcess(t, p.cfg))
-			if !errors.Is(err, account.ErrFailureKeysUnmoved) || !errors.Is(err, cause) || errors.Is(err, access.ErrAuthBackend) {
-				t.Fatalf("New whose context ended (%v) = %v, want ErrFailureKeysUnmoved with that cause and no backend failure", cause, err)
+			if !errors.Is(err, account.ErrFailureMoveUnconfirmed) || !errors.Is(err, cause) || errors.Is(err, access.ErrAuthBackend) {
+				t.Fatalf("New whose context ended (%v) = %v, want ErrFailureMoveUnconfirmed with that cause and no backend failure", cause, err)
 			}
 			if strings.Contains(err.Error(), legacy) {
 				t.Errorf("refusal %q quotes the store text", err)
