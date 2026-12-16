@@ -55,11 +55,13 @@ Read the refused member's name from `fields[].path` (`refusedFields(body)` in th
 
 Leave an optional member out instead of sending `null`, which answers `invalid_body` with a `malformed` field, as a `null` array element does. A key's `scopes` is required: send `[]` for none.
 
-One `invalid_body` answer names every refused member of a body: an empty password, token, ticket or attempt, a second-factor proof that sets both arms or half the passkey one, and a `setup_choice` that is not an object, is over 1 KiB or reaches a setup route with no first-owner hook, beside a mistyped member, where an answer named only one of them. An empty `current_password` on `authPasswordRemove` answers a `required` field at `current_password` with no reason, as every empty member a request always needs does, so its `Descriptor.Codes` no longer list `current_password_required` there; `authPasswordSet` still answers it for an account that holds a password.
+One `invalid_body` answer names every refused member of a body: an empty password, token, ticket or attempt, a second-factor proof that sets both arms or half the passkey one, and a `setup_choice` that is not an object, is over 1 KiB or reaches a setup route with no first-owner hook, beside a mistyped member, where an answer named only one of them. A missing `password` or `token` answers the same `required` field before the operation runs, where the decoder passed it to the operation. An empty `current_password` on `authPasswordRemove` answers a `required` field at `current_password` with no reason, as every empty member a request always needs does, so its `Descriptor.Codes` no longer list `current_password_required` there; `authPasswordSet` still answers it for an account that holds a password.
 
 ### 8. Read a passkey finish's body type from its `Descriptor`
 
 A code generator or route census that reads `Descriptor.Request` gets `RegistrationResponseJSON` or `AuthenticationResponseJSON` on each passkey finish, where it got `nil`; generate the body from it, and drop any list of routes whose body you treated as opaque. Send each passkey finish with the headers in `Descriptor.RequestHeaders` (`X-Auth-Ceremony`, the ceremony its begin answered). Take each route's access level, codes with their reasons, path parameter types, resend class, success status and response headers from `Descriptor.Class`, `Scope`, `PersonOnly`, `Answers`, `Params`, `Resend`, `Status` and `ResponseHeaders` (or `web/testdata/wire/routes.json`) instead of a table of your own. In TypeScript, `PublicKeyCredentialJSON` is `AttestationJSON | AssertionJSON`.
+
+A passkey finish body that is not one JSON value (malformed, a repeated member, trailing data) now answers 400 `bad_body`, and one whose root is not an object 400 `invalid_body` with reason `body`, each leaving its ceremony usable, where both answered `auth_assertion_failed` or `auth_registration_failed`.
 
 ### 9. Mount a named subset with `Select` or `Without`
 
@@ -67,9 +69,11 @@ Replace a filter of `Routes()` by route name with `h.Select(names...)`, which mo
 
 Mount what either returns by path with `accesshttp.ByPath(routes)` (`mux.Handle(path, h)` for each entry) where you mounted each route at `Method+" "+Path`: your router then no longer answers a wrong method with its own 405, and access answers `method_not_allowed` with the path's `Allow`.
 
+Every route now refuses in one order: a plain request first, then a wrong method with 405 `method_not_allowed` and the path's `Allow`, then a request from another origin with `auth_cross_origin`. Before, a wrong method from another origin answered `auth_cross_origin`.
+
 ### 10. Refuse at admission with `Config.Admit`
 
-Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list.
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the fleet's request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses it there.
 
 ### 11. Read an auth route's refused credential as a gate row's
 
@@ -90,6 +94,8 @@ Send the security log's kinds filter as one `kinds` key per kind, `?kinds=signed
 ### 15. Show `auth_oidc_state_lost` on the sign-in page
 
 On the page `Config.SignInPath` names, show `auth_error=auth_oidc_state_lost` as a sign-in that expired or began in another browser, with a way to start again. A callback whose flow cookie is missing, expired or unreadable lands there in place of `auth_oidc_failed` with reason `flow_invalid`. In Go, match `access.ErrOIDCStateLost` where you matched `access.ErrOIDCFlowInvalid` for those cases.
+
+An app with its own callback route sets `access.OIDCCallback.Malformed` for a query that repeats a parameter RFC 6749 or OpenID Connect defines for the response, or holds a malformed one, and keeps only its `state`, and only when that was sent once and well formed. `OIDCFinish` then refuses the callback before any token call, and a state that is the flow cookie's still ends that flow and clears the cookie ([The callback](oidc.md#the-callback)).
 
 ### 16. Pass a real ID to a path method of the client
 
@@ -130,7 +136,7 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 ### 24. Drop the client's reactive peer
 
-`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`.
+`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`. An `AuthClient` you implement yourself, such as a test double, adds `settle(result)`: `withStepUp` reads every action's result through it.
 
 ### 25. Replace the removed client exports
 
@@ -177,7 +183,7 @@ Route names stay, and the client follows with no code change. Where you call a r
 A user's failures, locks and trusted browsers now follow its ID, so a rename keeps them and a new user given a freed name inherits none.
 
 - In `ratelimit`, `AccountKey` is gone. Key an attempt on a known user with `UserKey(user.ID)`, and on a typed name no user holds with `NameKey(name)`. `DeviceCookie` seals a cookie for a `UserKey` only.
-- Every device cookie issued before the upgrade is untrusted once: each browser counts as new until its next completed sign-in. Under `Rules.RequireSecondFactor`, a user who still has to bind a factor does so from a browser that has signed in since.
+- Every device cookie issued before the upgrade is untrusted once: each browser counts as new until its next completed sign-in. Under `Rules.RequireSecondFactor`, a user who holds no second factor reaches the enrolment step only from a known browser, and no browser is known after the upgrade, so that user's password sign-in answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device`. Have those users bind a factor before you upgrade, or issue each a temporary password on your admin channel after it ([The admin's reset](totp.md#the-admins-reset)).
 - Failure counts and locks carry over. The first `account.New` after the upgrade moves every user's failure records, in both trust contexts, from the typed name to the user's ID, in one `Update` that also writes the marker record `moved:user-id-names`. Later starts read the marker alone. If the move fails, `New` refuses ("New stopped before the failure records moved to their user-ID names"), and the next start that reaches your store completes it, or reads the marker if your store kept the move after reporting an error. The refusal matches `context.Canceled` or `context.DeadlineExceeded` when the context you passed `New` had ended, else `access.ErrAuthBackend`: fix the store and start again. A record of a name no user held is pruned by the next sweep, as before.
 - Password sign-in now reads the typed name's user once before the limiter, after the IP check (`ratelimit.Limiter.CheckIP`), whether or not a user has the name.
 
