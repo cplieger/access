@@ -107,15 +107,19 @@ func (h *Handler) serve(c *call) {
 		h.fail(c, err)
 		return
 	}
+	if !c.spec.wellKnown { // it reads no credential
+		h.presented(&c.client, c.r)
+	}
 	if err := c.spec.serve(h, c); err != nil {
 		h.fail(c, err)
 	}
 }
 
 // prepare refuses a secure request carrying the session cookie beside a
-// Bearer credential on every route, since client reads that cookie on
-// every route (the standard's rule 3.7), then runs the Admit hook, then the
-// class guard, then parses the path value and the query.
+// Bearer credential on every route, since presented reads that cookie on
+// every route but the well-known ones (the standard's rule 3.7), then runs
+// the Admit hook, then the class guard, then parses the path value and the
+// query.
 func (h *Handler) prepare(c *call) error {
 	session := h.acct.Authenticator().Cookie()
 	if c.client.Secure && bearer.Mixed(c.r, session.CookieName()) {

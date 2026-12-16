@@ -8,21 +8,26 @@ import (
 )
 
 // client is what the request tells account about its caller, from the
-// answer mount resolved for it. A plain request's session and device
-// cookies are never read, so no route acts on a cookie sent in clear.
+// answer mount resolved for it, before any credential is read: the
+// refusals ahead of admission read none, and presented adds them after.
 func (h *Handler) client(r *http.Request) account.Client {
-	authn := h.acct.Authenticator()
-	c := account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: authn.ClientAddr(r)}
+	return account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: h.acct.Authenticator().ClientAddr(r)}
+}
+
+// presented adds r's session and device cookies to c, once the
+// mixed-credential check, Admit and the class guard have admitted r. A
+// plain request's cookies are never read, so no route acts on a cookie
+// sent in clear.
+func (h *Handler) presented(c *account.Client, r *http.Request) {
 	if !c.Secure {
-		return c
+		return
 	}
-	session := authn.Cookie()
+	session := h.acct.Authenticator().Cookie()
 	if token := session.ReadCookie(r); token != "" {
 		c.Presented = access.SessionHash(token)
 	}
 	device := deviceCookie(session)
 	c.Device = access.NewSecret(device.ReadCookie(r))
-	return c
 }
 
 // CeremonyHeader is the request header a passkey finish requires: it
