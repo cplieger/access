@@ -704,8 +704,7 @@ type LogActorView struct {
 // A query struct's JSON names are its query keys (query.go).
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
-// sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
-// only while the two types have the same fields.
+// sections 4.1.2 and 4.1.2.1); oidcCallback reads it as access.OIDCCallback.
 type OIDCCallbackQuery struct {
 	State string `json:"state"`
 	Code  string `json:"code,omitempty"`

@@ -27,8 +27,10 @@ var callbackParams = []string{"code", "state", "error", "error_description", "er
 // in its query: a URL is logged and kept in history, a body is not. A JSON
 // route refuses a key its Query lacks, as an unknown body member is. A
 // callback repeating one of callbackParams, or holding a malformed one,
-// decodes as the zero query, whose empty state Finish refuses before any
-// token call; any other key it ignores (RFC 6749 §3.1).
+// decodes as its state alone, when sent once and well formed, which
+// oidcCallback marks Malformed for Finish to refuse before any token call,
+// ending the flow the state names; any other key it ignores (RFC 6749
+// §3.1).
 func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	pairs := queryPairs(r.URL.RawQuery)
 	if s.tokenBody && slices.ContainsFunc(pairs, func(p queryPair) bool { return p.names("token") }) {
@@ -39,7 +41,7 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	}
 	out := reflect.New(s.query).Elem()
 	if s.name == routeOIDCCallback && callbackVoided(pairs) {
-		return out, nil
+		return voidedCallback(pairs, out), nil
 	}
 	var fs []errcode.Field
 	if !s.redirect {
@@ -64,6 +66,22 @@ func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 		return reflect.Value{}, refused(access.CodeBadQuery, "", fs...)
 	}
 	return out, nil
+}
+
+// voidedCallback is a voided callback's query, out: its state alone, when
+// sent once and well formed.
+func voidedCallback(pairs []queryPair, out reflect.Value) reflect.Value {
+	if vals, malformed := valuesOf(pairs, "state"); len(vals) == 1 && !malformed {
+		out.FieldByName("State").SetString(vals[0])
+	}
+	return out
+}
+
+// oidcCallback is c's callback as OIDCFinish reads it: its decoded query,
+// Malformed where callbackVoided holds.
+func oidcCallback(c *call) access.OIDCCallback {
+	q := queryOf[OIDCCallbackQuery](c)
+	return access.OIDCCallback{State: q.State, Code: q.Code, Error: q.Error, Malformed: callbackVoided(queryPairs(c.r.URL.RawQuery))}
 }
 
 // callbackVoided reports a callback repeating one of callbackParams or

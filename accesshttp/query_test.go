@@ -65,9 +65,10 @@ func TestQueryDecode(t *testing.T) {
 		{"key_absent", "authAdminUsers", "", AdminUsersQuery{}},
 		{"callback_once_each", "authOIDCCallback", "state=s&code=c&iss=https%3A%2F%2Fidp&session_state=a&session_state=b&x=%ZZ", OIDCCallbackQuery{State: "s", Code: "c"}},
 		{"callback_repeat_voids", "authOIDCCallback", "state=s1&state=s2&code=c", OIDCCallbackQuery{}},
-		{"callback_repeated_iss_voids", "authOIDCCallback", "state=s&code=c&iss=a&iss=a", OIDCCallbackQuery{}},
+		{"callback_repeated_iss_keeps_state", "authOIDCCallback", "state=s&code=c&iss=a&iss=a", OIDCCallbackQuery{State: "s"}},
+		{"callback_malformed_code_keeps_state", "authOIDCCallback", "state=s&code=%ZZ", OIDCCallbackQuery{State: "s"}},
 		{"callback_malformed_voids", "authOIDCCallback", "state=%ZZ&code=c", OIDCCallbackQuery{}},
-		{"callback_semicolon_voids", "authOIDCCallback", "state=s&code=c;x", OIDCCallbackQuery{}},
+		{"callback_semicolon_keeps_state", "authOIDCCallback", "state=s&code=c;x", OIDCCallbackQuery{State: "s"}},
 		{"escaped_key", "authAdminUsers", "%6Bey=7", AdminUsersQuery{Key: 7}},
 		{"empty_pairs_skipped", "authAdminUsers", "&&key=7", AdminUsersQuery{Key: 7}},
 	}

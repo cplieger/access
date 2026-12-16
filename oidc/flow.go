@@ -209,6 +209,9 @@ func (p *Provider) openFlow(sealed string) (flowState, error) {
 // sign-in, the auth_time freshness (OpenID Connect Core 1.0 §2: max_age
 // makes auth_time required).
 func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCallback) (wiring.OIDCClaims, error) {
+	if cb.Malformed {
+		return wiring.OIDCClaims{}, fmt.Errorf("%w: a parameter repeated or malformed", access.ErrOIDCFlowInvalid)
+	}
 	if cb.Error != "" && cb.Code != "" {
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: a code beside an error", access.ErrOIDCFlowInvalid)
 	}

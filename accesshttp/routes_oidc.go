@@ -99,7 +99,7 @@ func serveOIDCCallback(h *Handler, c *call) error {
 		failure string
 	)
 	if err == nil {
-		out, failure, err = h.acct.OIDCFinish(c.r.Context(), c.client, p, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+		out, failure, err = h.acct.OIDCFinish(c.r.Context(), c.client, p, c.w, c.r, oidcCallback(c))
 	}
 	if err == nil {
 		err = h.land(c, &out)
