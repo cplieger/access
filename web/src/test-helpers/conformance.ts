@@ -103,14 +103,14 @@ export const ADMISSION_CODES: readonly string[] = [
   "auth_recent_auth_required",
 ];
 
-export interface AdmissionCase {
+interface AdmissionCase {
   readonly policy: Policy;
   readonly route: string;
   readonly presented: string;
   readonly code: string;
 }
 
-export interface PeerCase {
+interface PeerCase {
   readonly policy: Policy;
   readonly route: string;
   readonly code: string;

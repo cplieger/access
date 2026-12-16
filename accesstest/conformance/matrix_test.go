@@ -12,13 +12,12 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// expectation is one row of accesshttp's hand-reviewed route expectation
-// file: the admission a person signed off, kept apart from the descriptors.
+// expectation holds the columns this matrix reads from one row of
+// accesshttp's hand-reviewed route expectation file: the admission a person
+// signed off, kept apart from the descriptors.
 type expectation struct {
 	Name       string `json:"name"`
 	Class      string `json:"class"`
-	Scope      string `json:"scope"`
-	Resend     string `json:"resend"`
 	PersonOnly bool   `json:"person_only"`
 }
 
