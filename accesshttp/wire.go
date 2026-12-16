@@ -12,9 +12,10 @@ import (
 )
 
 // Every password or token field of a request is a string the handler wraps
-// in access.NewSecret. One every request needs carries `wire:"nonempty"`,
-// so decoding refuses it empty as required beside every other refused
-// member. No request struct is printed, logged, stored or passed on.
+// in access.NewSecret. A string every request needs carries
+// `wire:"nonempty"` and a raw member `wire:"object"` or `wire:"choice"`,
+// the rules decoding checks beside every other member. No request struct is
+// printed, logged, stored or passed on.
 
 // SetupPasswordRequest is authSetupPassword's body.
 type SetupPasswordRequest struct {
@@ -23,7 +24,7 @@ type SetupPasswordRequest struct {
 	Password string `json:"password" wire:"nonempty"`
 	// SetupChoice is passed unchanged to account.Config.FirstOwner: a JSON
 	// object of at most 1 KiB, refused unknown with no hook.
-	SetupChoice json.RawMessage `json:"setup_choice,omitempty"`
+	SetupChoice json.RawMessage `json:"setup_choice,omitempty" wire:"choice"`
 }
 
 // TokenRequest is authInviteAcceptOIDC's body.
@@ -35,19 +36,19 @@ type TokenRequest struct {
 // body: the attempt authOIDCPending answered for the identity the page
 // shows.
 type PendingAttemptRequest struct {
-	Attempt string `json:"attempt"`
+	Attempt string `json:"attempt" wire:"nonempty"`
 }
 
 // PendingCreateRequest is authOIDCCreatePending's body.
 type PendingCreateRequest struct {
-	Attempt  string `json:"attempt"`
+	Attempt  string `json:"attempt" wire:"nonempty"`
 	Username string `json:"username"`
 }
 
 // PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the attempt, the
 // account's name and the temporary password an admin issued it.
 type PendingLinkByAdminRequest struct {
-	Attempt           string `json:"attempt"`
+	Attempt           string `json:"attempt" wire:"nonempty"`
 	Username          string `json:"username"`
 	TemporaryPassword string `json:"temporary_password" wire:"nonempty"`
 }
@@ -91,7 +92,7 @@ type TOTPFinishRequest struct {
 type SecondFactorProof struct {
 	Code      string          `json:"code,omitempty" arm:"code"`
 	Ceremony  string          `json:"ceremony,omitempty" arm:"passkey"`
-	Assertion json.RawMessage `json:"assertion,omitempty" arm:"passkey"`
+	Assertion json.RawMessage `json:"assertion,omitempty" arm:"passkey" wire:"object"`
 }
 
 // FactorRemovalRequest is authTOTPRemove's and authPasskeyRemove's body: a
@@ -101,7 +102,7 @@ type SecondFactorProof struct {
 type FactorRemovalRequest struct {
 	Code             string          `json:"code,omitempty" arm:"code"`
 	Ceremony         string          `json:"ceremony,omitempty" arm:"passkey"`
-	Assertion        json.RawMessage `json:"assertion,omitempty" arm:"passkey"`
+	Assertion        json.RawMessage `json:"assertion,omitempty" arm:"passkey" wire:"object"`
 	EndOtherSessions bool            `json:"end_other_sessions,omitempty"`
 }
 
@@ -197,9 +198,9 @@ type PasswordChangeRequest struct {
 }
 
 // PasswordRemoveRequest is authPasswordRemove's body: the password being
-// removed; empty is current_password_required.
+// removed.
 type PasswordRemoveRequest struct {
-	CurrentPassword string `json:"current_password"`
+	CurrentPassword string `json:"current_password" wire:"nonempty"`
 }
 
 // NameRequest renames a passkey, a session or an API key.

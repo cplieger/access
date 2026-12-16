@@ -65,8 +65,6 @@ func servePasswordSet(h *Handler, c *call) error {
 	return nil
 }
 
-// servePasswordRemove leaves an empty current password to account, which
-// answers it current_password_required.
 func servePasswordRemove(h *Handler, c *call) error {
 	req, err := decodeJSON[PasswordRemoveRequest](c.w, c.r)
 	if err != nil {

@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -22,15 +24,15 @@ import (
 const maxBodyBytes = 4 << 10
 
 // decodeJSON decodes r's body strictly into a T, wireStage's then
-// typedStage's. Its errors are a *http.MaxBytesError or a
-// requestError carrying the refused fields, never the decoder's text, which
-// quotes a mistyped value.
-func decodeJSON[T any](w http.ResponseWriter, r *http.Request) (T, error) {
-	return decodeJSONUpTo[T](w, r, maxBodyBytes)
+// typedStage's, which refuses the members off names as unknown. Its errors
+// are a *http.MaxBytesError or a requestError carrying the refused fields,
+// never the decoder's text, which quotes a mistyped value.
+func decodeJSON[T any](w http.ResponseWriter, r *http.Request, off ...string) (T, error) {
+	return decodeJSONUpTo[T](w, r, maxBodyBytes, off...)
 }
 
 // decodeJSONUpTo is decodeJSON for a body of at most limit bytes.
-func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) (T, error) {
+func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64, off ...string) (T, error) {
 	var v T
 	data, err := readBody(w, r, limit)
 	if err != nil {
@@ -39,7 +41,7 @@ func decodeJSONUpTo[T any](w http.ResponseWriter, r *http.Request, limit int64) 
 	if err := wireStage(data); err != nil {
 		return v, err
 	}
-	if err := typedStage(reflect.TypeFor[T](), data); err != nil {
+	if err := typedStage(reflect.TypeFor[T](), data, off...); err != nil {
 		return v, err
 	}
 	if err := json.Unmarshal(data, &v); err != nil {
@@ -70,49 +72,116 @@ func wireStage(data []byte) error {
 }
 
 // typedStage refuses as invalid_body a value that is not an object of t's
-// members: every member t lacks, holding a value its type refuses or ""
-// under `wire:"nonempty"`, in body order with one per array element it
-// refuses, then every required member missing, in t's order. A required
-// member is one with neither omitempty nor omitzero; a member only some
-// requests need carries one, and its operation refuses it absent.
-func typedStage(t reflect.Type, data []byte) error {
+// members: every member t lacks or off names, holding a value its type or
+// its wire rule refuses, in body order with one per array element it
+// refuses; then every required member missing, in t's order; then the arms
+// armFields refuses. A required member is one with neither omitempty nor
+// omitzero; a member only some requests need carries one, and its
+// operation refuses it absent.
+func typedStage(t reflect.Type, data []byte, off ...string) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
 	if tok, _ := dec.ReadToken(); tok.Kind() != '{' {
 		return refused(access.CodeInvalidBody, ReasonBody)
 	}
 	members := map[string]reflect.StructField{}
 	for f := range t.Fields() {
-		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
-		members[name] = f
+		if name := memberName(&f); !slices.Contains(off, name) {
+			members[name] = f
+		}
 	}
 	var fs errcode.FieldErrors
-	reason, present := "", map[string]bool{}
+	reason, present, set := "", map[string]bool{}, map[string]bool{}
 	for dec.PeekKind() != '}' {
 		name, _ := dec.ReadToken()
 		key := name.String() // a Token is void after the next read
 		value, _ := dec.ReadValue()
 		present[key] = true
+		set[key] = string(value) != `""`
 		f, ok := members[key]
-		switch {
-		case !ok:
+		if !ok {
 			reason = ReasonUnknownField
 			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldUnknown})
-		case f.Tag.Get("wire") == "nonempty" && string(value) == `""`:
-			fs = append(fs, errcode.Field{Path: key, Code: errcode.FieldRequired})
-		default:
-			fs = append(fs, valueFields(jsontext.Pointer("").AppendToken(key), f.Type, value)...)
+			continue
 		}
+		fs = append(fs, memberFields(key, &f, value)...)
 	}
 	for f := range t.Fields() {
-		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if !present[name] && !strings.Contains(opts, "omitempty") && !strings.Contains(opts, "omitzero") {
-			fs = append(fs, errcode.Field{Path: name, Code: errcode.FieldRequired})
+		_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if !present[memberName(&f)] && !strings.Contains(opts, "omitempty") && !strings.Contains(opts, "omitzero") {
+			fs = append(fs, errcode.Field{Path: memberName(&f), Code: errcode.FieldRequired})
 		}
 	}
+	fs = append(fs, armFields(t, set)...)
 	if len(fs) == 0 {
 		return nil
 	}
 	return refused(access.CodeInvalidBody, reason, fs...)
+}
+
+// memberName is f's JSON member name.
+func memberName(f *reflect.StructField) string {
+	name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	return name
+}
+
+// Wire rules: a request member's `wire` tag names the rule beyond its type
+// that its value must meet, so typedStage refuses it beside every other
+// member.
+const (
+	ruleNonempty = "nonempty" // a string the request always needs: "" is required
+	ruleObject   = "object"   // a JSON object, its content its reader's to judge
+	ruleChoice   = "choice"   // a JSON object of at most maxSetupChoiceBytes
+)
+
+// maxSetupChoiceBytes caps setup_choice, the bound bolttable's lifecycle
+// reads its choice under.
+const maxSetupChoiceBytes = 1 << 10
+
+// memberFields is every field member key's value refuses as f: its type's
+// refusals, else its wire rule's.
+func memberFields(key string, f *reflect.StructField, value jsontext.Value) []errcode.Field {
+	if fs := valueFields(jsontext.Pointer("").AppendToken(key), f.Type, value); fs != nil {
+		return fs
+	}
+	rule := f.Tag.Get("wire")
+	switch {
+	case rule == ruleNonempty && string(value) == `""`:
+		return []errcode.Field{{Path: key, Code: errcode.FieldRequired}}
+	case (rule == ruleObject || rule == ruleChoice) && value.Kind() != '{':
+		return []errcode.Field{{Path: key, Code: errcode.FieldMalformed}}
+	case rule == ruleChoice && len(value) > maxSetupChoiceBytes:
+		return []errcode.Field{{Path: key, Code: errcode.FieldRange, Range: &errcode.Range{Max: new(int64(maxSetupChoiceBytes)), Of: errcode.RangeBytes}}}
+	}
+	return nil
+}
+
+// armFields refuses the arms of union t, whose members carry an `arm` tag,
+// by the members set, those present and not "": two arms set is union at
+// the first set member in t's order, and one arm set requires each of its
+// members.
+func armFields(t reflect.Type, set map[string]bool) []errcode.Field {
+	var arms []string
+	first := ""
+	for f := range t.Fields() {
+		if arm := f.Tag.Get("arm"); arm != "" && set[memberName(&f)] && !slices.Contains(arms, arm) {
+			arms = append(arms, arm)
+			first = cmp.Or(first, memberName(&f))
+		}
+	}
+	switch len(arms) {
+	case 0:
+		return nil
+	case 1:
+		var fs []errcode.Field
+		for f := range t.Fields() {
+			if f.Tag.Get("arm") == arms[0] && !set[memberName(&f)] {
+				fs = append(fs, errcode.Field{Path: memberName(&f), Code: errcode.FieldRequired})
+			}
+		}
+		return fs
+	default:
+		return []errcode.Field{{Path: first, Code: errcode.FieldUnion}}
+	}
 }
 
 // valueFields is every field value refuses as a t at pointer at: null,
@@ -181,7 +250,7 @@ func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
 
 // decodeProof decodes an optional SecondFactorProof body, up to a WebAuthn
 // response's cap since it may carry an assertion: no body, or {}, is no
-// proof, and otherwise proofOf's answer.
+// proof, and otherwise the proof its one set arm carries.
 func decodeProof(w http.ResponseWriter, r *http.Request) (account.SecondFactorProof, error) {
 	if r.ContentLength == 0 {
 		return account.SecondFactorProof{}, nil
@@ -190,7 +259,7 @@ func decodeProof(w http.ResponseWriter, r *http.Request) (account.SecondFactorPr
 	if err != nil {
 		return account.SecondFactorProof{}, err
 	}
-	return proofOf(req)
+	return proofOf(req), nil
 }
 
 // decodeRemoval decodes an optional FactorRemovalRequest body as
@@ -203,31 +272,22 @@ func decodeRemoval(w http.ResponseWriter, r *http.Request) (account.Removal, err
 	if err != nil {
 		return account.Removal{}, err
 	}
-	proof, err := proofOf(SecondFactorProof{Code: req.Code, Ceremony: req.Ceremony, Assertion: req.Assertion})
-	return account.Removal{Proof: proof, EndOtherSessions: req.EndOtherSessions}, err
+	proof := proofOf(SecondFactorProof{Code: req.Code, Ceremony: req.Ceremony, Assertion: req.Assertion})
+	return account.Removal{Proof: proof, EndOtherSessions: req.EndOtherSessions}, nil
 }
 
-// proofOf is the proof req's one set arm carries, refusing a body naming
-// both arms, half of the passkey one, or an assertion that is not the
-// object a credential's JSON is (WebAuthn Level 3 §5.1.9), by the field,
-// before account takes the ceremony.
-func proofOf(req SecondFactorProof) (account.SecondFactorProof, error) {
-	passkey := req.Ceremony != "" || len(req.Assertion) > 0
+// proofOf is the proof req's one set arm carries, typedStage having
+// refused both arms, half of the passkey one and an assertion that is not
+// the object a credential's JSON is (WebAuthn Level 3 §5.1.9), before
+// account takes the ceremony.
+func proofOf(req SecondFactorProof) account.SecondFactorProof {
 	switch {
-	case req.Code != "" && passkey:
-		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "code", errcode.FieldUnion)
 	case req.Code != "":
-		return account.ProofCode(req.Code), nil
-	case !passkey:
-		return account.SecondFactorProof{}, nil
-	case req.Ceremony == "":
-		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "ceremony", errcode.FieldRequired)
-	case len(req.Assertion) == 0:
-		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "assertion", errcode.FieldRequired)
-	case req.Assertion.Kind() != '{':
-		return account.SecondFactorProof{}, refusedField(access.CodeInvalidBody, "assertion", errcode.FieldMalformed)
+		return account.ProofCode(req.Code)
+	case req.Ceremony != "":
+		return account.ProofPasskey(req.Ceremony, req.Assertion)
 	}
-	return account.ProofPasskey(req.Ceremony, req.Assertion), nil
+	return account.SecondFactorProof{}
 }
 
 // hexIDLen is a session or token ID's length: 128 random bits in lowercase

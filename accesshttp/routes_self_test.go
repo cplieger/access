@@ -355,8 +355,8 @@ func TestPasswordRemoveCurrentHTTP(t *testing.T) {
 	}
 	t.Run("missing", func(t *testing.T) {
 		e, cookie := setup(t)
-		if got := e.requireRefused(t, remove(t, e, cookie, ""), access.CodeInvalidBody); got.Reason != ReasonCurrentPasswordRequired {
-			t.Errorf("reason %q, want %s", got.Reason, ReasonCurrentPasswordRequired)
+		if got := e.requireRefused(t, remove(t, e, cookie, ""), access.CodeInvalidBody); fieldsText(got) != "current_password:required" {
+			t.Errorf("fields %q, want current_password:required", fieldsText(got))
 		}
 		if e.user(t, "alice").PasswordHash.IsZero() {
 			t.Fatal("the password was removed")

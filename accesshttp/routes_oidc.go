@@ -6,7 +6,6 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/go/errcode"
 )
 
 func serveOIDCStartSignIn(h *Handler, c *call) error {
@@ -170,11 +169,7 @@ func serveOIDCCreatePending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	attempt, err := requireAttempt(req.Attempt)
-	if err != nil {
-		return err
-	}
-	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, attempt, req.Username)
+	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username)
 	if err != nil {
 		return err
 	}
@@ -187,13 +182,9 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	attempt, err := requireAttempt(req.Attempt)
-	if err != nil {
-		return err
-	}
 	secret := access.NewSecret(req.TemporaryPassword)
 	c.username = canonical(req.Username)
-	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, attempt, req.Username, secret)
+	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username, secret)
 	if err != nil {
 		return err
 	}
@@ -223,16 +214,7 @@ func decodeAttempt(c *call) (account.PendingAttempt, error) {
 	if err != nil {
 		return "", err
 	}
-	return requireAttempt(req.Attempt)
-}
-
-// requireAttempt is a decoded attempt member; an empty one is refused by
-// its name, as a missing one is.
-func requireAttempt(attempt string) (account.PendingAttempt, error) {
-	if attempt == "" {
-		return "", refusedField(access.CodeInvalidBody, "attempt", errcode.FieldRequired)
-	}
-	return account.PendingAttempt(attempt), nil
+	return account.PendingAttempt(req.Attempt), nil
 }
 
 func serveOIDCUnlink(h *Handler, c *call) error {

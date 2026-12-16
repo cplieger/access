@@ -543,7 +543,6 @@ var opAnswers = map[string]answers{
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeLastMethod, "", account.ReasonOwnerNeedsBreakGlass).
-		with(access.CodeInvalidBody, ReasonCurrentPasswordRequired).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"Me": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable).
 		with(access.CodeSessionExpired, ReasonSessionGone),

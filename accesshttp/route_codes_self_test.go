@@ -277,9 +277,6 @@ func addPasswordScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{remove, access.CodeAccountsUnavailable}] = closing(passkeys, right)
-	out[scenarioKey{remove, access.CodeInvalidBody}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return withPasskey(t, e, "")
-	}}
 	out[scenarioKey{remove, access.CodeLastMethod}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, remove, passwordRemoveBody(t, testPassword), e.aliceSession(t))
 	}}

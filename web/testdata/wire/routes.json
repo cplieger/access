@@ -5559,7 +5559,6 @@
         "reasons": [
           "",
           "body",
-          "current_password_required",
           "unknown_field"
         ],
         "open": false

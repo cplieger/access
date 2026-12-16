@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,11 +63,53 @@ func TestBodyStages(t *testing.T) {
 			t.Errorf("decode = %q, want %q", got, want)
 		}
 	})
-	t.Run("an_assertion_is_one_opaque_value", func(t *testing.T) {
-		if _, err := decodeBody[SecondFactorProof](t, "application/json", `{"ceremony":"c","assertion":[null]}`); err != nil {
-			t.Errorf("decode = %v, want the assertion left to proofOf", err)
+	t.Run("an_assertion_is_one_opaque_object", func(t *testing.T) {
+		if _, err := decodeBody[SecondFactorProof](t, "application/json", `{"ceremony":"c","assertion":{"x":[null]}}`); err != nil {
+			t.Errorf("decode = %v, want the assertion's content left to account", err)
 		}
 	})
+	proof := []tc{
+		{"assertion_not_object_beside_a_mistyped_member", `{"ceremony":"c","assertion":[1],"end_other_sessions":"x"}`, "invalid_body  assertion:malformed end_other_sessions:malformed"},
+		{"half_passkey_arm_beside_a_mistyped_member", `{"assertion":{},"end_other_sessions":"x"}`, "invalid_body  end_other_sessions:malformed ceremony:required"},
+		{"empty_ceremony", `{"ceremony":"","assertion":{}}`, "invalid_body  ceremony:required"},
+		{"two_arms_beside_a_mistyped_member", `{"code":"1","ceremony":"c","assertion":{},"end_other_sessions":"x"}`, "invalid_body  end_other_sessions:malformed code:union"},
+		{"no_arm", `{"end_other_sessions":true}`, ""},
+	}
+	for _, c := range proof {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := decodeBody[FactorRemovalRequest](t, "application/json", c.body)
+			if got := refusalOf(err); got != c.want {
+				t.Errorf("decode %q = %q, want %q", c.body, got, c.want)
+			}
+		})
+	}
+	big := `{"pad":"` + strings.Repeat("a", maxSetupChoiceBytes) + `"}`
+	setup := []struct {
+		name, body, want string
+		off              []string
+	}{
+		{"choice_not_object_beside_a_mistyped_member", `{"username":7,"password":"p","setup_choice":"a"}`, "invalid_body  username:malformed setup_choice:malformed", nil},
+		{"choice_over_1k_beside_an_empty_password", `{"username":"a","password":"","setup_choice":` + big + `}`, "invalid_body  password:required setup_choice:range{-,1024,bytes}", nil},
+		{"choice_with_no_hook_beside_a_mistyped_member", `{"username":7,"password":"p","setup_choice":{}}`, "invalid_body unknown_field username:malformed setup_choice:unknown", []string{"setup_choice"}},
+	}
+	for _, c := range setup {
+		t.Run(c.name, func(t *testing.T) {
+			if got := refusalOf(typedStage(reflect.TypeFor[SetupPasswordRequest](), []byte(c.body), c.off...)); got != c.want {
+				t.Errorf("typedStage %q = %q, want %q", c.body, got, c.want)
+			}
+		})
+	}
+	attempt := []tc{
+		{"empty_attempt_beside_an_empty_password", `{"attempt":"","username":"a","temporary_password":""}`, "invalid_body  attempt:required temporary_password:required"},
+	}
+	for _, c := range attempt {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := decodeBody[PendingLinkByAdminRequest](t, "application/json", c.body)
+			if got := refusalOf(err); got != c.want {
+				t.Errorf("decode %q = %q, want %q", c.body, got, c.want)
+			}
+		})
+	}
 	t.Run("nested_repeat_names_its_path", func(t *testing.T) {
 		body := `{"ceremony":"c","assertion":{"response":{"clientDataJSON":"a","clientDataJSON":"b"}}}`
 		_, err := decodeBody[SecondFactorProof](t, "application/json", body)
@@ -98,6 +141,43 @@ func TestFieldCase(t *testing.T) {
 	}
 	if f := (errcode.Field{Path: "assertion.response.clientDataJSON", Code: errcode.FieldMalformed}); !f.Valid() {
 		t.Errorf("%+v is not a valid field; WebAuthn's member names must be paths", f)
+	}
+}
+
+// TestWireRulesClassified: every request member's wire tag names a rule
+// its type can carry, and every required string member either carries
+// wire:"nonempty" or is one account refuses empty by its own answer, so a
+// new member cannot leave "" to a check that runs once every other member
+// has passed.
+func TestWireRulesClassified(t *testing.T) {
+	judged := []string{"username", "code", "display_name", "name", "label", "role", "mode"}
+	for i := range specs {
+		s := &specs[i]
+		if s.request == nil {
+			continue
+		}
+		for f := range s.request.Fields() {
+			name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+			at := s.request.Name() + "." + f.Name
+			rule := f.Tag.Get("wire")
+			switch rule {
+			case "":
+			case ruleNonempty:
+				if f.Type.Kind() != reflect.String {
+					t.Errorf("%s: wire:%q on a %s", at, rule, f.Type)
+				}
+			case ruleObject, ruleChoice:
+				if f.Type != reflect.TypeFor[json.RawMessage]() {
+					t.Errorf("%s: wire:%q on a %s", at, rule, f.Type)
+				}
+			default:
+				t.Errorf("%s: wire:%q names no rule", at, rule)
+			}
+			required := !strings.Contains(opts, "omitempty") && !strings.Contains(opts, "omitzero")
+			if required && f.Type.Kind() == reflect.String && rule == "" && !slices.Contains(judged, name) {
+				t.Errorf("%s is a required string with no wire rule that account does not judge empty", at)
+			}
+		}
 	}
 }
 
@@ -150,8 +230,9 @@ func TestEveryFieldValid(t *testing.T) {
 			for variant, body := range map[string]string{"missing": `{}`, "mistyped": `{"` + name + `":` + bad + `}`, "null": `{"` + name + `":null}`} {
 				err := typedStage(s.request, []byte(body))
 				re, isRE := errors.AsType[*requestError](err)
-				// A raw member takes any JSON value, so only null mistypes it.
-				raw := f.Type == reflect.TypeFor[json.RawMessage]() && variant == "mistyped"
+				// A raw member with no wire rule takes any JSON value, so only
+				// null mistypes it.
+				raw := f.Type == reflect.TypeFor[json.RawMessage]() && f.Tag.Get("wire") == "" && variant == "mistyped"
 				if variant != "missing" && !raw && !isRE {
 					t.Errorf("%s.%s %s: %v, want a refusal", s.name, name, variant, err)
 					continue

@@ -393,6 +393,8 @@ var refutedReasons = func() []refutedReason {
 		"authInviteAcceptOIDC")
 	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authOIDCStartConfirm")
+	add(access.CodeInvalidBody, "current_password_required", "PasswordRemoveRequest's current_password is wire:\"nonempty\", so decoding refuses it empty by its field before RemovePassword's zero-secret arm (TestPasswordRemoveCurrentHTTP)",
+		"authPasswordRemove")
 	return out
 }()
 
