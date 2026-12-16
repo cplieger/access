@@ -833,6 +833,35 @@ describe("every passkey prompt takes a signal", () => {
       expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
     });
 
+    for (const [what, answer] of [
+      ["answers", leg === "get" ? request : creation],
+      ["is refused", refusal(503, "accounts_unavailable")],
+    ] as const) {
+      it(`${name}: a signal aborted while the begin ${what} answers cancelled with no prompt`, async () => {
+        bareplatform();
+        const abort = new AbortController();
+        const ask = authenticator(leg === "get" ? resolves : attests);
+        const s = fakeServer({ [`POST ${begin}`]: answer });
+        const out = prompt(s, { signal: abort.signal });
+        abort.abort();
+        expect(await out).toEqual({ kind: "cancelled" });
+        expect(ask).not.toHaveBeenCalled();
+        expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+      });
+    }
+
+    it(`${name}: a prompt rejected with the signal's own reason answers cancelled`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(() => {
+        abort.abort(new Error("the view closed"));
+        return Promise.reject(abort.signal.reason as Error);
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
     it(`${name}: a live signal goes to the prompt and the ceremony finishes`, async () => {
       bareplatform();
       const abort = new AbortController();

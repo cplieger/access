@@ -287,38 +287,39 @@ function rkOf(results: AuthenticationExtensionsClientOutputs): boolean | undefin
   return typeof rk === "boolean" ? rk : undefined;
 }
 
-type Created =
-  | {
-      readonly kind: "credential";
-      readonly ceremony: string;
-      readonly json: AttestationJSON;
-    }
-  | Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
+/** Why create sent no finish. */
+type Unmade = Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
 
 /** What every function that opens a passkey prompt takes: signal ends the prompt. */
 export interface PromptOptions {
   readonly signal?: AbortSignal;
 }
 
-// An aborted signal sends no begin and no finish: create and get check it before the begin and
-// again after the prompt, which a signal aborted meanwhile may not have rejected. A function, so
-// the second read is not narrowed to the first's answer.
+// An aborted signal sends no begin and no finish: create and get check it before the begin, once
+// the begin answers and once the prompt settles either way, and send the finish in that same
+// continuation, since a prompt aborted meanwhile may not have rejected or may reject with the
+// signal's own reason. A function, so a later read is not narrowed to an earlier answer.
 function aborted(o?: PromptOptions): boolean {
   return o?.signal?.aborted === true;
 }
 
-async function create(
+async function create<R>(
   begin: () => Promise<AuthResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>,
+  send: (ceremony: string, json: AttestationJSON) => Promise<R>,
   o?: PromptOptions,
-): Promise<Created> {
+): Promise<{ readonly kind: "sent"; readonly res: R } | Unmade> {
   if (aborted(o)) {
     return { kind: "cancelled" };
   }
   const res = await begin();
+  if (aborted(o)) {
+    return { kind: "cancelled" };
+  }
   if (!res.ok) {
     return { kind: "failed", error: res };
   }
   const json = res.data.public_key;
+  let body: AttestationJSON;
   try {
     const cred = await credentials()?.create({
       publicKey: toCreationOptions(json),
@@ -327,37 +328,37 @@ async function create(
     if (cred === null || cred === undefined || aborted(o)) {
       return { kind: "cancelled" };
     }
-    return {
-      kind: "credential",
-      ceremony: res.data.ceremony,
-      json: attestationBody(cred as PublicKeyCredential, json.extensions?.credProps === true),
-    };
+    body = attestationBody(cred as PublicKeyCredential, json.extensions?.credProps === true);
   } catch (e: unknown) {
+    if (aborted(o)) {
+      return { kind: "cancelled" };
+    }
     const v = classifyDOMException(e);
     return v.kind === "failed" ? { kind: "failed", error: v.name } : v;
   }
+  return { kind: "sent", res: await send(res.data.ceremony, body) };
 }
 
-type Got =
-  | {
-      readonly kind: "credential";
-      readonly ceremony: string;
-      readonly json: AssertionJSON;
-      readonly id: string;
-      readonly rpId: string;
-    }
-  | Extract<PasskeySignInOutcome, { kind: "cancelled" | "timeout" | "failed" }>;
+/** Why get sent no finish. */
+type Unasserted = Extract<PasskeySignInOutcome, { kind: "cancelled" | "timeout" | "failed" }>;
 
 // The page's choice of mediation and signal goes to get() alone, never in the server's options
 // (Credential Management Level 1 §2.3.1).
-async function get(
+async function get<R>(
   begin: () => Promise<AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>,
+  send: (ceremony: string, json: AssertionJSON) => Promise<R>,
   o?: PromptOptions & { readonly mediation?: "conditional" },
-): Promise<Got> {
+): Promise<
+  | { readonly kind: "sent"; readonly res: R; readonly id: string; readonly rpId: string }
+  | Unasserted
+> {
   if (aborted(o)) {
     return { kind: "cancelled" };
   }
   const res = await begin();
+  if (aborted(o)) {
+    return { kind: "cancelled" };
+  }
   if (!res.ok) {
     return { kind: "failed", error: res };
   }
@@ -367,19 +368,19 @@ async function get(
     ...(o?.mediation === undefined ? {} : { mediation: o.mediation }),
     ...(o?.signal === undefined ? {} : { signal: o.signal }),
   };
+  let body: AssertionJSON;
+  let id: string;
   try {
     const cred = await credentials()?.get(request);
     if (cred === null || cred === undefined || aborted(o)) {
       return { kind: "cancelled" };
     }
-    return {
-      kind: "credential",
-      ceremony: res.data.ceremony,
-      json: assertionBody(cred as PublicKeyCredential),
-      id: cred.id,
-      rpId: json.rpId ?? location.hostname,
-    };
+    body = assertionBody(cred as PublicKeyCredential);
+    id = cred.id;
   } catch (e: unknown) {
+    if (aborted(o)) {
+      return { kind: "cancelled" };
+    }
     const v = classifyDOMException(e);
     switch (v.kind) {
       case "failed":
@@ -391,6 +392,8 @@ async function get(
         return { kind: v.kind };
     }
   }
+  const rpId = json.rpId ?? location.hostname;
+  return { kind: "sent", res: await send(res.data.ceremony, body), id, rpId };
 }
 
 async function assertionRefused(
@@ -431,11 +434,15 @@ export async function signInWithPasskey(
   c: AuthClient,
   o?: PromptOptions & { readonly mediation?: "conditional" },
 ): Promise<PasskeySignInOutcome> {
-  const got = await get(() => c.loginPasskeyBegin(), o);
-  if (got.kind !== "credential") {
+  const got = await get(
+    () => c.loginPasskeyBegin(),
+    (id, json) => c.loginPasskeyFinish(id, json),
+    o,
+  );
+  if (got.kind !== "sent") {
     return got;
   }
-  const res = await c.loginPasskeyFinish(got.ceremony, got.json);
+  const { res } = got;
   return res.ok ? { kind: "signed-in", result: res.data } : assertionRefused(res, got);
 }
 
@@ -445,11 +452,15 @@ export async function loginSecondPasskey(
   ticket: string,
   o?: PromptOptions,
 ): Promise<SecondPasskeyOutcome> {
-  const got = await get(() => c.loginSecondPasskeyBegin({ ticket }), o);
-  if (got.kind !== "credential") {
+  const got = await get(
+    () => c.loginSecondPasskeyBegin({ ticket }),
+    (id, json) => c.loginSecondPasskeyFinish(id, json),
+    o,
+  );
+  if (got.kind !== "sent") {
     return got;
   }
-  const res = await c.loginSecondPasskeyFinish(got.ceremony, got.json);
+  const { res } = got;
   return res.ok ? { kind: "answered", result: res.data } : assertionRefused(res, got);
 }
 
@@ -459,11 +470,15 @@ export async function loginSetPasskey(
   ticket: string,
   o?: PromptOptions,
 ): Promise<SetPasskeyOutcome> {
-  const made = await create(() => c.loginSetPasskeyBegin({ ticket }), o);
-  if (made.kind !== "credential") {
+  const made = await create(
+    () => c.loginSetPasskeyBegin({ ticket }),
+    (id, json) => c.loginSetPasskeyFinish(id, json),
+    o,
+  );
+  if (made.kind !== "sent") {
     return made;
   }
-  const res = await c.loginSetPasskeyFinish(made.ceremony, made.json);
+  const { res } = made;
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
 }
 
@@ -473,11 +488,15 @@ export async function pendingPasskey(
   ticket: string,
   o?: PromptOptions,
 ): Promise<PasskeyEnrolmentOutcome> {
-  const made = await create(() => c.pendingPasskeyBegin({ ticket }), o);
-  if (made.kind !== "credential") {
+  const made = await create(
+    () => c.pendingPasskeyBegin({ ticket }),
+    (id, json) => c.pendingPasskeyFinish(id, json),
+    o,
+  );
+  if (made.kind !== "sent") {
     return made;
   }
-  const res = await c.pendingPasskeyFinish(made.ceremony, made.json);
+  const { res } = made;
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
 }
 
@@ -486,11 +505,12 @@ export async function pendingPasskey(
  * removePasskey, passkeyRegisterBegin and registerPasskey take; the server spends it once.
  */
 export async function passkeyProof(c: AuthClient, o?: PromptOptions): Promise<PasskeyProofOutcome> {
-  const got = await get(() => c.stepUpPasskeyBegin(), o);
-  if (got.kind !== "credential") {
-    return got;
-  }
-  return { kind: "proof", proof: { ceremony: got.ceremony, assertion: got.json } };
+  const got = await get(
+    () => c.stepUpPasskeyBegin(),
+    (ceremony, assertion) => Promise.resolve({ ceremony, assertion }),
+    o,
+  );
+  return got.kind === "sent" ? { kind: "proof", proof: got.res } : got;
 }
 
 /**
@@ -502,11 +522,15 @@ export async function registerPasskey(
   proof?: SecondFactorProof,
   o?: PromptOptions,
 ): Promise<RegisterOutcome> {
-  const made = await create(() => c.passkeyRegisterBegin(proof), o);
-  if (made.kind !== "credential") {
+  const made = await create(
+    () => c.passkeyRegisterBegin(proof),
+    (id, json) => c.passkeyRegisterFinish(id, json),
+    o,
+  );
+  if (made.kind !== "sent") {
     return made;
   }
-  const res = await c.passkeyRegisterFinish(made.ceremony, made.json);
+  const { res } = made;
   if (!res.ok) {
     return registrationRefused(res);
   }
@@ -523,21 +547,29 @@ export async function signUpWithPasskey(
   r: RegisterPasskeyBeginRequest,
   o?: PromptOptions,
 ): Promise<PasskeyEnrolmentOutcome> {
-  const made = await create(() => c.registerPasskeyBegin(r), o);
-  if (made.kind !== "credential") {
+  const made = await create(
+    () => c.registerPasskeyBegin(r),
+    (id, json) => c.registerPasskeyFinish(id, json),
+    o,
+  );
+  if (made.kind !== "sent") {
     return made;
   }
-  const res = await c.registerPasskeyFinish(made.ceremony, made.json);
+  const { res } = made;
   return res.ok ? { kind: "answered", result: res.data } : registrationRefused(res);
 }
 
 /** Re-authenticates the signed-in user with a passkey for a recent-sign-in check. */
 export async function stepUpWithPasskey(c: AuthClient, o?: PromptOptions): Promise<StepUpOutcome> {
-  const got = await get(() => c.stepUpPasskeyBegin(), o);
-  if (got.kind !== "credential") {
+  const got = await get(
+    () => c.stepUpPasskeyBegin(),
+    (id, json) => c.stepUpPasskeyFinish(id, json),
+    o,
+  );
+  if (got.kind !== "sent") {
     return got;
   }
-  const res = await c.stepUpPasskeyFinish(got.ceremony, got.json);
+  const { res } = got;
   return res.ok ? { kind: "stepped-up" } : assertionRefused(res, got);
 }
 
