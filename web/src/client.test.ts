@@ -279,33 +279,23 @@ describe.each(jsonRoutes)("$name", (route) => {
     expect(handed).toHaveLength(1);
   });
 
-  // The standard's rules 5.1 and 11.8, W3C Secure Contexts §3.1 and WHATWG URL's origin: a
-  // call whose route refuses a plain request goes only to a secure origin and the page's own.
-  if (route.plain_http) {
-    it(`${b.method} is sent to a plain or another origin`, async () => {
-      for (const base of ["http://app.test", "https://other.test"]) {
-        const { client, handed } = recording(NO_CONTENT, base);
-        expect((await b.call(client, request as never)).ok).toBe(true);
-        expect(handed).toHaveLength(1);
-      }
+  // The standard's rules 5.1 and 11.8, W3C Secure Contexts §3.1 and WHATWG URL's origin: every
+  // call, the plain route's included, goes only to a secure origin and the page's own.
+  it.each([
+    ["http://app.test", "auth_https_required"],
+    ["https://other.test", "auth_cross_origin"],
+    [`https://${location.host}`, "auth_cross_origin"],
+    [`http://127.0.0.1:${location.port}`, "auth_cross_origin"],
+  ])(`${b.method} sends nothing to %s and answers %s`, async (base, code) => {
+    const { client, handed } = recording(NO_CONTENT, base);
+    expect(await b.call(client, request as never)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code,
     });
-  } else {
-    it.each([
-      ["http://app.test", "auth_https_required"],
-      ["https://other.test", "auth_cross_origin"],
-      [`https://${location.host}`, "auth_cross_origin"],
-      [`http://127.0.0.1:${location.port}`, "auth_cross_origin"],
-    ])(`${b.method} sends nothing to %s and answers %s`, async (base, code) => {
-      const { client, handed } = recording(NO_CONTENT, base);
-      expect(await b.call(client, request as never)).toMatchObject({
-        ok: false,
-        status: 0,
-        sent: false,
-        code,
-      });
-      expect(handed).toEqual([]);
-    });
-  }
+    expect(handed).toEqual([]);
+  });
 
   // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
   // any credential; the client hands that refusal back as it came, sending the request once.

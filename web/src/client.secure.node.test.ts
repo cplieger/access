@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createAuthClient } from "./client.js";
 import type { AuthClient } from "./client.js";
 import type { AuthResult, AuthTransport } from "./transport.js";
@@ -77,10 +77,44 @@ describe("a credential call off a secure origin", () => {
     expect(urls).toEqual([]);
   });
 
-  it("still sends the one plain route, state", async () => {
+  // Where no page exists, the plain route is no exception: a transport there may carry a key.
+  it("refuses state to a plain origin too", async () => {
     const { client, urls } = recorded("http://app.example");
-    expect((await client.state()).ok).toBe(true);
-    expect(urls).toEqual(["http://app.example/api/auth/state"]);
+    expect(await client.state()).toMatchObject({
+      ok: false,
+      sent: false,
+      code: "auth_https_required",
+    });
+    expect(urls).toEqual([]);
+  });
+
+  // A page served over plain HTTP may ask its own origin what the sign-in screen offers, since
+  // the browser sends no __Host- Secure cookie there; nothing else goes, and nothing goes elsewhere.
+  it("sends state alone from a plain page to its own origin", async () => {
+    vi.stubGlobal("location", new URL("http://app.example/login"));
+    try {
+      const { client, urls } = recorded();
+      expect((await client.state()).ok).toBe(true);
+      expect(await client.loginPassword({ username: "alice", password: "pw" })).toMatchObject({
+        ok: false,
+        sent: false,
+        code: "auth_https_required",
+      });
+      const other = recorded("http://other.example");
+      expect(await other.client.state()).toMatchObject({
+        ok: false,
+        sent: false,
+        code: "auth_https_required",
+      });
+      expect(await recorded("https://app.example").client.state()).toMatchObject({
+        ok: false,
+        sent: false,
+        code: "auth_cross_origin",
+      });
+      expect([...urls, ...other.urls]).toEqual(["http://app.example/api/auth/state"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("needs a base where no page exists", () => {

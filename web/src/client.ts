@@ -370,13 +370,14 @@ function secureOrigin(u: URL): boolean {
   );
 }
 
-// A call whose route refuses a plain request carries a credential, so it goes only to a secure
-// origin, and to the page's own where a page exists; otherwise nothing is sent.
+// One destination rule for every call: to the page's own origin where a page exists, and to a
+// secure origin. The one exception is a plain_http route, which takes, presents and issues no
+// credential, sent from a page to that page's own plain origin, where a browser sends no access
+// cookie (each is __Host- and Secure). Otherwise nothing is sent.
 function localRefusal(route: RouteName, u: URL): AuthErr | undefined {
-  if (PLAIN_HTTP[route]) {
-    return undefined;
-  }
-  if (!secureOrigin(u)) {
+  const page = (globalThis as { readonly location?: Location }).location;
+  const ownOrigin = page === undefined || u.origin === page.origin;
+  if (!secureOrigin(u) && !(PLAIN_HTTP[route] && page !== undefined && ownOrigin)) {
     return {
       ok: false,
       status: 0,
@@ -385,8 +386,7 @@ function localRefusal(route: RouteName, u: URL): AuthErr | undefined {
       error: "This needs HTTPS.",
     };
   }
-  const page = (globalThis as { readonly location?: Location }).location;
-  if (page !== undefined && u.origin !== page.origin) {
+  if (!ownOrigin) {
     return {
       ok: false,
       status: 0,

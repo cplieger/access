@@ -137,7 +137,7 @@ Build the transport you pass as `fetch` with no `baseUrl`, since the client now 
 
 ### 27. Read the client's local refusals
 
-Treat `code` `"redirect"`, `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server, and retry none. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
+Treat `code` `"redirect"`, `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server, and retry none. `state()` now follows the same destination rule as every call: it goes only to the page's own origin, and over plain HTTP only from a page served from that origin, so pass a `base` on your own origin, and over HTTPS where no page exists. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
 
 ### 28. Keep escaped dots and separators out of gate row paths
 
