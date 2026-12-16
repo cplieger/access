@@ -40,6 +40,8 @@ beforeAll(() => {
     join(project, "package.json"),
     JSON.stringify({ name: "packed", private: true, type: "module" }),
   );
+  // A consumer's own module: it reaches the package by name, through its exports map.
+  writeFileSync(join(project, "consumer.ts"), 'export * from "@cplieger/access";\n');
   npm(
     project,
     "install",
@@ -117,9 +119,7 @@ describe("the packed client", () => {
       body: '{"owner":true}',
     });
     expect(reset.ok).toBe(true);
-    const packed = (await import(
-      join(project, "node_modules", "@cplieger", "access", "src", "index.ts")
-    )) as typeof Access;
+    const packed = (await import(join(project, "consumer.ts"))) as typeof Access;
     const client = packed.createAuthClient({
       fetch: plainTransport(origin),
       base: origin,

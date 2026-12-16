@@ -129,6 +129,26 @@ func pathValue(rt accesshttp.Route) string {
 	return "999999"
 }
 
+// beforeHandler are the refusals a stage before a route's handler, or an
+// outage, gives: none proves the request was admitted.
+var beforeHandler = []access.Code{
+	access.CodeInternalError, access.CodeAccountsUnavailable, access.CodeMethodNotAllowed,
+	access.CodeCrossOrigin, access.CodeHTTPSRequired, access.CodeMixedCredentials, access.CodeRateLimited,
+}
+
+// reached reports whether a is an answer rt's handler gave once admitted:
+// a success or a redirect, or a refusal in access's envelope whose code rt
+// declares and no earlier stage answers. A router's own 404 or 405, an
+// outage and a body that is not the envelope are none.
+func reached(rt *accesshttp.Route, a answer) bool {
+	if a.status >= 200 && a.status < 400 {
+		return true
+	}
+	c := a.code()
+	return c != "" && !slices.Contains(beforeHandler, c) &&
+		slices.ContainsFunc(rt.Answers, func(x accesshttp.Answer) bool { return x.Code == c })
+}
+
 // TestPersonOnlyMatrix tries every route the descriptors list with no
 // credential, an all-scopes key of the owner, a key without the route's
 // scope, a session signed in past recent authentication and the bypass,
@@ -157,9 +177,13 @@ func TestPersonOnlyMatrix(t *testing.T) {
 						if rt.PersonOnly != row.PersonOnly {
 							t.Errorf("%s PersonOnly %t, the expectation row %t", rt.Name, rt.PersonOnly, row.PersonOnly)
 						}
-						got := w.call(t, rt.Name, pathValue(rt), "", w.presenting(t, p)).code()
+						a := w.call(t, rt.Name, pathValue(rt), "", w.presenting(t, p))
+						got := a.code()
 						want := admission(row, p)
 						if !slices.Contains(admissionCodes, got) {
+							if want == "" && !reached(&rt, a) {
+								t.Errorf("%s (%s) admitted answers %d %q, which no admitted handler gives", rt.Name, row.Class, a.status, got)
+							}
 							got = ""
 						}
 						if got != want {

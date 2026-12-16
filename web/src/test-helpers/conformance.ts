@@ -95,6 +95,33 @@ export function clientOn(base: string, c: Credential = {}, to?: string): AuthCli
   });
 }
 
+/** The refusals a stage before a route's handler, or an outage, answers: none proves admission. */
+const BEFORE_HANDLER: readonly string[] = [
+  "internal_error",
+  "accounts_unavailable",
+  "method_not_allowed",
+  "auth_cross_origin",
+  "auth_https_required",
+  "auth_mixed_credentials",
+  "rate_limited",
+];
+
+/**
+ * Whether an admitted call's answer came from its route's handler: a success or a redirect, or a
+ * refusal in access's envelope whose code the route declares and no earlier stage answers. A
+ * router's own 404, an outage and a body the client could not read are none.
+ */
+export function reachedHandler(
+  codes: readonly { readonly code: string }[],
+  status: number,
+  code: string,
+): boolean {
+  if (status >= 200 && status < 400) {
+    return true;
+  }
+  return code !== "" && !BEFORE_HANDLER.includes(code) && codes.some((a) => a.code === code);
+}
+
 /** The codes a route's admission answers: rules 3.4, 4.1 and 4.3 of the standard. */
 export const ADMISSION_CODES: readonly string[] = [
   "auth_required",

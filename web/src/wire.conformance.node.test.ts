@@ -8,6 +8,7 @@ interface Route {
   readonly method: string;
   readonly path: string;
   readonly params: readonly { readonly type: string }[];
+  readonly codes: readonly { readonly code: string }[];
 }
 
 interface Case {
@@ -27,6 +28,16 @@ const ADMISSION_CODES = [
   "person_required",
   "auth_scope_required",
   "auth_recent_auth_required",
+];
+// The refusals a stage before a route's handler, or an outage, answers: none proves admission.
+const BEFORE_HANDLER = [
+  "internal_error",
+  "accounts_unavailable",
+  "method_not_allowed",
+  "auth_cross_origin",
+  "auth_https_required",
+  "auth_mixed_credentials",
+  "rate_limited",
 ];
 
 async function control<T>(origin: string, path: string, body?: unknown): Promise<T> {
@@ -111,6 +122,14 @@ describe.each(["single_owner", "multi_user"] as const)("%s", (policy) => {
           (r.headers.get("Content-Type") ?? "").startsWith("application/json")
         ) {
           got = topLevel(await r.json()).code;
+        }
+        // An admitted call's answer came from its handler: a success or a redirect, or a refusal
+        // in access's envelope whose code the route declares and no earlier stage answers.
+        const reached =
+          (r.status >= 200 && r.status < 400) ||
+          (got !== "" && !BEFORE_HANDLER.includes(got) && route.codes.some((a) => a.code === got));
+        if (c.code === "" && !ADMISSION_CODES.includes(got) && !reached) {
+          wrong.push(`${c.route}: admitted answered ${r.status} ${JSON.stringify(got)}`);
         }
         got = ADMISSION_CODES.includes(got) ? got : "";
         if (got !== c.code) {

@@ -104,11 +104,22 @@ func TestTransportCodeMap(t *testing.T) {
 			if len(errs) != 1 || string(errs[0].Code) != tc.code || errs[0].Reason != tc.reason || fieldsText(errs[0]) != tc.fields {
 				t.Fatalf("status %d, refusals %+v; want one %s reason %q fields %q", w.Code, errs, tc.code, tc.reason, tc.fields)
 			}
-			if want := access.StatusOf(errs[0].Code); w.Code != want || want == 0 {
+			if want := transportStatus[tc.code]; w.Code != want || want == 0 {
 				t.Errorf("status %d, want %d", w.Code, want)
 			}
 		})
 	}
+}
+
+// transportStatus is each transport code's status from its standard, not
+// from access's table: RFC 9110 sections 15.5.1 (400), 15.5.5 (404), 15.5.6
+// (405), 15.5.14 (413), 15.5.16 (415), 15.6.1 (500) and 15.6.4 (503), and
+// RFC 6585 section 4 (429).
+var transportStatus = map[string]int{
+	"bad_request": 400, "bad_body": 400, "invalid_body": 400, "bad_query": 400,
+	"auth_mixed_credentials": 400, "not_found": 404, "method_not_allowed": 405,
+	"body_too_large": 413, "unsupported_media_type": 415, "rate_limited": 429,
+	"internal_error": 500, "accounts_unavailable": 503,
 }
 
 type readCloser struct{ io.Reader }

@@ -10,6 +10,7 @@ import {
   clientOn,
   control,
   credential,
+  reachedHandler,
   reset,
   world,
 } from "./test-helpers/conformance.js";
@@ -69,6 +70,10 @@ describe("admission through the client", () => {
         }
         const r = await callRoute(clientOn(origin, await presenting(origin, presented)), c.route);
         const got = ADMISSION_CODES.includes(codeOf(r)) ? codeOf(r) : "";
+        const codes = clientRoutes.find((x) => x.name === c.route)?.codes ?? [];
+        if (got === "" && c.code === "" && !r.ok && !reachedHandler(codes, r.status, codeOf(r))) {
+          wrong.push(`${c.route}: admitted answered ${r.status} ${JSON.stringify(codeOf(r))}`);
+        }
         if (got !== c.code) {
           wrong.push(`${c.route}: ${JSON.stringify(got)}, want ${JSON.stringify(c.code)}`);
         }
