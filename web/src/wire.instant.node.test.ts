@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseInstant } from "@cplieger/httpwire";
 import { describe, expect, it } from "vitest";
 import { parseUserView } from "./wire.js";
@@ -7,7 +8,7 @@ import { fixture, isObject } from "./test-helpers/wire.js";
 
 // RFC 3339 §5.6 instants as Go's time.Time JSON writes them. @cplieger/httpwire's parseInstant
 // owns which text is an instant; this package reads every instant through it and declares none.
-const SRC = new URL(".", import.meta.url).pathname;
+const SRC = fileURLToPath(new URL(".", import.meta.url));
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
