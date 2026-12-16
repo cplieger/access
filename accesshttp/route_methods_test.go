@@ -3,17 +3,18 @@ package accesshttp
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// mounted is every route of e on one ServeMux at its Method and Path, as
-// an app mounts them.
+// mounted is every route of e on one ServeMux by path (ByPath), as the
+// README mounts them.
 func mounted(e *env) *http.ServeMux {
 	mux := http.NewServeMux()
-	for _, rt := range e.h.Routes() {
-		mux.Handle(rt.Method+" "+rt.Path, rt.Handler)
+	for path, h := range ByPath(e.h.Routes()) {
+		mux.Handle(path, h)
 	}
 	return mux
 }
@@ -137,6 +138,65 @@ func TestCreatesNameTheirItem(t *testing.T) {
 	})
 }
 
+// pathAllow is each mounted path's Allow by RFC 9110 sec. 9.3.2: every
+// method a route on it serves, HEAD beside each GET but the single sign-on
+// callback's, whose GET spends its flow.
+var pathAllow = func() map[string]string {
+	e := map[string][]string{}
+	for _, d := range Descriptors(DescriptorConfig{Prefix: "/api/auth", OIDCPrefix: "/api/auth/oidc"}) {
+		e[d.Path] = append(e[d.Path], d.Method)
+		if d.Method == http.MethodGet && d.Name != routeOIDCCallback {
+			e[d.Path] = append(e[d.Path], http.MethodHead)
+		}
+	}
+	out := map[string]string{}
+	for p, ms := range e {
+		slices.Sort(ms)
+		out[p] = strings.Join(ms, ", ")
+	}
+	return out
+}()
+
+// TestByPath checks the README's mount (B2): mounted by path, access
+// answers every method itself, in the standard's order: a plain request's
+// 403 first, then the method's 405 with the path's Allow, then the
+// cross-origin check; each method of a shared path reaches its own route.
+func TestByPath(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	mux := mounted(e)
+	onPath := map[string]int{}
+	for _, rt := range e.h.Routes() {
+		onPath[rt.Path]++
+	}
+	shared := 0
+	for _, rt := range e.h.Routes() {
+		path := strings.ReplaceAll(rt.Path, "{id}", "1")
+		patch := sameOrigin(http.MethodPatch, path)
+		patch.Header.Set("Origin", "https://elsewhere.example")
+		patch.Header.Set("Sec-Fetch-Site", "cross-site")
+		got := serveOn(mux, patch)
+		if want := pathAllow[rt.Path]; got.Code != http.StatusMethodNotAllowed || got.Header().Get("Allow") != want {
+			t.Errorf("%s: cross-origin PATCH = %d Allow %q, want 405 Allow %q", rt.Name, got.Code, got.Header().Get("Allow"), want)
+		}
+		if onPath[rt.Path] > 1 {
+			shared++
+			own := serveOn(mux, sameOrigin(rt.Method, path))
+			if own.Code == http.StatusMethodNotAllowed {
+				t.Errorf("%s: %s on its shared path = 405, want its own route", rt.Name, rt.Method)
+			}
+		}
+		if !specNamed(t, rt.Name).plainOK {
+			plain := httptest.NewRequest(http.MethodPatch, "http://app.example.com"+path, http.NoBody)
+			if got := serveOn(mux, plain); got.Code != http.StatusForbidden {
+				t.Errorf("%s: plain PATCH = %d, want 403 auth_https_required first", rt.Name, got.Code)
+			}
+		}
+	}
+	if shared == 0 {
+		t.Fatal("no route shares its path")
+	}
+}
+
 // TestGETAnswersHEAD: every GET route answers HEAD as it answers GET, with
 // no body (RFC 9110 sections 9.1 and 9.3.2), and names both in Allow; the
 // single sign-on callback, whose GET spends its flow, answers HEAD 405.
@@ -156,7 +216,7 @@ func TestGETAnswersHEAD(t *testing.T) {
 			}
 			get := serveOn(mux, sameOrigin(http.MethodGet, path, cookie))
 			head := serveOn(mux, sameOrigin(http.MethodHead, path, cookie))
-			other := do(rt, sameOrigin(http.MethodPatch, path, cookie))
+			other := serveOn(mux, sameOrigin(http.MethodPatch, path, cookie))
 			if rt.Name == routeOIDCCallback {
 				if head.Code != http.StatusMethodNotAllowed || head.Header().Get("Allow") != http.MethodGet {
 					t.Errorf("HEAD = %d Allow %q, want 405 Allow GET", head.Code, head.Header().Get("Allow"))
@@ -167,8 +227,8 @@ func TestGETAnswersHEAD(t *testing.T) {
 			if head.Code != get.Code || head.Body.Len() != 0 || head.Header().Get("Content-Type") != get.Header().Get("Content-Type") {
 				t.Errorf("HEAD = %d %q body %d bytes, GET = %d %q", head.Code, head.Header().Get("Content-Type"), head.Body.Len(), get.Code, get.Header().Get("Content-Type"))
 			}
-			if other.Code != http.StatusMethodNotAllowed || other.Header().Get("Allow") != "GET, HEAD" {
-				t.Errorf("PATCH = %d Allow %q, want 405 Allow GET, HEAD", other.Code, other.Header().Get("Allow"))
+			if want := pathAllow[rt.Path]; other.Code != http.StatusMethodNotAllowed || other.Header().Get("Allow") != want {
+				t.Errorf("PATCH = %d Allow %q, want 405 Allow %s", other.Code, other.Header().Get("Allow"), want)
 			}
 		})
 	}

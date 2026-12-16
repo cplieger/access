@@ -825,6 +825,20 @@ func (s *routeSpec) answersHead() bool {
 	return s.method == http.MethodGet && s.name != routeOIDCCallback
 }
 
+// serves reports whether s answers method: its own, and HEAD beside a GET
+// that answers it.
+func (s *routeSpec) serves(method string) bool {
+	return method == s.method || method == http.MethodHead && s.answersHead()
+}
+
+// allow is the methods s serves, as Allow lists them.
+func (s *routeSpec) allow() []string {
+	if s.answersHead() {
+		return []string{s.method, http.MethodHead}
+	}
+	return []string{s.method}
+}
+
 // requestHeaders is what the route requires besides its credential: a
 // passkey finish's body is the browser's credential JSON as it came, so
 // the ceremony its begin answered travels in CeremonyHeader.

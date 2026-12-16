@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
@@ -48,11 +49,11 @@ func queryOf[T any](c *call) T {
 }
 
 // mount wraps s.serve with Cache-Control: no-store on every response,
-// then the plain refusal on every route but State, then, on an unsafe
-// method, its own cross-origin check, so the route does not rely on the
-// app's and the transport is decided first (the standard's rule 5.1). It
-// resolves the client once on entry, so the guard, account's Client, the
-// audit event and the ErrorWriter read one answer.
+// then the plain refusal on every route but State, then the method check,
+// then, on an unsafe method, its own cross-origin check, so the route does
+// not rely on the app's and the transport is decided first (the standard's
+// rule 5.1). It resolves the client once on entry, so the guard, account's
+// Client, the audit event and the ErrorWriter read one answer.
 func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.serve(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)})
@@ -62,6 +63,7 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, errCrossOrigin)
 		}), h.acct.Origins, d.Class != ClassPublic)
 	}
+	next = h.methodChecked(next, s, d)
 	if !s.plainOK {
 		next = h.securedOnly(next, s, d)
 	}
@@ -81,6 +83,24 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 // apiCSP is the standard's rule 11.1 policy for an API answer.
 const apiCSP = "default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'"
 
+// methodChecked answers a method s does not serve 405 method_not_allowed
+// with Allow (RFC 9110 sec. 15.5.6): s's own methods, or every method of
+// its path where ByPath dispatched the request.
+func (h *Handler) methodChecked(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.serves(r.Method) {
+			allow, ok := r.Context().Value(allowKey{}).(string)
+			if !ok {
+				allow = strings.Join(s.allow(), ", ")
+			}
+			w.Header().Set("Allow", allow)
+			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, errMethodNotAllowed)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // securedOnly answers a plain request before anything else reads it.
 func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,16 +113,6 @@ func (h *Handler) securedOnly(next http.Handler, s *routeSpec, d *Descriptor) ht
 }
 
 func (h *Handler) serve(c *call) {
-	head := c.spec.answersHead()
-	if c.r.Method != c.desc.Method && (!head || c.r.Method != http.MethodHead) {
-		allow := c.desc.Method
-		if head {
-			allow += ", " + http.MethodHead
-		}
-		c.w.Header().Set("Allow", allow)
-		h.fail(c, errMethodNotAllowed)
-		return
-	}
 	if err := h.prepare(c); err != nil {
 		h.fail(c, err)
 		return

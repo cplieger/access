@@ -125,8 +125,8 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	for _, rt := range routes.Routes() {
-		mux.Handle(rt.Method+" "+rt.Path, rt.Handler)
+	for path, h := range accesshttp.ByPath(routes.Routes()) {
+		mux.Handle(path, h) // by path: access answers a wrong method itself
 	}
 	app, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError, Origins: svc.Origins},
 		[]gate.Route{{Name: "me", Method: http.MethodGet, Path: "/api/me", Class: gate.Session}},

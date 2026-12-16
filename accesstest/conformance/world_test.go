@@ -146,8 +146,8 @@ func newWorld(t testing.TB, pol policy, o options) *world {
 	}
 	w.h = h
 	mux := http.NewServeMux()
-	for _, rt := range h.Routes() {
-		mux.Handle(rt.Method+" "+rt.Path, rt.Handler)
+	for path, handler := range accesshttp.ByPath(h.Routes()) {
+		mux.Handle(path, handler) // the README's mount
 	}
 	w.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(w.srv.Close)

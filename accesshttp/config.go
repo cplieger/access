@@ -79,7 +79,7 @@ type Handler struct {
 }
 
 // Route is one descriptor and its handler, which the app mounts on its own
-// mux at Method and Path.
+// mux by Path through ByPath, so access answers a wrong method itself.
 type Route struct {
 	Handler http.Handler
 	Descriptor

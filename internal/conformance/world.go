@@ -162,9 +162,8 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 		return nil, err
 	}
 	w.mux = http.NewServeMux()
-	routes := h.Routes()
-	for i := range routes {
-		w.mux.Handle(routes[i].Method+" "+routes[i].Path, routes[i].Handler)
+	for path, handler := range accesshttp.ByPath(h.Routes()) {
+		w.mux.Handle(path, handler) // the README's mount
 	}
 	return w, nil
 }
