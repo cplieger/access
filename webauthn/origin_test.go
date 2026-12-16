@@ -205,8 +205,8 @@ func TestNew_originsCannotWiden(t *testing.T) {
 
 // TestOriginsError_messageComposesOnce pins the message shape: the entry's
 // index, then the wrapped *access.OriginError's own message, which names the
-// entry, the relying party and the reason, so each fact appears once and no
-// package prefix repeats.
+// relying party and the reason but never the origin, so each fact appears
+// once and no package prefix repeats.
 func TestOriginsError_messageComposesOnce(t *testing.T) {
 	t.Parallel()
 	_, err := New(RPConfig{ID: "example.com", DisplayName: "Example", Origins: []string{"https://subflux.example.com", "https://evilexample.com"}})
@@ -220,9 +220,9 @@ func TestOriginsError_messageComposesOnce(t *testing.T) {
 	if want := "access/webauthn: RPConfig.Origins[1] cannot narrow the origin policy: " + oe.Error(); err.Error() != want {
 		t.Errorf("New error = %q, want %q", err, want)
 	}
-	for _, fact := range []string{"access/webauthn:", `"https://evilexample.com"`, `"example.com"`} {
-		if n := strings.Count(err.Error(), fact); n != 1 {
-			t.Errorf("New error = %q carries %s %d times, want 1", err, fact, n)
+	for fact, want := range map[string]int{"access/webauthn:": 1, "Origins[1]": 1, `"example.com"`: 1, "evilexample": 0} {
+		if n := strings.Count(err.Error(), fact); n != want {
+			t.Errorf("New error = %q carries %s %d times, want %d", err, fact, n, want)
 		}
 	}
 }

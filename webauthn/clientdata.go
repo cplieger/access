@@ -55,8 +55,8 @@ func verifyClientData(raw []byte, typ clientDataType, challenge []byte, origin a
 		TopOrigin   jsontext.Value `json:"topOrigin"`
 		CrossOrigin bool           `json:"crossOrigin"`
 	}
-	if err := json.Unmarshal(bytes.TrimPrefix(raw, utf8BOM), &c); err != nil {
-		return [sha256.Size]byte{}, fmt.Errorf("%w: %w", errClientData, err)
+	if json.Unmarshal(bytes.TrimPrefix(raw, utf8BOM), &c) != nil {
+		return [sha256.Size]byte{}, errClientData
 	}
 	want := base64.RawURLEncoding.EncodeToString(challenge)
 	switch {

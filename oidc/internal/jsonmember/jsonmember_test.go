@@ -199,3 +199,15 @@ func TestArrayAndStrings(t *testing.T) {
 		}
 	}
 }
+
+// security.md "Secrets": a refused document is never quoted, since a
+// provider can fill a repeated member's name with anything.
+func TestObject_RefusalQuotesNoDocument(t *testing.T) {
+	t.Parallel()
+	const canary = "sk-canary-5ec7e7f00d"
+	for _, data := range []string{`{"` + canary + `":1,"` + canary + `":2}`, `{"a":"` + canary + `"`, `["` + canary + `"]`} {
+		if _, err := jsonmember.Object([]byte(data)); err == nil || strings.Contains(err.Error(), canary) {
+			t.Errorf("Object(%q) error = %v, want one quoting none of it", data, err)
+		}
+	}
+}
