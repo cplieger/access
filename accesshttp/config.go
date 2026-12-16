@@ -139,8 +139,8 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 }
 
 // reservedCodes are the codes access answers at its own stages around
-// Admit, which a hook's code would make ambiguous, and bad_request, which
-// a shared request decoder answers inside a handler that may have acted.
+// Admit, plus bad_request, left to a request decoder inside a handler that
+// may have acted: a hook's refusal with one could not be told from them.
 var reservedCodes = []access.Code{
 	"bad_request",
 	access.CodeMixedCredentials, access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery,
@@ -162,7 +162,7 @@ func checkAdmit(hook bool, codes []access.Code) error {
 		case slices.Contains(codes[:i], c):
 			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is listed twice", c)
 		case slices.Contains(reservedCodes, c):
-			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is a code access answers itself", c)
+			return fmt.Errorf("accesshttp: Config.AdmitCodes: %q is a reserved code", c)
 		}
 	}
 	return nil
@@ -175,7 +175,7 @@ func checkOwnerCodes(codes, admit []access.Code) error {
 	for _, c := range codes {
 		switch {
 		case slices.Contains(reservedCodes, c):
-			return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is a code access answers itself", c)
+			return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is a reserved code", c)
 		case slices.Contains(admit, c):
 			return fmt.Errorf("accesshttp: account.Config.FirstOwner: %q is also a Config.AdmitCodes code", c)
 		}

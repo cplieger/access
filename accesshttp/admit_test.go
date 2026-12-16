@@ -241,12 +241,12 @@ func TestAdmitCodes(t *testing.T) {
 			{"grammar", []access.Code{"Bad-Code"}, `"Bad-Code"`},
 			{"empty", []access.Code{""}, `""`},
 			{"repeated", []access.Code{"app_x", "app_x"}, `"app_x" is listed twice`},
-			{"bad_body", []access.Code{access.CodeBadBody}, `"bad_body"`},
-			{"bad_request", []access.Code{"bad_request"}, `"bad_request"`},
-			{"internal_error", []access.Code{access.CodeInternalError}, `"internal_error"`},
-			{"cross_origin", []access.Code{access.CodeCrossOrigin}, `"auth_cross_origin"`},
-			{"https", []access.Code{access.CodeHTTPSRequired}, `"auth_https_required"`},
-			{"rate_limited", []access.Code{access.CodeRateLimited}, `"rate_limited"`},
+			{"bad_body", []access.Code{access.CodeBadBody}, `"bad_body" is a reserved code`},
+			{"bad_request", []access.Code{"bad_request"}, `"bad_request" is a reserved code`},
+			{"internal_error", []access.Code{access.CodeInternalError}, `"internal_error" is a reserved code`},
+			{"cross_origin", []access.Code{access.CodeCrossOrigin}, `"auth_cross_origin" is a reserved code`},
+			{"https", []access.Code{access.CodeHTTPSRequired}, `"auth_https_required" is a reserved code`},
+			{"rate_limited", []access.Code{access.CodeRateLimited}, `"rate_limited" is a reserved code`},
 		} {
 			if err := build(hook, tc.codes...); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("%s: New = %v, want a refusal naming %s", tc.name, err, tc.want)
