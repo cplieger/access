@@ -34,7 +34,7 @@ func (e *env) recoveryTicket(t testing.TB, name string) string {
 // matched.
 func (e *env) recoveredTicket(t testing.TB, name string) string {
 	t.Helper()
-	out, err := e.svc.SignInWithRecoveryCode(t.Context(), account.Client{Secure: true, Host: testRPID}, access.NewSecret(e.recoveryTicket(t, name)), knownRecoveryCode)
+	out, err := e.svc.SignInWithRecoveryCode(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(e.recoveryTicket(t, name)), knownRecoveryCode)
 	if err != nil || out.Pending == nil {
 		t.Fatalf("SignInWithRecoveryCode = %v, want a recovered enrolment", err)
 	}
@@ -46,7 +46,7 @@ func (e *env) recoveredTicket(t testing.TB, name string) string {
 // secret.
 func (e *env) pendingTOTPFinish(t *testing.T, ticket string) *http.Request {
 	t.Helper()
-	got, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true, Host: testRPID}, access.NewSecret(ticket))
+	got, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 	if err != nil {
 		t.Fatalf("PendingTOTPBegin: %v", err)
 	}
@@ -62,7 +62,7 @@ func (e *env) pendingTOTPFinish(t *testing.T, ticket string) *http.Request {
 // registration (a fresh device when nil), edited, after between runs.
 func (e *env) pendingPasskeyFinish(t testing.TB, ticket string, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.PendingPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID}, access.NewSecret(ticket), testOriginOf(t))
+	pc, err := e.svc.PendingPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket), testOriginOf(t))
 	if err != nil {
 		t.Fatalf("PendingPasskeyBegin: %v", err)
 	}
@@ -104,7 +104,7 @@ func (p laterPolicy) Authorize(ctx context.Context, d account.Decision) error {
 // setupDraftTicket is a password setup's draft ticket under the rule.
 func (e *env) setupDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.SetupWithPassword(t.Context(), account.Client{Secure: true, Host: testRPID}, account.SetupPassword{Username: "owner", Password: access.NewSecret(testPassword)})
+	out, err := e.svc.SetupWithPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.SetupPassword{Username: "owner", Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("SetupWithPassword = %v, want a draft", err)
 	}
@@ -115,7 +115,7 @@ func (e *env) setupDraftTicket(t testing.TB) string {
 // under the rule.
 func (e *env) inviteDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true, Host: testRPID}, account.AcceptInvite{Token: e.storedInvite(t), Password: access.NewSecret(testPassword)})
+	out, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.AcceptInvite{Token: e.storedInvite(t), Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("AcceptInvitePassword = %v, want a draft", err)
 	}
@@ -224,7 +224,7 @@ func addPendingTOTPScenarios(out map[scenarioKey]scenario) {
 	finishOwn := func(t *testing.T, e *env) *http.Request { return e.pendingTOTPFinish(t, e.recoveredTicket(t, "alice")) }
 	finishOf := func(t *testing.T, e *env, code string) *http.Request {
 		ticket := e.recoveredTicket(t, "alice")
-		if _, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true, Host: testRPID}, access.NewSecret(ticket)); err != nil {
+		if _, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket)); err != nil {
 			t.Fatalf("PendingTOTPBegin: %v", err)
 		}
 		return e.post(t, finishRoute, jsonBody(t, CodeRequest{Ticket: ticket, Code: code}))

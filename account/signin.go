@@ -108,18 +108,14 @@ func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.
 	return passkeysLeft(ctx, tx, u.ID, rpID, gone)
 }
 
-// pageOrigin is the HTTPS origin of the page c's request came from, its
-// Host under https; the zero Origin for a plain c or a Host no origin has.
-// The standard offers a passkey on HTTPS origins only (rule 1.9).
+// pageOrigin is the origin of the page c's request came from, c.Origin;
+// the zero Origin for a plain c, since the standard offers a passkey over
+// a secure transport only (rule 1.9).
 func pageOrigin(c Client) access.Origin { //nolint:gocritic // hugeParam: the request's Client, read once
 	if !c.Secure {
 		return access.Origin{}
 	}
-	o, err := access.ParseOrigin("https://" + c.Host)
-	if err != nil {
-		return access.Origin{}
-	}
-	return o
+	return c.Origin
 }
 
 // passkeyOffered reports whether a ceremony begun from page would pass the

@@ -11,7 +11,25 @@ import (
 // answer mount resolved for it, before any credential is read: the
 // refusals ahead of admission read none, and presented adds them after.
 func (h *Handler) client(r *http.Request) account.Client {
-	return account.Client{Host: r.Host, UserAgent: r.UserAgent(), ClientAddr: h.acct.Authenticator().ClientAddr(r)}
+	ca := h.acct.Authenticator().ClientAddr(r)
+	return account.Client{Host: r.Host, Origin: pageOrigin(r, ca), UserAgent: r.UserAgent(), ClientAddr: ca}
+}
+
+// pageOrigin is the origin of the page r came from, as its browser sends
+// it: http on a direct request with no TLS, a loopback origin the resolver
+// may mark secure (configuration.md), and https otherwise, since a secure
+// request through a proxy came over TLS. A Host no origin has answers the
+// zero Origin.
+func pageOrigin(r *http.Request, ca access.ClientAddr) access.Origin {
+	scheme := "https://"
+	if ca.Direct && r.TLS == nil {
+		scheme = "http://"
+	}
+	o, err := access.ParseOrigin(scheme + r.Host)
+	if err != nil {
+		return access.Origin{}
+	}
+	return o
 }
 
 // presented adds r's session and device cookies to c, once the

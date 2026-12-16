@@ -106,7 +106,7 @@ func wrongCode(secret []byte) string {
 // a TOTP record or the rule makes pend.
 func (e *env) pendingTicket(t testing.TB, name string) string {
 	t.Helper()
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)})
+	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("PasswordLogin(%s) = %v, want a pending sign-in", name, err)
 	}
@@ -263,7 +263,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	finishWith := func(edit func([]byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			ticket, dev := ready(t, e)
-			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID}, access.NewSecret(ticket), testOriginOf(t))
+			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket), testOriginOf(t))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}

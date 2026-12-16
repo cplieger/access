@@ -152,7 +152,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID}, p, origin, account.SecondFactorProof{})
+	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, p, origin, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}

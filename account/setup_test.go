@@ -44,6 +44,7 @@ var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
 	Direct:    true,
 	Host:      rpID,
+	Origin:    originOf("https://" + rpID),
 	UserAgent: "test-agent",
 	Secure:    true,
 }

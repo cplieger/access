@@ -247,7 +247,13 @@ func (w *world) principal(t testing.TB, c cred) access.Principal {
 }
 
 // client is the account.Client of a browser on the RP's origin over TLS.
-func client() account.Client { return account.Client{Secure: true, Host: rpID} }
+func client() account.Client {
+	origin, err := access.ParseOrigin("https://" + rpID)
+	if err != nil {
+		panic(err)
+	}
+	return account.Client{Secure: true, Host: rpID, Origin: origin}
+}
 
 func (w *world) cookieName() string {
 	cfg := w.authn.Cookie()

@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"slices"
 	"sync/atomic"
@@ -16,6 +17,42 @@ func countingClient(calls *atomic.Int32) func(*http.Request) access.ClientAddr {
 	return func(*http.Request) access.ClientAddr {
 		n := calls.Add(1)
 		return access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Secure: true}
+	}
+}
+
+// WebAuthn Level 3 §5.1.3: account's Client carries the page origin the
+// browser names in a ceremony, so the passkey offer checks what the start
+// checks: http on a direct request with no TLS (a loopback origin a
+// resolver may mark secure), https over TLS or through a trusted proxy, the
+// Host's case and default port normalised, and none for a Host no origin
+// has.
+func TestClientCarriesThePageOrigin(t *testing.T) {
+	direct := access.ClientAddr{Peer: netip.MustParseAddr("127.0.0.1"), Direct: true, Secure: true}
+	proxied := access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.MustParseAddr("192.0.2.7"), Secure: true}
+	for _, tc := range []struct {
+		name, url, host string
+		addr            access.ClientAddr
+		want            string
+	}{
+		{name: "direct_tls", url: "https://app.example/x", addr: direct, want: "https://app.example"},
+		{name: "direct_plain_loopback", url: "http://localhost:8080/x", addr: direct, want: "http://localhost:8080"},
+		{name: "proxied", url: "http://app.example/x", addr: proxied, want: "https://app.example"},
+		{name: "default_port", url: "https://APP.example:443/x", addr: direct, want: "https://app.example"},
+		{name: "no_origin_host", url: "https://app.example/x", host: "app.example/evil", addr: direct},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newEnv(t, envOptions{authn: func(_ *env, c *access.Config) {
+				c.ClientAddr = func(*http.Request) access.ClientAddr { return tc.addr }
+			}})
+			r := httptest.NewRequest(http.MethodGet, tc.url, nil)
+			if tc.host != "" {
+				r.Host = tc.host
+			}
+			got := e.h.client(r).Origin
+			if tc.want == "" && !got.IsZero() || tc.want != "" && got.String() != tc.want {
+				t.Errorf("client(%s).Origin = %+v, want %q (empty: the zero Origin)", tc.url, got, tc.want)
+			}
+		})
 	}
 }
 

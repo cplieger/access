@@ -7,10 +7,14 @@ import (
 // Client is what the transport knows about the caller, as data.
 type Client struct {
 	// Host is the request's Host header (r.Host) as the transport received
-	// it, port included: the setup rule reads it, and a passkey is offered
-	// only where https://Host is an origin the relying party accepts. Empty when
-	// the transport has none.
-	Host      string
+	// it, port included, for the setup rule. Empty when the transport has
+	// none.
+	Host string
+	// Origin is the origin of the page the request came from, as its
+	// browser names it in a ceremony: a passkey is offered only where the
+	// relying party accepts it, the check every ceremony start makes. The
+	// zero Origin offers none.
+	Origin    access.Origin
 	UserAgent string        // sanitised and capped before storage
 	Device    access.Secret // the device cookie as presented; zero when absent
 	// Presented is the hash of the session cookie the request carried

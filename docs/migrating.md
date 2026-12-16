@@ -193,7 +193,7 @@ An `Authorization: Bearer` value outside the token68 grammar ([RFC 6750 section 
 
 ### 34. Give your fixtures and your own Client the new members
 
-A TypeScript fixture of `UserView` needs `updated_at`, and one of `KeyView` its `lineage_ids`: both are required. Go code that builds an `account.Client` itself sets `Host` to the request's Host, port included: a passkey is offered only where `https://` and that host is an origin the relying party accepts, so an empty `Host` offers none.
+A TypeScript fixture of `UserView` needs `updated_at`, and one of `KeyView` its `lineage_ids`: both are required. Go code that builds an `account.Client` itself sets `Host` to the request's Host, port included, and `Origin` to the origin of the page the request came from (`https://` and that Host, or `http://` for a loopback page served over plain HTTP): a passkey is offered only where the relying party accepts `Origin`, so the zero `Origin` offers none.
 
 ## Upgrading to v1.0.0-dev.30
 

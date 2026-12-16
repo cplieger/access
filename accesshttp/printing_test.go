@@ -116,7 +116,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The SHA-256 of the issuer, client ID and redirect URL above.
 			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
-			"account.Client.Host", "account.Client.UserAgent",
+			"account.Client.Host", "account.Client.Origin", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username",
 			"account.ListedToken.IssuerLineage",
 			// An invite's ID names it; using it still needs its token.
@@ -189,16 +189,16 @@ func inventory(t *testing.T) []inventoryRow {
 	e.createUser(t, "root", access.RoleAdmin)
 	e.createUser(t, "alice", access.RoleUser)
 	alice := e.user(t, "alice")
-	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
+	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
 	}
-	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
+	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
 	cookie := e.cookie(signed.Token)
 	principal := e.principal(t, cookie)
-	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
+	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
@@ -231,7 +231,7 @@ func inventory(t *testing.T) []inventoryRow {
 	nextPlain, nextHash := access.GenerateSessionToken()
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
-	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
+	client := account.Client{Secure: true, Host: "app.example.com", Origin: testOriginOf(t), UserAgent: "test", Device: signed.DeviceCookie}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
 	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.UserKey(alice.ID)}
 	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})

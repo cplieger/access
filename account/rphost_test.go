@@ -8,6 +8,48 @@ import (
 	"github.com/cplieger/access/webauthn"
 )
 
+// originOf is raw as an origin, or the zero Origin, which a transport
+// answers for a Host no origin has.
+func originOf(raw string) access.Origin {
+	o, err := access.ParseOrigin(raw)
+	if err != nil {
+		return access.Origin{}
+	}
+	return o
+}
+
+// TestStatePasskeysAtThePageOrigin_WebAuthnL3: a loopback page served over
+// plain http, which a resolver may mark secure (configuration.md), is offered
+// a passkey only where the relying party accepts that http origin, since the
+// ceremony start checks the origin the browser sends, not an https one
+// (WebAuthn Level 3 §5.1.3; standard rule 1.9).
+func TestStatePasskeysAtThePageOrigin_WebAuthnL3(t *testing.T) {
+	t.Parallel()
+	rp, err := webauthn.New(webauthn.RPConfig{ID: "localhost", DisplayName: "Example", Origins: []string{"https://localhost"}})
+	if err != nil {
+		t.Fatalf("webauthn.New: %v", err)
+	}
+	f := stateFixture(t, stateConfig{passkeys: true, setupDone: true, rp: rp})
+	c := localClient
+	c.Host = "localhost"
+	for _, tc := range []struct {
+		origin string
+		want   bool
+	}{
+		{"https://localhost", true},
+		{"http://localhost", false},
+	} {
+		c.Origin = originOf(tc.origin)
+		got, err := f.svc.State(t.Context(), c)
+		if err != nil {
+			t.Fatalf("State: %v", err)
+		}
+		if got.Passkeys != tc.want {
+			t.Errorf("State.Passkeys from a page at %s = %t, want %t", tc.origin, got.Passkeys, tc.want)
+		}
+	}
+}
+
 // rpHosts are Host headers of an HTTPS request against the relying party ID
 // example.com, with whether https://<host> is an origin it accepts: exact
 // under its default exact origin (RPConfig without Origins), subdomains
@@ -75,7 +117,7 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 				storeTOTP(t, f.mem, u)
 				addPasskey(t, f.mem, u, cfg.rp.ID())
 				c := clientAt(1)
-				c.Host = h.host
+				c.Host, c.Origin = h.host, originOf("https://"+h.host)
 				out, err := f.step1(t.Context(), c, "alice", goodPassword)
 				want := []access.Method{access.MethodTOTP}
 				if on {
@@ -88,7 +130,7 @@ func TestPasskeyOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 				f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{edit: withRP})
 				passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 				c := clientAt(1)
-				c.Host, c.Device = h.host, f.knownDevice("alice")
+				c.Host, c.Origin, c.Device = h.host, originOf("https://"+h.host), f.knownDevice("alice")
 				out, err := f.step1(t.Context(), c, "alice", goodPassword)
 				want := []access.Method{access.MethodTOTP}
 				if on {
@@ -112,7 +154,7 @@ func TestStatePasskeysOffRPOrigin_WebAuthnL3RPID(t *testing.T) {
 				t.Parallel()
 				f := stateFixture(t, stateConfig{passkeys: true, setupDone: true, rp: cfg.rp})
 				c := localClient
-				c.Host = h.host
+				c.Host, c.Origin = h.host, originOf("https://"+h.host)
 				got, err := f.svc.State(t.Context(), c)
 				if err != nil {
 					t.Fatalf("State: %v", err)

@@ -53,7 +53,7 @@ func (e *env) signUpFinish(t *testing.T, name string, edit func([]byte) []byte, 
 // the rule.
 func (e *env) registrationDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.RegisterPassword(t.Context(), account.Client{Secure: true, Host: testRPID}, account.Registration{Username: "carol", Password: access.NewSecret(testPassword)})
+	out, err := e.svc.RegisterPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Registration{Username: "carol", Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("RegisterPassword = %v, want a draft", err)
 	}
