@@ -1,12 +1,16 @@
 package webauthn
 
 import (
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // TestRefusalsQuoteNoResponseBytes: a Go caller hands the finish body to
@@ -28,6 +32,44 @@ func TestRefusalsQuoteNoResponseBytes(t *testing.T) {
 	for name, err := range map[string]error{"registration": errReg, "assertion": errAssert, "clientDataJSON": errClient, "format": errFormat} {
 		if err == nil || strings.Contains(err.Error(), canary) {
 			t.Errorf("%s refusal = %v, want one quoting none of the response", name, err)
+		}
+	}
+}
+
+// canaryReader fails every read with an error quoting the canary, as a
+// request body's reader may quote what it refused (a malformed chunk or
+// trailer) or a deadline may cut it.
+type canaryReader struct{ err error }
+
+func (r canaryReader) Read([]byte) (int, error) { return 0, r.err }
+
+// TestReadFailureQuotesNoResponseBytes: a reader's own error text never
+// reaches a finish's refusal through either public finish, while a
+// cancelled or expired context stays recognisable by errors.Is.
+func TestReadFailureQuotesNoResponseBytes(t *testing.T) {
+	t.Parallel()
+	const canary = "sk-canary-5ec7e7f00d"
+	set := testSet(t, testRelyingParty(t))
+	u, _ := optionsUser()
+	now := time.Now()
+	for _, tc := range []struct {
+		name string
+		err  error
+		is   error
+	}{
+		{"reader text", errors.New("malformed trailer " + canary), nil},
+		{"cancelled", fmt.Errorf("read %s: %w", canary, context.Canceled), context.Canceled},
+		{"deadline", fmt.Errorf("read %s: %w", canary, context.DeadlineExceeded), context.DeadlineExceeded},
+	} {
+		_, errReg := set.FinishRegistration(u, wiring.Ceremony{}, canaryReader{tc.err}, now)
+		_, errAssert := set.FinishAssertion(t.Context(), wiring.Ceremony{}, canaryReader{tc.err}, nil, now)
+		for name, err := range map[string]error{"registration": errReg, "assertion": errAssert} {
+			if err == nil || strings.Contains(err.Error(), canary) {
+				t.Errorf("%s: %s finish = %v, want a refusal quoting none of the reader's text", tc.name, name, err)
+			}
+			if tc.is != nil && !errors.Is(err, tc.is) {
+				t.Errorf("%s: %s finish = %v, want errors.Is %v", tc.name, name, err, tc.is)
+			}
 		}
 	}
 }
