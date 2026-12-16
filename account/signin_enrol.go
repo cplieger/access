@@ -396,10 +396,13 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 // spent is access.ErrTokenInvalid; and a refusal no retry of the ticket can
 // pass (access.ErrTokenInvalid, ErrSetupComplete, ErrSetupTokenRequired,
 // ErrUsernameTaken, ErrRegistrationClosed, ErrRegistrationFull) drops it.
+// An *OwnerError keeps it whatever it wraps: the hook refused, and the
+// person may retry.
 func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	if err == nil && spent {
 		err = access.ErrTokenInvalid
 	}
+	_, hooked := errors.AsType[*OwnerError](err)
 	switch {
 	case err == nil && out.waiting != nil:
 		s.pending.drop(ticket.Reveal())
@@ -414,6 +417,7 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 		s.pending.dropUser(out.SignedIn.User.ID)
 		out.SignedIn.RecoveryCode = shown
 		return EnrolmentResult{SignedIn: out.SignedIn}, nil
+	case hooked:
 	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupComplete), errors.Is(err, ErrSetupTokenRequired),
 		errors.Is(err, ErrUsernameTaken), errors.Is(err, ErrRegistrationClosed), errors.Is(err, ErrRegistrationFull):
 		s.pending.drop(ticket.Reveal())

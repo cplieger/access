@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"strconv"
 	"sync"
@@ -22,7 +23,8 @@ type fakeOwner struct {
 	store  account.Store
 	refuse error
 	after  error
-	race   func() // runs before commit
+	race   func()            // runs before commit
+	wrap   func(error) error // when set, what Owner answers for commit's error
 	codes  []errcode.Code
 	mu     sync.Mutex
 	calls  []ownerCall
@@ -55,7 +57,10 @@ func (o *fakeOwner) Owner(ctx context.Context, choice []byte, commit func(contex
 		o.race()
 	}
 	call.person, call.commitErr = commit(ctx)
-	if call.commitErr != nil {
+	switch {
+	case call.commitErr != nil && o.wrap != nil:
+		return o.wrap(call.commitErr)
+	case call.commitErr != nil:
 		return call.commitErr
 	}
 	return o.after
@@ -157,6 +162,36 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 		}
 		if _, ok := errors.AsType[*account.OwnerError](err); ok {
 			t.Errorf("SetupWithPassword = %v: commit's own refusal answered as the hook's", err)
+		}
+	})
+	t.Run("commit_refusal_joined_is_the_hooks", func(t *testing.T) {
+		t.Parallel()
+		cleanup := errors.New("cleanup failed")
+		o := &fakeOwner{codes: lifecycleCodes, wrap: func(err error) error { return errors.Join(err, cleanup) }}
+		f := ownerFixture(t, o, noSetupToken())
+		o.race = func() { mustOwner(t, f.mem, "root") }
+		_, err := f.svc.SetupWithPassword(t.Context(), localClient, setupIn("owner"))
+		if _, ok := errors.AsType[*account.OwnerError](err); !ok || !errors.Is(err, cleanup) || !errors.Is(err, account.ErrSetupComplete) {
+			t.Errorf("SetupWithPassword with commit's refusal joined to the hook's error = %v, want an *OwnerError carrying both", err)
+		}
+	})
+	t.Run("refused_draft_keeps_its_ticket", func(t *testing.T) {
+		t.Parallel()
+		busy := &access.Error{Code: "setup_busy", Status: 409, Detail: "Setup is busy."}
+		o := &fakeOwner{codes: lifecycleCodes}
+		f := ownerFixture(t, o, ruleOn)
+		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		o.refuse = fmt.Errorf("%w: %w", busy, access.ErrTokenInvalid)
+		_, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
+		if _, ok := errors.AsType[*account.OwnerError](err); !ok {
+			t.Fatalf("PendingTOTPFinish = %v, want an *OwnerError", err)
+		}
+		if _, ok := account.TicketOf(f.svc, ticket); !ok {
+			t.Fatal("a hook refusal wrapping access.ErrTokenInvalid ended the draft's ticket; R-AC2-38 keeps it for a retry")
+		}
+		o.refuse = nil
+		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); err != nil {
+			t.Errorf("PendingTOTPFinish retried after the hook's refusal = %v, want the owner created", err)
 		}
 	})
 	t.Run("draft_runs_at_enrolment_finish", func(t *testing.T) {

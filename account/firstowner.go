@@ -18,8 +18,8 @@ import (
 // is reserved. Owner receives the request's setup_choice bytes, nil when it
 // has none, and commit, which runs that write at most once, before Owner
 // returns, and answers the new owner's PersonID. Owner answering nil or
-// commit's error answers commit's outcome; any other error is an
-// *OwnerError. A refusal carries an *access.Error whose Code OwnerCodes
+// commit's error itself, unwrapped and unjoined, answers commit's outcome;
+// any other error is an *OwnerError. A refusal carries an *access.Error whose Code OwnerCodes
 // lists; OwnerCodes declares at least one.
 type FirstOwner interface {
 	Owner(ctx context.Context, choice []byte, commit func(context.Context) (string, error)) error
@@ -28,8 +28,8 @@ type FirstOwner interface {
 
 // OwnerError is a setup's answer when Config.FirstOwner's Owner refused,
 // Err being Owner's error, or broke its contract: answered nil without
-// running commit. The owner exists only if commit succeeded before Owner
-// answered.
+// running commit, or ran it twice. The owner exists whenever a commit
+// succeeded, also when Owner then refused or ran it again.
 type OwnerError struct{ Err error }
 
 func (e *OwnerError) Error() string { return "account: first owner hook: " + e.Err.Error() }
@@ -41,6 +41,15 @@ var (
 	errCommitTwice  = errors.New("account: FirstOwner.Owner ran commit twice")
 	errCommitLate   = errors.New("account: FirstOwner.Owner's commit ran after Owner returned")
 )
+
+// commitError is commit's error as Owner receives it. owned compares
+// Owner's answer with it by identity, so an error that wraps or joins it is
+// Owner's own (an *OwnerError) and never loses what Owner added.
+type commitError struct{ err error }
+
+func (e *commitError) Error() string { return e.err.Error() }
+
+func (e *commitError) Unwrap() error { return e.err }
 
 // PersonID is the person ID of the user whose ID is userID: its decimal
 // form, the one FirstOwner's commit answers.
@@ -101,13 +110,14 @@ func checkFirstOwner(h FirstOwner) error {
 // owned runs write, the Update that creates the first owner, as the
 // commit Config.FirstOwner's Owner calls with choice, committed answering
 // the person ID once write succeeded. Its error is write's, also when Owner
-// answers commit's own error with no declared code on it, or else an
-// *OwnerError when Owner refused or broke its contract.
+// answers commit's own error unchanged with no declared code on it, or else
+// an *OwnerError when Owner refused or broke its contract.
 func (s *Service) owned(ctx context.Context, choice []byte, write func(context.Context) error, committed func() (string, error)) error {
 	var (
-		mu                  sync.Mutex // held across write, so a concurrent commit waits for its answer
-		ran, returned       bool
-		writeErr, commitErr error
+		mu            sync.Mutex // held across write, so a concurrent commit waits for its answer
+		ran, returned bool
+		writeErr      error
+		failed        *commitError // nil while commit succeeded or has not run
 	)
 	hookErr := s.firstOwner.Owner(ctx, choice, func(ctx context.Context) (string, error) {
 		mu.Lock()
@@ -120,18 +130,21 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 		}
 		ran = true
 		var person string
-		if writeErr = write(ctx); writeErr != nil {
-			commitErr = writeErr
-		} else {
-			person, commitErr = committed()
+		err := write(ctx)
+		if writeErr = err; err == nil {
+			person, err = committed()
 		}
-		return person, commitErr
+		if err != nil {
+			failed = &commitError{err: err}
+			return "", failed
+		}
+		return person, nil
 	})
 	mu.Lock()
 	defer mu.Unlock()
 	returned = true
 	switch {
-	case hookErr != nil && commitErr != nil && errors.Is(hookErr, commitErr) && !s.declared(hookErr):
+	case failed != nil && hookErr == error(failed) && !s.declared(hookErr):
 		return writeErr
 	case hookErr != nil:
 		return &OwnerError{Err: hookErr}
