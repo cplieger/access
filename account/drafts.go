@@ -43,7 +43,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, c.Host, NextEnrol, false); err != nil {
+			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, pageOrigin(c), NextEnrol, false); err != nil {
 				return storeErr(err)
 			}
 			return refused

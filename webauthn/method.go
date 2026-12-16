@@ -34,7 +34,8 @@ func Method(current func() *RelyingParty) wiring.Passkeys {
 // ceremony cache read one clock.
 func (rp *RelyingParty) ops() wiring.PasskeyOps {
 	return wiring.PasskeyOps{
-		ID: rp.id,
+		ID:          rp.id,
+		CheckOrigin: rp.CheckOrigin,
 		BeginRegistration: func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
 			options, st, err := rp.registrationOptions(u, creds, origin, now)
 			return sealed(options, st, now, err)

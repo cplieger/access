@@ -109,6 +109,9 @@ type PasskeyOps struct {
 	// Signals answers the Signal API payloads for u and creds, which the
 	// caller filters to ID; it reads nothing else.
 	Signals func(u *access.User, creds []access.PasskeyCredential) json.RawMessage
+	// CheckOrigin is the relying party's origin rule, which every ceremony
+	// start applies: account offers a passkey only where it passes.
+	CheckOrigin func(access.Origin) error
 	// ID is the relying party's ID.
 	ID string
 	// Algorithms are the COSE algorithm identifiers BeginRegistration

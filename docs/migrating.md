@@ -181,6 +181,10 @@ A user's failures, locks and trusted browsers now follow its ID, so a rename kee
 
 A request carrying the session cookie beside a Bearer credential, or two `Authorization` lines, is refused before either credential is read. `accesshttp`'s and the gate's `Config.Audit` no longer receive it, and the audit reason `mixed_credentials` is gone. Your request log records it with its status and code, as it does every refusal made before a credential is read.
 
+### 32. List every origin your passkeys are offered at
+
+`State.Passkeys` and a pending sign-in's `Methods` now offer a passkey only where the request's `https://` origin passes the relying party's origin check, the same check every ceremony start makes. Before, a name under the relying-party ID was enough, so a second name or port of the app showed a passkey button whose ceremony the relying party then refused. If your app answers at more than one HTTPS origin, list each one in `webauthn.RPConfig.Origins`, or set `AllowSubdomains` where every host under the ID is yours.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

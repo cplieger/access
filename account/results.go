@@ -83,8 +83,8 @@ type State struct {
 	// registration.
 	Registration RegistrationMode
 	// PasswordLogin and Passkeys are each offered and admitted over the
-	// request's transport; Passkeys also only on a Client.Host that is the
-	// relying party ID or a name under it.
+	// request's transport; Passkeys also only when the request's page is an
+	// origin the relying party accepts.
 	SetupRequired, PasswordLogin, Passkeys bool
 	// Secure is the request's Client.Secure.
 	Secure bool

@@ -2,9 +2,7 @@ package account
 
 import (
 	"context"
-	"net"
 	"slices"
-	"strings"
 
 	"github.com/cplieger/access"
 )
@@ -36,8 +34,8 @@ type Pending struct {
 	Ticket access.Secret
 	Next   Next
 	// Methods are what Next accepts on this request's transport, the only
-	// one it finishes on, passkey only on a Client.Host that is the relying
-	// party ID or a name under it.
+	// one it finishes on, passkey only at an origin the relying party
+	// accepts.
 	Methods   []access.Method
 	Recovered bool // a NextEnrol that completes a recovery
 }
@@ -110,16 +108,26 @@ func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.
 	return passkeysLeft(ctx, tx, u.ID, rpID, gone)
 }
 
-// onRPHost reports whether host, a Client.Host, is rpID or a name under it,
-// compared ASCII case-insensitively with any port removed: a browser runs a
-// ceremony nowhere else (WebAuthn Level 3 §5.1.3, §5.1.4, RP ID). A
-// trailing dot is kept, as the page's origin keeps it, so it never matches.
-func onRPHost(host, rpID string) bool {
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
+// pageOrigin is the HTTPS origin of the page c's request came from, its
+// Host under https; the zero Origin for a plain c or a Host no origin has.
+// The standard offers a passkey on HTTPS origins only (rule 1.9).
+func pageOrigin(c Client) access.Origin { //nolint:gocritic // hugeParam: the request's Client, read once
+	if !c.Secure {
+		return access.Origin{}
 	}
-	host = strings.Map(asciiLower, host)
-	return rpID != "" && (host == rpID || strings.HasSuffix(host, "."+rpID))
+	o, err := access.ParseOrigin("https://" + c.Host)
+	if err != nil {
+		return access.Origin{}
+	}
+	return o
+}
+
+// passkeyOffered reports whether a ceremony begun from page would pass the
+// relying party's origin check, the one every ceremony start applies, so an
+// offer never names a ceremony the start refuses (WebAuthn Level 3 §5.1.3,
+// §5.1.4).
+func (r *opRules) passkeyOffered(page access.Origin) bool {
+	return r.passkeysOn && r.passkeys.CheckOrigin(page) == nil
 }
 
 // methodUsable is Rules.MethodUsable, nil allowing every method.
@@ -128,12 +136,12 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 }
 
 // ticketMethods decides a ticket's Methods at every mint, reading through
-// tx: the app's set for next on host (the request's Client.Host), then
+// tx: the app's set for next at page (the request's pageOrigin), then
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
 // (unknownDevice). refused is the mint's answer; err a store error.
-func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, host string, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	set, err := s.appMethods(ctx, tx, r, u, host, next)
+func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	set, err := s.appMethods(ctx, tx, r, u, page, next)
 	switch {
 	case err != nil:
 		return nil, nil, err
@@ -147,14 +155,14 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 
 // appMethods is next's methods under the app's switches, one per method:
 // totp by totpOn, password by Rules.DisablePasswordLogin, passkey by
-// passkeysAllowed on a host onRPHost admits (and, as a second factor, a
+// passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
 // usable passkey held; as an owner's set credential never, which would take
 // the break-glass path), and recovery_code when held and the enrolment it
 // leads to is not empty. Under the rule a set password must still enrol, so
 // it needs that enrolment too.
-func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, host string, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	rpID := r.rpID()
-	passkeys := onRPHost(host, rpID) && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
+	passkeys := r.passkeyOffered(page) && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
 	if s.totpOn(r) {
 		enrol = append(enrol, access.MethodTOTP)
@@ -218,7 +226,7 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // presented a known device. Under Rules.RequireSecondFactor a held recovery
 // code is a second factor (NIST SP 800-63B-4, saved recovery codes), so it
 // is asked before any enrolment, on every device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, host string, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
 		return nil, nil, err
@@ -227,7 +235,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	switch {
 	case held:
 	case r.RequireSecondFactor:
-		codes, codesErr := s.appMethods(ctx, tx, r, u, host, NextSecondFactor)
+		codes, codesErr := s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
 		if codesErr != nil {
 			return nil, nil, codesErr
 		}
@@ -237,7 +245,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	default:
 		return nil, nil, nil
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, host, next, !known)
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !known)
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}

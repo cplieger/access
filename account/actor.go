@@ -8,7 +8,7 @@ import (
 type Client struct {
 	// Host is the request's Host header (r.Host) as the transport received
 	// it, port included: the setup rule reads it, and a passkey is offered
-	// only where it is the relying party ID or a name under it. Empty when
+	// only where https://Host is an origin the relying party accepts. Empty when
 	// the transport has none.
 	Host      string
 	UserAgent string        // sanitised and capped before storage

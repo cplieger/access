@@ -49,9 +49,9 @@ func tokenHash(token access.Secret) access.Hash {
 // State reports whether setup is needed, the stored SSO mode, the
 // registration mode a registration would meet, the single sign-on
 // provider's name, which sign-in methods c's transport admits, and what
-// HTTPS would add: a plain c is admitted none, and passkeys only on a
-// c.Host that is the relying party ID or a name under it. It checks no transport, so
-// it answers a plain c, and it writes nothing.
+// HTTPS would add: a plain c is admitted none, and passkeys only at an
+// origin the relying party accepts. It checks no transport, so it answers
+// a plain c, and it writes nothing.
 func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.begin()
 	if err != nil {
@@ -78,7 +78,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	}
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
 	admit(st.SetupRequired, HTTPSSetup)
-	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys) && onRPHost(c.Host, r.rpID())
+	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys) && r.passkeyOffered(pageOrigin(c))
 	if set, err := r.oidcOps(); err == nil {
 		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
 	}
