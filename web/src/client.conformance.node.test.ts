@@ -173,9 +173,9 @@ describe("first setup through the client", () => {
 });
 
 // The standard's rule 5.1 and the W3C Secure Contexts specification: the client sends nothing
-// off a secure origin where the server refuses a plain request. Where no page exists, as here
-// in Node, state() follows that rule too, since a transport there may carry a key (README,
-// "Before sending any call"), so the client refuses it as well, though the server admits it.
+// off a secure origin, and state() follows that rule too, since the app's transport may add a
+// credential to any call (README, "Before sending any call"): the client refuses it as well,
+// though the server admits it.
 describe("the plain-HTTP pin", () => {
   // A plain request to path on the plain world, answering its code.
   async function serverCode(origin: string, method: string, path: string): Promise<string> {

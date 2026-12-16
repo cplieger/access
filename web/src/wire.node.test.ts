@@ -1067,6 +1067,15 @@ describe("routes.json", () => {
     expect(routes.filter((r) => r.plain_http).map((r) => r.name)).toEqual(["authState"]);
   });
 
+  // The standard's rule 5.1: a route refuses a plain request before it reads a credential unless
+  // it is served over plain HTTP.
+  it("marks plain exactly the routes that never answer auth_https_required", () => {
+    for (const r of routes) {
+      const refusesPlain = r.codes.some((c) => c.code === "auth_https_required");
+      expect([r.name, refusesPlain]).toEqual([r.name, !r.plain_http]);
+    }
+  });
+
   // WebAuthn L3 §5.1.8 and §5.1.9: a finish's body is the browser's credential JSON as it came,
   // so the ceremony its begin answered travels in X-Auth-Ceremony.
   it("requires X-Auth-Ceremony exactly on the routes whose request is a credential JSON", () => {

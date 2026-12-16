@@ -78,95 +78,48 @@ describe("a credential call off a secure origin", () => {
     expect(urls).toEqual([]);
   });
 
-  // Where no page exists, the plain route is no exception: a transport there may carry a key.
-  it("refuses state to a plain origin too", async () => {
-    const { client, urls } = recorded("http://app.example");
-    expect(await client.state()).toMatchObject({
-      ok: false,
-      sent: false,
-      code: "auth_https_required",
-    });
-    expect(urls).toEqual([]);
-  });
-
-  // A page served over plain HTTP may ask its own origin what the sign-in screen offers, since
-  // the browser sends no __Host- Secure cookie there. That one call goes through the page's own
-  // fetch with credentials omitted and no header but Accept, never the app's transport, which may
-  // add an Authorization header (RFC 6750 §5.2); nothing else goes, and nothing goes elsewhere.
-  it("sends state alone from a plain page to its own origin, outside the transport", async () => {
-    vi.stubGlobal("location", new URL("http://app.example/login"));
-    const sent: { url: string; init: RequestInit | undefined }[] = [];
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      sent.push({ url, init });
+  // state() is no exception, with a page or without: the app's transport may add a credential
+  // to any call (RFC 6750 §5.2), so nothing leaves a plain origin, through the transport or the
+  // page's own fetch.
+  it.each([
+    ["no page", undefined, "http://app.example"],
+    ["a plain page, its own origin", "http://app.example/login", undefined],
+    ["a plain page, another plain origin", "http://app.example/login", "http://other.example"],
+  ] as const)("refuses state from %s and sends nothing", async (_name, page, base) => {
+    if (page !== undefined) {
+      vi.stubGlobal("location", new URL(page));
+    }
+    const sent: unknown[] = [];
+    vi.stubGlobal("fetch", (...args: unknown[]) => {
+      sent.push(args);
       return Promise.resolve(Response.json(fixture("StateResponse")));
     });
     try {
-      const { client, urls } = recorded();
-      expect((await client.state()).ok).toBe(true);
-      expect(await client.loginPassword({ username: "alice", password: "pw" })).toMatchObject({
+      const { client, urls } = recorded(base);
+      expect(await client.state()).toEqual({
         ok: false,
+        status: 0,
         sent: false,
         code: "auth_https_required",
+        error: "This needs HTTPS.",
       });
-      const other = recorded("http://other.example");
-      expect(await other.client.state()).toMatchObject({
-        ok: false,
-        sent: false,
-        code: "auth_https_required",
-      });
-      expect(await recorded("https://app.example").client.state()).toMatchObject({
-        ok: false,
-        sent: false,
-        code: "auth_cross_origin",
-      });
-      expect([...urls, ...other.urls]).toEqual([]);
-      expect(sent).toEqual([
-        {
-          url: "http://app.example/api/auth/state",
-          init: {
-            method: "GET",
-            credentials: "omit",
-            redirect: "manual",
-            headers: { Accept: "application/json" },
-          },
-        },
-      ]);
+      expect(urls).toEqual([]);
+      expect(sent).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  // The plain call answers as the transport would: a redirect unfollowed, a refusal's code and
-  // reason through the refusal hook, a body that is not the route's type as "decode", a failed
-  // fetch as status 0.
-  it.each([
-    [
-      "redirect",
-      () => new Response(null, { status: 302, headers: { Location: "https://evil.example/" } }),
-      { ok: false, status: 0, code: "redirect" },
-    ],
-    [
-      "refusal",
-      () => Response.json({ code: "auth_rate_limited", reason: "ip" }, { status: 429 }),
-      { ok: false, status: 429, code: "auth_rate_limited", reason: "ip" },
-    ],
-    [
-      "wrong body",
-      () => Response.json({ secure: "no" }),
-      { ok: false, status: 200, code: "decode" },
-    ],
-    [
-      "network",
-      () => {
-        throw new TypeError("fetch failed");
-      },
-      { ok: false, status: 0, sent: true },
-    ],
-  ] as const)("answers a plain state %s as the transport would", async (_name, answer, want) => {
+  it("refuses state from a plain page to a secure origin elsewhere, auth_cross_origin", async () => {
     vi.stubGlobal("location", new URL("http://app.example/login"));
-    vi.stubGlobal("fetch", () => Promise.resolve().then(answer));
     try {
-      expect(await recorded().client.state()).toMatchObject(want);
+      const { client, urls } = recorded("https://app.example");
+      expect(await client.state()).toMatchObject({
+        ok: false,
+        sent: false,
+        code: "auth_cross_origin",
+      });
+      expect(urls).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -5,8 +5,6 @@ import type {
   AuthResult,
   AuthTransport,
 } from "./transport.js";
-import { PLAIN_HTTP } from "./routes.js";
-import type { RouteName } from "./routes.js";
 import {
   list,
   parseCreationCeremonyResponse,
@@ -376,14 +374,11 @@ function secureOrigin(u: URL): boolean {
   );
 }
 
-// One destination rule for every call: to the page's own origin where a page exists, and to a
-// secure origin. The one exception is a plain_http route, which takes, presents and issues no
-// credential, sent from a page to that page's own plain origin, where a browser sends no access
-// cookie (each is __Host- and Secure). Otherwise nothing is sent.
-function localRefusal(route: RouteName, u: URL): AuthErr | undefined {
-  const page = (globalThis as { readonly location?: Location }).location;
-  const ownOrigin = page === undefined || u.origin === page.origin;
-  if (!secureOrigin(u) && !(PLAIN_HTTP[route] && page !== undefined && ownOrigin)) {
+// One destination rule for every call, state() included: to a secure origin, and to the page's
+// own origin where a page exists. The transport may add a credential to any call, so nothing is
+// sent elsewhere.
+function localRefusal(u: URL): AuthErr | undefined {
+  if (!secureOrigin(u)) {
     return {
       ok: false,
       status: 0,
@@ -392,7 +387,8 @@ function localRefusal(route: RouteName, u: URL): AuthErr | undefined {
       error: "This needs HTTPS.",
     };
   }
-  if (!ownOrigin) {
+  const page = (globalThis as { readonly location?: Location }).location;
+  if (page !== undefined && u.origin !== page.origin) {
     return {
       ok: false,
       status: 0,
@@ -435,60 +431,6 @@ function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
   };
 }
 
-// plainSend sends the one plain_http route from a plain page to its own origin through the
-// page's own fetch, never the app's transport: credentials "omit" and no header but Accept, so
-// no cookie, Authorization header or other credential a transport adds can leave in clear. Its
-// answers take the transport's shapes: a redirect is refused unfollowed as code "redirect", a
-// 2xx body that is not the route's type is code "decode".
-async function plainSend<T>(
-  method: AuthMethod,
-  url: URL,
-  o: AuthRequestOptions<T>,
-): Promise<AuthResult<T>> {
-  let res: Response;
-  try {
-    res = await globalThis.fetch(url.href, {
-      method,
-      credentials: "omit",
-      redirect: "manual",
-      headers: { Accept: "application/json" },
-      ...(o.signal === undefined ? {} : { signal: o.signal }),
-    });
-  } catch {
-    return { ok: false, status: 0, sent: true, error: "The request failed." };
-  }
-  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-    return { ok: false, status: 0, sent: true, code: "redirect", error: "A redirect was refused." };
-  }
-  let body: unknown;
-  try {
-    body = await res.json();
-  } catch {
-    body = undefined;
-  }
-  if (!res.ok) {
-    return {
-      ok: false,
-      status: res.status,
-      error: "The request was refused.",
-      headers: res.headers,
-      ...(body === undefined ? {} : { body }),
-    };
-  }
-  try {
-    const data = o.decoder === undefined ? (body as T) : o.decoder(body);
-    return { ok: true, status: res.status, data, headers: res.headers };
-  } catch {
-    return {
-      ok: false,
-      status: res.status,
-      code: "decode",
-      error: "The answer was not understood.",
-      headers: res.headers,
-    };
-  }
-}
-
 const num = (n: number | undefined): string | undefined =>
   n === undefined ? undefined : String(n);
 
@@ -505,37 +447,28 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,
   // to the redirect's target (Fetch standard, HTTP-redirect fetch).
   async function send<T>(
-    route: RouteName,
     method: AuthMethod,
     path: string,
     o: AuthRequestOptions<T>,
   ): Promise<AuthResult<T>> {
     const url = new URL(path, root);
-    const refused = localRefusal(route, url);
+    const refused = localRefusal(url);
     if (refused !== undefined) {
       return refused;
     }
-    const r = secureOrigin(url)
-      ? await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" })
-      : await plainSend<T>(method, url, o);
+    const r = await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" });
     return r.ok ? r : settle(r, read);
   }
   function json<T>(
-    route: RouteName,
     method: AuthMethod,
     path: string,
     validate: Validator<T>,
     o: AuthRequestOptions<T> = {},
   ): Promise<AuthResult<T>> {
-    return send<T>(route, method, path, { ...o, decoder: decoder(validate) });
+    return send<T>(method, path, { ...o, decoder: decoder(validate) });
   }
-  function empty(
-    route: RouteName,
-    method: AuthMethod,
-    path: string,
-    body?: unknown,
-  ): Promise<AuthResult<void>> {
-    return send<undefined>(route, method, path, {
+  function empty(method: AuthMethod, path: string, body?: unknown): Promise<AuthResult<void>> {
+    return send<undefined>(method, path, {
       ignoreBody: true,
       ...(body === undefined ? {} : { body }),
     });
@@ -564,252 +497,147 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     prefix,
     oidcPrefix,
     settle: (r) => (r.ok ? r : settle(r, read)),
-    state: () => json("authState", "GET", p("/state"), parseStateResponse),
-    setupPassword: (r) =>
-      json("authSetupPassword", "POST", p("/setup/password"), parseSignInOutcome, { body: r }),
-    loginPassword: (r) =>
-      json("authLoginPassword", "POST", p("/login/password"), parseSignInOutcome, { body: r }),
+    state: () => json("GET", p("/state"), parseStateResponse),
+    setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
+    loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),
     loginCode: (ticket, code) =>
-      json("authLoginCode", "POST", p("/login/code"), parseSignInOutcome, {
+      json("POST", p("/login/code"), parseSignInOutcome, {
         body: { ticket, code },
       }),
     loginSecondPasskeyBegin: (r) =>
-      json(
-        "authLoginSecondPasskeyBegin",
-        "POST",
-        p("/login/second-passkey/begin"),
-        parseRequestCeremonyResponse,
-        { body: r },
-      ),
+      json("POST", p("/login/second-passkey/begin"), parseRequestCeremonyResponse, { body: r }),
     loginSecondPasskeyFinish: (c, cred) =>
-      json(
-        "authLoginSecondPasskeyFinish",
-        "POST",
-        p("/login/second-passkey/finish"),
-        parseSignInOutcome,
-        finish(c, cred),
-      ),
+      json("POST", p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     loginRecoveryCode: (ticket, code) =>
-      json("authLoginRecoveryCode", "POST", p("/login/recovery-code"), parseSignInOutcome, {
+      json("POST", p("/login/recovery-code"), parseSignInOutcome, {
         body: { ticket, code },
       }),
     loginSetPassword: (ticket, password) =>
-      json("authLoginSetPassword", "POST", p("/login/set-password"), parseSignInOutcome, {
+      json("POST", p("/login/set-password"), parseSignInOutcome, {
         body: { ticket, password },
       }),
     loginSetPasskeyBegin: (r) =>
-      json(
-        "authLoginSetPasskeyBegin",
-        "POST",
-        p("/login/set-passkey/begin"),
-        parseCreationCeremonyResponse,
-        { body: r },
-      ),
+      json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     loginSetPasskeyFinish: (c, cred) =>
-      json(
-        "authLoginSetPasskeyFinish",
-        "POST",
-        p("/login/set-passkey/finish"),
-        parseSignInOutcome,
-        finish(c, cred),
-      ),
+      json("POST", p("/login/set-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     pendingTOTPBegin: (r) =>
-      json(
-        "authPendingTOTPBegin",
-        "POST",
-        p("/pending/totp/begin"),
-        parsePendingTOTPBeginResponse,
-        { body: r },
-      ),
+      json("POST", p("/pending/totp/begin"), parsePendingTOTPBeginResponse, { body: r }),
     pendingTOTPFinish: (ticket, code) =>
-      json("authPendingTOTPFinish", "POST", p("/pending/totp/finish"), parseEnrolmentOutcome, {
+      json("POST", p("/pending/totp/finish"), parseEnrolmentOutcome, {
         body: { ticket, code },
       }),
     pendingPasskeyBegin: (r) =>
-      json(
-        "authPendingPasskeyBegin",
-        "POST",
-        p("/pending/passkey/begin"),
-        parseCreationCeremonyResponse,
-        { body: r },
-      ),
+      json("POST", p("/pending/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     pendingPasskeyFinish: (c, cred) =>
-      json(
-        "authPendingPasskeyFinish",
-        "POST",
-        p("/pending/passkey/finish"),
-        parseEnrolmentOutcome,
-        finish(c, cred),
-      ),
-    loginPasskeyBegin: () =>
-      json(
-        "authLoginPasskeyBegin",
-        "POST",
-        p("/login/passkey/begin"),
-        parseRequestCeremonyResponse,
-      ),
+      json("POST", p("/pending/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
+    loginPasskeyBegin: () => json("POST", p("/login/passkey/begin"), parseRequestCeremonyResponse),
     loginPasskeyFinish: (c, cred) =>
-      json(
-        "authLoginPasskeyFinish",
-        "POST",
-        p("/login/passkey/finish"),
-        parseSignedInResponse,
-        finish(c, cred),
-      ),
-    logout: () => empty("authLogout", "POST", p("/logout")),
-    oidcStartSignIn: (r) =>
-      json("authOIDCStartSignIn", "POST", o("/start/signin"), parseOIDCStartResponse, { body: r }),
-    oidcStartLink: (r) =>
-      json("authOIDCStartLink", "POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
-    oidcStartStepUp: (r) =>
-      json("authOIDCStartStepUp", "POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
+      json("POST", p("/login/passkey/finish"), parseSignedInResponse, finish(c, cred)),
+    logout: () => empty("POST", p("/logout")),
+    oidcStartSignIn: (r) => json("POST", o("/start/signin"), parseOIDCStartResponse, { body: r }),
+    oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
+    oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
     oidcStartConfirm: (r) =>
-      json("authOIDCStartConfirm", "POST", o("/start/confirm"), parseOIDCStartResponse, {
+      json("POST", o("/start/confirm"), parseOIDCStartResponse, {
         body: r,
       }),
-    oidcStartRecover: () =>
-      json("authOIDCStartRecover", "POST", o("/start/recover"), parseOIDCStartResponse),
-    inviteAcceptOIDC: (r) =>
-      json("authInviteAcceptOIDC", "POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
-    oidcPending: () => json("authOIDCPending", "GET", p("/oidc/pending"), parsePendingLinkResponse),
+    oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
+    inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
+    oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
-      json(
-        "authOIDCCreatePending",
-        "POST",
-        p("/oidc/pending/create-account"),
-        parseSignedInResponse,
-        {
-          body: r,
-        },
-      ),
-    oidcLinkByAdmin: (r) =>
-      json("authOIDCLinkByAdmin", "POST", p("/oidc/pending/link"), parseSignedInResponse, {
+      json("POST", p("/oidc/pending/create-account"), parseSignedInResponse, {
         body: r,
       }),
-    oidcLinkPending: (r) =>
-      json("authOIDCLinkPending", "POST", p("/oidc/link"), parseMeResponse, { body: r }),
-    oidcUnlink: () => empty("authOIDCUnlink", "DELETE", p("/oidc/link")),
+    oidcLinkByAdmin: (r) =>
+      json("POST", p("/oidc/pending/link"), parseSignedInResponse, {
+        body: r,
+      }),
+    oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),
+    oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
-      json("authInviteAcceptPassword", "POST", p("/invite/password"), parseSignInOutcome, {
+      json("POST", p("/invite/password"), parseSignInOutcome, {
         body: r,
       }),
     registerPassword: (r) =>
-      json("authRegisterPassword", "POST", p("/register/password"), parseRegistrationOutcome, {
+      json("POST", p("/register/password"), parseRegistrationOutcome, {
         body: r,
       }),
     registerPasskeyBegin: (r) =>
-      json(
-        "authRegisterPasskeyBegin",
-        "POST",
-        p("/register/passkey/begin"),
-        parseCreationCeremonyResponse,
-        { body: r },
-      ),
+      json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
-      json(
-        "authRegisterPasskeyFinish",
-        "POST",
-        p("/register/passkey/finish"),
-        parseEnrolmentOutcome,
-        finish(c, cred),
-      ),
-    me: () => json("authMe", "GET", p("/me"), parseMeResponse),
+      json("POST", p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
+    me: () => json("GET", p("/me"), parseMeResponse),
     updateProfile: (r) =>
-      json("authProfile", "POST", p("/profile/set-display-name"), parseMeResponse, { body: r }),
-    stepUpPassword: (r) => empty("authStepUpPassword", "POST", p("/stepup/password"), r),
-    stepUpCode: (code) => empty("authStepUpCode", "POST", p("/stepup/code"), { code }),
-    beginTOTP: () => json("authTOTPBegin", "POST", p("/totp/begin"), parseTOTPBeginResponse),
+      json("POST", p("/profile/set-display-name"), parseMeResponse, { body: r }),
+    stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
+    stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
+    beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
     finishTOTP: (r) =>
-      json("authTOTPFinish", "POST", p("/totp/finish"), parseRecoveryCodeIssuedResponse, {
+      json("POST", p("/totp/finish"), parseRecoveryCodeIssuedResponse, {
         body: r,
       }),
-    removeTOTP: (proof, o) => empty("authTOTPRemove", "POST", p("/totp/remove"), removal(proof, o)),
+    removeTOTP: (proof, o) => empty("POST", p("/totp/remove"), removal(proof, o)),
     regenerateRecoveryCode: (proof) =>
-      json("authRecoveryCodeRegenerate", "POST", p("/recovery-code"), parseRecoveryCodeResponse, {
+      json("POST", p("/recovery-code"), parseRecoveryCodeResponse, {
         body: proof,
       }),
     stepUpPasskeyBegin: () =>
-      json(
-        "authStepUpPasskeyBegin",
-        "POST",
-        p("/stepup/passkey/begin"),
-        parseRequestCeremonyResponse,
-      ),
+      json("POST", p("/stepup/passkey/begin"), parseRequestCeremonyResponse),
     stepUpPasskeyFinish: (c, cred) =>
-      send<undefined>("authStepUpPasskeyFinish", "POST", p("/stepup/passkey/finish"), {
+      send<undefined>("POST", p("/stepup/passkey/finish"), {
         ...finish(c, cred),
         ignoreBody: true,
       }),
     setPassword: (r) =>
-      json("authPasswordSet", "POST", p("/password/set"), parseRecoveryCodeIssuedResponse, {
+      json("POST", p("/password/set"), parseRecoveryCodeIssuedResponse, {
         body: r,
       }),
-    removePassword: (r) => empty("authPasswordRemove", "POST", p("/password/remove"), r),
-    passkeys: () => json("authPasskeys", "GET", p("/passkeys"), passkeyList),
+    removePassword: (r) => empty("POST", p("/password/remove"), r),
+    passkeys: () => json("GET", p("/passkeys"), passkeyList),
     passkeyRegisterBegin: (proof) =>
       json(
-        "authPasskeyRegisterBegin",
         "POST",
         p("/passkeys/begin"),
         parseCreationCeremonyResponse,
         proof === undefined ? {} : { body: proof },
       ),
     passkeyRegisterFinish: (c, cred) =>
-      json(
-        "authPasskeyRegisterFinish",
-        "POST",
-        p("/passkeys/finish"),
-        parsePasskeyRegisteredResponse,
-        finish(c, cred),
-      ),
-    renamePasskey: (id, r) =>
-      empty("authPasskeyRename", "POST", p(`/passkeys/${String(id)}/rename`), r),
+      json("POST", p("/passkeys/finish"), parsePasskeyRegisteredResponse, finish(c, cred)),
+    renamePasskey: (id, r) => empty("POST", p(`/passkeys/${String(id)}/rename`), r),
     removePasskey: (id, proof, o) =>
-      empty("authPasskeyRemove", "POST", p(`/passkeys/${String(id)}/remove`), removal(proof, o)),
-    webauthnSignals: () =>
-      json("authWebAuthnSignals", "GET", p("/webauthn/signals"), parseWebAuthnSignals),
-    sessions: () => json("authSessions", "GET", p("/sessions"), sessionList),
+      empty("POST", p(`/passkeys/${String(id)}/remove`), removal(proof, o)),
+    webauthnSignals: () => json("GET", p("/webauthn/signals"), parseWebAuthnSignals),
+    sessions: () => json("GET", p("/sessions"), sessionList),
     renameSession: (id, r) =>
-      withSegment(id, (seg) => empty("authSessionRename", "POST", p(`/sessions/${seg}/rename`), r)),
-    revokeSession: (id) =>
-      withSegment(id, (seg) => empty("authSessionRevoke", "DELETE", p(`/sessions/${seg}`))),
-    revokeOtherSessions: () =>
-      empty("authSessionsRevokeOthers", "POST", p("/sessions/revoke-others")),
-    keys: () => json("authKeys", "GET", p("/apikeys"), keyList),
-    createKey: (r) =>
-      json("authKeyCreate", "POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
-    renameKey: (id, r) => empty("authKeyRename", "POST", p(`/apikeys/${String(id)}/rename`), r),
-    rotateKey: (id) =>
-      json("authKeyRotate", "POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
-    revokeKey: (id) => empty("authKeyRevoke", "DELETE", p(`/apikeys/${String(id)}`)),
-    adminUsers: (q) =>
-      json("authAdminUsers", "GET", p(`/users${query({ key: num(q?.key) })}`), userList),
-    adminCreateUser: (r) =>
-      json("authAdminUserCreate", "POST", p("/users"), parseUserView, { body: r }),
+      withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
+    revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
+    revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
+    keys: () => json("GET", p("/apikeys"), keyList),
+    createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
+    renameKey: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rename`), r),
+    rotateKey: (id) => json("POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
+    revokeKey: (id) => empty("DELETE", p(`/apikeys/${String(id)}`)),
+    adminUsers: (q) => json("GET", p(`/users${query({ key: num(q?.key) })}`), userList),
+    adminCreateUser: (r) => json("POST", p("/users"), parseUserView, { body: r }),
     adminUpdateUser: (id, r) =>
-      json("authAdminUserUpdate", "POST", p(`/users/${String(id)}/update`), parseUserView, {
+      json("POST", p(`/users/${String(id)}/update`), parseUserView, {
         body: r,
       }),
     adminSetOwner: (id, r) =>
-      json("authAdminOwner", "POST", p(`/users/${String(id)}/set-owner`), parseUserView, {
+      json("POST", p(`/users/${String(id)}/set-owner`), parseUserView, {
         body: r,
       }),
-    adminSSOReadiness: (mode) =>
-      json("authAdminSSOReadiness", "GET", p(`/sso/readiness${query({ mode })}`), parseReadiness),
-    adminApplySSO: (mode) => empty("authAdminSSOApply", "POST", p("/sso/apply"), { mode }),
-    adminDeleteUser: (id) => empty("authAdminUserDelete", "DELETE", p(`/users/${String(id)}`)),
-    adminUnlinkOIDC: (id) => empty("authAdminOIDCUnlink", "DELETE", p(`/users/${String(id)}/oidc`)),
-    adminInvite: (r) =>
-      json("authAdminInvite", "POST", p("/invites"), parseTokenResponse, { body: r }),
-    adminTokens: () => json("authAdminTokens", "GET", p("/tokens"), tokenList),
-    adminRevokeInvite: (id) =>
-      withSegment(id, (seg) => empty("authAdminInviteRevoke", "DELETE", p(`/invites/${seg}`))),
-    adminKeys: () => json("authAdminKeys", "GET", p("/admin/apikeys"), keyList),
-    adminRevokeKey: (id) =>
-      empty("authAdminKeyRevoke", "DELETE", p(`/admin/apikeys/${String(id)}`)),
+    adminSSOReadiness: (mode) => json("GET", p(`/sso/readiness${query({ mode })}`), parseReadiness),
+    adminApplySSO: (mode) => empty("POST", p("/sso/apply"), { mode }),
+    adminDeleteUser: (id) => empty("DELETE", p(`/users/${String(id)}`)),
+    adminUnlinkOIDC: (id) => empty("DELETE", p(`/users/${String(id)}/oidc`)),
+    adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
+    adminTokens: () => json("GET", p("/tokens"), tokenList),
+    adminRevokeInvite: (id) => withSegment(id, (seg) => empty("DELETE", p(`/invites/${seg}`))),
+    adminKeys: () => json("GET", p("/admin/apikeys"), keyList),
+    adminRevokeKey: (id) => empty("DELETE", p(`/admin/apikeys/${String(id)}`)),
     adminSecurityLog: (q) =>
       json(
-        "authAdminSecurityLog",
         "GET",
         p(
           `/security-log${query({
