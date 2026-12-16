@@ -352,6 +352,37 @@ func TestCancelDoesNotCount(t *testing.T) {
 	})
 }
 
+// TestSucceedKeepsPendingAttempts: a reservation counts as a failure until
+// it is settled, so a sign-in that succeeds meanwhile forgives only the
+// failures already settled, in both the account and the device bucket.
+func TestSucceedKeepsPendingAttempts(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"account", "device"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := testConfig()
+			cfg.Account = Rate{Limit: 3, Window: time.Hour}
+			cfg.Device = Rate{Limit: 3, Window: time.Hour}
+			l, _ := newTest(t, cfg)
+			alice := UserKey(1)
+			var cookie access.Secret
+			if name == "device" {
+				cookie = l.DeviceCookie(alice, access.Secret{})
+			}
+			attempt := func(ip string) Attempt { return Attempt{IP: ipOf(ip), Account: alice, Device: cookie} }
+			admit(t, l, attempt("192.0.2.1")).Fail()
+			pending := admit(t, l, attempt("192.0.2.2"))
+			admit(t, l, attempt("192.0.2.3")).Succeed()
+			// Left: pending alone, so two more fit and the next is refused.
+			admit(t, l, attempt("192.0.2.4")).Fail()
+			admit(t, l, attempt("192.0.2.5")).Fail()
+			refuseIn(t, l, attempt("192.0.2.6"), name)
+			pending.Fail()
+			refuseIn(t, l, attempt("192.0.2.7"), name)
+		})
+	}
+}
+
 func TestSucceedKeepsOtherAccounts(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()

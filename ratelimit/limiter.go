@@ -269,7 +269,7 @@ func (l *Limiter) reserve(r *Reservation) error {
 	}
 	l.lastID++
 	r.id = l.lastID
-	e := entry{at: now, id: r.id}
+	e := entry{at: now, id: r.id, pending: true}
 	if !r.ipOmitted {
 		l.ip.add(r.ip, e)
 	}

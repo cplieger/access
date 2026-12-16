@@ -179,7 +179,7 @@ A stored hash outside the same bounds, or not in canonical PHC form, never match
 
 The reservation counts as a failure until it is settled, so an abandoned one still counts:
 
-- `Succeed` is for the step that completes a sign-in. It removes its own entries and clears the account's device bucket for a trusted browser, else its untrusted bucket. It leaves other accounts' failures in the IP window.
+- `Succeed` is for the step that completes a sign-in. It removes its own entries and forgives the settled failures in the account's device bucket for a trusted browser, else in its untrusted bucket. Attempts on that bucket still being checked stay counted, and other accounts' failures in the IP window stay.
 - `Fail` settles it as the failure it already counts.
 - `Cancel` removes it without crediting a success, so the attempt neither counts nor forgives and earlier failures stay. It is for a refusal before the password was checked, and for a correct password that signed nobody in: a pending sign-in, a temporary password's replacement, or a refusal after it. A sign-in the SSO mode refuses settles with `Fail`, as a wrong password.
 

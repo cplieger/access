@@ -6,10 +6,13 @@ import (
 )
 
 // entry is one counted failure or request; id names the reservation that
-// made it, so Succeed and Cancel remove exactly their own.
+// made it, so Succeed and Cancel remove exactly their own. pending is true
+// until its reservation is settled, so a Succeed that forgives an account's
+// failures leaves the attempts still being checked counted.
 type entry struct {
-	at time.Time
-	id uint64
+	at      time.Time
+	id      uint64
+	pending bool
 }
 
 // window holds a key's live entries, oldest first, and its place in its
@@ -95,8 +98,29 @@ func (d *dimension[K]) remove(key K, id uint64) {
 	}
 }
 
-func (d *dimension[K]) clear(key K) {
-	if w, ok := d.windows[key]; ok {
+// fail marks key's entry id as a settled failure.
+func (d *dimension[K]) fail(key K, id uint64) {
+	w, ok := d.windows[key]
+	if !ok {
+		return
+	}
+	for i := range w.entries {
+		if w.entries[i].id == id {
+			w.entries[i].pending = false
+			return
+		}
+	}
+}
+
+// forgive removes key's entry id and every settled failure, keeping the
+// entries of reservations still pending.
+func (d *dimension[K]) forgive(key K, id uint64) {
+	w, ok := d.windows[key]
+	if !ok {
+		return
+	}
+	w.entries = slices.DeleteFunc(w.entries, func(e entry) bool { return e.id == id || !e.pending })
+	if len(w.entries) == 0 {
 		d.drop(w)
 	}
 }
