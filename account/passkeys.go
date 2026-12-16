@@ -116,14 +116,13 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 }
 
 // PasskeyRegisterBegin starts enrolling a passkey for p's own user at c's
-// page origin, for a full session within RecentAuth. A plain c or p is
-// access.ErrHTTPSRequired,
-// passkeys off ErrPasskeysUnavailable, and a dormant user ErrSSOOnly. While the
-// user holds a second factor it takes proof, which verifyProof answers and
-// spends last: a full list's *ratelimit.RefusedError and the origin's
-// *access.OriginError answer before it, spending no code or step-up
-// ceremony, and a passkey proof's ceremony is used once, verified or not.
-// The ceremony replaces the user's earlier one.
+// page origin, for a full session within RecentAuth: a plain c or p is
+// access.ErrHTTPSRequired, passkeys off ErrPasskeysUnavailable, a dormant
+// user ErrSSOOnly. A user holding a second factor gives proof, spent last
+// (verifyProof): a full list's *ratelimit.RefusedError and the origin's
+// *access.OriginError answer first and spend nothing, and a passkey proof's
+// ceremony is used once, verified or not. The new ceremony replaces the
+// user's earlier one.
 func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
