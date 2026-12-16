@@ -12,9 +12,10 @@ export type StepUpMethod = "password" | "passkey" | "oidc" | "totp";
 
 /**
  * Asks the user how to re-authenticate, given the methods the account holds and what withStepUp
- * offers: the password only while methods.password_step_up, the code only while
- * methods.totp.usable and never for a full_sign_in refusal. A choice outside offered is answered
- * cancelled, with no request.
+ * offers: the password only while methods.password_step_up, a passkey only while state().passkeys
+ * and the user holds one, single sign-on only while the user is linked, it is available and
+ * state().https_required does not list it, and the code only while methods.totp.usable and never
+ * for a full_sign_in refusal. A choice outside offered is answered cancelled, with no request.
  */
 export type StepUpPrompt = (
   methods: MeResponse["methods"],
@@ -65,33 +66,49 @@ function defaultRedirect(): string {
 }
 
 /**
- * Runs action; on an auth_recent_auth_required refusal with no reason or the reason
- * full_sign_in, asks prompt for a method, re-authenticates and retries action once. Any other
- * reason is returned as done. The OIDC branch navigates away and never re-runs action. Keeps
- * nothing in browser storage.
+ * Runs action, an app's own call or one of c's, and reads its result through c.settle; on an
+ * auth_recent_auth_required refusal with no reason or the reason full_sign_in, asks prompt for a
+ * method, re-authenticates and retries action once. Any other reason is returned as done. The
+ * OIDC branch navigates away and never re-runs action. Keeps nothing in browser storage.
  */
 export async function withStepUp<T>(
   c: AuthClient,
   action: () => Promise<AuthResult<T>>,
   o: StepUpOptions,
 ): Promise<StepUpResult<T>> {
-  const first = await action();
+  const first = c.settle(await action());
   if (first.ok || authCode(first) !== "auth_recent_auth_required") {
     return { kind: "done", result: first };
   }
-  const retry = async (): Promise<StepUpResult<T>> => ({ kind: "done", result: await action() });
+  const retry = async (): Promise<StepUpResult<T>> => ({
+    kind: "done",
+    result: c.settle(await action()),
+  });
   const reason = errorReason(first);
   if (reason !== undefined && reason !== "full_sign_in") {
     return { kind: "done", result: first };
   }
-  const me = await c.me();
+  const [me, state] = await Promise.all([c.me(), c.state()]);
   if (!me.ok) {
     return { kind: "step-up-failed", error: me };
   }
+  if (!state.ok) {
+    return { kind: "step-up-failed", error: state };
+  }
   const { methods } = me.data;
-  const offered: StepUpMethod[] = ["passkey", "oidc"];
+  const offered: StepUpMethod[] = [];
   if (methods.password_step_up) {
-    offered.unshift("password");
+    offered.push("password");
+  }
+  if (state.data.passkeys && methods.passkey_count > 0) {
+    offered.push("passkey");
+  }
+  if (
+    methods.oidc_linked &&
+    methods.oidc_available &&
+    !state.data.https_required.includes("oidc")
+  ) {
+    offered.push("oidc");
   }
   if (methods.totp.usable && reason === undefined) {
     offered.push("totp");

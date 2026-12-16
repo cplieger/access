@@ -169,8 +169,9 @@ describe("app-defined methods, roles and purposes", () => {
 describe("the route table", () => {
   it("binds every JSON route to exactly one client method, and every method to one route", () => {
     const { client } = stub(204);
+    // settle reads an app's own result and sends nothing.
     const methods = Object.keys(client).filter(
-      (k) => typeof client[k as keyof AuthClient] === "function",
+      (k) => k !== "settle" && typeof client[k as keyof AuthClient] === "function",
     );
     expect(methods).toHaveLength(73);
     expect(jsonRoutes).toHaveLength(73);

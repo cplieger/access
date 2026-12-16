@@ -132,6 +132,12 @@ export type PublicKeyCredentialJSON = AttestationJSON | AssertionJSON;
 export interface AuthClient {
   readonly prefix: string;
   readonly oidcPrefix: string;
+  /**
+   * The result of an app's own call through the same transport, read as the client reads its own
+   * calls: an error answer's code and reason come from `refusal`, so `authCode`, `authReason` and
+   * `withStepUp` read it as they read the client's.
+   */
+  settle<T>(r: AuthResult<T>): AuthResult<T>;
   state(): Promise<AuthResult<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<AuthResult<SignInOutcome>>;
@@ -501,6 +507,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   return {
     prefix,
     oidcPrefix,
+    settle: (r) => (r.ok ? r : settle(r, read)),
     state: () => json("authState", "GET", p("/state"), parseStateResponse),
     setupPassword: (r) =>
       json("authSetupPassword", "POST", p("/setup/password"), parseSignInOutcome, { body: r }),
