@@ -494,3 +494,7 @@ func signInBody(t testing.TB, name string) string {
 
 // longBody is n bytes of JSON-looking filler.
 func longBody(n int) string { return `"` + strings.Repeat("a", n-2) + `"` }
+
+// longObject is a JSON object of exactly n bytes, for a passkey finish,
+// whose body must be an object.
+func longObject(n int) string { return `{"a":"` + strings.Repeat("a", n-8) + `"}` }

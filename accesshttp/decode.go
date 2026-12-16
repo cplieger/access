@@ -156,9 +156,10 @@ func readBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, erro
 }
 
 // readCredential reads a WebAuthn finish body and runs wireStage on it
-// before account sees it, so an overlong body, or one that is not one JSON
-// value every reader sees alike, is refused before its ceremony is spent.
-// The members are the engine's to judge (WebAuthn Level 3 §5.1).
+// before account sees it, so an overlong body, one that is not one JSON
+// value every reader sees alike, and one whose root is not the object a
+// credential's JSON is (WebAuthn Level 3 §5.1.8, §5.1.9) are refused before
+// its ceremony is spent. The members are the engine's to judge.
 func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
 	data, err := readBody(w, r, access.MaxPasskeyResponseBytes)
 	if err != nil {
@@ -166,6 +167,9 @@ func readCredential(w http.ResponseWriter, r *http.Request) (io.Reader, error) {
 	}
 	if err := wireStage(data); err != nil {
 		return nil, err
+	}
+	if jsontext.Value(data).Kind() != '{' {
+		return nil, refused(access.CodeInvalidBody, ReasonBody)
 	}
 	return bytes.NewReader(data), nil
 }

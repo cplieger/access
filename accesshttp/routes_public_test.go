@@ -251,7 +251,7 @@ func TestFinishBodyTooLarge(t *testing.T) {
 	t.Run("at_cap_reaches_account", func(t *testing.T) {
 		calls := counting.calls.Load()
 		rt := e.route(t, "authLoginPasskeyFinish")
-		do(rt, finish(rt, "any", []byte(longBody(access.MaxPasskeyResponseBytes))))
+		do(rt, finish(rt, "any", []byte(longObject(access.MaxPasskeyResponseBytes))))
 		if n := counting.calls.Load() - calls; n != 1 {
 			t.Errorf("%d account calls for a body at the cap, want one", n)
 		}

@@ -666,6 +666,13 @@
         "open": false
       },
       {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
+        ],
+        "open": false
+      },
+      {
         "code": "unsupported_media_type",
         "reasons": [
           "content_type"
@@ -1196,6 +1203,13 @@
           "body",
           "malformed_json",
           "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
         ],
         "open": false
       },
@@ -1763,6 +1777,13 @@
         "open": false
       },
       {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
+        ],
+        "open": false
+      },
+      {
         "code": "unsupported_media_type",
         "reasons": [
           "content_type"
@@ -2020,6 +2041,13 @@
           "body",
           "malformed_json",
           "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
         ],
         "open": false
       },
@@ -4286,6 +4314,13 @@
         "open": false
       },
       {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
+        ],
+        "open": false
+      },
+      {
         "code": "unsupported_media_type",
         "reasons": [
           "content_type"
@@ -4979,6 +5014,13 @@
           "body",
           "malformed_json",
           "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
         ],
         "open": false
       },
@@ -6713,6 +6755,13 @@
           "body",
           "malformed_json",
           "trailing_data"
+        ],
+        "open": false
+      },
+      {
+        "code": "invalid_body",
+        "reasons": [
+          "body"
         ],
         "open": false
       },

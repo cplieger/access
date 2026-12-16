@@ -677,6 +677,8 @@ func (s *routeSpec) transportAnswers() answers {
 			with(access.CodeBadBody, ReasonBody, ReasonMalformedJSON, ReasonTrailingData)
 		if s.request != nil {
 			as = as.with(access.CodeInvalidBody, "", ReasonBody, ReasonUnknownField)
+		} else {
+			as = as.with(access.CodeInvalidBody, ReasonBody)
 		}
 	}
 	switch {

@@ -338,7 +338,7 @@ func (c *census) boundaryCases(t *testing.T, rt Route) []boundaryCase {
 		})
 		add("body_too_large", access.CodeBodyTooLarge, func() *http.Request { return as(pass, path, longBody(limit+1)) })
 	}
-	if s.request != nil {
+	if s.request != nil || s.cer != ceremonyNone {
 		add("body_not_object", access.CodeInvalidBody, func() *http.Request { return as(pass, path, `[]`) })
 	}
 	if bad, ok := malformedPathValue[s.pathID]; ok {
