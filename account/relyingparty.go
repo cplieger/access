@@ -15,9 +15,11 @@ type RelyingParty struct {
 }
 
 // RelyingParty answers the passkey relying party, ok false while passkeys
-// are not ready in MethodReadiness. ErrServiceClosed after Shutdown;
-// ErrRulesInvalid while Config.Rules answers invalid rules.
-func (s *Service) RelyingParty(_ context.Context) (rp RelyingParty, ok bool, err error) {
+// are not ready in MethodReadiness or c's page origin is one the relying
+// party refuses, as State.Passkeys: ok answers where a passkey works.
+// ErrServiceClosed after Shutdown; ErrRulesInvalid while Config.Rules
+// answers invalid rules.
+func (s *Service) RelyingParty(_ context.Context, c Client) (rp RelyingParty, ok bool, err error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if s.closed.Load() {
 		return rp, false, ErrServiceClosed
 	}
@@ -26,7 +28,7 @@ func (s *Service) RelyingParty(_ context.Context) (rp RelyingParty, ok bool, err
 		return rp, false, err
 	}
 	set, on := r.passkeyOps()
-	if !on {
+	if !on || !r.passkeyOffered(pageOrigin(c)) {
 		return rp, false, nil
 	}
 	return RelyingParty{ID: set.ID, Algorithms: slices.Clone(set.Algorithms)}, true, nil

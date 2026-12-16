@@ -55,7 +55,7 @@ A value stored before this check is read back as it is; only a write must pass.
 
 ## Origins
 
-`ParseOrigin` reads a browser origin, such as a request's `Origin` header, into an `access.Origin`: an `http` or `https` scheme, a host and an optional port. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is that serialization, and `Scheme()` and `Host()` answer the lowercase parts. It refuses rather than repairs: a refusal is an `*OriginError` whose `Reason` is an `OriginRejection`, and `OriginRejections` lists every reason. The passkey begins take the origin a ceremony expects ([Passkeys](webauthn.md#the-origin-a-ceremony-expects)), and `Rules.HTTPSOrigin` must be an `https` origin in this form.
+`ParseOrigin` reads a browser origin, such as a request's `Origin` header, into an `access.Origin`: an `http` or `https` scheme, a host and an optional port. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is that serialization, and `Scheme()` and `Host()` answer the lowercase parts. It refuses rather than repairs: a refusal is an `*OriginError` whose `Reason` is an `OriginRejection`, and `OriginRejections` lists every reason. A passkey ceremony expects the request's page origin, `account.Client.Origin` ([Passkeys](webauthn.md#the-origin-a-ceremony-expects)), and `Rules.HTTPSOrigin` must be an `https` origin in this form.
 
 ## Sessions
 

@@ -33,7 +33,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
 		a, _ := f.signedInVia(t, u, access.MethodPassword)
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, f.origin, account.SecondFactorProof{})
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin on A = %v", err)
 		}
@@ -56,7 +56,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		f.enrol(t, u, dev)
 		a, _ := f.signedInVia(t, u, access.MethodPassword)
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), a, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, a)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin on A = %v", err)
 		}
@@ -78,7 +78,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
 		proofOn := func(t *testing.T, p access.Principal) account.SecondFactorProof {
 			t.Helper()
-			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), p, f.origin)
+			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, p)
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin = %v", err)
 			}
@@ -109,7 +109,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 			u := passwordUser(t, f.mem, f.hasher, finisher.user, goodPassword)
 			a, _ := f.signedInVia(t, u, access.MethodPassword)
 			b, bToken := f.signedInVia(t, u, access.MethodPassword)
-			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, f.origin, account.SecondFactorProof{})
+			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin on A = %v", err)
 			}

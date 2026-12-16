@@ -81,11 +81,7 @@ func servePasswordRemove(h *Handler, c *call) error {
 }
 
 func serveStepUpPasskeyBegin(h *Handler, c *call) error {
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.StepUpPasskeyBegin(c.r.Context(), c.p, origin)
+	pc, err := h.acct.StepUpPasskeyBegin(c.r.Context(), c.client, c.p)
 	if err != nil {
 		return err
 	}
@@ -126,11 +122,7 @@ func servePasskeyRegisterBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.PasskeyRegisterBegin(c.r.Context(), c.client, c.p, origin, proof)
+	pc, err := h.acct.PasskeyRegisterBegin(c.r.Context(), c.client, c.p, proof)
 	if err != nil {
 		return err
 	}

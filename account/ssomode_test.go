@@ -217,14 +217,14 @@ func TestSSOModeSessionRefusals(t *testing.T) {
 				t.Errorf("SetPassword = %v, want ErrSSOOnly %t", err, !owner)
 			}
 			pr, _ = f.signedInVia(t, u, access.MethodOIDC)
-			if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{}); !want(err) {
+			if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{}); !want(err) {
 				t.Errorf("PasskeyRegisterBegin = %v, want ErrSSOOnly %t", err, !owner)
 			}
 			if _, err := f.stepUp(t.Context(), localClient, pr, goodPassword); !want(err) {
 				t.Errorf("StepUpPassword = %v, want ErrSSOOnly %t", err, !owner)
 			}
 			pr, _ = f.signedInVia(t, u, access.MethodOIDC)
-			if _, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin); !want(err) {
+			if _, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr); !want(err) {
 				t.Errorf("StepUpPasskeyBegin = %v, want ErrSSOOnly %t", err, !owner)
 			}
 		})
@@ -240,11 +240,11 @@ func TestSSOModeCeremonyBegunBeforeChange(t *testing.T) {
 	dev := accesstest.NewPasskeyDevice(t)
 	f.enrol(t, u, dev)
 	pr, _ := f.signedInVia(t, u, access.MethodOIDC)
-	stepUp, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+	stepUp, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
-	reg, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{})
+	reg, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}

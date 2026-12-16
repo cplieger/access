@@ -88,7 +88,7 @@ func proofCases() []proofCase {
 		{route: "authLoginSecondPasskeyFinish", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			dev := w.enrolPasskey(t, "root")
 			w.turnOn(requireSecondFactor)
-			pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), client(), w.pending(t, "root", access.NewSecret(password)), theOrigin(t))
+			pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), client(), w.pending(t, "root", access.NewSecret(password)))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
@@ -128,7 +128,7 @@ func proofCases() []proofCase {
 		// policy holds no other account.
 		{route: "authLoginSetPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
 			w.createUser(t, "alice", access.RoleUser, false)
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice", w.temporaryPassword(t, "alice")), theOrigin(t))
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), client(), w.pending(t, "alice", w.temporaryPassword(t, "alice")))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 			}
@@ -153,7 +153,7 @@ func proofCases() []proofCase {
 		}},
 		{route: "authPendingPasskeyFinish", events: []account.EventKind{account.EventPasskeyAdded, account.EventRecoveryCodeIssued, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			cl, ticket := w.enrolling(t, "root")
-			pc, err := w.svc.PendingPasskeyBegin(t.Context(), cl, ticket, theOrigin(t))
+			pc, err := w.svc.PendingPasskeyBegin(t.Context(), cl, ticket)
 			if err != nil {
 				t.Fatalf("PendingPasskeyBegin: %v", err)
 			}
@@ -170,7 +170,7 @@ func proofCases() []proofCase {
 		}},
 		{route: "authLoginPasskeyFinish", events: []account.EventKind{account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			dev := w.enrolPasskey(t, "root")
-			pc, err := w.svc.PasskeyLoginBegin(t.Context(), client(), theOrigin(t))
+			pc, err := w.svc.PasskeyLoginBegin(t.Context(), client())
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin: %v", err)
 			}
@@ -196,7 +196,7 @@ func proofCases() []proofCase {
 		}},
 		{route: "authRegisterPasskeyFinish", multiUser: true, events: []account.EventKind{account.EventUserCreated, account.EventSignedIn}, arrange: func(t testing.TB, w *world) attempt {
 			w.turnOn(func(r *account.Rules) { r.Registration = account.RegistrationOpen })
-			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), client(), account.RegistrationPasskey{Username: "carol", Origin: theOrigin(t)})
+			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), client(), account.RegistrationPasskey{Username: "carol"})
 			if err != nil {
 				t.Fatalf("RegisterPasskeyBegin: %v", err)
 			}
@@ -210,7 +210,7 @@ func proofCases() []proofCase {
 		{route: "authPasskeyRegisterFinish", events: []account.EventKind{account.EventPasskeyAdded}, arrange: func(t testing.TB, w *world) attempt {
 			c := sessionCred(w.session(t, "root", 0))
 			p := w.principal(t, c)
-			pc, err := w.svc.PasskeyRegisterBegin(t.Context(), client(), p, theOrigin(t), account.SecondFactorProof{})
+			pc, err := w.svc.PasskeyRegisterBegin(t.Context(), client(), p, account.SecondFactorProof{})
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin: %v", err)
 			}
@@ -223,7 +223,7 @@ func proofCases() []proofCase {
 			dev := w.enrolPasskey(t, "root")
 			c := sessionCred(w.session(t, "root", 0))
 			p := w.principal(t, c)
-			pc, err := w.svc.StepUpPasskeyBegin(t.Context(), p, theOrigin(t))
+			pc, err := w.svc.StepUpPasskeyBegin(t.Context(), client(), p)
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin: %v", err)
 			}

@@ -76,7 +76,7 @@ func (w *world) enrolPasskey(t testing.TB, name string) *accesstest.PasskeyDevic
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	p := w.principal(t, sessionCred(w.session(t, name, 0)))
-	pc, err := w.svc.PasskeyRegisterBegin(t.Context(), client(), p, theOrigin(t), account.SecondFactorProof{})
+	pc, err := w.svc.PasskeyRegisterBegin(t.Context(), client(), p, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}

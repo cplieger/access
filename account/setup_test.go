@@ -40,6 +40,12 @@ func setupToken(t testing.TB, svc *account.Service) access.Secret {
 	return tok
 }
 
+// onPage is c on a page at origin.
+func onPage(c account.Client, origin access.Origin) account.Client {
+	c.Origin = origin
+	return c
+}
+
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
 	Direct:    true,

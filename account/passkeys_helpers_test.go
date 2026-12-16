@@ -50,7 +50,7 @@ func rejectedOrigin(t testing.TB) access.Origin {
 // register enrols dev for pr's user and returns the result.
 func (p *pkFixture) register(t testing.TB, pr access.Principal, dev *accesstest.PasskeyDevice) (account.Registered, error) {
 	t.Helper()
-	pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, p.origin, account.SecondFactorProof{})
+	pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -72,7 +72,7 @@ func (p *pkFixture) enrol(t testing.TB, u *access.User, dev *accesstest.PasskeyD
 // signIn runs a passkey sign-in from c on dev.
 func (p *pkFixture) signIn(ctx context.Context, t testing.TB, c account.Client, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
 	t.Helper()
-	pc, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin)
+	pc, err := p.svc.PasskeyLoginBegin(ctx, c)
 	if err != nil {
 		t.Fatalf("PasskeyLoginBegin: %v", err)
 	}
@@ -82,7 +82,7 @@ func (p *pkFixture) signIn(ctx context.Context, t testing.TB, c account.Client, 
 // stepUpPasskey re-proves pr's user on dev from c.
 func (p *pkFixture) stepUpPasskey(t testing.TB, c account.Client, pr access.Principal, dev *accesstest.PasskeyDevice) (account.Issued, error) {
 	t.Helper()
-	pc, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+	pc, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}

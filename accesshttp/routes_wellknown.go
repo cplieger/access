@@ -36,11 +36,11 @@ func ready(states []account.MethodReady, m access.Method) bool {
 }
 
 // serveWellKnownPasskeyEndpoints answers the document only at the relying
-// party ID's https URL, where a passkey works (W3C Passkey Endpoints §3.2:
-// its port is null), so the pages' URLs are built from the ID and never
-// from Host.
+// party ID's https URL (W3C Passkey Endpoints §3.2: its port is null), and
+// only where the relying party accepts that page origin, so the pages' URLs
+// built from the ID name pages where a passkey works, never Host.
 func serveWellKnownPasskeyEndpoints(h *Handler, c *call) error {
-	rp, ok, err := h.acct.RelyingParty(c.r.Context())
+	rp, ok, err := h.acct.RelyingParty(c.r.Context(), c.client)
 	if err != nil {
 		return err
 	}

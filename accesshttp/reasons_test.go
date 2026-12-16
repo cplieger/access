@@ -67,8 +67,8 @@ func wireReasons(t *testing.T) []string {
 	for _, r := range account.LogFilterReasons() {
 		errs = append(errs, &account.LogFilterError{Reason: r})
 	}
-	for _, r := range access.OriginRejections() {
-		errs = append(errs, &access.OriginError{Reason: r})
+	for _, r := range originReasons {
+		errs = append(errs, &access.OriginError{Reason: access.OriginRejection(r)})
 	}
 	var out []string
 	for _, err := range errs {
@@ -137,9 +137,7 @@ func TestReasonTable(t *testing.T) {
 		want = append(want, account.UsernameReasons()...)
 		want = append(want, "label_empty", "label_disallowed_character", "label_too_long", "display_name_disallowed_character", "display_name_too_long")
 		want = append(want, "log_limit", "log_range", "log_kind", "log_id")
-		for _, r := range access.OriginRejections() {
-			want = append(want, string(r))
-		}
+		want = append(want, "no_origin", "insecure_scheme", "ip_host", "host_not_covered", "not_allowlisted")
 		var dedup []string
 		for _, r := range want {
 			if !slices.Contains(dedup, r) {

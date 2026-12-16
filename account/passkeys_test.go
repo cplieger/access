@@ -68,7 +68,7 @@ func TestPasskeyCeremonies(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
@@ -203,7 +203,7 @@ func TestBeginRequestLimit(t *testing.T) {
 	t.Parallel()
 	limited := func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 2, Window: time.Hour} }
 	login := func(ctx context.Context, p *pkFixture, c account.Client) error {
-		_, err := p.svc.PasskeyLoginBegin(ctx, c, p.origin)
+		_, err := p.svc.PasskeyLoginBegin(ctx, c)
 		return err
 	}
 	for name, begin := range map[string]func(context.Context, *pkFixture, account.Client) error{"login": login} {
@@ -242,7 +242,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 	aliceP, _ := p.signedInVia(t, alice, access.MethodPassword)
 	bobP, _ := p.signedInVia(t, bob, access.MethodPassword)
 	loginID := func(t *testing.T) (string, []byte) {
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin: %v", err)
 		}
@@ -269,7 +269,7 @@ func TestPasskeyCeremonyRefusals(t *testing.T) {
 		}
 	})
 	t.Run("another_users_ceremony", func(t *testing.T) {
-		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, aliceP, p.origin, account.SecondFactorProof{})
+		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, aliceP, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin: %v", err)
 		}
@@ -306,11 +306,11 @@ func TestCeremonyBeginRecordsItsUser(t *testing.T) {
 		purpose account.PendingPurpose
 	}{
 		{name: "register", purpose: account.PurposeAddPasskey, begin: func(t *testing.T) (account.PendingCeremony, error) {
-			return w.svc.PasskeyRegisterBegin(t.Context(), localClient, session, w.origin, account.SecondFactorProof{})
+			return w.svc.PasskeyRegisterBegin(t.Context(), localClient, session, account.SecondFactorProof{})
 		}},
 		{name: "step_up", purpose: account.PurposeStepUp, begin: func(t *testing.T) (account.PendingCeremony, error) {
 			w.enrol(t, alice, accesstest.NewPasskeyDevice(t))
-			return w.svc.StepUpPasskeyBegin(t.Context(), session, w.origin)
+			return w.svc.StepUpPasskeyBegin(t.Context(), localClient, session)
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -356,7 +356,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 	body := func() *strings.Reader { return strings.NewReader("{}") }
 	for name, op := range map[string]func() error{
 		"login_begin": func() error {
-			_, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, origin)
+			_, err := p.svc.PasskeyLoginBegin(t.Context(), onPage(localClient, origin))
 			return err
 		},
 		"login_finish": func() error {
@@ -364,7 +364,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 			return err
 		},
 		"registration_begin": func() error {
-			_, err := open.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "bob", Origin: origin})
+			_, err := open.svc.RegisterPasskeyBegin(t.Context(), onPage(localClient, origin), account.RegistrationPasskey{Username: "bob"})
 			return err
 		},
 		"registration_finish": func() error {
@@ -372,7 +372,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 			return err
 		},
 		"register_begin": func() error {
-			_, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, origin, account.SecondFactorProof{})
+			_, err := p.svc.PasskeyRegisterBegin(t.Context(), onPage(localClient, origin), pr, account.SecondFactorProof{})
 			return err
 		},
 		"register_finish": func() error {
@@ -380,7 +380,7 @@ func passkeysUnavailable(t *testing.T, wire func(*account.Config)) {
 			return err
 		},
 		"step_up_begin": func() error {
-			_, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, origin)
+			_, err := p.svc.StepUpPasskeyBegin(t.Context(), onPage(localClient, origin), pr)
 			return err
 		},
 		"step_up_finish": func() error {
@@ -456,11 +456,11 @@ func TestPasskeySessionPrecondition(t *testing.T) {
 	pk := p.enrol(t, u, accesstest.NewPasskeyDevice(t))
 	ops := map[string]func(access.Principal) error{
 		"register_begin": func(pr access.Principal) error {
-			_, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, p.origin, account.SecondFactorProof{})
+			_, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 			return err
 		},
 		"step_up_begin": func(pr access.Principal) error {
-			_, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+			_, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 			return err
 		},
 		"passkeys": func(pr access.Principal) error {
@@ -717,7 +717,7 @@ func TestStepUpPasskeyRefusals(t *testing.T) {
 	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
 	t.Run("no_passkey", func(t *testing.T) {
 		pr, _ := p.signedInVia(t, alice, access.MethodPassword)
-		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin); !errors.Is(err, account.ErrNotFound) {
+		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("a step-up for a user holding no passkey = %v, want ErrNotFound", err)
 		}
 	})
@@ -726,7 +726,7 @@ func TestStepUpPasskeyRefusals(t *testing.T) {
 		addPasskey(t, p.mem, carol, foreignRP)
 		pr, _ := p.signedInVia(t, carol, access.MethodPassword)
 		before := account.PendingOf(p.svc).Len()
-		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin); !errors.Is(err, account.ErrNotFound) {
+		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("a step-up for a user holding only a passkey of another RP ID = %v, want ErrNotFound", err)
 		}
 		if n := account.PendingOf(p.svc).Len(); n != before {

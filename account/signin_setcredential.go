@@ -177,12 +177,12 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 }
 
 // SetCredentialPasskeyBegin starts registering a passkey for the
-// NextSetCredential ticket names, at origin. Its refusals: stepTicket's;
+// NextSetCredential ticket names, at c's page origin. Its refusals: stepTicket's;
 // no live ticket listing passkey,
 // access.ErrTokenInvalid; passkeys off ErrPasskeysUnavailable; c's IP request
 // limit; a user the ticket no longer signs in, access.ErrTokenInvalid; the
 // relying party's *access.OriginError.
-func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	switch {
 	case err != nil:
@@ -206,7 +206,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 		return PendingCeremony{}, err
 	}
 	now := s.now()
-	options, ceremony, err := set.BeginRegistration(u, creds, origin, now)
+	options, ceremony, err := set.BeginRegistration(u, creds, pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}

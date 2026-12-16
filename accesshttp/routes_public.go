@@ -98,11 +98,7 @@ func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInRespons
 }
 
 func serveLoginPasskeyBegin(h *Handler, c *call) error {
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.PasskeyLoginBegin(c.r.Context(), c.client, origin)
+	pc, err := h.acct.PasskeyLoginBegin(c.r.Context(), c.client)
 	if err != nil {
 		return err
 	}

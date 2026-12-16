@@ -66,7 +66,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin: %v", err)
 		}
@@ -96,7 +96,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
-		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin: %v", err)
 		}
@@ -123,7 +123,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		before := len(sessionsOf(t, f.mem, u.ID))
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 		}
@@ -186,7 +186,7 @@ func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 	secret := enrolTOTP(t, f, setup)
 	fu.totp = secret
 	fu.pr, _ = f.signedInVia(t, fu.u, access.MethodPassword)
-	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, account.ProofCode(codeAt(secret, f.nextStep())))
+	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, account.ProofCode(codeAt(secret, f.nextStep())))
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -195,7 +195,7 @@ func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 		t.Fatalf("PasskeyRegisterFinish: %v", err)
 	}
 	fu.pk, fu.pr = reg.Passkey.Credential, f.principal(t, reg.Issued.Token)
-	step, err := f.svc.StepUpPasskeyBegin(t.Context(), fu.pr, f.origin)
+	step, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, fu.pr)
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
@@ -241,7 +241,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.SecondFactorProof{})
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin with no factor held: %v", err)
 		}
@@ -260,7 +260,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(codeAt(secret, f.nextStep())))
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin with a code: %v", err)
 		}
@@ -294,7 +294,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 			return err == nil && found && rc.Hash.Equal(fu.recovery)
 		}},
 		{name: "add_passkey_begin", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
-			_, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, fu.proof())
+			_, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, fu.proof())
 			return err
 		}, kept: func(*testing.T, *sfFixture, *factorUser) bool { return true }},
 	}
@@ -355,7 +355,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		t.Run("add_passkey_finish_"+e.name, func(t *testing.T) {
 			t.Parallel()
 			f, fu := factorFixture(t, nil)
-			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, fu.proof())
+			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, fu.proof())
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin: %v", err)
 			}
@@ -428,7 +428,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		a, _ := p.signedInVia(t, u, access.MethodPassword)
 		b, _ := p.signedInVia(t, u, access.MethodPassword)
-		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, a, p.origin, account.SecondFactorProof{})
+		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin: %v", err)
 		}
@@ -451,7 +451,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 		p.enrol(t, u, dev)
 		a, _ := p.signedInVia(t, u, access.MethodPassword)
 		b, _ := p.signedInVia(t, u, access.MethodPassword)
-		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), a, p.origin)
+		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, a)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin: %v", err)
 		}

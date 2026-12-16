@@ -25,11 +25,7 @@ func serveLoginSecondPasskeyBegin(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.SecondFactorPasskeyBegin(c.r.Context(), c.client, ticket, origin)
+	pc, err := h.acct.SecondFactorPasskeyBegin(c.r.Context(), c.client, ticket)
 	if err != nil {
 		return err
 	}
@@ -85,11 +81,7 @@ func serveLoginSetPasskeyBegin(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.SetCredentialPasskeyBegin(c.r.Context(), c.client, ticket, origin)
+	pc, err := h.acct.SetCredentialPasskeyBegin(c.r.Context(), c.client, ticket)
 	if err != nil {
 		return err
 	}
@@ -144,11 +136,7 @@ func servePendingPasskeyBegin(h *Handler, c *call) error {
 		return err
 	}
 	ticket := access.NewSecret(req.Ticket)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.PendingPasskeyBegin(c.r.Context(), c.client, ticket, origin)
+	pc, err := h.acct.PendingPasskeyBegin(c.r.Context(), c.client, ticket)
 	if err != nil {
 		return err
 	}

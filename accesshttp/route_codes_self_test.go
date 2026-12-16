@@ -78,7 +78,7 @@ func (e *env) spendAccount(t testing.TB, name string) {
 // after between runs.
 func (e *env) stepUpFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, cookie), testOriginOf(t))
+	pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie))
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
@@ -97,7 +97,7 @@ func (e *env) stepUpFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.Pa
 // fresh device when nil), edited, after between runs.
 func (e *env) registerFinish(t testing.TB, cookie *http.Cookie, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie), testOriginOf(t), account.SecondFactorProof{})
+	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie), account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -313,7 +313,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.createUser(t, "bob", access.RoleUser)
 		e.enrol(t, "bob")
 		bob := e.sessionCookie(t, "bob")
-		if _, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, bob), testOriginOf(t)); err != nil {
+		if _, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, bob)); err != nil {
 			t.Fatalf("bob's StepUpPasskeyBegin: %v", err)
 		}
 		return r
@@ -322,7 +322,7 @@ func addPasskeyScenarios(out map[scenarioKey]scenario) {
 		return e.post(t, stepUpBegin, "", e.aliceSession(t))
 	}}
 	out[scenarioKey{stepUpBegin, access.CodeOriginRefused}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return fromOrigin(beginWith(t, e), evilOrigin)
+		return atPage(beginWith(t, e), evilOrigin)
 	}}
 	out[scenarioKey{stepUpBegin, access.CodeSSOOnly}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginWith(t, e)
@@ -413,7 +413,7 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(passkeys, beginOwn)
 	out[scenarioKey{begin, access.CodePasskeysUnavailable}] = scenario{arrange: beginOwn}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return fromOrigin(beginOwn(t, e), evilOrigin)
+		return atPage(beginOwn(t, e), evilOrigin)
 	}}
 
 	finishOwn := func(dev func(t *testing.T, e *env) *accesstest.PasskeyDevice, edit func(t *testing.T, b []byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {

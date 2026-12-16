@@ -111,7 +111,7 @@ type relyingPartyAs struct {
 	rp account.RelyingParty
 }
 
-func (a relyingPartyAs) RelyingParty(context.Context) (account.RelyingParty, bool, error) {
+func (a relyingPartyAs) RelyingParty(context.Context, account.Client) (account.RelyingParty, bool, error) {
 	return a.rp, true, nil
 }
 

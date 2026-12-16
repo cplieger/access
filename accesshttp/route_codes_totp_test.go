@@ -133,7 +133,7 @@ func proofBody(t testing.TB, p SecondFactorProof) string {
 // the proof body dev's assertion makes for it.
 func (e *env) assertionProof(t testing.TB, cookie *http.Cookie, dev *accesstest.PasskeyDevice) string {
 	t.Helper()
-	pc, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, cookie), testOriginOf(t))
+	pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie))
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
@@ -255,7 +255,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
 		ticket, _ := ready(t, e)
-		return fromOrigin(beginOf(t, e, ticket), evilOrigin)
+		return atPage(beginOf(t, e, ticket), evilOrigin)
 	}}
 
 	// finishWith begins alice's second step through the Service, then runs
@@ -263,7 +263,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	finishWith := func(edit func([]byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			ticket, dev := ready(t, e)
-			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket), testOriginOf(t))
+			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
@@ -585,7 +585,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			return proofBody(t, SecondFactorProof{Ceremony: "not-a-ceremony", Assertion: json.RawMessage(`{}`)})
 		}},
 		{code: access.CodeAssertionFailed, build: func(t *testing.T, e *env, h held) string {
-			pc, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, h.cookie), testOriginOf(t))
+			pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, h.cookie))
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin: %v", err)
 			}

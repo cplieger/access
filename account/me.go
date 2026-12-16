@@ -90,7 +90,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, c Client, u *ac
 		HasPassword:       !u.PasswordHash.IsZero(),
 		OIDCLinked:        !u.OIDC.IsZero(),
 		OIDCAvailable:     r.oidcOff == nil,
-		PasskeysAvailable: r.passkeysOn,
+		PasskeysAvailable: r.passkeyOffered(pageOrigin(c)),
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,

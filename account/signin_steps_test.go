@@ -43,7 +43,7 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 		f.enrol(t, u, dev)
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}

@@ -209,7 +209,7 @@ func (w *opWorld) secondPasskey(t *testing.T) (account.PendingCeremony, []byte) 
 	if err != nil || out.Pending == nil {
 		t.Fatalf("alice's step 1 = %v, want a pending sign-in", err)
 	}
-	pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), localClient, out.Pending.Ticket, w.origin)
+	pc, err := w.svc.SecondFactorPasskeyBegin(t.Context(), localClient, out.Pending.Ticket)
 	if err != nil {
 		t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 	}
@@ -387,12 +387,12 @@ func publicOperations() []operation {
 		}},
 		{name: "RegisterPasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, asks: []account.Operation{account.OpCreateUser}, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.RegisterPasskeyBegin(ctx, w.client, account.RegistrationPasskey{Username: w.name("newcomer"), Origin: w.origin})
+				_, err := w.svc.RegisterPasskeyBegin(ctx, w.client, account.RegistrationPasskey{Username: w.name("newcomer")})
 				return err
 			}, want: none}
 		}},
 		{name: "RegisterPasskeyFinish", class: classPublic, transport: plainRefused, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: w.name("newcomer"), Origin: w.origin})
+			pc, err := w.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: w.name("newcomer")})
 			if err != nil {
 				t.Fatalf("RegisterPasskeyBegin = %v", err)
 			}
@@ -435,7 +435,7 @@ func publicOperations() []operation {
 				t.Fatalf("alice's step 1 = %v, want a pending sign-in", err)
 			}
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.SecondFactorPasskeyBegin(ctx, w.client, out.Pending.Ticket, w.origin)
+				_, err := w.svc.SecondFactorPasskeyBegin(ctx, w.client, out.Pending.Ticket)
 				return err
 			}, want: none}
 		}},
@@ -492,12 +492,12 @@ func publicOperations() []operation {
 		{name: "PendingPasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.recoveredTicket(t)
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.PendingPasskeyBegin(ctx, w.client, ticket, w.origin)
+				_, err := w.svc.PendingPasskeyBegin(ctx, w.client, ticket)
 				return err
 			}, want: none}
 		}},
 		{name: "PendingPasskeyFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.PendingPasskeyBegin(t.Context(), localClient, w.recoveredTicket(t), w.origin)
+			pc, err := w.svc.PendingPasskeyBegin(t.Context(), localClient, w.recoveredTicket(t))
 			if err != nil {
 				t.Fatalf("PendingPasskeyBegin = %v", err)
 			}
@@ -539,12 +539,12 @@ func publicOperations() []operation {
 		{name: "SetCredentialPasskeyBegin", class: classPublic, transport: plainRefused, readOnly: true, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			ticket := w.setCredentialTicket(t, w.client)
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket, w.origin)
+				_, err := w.svc.SetCredentialPasskeyBegin(ctx, w.client, ticket)
 				return err
 			}, want: none}
 		}},
 		{name: "SetCredentialPasskeyFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient), w.origin)
+			pc, err := w.svc.SetCredentialPasskeyBegin(t.Context(), localClient, w.setCredentialTicket(t, localClient))
 			if err != nil {
 				t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 			}
@@ -566,12 +566,12 @@ func publicOperations() []operation {
 		}},
 		{name: "PasskeyLoginBegin", class: classPublic, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, _ access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.PasskeyLoginBegin(ctx, w.client, w.origin)
+				_, err := w.svc.PasskeyLoginBegin(ctx, w.client)
 				return err
 			}, want: none}
 		}},
 		{name: "PasskeyLoginFinish", class: classPublic, transport: plainRefused, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
-			pc, err := w.svc.PasskeyLoginBegin(t.Context(), localClient, w.origin)
+			pc, err := w.svc.PasskeyLoginBegin(t.Context(), localClient)
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin = %v", err)
 			}
@@ -800,11 +800,11 @@ func sessionOperations() []operation {
 			}
 		}},
 		{name: "StepUpPasskeyBegin", class: classSession, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
-			return opCall{run: func(ctx context.Context) error { _, err := w.svc.StepUpPasskeyBegin(ctx, p, w.origin); return err }, want: none}
+			return opCall{run: func(ctx context.Context) error { _, err := w.svc.StepUpPasskeyBegin(ctx, w.client, p); return err }, want: none}
 		}},
 		{name: "StepUpPasskeyFinish", class: classSession, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			b, pc := finishWith(t, w, classSession, p, func(q access.Principal) (account.PendingCeremony, error) {
-				return w.svc.StepUpPasskeyBegin(t.Context(), q, w.origin)
+				return w.svc.StepUpPasskeyBegin(t.Context(), localClient, q)
 			})
 			body := w.devs[w.owner(t, b).ID].Assert(pc.Options)
 			return opCall{
@@ -930,13 +930,13 @@ func recentOperations() []operation {
 		}},
 		{name: "PasskeyRegisterBegin", class: classRecentAuth, transport: plainRefused, readOnly: true, prep: func(_ *testing.T, w *opWorld, p access.Principal) opCall {
 			return opCall{run: func(ctx context.Context) error {
-				_, err := w.svc.PasskeyRegisterBegin(ctx, w.client, p, w.origin, account.SecondFactorProof{})
+				_, err := w.svc.PasskeyRegisterBegin(ctx, w.client, p, account.SecondFactorProof{})
 				return err
 			}, want: none}
 		}},
 		{name: "PasskeyRegisterFinish", class: classRecentAuth, transport: plainRefused, prep: func(t *testing.T, w *opWorld, p access.Principal) opCall {
 			_, pc := finishWith(t, w, classRecentAuth, p, func(q access.Principal) (account.PendingCeremony, error) {
-				return w.svc.PasskeyRegisterBegin(t.Context(), w.client, q, w.origin, account.SecondFactorProof{})
+				return w.svc.PasskeyRegisterBegin(t.Context(), localClient, q, account.SecondFactorProof{})
 			})
 			body := accesstest.NewPasskeyDevice(t).Register(pc.Options)
 			var reg account.Registered

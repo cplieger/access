@@ -202,13 +202,13 @@ func refusedProof(err error, m access.Method) bool {
 }
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
-// sign-in ticket names, at origin, limited to the user's passkeys under the
+// sign-in ticket names, at c's page origin, limited to the user's passkeys under the
 // relying party's ID. Its refusals: stepTicket's; no live ticket listing
 // passkey, access.ErrTokenInvalid; passkeys off
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
 // the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
-func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, err := s.stepTicket(ticket, c)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -235,7 +235,7 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	now := s.now()
-	options, ceremony, err := set.BeginReauthentication(u, creds, origin, now)
+	options, ceremony, err := set.BeginReauthentication(u, creds, pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}

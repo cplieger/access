@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/go/errcode"
 )
 
@@ -66,7 +67,7 @@ func TestProofAssertionNotObjectKeepsCeremony_WebAuthnL3(t *testing.T) {
 				cookie := e.storedSession(t, "alice", 0, 0) // the registration rotated the first
 				e.giveTOTP(t, "alice", e.sealer)
 				e.giveRecoveryCode(t, "alice")
-				pc, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, cookie), testOriginOf(t))
+				pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie))
 				if err != nil {
 					t.Fatalf("StepUpPasskeyBegin: %v", err)
 				}

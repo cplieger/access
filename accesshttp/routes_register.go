@@ -32,11 +32,7 @@ func serveRegisterPasskeyBegin(h *Handler, c *call) error {
 		return err
 	}
 	c.username = canonical(req.Username)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.RegisterPasskeyBegin(c.r.Context(), c.client, account.RegistrationPasskey{Username: req.Username, Origin: origin})
+	pc, err := h.acct.RegisterPasskeyBegin(c.r.Context(), c.client, account.RegistrationPasskey{Username: req.Username})
 	if err != nil {
 		return err
 	}

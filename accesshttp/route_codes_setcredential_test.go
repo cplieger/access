@@ -15,7 +15,7 @@ import (
 // registration (a fresh device when nil), edited, after between runs.
 func (e *env) setPasskeyFinish(t testing.TB, ticket string, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket), testOriginOf(t))
+	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 	if err != nil {
 		t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 	}
@@ -101,7 +101,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return fromOrigin(beginOwn(t, e), evilOrigin)
+		return atPage(beginOwn(t, e), evilOrigin)
 	}}
 
 	finishOwn := func(newDev func(t *testing.T, e *env) *accesstest.PasskeyDevice, edit func([]byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {

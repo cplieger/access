@@ -592,7 +592,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	}
 	finish := func(t *testing.T, f *sfFixture, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.LoginResult, error) {
 		t.Helper()
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
@@ -628,7 +628,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	t.Run("ceremony_once", func(t *testing.T) {
 		t.Parallel()
 		f, _, dev, ticket := setup(t)
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
@@ -663,7 +663,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		f, _, _, ticket := setup(t)
 		plain := clientAt(1)
 		plain.Secure = false
-		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), plain, ticket, f.origin); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), plain, ticket); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Fatalf("a plain passkey step = %v, want access.ErrHTTPSRequired", err)
 		}
 		if !live(f, ticket) {
@@ -674,7 +674,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, _ := codeTicket(t, f, clientAt(1))
-		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a passkey step on a totp-only ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -701,7 +701,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 			t.Parallel()
 			f, u, _, ticket := setup(t)
 			tc.change(t, f, storedUser(t, f.mem, u.ID))
-			if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("SecondFactorPasskeyBegin on the stale ticket = %v, want access.ErrTokenInvalid", err)
 			}
 			if live(f, ticket) {

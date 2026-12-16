@@ -15,14 +15,15 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// PasskeyLoginBegin starts a discoverable passkey sign-in at origin. A modal
+// PasskeyLoginBegin starts a discoverable passkey sign-in at c's page origin,
+// Client.Origin, the one the offers read. A modal
 // and a conditional (autofill) sign-in begin the same ceremony: the page
 // chooses the mediation when it calls the browser. A plain c is
 // access.ErrHTTPSRequired and passkeys off ErrPasskeysUnavailable; a call past
 // those counts against c's IP request limit (*ratelimit.RefusedError) before
 // the pending cache grows. An origin the relying party refuses is its
 // *access.OriginError.
-func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+func (s *Service) PasskeyLoginBegin(_ context.Context, c Client) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -42,7 +43,7 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.O
 		return PendingCeremony{}, admitErr
 	}
 	now := s.now()
-	options, ceremony, err := set.BeginLogin(origin, now)
+	options, ceremony, err := set.BeginLogin(pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -114,16 +115,17 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 	return out, nil
 }
 
-// PasskeyRegisterBegin starts enrolling a passkey for p's own user, for a
-// full session within RecentAuth. A plain p is access.ErrHTTPSRequired,
+// PasskeyRegisterBegin starts enrolling a passkey for p's own user at c's
+// page origin, for a full session within RecentAuth. A plain c or p is
+// access.ErrHTTPSRequired,
 // passkeys off ErrPasskeysUnavailable, and a dormant user ErrSSOOnly. While the
 // user holds a second factor it takes proof, which verifyProof answers and
 // spends last: a full list's *ratelimit.RefusedError and the origin's
 // *access.OriginError answer before it, spending no code or step-up
 // ceremony, and a passkey proof's ceremony is used once, verified or not.
 // The ceremony replaces the user's earlier one.
-func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, origin access.Origin, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(p.Secure, p)
+func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -148,7 +150,7 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	options, ceremony, err := set.BeginRegistration(u, creds, origin, now)
+	options, ceremony, err := set.BeginRegistration(u, creds, pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -259,13 +261,13 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	return u, nil
 }
 
-// StepUpPasskeyBegin starts re-proving p's user at origin with one of its
-// passkeys under the current relying party's ID. A plain p is
+// StepUpPasskeyBegin starts re-proving p's user at c's page origin with one
+// of its passkeys under the current relying party's ID. A plain c or p is
 // access.ErrHTTPSRequired, any but a full session ErrSessionRequired, then
 // passkeyStepUp's refusals. The ceremony replaces the user's earlier step-up
 // ceremony; while its list is full a newcomer is a *ratelimit.RefusedError.
-func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginOver(p.Secure)
+func (s *Service) StepUpPasskeyBegin(ctx context.Context, c Client, p access.Principal) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -276,13 +278,14 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, or
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	creds, err := s.passkeyStepUp(ctx, s.store, &r, u, origin)
+	page := pageOrigin(c)
+	creds, err := s.passkeyStepUp(ctx, s.store, &r, u, page)
 	if err != nil {
 		return PendingCeremony{}, answer(err)
 	}
 	set, _ := r.passkeyOps()
 	now := s.now()
-	options, ceremony, err := set.BeginReauthentication(u, creds, origin, now)
+	options, ceremony, err := set.BeginReauthentication(u, creds, page, now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}

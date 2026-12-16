@@ -161,6 +161,17 @@ func fromOrigin(r *http.Request, origin string) *http.Request {
 	return r
 }
 
+// atPage is r sent from a page at origin to that page's own host, so its
+// page origin, account.Client.Origin, is origin.
+func atPage(r *http.Request, origin string) *http.Request {
+	u, err := url.Parse(origin)
+	if err != nil {
+		panic(err)
+	}
+	r.Host = u.Host
+	return fromOrigin(r, origin)
+}
+
 const evilOrigin = "https://evil.example.com"
 
 func setupPasswordBody(t *testing.T, token string) string {
@@ -296,7 +307,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authLoginPasskeyBegin", "")
 		}},
 		{"authLoginPasskeyBegin", access.CodeOriginRefused}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return fromOrigin(e.post(t, "authLoginPasskeyBegin", ""), evilOrigin)
+			return atPage(e.post(t, "authLoginPasskeyBegin", ""), evilOrigin)
 		}},
 
 		{"authLoginPasskeyFinish", access.CodeInvalidCredentials}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {

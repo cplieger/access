@@ -249,7 +249,7 @@ func TestReadinessAgreesWithOperations(t *testing.T) {
 				if st.TOTP != (got[access.MethodTOTP].State == account.ReadyStateReady) {
 					t.Errorf("TOTP read %s, State.TOTP %t", got[access.MethodTOTP].State, st.TOTP)
 				}
-				_, err = f.svc.PasskeyLoginBegin(t.Context(), clientAt(2), f.origin)
+				_, err = f.svc.PasskeyLoginBegin(t.Context(), clientAt(2))
 				if off := errors.Is(err, account.ErrPasskeysUnavailable); off != (got[access.MethodPasskey].State == account.ReadyStateUnavailable) {
 					t.Errorf("passkey read %s, PasskeyLoginBegin = %v", got[access.MethodPasskey].State, err)
 				}

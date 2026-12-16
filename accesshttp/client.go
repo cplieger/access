@@ -51,9 +51,3 @@ func (h *Handler) presented(c *account.Client, r *http.Request) {
 // CeremonyHeader is the request header a passkey finish requires: it
 // carries the ceremony a begin route answered in CeremonyResponse.Ceremony.
 const CeremonyHeader = "X-Auth-Ceremony"
-
-// requestOrigin is the request's Origin header as a WebAuthn ceremony's
-// origin; a missing or malformed one is its *access.OriginError.
-func requestOrigin(r *http.Request) (access.Origin, error) {
-	return access.ParseOrigin(r.Header.Get("Origin"))
-}

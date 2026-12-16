@@ -128,7 +128,7 @@ func addRegisterPasskeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{begin, access.CodePasskeysUnavailable}] = scenario{opts: registration(account.RegistrationOpen), arrange: beginOf}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: open, arrange: func(t *testing.T, e *env) *http.Request {
-		return fromOrigin(beginOf(t, e), evilOrigin)
+		return atPage(beginOf(t, e), evilOrigin)
 	}}
 
 	const route = "authRegisterPasskeyFinish"

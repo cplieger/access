@@ -18,7 +18,6 @@ type Registration struct {
 // RegistrationPasskey is the input of RegisterPasskeyBegin.
 type RegistrationPasskey struct {
 	Username string
-	Origin   access.Origin
 }
 
 // RegisterPassword creates a regular account with a password under
@@ -77,7 +76,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 }
 
 // RegisterPasskeyBegin starts registering a regular account with a passkey
-// under Rules.Registration: after the transport refusal and c's IP request
+// at c's page origin under Rules.Registration: after the transport refusal and c's IP request
 // limit, passkeys off is ErrPasskeysUnavailable, then RegisterPassword's
 // refusals before its IP attempt but the password rule. A passkey meets
 // Rules.RequireSecondFactor, so no draft is kept.
@@ -96,7 +95,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	}
 	user := s.newAccount(username, access.RoleUser)
 	now := s.now()
-	options, ceremony, err := set.BeginRegistration(&user, nil, in.Origin, now)
+	options, ceremony, err := set.BeginRegistration(&user, nil, pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}

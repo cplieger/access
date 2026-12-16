@@ -583,15 +583,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },
@@ -1124,15 +1120,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },
@@ -1680,15 +1672,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },
@@ -1962,15 +1950,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },
@@ -4234,15 +4218,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },
@@ -4900,15 +4880,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },
@@ -6613,15 +6589,11 @@
       {
         "code": "auth_origin_refused",
         "reasons": [
-          "empty_label",
           "host_not_covered",
           "insecure_scheme",
           "ip_host",
-          "malformed",
           "no_origin",
-          "non_ascii",
-          "not_allowlisted",
-          "trailing_dot"
+          "not_allowlisted"
         ],
         "open": false
       },

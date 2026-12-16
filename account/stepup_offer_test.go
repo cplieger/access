@@ -33,7 +33,7 @@ func TestStepUpOfferIsAdmission(t *testing.T) {
 			return err
 		}},
 		{method: access.MethodPasskey, run: func(t *testing.T, w *world, pr access.Principal) error {
-			_, err := w.f.svc.StepUpPasskeyBegin(t.Context(), pr, w.c.Origin)
+			_, err := w.f.svc.StepUpPasskeyBegin(t.Context(), w.c, pr)
 			return err
 		}},
 		{method: access.MethodTOTP, run: func(t *testing.T, w *world, pr access.Principal) error {

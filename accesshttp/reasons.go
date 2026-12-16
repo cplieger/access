@@ -88,9 +88,7 @@ func Reasons() []string {
 		all = append(all, textReason(te.Field, te.Reason))
 	}
 	all = append(all, account.LogFilterReasons()...)
-	for _, r := range access.OriginRejections() {
-		all = append(all, string(r))
-	}
+	all = append(all, originReasons...)
 	seen := make(map[string]bool, len(all))
 	out := all[:0]
 	for _, r := range all {

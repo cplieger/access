@@ -381,7 +381,12 @@ var specs = []routeSpec{
 // The reasons each of these codes carries wherever it is answered, read
 // from the lists their owners publish.
 var (
-	originReasons   = reasonStrings(access.OriginRejections())
+	// originReasons is the relying party's CheckOrigin refusals of a page
+	// origin, its policy and list stages; no begin parses an Origin header.
+	originReasons = reasonStrings([]access.OriginRejection{
+		access.OriginRejectNoOrigin, access.OriginRejectInsecureScheme, access.OriginRejectIPHost,
+		access.OriginRejectHostNotCovered, access.OriginRejectNotAllowlisted,
+	})
 	usernameReasons = account.UsernameReasons()
 	// passwordReasons is a chosen password's refusals; the password
 	// replacing a temporary one is also refused as that temporary password,

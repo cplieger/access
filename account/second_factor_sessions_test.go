@@ -72,7 +72,7 @@ func TestSessionRecordsMultiFactor(t *testing.T) {
 		f.enrol(t, u, dev)
 		step1, err := f.step1(t.Context(), localClient, "alice", goodPassword)
 		p := pending(t, step1, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode)
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), localClient, p.Ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), localClient, p.Ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}

@@ -99,7 +99,7 @@ func TestTOTPUnwired(t *testing.T) {
 			return err
 		}},
 		{"PasskeyRegisterBegin_code_proof", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, w.origin, account.ProofCode(codeNow(w.secret)))
+			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, account.ProofCode(codeNow(w.secret)))
 			return err
 		}},
 		{"RemovePasskey_code_proof", func(t *testing.T, w *unwiredWorld) error {

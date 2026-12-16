@@ -148,11 +148,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	p := e.principal(t, cookie)
-	origin, err := access.ParseOrigin(testOrigin)
-	if err != nil {
-		t.Fatalf("ParseOrigin: %v", err)
-	}
-	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, p, origin, account.SecondFactorProof{})
+	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, p, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -259,9 +255,9 @@ func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p acces
 	return v.accountAPI.RemovePassword(ctx, c, p, current)
 }
 
-func (v vanishing) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
+func (v vanishing) StepUpPasskeyBegin(ctx context.Context, c account.Client, p access.Principal) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.StepUpPasskeyBegin(ctx, p, origin)
+	return v.accountAPI.StepUpPasskeyBegin(ctx, c, p)
 }
 
 func (v vanishing) StepUpPasskeyFinish(ctx context.Context, c account.Client, p access.Principal, id string, body io.Reader) (account.Issued, error) {
@@ -269,9 +265,9 @@ func (v vanishing) StepUpPasskeyFinish(ctx context.Context, c account.Client, p 
 	return v.accountAPI.StepUpPasskeyFinish(ctx, c, p, id, body)
 }
 
-func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
+func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.PasskeyRegisterBegin(ctx, c, p, origin, proof)
+	return v.accountAPI.PasskeyRegisterBegin(ctx, c, p, proof)
 }
 
 func (v vanishing) PasskeyRegisterFinish(ctx context.Context, p access.Principal, id string, body io.Reader) (account.Registered, error) {

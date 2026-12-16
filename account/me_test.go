@@ -74,10 +74,14 @@ func TestMeLocks(t *testing.T) {
 
 func TestMeMethods(t *testing.T) {
 	t.Parallel()
+	rp, err := webauthn.New(webauthn.RPConfig{ID: rpID, DisplayName: "Example"})
+	if err != nil {
+		t.Fatalf("webauthn.New: %v", err)
+	}
 	configured := func(provider *oidc.Provider) func(*account.Config) {
 		return func(c *account.Config) {
 			c.OIDC = oidc.Method(func() *oidc.Provider { return provider })
-			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return &webauthn.RelyingParty{} })
+			c.Passkeys = webauthn.Method(func() *webauthn.RelyingParty { return rp })
 		}
 	}
 	me := func(t *testing.T, f *fixture, u *access.User) account.Me {
@@ -112,6 +116,15 @@ func TestMeMethods(t *testing.T) {
 		m := me(t, f, u)
 		if m.Methods.OIDCAvailable || m.CanLinkOIDC || !m.Methods.PasskeysAvailable {
 			t.Errorf("Me with Config.OIDC resolving to nil = %+v, CanLinkOIDC %t; want OIDC unavailable, not linkable, passkeys on", m.Methods, m.CanLinkOIDC)
+		}
+	})
+	t.Run("passkeys_refused_page", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, options{edit: configured(nil)})
+		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		m, err := f.svc.Me(t.Context(), onPage(localClient, rejectedOrigin(t)), f.sessionPrincipal(t, u, time.Now()))
+		if err != nil || m.Methods.PasskeysAvailable {
+			t.Errorf("Me from a page the relying party refuses = %+v, %v; want passkeys unavailable, as a passkey begin there is refused", m.Methods, err)
 		}
 	})
 }
@@ -215,7 +228,7 @@ func TestMeStepUp(t *testing.T) {
 		if got := slices.Contains(me.Methods.StepUp, access.MethodPasskey); got != want {
 			t.Errorf("%s: StepUp %v lists a passkey %t, want %t", what, me.Methods.StepUp, got, want)
 		}
-		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin); !errors.Is(err, beginErr) {
+		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr); !errors.Is(err, beginErr) {
 			t.Errorf("%s: StepUpPasskeyBegin = %v, want %v", what, err, beginErr)
 		}
 	}

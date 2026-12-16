@@ -52,12 +52,16 @@ func queryOf[T any](c *call) T {
 // then the plain refusal on every route but State, then the method check,
 // then, on an unsafe method, its own cross-origin check, so the route does
 // not rely on the app's and the transport is decided first (the standard's
-// rule 5.1). It resolves the client once on entry, so the guard, account's
-// Client, the audit event and the ErrorWriter read one answer.
+// rule 5.1), and on a passkey begin samePage. It resolves the client once on
+// entry, so the guard, account's Client, the audit event and the
+// ErrorWriter read one answer.
 func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 	var next http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.serve(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)})
 	})
+	if s.response == ceremonyResponse {
+		next = h.samePage(next, s, d)
+	}
 	if s.method != http.MethodGet {
 		next = crossorigin.Guard(next, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h.fail(&call{w: w, r: r, spec: s, desc: d, client: h.client(r)}, errCrossOrigin)
@@ -75,6 +79,31 @@ func (h *Handler) mount(s *routeSpec, d *Descriptor) http.Handler {
 			// (the standard's rules 11.1 and 11.5).
 			w.Header().Set("Content-Security-Policy", apiCSP)
 			w.Header().Set("X-Content-Type-Options", "nosniff")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ceremonyResponse is a passkey begin's answer type.
+var ceremonyResponse = typeOf[CeremonyResponse]()
+
+// samePage refuses a passkey begin whose Origin header names a page other
+// than the request's page origin, the one account binds its ceremony to
+// (account.Client.Origin), as auth_cross_origin: such a page could never
+// finish the ceremony, and must not replace one pending for the request's
+// own page. A begin with no Origin header binds to the page origin alone.
+func (h *Handler) samePage(next http.Handler, s *routeSpec, d *Descriptor) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sent, ok := r.Header["Origin"]; ok {
+			c := h.client(r)
+			if len(sent) != 1 {
+				h.fail(&call{w: w, r: r, spec: s, desc: d, client: c}, errCrossOrigin)
+				return
+			}
+			if o, err := access.ParseOrigin(sent[0]); err != nil || o != c.Origin {
+				h.fail(&call{w: w, r: r, spec: s, desc: d, client: c}, errCrossOrigin)
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
