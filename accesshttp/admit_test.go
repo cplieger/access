@@ -242,6 +242,7 @@ func TestAdmitCodes(t *testing.T) {
 			{"empty", []access.Code{""}, `""`},
 			{"repeated", []access.Code{"app_x", "app_x"}, `"app_x" is listed twice`},
 			{"bad_body", []access.Code{access.CodeBadBody}, `"bad_body"`},
+			{"bad_request", []access.Code{"bad_request"}, `"bad_request"`},
 			{"internal_error", []access.Code{access.CodeInternalError}, `"internal_error"`},
 			{"cross_origin", []access.Code{access.CodeCrossOrigin}, `"auth_cross_origin"`},
 			{"https", []access.Code{access.CodeHTTPSRequired}, `"auth_https_required"`},
