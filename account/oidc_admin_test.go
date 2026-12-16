@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -462,6 +463,51 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 			t.Error("neither post linked alice")
 		}
 	})
+}
+
+// TestAdminLinkReboundName: a rename that gives the name to another user
+// between the link's lock and its verify is a wrong secret, as at a
+// password sign-in, even with that user's own temporary password: the
+// link holds the first user's name lock, so it verifies no other user,
+// links no one and keeps the allowance slot it took.
+func TestAdminLinkReboundName(t *testing.T) {
+	t.Parallel()
+	var (
+		f     *oidcFixture
+		once  sync.Once
+		carol *access.User
+	)
+	rebind := func(ctx context.Context) {
+		once.Do(func() {
+			alice, _, err := f.mem.UserByUsername(ctx, "alice")
+			if err != nil {
+				t.Errorf("UserByUsername: %v", err)
+				return
+			}
+			alice.Username = "alice-old"
+			c := storedUser(t, f.mem, carol.ID)
+			c.Username = "alice"
+			if err := f.mem.UpdateUser(ctx, alice); err != nil {
+				t.Errorf("UpdateUser(alice): %v", err)
+			}
+			if err := f.mem.UpdateUser(ctx, c); err != nil {
+				t.Errorf("UpdateUser(carol): %v", err)
+			}
+		})
+	}
+	f, _, _ = adminLinkFixture(t, pwOptions{hooks: account.Hooks{Admitted: rebind}}, nil)
+	carol = passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+	secret := issueFor(t, f, socket, carol, account.TemporaryPasswordOptions{}).Password.Reveal()
+	before := account.AllowanceUsed(f.svc)
+	if err := f.adminLink(t, localClient, f.pendingFor(t, "carol-sub"), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("the admin link across the rename = %v, want ErrInvalidCredentials", err)
+	}
+	if u := storedUser(t, f.mem, carol.ID); !u.OIDC.IsZero() {
+		t.Error("the link verified and linked the user the name moved to")
+	}
+	if got := account.AllowanceUsed(f.svc); got != before {
+		t.Errorf("untrusted slots taken = %d, want %d: the rebound attempt counted nothing", got, before)
+	}
 }
 
 // TestAdminRelinkOIDC: re-linking is one call,
