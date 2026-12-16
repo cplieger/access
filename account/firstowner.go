@@ -172,7 +172,10 @@ func (s *Service) CheckSetupToken(ctx context.Context, c Client, token access.Se
 // expired or empty token answers false and charges c one IP attempt, the
 // limit setup's own refusals charge; a refused reservation answers its
 // *ratelimit.RefusedError. access.ErrHTTPSRequired for a plain c,
-// ErrServiceClosed after Shutdown, else the store's error.
+// ErrServiceClosed after Shutdown, else the store's error. The charge is
+// per call and outside tx, so a callback the store runs more than once
+// (Store.Update's rule 5) charges once per run: call it from a read
+// transaction, or from a callback that runs once.
 func (s *Service) CheckSetupTokenTx(ctx context.Context, tx Tx, c Client, token access.Secret) (bool, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return false, err
