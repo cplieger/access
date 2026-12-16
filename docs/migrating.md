@@ -187,6 +187,14 @@ A request carrying the session cookie beside a Bearer credential, or two `Author
 
 `State.Passkeys` and a pending sign-in's `Methods` now offer a passkey only where the request's `https://` origin passes the relying party's origin check, the same check every ceremony start makes. Before, a name under the relying-party ID was enough, so a second name or port of the app showed a passkey button whose ceremony the relying party then refused. If your app answers at more than one HTTPS origin, list each one in `webauthn.RPConfig.Origins`, or set `AllowSubdomains` where every host under the ID is yours.
 
+### 33. Send a Bearer credential as a token68 value
+
+An `Authorization: Bearer` value outside the token68 grammar ([RFC 6750 section 2.1](https://www.rfc-editor.org/rfc/rfc6750#section-2.1)), such as one holding a space or a non-ASCII character, is now no credential, answered as a request without one, where it answered `auth_key_invalid` with an audit event. The mixed-credential and cross-origin checks still count the line. A key `GenerateAPIKey` returned is always token68.
+
+### 34. Give your fixtures and your own Client the new members
+
+A TypeScript fixture of `UserView` needs `updated_at`, and one of `KeyView` its `lineage_ids`: both are required. Go code that builds an `account.Client` itself sets `Host` to the request's Host, port included: a passkey is offered only where `https://` and that host is an origin the relying party accepts, so an empty `Host` offers none.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
