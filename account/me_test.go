@@ -22,7 +22,7 @@ func TestMeLocks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}
-	want := account.Methods{HasPassword: true, PasswordLogin: true, PasswordStepUp: true, PasskeysAvailable: true}
+	want := account.Methods{HasPassword: true, PasswordLogin: true, StepUp: []access.Method{access.MethodPassword}, PasskeysAvailable: true}
 	if !methodsEqual(me.Methods, want) || me.CanLinkOIDC || me.User == nil || me.User.ID != u.ID {
 		t.Errorf("Me with no lock = %+v, want alice with a password, no passkey, no lock", me)
 	}
@@ -185,4 +185,40 @@ func storedSession(t *testing.T, s account.Store, userID int64, id string) acces
 
 func methodsEqual(a, b account.Methods) bool {
 	return reflect.DeepEqual(a, b)
+}
+
+// TestMeStepUp holds Methods.StepUp's passkey to StepUpPasskeyBegin: listed
+// exactly while that begin would start, so not for a passkey under another
+// relying party ID, and not while the SSO mode keeps the user's local
+// methods dormant.
+func TestMeStepUp(t *testing.T) {
+	t.Parallel()
+	p := newPK(t, pwOptions{})
+	u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	pr, _ := p.signedInVia(t, u, access.MethodPassword)
+	check := func(what string, want bool, beginErr error) {
+		t.Helper()
+		me, err := p.svc.Me(t.Context(), pr)
+		if err != nil {
+			t.Fatalf("Me = %v", err)
+		}
+		if got := slices.Contains(me.Methods.StepUp, access.MethodPasskey); got != want {
+			t.Errorf("%s: StepUp %v lists a passkey %t, want %t", what, me.Methods.StepUp, got, want)
+		}
+		if _, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin); !errors.Is(err, beginErr) {
+			t.Errorf("%s: StepUpPasskeyBegin = %v, want %v", what, err, beginErr)
+		}
+	}
+	add := func(id, rp string) {
+		t.Helper()
+		if err := p.mem.CreatePasskey(t.Context(), &access.PasskeyCredential{UserID: u.ID, CredentialID: []byte(id), RPID: rp, Name: id}); err != nil {
+			t.Fatalf("CreatePasskey: %v", err)
+		}
+	}
+	add("old-rp", "other.example")
+	check("a passkey under another relying party ID", false, account.ErrNotFound)
+	add("current-rp", rpID)
+	check("a passkey at the current ID", true, nil)
+	storeMode(t, p.mem, account.SSOOnly)
+	check("local methods dormant", false, account.ErrSSOOnly)
 }

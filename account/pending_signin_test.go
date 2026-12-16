@@ -231,8 +231,8 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Me: %v", err)
 	}
-	if me.Methods.SecondFactorHeld || !me.Methods.PasswordStepUp {
-		t.Errorf("Me methods: second_factor_held %t, password_step_up %t, want false and true", me.Methods.SecondFactorHeld, me.Methods.PasswordStepUp)
+	if me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
+		t.Errorf("Me methods: second_factor_held %t, password_step_up %t, want false and true", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword))
 	}
 	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	c := clientAt(2)
@@ -273,8 +273,8 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Me: %v", err)
 			}
-			if me.Methods.SecondFactorHeld != tc.held || me.Methods.PasswordStepUp != tc.passwordStep {
-				t.Errorf("second_factor_held %t, password_step_up %t, want %t and %t", me.Methods.SecondFactorHeld, me.Methods.PasswordStepUp, tc.held, tc.passwordStep)
+			if me.Methods.SecondFactorHeld != tc.held || slices.Contains(me.Methods.StepUp, access.MethodPassword) != tc.passwordStep {
+				t.Errorf("second_factor_held %t, password_step_up %t, want %t and %t", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword), tc.held, tc.passwordStep)
 			}
 		})
 	}
@@ -283,8 +283,8 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, f.rp.ID())
-		if me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now())); err != nil || me.Methods.PasswordStepUp {
-			t.Errorf("Me = %v, password_step_up %t, want false for a user with no password", err, me.Methods.PasswordStepUp)
+		if me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now())); err != nil || slices.Contains(me.Methods.StepUp, access.MethodPassword) {
+			t.Errorf("Me = %v, password_step_up %t, want false for a user with no password", err, slices.Contains(me.Methods.StepUp, access.MethodPassword))
 		}
 	})
 }

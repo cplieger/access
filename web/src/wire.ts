@@ -804,8 +804,8 @@ export interface MethodsView {
   readonly recovery_code: boolean;
   /** Adding or removing a passkey needs a current second factor. */
   readonly second_factor_held: boolean;
-  /** Step-up may offer the password. */
-  readonly password_step_up: boolean;
+  /** What step-up may offer: each method the account can step up with now. */
+  readonly step_up: readonly Method[];
   readonly totp: TOTPView;
   readonly locks: readonly MethodLockView[];
 }
@@ -818,7 +818,7 @@ export const parseMethodsView: Validator<MethodsView> = object({
   password_login: req(bool),
   recovery_code: req(bool),
   second_factor_held: req(bool),
-  password_step_up: req(bool),
+  step_up: req(list(method)),
   totp: req(parseTOTPView),
   locks: req(list(parseMethodLockView)),
 });

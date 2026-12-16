@@ -84,8 +84,9 @@ func goldenMethods() MethodsView {
 	return MethodsView{
 		Locks:    []MethodLockView{{Method: access.MethodPassword, Untrusted: true, Trusted: true}},
 		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
-		SecondFactorHeld: true, PasswordStepUp: true, RecoveryCode: true,
-		TOTP: TOTPView{Since: goldenTime, Enrolled: true, Usable: true, Removable: true},
+		SecondFactorHeld: true, RecoveryCode: true,
+		StepUp: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP},
+		TOTP:   TOTPView{Since: goldenTime, Enrolled: true, Usable: true, Removable: true},
 	}
 }
 

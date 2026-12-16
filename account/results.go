@@ -215,9 +215,17 @@ type MethodLock struct {
 
 // Methods is what a user can sign in with.
 type Methods struct {
-	TOTP              TOTPState
-	Locks             []MethodLock // locked methods only
-	PasskeyCount      int          // the passkeys held; 0 while Config.Passkeys is unwired
+	TOTP  TOTPState
+	Locks []MethodLock // locked methods only
+	// StepUp is every method the user can step a session up with now, by
+	// each step-up operation's own checks, in this order: the password
+	// (held, no second factor held, password sign-in on), a passkey at the
+	// relying party's current ID, a linked identity while single sign-on is
+	// on, and a usable code; all but single sign-on only while the SSO mode
+	// leaves local methods live. Never nil. A page offers a passkey only
+	// where State.Passkeys also holds.
+	StepUp            []access.Method
+	PasskeyCount      int // the passkeys held; 0 while Config.Passkeys is unwired
 	HasPassword       bool
 	OIDCLinked        bool
 	OIDCAvailable     bool
@@ -227,10 +235,6 @@ type Methods struct {
 	// SecondFactorHeld is secondFactorHeld: adding or removing a passkey
 	// needs a current second factor while it is true.
 	SecondFactorHeld bool
-	// PasswordStepUp is whether step-up may offer the password: the user
-	// holds one, no second factor is held, and neither DisablePasswordLogin
-	// nor the stored SSO mode refuses it.
-	PasswordStepUp bool
 }
 
 // TOTPState is a user's TOTP record as their own view reads it.

@@ -199,6 +199,10 @@ A TypeScript fixture of `UserView` needs `updated_at`, and one of `KeyView` its 
 
 `SetPassword` (`authPasswordSet`) now refuses a new password that NFC-normalises to the current password sent with it: `access.PasswordUnchanged`, `auth_password_rejected` with reason `unchanged`, before the attempt is counted or anything is written. Before, the change succeeded and rotated the session, so a client resending it got a second success where the route's `single_use` class promised a refusal. Tell the person to choose a password that differs from the current one.
 
+### 36. Read `step_up` for the step-up methods
+
+`account.Methods.PasswordStepUp` (`password_step_up` on the wire) is replaced by `StepUp` (`step_up`), every method the account can step a session up with now, by each step-up operation's own checks: the password while it is held and no second factor is, a passkey at the relying party's current ID, a linked identity while single sign-on is on, and a usable code; a passkey and a code only while the SSO mode leaves local methods live. Before, a screen offered a passkey for one under an old relying-party ID, and a passkey or a code to a person whose local methods the SSO mode keeps dormant, and each then failed. Read `slices.Contains(m.StepUp, access.MethodPassword)` where you read `PasswordStepUp`, and offer the methods `step_up` lists. `withStepUp` reads `state()` only for a passkey, and offers the other methods where `state()` cannot be read.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

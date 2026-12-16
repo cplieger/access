@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"slices"
 
 	"github.com/cplieger/access"
 )
@@ -94,7 +95,7 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 		PasswordLogin:     !r.DisablePasswordLogin,
 		RecoveryCode:      recoveryCode,
 		SecondFactorHeld:  held,
-		PasswordStepUp:    !held && !r.DisablePasswordLogin && !u.PasswordHash.IsZero() && !mode.dormantFor(u),
+		StepUp:            stepUpMethods(&r, u, passkeys, totpState, held, mode.dormantFor(u)),
 	}
 	name := failureName(s.failureMAC(), u.ID, u.Username)
 	for _, method := range countedMethods {
@@ -107,6 +108,27 @@ func (s *Service) methods(ctx context.Context, tx Tx, r opRules, u *access.User)
 		}
 	}
 	return m, nil
+}
+
+// stepUpMethods is Methods.StepUp for u under r: StepUpPassword's,
+// StepUpPasskeyBegin's, OIDCStartStepUp's and StepUpCode's checks on u's
+// passkeys and TOTP record, held its second-factor state and dormant its
+// SSO mode's.
+func stepUpMethods(r *opRules, u *access.User, passkeys []access.PasskeyCredential, totp TOTPState, held, dormant bool) []access.Method {
+	out := []access.Method{}
+	if !held && !r.DisablePasswordLogin && !u.PasswordHash.IsZero() && !dormant {
+		out = append(out, access.MethodPassword)
+	}
+	if set, on := r.passkeyOps(); on && !dormant && slices.ContainsFunc(passkeys, func(pk access.PasskeyCredential) bool { return pk.RPID == set.ID }) {
+		out = append(out, access.MethodPasskey)
+	}
+	if !u.OIDC.IsZero() && r.oidcOff == nil {
+		out = append(out, access.MethodOIDC)
+	}
+	if totp.Usable && !dormant {
+		out = append(out, access.MethodTOTP)
+	}
+	return out
 }
 
 // totpState is u's TOTP record as its own view reads it through tx.

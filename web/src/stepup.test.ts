@@ -140,13 +140,13 @@ describe("withStepUp: password", () => {
   });
 });
 
-// meWith is the MeResponse fixture with its methods' password_step_up and totp.usable set.
-function meWith(passwordStepUp: boolean, totpUsable: boolean): Answer {
-  const view = fixture("MeResponse") as {
-    methods: { password_step_up: boolean; totp: { usable: boolean } };
-  };
-  view.methods.password_step_up = passwordStepUp;
-  view.methods.totp.usable = totpUsable;
+// meWith is the MeResponse fixture, whose step_up lists every method, with the password and
+// the code in it only as given.
+function meWith(password: boolean, code: boolean): Answer {
+  const view = fixture("MeResponse") as { methods: { step_up: string[] } };
+  view.methods.step_up = view.methods.step_up.filter(
+    (m) => (m !== "password" || password) && (m !== "totp" || code),
+  );
   return { status: 200, body: view };
 }
 
@@ -193,7 +193,7 @@ describe("withStepUp: what it offers", () => {
     [false, false, ["passkey", "oidc"]],
   ];
   for (const [passwordStepUp, totpUsable, offered] of cases) {
-    it(`offers ${offered.join(", ")} with password_step_up ${String(passwordStepUp)} and totp.usable ${String(totpUsable)}`, async () => {
+    it(`offers ${offered.join(", ")} with the password ${String(passwordStepUp)} and the code ${String(totpUsable)} in step_up`, async () => {
       const prompt = choose("cancel");
       const s = fakeServer({
         [ACTION]: recent,
@@ -235,7 +235,7 @@ describe("withStepUp: a full sign-in", () => {
     [false, ["passkey", "oidc"]],
   ];
   for (const [passwordStepUp, offered] of cases) {
-    it(`offers ${offered.join(", ")} and no code with password_step_up ${String(passwordStepUp)}`, async () => {
+    it(`offers ${offered.join(", ")} and no code with the password ${String(passwordStepUp)} in step_up`, async () => {
       const prompt = choose("cancel");
       const s = fakeServer({ [ACTION]: full, [ME]: meWith(passwordStepUp, true), [STATE]: state });
       await run(s, { prompt });
@@ -493,8 +493,8 @@ describe("withStepUp: an app's own action", () => {
   });
 });
 
-// A passkey is offered only where the server's host-qualified state offers one and
-// the user holds one, and single sign-on only where the user can use it.
+// The server's step_up decides every method; a passkey is offered only where the server's
+// host-qualified state offers one too.
 describe("withStepUp: the methods the account can use here", () => {
   const view = fixture("MeResponse");
   const meMethods = (m: Record<string, unknown>): Answer => {
@@ -506,25 +506,13 @@ describe("withStepUp: the methods the account can use here", () => {
   };
   const cases: readonly (readonly [string, Answer, Answer, readonly string[]])[] = [
     ["passkeys off on this host", me, stateWith({ passkeys: false }), ["password", "oidc", "totp"]],
-    ["no passkey held", meMethods({ passkey_count: 0 }), state, ["password", "oidc", "totp"]],
     [
-      "no linked identity",
-      meMethods({ oidc_linked: false }),
+      "a step_up without a passkey",
+      meMethods({ step_up: ["password", "oidc", "totp"] }),
       state,
-      ["password", "passkey", "totp"],
+      ["password", "oidc", "totp"],
     ],
-    [
-      "single sign-on off",
-      meMethods({ oidc_available: false }),
-      state,
-      ["password", "passkey", "totp"],
-    ],
-    [
-      "single sign-on needs HTTPS",
-      me,
-      stateWith({ https_required: ["oidc"] }),
-      ["password", "passkey", "totp"],
-    ],
+    ["a step_up of single sign-on only", meMethods({ step_up: ["oidc"] }), state, ["oidc"]],
   ];
   for (const [what, meAnswer, stateAnswer, offered] of cases) {
     it(`offers ${offered.join(", ")} with ${what}`, async () => {
@@ -535,17 +523,27 @@ describe("withStepUp: the methods the account can use here", () => {
     });
   }
 
-  it("fails without a prompt when the state cannot be read", async () => {
-    const prompt = choose("password");
-    const s = fakeServer({
-      [ACTION]: recent,
-      [ME]: me,
-      [STATE]: refusal(503, "accounts_unavailable"),
-    });
-    expect(await run(s, { prompt })).toMatchObject({
-      kind: "step-up-failed",
-      error: { status: 503, code: "accounts_unavailable" },
-    });
-    expect(prompt).not.toHaveBeenCalled();
+  it("reads no state when step_up lists no passkey", async () => {
+    const prompt = choose("cancel");
+    const s = fakeServer({ [ACTION]: recent, [ME]: meMethods({ step_up: ["password", "totp"] }) });
+    await run(s, { prompt });
+    expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), ["password", "totp"]);
+    expect(routes(s)).toEqual([ACTION, ME]);
   });
+
+  for (const [what, answer] of [
+    ["a mount without authState", refusal(404, "not_found")],
+    ["accounts unavailable", refusal(503, "accounts_unavailable")],
+  ] as const) {
+    it(`offers every method but the passkey when the state cannot be read: ${what}`, async () => {
+      const prompt = choose("cancel");
+      const s = fakeServer({ [ACTION]: recent, [ME]: me, [STATE]: answer });
+      await run(s, { prompt });
+      expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
+        "password",
+        "oidc",
+        "totp",
+      ]);
+    });
+  }
 });

@@ -7,15 +7,20 @@ import type { StepUpOutcome } from "./webauthn.js";
 import { authCode, errorReason } from "./wire.js";
 import type { MeResponse } from "./wire.js";
 
+const STEP_UP_METHODS = ["password", "passkey", "oidc", "totp"] as const;
+
 /** A way to re-authenticate. */
-export type StepUpMethod = "password" | "passkey" | "oidc" | "totp";
+export type StepUpMethod = (typeof STEP_UP_METHODS)[number];
+
+function isStepUpMethod(m: string): m is StepUpMethod {
+  return (STEP_UP_METHODS as readonly string[]).includes(m);
+}
 
 /**
  * Asks the user how to re-authenticate, given the methods the account holds and what withStepUp
- * offers: the password only while methods.password_step_up, a passkey only while state().passkeys
- * and the user holds one, single sign-on only while the user is linked, it is available and
- * state().https_required does not list it, and the code only while methods.totp.usable and never
- * for a full_sign_in refusal. A choice outside offered is answered cancelled, with no request.
+ * offers: what methods.step_up lists, a passkey only where state().passkeys also holds, and the
+ * code never for a full_sign_in refusal. A choice outside offered is answered cancelled, with no
+ * request.
  */
 export type StepUpPrompt = (
   methods: MeResponse["methods"],
@@ -88,31 +93,18 @@ export async function withStepUp<T>(
   if (reason !== undefined && reason !== "full_sign_in") {
     return { kind: "done", result: first };
   }
-  const [me, state] = await Promise.all([c.me(), c.state()]);
+  const me = await c.me();
   if (!me.ok) {
     return { kind: "step-up-failed", error: me };
   }
-  if (!state.ok) {
-    return { kind: "step-up-failed", error: state };
-  }
   const { methods } = me.data;
-  const offered: StepUpMethod[] = [];
-  if (methods.password_step_up) {
-    offered.push("password");
-  }
-  if (state.data.passkeys && methods.passkey_count > 0) {
-    offered.push("passkey");
-  }
-  if (
-    methods.oidc_linked &&
-    methods.oidc_available &&
-    !state.data.https_required.includes("oidc")
-  ) {
-    offered.push("oidc");
-  }
-  if (methods.totp.usable && reason === undefined) {
-    offered.push("totp");
-  }
+  // The relying party decides the page's origin, which only state() reads: a page where it
+  // cannot be read, as under a mount without authState, offers no passkey.
+  const passkeyHere =
+    methods.step_up.includes("passkey") && (await c.state().then((s) => s.ok && s.data.passkeys));
+  const offered = methods.step_up
+    .filter(isStepUpMethod)
+    .filter((m) => (m !== "passkey" || passkeyHere) && (m !== "totp" || reason === undefined));
   const choice = await o.prompt(methods, offered);
   if (choice !== "cancel" && !offered.includes(choice)) {
     return { kind: "cancelled" };

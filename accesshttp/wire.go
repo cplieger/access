@@ -485,19 +485,21 @@ type MethodLockView struct {
 
 // MethodsView is what a user can sign in with.
 type MethodsView struct {
-	TOTP              TOTPView         `json:"totp"`
-	Locks             []MethodLockView `json:"locks"` // [] when none
-	PasskeyCount      int              `json:"passkey_count"`
-	Password          bool             `json:"password"`
-	OIDCLinked        bool             `json:"oidc_linked"`
-	OIDCAvailable     bool             `json:"oidc_available"`
-	PasskeysAvailable bool             `json:"passkeys_available"`
-	PasswordLogin     bool             `json:"password_login"`
-	RecoveryCode      bool             `json:"recovery_code"` // a recovery code is stored
+	TOTP  TOTPView         `json:"totp"`
+	Locks []MethodLockView `json:"locks"` // [] when none
+	// StepUp is account.Methods.StepUp: what step-up may offer, in that
+	// order, never null.
+	StepUp            []access.Method `json:"step_up"`
+	PasskeyCount      int             `json:"passkey_count"`
+	Password          bool            `json:"password"`
+	OIDCLinked        bool            `json:"oidc_linked"`
+	OIDCAvailable     bool            `json:"oidc_available"`
+	PasskeysAvailable bool            `json:"passkeys_available"`
+	PasswordLogin     bool            `json:"password_login"`
+	RecoveryCode      bool            `json:"recovery_code"` // a recovery code is stored
 	// SecondFactorHeld is account.Methods.SecondFactorHeld: adding or
 	// removing a passkey needs a current second factor.
 	SecondFactorHeld bool `json:"second_factor_held"`
-	PasswordStepUp   bool `json:"password_step_up"` // step-up may offer the password
 }
 
 // TOTPView is account.TOTPState: the user's authenticator app.
@@ -856,7 +858,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	return v
 }
 
-func methodsView(m account.Methods) MethodsView {
+func methodsView(m *account.Methods) MethodsView {
 	locks := make([]MethodLockView, 0, len(m.Locks))
 	for _, l := range m.Locks {
 		locks = append(locks, MethodLockView{Method: l.Method, Untrusted: l.Untrusted, Trusted: l.Trusted})
@@ -870,7 +872,7 @@ func methodsView(m account.Methods) MethodsView {
 		PasswordLogin:     m.PasswordLogin,
 		RecoveryCode:      m.RecoveryCode,
 		SecondFactorHeld:  m.SecondFactorHeld,
-		PasswordStepUp:    m.PasswordStepUp,
+		StepUp:            append([]access.Method{}, m.StepUp...),
 		Locks:             locks,
 		TOTP:              TOTPView{Since: m.TOTP.Since, Enrolled: m.TOTP.Enrolled, Usable: m.TOTP.Usable, Removable: m.TOTP.Removable},
 	}
@@ -879,7 +881,7 @@ func methodsView(m account.Methods) MethodsView {
 func meResponse(m *account.Me) MeResponse {
 	return MeResponse{
 		User:    userView(m.User),
-		Methods: methodsView(m.Methods),
+		Methods: methodsView(&m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,

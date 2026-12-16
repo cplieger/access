@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -170,7 +171,7 @@ func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 		t.Fatalf("Authenticate: %v", err)
 	}
 	me, err := f.svc.Me(t.Context(), pr)
-	if err != nil || me.Methods.SecondFactorHeld || !me.Methods.PasswordStepUp {
+	if err != nil || me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
 		t.Errorf("Me = %+v, %v; want no second factor held and password step-up offered", me.Methods, err)
 	}
 	if _, err := f.stepUp(t.Context(), clientAt(1), pr, goodPassword); err != nil {

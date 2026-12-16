@@ -407,6 +407,19 @@
           ]
         },
         {
+          "name": "step_up",
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
+        },
+        {
           "name": "passkey_count"
         },
         {
@@ -429,9 +442,6 @@
         },
         {
           "name": "second_factor_held"
-        },
-        {
-          "name": "password_step_up"
         }
       ]
     },
