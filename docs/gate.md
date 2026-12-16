@@ -100,7 +100,7 @@ Your `ErrorWriter` adds any header of its own, such as a `Link` to your API desc
 
 Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential and for each refusal your handlers make through `gate.Refuse`. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
 
-`gate.failure` (`gate.KindFailure`) is a 401 for a credential that was presented, or the 400 of a cookie and a key on one request. Its `Reason` is one of:
+`gate.failure` (`gate.KindFailure`) is a 401 for a credential that was presented. Its `Reason` is one of:
 
 | Reason | The credential |
 | --- | --- |
@@ -118,6 +118,6 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 
 On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, a `gate.forbidden` event for a session names it by `SessionID`, and `IP` is the client address `Authenticator.ClientAddr` resolves.
 
-A request with no credential (`auth_required`), a plain request refused with `auth_https_required`, a cross-origin request refused with `auth_cross_origin`, a path no row has (404) or a method its rows do not serve (405), and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins. Each of these but the 503 is refused before any credential is read, and your request log records it with its status and code.
+A request with no credential (`auth_required`), a plain request refused with `auth_https_required`, a request carrying more than one credential (`auth_mixed_credentials`), a cross-origin request refused with `auth_cross_origin`, a path no row has (404) or a method its rows do not serve (405), and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins. Each of these but the 503 is refused before any credential is read, and your request log records it with its status and code.
 
 A 401's reason is for your records only. A client sees `auth_key_invalid` or `auth_session_expired` with an empty `Reason`, and an unknown key, an expired key and a retired previous secret get byte-identical answers, so a refusal never tells a key holder which keys exist.

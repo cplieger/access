@@ -50,8 +50,11 @@ func TestCredentialsReadAfterAdmission(t *testing.T) {
 				t.Fatal("client read a cookie before admission")
 			}
 			e.h.serve(c)
-			if read := !c.client.Presented.IsZero() && c.client.Device.Reveal() == "a-device-token"; read != tc.read {
-				t.Errorf("cookies read = %v, want %v", read, tc.read)
+			if read := !c.client.Presented.IsZero(); read != tc.read {
+				t.Errorf("session cookie read = %v, want %v", read, tc.read)
+			}
+			if read := c.client.Device.Reveal() == "a-device-token"; read != tc.read {
+				t.Errorf("device cookie read = %v, want %v", read, tc.read)
 			}
 		})
 	}
