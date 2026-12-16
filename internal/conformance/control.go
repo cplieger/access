@@ -11,7 +11,21 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/totp"
+)
+
+// controlError is a control request the fixture refuses, naming the
+// member at fault and never its value, which the request sent.
+type controlError string
+
+func (e controlError) Error() string { return "control: " + string(e) }
+
+const (
+	errControlBody   controlError = "the body is not one JSON object of the request's members"
+	errNoUser        controlError = "no user has the name given"
+	errUnknownKind   controlError = "unknown kind"
+	errUnknownPolicy controlError = "unknown policy"
 )
 
 // resetRequest builds a new world: with root as owner, the bypass on, and
@@ -124,7 +138,11 @@ func (h *host) control(rw http.ResponseWriter, r *http.Request) {
 	}
 	out, err := serve(h, h.current.Load(), r)
 	if err != nil {
-		http.Error(rw, err.Error(), http.StatusInternalServerError)
+		msg := "control: " + errclass.Of(err)
+		if ce, ok := errors.AsType[controlError](err); ok {
+			msg = ce.Error()
+		}
+		http.Error(rw, msg, http.StatusInternalServerError)
 		return
 	}
 	rw.Header().Set("Content-Type", "application/json")
@@ -132,13 +150,16 @@ func (h *host) control(rw http.ResponseWriter, r *http.Request) {
 }
 
 func decode(r *http.Request, v any) error {
-	return json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4096)).Decode(v)
+	if json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4096)).Decode(v) != nil {
+		return errControlBody
+	}
+	return nil
 }
 
 func (w *world) user(ctx context.Context, name string) (*access.User, error) {
 	u, found, err := w.mem.UserByUsername(ctx, name)
 	if err == nil && !found {
-		err = errors.New("no user " + name)
+		err = errNoUser
 	}
 	return u, err
 }
@@ -185,7 +206,7 @@ func (w *world) credential(ctx context.Context, in credentialRequest) (credentia
 	case "session":
 		return cookie(0)
 	}
-	return credential{}, errors.New("unknown credential kind " + in.Kind)
+	return credential{}, errUnknownKind
 }
 
 func (w *world) object(ctx context.Context, in objectRequest) (object, error) {
@@ -215,7 +236,7 @@ func (w *world) object(ctx context.Context, in objectRequest) (object, error) {
 		}
 		return object{Code: totp.Code(secret, totp.Step(time.Now()))}, err
 	}
-	return object{}, errors.New("unknown object kind " + in.Kind)
+	return object{}, errUnknownKind
 }
 
 func (w *world) holdings(ctx context.Context, name string) (holdings, error) {

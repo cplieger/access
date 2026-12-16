@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -73,7 +75,53 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 		}},
 		{"session_cookie", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			rt := e.route(t, "authMe")
-			return do(rt, request(rt, "", &http.Cookie{Name: "auth_session", Value: canary}))
+			name, _ := e.names()
+			w := do(rt, request(rt, "", &http.Cookie{Name: name, Value: canary}))
+			e.requireRefused(t, w, access.CodeSessionExpired)
+			return w
+		}},
+		{"admit_hook_error", envOptions{handler: func(c *Config) {
+			c.Admit, c.AdmitCodes = func(*http.Request, string) error {
+				return fmt.Errorf("parse tenant %q: %w", canary, &access.Error{Code: "tenant_unknown", Status: http.StatusBadRequest, Detail: "Pick a tenant."})
+			}, []access.Code{"tenant_unknown"}
+		}}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			rt := e.route(t, "authState")
+			w := do(rt, request(rt, ""))
+			requireAppCode(t, e, w, "tenant_unknown")
+			return w
+		}},
+		{"admit_hook_undeclared_error", envOptions{handler: func(c *Config) {
+			c.Admit, c.AdmitCodes = func(*http.Request, string) error { return errors.New("parse tenant " + canary) }, []access.Code{"tenant_unknown"}
+		}}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			rt := e.route(t, "authState")
+			w := do(rt, request(rt, ""))
+			e.requireRefused(t, w, access.CodeInternalError)
+			return w
+		}},
+		{"first_owner_hook_error", withOwner(canaryOwner()), func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			w := do(e.route(t, "authSetupPassword"), e.post(t, "authSetupPassword", setupBody(testChoice)))
+			requireAppCode(t, e, w, "setup_choice_invalid")
+			return w
+		}},
+		{"oidc_callback_state", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			b := newBrowser(t)
+			cb := authorize(t, idp, e.startSignIn(t, b, ""))
+			q := cb.URL.Query()
+			q.Set("state", canary)
+			w := do(e.route(t, routeOIDCCallback), b.with(get(e.route(t, routeOIDCCallback), q.Encode())))
+			requireMarker(t, w, access.CodeOIDCFailed)
+			return w
+		}},
+		{"oidc_callback_code", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
+			idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+			b := newBrowser(t)
+			cb := authorize(t, idp, e.startSignIn(t, b, ""))
+			q := cb.URL.Query()
+			q.Set("code", canary)
+			w := do(e.route(t, routeOIDCCallback), b.with(get(e.route(t, routeOIDCCallback), q.Encode())))
+			requireMarker(t, w, access.CodeOIDCFailed)
+			return w
 		}},
 		{"password_sign_in", envOptions{}, func(t *testing.T, e *env) *httptest.ResponseRecorder {
 			e.createUser(t, "alice", access.RoleUser)
@@ -102,6 +150,54 @@ func TestRequestBytesReachNoLogOrAnswer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// canaryOwner is a FirstOwner hook refusing with an error that quotes
+// canary around a declared code.
+func canaryOwner() *testOwner {
+	o := &testOwner{codes: ownerCodes}
+	err := fmt.Errorf("choice %q: %w", canary, &access.Error{Code: "setup_choice_invalid", Status: http.StatusBadRequest, Detail: "Pick an export again."})
+	o.refuse.Store(&err)
+	return o
+}
+
+// requireAppCode requires w to answer 400 with an app's own code.
+func requireAppCode(t *testing.T, e *env, w *httptest.ResponseRecorder, code access.Code) {
+	t.Helper()
+	if errs := e.errs.all(); w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != code {
+		t.Fatalf("answered %d %+v, want 400 %s", w.Code, errs, code)
+	}
+}
+
+// requireMarker requires w to redirect to the sign-in page with
+// auth_error=code.
+func requireMarker(t *testing.T, w *httptest.ResponseRecorder, code access.Code) {
+	t.Helper()
+	loc, err := url.Parse(location(t, w))
+	if err != nil || loc.Query().Get(markerError) != string(code) {
+		t.Fatalf("Location %v, want auth_error=%s", loc, code)
+	}
+}
+
+// TestHookCauseKeepsTheChain: a hook's error reaches the ErrorWriter
+// behind fixed text, its own chain intact for errors.Is and errors.As.
+func TestHookCauseKeepsTheChain(t *testing.T) {
+	t.Parallel()
+	sentinel := errors.New("app: tenant unknown")
+	e := newEnv(t, envOptions{handler: func(c *Config) {
+		c.Admit, c.AdmitCodes = func(*http.Request, string) error {
+			return fmt.Errorf("parse tenant %q: %w", canary, errors.Join(sentinel, &access.Error{Code: "tenant_unknown", Status: http.StatusBadRequest}))
+		}, []access.Code{"tenant_unknown"}
+	}})
+	rt := e.route(t, "authState")
+	do(rt, request(rt, ""))
+	errs := e.errs.all()
+	if len(errs) != 1 || !errors.Is(errs[0].Err, sentinel) || strings.Contains(errs[0].Err.Error(), canary) {
+		t.Fatalf("ErrorWriter got %+v, want one refusal whose Err matches the hook's error without its text", errs)
+	}
+	if _, ok := errors.AsType[*access.Error](errs[0].Err); !ok {
+		t.Error("Err lost the hook's *access.Error")
 	}
 }
 

@@ -217,10 +217,12 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 }
 
 // hookError is a hook's refusal, which refusal answers by hookRefusal
-// alone.
+// alone, and the Err that answer carries: its text is fixed, since a
+// hook's error may quote the request, and its chain is the hook's, for
+// errors.Is and errors.As.
 type hookError struct{ err error }
 
-func (e *hookError) Error() string { return "accesshttp: hook refused: " + e.err.Error() }
+func (e *hookError) Error() string { return "accesshttp: the app's hook refused the request" }
 
 func (e *hookError) Unwrap() error { return e.err }
 
@@ -229,20 +231,21 @@ func (e *hookError) Unwrap() error { return e.err }
 // has and the hook's own Status (400 to 599) and Detail otherwise. Any
 // other err answers internal_error, logged at ERROR.
 func (h *Handler) hookRefusal(c *call, err error, declared []access.Code) access.Error {
+	cause := &hookError{err: err}
 	ae, ok := errors.AsType[*access.Error](err)
 	switch {
 	case !ok || !slices.Contains(declared, ae.Code):
 	case access.StatusOf(ae.Code) != 0:
-		e := access.NewError(ae.Code, ae.Reason, err)
+		e := access.NewError(ae.Code, ae.Reason, cause)
 		if ae.RetryAfter > 0 {
 			e.RetryAfter = ae.RetryAfter
 		}
 		return e
 	case ae.Status >= 400 && ae.Status <= 599:
-		return access.Error{Status: ae.Status, Code: ae.Code, Detail: ae.Detail, Reason: ae.Reason, RetryAfter: ae.RetryAfter, Err: err}
+		return access.Error{Status: ae.Status, Code: ae.Code, Detail: ae.Detail, Reason: ae.Reason, RetryAfter: ae.RetryAfter, Err: cause}
 	}
 	h.log().ErrorContext(c.r.Context(), "accesshttp: hook refusal outside its codes", "route", c.desc.Name, "err_class", errclass.Of(err))
-	return access.NewError(access.CodeInternalError, "", err)
+	return access.NewError(access.CodeInternalError, "", cause)
 }
 
 // malformed reports a refusal of the request's path value, query or body

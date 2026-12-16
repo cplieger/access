@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -107,7 +106,7 @@ func newWorld(ctx context.Context, sp spec, o resetRequest) (*world, error) {
 	case multiUser:
 		pol = account.RolePolicy{}
 	default:
-		return nil, errors.New("unknown policy " + name)
+		return nil, errUnknownPolicy
 	}
 	w := &world{mem: accesstest.NewMemStore(), sealer: access.NewEphemeralSealer()}
 	cfg := access.Config{Bypass: func() bool { return o.Bypass }, Logger: quiet}

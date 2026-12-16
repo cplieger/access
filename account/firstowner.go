@@ -29,10 +29,19 @@ type FirstOwner interface {
 // OwnerError is a setup's answer when Config.FirstOwner's Owner refused,
 // Err being Owner's error, or broke its contract: answered nil without
 // running commit, or ran it twice. The owner exists whenever a commit
-// succeeded, also when Owner then refused or ran it again.
+// succeeded, also when Owner then refused or ran it again. Its text names
+// a broken contract and is otherwise fixed, since Owner's error may quote
+// the request's setup_choice.
 type OwnerError struct{ Err error }
 
-func (e *OwnerError) Error() string { return "account: first owner hook: " + e.Err.Error() }
+func (e *OwnerError) Error() string {
+	for _, broke := range []error{errOwnerSkipped, errCommitTwice, errCommitLate} {
+		if errors.Is(e.Err, broke) {
+			return broke.Error()
+		}
+	}
+	return "account: FirstOwner.Owner refused the setup"
+}
 
 func (e *OwnerError) Unwrap() error { return e.Err }
 
