@@ -124,8 +124,8 @@ func pageOrigin(c Client) access.Origin { //nolint:gocritic // hugeParam: the re
 
 // passkeyOffered reports whether a ceremony begun from page would pass the
 // relying party's origin check, the one every ceremony start applies, so an
-// offer never names a ceremony the start refuses (WebAuthn Level 3 §5.1.3,
-// §5.1.4).
+// offer never names a ceremony the start refuses
+// (WebAuthn Level 3 §5.1.3, §5.1.4).
 func (r *opRules) passkeyOffered(page access.Origin) bool {
 	return r.passkeysOn && r.passkeys.CheckOrigin(page) == nil
 }

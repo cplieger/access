@@ -9,7 +9,7 @@ import (
 	"github.com/cplieger/access"
 )
 
-// TestCredentialsReadAfterAdmission pins O-AC2-13's read boundary: a
+// TestCredentialsReadAfterAdmission pins the credential read boundary: a
 // request's session and device cookies reach its account.Client only once
 // the mixed-credential check, Admit and the class guard have admitted it,
 // and a well-known route reads neither.

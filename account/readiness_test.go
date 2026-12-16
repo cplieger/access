@@ -138,7 +138,7 @@ func TestReadinessCauses(t *testing.T) {
 	})
 }
 
-// TestReadinessRaceKeepsTheLaterRead checks R-AC2-16's Since under a
+// TestReadinessRaceKeepsTheLaterRead checks a method's Since under a
 // reload: a read that took the old Rules and finishes after a read of the
 // new ones does not replace the newer observation, so the next read keeps
 // the newer read's Since.

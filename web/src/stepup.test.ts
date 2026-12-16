@@ -451,7 +451,7 @@ describe("withStepUp: the passkey signal", () => {
   });
 });
 
-// R-AC2-43: an app's own action reads its refusal through the client's refusal hook, as the
+// An app's own action reads its refusal through the client's refusal hook, as the
 // client's own calls do, so a code and reason only in the body still decide the step-up.
 describe("withStepUp: an app's own action", () => {
   const own =
@@ -493,7 +493,7 @@ describe("withStepUp: an app's own action", () => {
   });
 });
 
-// R-AC2-18: a passkey is offered only where the server's host-qualified state offers one and
+// A passkey is offered only where the server's host-qualified state offers one and
 // the user holds one, and single sign-on only where the user can use it.
 describe("withStepUp: the methods the account can use here", () => {
   const view = fixture("MeResponse");

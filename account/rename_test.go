@@ -62,7 +62,7 @@ func TestRenameUser(t *testing.T) {
 	})
 	t.Run("reused_name_inherits_nothing", func(t *testing.T) {
 		t.Parallel()
-		// State keyed by a renameable name is a bug class (R-AC2 A1): the
+		// State keyed by a renameable name is a bug class: the
 		// limiter, the failure records and the device cookie follow the
 		// user's ID, so after alice becomes bob and a new alice is made,
 		// bob keeps them and the new alice inherits none.

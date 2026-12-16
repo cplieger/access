@@ -22,15 +22,13 @@ import (
 // that rule to defined parameters, so any other key may repeat.
 var callbackParams = []string{"code", "state", "error", "error_description", "error_uri", "iss"}
 
-// decodeQuery decodes r's query into a new value of s.query, or returns a
-// nil Value for a route that accepts none. A token route refuses a token
-// in its query: a URL is logged and kept in history, a body is not. A JSON
-// route refuses a key its Query lacks, as an unknown body member is. A
-// callback repeating one of callbackParams, or holding a malformed one,
-// decodes as its state alone, when sent once and well formed, which
-// oidcCallback marks Malformed for Finish to refuse before any token call,
-// ending the flow the state names; any other key it ignores (RFC 6749
-// §3.1).
+// decodeQuery decodes r's query into a new value of s.query, or a nil Value
+// for a route that accepts none. A token route refuses a token in its query
+// (a URL is logged and kept in history); a JSON route refuses a key its
+// Query lacks. A callback repeating or malforming one of callbackParams
+// decodes as its state alone, when sent once and well formed, marked
+// Malformed so Finish ends that flow before any token call; it ignores any
+// other key (RFC 6749 §3.1).
 func decodeQuery(s *routeSpec, r *http.Request) (reflect.Value, error) {
 	pairs := queryPairs(r.URL.RawQuery)
 	if s.tokenBody && slices.ContainsFunc(pairs, func(p queryPair) bool { return p.names("token") }) {

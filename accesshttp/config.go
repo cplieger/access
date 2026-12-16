@@ -140,8 +140,8 @@ func newHandler(cfg Config, acct accountAPI) (*Handler, error) { //nolint:gocrit
 
 // reservedCodes are the codes access answers at its own stages around
 // Admit, which a hook's code would make ambiguous, and bad_request, which
-// access no longer answers but R-AC2-15 keeps reserved: the fleet's
-// decoder answers it inside a handler that may have acted (O-AC2-13).
+// access no longer answers but keeps reserved: a shared request decoder
+// answers it inside a handler that may have acted.
 var reservedCodes = []access.Code{
 	"bad_request",
 	access.CodeMixedCredentials, access.CodeBadBody, access.CodeInvalidBody, access.CodeBadQuery,

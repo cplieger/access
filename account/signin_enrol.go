@@ -462,16 +462,14 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 	return PendingCeremony{ID: id, Options: options}, nil
 }
 
-// PendingPasskeyFinish completes the pending sign-in ceremonyID's ticket
-// names by registering the passkey in body, as a MethodPassword session,
-// AuthTime the challenge's issuance, with issueRecoveryIn's code, or as
-// PendingTOTPFinish's Waiting account or CredentialSet. An unknown, spent or
-// expired ceremony is access.ErrCeremonyInvalid; then enrolTicket's,
+// PendingPasskeyFinish completes ceremonyID's pending sign-in by registering
+// the passkey in body: a MethodPassword session from the challenge's
+// issuance with issueRecoveryIn's code, or PendingTOTPFinish's Waiting
+// account or CredentialSet; a Recovered ticket spends its recovery as TOTP's
+// does. A plain c is access.ErrHTTPSRequired before the take, an unknown,
+// spent or expired ceremony access.ErrCeremonyInvalid; then enrolTicket's,
 // draftSetupHolds', the limiter's, the registration's, the hasher's,
-// ErrDuplicateCredential and enrolAccountIn's, of which those enrolAnswered
-// lists end the ticket. A Recovered ticket spends its recovery as TOTP's does.
-// A plain c is access.ErrHTTPSRequired before the ceremony is taken, so
-// a secure retry can still finish it.
+// ErrDuplicateCredential and enrolAccountIn's (enrolAnswered's end the ticket).
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return EnrolmentResult{}, err // before the take: a plain retry keeps the ceremony for its secure one

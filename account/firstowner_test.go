@@ -187,7 +187,7 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 			t.Fatalf("PendingTOTPFinish = %v, want an *OwnerError", err)
 		}
 		if _, ok := account.TicketOf(f.svc, ticket); !ok {
-			t.Fatal("a hook refusal wrapping access.ErrTokenInvalid ended the draft's ticket; R-AC2-38 keeps it for a retry")
+			t.Fatal("a hook refusal wrapping access.ErrTokenInvalid ended the draft's ticket, which a hook refusal keeps for a retry")
 		}
 		o.refuse = nil
 		if _, _, err := pendingEnrolTOTP(t, f, localClient, ticket); err != nil {

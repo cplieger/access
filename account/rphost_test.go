@@ -13,8 +13,9 @@ import (
 // under its default exact origin (RPConfig without Origins), subdomains
 // under RPConfig.AllowSubdomains. A browser runs a ceremony only on the ID
 // or a name under it (WebAuthn Level 3, RP ID), and the relying party
-// accepts only the origins its config lists (WebAuthn Level 3 §7.1 step 9,
-// §7.2 step 13), so the offer follows the same check as the ceremony start.
+// accepts only the origins its config lists
+// (WebAuthn Level 3 §7.1 step 9, §7.2 step 13), so the offer follows the
+// same check as the ceremony start.
 var rpHosts = []struct {
 	host              string
 	exact, subdomains bool

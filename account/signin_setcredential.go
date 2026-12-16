@@ -209,12 +209,11 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // SetCredentialPasskeyFinish completes the NextSetCredential step
 // ceremonyID's ticket names by registering the passkey in body, with no
 // session, under either setting of Rules.RequireSecondFactor, since a
-// passkey meets it. An unknown, spent or expired ceremony is
-// access.ErrCeremonyInvalid; then SetCredentialPasskeyBegin's ticket
-// refusals, the limiter's, the registration's, ErrDuplicateCredential, and
-// a user the ticket no longer signs in, ending it.
-// A plain c is access.ErrHTTPSRequired before the ceremony is taken, so
-// a secure retry can still finish it.
+// passkey meets it. A plain c is access.ErrHTTPSRequired before the take;
+// an unknown, spent or expired ceremony is access.ErrCeremonyInvalid; then
+// SetCredentialPasskeyBegin's ticket refusals, the limiter's, the
+// registration's, ErrDuplicateCredential, and a user the ticket no longer
+// signs in, ending it.
 func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	if _, err := s.beginOver(c.Secure); err != nil {
 		return CredentialSet{}, err // before the take: a plain retry keeps the ceremony for its secure one
