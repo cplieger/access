@@ -136,11 +136,11 @@ Use `shownOnce` from `@cplieger/ui/secret` in place of access's, and `client.ses
 
 ### 26. Give the client a transport with no `baseUrl`
 
-Build the transport you pass as `fetch` with no `baseUrl`, since the client now hands it an absolute URL. Pass `base`, an absolute URL, to `createAuthClient` when the page is not served from the API's origin or when no page exists, as in Node. Serve the page over `https:`, or over `http:` only on `localhost`, an IPv4 literal in 127.0.0.0/8 or `[::1]`, and serve the routes on the page's origin. Use the browser's native `fetch`, with no XMLHttpRequest polyfill and no service worker that rebuilds the client's requests; a custom `fetchFn` returns the original `Response` or its `clone()`.
+Build the transport you pass as `fetch` with no `baseUrl`, since the client now hands it an absolute URL. In a browser, serve the routes on the page's origin: the client sends a call only there, so a `base` on another origin answers `auth_cross_origin` with nothing sent, and `base` only names where on that origin the routes sit. Pass `base`, an absolute URL, to `createAuthClient` where no page exists, as in Node. Serve the page over `https:`, or over `http:` only on `localhost`, an IPv4 literal in 127.0.0.0/8 or `[::1]`. Use the browser's native `fetch`, with no XMLHttpRequest polyfill and no service worker that rebuilds the client's requests; a custom `fetchFn` returns the original `Response` or its `clone()`.
 
 ### 27. Read the client's local refusals
 
-Treat `code` `"redirect"`, `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server, and retry none. `state()` now follows the same destination rule as every call: it goes only to the page's own origin, and over plain HTTP only from a page served from that origin, so pass a `base` on your own origin, and over HTTPS where no page exists. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
+Treat `code` `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server. `"redirect"` means the server answered with a redirect, which the client did not follow: the request reached the server once and the redirect's target never. Retry none of them. `state()` now follows the same destination rule as every call: it goes only to the page's own origin, and over plain HTTP only from a page served from that origin, so pass a `base` on your own origin, and over HTTPS where no page exists. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
 
 ### 28. Keep escaped dots and separators out of gate row paths
 
