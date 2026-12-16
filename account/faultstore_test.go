@@ -47,7 +47,7 @@ type faultStore struct {
 	namedSkip     atomic.Int64           // writes of failNamed's name that pass before it fails
 	refuseNamed   atomic.Pointer[namedRefusal]
 	failApplied   atomic.Bool            // the next Update publishes, then returns errFault
-	failAppliedOf atomic.Pointer[string] // the next Update writing this name publishes, then returns errFault
+	failAppliedOf atomic.Pointer[string] // the next Update writing this name publishes, then fails
 	failAppliedIn atomic.Int64           // that Update's ordinal, once it wrote the name
 	honourCtx     atomic.Bool            // an Update whose ctx has ended returns its error
 	grouping      atomic.Bool
@@ -125,6 +125,12 @@ func (s *faultStore) failAfterApply() { s.failApplied.Store(true) }
 // failAfterApplyOf makes the next Update that writes name publish its
 // writes and then return errFault; an Update that fails anyway spends it.
 func (s *faultStore) failAfterApplyOf(name string) { s.failAppliedOf.Store(&name) }
+
+// appliedFault reports whether Update n, which published, answers errFault
+// instead (failAfterApply, failAfterApplyOf), grouped or not.
+func (s *faultStore) appliedFault(n int) bool {
+	return s.failApplied.Swap(false) || s.failAppliedIn.CompareAndSwap(int64(n), 0)
+}
 
 // group makes concurrent Updates share one commit, collected for delay.
 func (s *faultStore) group(delay time.Duration) {
@@ -231,14 +237,14 @@ func (s *faultStore) write(ctx context.Context, update int, name, arg string) er
 
 func (s *faultStore) writeCall(c storeCall) error {
 	s.record(c)
+	if of := s.failAppliedOf.Load(); c.update != 0 && of != nil && *of == c.name && s.failAppliedOf.CompareAndSwap(of, nil) {
+		s.failAppliedIn.Store(int64(c.update))
+	}
 	if r := s.refuseNamed.Load(); r != nil && r.name == c.name && s.refuseNamed.CompareAndSwap(r, nil) {
 		return r.err
 	}
 	if c.update == 0 {
 		return nil
-	}
-	if of := s.failAppliedOf.Load(); of != nil && *of == c.name && s.failAppliedOf.CompareAndSwap(of, nil) {
-		s.failAppliedIn.Store(int64(c.update))
 	}
 	if named := s.failNamed.Load(); named != nil && *named == c.name && s.namedSkip.Add(-1) < 0 && s.failNamed.CompareAndSwap(named, nil) {
 		return errFault
@@ -300,7 +306,7 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	if d := time.Duration(s.publishDelay.Load()); d > 0 {
 		time.Sleep(d) // a durable medium's publish
 	}
-	if s.failApplied.Swap(false) || s.failAppliedIn.CompareAndSwap(int64(n), 0) {
+	if s.appliedFault(n) {
 		return errFault
 	}
 	return nil
@@ -353,6 +359,11 @@ func (s *faultStore) grouped(ctx context.Context, n int, fn func(account.Tx) err
 		s.gmu.Unlock()
 	}
 	s.runBatch(b.calls)
+	for _, gc := range b.calls {
+		if gc.err == nil && s.appliedFault(gc.n) {
+			gc.err = errFault
+		}
+	}
 	close(b.done)
 	return c.err
 }
@@ -989,6 +1000,46 @@ func TestFaultStore(t *testing.T) {
 		}
 		if err := s.Update(t.Context(), put("b")); err != nil {
 			t.Errorf("the next Update = %v, want nil", err)
+		}
+		refused := errors.New("refused")
+		s.failAfterApplyOf("PutAuthFailure")
+		s.refuseCall("PutAuthFailure", refused)
+		if err := s.Update(t.Context(), put("c")); !errors.Is(err, refused) || stored(s, "c") {
+			t.Errorf("an Update whose write is refused = %v, c stored %t; want the refusal, nothing stored", err, stored(s, "c"))
+		}
+		if err := s.Update(t.Context(), put("d")); err != nil {
+			t.Errorf("the Update after a refused one = %v, want nil: the refused one spent the fault", err)
+		}
+	})
+	t.Run("fail_after_apply_grouped", func(t *testing.T) {
+		t.Parallel()
+		for _, arm := range []struct {
+			name string
+			arm  func(*faultStore)
+		}{
+			{"any", (*faultStore).failAfterApply},
+			{"of", func(s *faultStore) { s.failAfterApplyOf("PutAuthFailure") }},
+		} {
+			s := newFaultStore()
+			s.groupOf(2)
+			arm.arm(s)
+			errs := make([]error, 2)
+			var wg sync.WaitGroup
+			wg.Go(func() { errs[0] = s.Update(t.Context(), put("a")) })
+			wg.Go(func() { errs[1] = s.Update(t.Context(), put("b")) })
+			wg.Wait()
+			faults := 0
+			for _, err := range errs {
+				switch {
+				case errors.Is(err, errFault):
+					faults++
+				case err != nil:
+					t.Errorf("%s: grouped Update = %v, want nil or errFault", arm.name, err)
+				}
+			}
+			if faults != 1 || !stored(s, "a") || !stored(s, "b") || s.published.Load() != 1 {
+				t.Errorf("%s: grouped answers = %v, a %t, b %t, %d commits; want one errFault, both published in one commit", arm.name, errs, stored(s, "a"), stored(s, "b"), s.published.Load())
+			}
 		}
 	})
 	t.Run("fail_after_apply", func(t *testing.T) {

@@ -13,15 +13,13 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// TestFailureKeysMovedOnce: a store written by a release before user-ID
-// failure names keeps every lock through the upgrade. The first start
-// moves each user's records, for every counted method in both trust
-// contexts, in one Update with its marker; a later start reads the marker
-// alone. A start whose store does not confirm the move refuses with a
-// fixed text, a backend failure or the context's own end: a failed Update
-// leaves the records as they were, so the next start moves them all, and
-// one the store kept despite its error leaves the marker for the next
-// start to read.
+// TestFailureKeysMovedOnce: every lock of a store from before user-ID
+// failure names survives the upgrade. The first start moves each user's
+// records, every counted method in both trust contexts, in one Update with
+// its marker; a later start reads the marker alone. A start whose store
+// does not confirm the move refuses with a fixed text: a later successful
+// start moves the records a failed Update left, or reads the marker of a
+// move the store kept despite its error.
 func TestFailureKeysMovedOnce(t *testing.T) {
 	t.Parallel()
 	methods := []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
@@ -103,8 +101,8 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 		if !marked(t, p) {
 			t.Error("no marker after the move")
 		}
-		if _, err := completed(next.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); err == nil {
-			t.Error("PasswordLogin with the right password after the upgrade succeeded, want the lock to hold")
+		if _, err := completed(next.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("PasswordLogin with the right password after the upgrade = %v, want ErrInvalidCredentials: the lock holds", err)
 		}
 	})
 	t.Run("a_later_start_moves_nothing", func(t *testing.T) {
@@ -174,6 +172,9 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 		if !marked(t, p) {
 			t.Fatal("no marker: the store did not keep the move, so the case tests nothing")
 		}
+		if locked, _ := held(t, p, account.FailureName(p.svc, "alice")); locked != 6 {
+			t.Errorf("locks under alice's ID name after the kept move = %d, want all 6", locked)
+		}
 		next, err := start(t, p)
 		if err != nil {
 			t.Fatalf("New after the store recovers: %v", err)
@@ -184,8 +185,8 @@ func TestFailureKeysMovedOnce(t *testing.T) {
 		if _, absent := held(t, p, legacy); absent != 6 {
 			t.Errorf("records left under the legacy name = %d, want none", 6-absent)
 		}
-		if _, err := completed(next.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); err == nil {
-			t.Error("PasswordLogin with the right password after the restart succeeded, want the lock to hold")
+		if _, err := completed(next.PasswordLogin(t.Context(), localClient, account.Credentials{Username: "alice", Password: access.NewSecret(goodPassword)})); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("PasswordLogin with the right password after the restart = %v, want ErrInvalidCredentials: the lock holds", err)
 		}
 	})
 	// A store error that carries a context error while New's context is
