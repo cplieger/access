@@ -14,11 +14,10 @@ import (
 func TestImportsAreALeaf(t *testing.T) {
 	t.Parallel()
 	const root = "github.com/cplieger/access"
-	modules := []string{"github.com/cplieger/go/errcode", "golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
 	for _, p := range golist.Deps(t, ".") {
 		switch {
 		case p.Standard, p.ImportPath == root, golist.Within(p.ImportPath, root+"/internal"), golist.Within(p.ImportPath, root+"/webauthn"):
-		case slices.Contains(modules, p.Module):
+		case slices.Contains(golist.RootModules, p.Module):
 		default:
 			t.Errorf("webauthn's closure holds %s", p.ImportPath)
 		}
