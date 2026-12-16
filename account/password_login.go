@@ -7,6 +7,26 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
+// nameAttempt is a password sign-in's admission on canonical: the IP check
+// before any store read, the name's one user read, found or not, then the
+// attempt keyed on that user's ID, or on the name when no user has it. It
+// answers the user's ID, 0 for none.
+func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device access.Secret, canonical string) (*ratelimit.Reservation, int64, error) {
+	if err := s.limiter.CheckIP(ip); err != nil {
+		return nil, 0, err
+	}
+	u, found, err := userByName(ctx, s.store, canonical)
+	if err != nil {
+		return nil, 0, storeErr(err)
+	}
+	key := ratelimit.NameKey(canonical)
+	if found {
+		key = ratelimit.UserKey(u.ID)
+	}
+	res, err := s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device})
+	return res, idOf(u, found), err
+}
+
 // Credentials is the input of PasswordLogin.
 type Credentials struct {
 	Password access.Secret
@@ -49,21 +69,9 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				canonical, nameErr = canonicalUsername(in.Username)
 				return nameErr
 			},
-			limit: func() (*ratelimit.Reservation, error) {
-				ip := ratelimit.IPKey(c.IP())
-				if err := s.limiter.CheckIP(ip); err != nil {
-					return nil, err
-				}
-				u, found, err := userByName(ctx, s.store, canonical)
-				if err != nil {
-					return nil, storeErr(err)
-				}
-				userID = idOf(u, found)
-				key := ratelimit.NameKey(canonical)
-				if found {
-					key = ratelimit.UserKey(userID)
-				}
-				return s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: c.Device})
+			limit: func() (res *ratelimit.Reservation, err error) {
+				res, userID, err = s.nameAttempt(ctx, ratelimit.IPKey(c.IP()), c.Device, canonical)
+				return res, err
 			},
 		},
 		prepare: func(res *ratelimit.Reservation) error {

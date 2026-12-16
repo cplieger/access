@@ -54,9 +54,9 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			var nameErr error
 			canonical, nameErr = canonicalUsername(username)
 			if nameErr == nil {
-				u, found, err := userByName(ctx, s.store, canonical)
-				if err != nil {
-					return storeErr(err)
+				u, found, readErr := userByName(ctx, s.store, canonical)
+				if readErr != nil {
+					return storeErr(readErr)
 				}
 				var lockErr error
 				if unlock, lockErr = s.lockAccount(ctx, failureName(s.failureMAC(), idOf(u, found), canonical)); lockErr != nil {

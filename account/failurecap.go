@@ -47,10 +47,7 @@ const untrustedRetry = time.Second
 type passwordAttempt struct {
 	// user is the name's user as the count Update read it; nil when no user
 	// has the name.
-	user *access.User
-	// userID is the name's user's ID as read before the limiter, 0 for no
-	// user: the attempt's key, which the count Update re-checks.
-	userID   int64
+	user     *access.User
 	res      *ratelimit.Reservation
 	verified access.Hash // the stored hash the comparison verified
 	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
@@ -61,6 +58,9 @@ type passwordAttempt struct {
 	// temporary is user's live temporary password as the count read it, and
 	// viaTemporary whether the compare verified it rather than PasswordHash.
 	temporary access.TemporaryPassword
+	// userID is the name's user's ID as read before the limiter, 0 for no
+	// user: the attempt's key, which the count Update re-checks.
+	userID int64
 	// replaces is set when the success Update replaces or removes the hash,
 	// so a rehash of the verified password would be derived for nothing.
 	replaces bool
