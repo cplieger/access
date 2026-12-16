@@ -105,6 +105,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 	defer permit.Release()
 	hash, err := s.adminLinkHash(ctx, canonical, v)
 	if err != nil {
+		permit.refund() // nothing was compared
 		settleBeforeCount(res, err)
 		return err
 	}

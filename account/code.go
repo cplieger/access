@@ -77,7 +77,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 			err = &CodeError{Reason: ch.invalid}
 		}
 	}
-	settleRefused(res, err)
+	settleRefused(res, nil, err)
 	return codeMatch{}, err
 }
 
@@ -143,12 +143,14 @@ func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (locked
 }
 
 // settleRefused settles res for a refused check: a counted code fails it,
-// and an answer given before the count cancels it.
-func settleRefused(res *ratelimit.Reservation, err error) {
+// and an answer given before the count cancels it and gives hold's
+// allowance slot back.
+func settleRefused(res *ratelimit.Reservation, hold *countHold, err error) {
 	if errors.Is(err, ErrCodeInvalid) {
 		res.Fail()
 		return
 	}
+	hold.refund()
 	res.Cancel()
 }
 

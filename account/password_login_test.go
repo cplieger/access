@@ -567,6 +567,9 @@ func TestCountUpdateFails(t *testing.T) {
 				t.Fatalf("Reserve after the failed attempt = %v: its permit was not released", err)
 			}
 			permit.Release()
+			if got := account.AllowanceUsed(p.svc); got != 0 {
+				t.Errorf("untrusted slots taken = %d, want 0: an attempt the store could not count spends none", got)
+			}
 			// The standard's rule 12.2: an attempt the store could not count
 			// is no failed sign-in, so the IP limit's one attempt is still free.
 			_, err = p.login(t.Context(), localClient, name, wrongPassword)

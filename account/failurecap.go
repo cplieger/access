@@ -100,6 +100,9 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	}
 	defer permit.Release()
 	lockedBefore, err := s.count(ctx, a, canonical)
+	if err != nil {
+		permit.refund() // the count wrote nothing
+	}
 	switch {
 	case errors.Is(err, errRebound):
 		a.res.Fail()
@@ -182,19 +185,38 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 	}
 }
 
+// countHold is what a counted check holds from its admission to its
+// compare: the hash permit, and the allowance slot an untrusted attempt
+// took, which refund gives back when the check writes no count.
+type countHold struct {
+	hashPermit
+	allowance *allowance
+	gen       uint64
+	slot      bool
+}
+
+// refund gives h's allowance slot back, once: the interval's budget bounds
+// counted attempts, and this one counted nothing. A nil h holds none.
+func (h *countHold) refund() {
+	if h != nil && h.slot {
+		h.slot = false
+		h.allowance.give(h.gen)
+	}
+}
+
 // admitCount takes a hash permit, then an allowance slot when slot is set,
 // refusing before anything is written. Only a ctx that is still live
 // once both are held keeps them.
-func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool) (hashPermit, error) {
+func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool) (*countHold, error) {
 	permit, err := s.hasher.Reserve(ctx)
 	if err != nil {
 		res.Cancel()
 		return nil, err
 	}
-	var gen uint64
+	h := &countHold{hashPermit: permit, allowance: s.allowance, slot: slot}
 	if slot {
 		var ok bool
-		if gen, ok = s.allowance.take(); !ok {
+		if h.gen, ok = s.allowance.take(); !ok {
 			permit.Release()
 			res.Cancel()
 			return nil, &ratelimit.RefusedError{Dimension: "untrusted", RetryAfter: untrustedRetry}
@@ -204,14 +226,12 @@ func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, sl
 		s.hooks.admitted(ctx)
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		if slot {
-			s.allowance.give(gen)
-		}
+		h.refund()
 		permit.Release()
 		res.Cancel()
 		return nil, busy(ctxErr)
 	}
-	return permit, nil
+	return h, nil
 }
 
 // busy is a counted attempt ctx ended before its compare: access.ErrHashBusy

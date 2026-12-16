@@ -95,7 +95,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		s.hooks.codeCounted(ctx)
 	}
 	if err != nil {
-		settleRefused(res, err)
+		settleRefused(res, permit, err)
 		return recoveryMatch{}, nil, err
 	}
 	ok, _, err := permit.Verify(canonical, m.hash)

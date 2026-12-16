@@ -193,3 +193,22 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 		}
 	})
 }
+
+// TestUncountedRecoveryCodeSpendsNoAllowance: a recovery code the store
+// could not count spends no untrusted slot, as a password the store could
+// not count does not (the standard's rule 12.2).
+func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	f := newSF(t, account.Rules{}, pwOptions{store: fs})
+	_, ticket, _ := recoveryTicket(t, f, clientAt(1))
+	before := account.AllowanceUsed(f.svc)
+	fs.failWrite(1)
+	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, access.ErrAuthBackend) {
+		t.Fatalf("recovery code whose count Update fails = %v, want access.ErrAuthBackend", err)
+	}
+	fs.failWrite(0)
+	if got := account.AllowanceUsed(f.svc); got != before {
+		t.Errorf("untrusted slots taken = %d, want %d: an uncounted recovery code spends none", got, before)
+	}
+}
