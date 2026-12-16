@@ -383,8 +383,9 @@ var specs = []routeSpec{
 var (
 	originReasons   = reasonStrings(access.OriginRejections())
 	usernameReasons = account.UsernameReasons()
-	// passwordReasons is a chosen password's refusals; only the password
-	// replacing a temporary one is also refused as that temporary password.
+	// passwordReasons is a chosen password's refusals; the password
+	// replacing a temporary one is also refused as that temporary password,
+	// and a change as the current password.
 	passwordReasons = []string{
 		string(access.PasswordTooShort), string(access.PasswordTooLong), string(access.PasswordContainsUsername),
 		string(access.PasswordContainsForbiddenWord), string(access.PasswordCommon), string(access.PasswordBreached),
@@ -538,7 +539,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeSecondFactorRequired, ReasonSecondFactorHeld),
 	"SetPassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeSSOOnly, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable).
 		with(access.CodeInvalidBody, ReasonCurrentPasswordRequired).
-		with(access.CodePasswordRejected, passwordReasons...).
+		with(access.CodePasswordRejected, slices.Concat(passwordReasons, []string{string(access.PasswordUnchanged)})...).
 		with(access.CodeSessionExpired, ReasonSessionGone),
 	"RemovePassword": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeLastMethod, "", account.ReasonOwnerNeedsBreakGlass).

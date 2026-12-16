@@ -203,7 +203,7 @@ func requirePasswordError(t *testing.T, err error, reason access.PasswordRejecti
 	t.Helper()
 	pe, ok := errors.AsType[*access.PasswordError](err)
 	if !ok || pe.Reason != reason {
-		t.Fatalf("SetCredentialPassword = %v, want PasswordError %s", err, reason)
+		t.Fatalf("error %v, want PasswordError %s", err, reason)
 	}
 }
 

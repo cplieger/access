@@ -156,23 +156,26 @@ func TestDescriptorAnswersReasons(t *testing.T) {
 		}
 		return nil
 	}
-	var chosen, replacing []string
+	var chosen []string
 	for _, r := range access.PasswordRejections() {
-		replacing = append(replacing, string(r))
-		if r != access.PasswordIsTemporary {
+		if r != access.PasswordIsTemporary && r != access.PasswordUnchanged {
 			chosen = append(chosen, string(r))
 		}
 	}
+	also := func(r access.PasswordRejection) []string {
+		out := append(slices.Clone(chosen), string(r))
+		slices.Sort(out)
+		return out
+	}
 	slices.Sort(chosen)
-	slices.Sort(replacing)
 	for _, c := range []struct {
 		route string
 		code  access.Code
 		want  []string
 	}{
-		{"authPasswordSet", access.CodePasswordRejected, chosen},
+		{"authPasswordSet", access.CodePasswordRejected, also(access.PasswordUnchanged)},
 		{"authRegisterPassword", access.CodePasswordRejected, chosen},
-		{"authLoginSetPassword", access.CodePasswordRejected, replacing},
+		{"authLoginSetPassword", access.CodePasswordRejected, also(access.PasswordIsTemporary)},
 	} {
 		if got := reasonsOf(c.route, c.code); !slices.Equal(got, c.want) {
 			t.Errorf("%s %s reasons %q, want %q", c.route, c.code, got, c.want)

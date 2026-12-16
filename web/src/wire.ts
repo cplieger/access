@@ -1425,6 +1425,7 @@ export const REASONS = [
   "common",
   "breached",
   "is_temporary_password",
+  "unchanged",
   "out_of_band_only",
   "key_not_current",
   "key_retiring",

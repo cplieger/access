@@ -5400,7 +5400,8 @@
           "contains_forbidden_word",
           "contains_username",
           "too_long",
-          "too_short"
+          "too_short",
+          "unchanged"
         ],
         "open": false
       },

@@ -116,6 +116,39 @@ func TestResendClasses(t *testing.T) {
 			t.Errorf("authLoginCode Resend %q", got)
 		}
 	})
+	// A change spends its current password: the resend carrying the first
+	// answer's cookie is refused as a wrong password, and a change to the
+	// current password is refused before it writes.
+	t.Run("single_use_password_set", func(t *testing.T) {
+		t.Parallel()
+		e := newEnv(t, envOptions{})
+		c0 := e.aliceSession(t)
+		rt := e.route(t, "authPasswordSet")
+		name, _ := e.names()
+		unchanged := do(rt, e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, testPassword), c0))
+		if got := e.requireRefused(t, unchanged, access.CodePasswordRejected); got.Reason != string(access.PasswordUnchanged) {
+			t.Errorf("an unchanged password: reason %q, want %q", got.Reason, access.PasswordUnchanged)
+		}
+		body := passwordSetBody(t, testPassword, newPassword)
+		w1 := do(rt, e.post(t, "authPasswordSet", body, c0))
+		c1 := cookieNamed(w1, name)
+		if w1.Code != http.StatusOK || c1 == nil {
+			t.Fatalf("first status %d, cookie %v: want 200 and a rotated session", w1.Code, c1)
+		}
+		w2 := do(rt, e.post(t, "authPasswordSet", body, c1))
+		e.requireRefused(t, w2, access.CodeInvalidCredentials)
+		for what, w := range map[string]*httptest.ResponseRecorder{"unchanged": unchanged, "resend": w2} {
+			if got := w.Header().Values("Set-Cookie"); len(got) != 0 {
+				t.Errorf("the refused %s set cookies %v", what, got)
+			}
+		}
+		if !e.authenticates(t, c1) {
+			t.Error("the first change's session no longer authenticates")
+		}
+		if got := classOf(t, e, "authPasswordSet"); got != ResendSingleUse {
+			t.Errorf("authPasswordSet Resend %q", got)
+		}
+	})
 	t.Run("rotates_session", func(t *testing.T) {
 		t.Parallel()
 		e := newEnv(t, envOptions{})

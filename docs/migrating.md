@@ -195,6 +195,10 @@ An `Authorization: Bearer` value outside the token68 grammar ([RFC 6750 section 
 
 A TypeScript fixture of `UserView` needs `updated_at`, and one of `KeyView` its `lineage_ids`: both are required. Go code that builds an `account.Client` itself sets `Host` to the request's Host, port included, and `Origin` to the origin of the page the request came from (`https://` and that Host, or `http://` for a loopback page served over plain HTTP): a passkey is offered only where the relying party accepts `Origin`, so the zero `Origin` offers none.
 
+### 35. Show `unchanged` on a password change
+
+`SetPassword` (`authPasswordSet`) now refuses a new password that NFC-normalises to the current password sent with it: `access.PasswordUnchanged`, `auth_password_rejected` with reason `unchanged`, before the attempt is counted or anything is written. Before, the change succeeded and rotated the session, so a client resending it got a second success where the route's `single_use` class promised a refusal. Tell the person to choose a password that differs from the current one.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

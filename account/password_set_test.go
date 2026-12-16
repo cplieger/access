@@ -220,6 +220,31 @@ func TestSetPasswordCurrent(t *testing.T) {
 			t.Errorf("the next SetPassword under an account limit of 1 = %v, want the zero call uncharged", err)
 		}
 	})
+	// A new password that NFC-normalises to the current one, here K spelt
+	// as U+212A KELVIN SIGN, is refused before any count or write, so a
+	// resend of a change always finds its current password replaced.
+	t.Run("unchanged", func(t *testing.T) {
+		t.Parallel()
+		const kelvin = "Kelvin-horse-battery-7"
+		fs := newFaultStore()
+		p := newPW(t, pwOptions{store: fs, limiter: accountLimitOne})
+		u := passwordUser(t, p.mem, p.hasher, "alice", kelvin)
+		pr, _ := p.signedInVia(t, u, access.MethodPassword)
+		fs.resetRecord()
+		for _, next := range []string{kelvin, "\u212aelvin-horse-battery-7"} {
+			_, err := p.setPassword(t.Context(), pr, kelvin, next)
+			requirePasswordError(t, err, access.PasswordUnchanged)
+		}
+		if n := updates(fs); n != 0 {
+			t.Errorf("Updates = %d, want none", n)
+		}
+		if _, found := record(t, p.mem, p.svc, "alice", false); found {
+			t.Error("a failure record exists, want no count")
+		}
+		if _, err := p.setPassword(t.Context(), pr, kelvin, newPassword); err != nil {
+			t.Errorf("the next SetPassword under an account limit of 1 = %v, want the refusals uncharged", err)
+		}
+	})
 	t.Run("wrong", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})

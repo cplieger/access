@@ -2,16 +2,21 @@ package account
 
 import (
 	"context"
+	"crypto/subtle"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/ratelimit"
+	"golang.org/x/text/unicode/norm"
 )
 
 // SetPassword sets p's own password, for a full session within RecentAuth
 // (plain c or p: access.ErrHTTPSRequired); a dormant user is ErrSSOOnly. A
 // user holding a password gives it as current (zero: ErrCurrentPasswordRequired
-// before any limiter call), counted like StepUpPassword's attempt; for one
-// holding none current is ignored. One Update writes the hash, ends the
+// before any limiter call), counted like StepUpPassword's attempt, and a
+// password equal to it after NFC, the form the hasher derives from, is a
+// PasswordError PasswordUnchanged before any check or count, so a resend of
+// a change finds its current password replaced; for one holding none
+// current is ignored. One Update writes the hash, ends the
 // password's locks in both trust contexts, rotates p's session into Issued,
 // revokes the other sessions and, under RevokeKeysOnCredentialChange, the
 // user's keys and tokens; a first password's also runs issueRecoveryIn.
@@ -31,8 +36,11 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	if err != nil {
 		return PasswordSet{}, storeErr(err)
 	}
-	if held && current.IsZero() {
+	switch {
+	case held && current.IsZero():
 		return PasswordSet{}, ErrCurrentPasswordRequired
+	case held && sameNFC(current, password):
+		return PasswordSet{}, &access.PasswordError{Reason: access.PasswordUnchanged}
 	}
 	if checkErr := s.checkPassword(ctx, r, u.Username, password); checkErr != nil {
 		return PasswordSet{}, checkErr
@@ -42,6 +50,11 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	}
 	is, err := s.changePassword(ctx, r, c, p, current, password)
 	return PasswordSet{Issued: is}, err
+}
+
+// sameNFC reports whether a and b are one password to the hasher.
+func sameNFC(a, b access.Secret) bool {
+	return subtle.ConstantTimeCompare([]byte(norm.NFC.String(a.Reveal())), []byte(norm.NFC.String(b.Reveal()))) == 1
 }
 
 func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
