@@ -1836,7 +1836,11 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	case "errors.Unwrap":
 		return p.eval(call.Args[0])
 	case p.module + "/account.refusedBy":
-		return p.declare(p.eval(call.Args[0]), call.Args[1:], call.Ellipsis.IsValid())
+		sentinels := make([]arg, 0, len(call.Args)-1)
+		for _, e := range call.Args[1:] {
+			sentinels = append(sentinels, arg{e: e, index: -1})
+		}
+		return p.declare(p.eval(call.Args[0]), sentinels, call.Ellipsis.IsValid())
 	}
 	return p.callFunc(fn, call, index)
 }
@@ -1866,9 +1870,9 @@ func (p *producers) closures(fun ast.Expr) []*ast.FuncLit {
 // declare is account.refusedBy(val, sentinels...): each chain of val that
 // matches a sentinel among args gains the refusal wrapper. A forwarded
 // parameter slice leaves the decision to its binding.
-func (p *producers) declare(val errValue, args []ast.Expr, ellipsis bool) errValue {
+func (p *producers) declare(val errValue, args []arg, ellipsis bool) errValue {
 	if ellipsis && len(args) == 1 {
-		if id, ok := ast.Unparen(args[0]).(*ast.Ident); ok {
+		if id, ok := ast.Unparen(args[0].e).(*ast.Ident); ok {
 			if v, ok := p.info.Uses[id].(*types.Var); ok && v.Kind() == types.ParamVar {
 				return cross(val, valueOf(chain{{kind: termDeclared, obj: v}}))
 			}
@@ -1877,11 +1881,27 @@ func (p *producers) declare(val errValue, args []ast.Expr, ellipsis bool) errVal
 	}
 	var sentinels []types.Object
 	for _, a := range args {
-		if obj := p.callee(a); obj != nil {
-			sentinels = append(sentinels, obj)
-		}
+		sentinels = append(sentinels, p.sentinelsOf(a)...)
 	}
 	return p.refuseMatching(val, sentinels)
+}
+
+// sentinelsOf is the sentinels a can be: its expression's object, or, for
+// a result f(g()) spreads, each lone leaf g returns in it.
+func (p *producers) sentinelsOf(a arg) []types.Object {
+	if a.index < 0 {
+		if obj := p.callee(a.e); obj != nil {
+			return []types.Object{obj}
+		}
+		return nil
+	}
+	var out []types.Object
+	for _, c := range p.evalCall(a.e, a.index) {
+		if len(c) == 1 && c[0].kind == termLeaf {
+			out = append(out, c[0].obj)
+		}
+	}
+	return out
 }
 
 func (p *producers) refuseMatching(val errValue, sentinels []types.Object) errValue {
@@ -2129,7 +2149,7 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 		}
 		joinedAll := cross(append(parts, valueOf(fixed))...)
 		for _, bound := range markers {
-			joinedAll = p.declare(joinedAll, exprsOf(bound), call != nil && call.Ellipsis.IsValid())
+			joinedAll = p.declare(joinedAll, bound, call != nil && call.Ellipsis.IsValid())
 		}
 		for _, joined := range joinedAll {
 			if len(joined) > 0 {
@@ -2145,15 +2165,6 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 type arg struct {
 	e     ast.Expr
 	index int // -1 for e's single value
-}
-
-// exprsOf is args' expressions.
-func exprsOf(args []arg) []ast.Expr {
-	out := make([]ast.Expr, len(args))
-	for i, a := range args {
-		out[i] = a.e
-	}
-	return out
 }
 
 // argsOf is the arguments call binds to each of fn's parameters and its
@@ -2749,14 +2760,25 @@ func TestArgsOfSpreadsATuple(t *testing.T) {
 	t.Parallel()
 	const src = `package x
 
+type sentinel string
+
+func (s sentinel) Error() string { return string(s) }
+
+var (
+	ErrA error = sentinel("a")
+	ErrB error = sentinel("b")
+)
+
 func pair() (string, error)           { return "reason_x", nil }
 func three() (error, error, error)    { return nil, nil, nil }
+func two() (error, error)             { return ErrA, ErrB }
 func use(reason string, err error)    {}
 func rest(first error, more ...error) {}
 
 func calls() {
 	use(pair())
 	rest(three())
+	rest(two())
 }
 `
 	fset := token.NewFileSet()
@@ -2765,10 +2787,16 @@ func calls() {
 		t.Fatal(err)
 	}
 	p := &producers{
-		fset:    fset,
-		info:    &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
-		decls:   map[*types.Func]*ast.FuncDecl{},
-		strBusy: map[strKey]bool{},
+		module:       "x",
+		unregistered: map[string]bool{},
+		sums:         map[summaryKey]errValue{},
+		round:        map[summaryKey]int{},
+		stack:        map[summaryKey]bool{},
+		iter:         1,
+		fset:         fset,
+		info:         &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
+		decls:        map[*types.Func]*ast.FuncDecl{},
+		strBusy:      map[strKey]bool{},
 	}
 	if _, err := (&types.Config{}).Check("x", fset, []*ast.File{f}, p.info); err != nil {
 		t.Fatal(err)
@@ -2816,5 +2844,18 @@ func calls() {
 	got := p.bindStrs([]strVal{{kind: strParam, obj: use[0]}}, p.argsOf(decls["use"], spread[0]))
 	if len(got) != 1 || got[0].kind != strConst || got[0].s != "reason_x" {
 		t.Errorf("use(pair())'s reason = %+v, want the constant reason_x of pair's first result", got)
+	}
+	rest := params("rest")
+	bound := p.argsOf(decls["rest"], spread[2])
+	for i, want := range []string{"ErrA", "ErrB"} {
+		var names []string
+		for _, a := range bound[rest[i]] {
+			for _, obj := range p.sentinelsOf(a) {
+				names = append(names, obj.Name())
+			}
+		}
+		if !slices.Equal(names, []string{want}) {
+			t.Errorf("rest(two())'s parameter %s declares sentinels %v, want [%s], two's result %d", rest[i].Name(), names, want, i)
+		}
 	}
 }
