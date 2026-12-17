@@ -141,11 +141,11 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 
 // settleVerified settles a, p's current password verified for a change,
 // when the work it backs failed with workErr before that change ran (a
-// breach refusal, a busy hasher): the success Update's head alone (commitVerified) commits by
-// o on p's live session, past ctx's end within settleWait, so the
-// password's failure record resets as a verified one's does; then a.res
-// succeeds and workErr is the answer. A commit that fails is the answer
-// instead and fails a.res.
+// breach refusal, a busy hasher): the success Update's head alone
+// (commitVerified) commits by o on p's live session, past ctx's end within
+// settleWait, so the password's failure record resets as a verified one's
+// does; then a.res succeeds and workErr is the answer. A commit that fails
+// is the answer instead and fails a.res.
 func (s *Service) settleVerified(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
 	sctx, cancel := settling(ctx)
 	defer cancel()
