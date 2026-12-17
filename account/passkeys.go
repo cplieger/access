@@ -175,6 +175,7 @@ func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access
 	if err != nil {
 		return false, err
 	}
+	defer pr.cancel()
 	err = s.commitProof(ctx, byClient(As(p), c), p, &pr)
 	return err == nil, err
 }
@@ -468,6 +469,7 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 			return err
 		}
 	}
+	defer pr.cancel()
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr, rm.EndOtherSessions)
 	})

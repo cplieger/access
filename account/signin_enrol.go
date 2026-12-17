@@ -81,6 +81,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}
+	defer res.Cancel() // a panic before the count; every return settles res first
 	held, err := s.protectedFor(ctx, res, &entry.ticket)
 	if err != nil {
 		return recoveryMatch{}, nil, err
@@ -89,7 +90,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}
-	defer permit.Release()
+	defer permit.end()
 	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.ID, entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
 	unconfirmed, err := s.countUpdate(ctx, func(tx Tx) error {
 		var countErr error

@@ -75,12 +75,12 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	if err != nil {
 		return LoginResult{}, err
 	}
+	defer res.Cancel() // a draft compares nothing, so every exit cancels, a panic included
 	var hash access.Hash
 	err = s.checkBreach(ctx, r, password, charge)
 	if err == nil {
 		hash, err = d.hash(ctx, s.hashes, password.Reveal())
 	}
-	res.Cancel()
 	if err != nil {
 		return LoginResult{}, err
 	}

@@ -270,15 +270,21 @@ func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp
 // complete runs op: the admission, prepare, Rules.SessionCaps once with c,
 // then one change holding op.in, op.pend, op.bind, op.fill and the session
 // write (draft.store). A completed sign-in succeeds the reservation and gets
-// deviceCookie's cookie. A sign-in pend holds back, one whose user waits for
-// approval and so gets no session, and an op.credentialOnly write cancel it;
-// a pend refusal answering as a wrong secret fails it. A prepare error
-// cancels it; an Update error, or a commit whose op.in gave no user (the zero
-// completion), fails it.
+// deviceCookie's cookie. A pend refusal answering as a wrong secret, an
+// Update error, or a commit whose op.in gave no user (the zero completion),
+// fails it. Every other exit cancels it, a panic included: a prepare error,
+// a sign-in pend holds back, one whose user waits for approval and so gets
+// no session, an op.credentialOnly write and any other refusal.
 func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
-	res, err := op.admitAndPrepare()
+	res, err := op.gate.admit()
 	if err != nil {
 		return completion{}, err
+	}
+	if res != nil {
+		defer res.Cancel() // only a reservation's first settle acts
+	}
+	if prepErr := op.prepared(res); prepErr != nil {
+		return completion{}, prepErr
 	}
 	var (
 		slot *pendingSlot
@@ -295,18 +301,11 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 		settleFailed(res, err)
 		return completion{}, err
 	case refused != nil:
-		switch {
-		case res == nil:
-		case errors.Is(refused, ErrInvalidCredentials):
+		if res != nil && errors.Is(refused, ErrInvalidCredentials) {
 			res.Fail()
-		default:
-			res.Cancel()
 		}
 		return completion{}, refused
 	case entry != nil || op.sessionless(user):
-		if res != nil {
-			res.Cancel()
-		}
 		return s.heldBack(op, slot, user, entry)
 	}
 	if res != nil {
@@ -335,14 +334,19 @@ func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *ses
 	return user, entry, refused, err
 }
 
-// settleFailed settles res for a write that answered err: a FirstOwner
-// refusal is no failed attempt and cancels it, any other fails it.
+// prepared runs op's prepare on res; an op with none is nil.
+func (op *sessionOp) prepared(res *ratelimit.Reservation) error {
+	if op.prepare == nil {
+		return nil
+	}
+	return op.prepare(res)
+}
+
+// settleFailed fails res for a write that answered err, except a
+// FirstOwner refusal, which is no failed attempt and is left to complete's
+// Cancel.
 func settleFailed(res *ratelimit.Reservation, err error) {
-	switch _, hooked := errors.AsType[*OwnerError](err); {
-	case res == nil:
-	case hooked:
-		res.Cancel()
-	default:
+	if _, hooked := errors.AsType[*OwnerError](err); res != nil && !hooked {
 		res.Fail()
 	}
 }
@@ -387,22 +391,6 @@ func accountKey(u *access.User) ratelimit.Account {
 		return ratelimit.NameKey(u.Username)
 	}
 	return ratelimit.UserKey(u.ID)
-}
-
-// admitAndPrepare runs op's admission, then its prepare, cancelling the
-// reservation on a prepare error.
-func (op *sessionOp) admitAndPrepare() (*ratelimit.Reservation, error) {
-	res, err := op.gate.admit()
-	if err != nil || op.prepare == nil {
-		return res, err
-	}
-	if err := op.prepare(res); err != nil {
-		if res != nil {
-			res.Cancel()
-		}
-		return nil, err
-	}
-	return res, nil
 }
 
 // writeSession is complete's change, from c's address: op.in, op.pend,

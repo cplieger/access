@@ -152,6 +152,7 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if err != nil {
 		return access.Secret{}, err
 	}
+	defer pr.cancel()
 	code, err := prepareRecoveryCode(func(text string) (access.Hash, error) { return s.hashes.derive(ctx, &pr, text) })
 	if err != nil {
 		return access.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)

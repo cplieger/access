@@ -103,6 +103,7 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 		}
 		back = &pr
 	}
+	defer pr.cancel()
 	var done Enrolled
 	err = s.issuingChange(ctx, by(As(p)), back, !codeHeld, func(tx Tx, j *journal, code *issuable) error {
 		var inErr error
@@ -247,6 +248,7 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return err
 	}
+	defer pr.cancel()
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		return s.removeTOTPIn(ctx, tx, j, r, p, usable, &pr, rm.EndOtherSessions)
 	})
@@ -325,6 +327,7 @@ func (s *Service) StepUpCode(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Issued{}, err
 	}
+	defer pr.cancel()
 	var rot rotated
 	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
 		cur, userErr := ownUserIn(ctx, tx, p)

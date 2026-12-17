@@ -25,6 +25,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 	if err != nil {
 		return Issued{}, err
 	}
+	defer res.Cancel() // a panic past the proof; every return settles res first
 	a := s.newAttempt(res, p.User.ID, canonical)
 	a.by = sess
 	if verifyErr := s.verifyCounted(ctx, a, canonical, password, false); verifyErr != nil {

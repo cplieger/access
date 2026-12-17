@@ -164,7 +164,7 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 // verified against a.verified, and the caller's success Update settles
 // a.res. Every other answer has settled a.res: Cancel before the count and
 // when the store holds none of it (the standard's rule 12.2), Fail once the
-// store may hold it.
+// store may hold it, a panic included (countHold.end).
 func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
 	held := a.anonymous
 	if held == nil {
@@ -177,7 +177,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	if err != nil {
 		return err
 	}
-	defer permit.Release()
+	defer permit.end()
 	lockedBefore, unconfirmed, err := s.count(ctx, a, canonical)
 	switch {
 	case unconfirmed:
@@ -212,6 +212,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	if needsRehash && !a.dormant && !viaTemporary {
 		s.rehash(ctx, a, text)
 	}
+	permit.handOff()
 	return nil
 }
 
@@ -282,14 +283,31 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 func (a *passwordAttempt) backs() bool { return a != nil && !a.verified.IsZero() }
 
 // countHold is what a counted check holds from its admission to its
-// compare: the hash permit, and the allowance slot an untrusted attempt
-// took, which refund gives back when the store holds none of the count.
+// answer: the hash permit, the allowance slot an untrusted attempt took,
+// which refund gives back when the store holds none of the count, and the
+// reservation, which end fails unless handOff passed it on.
 type countHold struct {
 	hashPermit
+	res       *ratelimit.Reservation
 	allowance *allowance
 	gen       uint64
 	slot      bool
+	handed    bool
 }
+
+// end releases h's permit and fails h's reservation unless handOff passed
+// it to the caller. Every answer settles the reservation first, so the
+// Fail acts only for a panic past the count, which the store may hold.
+func (h *countHold) end() {
+	h.Release()
+	if !h.handed {
+		h.res.Fail()
+	}
+}
+
+// handOff passes h's reservation to the caller, whose success Update
+// settles it.
+func (h *countHold) handOff() { h.handed = true }
 
 // refund gives h's allowance slot back, once: the interval's budget bounds
 // counted attempts, and this one counted nothing. A nil h holds none.
@@ -317,7 +335,7 @@ func (s *Service) protectedFor(ctx context.Context, res *ratelimit.Reservation, 
 // panic included, releases permit, gives back a slot it took and cancels
 // res.
 func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool, permit hashPermit) (*countHold, error) {
-	h := &countHold{hashPermit: permit, allowance: s.allowance}
+	h := &countHold{hashPermit: permit, res: res, allowance: s.allowance}
 	handed := false
 	defer func() {
 		if !handed {

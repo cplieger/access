@@ -113,7 +113,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 	if err != nil {
 		return err
 	}
-	defer permit.Release()
+	defer permit.end()
 	hash, err := s.adminLinkHash(ctx, canonical, locked, v)
 	if err != nil {
 		permit.refund() // it reads only
@@ -136,6 +136,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 		return ErrInvalidCredentials
 	}
 	v.verified = hash
+	permit.handOff()
 	return nil
 }
 

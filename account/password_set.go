@@ -101,6 +101,7 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	if err != nil {
 		return Issued{}, err
 	}
+	defer a.res.Cancel() // a panic past the proof; every return settles a.res first
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
@@ -200,6 +201,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	if err != nil {
 		return Issued{}, err
 	}
+	defer a.res.Cancel() // a panic past the proof; every return settles a.res first
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}

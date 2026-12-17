@@ -51,10 +51,15 @@ func (s *Service) newCodeCheck(res *ratelimit.Reservation, u *access.User, raw s
 // match then answers (Vikunja GHSA-fgfv-pv97-6cmj). A refused recheck, a
 // record no key opens (ErrSecondFactorUnavailable) and a malformed code (a
 // *MalformedError) write nothing; a locked record is method_locked whatever
-// the code.
-// Otherwise it adds one, locking at FailureCap, and answers the match or
-// the code's *CodeError. It settles res on every refusal.
+// the code. Otherwise it adds one, locking at FailureCap, and answers the
+// match or the code's *CodeError. It settles res on every refusal.
 func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
+	matched := false
+	defer func() {
+		if !matched {
+			res.Fail() // a panic, which may come once the store holds the count
+		}
+	}()
 	var got counted
 	unconfirmed, err := s.countUpdate(ctx, func(tx Tx) error {
 		var countErr error
@@ -70,6 +75,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 	if err == nil {
 		switch got.result {
 		case totp.Matched:
+			matched = true
 			return got.codeMatch, nil
 		case totp.Reused:
 			err = &CodeError{Reason: ReasonCodeReused}
@@ -239,6 +245,14 @@ func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p a
 		j.addReenabled(reenabled, pr.check.ref, s.now(), eventActor(As(p)))
 	}
 	return err
+}
+
+// cancel is the deferred settle of pr's owner, for a panic past the proof:
+// every return settles a code's reservation first, so this acts only then.
+func (pr *proven) cancel() {
+	if pr.res != nil {
+		pr.res.Cancel()
+	}
 }
 
 // settle settles a code's reservation by its site's result.
