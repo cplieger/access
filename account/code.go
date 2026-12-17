@@ -127,7 +127,7 @@ func (s *Service) countIn(ctx context.Context, tx Tx, ch *codeCheck) (counted, e
 // FailureCap, and returns the LockedAt it stamped (zero for none); a record
 // already locked is method_locked, writing nothing.
 func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (lockedAt time.Time, err error) {
-	f, _, err := tx.AuthFailure(ctx, ref)
+	f, err := failureIn(ctx, tx, ref)
 	switch {
 	case err != nil:
 		return time.Time{}, err

@@ -297,7 +297,7 @@ func (s *Service) countUpdate(ctx context.Context, fn func(tx Tx) error) (unconf
 }
 
 // countReads is count's reads after the name's user u: at a sign-in its
-// temporary password, the stored SSO mode and a's record.
+// temporary password, the stored SSO mode and a's record, zero when none.
 func (s *Service) countReads(ctx context.Context, tx Tx, a *passwordAttempt, u *access.User, found bool) (SSOMode, FailureCount, error) {
 	if err := s.readTemporary(ctx, tx, a, u, found); err != nil {
 		return 0, FailureCount{}, err
@@ -306,8 +306,18 @@ func (s *Service) countReads(ctx context.Context, tx Tx, a *passwordAttempt, u *
 	if err != nil {
 		return 0, FailureCount{}, err
 	}
-	rec, _, err := tx.AuthFailure(ctx, a.ref)
+	rec, err := failureIn(ctx, tx, a.ref)
 	return mode, rec, err
+}
+
+// failureIn is ref's record in tx, zero when the store found none: rule 1
+// pins found alone, not the value beside it.
+func failureIn(ctx context.Context, tx Tx, ref FailureRef) (FailureCount, error) {
+	rec, found, err := tx.AuthFailure(ctx, ref)
+	if !found {
+		return FailureCount{}, err
+	}
+	return rec, err
 }
 
 // readTemporary reads, at a sign-in, the live temporary password of the

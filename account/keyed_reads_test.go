@@ -11,6 +11,8 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // looseStore answers a read by key with the record stored under another
@@ -358,5 +360,51 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 				t.Errorf("the refusal journalled %+v against bob", ev)
 			}
 		}
+	})
+}
+
+// TestFailureMissReadsAsZero: a failure-record read that answers found
+// false is a zero record, whatever value the store puts beside it (rule 1
+// pins only found). A counted password attempt on a name with no record
+// writes count 1 unlocked, a masked one a zero-count row, and a TOTP code
+// is checked rather than refused as method_locked.
+func TestFailureMissReadsAsZero(t *testing.T) {
+	t.Parallel()
+	unlocked := func(t *testing.T, s account.Store, svc *account.Service, m access.Method, count int) {
+		t.Helper()
+		if rec, found := failureOf(t, s, svc, "alice", m, false); !found || rec.Count != count || rec.Locked || rec.Unreported {
+			t.Errorf("alice's %s record after an attempt on a miss = (%+v, %t), want count %d, unlocked", m, rec, found, count)
+		}
+	}
+	t.Run("password", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		p := newPW(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
+			c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+		}})
+		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		fs.dirtyMisses.Store(true)
+		if _, err := p.login(t.Context(), clientAt(1), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != "" {
+			t.Fatalf("a counted wrong password on a miss = %v, want the bare ErrInvalidCredentials", err)
+		}
+		unlocked(t, p.mem, p.svc, access.MethodPassword, 1)
+		if err := p.mem.DeleteAuthFailures(t.Context(), account.FailureName(p.svc, "alice"), []access.Method{access.MethodPassword}); err != nil {
+			t.Fatalf("DeleteAuthFailures: %v", err)
+		}
+		if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
+			t.Fatalf("an attempt past the full window = %v, want a masked one", err)
+		}
+		unlocked(t, p.mem, p.svc, access.MethodPassword, 0)
+	})
+	t.Run("totp_code", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		f := newSF(t, account.Rules{}, pwOptions{store: fs})
+		_, ticket, _ := codeTicket(t, f, clientAt(1))
+		fs.dirtyMisses.Store(true)
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, "000000"); codeReason(err) != account.ReasonCodeInvalid {
+			t.Fatalf("a wrong code on a miss = %v, want a CodeError of ReasonCodeInvalid", err)
+		}
+		unlocked(t, f.mem, f.svc, access.MethodTOTP, 1)
 	})
 }

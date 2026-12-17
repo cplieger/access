@@ -54,6 +54,7 @@ type faultStore struct {
 	honourCtx     atomic.Bool            // an Update whose ctx has ended returns its error
 	grouping      atomic.Bool
 	msTimes       atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
+	dirtyMisses   atomic.Bool            // AuthFailure answers a miss beside a locked record, which rule 1 allows
 	reRuns        atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
 	locksFirst    atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
 }
@@ -923,7 +924,11 @@ func (t *faultTx) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribut
 
 func (t *faultTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	t.s.readCall(storeCall{ctx: ctx, name: "AuthFailure", arg: ref.Name, ref: ref, update: t.update})
-	return t.inner.AuthFailure(ctx, ref)
+	rec, found, err := t.inner.AuthFailure(ctx, ref)
+	if err == nil && !found && t.s.dirtyMisses.Load() {
+		rec = account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true, LockedAt: time.Unix(1, 0), Unreported: true}
+	}
+	return rec, found, err
 }
 
 func (t *faultTx) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
