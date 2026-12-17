@@ -626,6 +626,14 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 				wantNoLogin(t, a, err, c.want)
 			})
 		}
+		t.Run(k.name+" a stored key that does not parse is a backend fault", func(t *testing.T) {
+			t.Parallel()
+			lc := resigned(t, k.kind, "16.2")
+			lc.finder.passkeys[42][0].PublicKey = lc.finder.passkeys[42][0].PublicKey[:10]
+			if _, err := lc.finish(t); !errors.Is(err, access.ErrAuthBackend) {
+				t.Errorf("finish over a stored key that does not parse = %v, want access.ErrAuthBackend: the record is the store's, not the response's", err)
+			}
+		})
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")

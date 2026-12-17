@@ -52,7 +52,7 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 		FinishRegistration: func(u *access.User, c wiring.Ceremony, response io.Reader, now time.Time) (cred access.PasskeyCredential, _ error) {
 			body, err := readResponse(response)
 			if err != nil {
-				return cred, ceremonyfail.Wrap(err)
+				return cred, err
 			}
 			rec, err := rp.register(opened(c), u, body, now)
 			if err != nil {
@@ -63,7 +63,7 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 		FinishAssertion: func(ctx context.Context, c wiring.Ceremony, response io.Reader, find wiring.PasskeyFinder, now time.Time) (a wiring.PasskeyAssertion, _ error) {
 			body, err := readResponse(response)
 			if err != nil {
-				return a, ceremonyfail.Wrap(err)
+				return a, err
 			}
 			a, err = rp.assert(ctx, opened(c), body, find, now)
 			return a, ceremonyfail.Wrap(err)

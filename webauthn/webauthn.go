@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
@@ -392,9 +393,10 @@ func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind
 var errResponseRead = errors.New("access/webauthn: the authenticator response could not be read")
 
 // readResponse reads one authenticator response under the
-// access.MaxPasskeyResponseBytes cap. A failed read is errResponseRead,
-// joined only with context.Canceled or context.DeadlineExceeded when the
-// read ended on one.
+// access.MaxPasskeyResponseBytes cap. A response over it is the finish's
+// refusal (ceremonyfail); a failed read is errResponseRead, a fault of the
+// caller's reader rather than the response, joined only with
+// context.Canceled or context.DeadlineExceeded when the read ended on one.
 func readResponse(response io.Reader) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(response, access.MaxPasskeyResponseBytes+1))
 	if err != nil {
@@ -406,7 +408,7 @@ func readResponse(response io.Reader) ([]byte, error) {
 		return nil, errResponseRead
 	}
 	if len(body) > access.MaxPasskeyResponseBytes {
-		return nil, access.ErrPasskeyResponseTooLarge
+		return nil, ceremonyfail.Wrap(access.ErrPasskeyResponseTooLarge)
 	}
 	return body, nil
 }

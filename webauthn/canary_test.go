@@ -76,29 +76,48 @@ func TestReadFailureQuotesNoResponseBytes(t *testing.T) {
 	}
 }
 
-// TestFinishRefusalsAreMarked: every refusal either finish answers is a
-// *ceremonyfail.Error, the one error a finish route answers with its
-// ceremony's code (WebAuthn §7.1 and §7.2 refuse a response failing any
-// step); a sentinel inside it still matches.
+// TestFinishRefusalsAreMarked: every refusal of the response either finish
+// answers, on a ceremony this engine sealed, is a *ceremonyfail.Error, the
+// one error a finish route answers with its ceremony's code (WebAuthn §7.1
+// and §7.2 refuse a response failing any step), and a sentinel inside it
+// still matches. A failure of the caller's reader is no refusal of the
+// response, so it is not marked: the route answers it as a contract break.
 func TestFinishRefusalsAreMarked(t *testing.T) {
 	t.Parallel()
 	set := testSet(t, testRelyingParty(t))
 	u, _ := optionsUser()
+	origin := mustParseOrigin(t, "https://example.com")
 	now := time.Now()
-	for name, body := range map[string]func() io.Reader{
-		"unread":    func() io.Reader { return canaryReader{errors.New("cut")} },
-		"malformed": func() io.Reader { return strings.NewReader("{}") },
-		"too_large": func() io.Reader { return strings.NewReader(strings.Repeat("a", access.MaxPasskeyResponseBytes+1)) },
+	_, regCer, err := set.BeginRegistration(u, nil, origin, now)
+	if err != nil {
+		t.Fatalf("BeginRegistration = %v", err)
+	}
+	_, loginCer, err := set.BeginLogin(origin, now)
+	if err != nil {
+		t.Fatalf("BeginLogin = %v", err)
+	}
+	for _, tc := range []struct {
+		body    func() io.Reader
+		reg     wiring.Ceremony
+		login   wiring.Ceremony
+		is      error
+		name    string
+		refusal bool
+	}{
+		{name: "malformed", body: func() io.Reader { return strings.NewReader("{}") }, reg: regCer, login: loginCer, refusal: true},
+		{name: "too_large", body: func() io.Reader { return strings.NewReader(strings.Repeat("a", access.MaxPasskeyResponseBytes+1)) }, reg: regCer, login: loginCer, is: access.ErrPasskeyResponseTooLarge, refusal: true},
+		{name: "not_sealed_here", body: func() io.Reader { return strings.NewReader("{}") }, refusal: true},
+		{name: "unread", body: func() io.Reader { return canaryReader{errors.New("cut")} }, reg: regCer, login: loginCer},
 	} {
-		_, errReg := set.FinishRegistration(u, wiring.Ceremony{}, body(), now)
-		_, errAssert := set.FinishAssertion(t.Context(), wiring.Ceremony{}, body(), nil, now)
+		_, errReg := set.FinishRegistration(u, tc.reg, tc.body(), now)
+		_, errAssert := set.FinishAssertion(t.Context(), tc.login, tc.body(), nil, now)
 		for finish, err := range map[string]error{"registration": errReg, "assertion": errAssert} {
-			if _, marked := errors.AsType[*ceremonyfail.Error](err); !marked {
-				t.Errorf("%s: %s finish = %v, want a *ceremonyfail.Error", name, finish, err)
+			if _, marked := errors.AsType[*ceremonyfail.Error](err); err == nil || marked != tc.refusal {
+				t.Errorf("%s: %s finish = %v, want marked as the response's refusal: %t", tc.name, finish, err, tc.refusal)
 			}
-		}
-		if name == "too_large" && !errors.Is(errReg, access.ErrPasskeyResponseTooLarge) {
-			t.Errorf("too_large: registration finish = %v, want errors.Is ErrPasskeyResponseTooLarge", errReg)
+			if tc.is != nil && !errors.Is(err, tc.is) {
+				t.Errorf("%s: %s finish = %v, want errors.Is %v", tc.name, finish, err, tc.is)
+			}
 		}
 	}
 }

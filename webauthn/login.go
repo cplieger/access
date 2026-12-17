@@ -128,7 +128,9 @@ func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCr
 	}
 	key, err := cose.ParseKey(cred.PublicKey)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errCredentialKey, err)
+		// The record is the store's, verified at registration: a key that no
+		// longer parses is a backend fault, not the response's.
+		return nil, fmt.Errorf("%w: %w: %w", access.ErrAuthBackend, errCredentialKey, err)
 	}
 	if err := key.Verify(r.authenticatorData, hash, r.signature); err != nil {
 		return nil, fmt.Errorf("%w: %w", errAssertionSignature, err)
