@@ -125,7 +125,7 @@ func TestHashBudgetCopyShares(t *testing.T) {
 	})
 	t.Run("permit", func(t *testing.T) {
 		t.Parallel()
-		h := mustHasher(t, HasherConfig{Budget: mustBudget(t, defaultCost), Wait: busyWait})
+		h := mustHasher(t, HasherConfig{Budget: mustBudget(t, 2*defaultCost), Wait: busyWait})
 		hash := mustHash(t, h, "pw")
 		p, err := h.Reserve(t.Context())
 		if err != nil {
@@ -141,8 +141,13 @@ func TestHashBudgetCopyShares(t *testing.T) {
 			t.Fatalf("Reserve after Verify returned the share: %v", err)
 		}
 		defer held.Release()
+		other, err := h.Reserve(t.Context())
+		if err != nil {
+			t.Fatalf("second Reserve of a two-share budget: %v", err)
+		}
+		defer other.Release()
 		if _, err := h.Reserve(t.Context()); !errors.Is(err, ErrHashBusy) {
-			t.Errorf("second Reserve of a one-share budget: err = %v, want ErrHashBusy (the copy's Release freed a share)", err)
+			t.Errorf("third Reserve of a two-share budget: err = %v, want ErrHashBusy (the copy's Release freed a share)", err)
 		}
 	})
 }

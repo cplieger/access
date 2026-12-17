@@ -43,6 +43,14 @@ func (h missFree) Reserve(ctx context.Context) (account.HashPermit, error) {
 	return missFreePermit{p}, nil
 }
 
+func (h missFree) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
+	p, err := h.Hashing.ReserveAnonymous(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return missFreePermit{p}, nil
+}
+
 type missFreePermit struct{ account.HashPermit }
 
 func (p missFreePermit) Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error) {

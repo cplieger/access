@@ -231,6 +231,15 @@ Every verification now derives at `HasherConfig.Params` and then at each set in 
 
 `account.FailureCount` has a new field, `Revision`, which changes on every count `account` writes. A masked sign-in adds nothing to `Count`, so without it its write equals the stored record, and a store that skips an unchanged write, as bolttable/v2 does, would commit nothing: during a write outage that attempt would answer as a wrong password while every other one answers 503. A store that maps the record field by field keeps `Revision` like the others, across a close and a reopen; `rule_20_fidelity` in `accesstest.StoreContract` fails one that drops it. Read a record stored before the upgrade, which has no `Revision`, as `Revision` 0, and keep all 64 bits: the value wraps from the largest `uint64` to 0.
 
+### 42. Give a hash budget two verifications' shares, and expect `auth_busy` for new devices first
+
+Work no proof backs now hashes in the budget's anonymous share, which never waits and never takes the largest verification share on the budget. Before, it waited for the whole budget with every other hash, so a spray over many names made known browsers wait too.
+
+- Give a `HashBudget` you build yourself at least two shares of the largest `HashCost` of your `Params` and `Previous` sets: `NewHasher` refuses a smaller one with `ErrHashBudgetTooSmall`, where one share was enough. A nil `Budget` still holds four shares, three of them open to new devices.
+- Expect 503 `auth_busy` at once, for every name alike, when the anonymous share is full: a password sign-in from a new device takes its permit after the IP check and before it reads the typed name, and `RegisterPassword`, `SetupWithPassword` without a setup token, and a recovery code drawn for either's pending enrolment hash there. A known browser's sign-in, a step-up, an invite acceptance and every other check keep the rest of the budget.
+- In your own tests, hold every share to make a hasher busy, and size a budget for the new devices a test runs at once: they never wait.
+- `access.Hasher.ReserveAnonymous` takes an anonymous permit, and `HashPermit.Hash` hashes under a permit's share.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

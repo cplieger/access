@@ -220,15 +220,39 @@ func TestNewHasher(t *testing.T) {
 			t.Errorf("err = %v, want ErrHashBudgetTooSmall", err)
 		}
 	})
-	t.Run("budget of exactly the cost runs one at a time", func(t *testing.T) {
+	t.Run("budget of one verification is too small", func(t *testing.T) {
 		t.Parallel()
-		h := mustHasher(t, HasherConfig{Budget: mustBudget(t, defaultCost), Wait: busyWait})
+		for _, bytes := range []int64{defaultCost, 2*defaultCost - 1} {
+			if _, err := NewHasher(HasherConfig{Budget: mustBudget(t, bytes)}); !errors.Is(err, ErrHashBudgetTooSmall) {
+				t.Errorf("budget of %d bytes: err = %v, want ErrHashBudgetTooSmall", bytes, err)
+			}
+		}
+	})
+	t.Run("a larger hasher refuses a shared budget it would leave without room", func(t *testing.T) {
+		t.Parallel()
+		budget := mustBudget(t, 4*defaultCost)
+		h := mustHasher(t, HasherConfig{Budget: budget, Wait: busyWait})
+		large := DefaultArgon2Params()
+		large.Memory *= 3
+		if _, err := NewHasher(HasherConfig{Params: large, Budget: budget}); !errors.Is(err, ErrHashBudgetTooSmall) {
+			t.Errorf("a hasher of three shares on a four-share budget: err = %v, want ErrHashBudgetTooSmall", err)
+		}
+		releaseAll(reserveAnonymousN(t, h, 3))
+	})
+	t.Run("budget of exactly two verifications runs one anonymous and one other", func(t *testing.T) {
+		t.Parallel()
+		h := mustHasher(t, HasherConfig{Budget: mustBudget(t, 2*defaultCost), Wait: busyWait})
+		anon := reserveAnonymousN(t, h, 1)
+		if _, err := h.ReserveAnonymous(t.Context()); !errors.Is(err, ErrHashBusy) {
+			t.Errorf("second anonymous permit: err = %v, want ErrHashBusy", err)
+		}
 		permits := reserveN(t, h, 1)
 		if _, err := h.Reserve(t.Context()); !errors.Is(err, ErrHashBusy) {
-			t.Errorf("second Reserve: err = %v, want ErrHashBusy", err)
+			t.Errorf("third permit: err = %v, want ErrHashBusy", err)
 		}
 		releaseAll(permits)
-		releaseAll(reserveN(t, h, 1))
+		releaseAll(anon)
+		releaseAll(reserveN(t, h, 2))
 		hash, err := h.Hash(t.Context(), "correct horse")
 		if err != nil {
 			t.Fatalf("Hash: %v", err)
@@ -310,11 +334,11 @@ func TestNewHasher(t *testing.T) {
 		t.Parallel()
 		costly := DefaultArgon2Params()
 		costly.Memory *= 2
-		h := mustHasher(t, HasherConfig{Previous: []Argon2Params{costly}, Budget: mustBudget(t, HashCost(costly)+defaultCost), Wait: busyWait})
-		permits := reserveN(t, h, 1)
+		h := mustHasher(t, HasherConfig{Previous: []Argon2Params{costly}, Budget: mustBudget(t, 2*HashCost(costly)+defaultCost), Wait: busyWait})
+		permits := reserveN(t, h, 2)
 		defer releaseAll(permits)
 		if _, err := h.Reserve(t.Context()); !errors.Is(err, ErrHashBusy) {
-			t.Errorf("second Reserve: err = %v, want ErrHashBusy", err)
+			t.Errorf("third Reserve: err = %v, want ErrHashBusy", err)
 		}
 		if _, err := h.Hash(t.Context(), "pw"); err != nil {
 			t.Errorf("Hash beside a held verification = %v, want the current set's share free", err)
@@ -392,7 +416,7 @@ func TestHasherBurstNeverExceedsCapacity(t *testing.T) {
 func TestSharedBudgetAcrossHashers(t *testing.T) {
 	t.Parallel()
 	costly := Argon2Params{Memory: 38912, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}
-	budget := mustBudget(t, 3*defaultCost)
+	budget := mustBudget(t, 4*defaultCost)
 	var c deriveCounter
 	h1 := mustHasher(t, HasherConfig{Budget: budget, Wait: time.Minute})
 	h2 := mustHasher(t, HasherConfig{Params: costly, Budget: budget, Wait: time.Minute})

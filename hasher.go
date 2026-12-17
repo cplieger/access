@@ -86,9 +86,10 @@ func (p Argon2Params) Validate() error {
 }
 
 var (
-	// ErrHashBudgetTooSmall reports a budget that cannot hold one derivation
-	// at the hasher's parameters.
-	ErrHashBudgetTooSmall = errors.New("access: hash budget smaller than one derivation")
+	// ErrHashBudgetTooSmall reports a budget that cannot hold two
+	// verifications' shares of the largest Hasher on it: one kept for work a
+	// proof backs, which anonymous permits never take, and one for any other.
+	ErrHashBudgetTooSmall = errors.New("access: hash budget smaller than two verifications")
 	// ErrHashInvalid reports a stored hash made with parameters the hasher
 	// does not run, neither its Params nor one of its Previous sets, so it
 	// never verifies.
@@ -139,7 +140,8 @@ type HasherConfig struct {
 // NewHasher builds a Hasher. It refuses non-zero Params or a Previous set
 // that fail [Argon2Params.Validate], more than two Previous sets, a set
 // listed twice or equal to Params, a negative Wait, and a Budget smaller
-// than a verification's share with [ErrHashBudgetTooSmall].
+// than two verifications' shares of its largest Hasher, this one included,
+// with [ErrHashBudgetTooSmall].
 func NewHasher(cfg HasherConfig) (*Hasher, error) {
 	if cfg.Params == (Argon2Params{}) {
 		cfg.Params = DefaultArgon2Params()
@@ -158,8 +160,8 @@ func NewHasher(cfg HasherConfig) (*Hasher, error) {
 	if cfg.Budget == nil {
 		cfg.Budget, _ = NewHashBudget(4 * share) // share is positive once Validate passed
 	}
-	if share > cfg.Budget.Capacity() {
-		return nil, fmt.Errorf("%w: one verification needs %d bytes, the budget holds %d", ErrHashBudgetTooSmall, share, cfg.Budget.Capacity())
+	if err := cfg.Budget.protect(share); err != nil {
+		return nil, err
 	}
 	return &Hasher{
 		budget: cfg.Budget, derive: argon2.IDKey, schedule: schedule, params: cfg.Params,
@@ -194,6 +196,11 @@ func (h *Hasher) Hash(ctx context.Context, password string) (Hash, error) {
 		return Hash{}, err
 	}
 	defer h.budget.release(h.cost)
+	return h.phc(password), nil
+}
+
+// phc derives password, NFC-normalised, at Params with a fresh salt.
+func (h *Hasher) phc(password string) Hash {
 	salt := make([]byte, h.params.SaltLength)
 	rand.Read(salt) // never returns an error (Go 1.24+); it crashes instead
 	p := phcParams{
@@ -201,7 +208,7 @@ func (h *Hasher) Hash(ctx context.Context, password string) (Hash, error) {
 		key:    h.derive([]byte(norm.NFC.String(password)), salt, h.params.Iterations, h.params.Memory, h.params.Parallelism, h.params.KeyLength),
 		params: h.params,
 	}
-	return NewHash(p.format()), nil
+	return NewHash(p.format())
 }
 
 // Verify is [Hasher.Reserve] followed by [HashPermit.Verify], and returns
@@ -233,13 +240,50 @@ func (h *Hasher) Reserve(ctx context.Context) (*HashPermit, error) {
 	return &HashPermit{h: h, used: new(atomic.Bool)}, nil
 }
 
+// ReserveAnonymous is Reserve for work no proof backs: a sign-in from a
+// browser the account does not know, a public registration. It never
+// waits. It takes the share only while the anonymous permits on the budget
+// leave one verification's share of its largest Hasher free for every other
+// permit, and no Reserve or Hash is waiting; otherwise, or once ctx has
+// ended, it returns [ErrHashBusy] at once.
+func (h *Hasher) ReserveAnonymous(ctx context.Context) (*HashPermit, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrHashBusy, err)
+	}
+	if !h.budget.tryAnonymous(h.share) {
+		return nil, ErrHashBusy
+	}
+	return &HashPermit{h: h, used: new(atomic.Bool), anonymous: true}, nil
+}
+
 // HashPermit is one verification's share of a [HashBudget], the largest
-// HashCost of its hasher's sets, from [Hasher.Reserve]. It is used once, by
-// Verify or Release. The zero value is not usable. Its used flag is held by
-// pointer, so a copied permit shares it and the share is returned once.
+// HashCost of its hasher's sets, from [Hasher.Reserve] or
+// [Hasher.ReserveAnonymous]. It is used once, by Verify, Hash or Release.
+// The zero value is not usable. Its used flag is held by pointer, so a
+// copied permit shares it and the share is returned once.
 type HashPermit struct {
-	h    *Hasher
-	used *atomic.Bool
+	h         *Hasher
+	used      *atomic.Bool
+	anonymous bool
+}
+
+// release returns the permit's share to its budget.
+func (p *HashPermit) release() {
+	if p.anonymous {
+		p.h.budget.releaseAnonymous(p.h.share)
+		return
+	}
+	p.h.budget.release(p.h.share)
+}
+
+// Hash is [Hasher.Hash] under the permit's share, which it then releases;
+// on a used permit it derives nothing and returns an error.
+func (p *HashPermit) Hash(password string) (Hash, error) {
+	if p.used.Swap(true) {
+		return Hash{}, errPermitUsed
+	}
+	defer p.release()
+	return p.h.phc(password), nil
 }
 
 // Verify derives at Params, then at each Previous set, under the permit's
@@ -255,7 +299,7 @@ func (p *HashPermit) Verify(password string, encoded Hash) (ok, needsRehash bool
 		return false, false, errPermitUsed
 	}
 	h := p.h
-	defer h.budget.release(h.share)
+	defer p.release()
 	stored, parseErr := parsePHC(encoded.Reveal())
 	text := []byte(norm.NFC.String(password))
 	listed := false
@@ -281,6 +325,6 @@ func (p *HashPermit) Verify(password string, encoded Hash) (ok, needsRehash bool
 // nothing.
 func (p *HashPermit) Release() {
 	if !p.used.Swap(true) {
-		p.h.budget.release(p.h.share)
+		p.release()
 	}
 }

@@ -9,32 +9,42 @@ import (
 
 // nameAttempt is a password sign-in's admission on canonical, in the order
 // docs/configuration.md "Rate limiter" gives: a known browser (knownBrowser)
-// is keyed on its user, reading no typed name before admission; any other
-// request goes on as a new device, cookie set aside: the IP check, the
-// name's one user read and a key on that user's ID or on the name. It
-// answers the user's ID, 0 for none. A full account window is masked (rule
-// 1.7): the IP's slot alone, then a wrong password's answer after the same
-// work; a full IP answers its own.
-func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device access.Secret, canonical string) (res *ratelimit.Reservation, userID int64, err error) {
+// is keyed on its user without reading the typed name; any other request
+// goes on as a new device, its cookie set aside, through the IP check, the
+// anonymous hash permit and the name's one user read. A full account window
+// is masked (rule 1.7). It answers the user's ID, 0 for none, and a new
+// device's anonymous permit, which the caller releases.
+func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device access.Secret, canonical string) (res *ratelimit.Reservation, userID int64, anonymous hashPermit, err error) {
 	u, err := s.knownBrowser(ctx, device, canonical)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
+	var held hashPermit
 	if u == nil {
 		device = access.Secret{}
 		if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
-			return nil, 0, ipErr
+			return nil, 0, nil, ipErr
 		}
+		if held, err = s.hasher.ReserveAnonymous(ctx); err != nil {
+			return nil, 0, nil, err
+		}
+		defer func() {
+			if anonymous == nil { // not handed over: an error, or a panic
+				held.Release()
+			}
+		}()
 		if u, _, err = userByName(ctx, s.store, canonical); err != nil {
-			return nil, 0, storeErr(err)
+			return nil, 0, nil, storeErr(err)
 		}
 	}
 	key := ratelimit.NameKey(canonical)
 	if u != nil {
 		key, userID = ratelimit.UserKey(u.ID), u.ID
 	}
-	res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device, MaskAccountLimit: true})
-	return res, userID, err
+	if res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device, MaskAccountLimit: true}); err != nil {
+		return res, userID, nil, err
+	}
+	return res, userID, held, nil
 }
 
 // knownBrowser is the user device was sealed for when KnownBrowser admits it
@@ -80,10 +90,14 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		reenabled bool
 		temporary access.TemporaryPassword
 		unlock    func()
+		anonymous hashPermit
 	)
 	defer func() {
 		if unlock != nil {
 			unlock()
+		}
+		if anonymous != nil {
+			anonymous.Release()
 		}
 	}()
 	return s.signIn(ctx, r, c, &sessionOp{
@@ -95,12 +109,13 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 				return nameErr
 			},
 			limit: func() (res *ratelimit.Reservation, err error) {
-				res, userID, err = s.nameAttempt(ctx, ratelimit.IPKey(c.IP()), c.Device, canonical)
+				res, userID, anonymous, err = s.nameAttempt(ctx, ratelimit.IPKey(c.IP()), c.Device, canonical)
 				return res, err
 			},
 		},
 		prepare: func(res *ratelimit.Reservation) error {
 			a = s.newAttempt(res, userID, canonical)
+			a.anonymous = anonymous
 			var lockErr error
 			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {
 				return busy(lockErr)

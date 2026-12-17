@@ -40,6 +40,12 @@ func (h *heldHasher) Reserve(ctx context.Context) (account.HashPermit, error) {
 	return h.inner.Reserve(ctx)
 }
 
+// ReserveAnonymous passes through: the flows these tests hold hash in the
+// protected share.
+func (h *heldHasher) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
+	return h.inner.ReserveAnonymous(ctx)
+}
+
 // heldFixture is newSF over a heldHasher, with edit applied to the Config.
 func heldFixture(t *testing.T, r account.Rules, edit func(*account.Config)) (*sfFixture, *heldHasher) {
 	t.Helper()

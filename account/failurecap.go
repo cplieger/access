@@ -17,11 +17,13 @@ import (
 type hashing interface {
 	Hash(ctx context.Context, password string) (access.Hash, error)
 	Reserve(ctx context.Context) (hashPermit, error)
+	ReserveAnonymous(ctx context.Context) (hashPermit, error)
 }
 
-// hashPermit is the part of *access.HashPermit the counted path calls.
+// hashPermit is the part of *access.HashPermit the operations call.
 type hashPermit interface {
 	Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error)
+	Hash(password string) (access.Hash, error)
 	Release()
 }
 
@@ -29,11 +31,34 @@ type hashPermit interface {
 type hasherOf struct{ *access.Hasher }
 
 func (h hasherOf) Reserve(ctx context.Context) (hashPermit, error) {
-	p, err := h.Hasher.Reserve(ctx)
+	return permitOf(h.Hasher.Reserve(ctx))
+}
+
+func (h hasherOf) ReserveAnonymous(ctx context.Context) (hashPermit, error) {
+	return permitOf(h.Hasher.ReserveAnonymous(ctx))
+}
+
+// permitOf is a reservation's answer as a hashPermit: on an error, a nil
+// interface, which a nil *access.HashPermit in it would not be.
+func permitOf(p *access.HashPermit, err error) (hashPermit, error) {
 	if err != nil {
-		return nil, err // a nil *access.HashPermit in the interface would not be nil
+		return nil, err
 	}
 	return p, nil
+}
+
+// hashFor hashes password in the hasher's anonymous share when anonymous,
+// for work no proof backs (a public registration, a setup no setup token
+// guards), which refuses at once when that share is full; else as Hash.
+func (s *Service) hashFor(ctx context.Context, anonymous bool, password string) (access.Hash, error) {
+	if !anonymous {
+		return s.hasher.Hash(ctx, password)
+	}
+	permit, err := s.hasher.ReserveAnonymous(ctx)
+	if err != nil {
+		return access.Hash{}, err
+	}
+	return permit.Hash(password)
 }
 
 // untrustedRetry is the Retry-After of a refusal for a spent allowance: the
@@ -47,10 +72,14 @@ const untrustedRetry = time.Second
 type passwordAttempt struct {
 	// user is the name's user as the count Update read it; nil when no user
 	// has the name.
-	user     *access.User
-	res      *ratelimit.Reservation
-	verified access.Hash // the stored hash the comparison verified
-	rehash   access.Hash // the new hash at the hasher's parameters; zero for none
+	user *access.User
+	res  *ratelimit.Reservation
+	// anonymous is the anonymous hash permit nameAttempt took for a new
+	// device's sign-in, which the comparison verifies under; nil for a known
+	// browser and every other check.
+	anonymous hashPermit
+	verified  access.Hash // the stored hash the comparison verified
+	rehash    access.Hash // the new hash at the hasher's parameters; zero for none
 	// lockedAt is the LockedAt this attempt's own count set; zero when its
 	// count set no lock.
 	lockedAt time.Time
@@ -90,7 +119,7 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 // when the store holds none of it (the standard's rule 12.2), Fail once the
 // store may hold it.
 func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
-	permit, err := s.admitCount(ctx, a.res, slot)
+	permit, err := s.admitCount(ctx, a.res, slot, a.anonymous)
 	if err != nil {
 		return err
 	}
@@ -216,11 +245,14 @@ func (h *countHold) refund() {
 // admitCount takes a hash permit, then an allowance slot when slot is set,
 // refusing before anything is written. Only a ctx that is still live
 // once both are held keeps them.
-func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool) (*countHold, error) {
-	permit, err := s.hasher.Reserve(ctx)
-	if err != nil {
-		res.Cancel()
-		return nil, err
+func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool, held hashPermit) (*countHold, error) {
+	permit := held
+	if permit == nil {
+		var err error
+		if permit, err = s.hasher.Reserve(ctx); err != nil {
+			res.Cancel()
+			return nil, err
+		}
 	}
 	h := &countHold{hashPermit: permit, allowance: s.allowance, slot: slot}
 	if slot {

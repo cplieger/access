@@ -55,12 +55,12 @@ var localClient = account.Client{
 	Secure:    true,
 }
 
-// busyHasher is a Hasher whose whole budget a held permit takes: every Hash
+// busyHasher is a Hasher whose whole budget held permits take: every Hash
 // it is asked for returns access.ErrHashBusy after a 1 ms wait, so an
 // operation that returns any other error hashed nothing.
 func busyHasher(t *testing.T) *access.Hasher {
 	t.Helper()
-	budget, err := access.NewHashBudget(access.HashCost(access.DefaultArgon2Params()))
+	budget, err := access.NewHashBudget(2 * access.HashCost(access.DefaultArgon2Params()))
 	if err != nil {
 		t.Fatalf("NewHashBudget: %v", err)
 	}
@@ -68,11 +68,13 @@ func busyHasher(t *testing.T) *access.Hasher {
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
-	permit, err := h.Reserve(t.Context())
-	if err != nil {
-		t.Fatalf("Reserve: %v", err)
+	for range 2 {
+		permit, err := h.Reserve(t.Context())
+		if err != nil {
+			t.Fatalf("Reserve: %v", err)
+		}
+		t.Cleanup(permit.Release)
 	}
-	t.Cleanup(permit.Release)
 	return h
 }
 
@@ -267,11 +269,16 @@ func sameClient(a, b account.Client) bool {
 	return a.ClientAddr == b.ClientAddr && a.Host == b.Host && a.UserAgent == b.UserAgent && a.Device.Reveal() == b.Device.Reveal()
 }
 
-// patientHasher waits out a full hash budget, so concurrent setups on a
-// loaded host race on the user count and the token, never on ErrHashBusy.
+// patientHasher waits out a full hash budget, and its anonymous share holds
+// TestConcurrentSetups' six, so concurrent setups on a loaded host race on
+// the user count and the token, never on ErrHashBusy.
 func patientHasher(t *testing.T) func(*account.Config) {
 	t.Helper()
-	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Wait: time.Minute})
+	budget, err := access.NewHashBudget(7 * access.HashCost(fastParams))
+	if err != nil {
+		t.Fatalf("NewHashBudget: %v", err)
+	}
+	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Budget: budget, Wait: time.Minute})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}

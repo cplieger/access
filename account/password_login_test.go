@@ -27,10 +27,11 @@ func isHexName(s string) bool {
 	return len(s) == 64 && err == nil
 }
 
-// oneShare is a budget that admits one derivation at fastParams.
-func oneShare(t *testing.T) *access.HashBudget {
+// twoShares is the smallest budget a Hasher at fastParams takes: two
+// verifications' shares.
+func twoShares(t *testing.T) *access.HashBudget {
 	t.Helper()
-	b, err := access.NewHashBudget(access.HashCost(fastParams))
+	b, err := access.NewHashBudget(2 * access.HashCost(fastParams))
 	if err != nil {
 		t.Fatalf("NewHashBudget: %v", err)
 	}
@@ -406,15 +407,23 @@ func TestCorrectHundredth(t *testing.T) {
 func TestBusyAndCancelledWriteNothing(t *testing.T) {
 	t.Parallel()
 	hold := func(t *testing.T, p *pwFixture) func() {
-		permit, err := p.hasher.Reserve(t.Context())
-		if err != nil {
-			t.Fatalf("Reserve: %v", err)
+		var held []*access.HashPermit
+		for range 2 {
+			permit, err := p.hasher.Reserve(t.Context())
+			if err != nil {
+				t.Fatalf("Reserve: %v", err)
+			}
+			held = append(held, permit)
 		}
-		return permit.Release
+		return func() {
+			for _, permit := range held {
+				permit.Release()
+			}
+		}
 	}
 	t.Run("one_ip_one_name", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{budget: oneShare(t), wait: time.Millisecond, limiter: func(c *ratelimit.Config) {
+		p := newPW(t, pwOptions{budget: twoShares(t), wait: time.Millisecond, limiter: func(c *ratelimit.Config) {
 			d := ratelimit.DefaultConfig()
 			c.IP, c.Account, c.Device = d.IP, d.Account, d.Device
 		}})
@@ -443,7 +452,7 @@ func TestBusyAndCancelledWriteNothing(t *testing.T) {
 	})
 	t.Run("allowance_stays_full", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{budget: oneShare(t), wait: time.Millisecond})
+		p := newPW(t, pwOptions{budget: twoShares(t), wait: time.Millisecond})
 		release := hold(t, p)
 		cancelled, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -554,7 +563,7 @@ func TestCountUpdateFails(t *testing.T) {
 		t.Run(fmt.Sprintf("user_found_%t", found), func(t *testing.T) {
 			t.Parallel()
 			fs := newFaultStore()
-			p := newPW(t, pwOptions{store: fs, budget: oneShare(t), wait: time.Millisecond, limiter: ipLimit(1)})
+			p := newPW(t, pwOptions{store: fs, budget: twoShares(t), wait: time.Millisecond, limiter: ipLimit(1)})
 			name := "nobody"
 			if found {
 				name = "alice"
@@ -575,17 +584,23 @@ func TestCountUpdateFails(t *testing.T) {
 			if rec, _ := record(t, p.mem, p.svc, name, false); rec.Count != 5 {
 				t.Errorf("record count = %d, want 5, unchanged", rec.Count)
 			}
-			permit, err := p.hasher.Reserve(t.Context())
-			if err != nil {
-				t.Fatalf("Reserve after the failed attempt = %v: its permit was not released", err)
+			var held []*access.HashPermit
+			for range 2 {
+				permit, err := p.hasher.Reserve(t.Context())
+				if err != nil {
+					t.Fatalf("Reserve after the failed attempt = %v: its permit was not released", err)
+				}
+				held = append(held, permit)
 			}
-			permit.Release()
+			for _, permit := range held {
+				permit.Release()
+			}
 			if got := account.AllowanceUsed(p.svc); got != 0 {
 				t.Errorf("untrusted slots taken = %d, want 0: an attempt the store could not count spends none", got)
 			}
 			// The standard's rule 12.2: an attempt the store could not count
 			// is no failed sign-in, so the IP limit's one attempt is still free.
-			_, err = p.login(t.Context(), localClient, name, wrongPassword)
+			_, err := p.login(t.Context(), localClient, name, wrongPassword)
 			if !errors.Is(err, account.ErrInvalidCredentials) {
 				t.Errorf("next attempt = %v, want ErrInvalidCredentials: the uncounted attempt released its reservation", err)
 			}
@@ -725,7 +740,7 @@ func TestRehashOnSignIn(t *testing.T) {
 		u, old := seed(t, p)
 		var held []*access.HashPermit
 		hk.arm(func(ctx context.Context) {
-			for range 4 {
+			for range fixtureShares {
 				permit, err := p.hasher.Reserve(ctx)
 				if err != nil {
 					t.Errorf("Reserve: %v", err)
@@ -843,7 +858,8 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 			if grouped {
 				fs.group(10 * time.Millisecond)
 			}
-			p := newPW(t, pwOptions{store: fs, wait: 10 * time.Minute})
+			queued := account.Hooks{WrapHasher: func(h account.Hashing) account.Hashing { return queueAnonymous{h} }}
+			p := newPW(t, pwOptions{store: fs, hooks: queued, wait: 10 * time.Minute})
 			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			published := fs.published.Load()
 			answered := make([]int64, attempts)

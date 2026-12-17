@@ -81,7 +81,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}
-	permit, err := s.admitCount(ctx, res, !res.Trusted())
+	permit, err := s.admitCount(ctx, res, !res.Trusted(), nil)
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}
@@ -291,7 +291,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		},
 		prepare: func(*ratelimit.Reservation) error {
 			var drawErr error
-			drawn, drawErr = s.prepareRecoveryCode(ctx)
+			drawn, drawErr = s.prepareRecoveryCode(ctx, entry.anonymousDraft())
 			return drawErr
 		},
 		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
@@ -524,7 +524,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			if cred, prepErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now()); prepErr != nil {
 				return prepErr
 			}
-			drawn, prepErr = s.prepareRecoveryCode(ctx)
+			drawn, prepErr = s.prepareRecoveryCode(ctx, entry.anonymousDraft())
 			return prepErr
 		},
 		in:   func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },

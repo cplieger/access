@@ -15,11 +15,24 @@ type draftOf struct {
 	choice []byte    // a setup's SetupPassword.Choice
 }
 
+// anonymous reports whether anyone may start d's creation, a public
+// registration or a setup no setup token guards, so its hashes are work no
+// proof backs.
+func (d *draftOf) anonymous() bool {
+	return d.via == ViaRegistration || d.via == ViaSetup && d.token.IsZero()
+}
+
 // newAccount is the enabled user a setup, an invite or a registration
 // creates for username, with a fresh WebAuthn handle.
 func (s *Service) newAccount(username string, role access.Role) access.User {
 	now := s.now()
 	return access.User{Username: username, Role: role, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
+}
+
+// anonymousDraft reports whether entry is a draft anyone may start
+// (draftOf.anonymous).
+func (entry *pending) anonymousDraft() bool {
+	return entry.ticket.draft != nil && entry.ticket.draft.anonymous()
 }
 
 // passwordDraft is a password setup's, invite acceptance's or
@@ -52,7 +65,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	if err != nil {
 		return LoginResult{}, err
 	}
-	hash, err := s.hasher.Hash(ctx, password.Reveal())
+	hash, err := s.hashFor(ctx, d.anonymous(), password.Reveal())
 	res.Cancel()
 	if err != nil {
 		return LoginResult{}, err

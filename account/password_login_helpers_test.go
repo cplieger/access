@@ -41,7 +41,7 @@ type pwFixture struct {
 
 type pwOptions struct {
 	options
-	budget  *access.HashBudget      // nil: four derivations
+	budget  *access.HashBudget      // nil: fixtureShares derivations
 	limiter func(*ratelimit.Config) // edits the permissive config
 	wait    time.Duration           // the hasher's budget wait; 0: a minute, so a loaded host never busies failN
 	// previous lists olderParams in the hasher's Previous, so a hash made
@@ -49,12 +49,17 @@ type pwOptions struct {
 	previous bool
 }
 
+// fixtureShares is the shares newPW's default budget holds: eight
+// anonymous ones, for failN's eight workers, since an anonymous permit
+// never waits, and the reserve.
+const fixtureShares = 9
+
 func newPW(t testing.TB, o pwOptions) *pwFixture {
 	t.Helper()
 	budget := o.budget
 	if budget == nil {
 		var err error
-		if budget, err = access.NewHashBudget(4 * access.HashCost(fastParams)); err != nil {
+		if budget, err = access.NewHashBudget(fixtureShares * access.HashCost(fastParams)); err != nil {
 			t.Fatalf("NewHashBudget: %v", err)
 		}
 	}
@@ -118,14 +123,25 @@ func ipLimit(n int) func(*ratelimit.Config) {
 	return func(c *ratelimit.Config) { c.IP = ratelimit.Rate{Limit: n, Window: time.Hour} }
 }
 
+// queueAnonymous makes a Hashing's anonymous permits wait as protected ones
+// do, for a test of more concurrent new devices than a budget's anonymous
+// share holds whose subject is not that share.
+type queueAnonymous struct{ account.Hashing }
+
+func (h queueAnonymous) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
+	return h.Reserve(ctx)
+}
+
 // countingHasher records what the Service asks of its Hasher: the hash each
-// permit's Verify compared, and each Hash that derived.
+// permit's Verify compared, each Hash that derived, by the hasher or under
+// a permit, and the permits reserved, anonymous ones also in anonymous.
 type countingHasher struct {
-	inner    account.Hashing
-	compared []access.Hash
-	mu       sync.Mutex
-	reserved atomic.Int64
-	hashed   atomic.Int64
+	inner     account.Hashing
+	compared  []access.Hash
+	mu        sync.Mutex
+	reserved  atomic.Int64
+	anonymous atomic.Int64
+	hashed    atomic.Int64
 }
 
 func (h *countingHasher) Hash(ctx context.Context, password string) (access.Hash, error) {
@@ -142,6 +158,16 @@ func (h *countingHasher) Reserve(ctx context.Context) (account.HashPermit, error
 		return nil, err
 	}
 	h.reserved.Add(1)
+	return &countingPermit{HashPermit: p, h: h}, nil
+}
+
+func (h *countingHasher) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
+	p, err := h.inner.ReserveAnonymous(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.reserved.Add(1)
+	h.anonymous.Add(1)
 	return &countingPermit{HashPermit: p, h: h}, nil
 }
 
@@ -166,6 +192,14 @@ func (h *countingHasher) zeroCompared() int {
 type countingPermit struct {
 	account.HashPermit
 	h *countingHasher
+}
+
+func (p *countingPermit) Hash(password string) (access.Hash, error) {
+	out, err := p.HashPermit.Hash(password)
+	if err == nil {
+		p.h.hashed.Add(1)
+	}
+	return out, err
 }
 
 func (p *countingPermit) Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error) {

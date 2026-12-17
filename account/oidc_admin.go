@@ -105,7 +105,7 @@ type adminLinkVerify struct {
 // the lock, a rename meanwhile, is a wrong secret after the same compare,
 // as at a password sign-in.
 func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, v *adminLinkVerify, canonical string, locked int64, secret access.Secret) error {
-	permit, err := s.admitCount(ctx, res, !res.Trusted())
+	permit, err := s.admitCount(ctx, res, !res.Trusted(), nil)
 	if err != nil {
 		return err
 	}

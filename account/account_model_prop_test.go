@@ -71,7 +71,15 @@ func (modelHasher) Hash(_ context.Context, password string) (access.Hash, error)
 
 func (modelHasher) Reserve(context.Context) (account.HashPermit, error) { return modelPermit{}, nil }
 
+func (modelHasher) ReserveAnonymous(context.Context) (account.HashPermit, error) {
+	return modelPermit{}, nil
+}
+
 type modelPermit struct{}
+
+func (modelPermit) Hash(password string) (access.Hash, error) {
+	return modelHasher{}.Hash(context.Background(), password)
+}
 
 func (modelPermit) Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error) {
 	stored := encoded.Reveal()

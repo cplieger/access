@@ -52,7 +52,7 @@ func updates(s *faultStore) int {
 // holdBudget takes every share of p's hash budget until the test ends.
 func (p *pwFixture) holdBudget(t *testing.T) {
 	t.Helper()
-	for range 4 {
+	for range fixtureShares {
 		permit, err := p.hasher.Reserve(t.Context())
 		if err != nil {
 			t.Fatalf("Reserve: %v", err)

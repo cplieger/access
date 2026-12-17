@@ -45,11 +45,12 @@ type issuable struct {
 }
 
 // prepareRecoveryCode draws and hashes a recovery code with the password
-// hasher, so it is stored only as its salted hash; the hasher's
-// access.ErrHashBusy is returned as it is.
-func (s *Service) prepareRecoveryCode(ctx context.Context) (issuable, error) {
+// hasher, in its anonymous share when anonymous (hashFor), so it is stored
+// only as its salted hash; the hasher's access.ErrHashBusy is returned as
+// it is.
+func (s *Service) prepareRecoveryCode(ctx context.Context, anonymous bool) (issuable, error) {
 	shown, canonical := newRecoveryCode()
-	hash, err := s.hasher.Hash(ctx, canonical)
+	hash, err := s.hashFor(ctx, anonymous, canonical)
 	if err != nil {
 		return issuable{}, err
 	}
@@ -73,7 +74,7 @@ func (s *Service) issuingChange(ctx context.Context, o origin, drawFirst bool, f
 			return err
 		}
 	}
-	code, err := s.prepareRecoveryCode(ctx)
+	code, err := s.prepareRecoveryCode(ctx, false)
 	if err != nil {
 		return err
 	}
@@ -138,7 +139,7 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if _, found, readErr := s.store.RecoveryCodeByUserID(ctx, u.ID); readErr != nil || !found {
 		return access.Secret{}, answer(foundOr(readErr, found))
 	}
-	code, err := s.prepareRecoveryCode(ctx)
+	code, err := s.prepareRecoveryCode(ctx, false)
 	if err != nil {
 		return access.Secret{}, err
 	}

@@ -18,7 +18,7 @@ The OIDC flow cookie, the pending-link cookie and the trusted-device cookie are 
 
 ## Passwords
 
-`Hasher.Hash` hashes a password with Argon2id and returns its PHC string as an `access.Hash`. `Hasher.Verify` checks a password against a stored hash and also reports whether the hash was made with other parameters, and `Hasher.NeedsRehash` reports that alone. `Hash` and `Verify` wait for room in the hasher's `HashBudget`, which bounds the memory all Argon2 work sharing it holds at once, and return `ErrHashBusy` when none comes in time.
+`Hasher.Hash` hashes a password with Argon2id and returns its PHC string as an `access.Hash`. `Hasher.Verify` checks a password against a stored hash and also reports whether the hash was made with other parameters, and `Hasher.NeedsRehash` reports that alone. `Hash` and `Verify` wait for room in the hasher's `HashBudget`, which bounds the memory all Argon2 work sharing it holds at once, and return `ErrHashBusy` when none comes in time. `Hasher.ReserveAnonymous` takes a share for work no proof backs without waiting, and always leaves one verification's share free.
 
 When the username does not exist, verify the password against the zero `access.Hash`. That runs the hasher's derivations and fails, so an unknown username takes as long to refuse as a wrong password, whichever listed parameter set your stored hashes were made with ([Password hasher](configuration.md#password-hasher)).
 
