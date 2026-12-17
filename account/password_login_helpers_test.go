@@ -123,15 +123,6 @@ func ipLimit(n int) func(*ratelimit.Config) {
 	return func(c *ratelimit.Config) { c.IP = ratelimit.Rate{Limit: n, Window: time.Hour} }
 }
 
-// queueAnonymous makes a Hashing's anonymous permits wait as protected ones
-// do, for a test of more concurrent new devices than a budget's anonymous
-// share holds whose subject is not that share.
-type queueAnonymous struct{ account.Hashing }
-
-func (h queueAnonymous) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
-	return h.Reserve(ctx)
-}
-
 // countingHasher records what the Service asks of its Hasher: the hash each
 // permit's Verify compared, each Hash that derived, by the hasher or under
 // a permit, and the permits reserved, anonymous ones also in anonymous.

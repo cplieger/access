@@ -16,7 +16,8 @@ import (
 // reporting the count Update's share of each attempt's time and the durable
 // commits per attempt, on the MemStore and on a store grouping concurrent
 // Updates behind bbolt's default 10 ms batch delay
-// (go.etcd.io/bbolt@v1.5.0/db.go:198).
+// (go.etcd.io/bbolt@v1.5.0/db.go:198). Its budget holds a share for each
+// caller goroutine and the reserve, since a new device's permit never waits.
 func BenchmarkCountCommit(b *testing.B) {
 	for _, grouped := range []bool{false, true} {
 		for _, callers := range []int{1, 16} {
@@ -25,7 +26,15 @@ func BenchmarkCountCommit(b *testing.B) {
 				if grouped {
 					fs.group(10 * time.Millisecond)
 				}
-				p := newPW(b, pwOptions{store: fs, wait: 10 * time.Minute})
+				workers := callers
+				if callers > 1 {
+					workers = max(1, callers/runtime.GOMAXPROCS(0)) * runtime.GOMAXPROCS(0)
+				}
+				budget, err := access.NewHashBudget(int64(workers+1) * access.HashCost(fastParams))
+				if err != nil {
+					b.Fatalf("NewHashBudget: %v", err)
+				}
+				p := newPW(b, pwOptions{store: fs, budget: budget})
 				passwordUser(b, p.mem, p.hasher, "alice", goodPassword)
 				attempt := func(i int) time.Duration {
 					start := time.Now()

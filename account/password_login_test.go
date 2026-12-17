@@ -858,11 +858,11 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 			if grouped {
 				fs.group(10 * time.Millisecond)
 			}
-			queued := account.Hooks{WrapHasher: func(h account.Hashing) account.Hashing { return queueAnonymous{h} }}
-			p := newPW(t, pwOptions{store: fs, hooks: queued, wait: 10 * time.Minute})
+			p := newPW(t, pwOptions{store: fs})
 			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			published := fs.published.Load()
 			answered := make([]int64, attempts)
+			gate := make(chan struct{}, fixtureShares-1) // the anonymous share, which never waits
 			var wg sync.WaitGroup
 			for i := range attempts {
 				name := "alice"
@@ -870,6 +870,8 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 					name = fmt.Sprintf("ghost%d", i%(2*ghosts)/2)
 				}
 				wg.Go(func() {
+					gate <- struct{}{}
+					defer func() { <-gate }()
 					ctx := context.WithValue(t.Context(), attemptKey{}, i)
 					_, err := p.login(ctx, clientAt(i), name, wrongPassword)
 					answered[i] = fs.mark()
