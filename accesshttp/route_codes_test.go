@@ -398,3 +398,29 @@ func redirectedCode(t *testing.T, w *httptest.ResponseRecorder) access.Code {
 	}
 	return access.Code(loc.Query().Get(markerError))
 }
+
+// TestPasskeyFinishCorruptStoredKey pins that a stored passkey key that no
+// longer parses answers 503 accounts_unavailable, the backend fault it is,
+// with no contract-break log.
+func TestPasskeyFinishCorruptStoredKey(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, passkeys)
+	r := e.loginFinish(t, func(*accesstest.PasskeyDevice) {
+		u := e.user(t, "alice")
+		creds, err := e.mem.PasskeysByUserID(t.Context(), u.ID)
+		if err != nil || len(creds) != 1 {
+			t.Fatalf("PasskeysByUserID = %d, %v", len(creds), err)
+		}
+		c := creds[0]
+		if err := e.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: c.ID, UserID: u.ID}); err != nil {
+			t.Fatalf("DeletePasskey: %v", err)
+		}
+		c.ID, c.PublicKey = 0, []byte{0xa0} // an empty COSE map: no kty
+		if err := e.mem.CreatePasskey(t.Context(), &c); err != nil {
+			t.Fatalf("CreatePasskey: %v", err)
+		}
+	})
+	if got, breaks := e.answer(t, e.route(t, "authLoginPasskeyFinish"), r); got != access.CodeAccountsUnavailable || breaks != 0 {
+		t.Errorf("a corrupt stored key answered %s with %d contract-break logs, want %s and none", got, breaks, access.CodeAccountsUnavailable)
+	}
+}

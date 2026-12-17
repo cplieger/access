@@ -401,9 +401,9 @@ func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 		}, want: access.ErrUnknownCredential},
 		{name: "the finder fails", edit: func(c *loginCase) { c.finder.err = errStore }, want: access.ErrAuthBackend},
 		{name: "not found beside an account", edit: func(c *loginCase) { c.finder.lookup = lookupNotFound }, want: access.ErrUnknownCredential},
-		{name: "found with no account", edit: func(c *loginCase) { c.finder.lookup = lookupNoAccount }, want: access.ErrUnknownCredential},
-		{name: "found as another account", edit: func(c *loginCase) { c.finder.lookup = lookupOtherAccount }, want: errAssertionUser},
-		{name: "found as another record", edit: func(c *loginCase) { c.finder.lookup = lookupOtherRecord }, want: access.ErrUnknownCredential},
+		{name: "found with no account", edit: func(c *loginCase) { c.finder.lookup = lookupNoAccount }, want: errFinderAnswer},
+		{name: "found as another account", edit: func(c *loginCase) { c.finder.lookup = lookupOtherAccount }, want: errFinderAnswer},
+		{name: "found as another record", edit: func(c *loginCase) { c.finder.lookup = lookupOtherRecord }, want: errFinderAnswer},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -411,7 +411,7 @@ func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 			c.edit(lc)
 			a, err := lc.finish(t)
 			wantNoLogin(t, a, err, c.want)
-			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(err, errStore) {
+			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(c.want, errFinderAnswer) && !errors.Is(err, errStore) {
 				t.Errorf("finish = %v, want it to wrap the finder's error", err)
 			}
 			if errors.Is(c.want, access.ErrUnknownCredential) && errors.Is(err, access.ErrAuthBackend) {
