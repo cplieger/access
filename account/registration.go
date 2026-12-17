@@ -62,7 +62,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		},
 		in: func(tx Tx) (*access.User, error) {
 			user := base
-			return &user, s.registrantIn(ctx, tx, r, &user)
+			return &user, registrantIn(ctx, tx, r, &user)
 		},
 		announce: announceCreated,
 	})
@@ -217,14 +217,14 @@ func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *ac
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Role: u.Role}); err != nil {
 		return refuse(err)
 	}
-	return s.registrantIn(ctx, tx, r, u)
+	return registrantIn(ctx, tx, r, u)
 }
 
 // registrantIn creates u, a registration's regular account, inside tx under
 // the operation's r, re-checking the stored state its checks read: refused
 // before owner setup, under the stored mode SSOOnly and at the waiting cap.
 // Under RegistrationApproval u is created disabled and waiting for approval.
-func (s *Service) registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if err := ownerSetUp(ctx, tx); err != nil {
 		return err
 	}

@@ -119,7 +119,7 @@ func (s *Service) stepUpMethods(ctx context.Context, tx Tx, r opRules, c Client,
 		method access.Method
 	}{
 		{method: access.MethodPassword, admit: func() error { return s.passwordStepUp(ctx, tx, r, c, u) }},
-		{method: access.MethodPasskey, admit: func() error { _, err := s.passkeyStepUp(ctx, tx, &r, u, pageOrigin(c)); return err }},
+		{method: access.MethodPasskey, admit: func() error { _, err := passkeyStepUp(ctx, tx, &r, u, pageOrigin(c)); return err }},
 		{method: access.MethodOIDC, admit: func() error { return oidcStepUp(&r, u) }},
 		{method: access.MethodTOTP, admit: func() error { return s.totpStepUp(ctx, tx, r, c, u) }},
 	}

@@ -15,16 +15,6 @@ import (
 	"github.com/cplieger/access/totp"
 )
 
-// theOrigin is origin parsed, as a ceremony's begin takes it.
-func theOrigin(t testing.TB) access.Origin {
-	t.Helper()
-	o, err := access.ParseOrigin(origin)
-	if err != nil {
-		t.Fatalf("ParseOrigin: %v", err)
-	}
-	return o
-}
-
 // giveTOTP stores a TOTP record for name, sealed as account seals one,
 // and returns its secret.
 func (w *world) giveTOTP(t testing.TB, name string) []byte {

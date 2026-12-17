@@ -251,7 +251,7 @@ func beforeCredential(c *call, err error, code access.Code) bool {
 // errors.Is and errors.As.
 type hookError struct{ err error }
 
-func (e *hookError) Error() string { return "accesshttp: the app's hook refused the request" }
+func (*hookError) Error() string { return "accesshttp: the app's hook refused the request" }
 
 func (e *hookError) Unwrap() error { return e.err }
 

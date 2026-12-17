@@ -278,7 +278,7 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, c Client, p access.Pri
 		return PendingCeremony{}, err
 	}
 	page := pageOrigin(c)
-	creds, err := s.passkeyStepUp(ctx, s.store, &r, u, page)
+	creds, err := passkeyStepUp(ctx, s.store, &r, u, page)
 	if err != nil {
 		return PendingCeremony{}, answer(err)
 	}
@@ -356,7 +356,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 // passkey under the relying party's ID (ErrNotFound) and page an origin the
 // relying party accepts (its *access.OriginError). It answers those passkeys,
 // or a refusal or a store error.
-func (s *Service) passkeyStepUp(ctx context.Context, tx Tx, r *opRules, u *access.User, page access.Origin) ([]access.PasskeyCredential, error) {
+func passkeyStepUp(ctx context.Context, tx Tx, r *opRules, u *access.User, page access.Origin) ([]access.PasskeyCredential, error) {
 	set, on := r.passkeyOps()
 	if !on {
 		return nil, refuse(ErrPasskeysUnavailable)
