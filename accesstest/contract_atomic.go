@@ -1,9 +1,11 @@
 package accesstest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -184,6 +186,7 @@ func (c *contract) update(t *testing.T) {
 	t.Run("nil_commits", c.updateCommit)
 	t.Run("reads_own_writes", c.updateReadsOwn)
 	t.Run("serialisable", c.updateSerialisable)
+	t.Run("failure_write_back", c.updateFailureWriteBack)
 	t.Run("rerun_keeps_last", c.updateRerun)
 	t.Run("grouped_commit", c.groupedCommit)
 }
@@ -328,6 +331,63 @@ func (c *contract) updateSerialisable(t *testing.T) {
 	if n, err := s.UserCount(ctx); err != nil || n != 1 {
 		t.Errorf("32 read-count-then-create Updates left (%d users, %v), want exactly 1", n, err)
 	}
+}
+
+// writeBackWait is how long updateFailureWriteBack's Update waits, after its
+// read, for a delete it started to finish: a store that orders the delete
+// after the Update makes it wait the whole time.
+const writeBackWait = 100 * time.Millisecond
+
+// updateFailureWriteBack: an Update that reads a failure record and writes
+// it back never undoes a delete committed after its read, by a single call
+// or another Update: the delete waits for it, or it runs again. A masked
+// sign-in writes its record back so, and a new password deletes it.
+func (c *contract) updateFailureWriteBack(t *testing.T) {
+	for _, how := range []string{"single_call", "update"} {
+		c.failureWriteBack(t, how)
+	}
+}
+
+// failureWriteBack is one updateFailureWriteBack pass, its delete made how.
+func (c *contract) failureWriteBack(t *testing.T, how string) {
+	s, ctx := c.store(t), t.Context()
+	ref := failureRef("rebound", access.MethodPassword, false)
+	if err := s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true, LockedAt: epoch}); err != nil {
+		t.Fatalf("PutAuthFailure: %v", err)
+	}
+	deleted := make(chan error, 1)
+	var once sync.Once
+	if err := s.Update(ctx, func(tx account.Tx) error {
+		rec, found, err := tx.AuthFailure(ctx, ref)
+		if err != nil || !found {
+			return err
+		}
+		once.Do(func() { go func() { deleted <- deleteFailure(ctx, s, ref, how) }() })
+		select {
+		case err := <-deleted:
+			deleted <- err
+		case <-time.After(writeBackWait):
+		}
+		return tx.PutAuthFailure(ctx, rec)
+	}); err != nil {
+		t.Fatalf("%s: the write-back Update: %v", how, err)
+	}
+	if err := <-deleted; err != nil {
+		t.Fatalf("%s: the delete: %v", how, err)
+	}
+	if rec, found, err := s.AuthFailure(ctx, ref); err != nil || found {
+		t.Errorf("%s: the record after a delete made while an Update held its read = (%+v, %t, %v), want it absent: the Update wrote back a read older than the delete", how, rec, found, err)
+	}
+}
+
+// deleteFailure deletes ref's name's records of its method, by a single
+// call or inside an Update, as how says.
+func deleteFailure(ctx context.Context, s account.Store, ref account.FailureRef, how string) error {
+	methods := []access.Method{ref.Method}
+	if how == "single_call" {
+		return s.DeleteAuthFailures(ctx, ref.Name, methods)
+	}
+	return s.Update(ctx, func(tx account.Tx) error { return tx.DeleteAuthFailures(ctx, ref.Name, methods) })
 }
 
 func (c *contract) updateRerun(t *testing.T) {

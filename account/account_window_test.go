@@ -16,7 +16,7 @@ import (
 // filled it, a sign-in on the name answers as one on a fresh name, the
 // right password included. It is ErrInvalidCredentials with no
 // *ratelimit.RefusedError, it takes the IP's slot as a failed attempt
-// does, and it counts nothing toward the lock.
+// does, and it adds nothing to the failure count.
 func TestAccountWindowAnswersAsWrongPassword(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{limiter: func(c *ratelimit.Config) {

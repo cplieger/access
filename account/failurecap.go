@@ -73,7 +73,7 @@ type passwordAttempt struct {
 	signIn, passwordOff    bool
 	liveTemp, viaTemporary bool
 	// limited marks a sign-in the account's window refused: its count
-	// writes the record back unchanged and its compare fails at full cost,
+	// writes the record back as read and its compare fails at full cost,
 	// so it answers as a wrong password after the same calls and never
 	// signs in.
 	limited bool
@@ -256,12 +256,12 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 
 // count is one Update reading the name's user, the stored SSO mode, at a
 // sign-in the user's temporary password, and a's record, adding one,
-// locking at FailureCap, and writing the record, the same calls whether or
-// not a user has the name. A limited attempt adds nothing and writes the
-// record back as read, so others' failures never count twice. It reports
-// whether the record was already locked. When the name's user is not the
-// one a was keyed on, it makes the same reads and answers errRebound,
-// writing nothing.
+// locking at FailureCap and writing the record: the same calls whether or
+// not a user has the name. A limited attempt writes the record back as
+// read in this Update, so it adds nothing, never locks and never undoes a
+// rebind. count reports whether the record was already locked. When the
+// name's user is not the one a was keyed on, it makes the same reads,
+// writes nothing and answers errRebound.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore bool, err error) {
 	err = s.update(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
@@ -281,10 +281,10 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		rec.FailureRef = a.ref
 		if !a.limited {
 			rec.Count++
-		}
-		if rec.Count >= FailureCap && !rec.Locked {
-			rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
-			a.lockedAt = rec.LockedAt
+			if rec.Count >= FailureCap && !rec.Locked {
+				rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
+				a.lockedAt = rec.LockedAt
+			}
 		}
 		if found {
 			a.user, a.dormant = u, mode.dormantFor(u)

@@ -274,6 +274,14 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &txFailureDeleteAbsentStore{m} }),
 		fails: []string{"via_tx/rule_15_failure_records/delete_one"}, only: true,
 	},
+	"failure-delete-unordered": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unorderedFailureDeleteStore{m} }),
+		fails: []string{"rule_05_update/failure_write_back"}, only: true,
+	},
+	"update-unisolated": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unisolatedUpdateStore{m} }),
+		fails: []string{"rule_05_update/failure_write_back"},
+	},
 	"rotation-refuses-stored-hash": {
 		make:  memVariant(func(m *MemStore) account.Store { return &storedHashRotationStore{m} }),
 		fails: []string{"rule_21_activity/rotation_in_place"}, only: true,
@@ -1254,4 +1262,34 @@ func (t txFailureDeleteAbsentTx) DeleteAuthFailure(ctx context.Context, ref acco
 		return cmp.Or(err, errors.New("no such failure record"))
 	}
 	return t.memTx.DeleteAuthFailure(ctx, ref)
+}
+
+// unorderedFailureDeleteStore's single-call DeleteAuthFailures publishes
+// without the writer lock, so it is not ordered against an Update.
+type unorderedFailureDeleteStore struct{ *MemStore }
+
+func (s *unorderedFailureDeleteStore) DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error {
+	for {
+		old := s.snap.Load()
+		tx := &memTx{s: old.clone()}
+		if err := tx.DeleteAuthFailures(ctx, name, methods); err != nil {
+			return err
+		}
+		if s.snap.CompareAndSwap(old, tx.s) {
+			return nil
+		}
+	}
+}
+
+// unisolatedUpdateStore runs each Update on the state of its start, without
+// the writer lock, and publishes it over whatever committed since.
+type unisolatedUpdateStore struct{ *MemStore }
+
+func (s *unisolatedUpdateStore) Update(_ context.Context, fn func(account.Tx) error) error {
+	tx := &memTx{s: s.snap.Load().clone()}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	s.snap.Store(tx.s)
+	return nil
 }

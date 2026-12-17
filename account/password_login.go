@@ -37,17 +37,14 @@ type Credentials struct {
 	Username string
 }
 
-// PasswordLogin is a password sign-in's step 1. Before any store call it
-// refuses a plain c, a bad name and an IP the limiter refuses; it then reads
-// the name's user once and keys the attempt on that user's ID, or on the
-// name when no user has it. It compares one counted hash, locking at
-// FailureCap (the live temporary password, else PasswordHash unless
-// Rules.DisablePasswordLogin); every other arm is ErrInvalidCredentials after
-// the same work, a full account window included, which counts nothing and
-// verifies no password. It answers a session, a ticket replacing the last
-// one, or a refusal, access.ErrHashBusy included, and *ratelimit.RefusedError
-// for the IP, a valid device cookie's bucket or the allowance of attempts
-// without one.
+// PasswordLogin is a password sign-in's step 1. It refuses a plain c, a bad
+// name and a refused IP before any store call, reads the name's user once
+// and keys the attempt on its ID, or on the name when none has it. It
+// compares one counted hash, the live temporary password, else PasswordHash
+// unless Rules.DisablePasswordLogin, locking at FailureCap; every other arm,
+// a full account window included, is ErrInvalidCredentials after the same
+// work. It answers a session, a ticket or a refusal: access.ErrHashBusy, or
+// *ratelimit.RefusedError for the IP, a device cookie's bucket or allowance.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
