@@ -13,15 +13,16 @@ import (
 )
 
 // hashing is the part of *access.Hasher account reaches, only through
-// hashShares. It is an interface so a test can count or stall reservations
-// at the hasher's boundary.
+// hashShares. It is an interface so a test can count or stall the hasher's
+// work at its boundary.
 type hashing interface {
+	Hash(ctx context.Context, password string) (access.Hash, error)
 	Reserve(ctx context.Context) (hashPermit, error)
 	ReserveAnonymous(ctx context.Context) (hashPermit, error)
 }
 
 // hashPermit is the part of *access.HashPermit the operations call: every
-// derivation and compare runs under one.
+// compare, and every derivation in the anonymous share, runs under one.
 type hashPermit interface {
 	Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error)
 	Hash(password string) (access.Hash, error)
@@ -48,15 +49,15 @@ func permitOf(p *access.HashPermit, err error) (hashPermit, error) {
 	return p, nil
 }
 
-// backing is the result of a check that lets hash work into the hasher's
-// protected share: a session, a known browser, a verified password or
-// proof, a checked token or ticket, an admitted identity, an operator.
-// backs reports whether the value is that check's success; a zero value
-// backs nothing.
+// backing is the value a check answers on success, the only way into the
+// hasher's protected share: a session, a known browser, a verified password
+// or proof, a checked token or ticket, a named pending identity, an
+// operator. backs reports whether the value is set; only its check sets it,
+// so a zero value backs nothing.
 type backing interface{ backs() bool }
 
-// errUnbacked is hashShares.backed's answer for absent backing: a hash site
-// that names no check's success never reaches the protected share.
+// errUnbacked is the protected share's answer for absent backing: a hash
+// site that names no check's success never reaches it.
 var errUnbacked = errors.New("account: protected hash work without a check backing it")
 
 // hashShares is the hasher as account's operations reach it: the anonymous
@@ -69,24 +70,28 @@ func (h hashShares) anonymous(ctx context.Context) (hashPermit, error) {
 	return h.h.ReserveAnonymous(ctx)
 }
 
-// backed is a permit in the protected share for the work b backs, waiting
-// as access.Hasher.Reserve does; a nil b, or one that backs nothing, is
-// errUnbacked.
+// backed is a compare's permit in the protected share for the work b backs,
+// waiting as access.Hasher.Reserve does, or errUnbacked.
 func (h hashShares) backed(ctx context.Context, b backing) (hashPermit, error) {
-	if b == nil || !b.backs() {
+	if !backs(b) {
 		return nil, errUnbacked
 	}
 	return h.h.Reserve(ctx)
 }
 
-// derive hashes password under a backed permit.
+// derive hashes password for the work b backs in the protected share, as
+// access.Hasher.Hash does: a derivation runs Params alone, so it takes
+// their cost, not a compare's share, which a heavier Previous set raises.
+// Absent backing is errUnbacked.
 func (h hashShares) derive(ctx context.Context, b backing, password string) (access.Hash, error) {
-	permit, err := h.backed(ctx, b)
-	if err != nil {
-		return access.Hash{}, err
+	if !backs(b) {
+		return access.Hash{}, errUnbacked
 	}
-	return permit.Hash(password)
+	return h.h.Hash(ctx, password)
 }
+
+// backs reports whether b is set; a nil b backs nothing.
+func backs(b backing) bool { return b != nil && b.backs() }
 
 // untrustedRetry is the Retry-After of a refusal for a spent allowance: the
 // woken prune refills it within about one store commit.

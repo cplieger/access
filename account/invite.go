@@ -177,31 +177,32 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 	}
 	if r.RequireSecondFactor {
 		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
-			username, role, checkErr := s.inviteChecks(ctx, r, in)
+			invite, d, checkErr := s.inviteChecks(ctx, r, in)
 			if checkErr != nil {
 				return access.User{}, draftOf{}, checkErr
 			}
-			return s.newAccount(username, role), draftOf{token: tokenHash(in.Token), via: ViaInvite}, nil
+			return s.newAccount(invite.Username, invite.Role), d, nil
 		})
 	}
 	var (
-		username string
-		base     access.User
-		acc      accepted
+		invite access.OneTimeToken
+		d      draftOf
+		base   access.User
+		acc    accepted
 	)
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
 				var checkErr error
-				username, _, checkErr = s.inviteChecks(ctx, r, in)
+				invite, d, checkErr = s.inviteChecks(ctx, r, in)
 				return checkErr
 			},
 			limit: s.ipAttempt(c),
 		},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := (&draftOf{token: tokenHash(in.Token), via: ViaInvite}).hash(ctx, s.hashes, in.Password)
-			base = s.newAccount(username, "")
+			hash, hashErr := d.hash(ctx, s.hashes, in.Password.Reveal())
+			base = s.newAccount(invite.Username, "")
 			base.PasswordHash = hash
 			return hashErr
 		},
@@ -210,7 +211,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 			if modeErr := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); modeErr != nil {
 				return nil, modeErr
 			}
-			if acceptErr := s.acceptIn(ctx, tx, tokenHash(in.Token), &acc); acceptErr != nil || acc.spent {
+			if acceptErr := s.acceptIn(ctx, tx, d.token, &acc); acceptErr != nil || acc.spent {
 				return nil, acceptErr
 			}
 			return &acc.user, nil
@@ -225,22 +226,23 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 
 // inviteChecks is the acceptance's refusals before the limiter and the
 // hash: liveInvite, the password rule, then the Policy (OpCreateUser,
-// ViaInvite). It returns the invite's username and role.
-func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (string, access.Role, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
+// ViaInvite). It returns the live invite and the creation its stored token
+// hash backs.
+func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
 	invite, err := s.liveInvite(ctx, tokenHash(in.Token))
 	if err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
 	if err := s.checkPassword(ctx, r, invite.Username, in.Password); err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
 	if err := s.localAllowed(ctx, &access.User{Role: invite.Role, Enabled: true}); err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
-	return invite.Username, invite.Role, nil
+	return invite, draftOf{token: invite.Hash, via: ViaInvite}, nil
 }
 
 // liveInvite is the invite stored under hash while it can still create its

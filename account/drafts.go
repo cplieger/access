@@ -8,34 +8,30 @@ import (
 
 // draftOf is a draft's creation: the path its enrolment finish creates the
 // account by, and the hash of the token it spends there, zero for a
-// registration and for a setup that asked for none. A direct creation's
-// hash work reserves by one too.
+// registration and for a setup that asked for none. A direct creation
+// derives its password by one too.
 type draftOf struct {
 	token  access.Hash
 	via    CreateVia // ViaSetup, ViaInvite or ViaRegistration
 	choice []byte    // a setup's SetupPassword.Choice
 }
 
-// reserve is a hash permit for d's creation: in the protected share when a
-// token its checks found live started it, else in the anonymous share,
-// since anyone may start a registration or a setup no setup token guards.
-func (d *draftOf) reserve(ctx context.Context, h hashShares) (hashPermit, error) {
-	if !d.backs() {
-		return h.anonymous(ctx)
-	}
-	return h.backed(ctx, d)
-}
-
-// backs reports whether a live invite or setup token started d.
+// backs reports whether d holds a token hash, which only the invite or
+// setup token checks fill, from the token they found live.
 func (d *draftOf) backs() bool { return d != nil && !d.token.IsZero() }
 
-// hash derives password for d's creation under the permit d reserves.
-func (d *draftOf) hash(ctx context.Context, h hashShares, password access.Secret) (access.Hash, error) {
-	permit, err := d.reserve(ctx, h)
+// hash derives text for d's creation: in the protected share when a token
+// backs d, else in the anonymous share, since anyone may start a
+// registration or a setup no setup token guards.
+func (d *draftOf) hash(ctx context.Context, h hashShares, text string) (access.Hash, error) {
+	if d.backs() {
+		return h.derive(ctx, d, text)
+	}
+	permit, err := h.anonymous(ctx)
 	if err != nil {
 		return access.Hash{}, err
 	}
-	return permit.Hash(password.Reveal())
+	return permit.Hash(text)
 }
 
 // newAccount is the enabled user a setup, an invite or a registration
@@ -45,13 +41,13 @@ func (s *Service) newAccount(username string, role access.Role) access.User {
 	return access.User{Username: username, Role: role, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 }
 
-// reserve is a hash permit for entry's later step: as its draft's creation
-// (draftOf.reserve), else in the protected share its ticket backs.
-func (entry *pending) reserve(ctx context.Context, h hashShares) (hashPermit, error) {
+// hash derives text for entry's later step: as its draft's creation
+// (draftOf.hash), else in the protected share its ticket backs.
+func (entry *pending) hash(ctx context.Context, h hashShares, text string) (access.Hash, error) {
 	if d := entry.ticket.draft; d != nil {
-		return d.reserve(ctx, h)
+		return d.hash(ctx, h, text)
 	}
-	return h.backed(ctx, &entry.ticket)
+	return h.derive(ctx, &entry.ticket, text)
 }
 
 // passwordDraft is a password setup's, invite acceptance's or
@@ -84,7 +80,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	if err != nil {
 		return LoginResult{}, err
 	}
-	hash, err := d.hash(ctx, s.hashes, password)
+	hash, err := d.hash(ctx, s.hashes, password.Reveal())
 	res.Cancel()
 	if err != nil {
 		return LoginResult{}, err

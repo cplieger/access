@@ -79,9 +79,11 @@ type ticket struct {
 	failed     bool // a second step on it was refused and journalled
 }
 
-// backs reports whether t is an existing user's ticket, which step 1's
-// verified proof minted; a draft's backs only what its draft does.
-func (t *ticket) backs() bool { return t.next != "" && t.draft == nil }
+// backs reports whether t is an existing user's ticket: a next step and no
+// draft. Each such ticket starts at pendAt or the temporary password
+// sign-in, once the user's step 1 verified, and later steps only copy it; a
+// draft's ticket backs nothing, its draft backs its creation.
+func (t *ticket) backs() bool { return t != nil && t.next != "" && t.draft == nil }
 
 // secondFactorHeld is the one predicate of whether u, read through tx under
 // r, holds a second factor: a usable TOTP record, or under

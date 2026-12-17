@@ -170,7 +170,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := (&draftOf{token: spend, via: ViaSetup}).hash(ctx, s.hashes, in.Password)
+			hash, hashErr := (&draftOf{token: spend, via: ViaSetup}).hash(ctx, s.hashes, in.Password.Reveal())
 			base = s.firstAccount(username)
 			base.PasswordHash = hash
 			return hashErr

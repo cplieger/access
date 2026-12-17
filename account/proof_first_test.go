@@ -14,8 +14,8 @@ import (
 )
 
 // TestProofBeforeHash pins that a change backed by a proof derives nothing
-// before the proof verifies: a wrong proof costs the hash budget no
-// derivation (DESIGN-v3 section 6 step 1 point 5, the protected share).
+// before the proof verifies, so a wrong proof costs the protected share no
+// derivation.
 func TestProofBeforeHash(t *testing.T) {
 	t.Parallel()
 	t.Run("regenerate_recovery_code", func(t *testing.T) {
@@ -61,12 +61,11 @@ type busyDerive struct {
 	busy *atomic.Bool
 }
 
-func (h busyDerive) Reserve(ctx context.Context) (account.HashPermit, error) {
-	p, err := h.Hashing.Reserve(ctx)
-	if err != nil {
-		return nil, err
+func (h busyDerive) Hash(ctx context.Context, password string) (access.Hash, error) {
+	if h.busy.Load() {
+		return access.Hash{}, access.ErrHashBusy
 	}
-	return busyPermit{HashPermit: p, busy: h.busy}, nil
+	return h.Hashing.Hash(ctx, password)
 }
 
 func (h busyDerive) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {

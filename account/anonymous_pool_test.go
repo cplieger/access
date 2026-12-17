@@ -102,10 +102,10 @@ func TestProtectedLoginDuringAnonymousSaturation(t *testing.T) {
 }
 
 // TestOneAccountCannotDrainProtectedShare: the device cookies of one
-// account reach the protected share its Trusted window's limit of times
-// (DESIGN-v3 section 6, step 1 point 5); the rest go on as new devices, in
-// the anonymous share. With that share held full, each of the rest is busy
-// and another account's known browser still signs in.
+// account reach the protected share its Trusted window's limit of times;
+// the rest go on as new devices, in the anonymous share. With that share
+// held full, each of the rest is busy and another account's known browser
+// still signs in.
 func TestOneAccountCannotDrainProtectedShare(t *testing.T) {
 	t.Parallel()
 	const cookies, trusted = 24, 3
@@ -218,10 +218,9 @@ func TestAnonymousPermitReleasedOnPanic(t *testing.T) {
 }
 
 // TestBackedWorkWithAnonymousShareFull: hash work a check backs runs in the
-// protected share (DESIGN-v3 section 6 step 1 point 5), so it goes on while
-// the anonymous share is full: a session's first and changed password, its
-// step-up, a recovery code replaced on a verified proof, and an operator's
-// temporary password.
+// protected share, so it goes on while the anonymous share is full: a
+// session's first and changed password, its step-up, a recovery code
+// replaced on a verified proof, and an operator's temporary password.
 func TestBackedWorkWithAnonymousShareFull(t *testing.T) {
 	t.Parallel()
 	f := newSF(t, account.Rules{}, pwOptions{})

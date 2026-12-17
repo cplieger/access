@@ -90,7 +90,11 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
-		same, err := s.verifyOnce(ctx, &entry.ticket, canonical, entry.ticket.temporary)
+		permit, err := s.hashes.backed(ctx, &entry.ticket)
+		if err != nil {
+			return access.Hash{}, err
+		}
+		same, _, err := permit.Verify(canonical, entry.ticket.temporary)
 		switch {
 		case err != nil:
 			return access.Hash{}, err
@@ -102,17 +106,6 @@ func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending,
 		return access.Hash{}, err
 	}
 	return s.hashes.derive(ctx, &entry.ticket, password.Reveal())
-}
-
-// verifyOnce compares text against hash under one hash permit b backs.
-func (s *Service) verifyOnce(ctx context.Context, b backing, text string, hash access.Hash) (bool, error) {
-	permit, err := s.hashes.backed(ctx, b)
-	if err != nil {
-		return false, err
-	}
-	defer permit.Release()
-	ok, _, err := permit.Verify(text, hash)
-	return ok, err
 }
 
 // stagePassword is SetCredentialPassword's replacement under the rule,

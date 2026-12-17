@@ -44,34 +44,29 @@ type issuable struct {
 	hash  access.Hash
 }
 
-// prepareRecoveryCode draws a recovery code and hashes it under permit, so
-// it is stored only as its salted hash. err is the refusal of the
-// reservation that answered permit; it and the hasher's
-// access.ErrHashBusy are returned as they are.
-func prepareRecoveryCode(permit hashPermit, err error) (issuable, error) {
-	if err != nil {
-		return issuable{}, err
-	}
+// prepareRecoveryCode draws a recovery code and derives its salted hash
+// with hash, the only form it is stored in; hash's error, a refusal or the
+// hasher's access.ErrHashBusy, is returned as it is.
+func prepareRecoveryCode(hash func(code string) (access.Hash, error)) (issuable, error) {
 	shown, canonical := newRecoveryCode()
-	hash, err := permit.Hash(canonical)
+	digest, err := hash(canonical)
 	if err != nil {
 		return issuable{}, err
 	}
-	return issuable{shown: shown, hash: hash}, nil
+	return issuable{shown: shown, hash: digest}, nil
 }
 
 // errRecoveryCodeUndrawn ends a run of issuingChange's change whose issue
 // rule found a code due before one was drawn; it never leaves issuingChange.
 var errRecoveryCodeUndrawn = errors.New("account: a recovery code is due and none was drawn")
 
-// issuingChange runs fn as one change. With drawFirst, the caller's read
-// that the issue rule will find a code due, it draws and hashes one before
-// the change, in the protected share b backs; otherwise it runs fn with
-// none, and a run that finds one due rolls back and runs once more with one
-// drawn. No hash runs inside a transaction, and a change that issues nothing
-// spends none. fn resets what it sets outside; a draw that fails, a busy
-// hasher's access.ErrHashBusy, answers a *drawError, as no change
-// committed.
+// issuingChange runs fn as one change, with a recovery code drawn before it
+// when one is due, in the protected share b backs: no hash runs inside a
+// transaction, and a change that issues nothing spends none. drawFirst is
+// the caller's read that one is due; without it, a run whose issue rule
+// finds one due rolls back and runs again with one drawn, so fn resets what
+// it sets outside. A failed draw, a busy hasher's access.ErrHashBusy
+// included, is a *drawError: no change committed.
 func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	if !drawFirst {
 		err := s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, nil) })
@@ -79,7 +74,7 @@ func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFi
 			return err
 		}
 	}
-	code, err := prepareRecoveryCode(s.hashes.backed(ctx, b))
+	code, err := prepareRecoveryCode(func(text string) (access.Hash, error) { return s.hashes.derive(ctx, b, text) })
 	if err != nil {
 		return &drawError{err: err}
 	}
@@ -159,7 +154,7 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if err != nil {
 		return access.Secret{}, err
 	}
-	code, err := prepareRecoveryCode(s.hashes.backed(ctx, &pr))
+	code, err := prepareRecoveryCode(func(text string) (access.Hash, error) { return s.hashes.derive(ctx, &pr, text) })
 	if err != nil {
 		return access.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)
 	}

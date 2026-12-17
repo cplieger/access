@@ -87,8 +87,8 @@ func (p *pendingLink) identity() access.OIDCIdentity {
 	return access.OIDCIdentity{Issuer: p.Issuer, Subject: p.Subject}
 }
 
-// backs reports whether p names the identity a provider's verified
-// callback gave it.
+// backs reports whether p names an identity; only a provider's verified
+// callback seals one into the pending cookie.
 func (p *pendingLink) backs() bool { return p != nil && p.Subject != "" }
 
 // authTime is p.AuthTime as a time, zero when the provider stated none.

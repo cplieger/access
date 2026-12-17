@@ -295,7 +295,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 		},
 		prepare: func(*ratelimit.Reservation) error {
 			var drawErr error
-			drawn, drawErr = prepareRecoveryCode(entry.reserve(ctx, s.hashes))
+			drawn, drawErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return entry.hash(ctx, s.hashes, code) })
 			return drawErr
 		},
 		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
@@ -528,7 +528,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			if cred, prepErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now()); prepErr != nil {
 				return prepErr
 			}
-			drawn, prepErr = prepareRecoveryCode(entry.reserve(ctx, s.hashes))
+			drawn, prepErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return entry.hash(ctx, s.hashes, code) })
 			return prepErr
 		},
 		in:   func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },

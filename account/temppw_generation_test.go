@@ -13,9 +13,9 @@ import (
 	"github.com/cplieger/access/account"
 )
 
-// heldHasher holds the first protected permit's Hash after arm until its
-// gate is released, so a test changes the store while a request sits
-// between its ticket read and its Update.
+// heldHasher holds the first Hash after arm until its gate is released, so
+// a test changes the store while a request sits between its ticket read and
+// its Update.
 type heldHasher struct {
 	inner account.Hashing
 	gate  atomic.Pointer[hashGate]
@@ -28,26 +28,16 @@ type hashGate struct {
 
 func (g *hashGate) open() { g.once.Do(func() { close(g.release) }) }
 
-func (h *heldHasher) Reserve(ctx context.Context) (account.HashPermit, error) {
-	p, err := h.inner.Reserve(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return heldPermit{HashPermit: p, h: h}, nil
-}
-
-// heldPermit holds its Hash at h's armed gate.
-type heldPermit struct {
-	account.HashPermit
-	h *heldHasher
-}
-
-func (p heldPermit) Hash(password string) (access.Hash, error) {
-	if g := p.h.gate.Swap(nil); g != nil {
+func (h *heldHasher) Hash(ctx context.Context, password string) (access.Hash, error) {
+	if g := h.gate.Swap(nil); g != nil {
 		close(g.entered)
 		<-g.release
 	}
-	return p.HashPermit.Hash(password)
+	return h.inner.Hash(ctx, password)
+}
+
+func (h *heldHasher) Reserve(ctx context.Context) (account.HashPermit, error) {
+	return h.inner.Reserve(ctx)
 }
 
 // ReserveAnonymous passes through: the flows these tests hold hash in the
