@@ -18,6 +18,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -73,6 +74,7 @@ var accountSentinels = []struct {
 	{name: "not_discoverable", err: access.ErrNotDiscoverable, code: access.CodeNotDiscoverable},
 	{name: "unknown_credential", err: access.ErrUnknownCredential, code: access.CodeUnknownCredential},
 	{name: "unclassified", err: errStubbed},
+	{name: "ceremony_refusal", err: ceremonyfail.Wrap(errStubbed)},
 	{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: access.CodeOIDCUnavailable},
 	{name: "oidc_multi_factor_unset", err: account.ErrOIDCMultiFactorUnset, code: access.CodeOIDCUnavailable},
 	{name: "oidc_exchange", err: access.ErrOIDCExchange, code: access.CodeOIDCFailed},
@@ -109,8 +111,9 @@ var accountSentinels = []struct {
 	{name: "provisioning_disabled", err: account.ErrProvisioningDisabled, code: access.CodeForbidden},
 }
 
-// finishFailure is §7.2's code for a WebAuthn finish failure the table does
-// not otherwise name.
+// finishFailure is the code a WebAuthn finish route answers a refusal of the
+// response with (a *ceremonyfail.Error) that the table does not otherwise
+// name.
 var finishFailure = map[ceremony]access.Code{ceremonyAssertion: access.CodeAssertionFailed, ceremonyRegistration: access.CodeRegistrationFailed}
 
 // TestAccountSentinelsCoverAccount parses account's non-test files for its
@@ -484,7 +487,7 @@ func (c *census) sweepSentinels(t *testing.T, rt Route, answered map[access.Code
 			return
 		}
 		want := sentinel.code
-		if want == "" {
+		if _, refusal := errors.AsType[*ceremonyfail.Error](sentinel.err); refusal {
 			want = finishFailure[s.cer]
 		}
 		switch {

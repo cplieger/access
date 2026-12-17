@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
@@ -51,20 +52,21 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 		FinishRegistration: func(u *access.User, c wiring.Ceremony, response io.Reader, now time.Time) (cred access.PasskeyCredential, _ error) {
 			body, err := readResponse(response)
 			if err != nil {
-				return cred, err
+				return cred, ceremonyfail.Wrap(err)
 			}
 			rec, err := rp.register(opened(c), u, body, now)
 			if err != nil {
-				return cred, err
+				return cred, ceremonyfail.Wrap(err)
 			}
 			return *rec, nil
 		},
 		FinishAssertion: func(ctx context.Context, c wiring.Ceremony, response io.Reader, find wiring.PasskeyFinder, now time.Time) (a wiring.PasskeyAssertion, _ error) {
 			body, err := readResponse(response)
 			if err != nil {
-				return a, err
+				return a, ceremonyfail.Wrap(err)
 			}
-			return rp.assert(ctx, opened(c), body, find, now)
+			a, err = rp.assert(ctx, opened(c), body, find, now)
+			return a, ceremonyfail.Wrap(err)
 		},
 		Name:       passkeyFriendlyName,
 		Algorithms: cose.Offered(),

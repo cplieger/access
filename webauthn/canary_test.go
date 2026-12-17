@@ -5,11 +5,13 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/wiring"
 )
 
@@ -70,6 +72,33 @@ func TestReadFailureQuotesNoResponseBytes(t *testing.T) {
 			if tc.is != nil && !errors.Is(err, tc.is) {
 				t.Errorf("%s: %s finish = %v, want errors.Is %v", tc.name, name, err, tc.is)
 			}
+		}
+	}
+}
+
+// TestFinishRefusalsAreMarked: every refusal either finish answers is a
+// *ceremonyfail.Error, the one error a finish route answers with its
+// ceremony's code (WebAuthn §7.1 and §7.2 refuse a response failing any
+// step); a sentinel inside it still matches.
+func TestFinishRefusalsAreMarked(t *testing.T) {
+	t.Parallel()
+	set := testSet(t, testRelyingParty(t))
+	u, _ := optionsUser()
+	now := time.Now()
+	for name, body := range map[string]func() io.Reader{
+		"unread":    func() io.Reader { return canaryReader{errors.New("cut")} },
+		"malformed": func() io.Reader { return strings.NewReader("{}") },
+		"too_large": func() io.Reader { return strings.NewReader(strings.Repeat("a", access.MaxPasskeyResponseBytes+1)) },
+	} {
+		_, errReg := set.FinishRegistration(u, wiring.Ceremony{}, body(), now)
+		_, errAssert := set.FinishAssertion(t.Context(), wiring.Ceremony{}, body(), nil, now)
+		for finish, err := range map[string]error{"registration": errReg, "assertion": errAssert} {
+			if _, marked := errors.AsType[*ceremonyfail.Error](err); !marked {
+				t.Errorf("%s: %s finish = %v, want a *ceremonyfail.Error", name, finish, err)
+			}
+		}
+		if name == "too_large" && !errors.Is(errReg, access.ErrPasskeyResponseTooLarge) {
+			t.Errorf("too_large: registration finish = %v, want errors.Is ErrPasskeyResponseTooLarge", errReg)
 		}
 	}
 }

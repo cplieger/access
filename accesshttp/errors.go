@@ -7,11 +7,12 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
 )
 
-// ceremony is what an unclassified error on a WebAuthn finish means.
+// ceremony is the code a WebAuthn finish route answers its refusal with.
 type ceremony int
 
 const (
@@ -140,6 +141,9 @@ func classify(err error, cer ceremony) (access.Error, bool) {
 		code, reason, ok = sentinelCode(err)
 	}
 	if !ok {
+		if _, refused := errors.AsType[*ceremonyfail.Error](err); !refused {
+			return access.Error{}, false
+		}
 		if code, ok = ceremonyCode(cer); !ok {
 			return access.Error{}, false
 		}
@@ -160,7 +164,8 @@ func sentinelCode(err error) (code access.Code, reason string, ok bool) {
 	return "", "", false
 }
 
-// ceremonyCode is cer's fallback code; false off a WebAuthn finish.
+// ceremonyCode is cer's code for a finish's refusal the table does not
+// otherwise name (a *ceremonyfail.Error); false off a WebAuthn finish.
 func ceremonyCode(cer ceremony) (access.Code, bool) {
 	switch cer {
 	case ceremonyAssertion:

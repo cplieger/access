@@ -13,6 +13,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/go/errcode"
@@ -87,8 +88,9 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: "auth_ceremony_invalid"},
 		{name: "not_discoverable", err: access.ErrNotDiscoverable, code: "auth_not_discoverable"},
 		{name: "unknown_credential", err: access.ErrUnknownCredential, code: "auth_unknown_credential"},
-		{name: "assertion_failed", err: errors.New("signature"), cer: ceremonyAssertion, code: "auth_assertion_failed"},
-		{name: "registration_failed", err: errors.New("attestation"), cer: ceremonyRegistration, code: "auth_registration_failed"},
+		{name: "assertion_failed", err: ceremonyfail.Wrap(errors.New("signature")), cer: ceremonyAssertion, code: "auth_assertion_failed"},
+		{name: "registration_failed", err: ceremonyfail.Wrap(errors.New("attestation")), cer: ceremonyRegistration, code: "auth_registration_failed"},
+		{name: "ceremony_refusal_keeps_its_sentinel", err: ceremonyfail.Wrap(wrapped(access.ErrCeremonyInvalid)), cer: ceremonyRegistration, code: "auth_ceremony_invalid"},
 		{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: "auth_oidc_unavailable"},
 		{name: "oidc_exchange", err: access.ErrOIDCExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
 		{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: "auth_oidc_failed", reason: "exchange_failed"},
@@ -136,8 +138,15 @@ func TestErrorCodeTable(t *testing.T) {
 		}
 	}
 	t.Run("unmapped_error", func(t *testing.T) {
-		if _, ok := classify(errors.New("foreign"), ceremonyNone); ok {
-			t.Error("a foreign error on a non-ceremony route is mapped, want a contract break")
+		for _, cer := range []ceremony{ceremonyNone, ceremonyAssertion, ceremonyRegistration} {
+			if _, ok := classify(errors.New("foreign"), cer); ok {
+				t.Errorf("a foreign error on a route of ceremony %d is mapped, want a contract break", cer)
+			}
+		}
+		// An invariant that fails after a registration verified is no refusal
+		// of the response: the route answers the contract break's 503.
+		if e, broken := routeError(errors.New("invariant"), ceremonyRegistration, []access.Code{access.CodeRegistrationFailed, access.CodeAccountsUnavailable}); !broken {
+			t.Errorf("routeError(an invariant failure on a registration finish) = %s, want a contract break", e.Code)
 		}
 	})
 	t.Run("retry_after_and_no_body", func(t *testing.T) {

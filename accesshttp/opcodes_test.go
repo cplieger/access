@@ -26,6 +26,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
@@ -228,7 +229,7 @@ func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnam
 	out := map[access.Code]map[string]string{}
 	for _, c := range p.routeErrors(fn) {
 		vals, ok := p.values(c)
-		if !ok || len(vals) == 0 && cer == ceremonyNone {
+		if !ok || len(vals) == 0 {
 			continue
 		}
 		joined := p.joined(c, vals)
@@ -470,6 +471,7 @@ const noPendRefuted = "the finish's sessionOp sets no pend, and only op.pend giv
 const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only op.replaces sends heldBack to replaceTicket, so its ended-ticket refusal cannot fire there"
 
 var producerErrors = map[string]error{
+	modulePath + "/internal/ceremonyfail.Error":          &ceremonyfail.Error{Err: errors.New("the passkey engine refused the response")},
 	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
 	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
 	modulePath + "/accesshttp.errNoDocument":             errNoDocument,
