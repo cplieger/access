@@ -1836,11 +1836,8 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	case "errors.Unwrap":
 		return p.eval(call.Args[0])
 	case p.module + "/account.refusedBy":
-		sentinels := make([]arg, 0, len(call.Args)-1)
-		for _, e := range call.Args[1:] {
-			sentinels = append(sentinels, arg{e: e, index: -1})
-		}
-		return p.declare(p.eval(call.Args[0]), sentinels, call.Ellipsis.IsValid())
+		val, sentinels := p.refusedByArgs(call)
+		return p.declare(val, sentinels, call.Ellipsis.IsValid())
 	}
 	return p.callFunc(fn, call, index)
 }
@@ -1865,6 +1862,25 @@ func (p *producers) closures(fun ast.Expr) []*ast.FuncLit {
 		lits = append(lits, lit)
 	}
 	return lits
+}
+
+// refusedByArgs is a refusedBy call's value and sentinels, a spread
+// refusedBy(g()) bound by g's result index, as argsOf binds a parameter.
+func (p *producers) refusedByArgs(call *ast.CallExpr) (errValue, []arg) {
+	if len(call.Args) == 1 {
+		if tuple, spread := p.info.TypeOf(call.Args[0]).(*types.Tuple); spread {
+			sentinels := make([]arg, 0, tuple.Len()-1)
+			for i := 1; i < tuple.Len(); i++ {
+				sentinels = append(sentinels, arg{e: call.Args[0], index: i})
+			}
+			return p.evalCall(call.Args[0], 0), sentinels
+		}
+	}
+	sentinels := make([]arg, 0, len(call.Args)-1)
+	for _, e := range call.Args[1:] {
+		sentinels = append(sentinels, arg{e: e, index: -1})
+	}
+	return p.eval(call.Args[0]), sentinels
 }
 
 // declare is account.refusedBy(val, sentinels...): each chain of val that
@@ -2756,6 +2772,47 @@ func terminates(b *ast.BlockStmt) bool {
 // result of g, a variadic one to every result past the others (the Go
 // specification, "Calls"), so a reason string and a second error are read
 // from their own results, never from g's last error.
+// syntheticProducers is a producers analysis of src alone, type-checked as
+// package path in module x, and its function declarations by name.
+func syntheticProducers(t *testing.T, path, src string) (*producers, map[string]*ast.FuncDecl) {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "x.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &producers{
+		module:       "x",
+		unregistered: map[string]bool{},
+		sums:         map[summaryKey]errValue{},
+		round:        map[summaryKey]int{},
+		stack:        map[summaryKey]bool{},
+		iter:         1,
+		fset:         fset,
+		info:         &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
+		decls:        map[*types.Func]*ast.FuncDecl{},
+		strBusy:      map[strKey]bool{},
+		evaluating:   map[evalKey]bool{},
+		resolving:    map[funcPath]bool{},
+		guardLists:   map[string]*guardList{},
+		fieldLists:   map[string]*fieldList{},
+		bearing:      map[string]bool{},
+	}
+	pkg, err := (&types.Config{}).Check(path, fset, []*ast.File{f}, p.info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.pkgs = map[string]*types.Package{path: pkg}
+	decls := map[string]*ast.FuncDecl{}
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			decls[fd.Name.Name] = fd
+			p.decls[p.info.Defs[fd.Name].(*types.Func)] = fd
+		}
+	}
+	return p, decls
+}
+
 func TestArgsOfSpreadsATuple(t *testing.T) {
 	t.Parallel()
 	const src = `package x
@@ -2781,33 +2838,7 @@ func calls() {
 	rest(two())
 }
 `
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "x.go", src, parser.SkipObjectResolution)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := &producers{
-		module:       "x",
-		unregistered: map[string]bool{},
-		sums:         map[summaryKey]errValue{},
-		round:        map[summaryKey]int{},
-		stack:        map[summaryKey]bool{},
-		iter:         1,
-		fset:         fset,
-		info:         &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
-		decls:        map[*types.Func]*ast.FuncDecl{},
-		strBusy:      map[strKey]bool{},
-	}
-	if _, err := (&types.Config{}).Check("x", fset, []*ast.File{f}, p.info); err != nil {
-		t.Fatal(err)
-	}
-	decls := map[string]*ast.FuncDecl{}
-	for _, d := range f.Decls {
-		if fd, ok := d.(*ast.FuncDecl); ok {
-			decls[fd.Name.Name] = fd
-			p.decls[p.info.Defs[fd.Name].(*types.Func)] = fd
-		}
-	}
+	p, decls := syntheticProducers(t, "x", src)
 	var spread []*ast.CallExpr
 	ast.Inspect(decls["calls"].Body, func(n ast.Node) bool {
 		if c, ok := n.(*ast.CallExpr); ok && len(c.Args) == 1 {
@@ -2856,6 +2887,57 @@ func calls() {
 		}
 		if !slices.Equal(names, []string{want}) {
 			t.Errorf("rest(two())'s parameter %s declares sentinels %v, want [%s], two's result %d", rest[i].Name(), names, want, i)
+		}
+	}
+}
+
+// TestRefusedBySpreadsATuple pins that refusedBy(g()) binds g's results by
+// index, called directly or through a forwarding parameter slice: the value
+// is g's first result and the sentinels the rest, so a first result that
+// matches one is a refusal.
+func TestRefusedBySpreadsATuple(t *testing.T) {
+	t.Parallel()
+	const src = `package account
+
+type sentinel string
+
+func (s sentinel) Error() string { return string(s) }
+
+type refusal struct{ err error }
+
+func (r *refusal) Error() string { return r.err.Error() }
+
+var ErrA error = sentinel("a")
+
+func refuse(err error) error { return &refusal{err: err} }
+
+func refusedBy(err error, sentinels ...error) error {
+	for _, s := range sentinels {
+		if err == s {
+			return refuse(err)
+		}
+	}
+	return err
+}
+
+func pair() (error, error) { return ErrA, ErrA }
+
+func forward(err error, sentinels ...error) error { return refusedBy(err, sentinels...) }
+
+func direct() error    { return refusedBy(pair()) }
+func forwarded() error { return forward(pair()) }
+`
+	p, decls := syntheticProducers(t, "x/account", src)
+	refusal := p.pkgs["x/account"].Scope().Lookup("refusal")
+	for _, fn := range []string{"direct", "forwarded"} {
+		ret := decls[fn].Body.List[0].(*ast.ReturnStmt)
+		got := p.eval(ret.Results[0])
+		refused := len(got) > 0
+		for _, c := range got {
+			refused = refused && slices.ContainsFunc(c, func(tm term) bool { return tm.kind == termWrapper && tm.obj == refusal })
+		}
+		if !refused {
+			t.Errorf("%s's refusedBy(pair()) = %v, want every chain wrapped as a refusal: pair's first result matches its second", fn, got)
 		}
 	}
 }
