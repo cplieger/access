@@ -241,10 +241,11 @@ func (h *Hasher) Reserve(ctx context.Context) (*HashPermit, error) {
 }
 
 // ReserveAnonymous is Reserve for work no proof backs: a sign-in from a
-// browser the account does not know, a public registration. It never
-// waits. It takes the share only while the anonymous permits on the budget
-// leave one verification's share of its largest Hasher free for every other
-// permit, and no Reserve or Hash is waiting; otherwise, or once ctx has
+// browser not admitted within its account's Trusted window, a public
+// registration. It never waits. It takes the share only while the anonymous
+// permits on the budget, this one included, leave the reserve free (one
+// verification's share of its largest Hasher), and no Reserve or Hash is
+// waiting; otherwise, or once ctx has
 // ended, it returns [ErrHashBusy] at once.
 func (h *Hasher) ReserveAnonymous(ctx context.Context) (*HashPermit, error) {
 	if err := ctx.Err(); err != nil {
@@ -321,8 +322,8 @@ func (p *HashPermit) Verify(password string, encoded Hash) (ok, needsRehash bool
 	return ok, stored.params != h.params, nil
 }
 
-// Release returns an unused permit's share; after Verify or Release it does
-// nothing.
+// Release returns an unused permit's share; after Hash, Verify or Release
+// it does nothing.
 func (p *HashPermit) Release() {
 	if !p.used.Swap(true) {
 		p.release()

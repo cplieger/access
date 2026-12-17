@@ -24,8 +24,8 @@ var errBudgetWait = errors.New("access: hash budget wait elapsed")
 // one budget per process bounds every [Hasher] in it together. The zero
 // value is not usable. Its state is held by pointer, so a copied HashBudget
 // shares it. Waiters are admitted first in, first out; an anonymous permit
-// ([Hasher.ReserveAnonymous]) never waits and always leaves one
-// verification's share free for the rest.
+// ([Hasher.ReserveAnonymous]) never waits, and anonymous permits cannot
+// take the reserve: the bytes of the largest verification share on it.
 type HashBudget struct {
 	sem      *semaphore.Weighted
 	anon     *anonymousShare
