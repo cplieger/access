@@ -37,14 +37,11 @@ func oneShare(t *testing.T) *access.HashBudget {
 	return b
 }
 
-// olderProfileHash is pw hashed at fastParams with one more iteration, a
-// profile of the same HashCost, which the fixture's hasher verifies and then
-// rehashes.
+// olderProfileHash is pw hashed at olderParams, which a fixture with
+// pwOptions.previous verifies and then rehashes.
 func olderProfileHash(t *testing.T, pw string) access.Hash {
 	t.Helper()
-	params := fastParams
-	params.Iterations++
-	h, err := access.NewHasher(access.HasherConfig{Params: params})
+	h, err := access.NewHasher(access.HasherConfig{Params: olderParams})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
@@ -622,7 +619,7 @@ func TestSuccessUpdateFails(t *testing.T) {
 func TestCredentialChangeBetweenCountAndSuccess(t *testing.T) {
 	t.Parallel()
 	var hk armed
-	p := newPW(t, pwOptions{hooks: account.Hooks{BeforeVerify: hk.hook}})
+	p := newPW(t, pwOptions{previous: true, hooks: account.Hooks{BeforeVerify: hk.hook}})
 	u := passwordUser(t, p.mem, nil, "alice", "")
 	u.PasswordHash = olderProfileHash(t, goodPassword)
 	if err := p.mem.UpdateUser(t.Context(), u); err != nil {
@@ -704,7 +701,7 @@ func TestRehashOnSignIn(t *testing.T) {
 	}
 	t.Run("upgraded", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{})
+		p := newPW(t, pwOptions{previous: true})
 		u, _ := seed(t, p)
 		in, err := p.login(t.Context(), localClient, "alice", goodPassword)
 		if err != nil {
@@ -724,7 +721,7 @@ func TestRehashOnSignIn(t *testing.T) {
 	t.Run("budget_held", func(t *testing.T) {
 		t.Parallel()
 		var hk armed
-		p := newPW(t, pwOptions{hooks: account.Hooks{AfterVerify: hk.hook}, wait: 20 * time.Millisecond})
+		p := newPW(t, pwOptions{previous: true, hooks: account.Hooks{AfterVerify: hk.hook}, wait: 20 * time.Millisecond})
 		u, old := seed(t, p)
 		var held []*access.HashPermit
 		hk.arm(func(ctx context.Context) {
@@ -749,7 +746,7 @@ func TestRehashOnSignIn(t *testing.T) {
 	t.Run("cancelled", func(t *testing.T) {
 		t.Parallel()
 		var hk armed
-		p := newPW(t, pwOptions{hooks: account.Hooks{AfterVerify: hk.hook}})
+		p := newPW(t, pwOptions{previous: true, hooks: account.Hooks{AfterVerify: hk.hook}})
 		u, old := seed(t, p)
 		ctx, cancel := context.WithCancel(t.Context())
 		hk.arm(func(context.Context) { cancel() })
@@ -763,7 +760,7 @@ func TestRehashOnSignIn(t *testing.T) {
 		fs := newFaultStore()
 		fs.honourCtx.Store(true)
 		var hk armed
-		p := newPW(t, pwOptions{store: fs, hooks: account.Hooks{AfterVerify: hk.hook}})
+		p := newPW(t, pwOptions{previous: true, store: fs, hooks: account.Hooks{AfterVerify: hk.hook}})
 		u, old := seed(t, p)
 		ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxMarker{}, "request"))
 		hk.arm(func(context.Context) { cancel() })

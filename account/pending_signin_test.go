@@ -688,7 +688,7 @@ func TestRehashAtStepOne(t *testing.T) {
 	}
 	t.Run("pending_migrates_the_hash", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		u := seed(t, f)
 		storeTOTP(t, f.mem, u)
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
@@ -703,7 +703,7 @@ func TestRehashAtStepOne(t *testing.T) {
 	})
 	t.Run("mode_refused_derives_none", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		mustOwner(t, f.mem, "root")
 		u := seed(t, f)
 		if err := f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.SetSSOMode(t.Context(), account.SSOOnly) }); err != nil {

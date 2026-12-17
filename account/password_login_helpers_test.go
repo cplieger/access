@@ -22,6 +22,11 @@ const wrongPassword = "wrong-horse-battery-8" // gitleaks:allow (test fixture pa
 // attempts derives at the floor's cost.
 var fastParams = access.Argon2Params{Memory: 7168, Iterations: 5, Parallelism: 1, SaltLength: 16, KeyLength: 32}
 
+// olderParams is fastParams with one more iteration, of the same HashCost:
+// the profile an earlier release wrote, which a fixture with
+// pwOptions.previous lists in HasherConfig.Previous.
+var olderParams = access.Argon2Params{Memory: 7168, Iterations: 6, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+
 // pwFixture is a fixture whose Hasher runs at fastParams behind a counting
 // wrapper, with a limiter no test run fills unless it asks to.
 type pwFixture struct {
@@ -39,6 +44,9 @@ type pwOptions struct {
 	budget  *access.HashBudget      // nil: four derivations
 	limiter func(*ratelimit.Config) // edits the permissive config
 	wait    time.Duration           // the hasher's budget wait; 0: a minute, so a loaded host never busies failN
+	// previous lists olderParams in the hasher's Previous, so a hash made
+	// with them verifies and is rehashed.
+	previous bool
 }
 
 func newPW(t testing.TB, o pwOptions) *pwFixture {
@@ -54,7 +62,11 @@ func newPW(t testing.TB, o pwOptions) *pwFixture {
 	if wait == 0 {
 		wait = time.Minute
 	}
-	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Budget: budget, Wait: wait})
+	var previous []access.Argon2Params
+	if o.previous {
+		previous = []access.Argon2Params{olderParams}
+	}
+	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Previous: previous, Budget: budget, Wait: wait})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}

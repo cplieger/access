@@ -517,7 +517,7 @@ func TestSignInWithCode(t *testing.T) {
 	// Step 1 of a two-step sign-in rewrites an old-parameter password hash.
 	t.Run("rehashed_at_step_one", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
