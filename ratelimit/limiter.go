@@ -1,10 +1,10 @@
 // Package ratelimit admits authentication attempts against sliding windows
-// of failures per IP key, per account and per trusted device, and counts
-// requests on anonymous routes per IP key. What it guarantees is a bound
-// on failed attempts, and on those requests, per window, per
-// key, under the key rules of IPKey, UserKey and NameKey, for the
-// Config.MaxEntries keys each dimension used most recently; its windows
-// live in memory and reset on restart.
+// of failures per IP key, per account and per trusted device, counts
+// requests on anonymous routes per IP key, and counts breach lookups per
+// proven account. What it guarantees is a bound on failed attempts, and on
+// those requests and lookups, per window, per key, under the key rules of
+// IPKey, UserKey and NameKey, for the Config.MaxEntries keys each dimension
+// used most recently; its windows live in memory and reset on restart.
 //
 // Devices follow OWASP's device-cookie protocol
 // (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies):
@@ -54,8 +54,9 @@ type Config struct {
 	Trusted Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
-	// Lookup bounds the outbound breach lookups a signed-in account's
-	// password sets make, keyed on its user ID; each counts and is never
+	// Lookup bounds the outbound breach lookups of the password sets of an
+	// account a session, a sign-in ticket or an invite proved, keyed on its
+	// user ID or the name the invite reserves; each counts and is never
 	// refunded.
 	Lookup Rate
 	// IPv6Prefix is the IPv6 prefix length one IP key covers, 48 to 128.
@@ -76,7 +77,7 @@ type Config struct {
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
 // 20 per hour per account, 10 per hour per device, 10 sign-ins a minute
 // per account from its device cookies, 60 requests per minute per IP, 20
-// breach lookups per hour per signed-in account, an IPv6 /64 (RFC 6177),
+// breach lookups per hour per proven account, an IPv6 /64 (RFC 6177),
 // 10000 keys per dimension and a 5m prune.
 // The account rate sits below account.FailureCap, so within one retained
 // window untrusted clients add at most 20 an hour toward that lock.
@@ -103,10 +104,10 @@ var (
 )
 
 // RefusedError is a refused Attempt, Request or Lookup. Dimension is "ip",
-// "account", "device", "request" or "lookup", whichever waits longest, and RetryAfter
-// is exactly how long until that key's oldest live entry ages out. Another
-// package may refuse with a dimension of its own and the same RetryAfter
-// rule, as account does for a full table of in-flight entries.
+// "account", "device", "request" or "lookup", whichever waits longest, and
+// RetryAfter is exactly how long until that key's oldest live entry ages
+// out. Another package may refuse with a dimension of its own and the same
+// RetryAfter rule, as account does for a full table of in-flight entries.
 type RefusedError struct {
 	Dimension  string
 	RetryAfter time.Duration
@@ -369,8 +370,9 @@ func (l *Limiter) Request(ip IP) error {
 	return nil
 }
 
-// Lookup counts one outbound breach lookup for acct, a signed-in account's
-// UserKey, refusing with *RefusedError when acct's lookup window is full.
+// Lookup counts one outbound breach lookup for acct, the UserKey of the
+// account a session or a sign-in ticket proved or the NameKey an invite
+// reserves, refusing with *RefusedError when acct's lookup window is full.
 // A refused lookup is not counted, and a counted one is never refunded.
 func (l *Limiter) Lookup(acct Account) error {
 	l.mu.Lock()

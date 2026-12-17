@@ -129,14 +129,14 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	return plaintext, nil
 }
 
-// SetupWithPassword creates the first account, an admin and an owner, and
-// signs it in, or under Rules.RequireSecondFactor answers a Pending
-// NextEnrol whose finish creates it. Every refusal but the Policy's
-// (OpCreateUser, ViaSetup) runs before the hash: access.ErrHTTPSRequired
-// for a plain c, the user count, the token SetupTokenRequired
-// asks for (nil: always), the username and password rules, the IP limiter.
-// A concurrent setup that won is ErrSetupComplete or access.ErrTokenInvalid,
-// and a backend error leaves the token usable.
+// SetupWithPassword creates the first account, an admin and an owner, and signs
+// it in, or under Rules.RequireSecondFactor answers a Pending NextEnrol whose
+// finish creates it. Every refusal runs before the hash: a plain c's
+// access.ErrHTTPSRequired, the user count, the token SetupTokenRequired asks
+// for (nil: always), the username and password rules, the Policy (OpCreateUser,
+// ViaSetup), the IP limiter, then the breach lookup. A concurrent setup that
+// won is ErrSetupComplete or access.ErrTokenInvalid; a backend error keeps the
+// token usable.
 func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -153,14 +153,14 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		if spend, username, checkErr = s.setupChecks(ctx, r, c, in.Token, in.Username); checkErr != nil {
 			return checkErr
 		}
-		return s.checkPassword(ctx, r, username, in.Password)
+		if pwErr := checkPassword(r, username, in.Password); pwErr != nil {
+			return pwErr
+		}
+		return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin})
 	}
 	if r.RequireSecondFactor {
-		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
+		return s.passwordDraft(ctx, r, c, in.Password, s.anonymousLookup(c), func() (access.User, draftOf, error) {
 			if err := checks(); err != nil {
-				return access.User{}, draftOf{}, err
-			}
-			if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin}); err != nil {
 				return access.User{}, draftOf{}, err
 			}
 			return s.firstAccount(username), draftOf{token: spend, via: ViaSetup, choice: choice}, nil
@@ -170,6 +170,9 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
+			if breachErr := s.checkBreach(ctx, r, in.Password, s.anonymousLookup(c)); breachErr != nil {
+				return breachErr
+			}
 			hash, hashErr := (&draftOf{token: spend, via: ViaSetup}).hash(ctx, s.hashes, in.Password.Reveal())
 			base = s.firstAccount(username)
 			base.PasswordHash = hash

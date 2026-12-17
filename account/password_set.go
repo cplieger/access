@@ -10,13 +10,13 @@ import (
 )
 
 // SetPassword sets p's own password, for a full session within RecentAuth
-// (plain c or p: access.ErrHTTPSRequired; a dormant user: ErrSSOOnly). A
-// user holding a password gives it as current, counted like StepUpPassword
-// (zero: ErrCurrentPasswordRequired before any limiter call); one equal to
-// it in NFC is a PasswordError PasswordUnchanged before the password policy
-// and the limiter, counting nothing. One Update writes the hash, ends its
-// locks, rotates p's session and ends the user's others; a first password,
-// where current is ignored, also issues a recovery code.
+// (plain c or p: access.ErrHTTPSRequired; a dormant user: ErrSSOOnly). A held
+// password must be given as current, counted like StepUpPassword (zero:
+// ErrCurrentPasswordRequired before any limiter call; equal in NFC: a
+// PasswordUnchanged refusal, counting nothing); the breach lookup runs after
+// the password rules, and for a held password only once current verified. One
+// Update writes the hash, ends its locks, rotates p's session and ends the
+// user's others; a first password also issues a recovery code.
 func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
@@ -36,7 +36,7 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 	case held && sameNFC(current, password):
 		return PasswordSet{}, &access.PasswordError{Reason: access.PasswordUnchanged}
 	}
-	if checkErr := s.checkPassword(ctx, r, u.Username, password); checkErr != nil {
+	if checkErr := checkPassword(r, u.Username, password); checkErr != nil {
 		return PasswordSet{}, checkErr
 	}
 	if !held {
@@ -52,6 +52,9 @@ func sameNFC(a, b access.Secret) bool {
 }
 
 func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+	if breachErr := s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(p.User.ID))); breachErr != nil {
+		return PasswordSet{}, breachErr
+	}
 	hash, err := s.hashes.derive(ctx, sess, password.Reveal())
 	if err != nil {
 		return PasswordSet{}, err
@@ -89,9 +92,10 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 	return PasswordSet{Issued: Issued{Token: ch.rot.token, Session: ch.rot.session}, RecoveryCode: shown}, nil
 }
 
-// changePassword derives password only once current verifies; a busy
-// hasher then answers access.ErrHashBusy with that check settled
-// (settleVerified).
+// changePassword looks password up and derives it only once current
+// verifies, so a caller without current spends neither p's lookup window
+// nor a derivation; a refused or failed lookup or a busy hasher then
+// answers with that check settled (settleVerified).
 func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	a, err := s.ownAttempt(c, p, sess)
 	if err != nil {
@@ -100,7 +104,11 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
-	next, err := s.hashes.derive(ctx, a, password.Reveal())
+	var next access.Hash
+	err = s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(p.User.ID)))
+	if err == nil {
+		next, err = s.hashes.derive(ctx, a, password.Reveal())
+	}
 	if err != nil {
 		return Issued{}, s.settleVerified(ctx, byClient(As(p), c), p, a, err)
 	}
@@ -131,8 +139,8 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 }
 
 // settleVerified settles a, p's current password verified for a change,
-// when the work it backs failed with workErr before that change ran, a
-// busy hasher: the success Update's head alone (commitVerified) commits by
+// when the work it backs failed with workErr before that change ran (a
+// breach refusal, a busy hasher): the success Update's head alone (commitVerified) commits by
 // o on p's live session, past ctx's end within settleWait, so the
 // password's failure record resets as a verified one's does; then a.res
 // succeeds and workErr is the answer. A commit that fails is the answer

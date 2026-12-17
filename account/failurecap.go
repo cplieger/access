@@ -90,7 +90,6 @@ func (h hashShares) derive(ctx context.Context, b backing, password string) (acc
 	return h.h.Hash(ctx, password)
 }
 
-// backs reports whether b is set; a nil b backs nothing.
 func backs(b backing) bool { return b != nil && b.backs() }
 
 // untrustedRetry is the Retry-After of a refusal for a spent allowance: the

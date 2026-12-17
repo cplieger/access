@@ -36,14 +36,14 @@ func (s *Service) setCredentialEntry(r *opRules, ticket access.Secret) (pending,
 	return entry, nil
 }
 
-// SetCredentialPassword completes ticket's NextSetCredential step with a
-// password the user chose: with Rules.RequireSecondFactor off it writes it and
-// answers CredentialSet; on, it writes nothing and puts a NextEnrol sign-in
-// holding it in the ticket's place. Refusals, in order: stepTicket's; no live
-// NextSetCredential ticket, access.ErrTokenInvalid; password not listed or
-// sign-in off, ErrPasswordLoginDisabled; the limiter's; *access.PasswordError
-// (PasswordIsTemporary, then checkPassword's), keeping the ticket; the
-// hasher's; a user it no longer signs in, or replaceTicket's, ending it.
+// SetCredentialPassword completes ticket's NextSetCredential step with a chosen
+// password, written or, under Rules.RequireSecondFactor, held unwritten in a
+// NextEnrol sign-in that replaces the ticket. Refusals, in order: stepTicket's;
+// no live NextSetCredential ticket, access.ErrTokenInvalid; password not listed
+// or sign-in off, ErrPasswordLoginDisabled; the limiter's;
+// *access.PasswordError (PasswordIsTemporary, then the rules') and the breach
+// lookup's, keeping the ticket; the hasher's; a user it no longer signs in, or
+// replaceTicket's, ending it.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	if err != nil {
@@ -85,8 +85,8 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 // text the hasher derives from, so a spelling that normalises to the
 // temporary password is refused as it. Only a value in the one form the
 // ticket's temporary password hash can match is verified against it, under
-// a hash permit and before checkPassword, so no other password costs a
-// second derivation or a breach lookup.
+// a hash permit and before the password rules and the breach lookup, so no
+// other password costs a second derivation.
 func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
@@ -102,7 +102,10 @@ func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending,
 			return access.Hash{}, &access.PasswordError{Reason: access.PasswordIsTemporary}
 		}
 	}
-	if err := s.checkPassword(ctx, r, entry.user.Username, password); err != nil {
+	if err := checkPassword(r, entry.user.Username, password); err != nil {
+		return access.Hash{}, err
+	}
+	if err := s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(entry.user.ID))); err != nil {
 		return access.Hash{}, err
 	}
 	return s.hashes.derive(ctx, &entry.ticket, password.Reveal())

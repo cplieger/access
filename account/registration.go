@@ -22,12 +22,12 @@ type RegistrationPasskey struct {
 
 // RegisterPassword creates a regular account with a password under
 // Rules.Registration, signed in under RegistrationOpen and Waiting under
-// RegistrationApproval, in one Update re-checking the mode and the cap, or as
-// a Pending NextEnrol under Rules.RequireSecondFactor. Refusals, in order:
-// plain access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed,
-// before owner setup too; the username and password rules; the Policy
-// (ViaRegistration); ErrSSOOnly; ErrRegistrationFull at the waiting cap; c's
-// IP attempt; a taken name ErrUsernameTaken.
+// RegistrationApproval, in one Update re-checking the mode and the cap, or as a
+// Pending NextEnrol under Rules.RequireSecondFactor. Refusals, in order: plain
+// access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed, before
+// owner setup too; the username and password rules; the Policy
+// (ViaRegistration); ErrSSOOnly; ErrRegistrationFull at the waiting cap; c's IP
+// attempt; the breach lookup; a taken name ErrUsernameTaken.
 func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)
 	if err != nil {
@@ -39,10 +39,10 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		if username, checkErr = s.registrationChecks(ctx, r, in.Username); checkErr != nil {
 			return checkErr
 		}
-		return s.checkPassword(ctx, r, username, in.Password)
+		return checkPassword(r, username, in.Password)
 	}
 	if r.RequireSecondFactor {
-		out, draftErr := s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
+		out, draftErr := s.passwordDraft(ctx, r, c, in.Password, nil, func() (access.User, draftOf, error) {
 			if checkErr := checks(); checkErr != nil {
 				return access.User{}, draftOf{}, checkErr
 			}
@@ -55,6 +55,9 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
+			if breachErr := s.checkBreach(ctx, r, in.Password, nil); breachErr != nil {
+				return breachErr
+			}
 			hash, hashErr := (&draftOf{via: ViaRegistration}).hash(ctx, s.hashes, in.Password.Reveal())
 			base = s.newAccount(username, access.RoleUser)
 			base.PasswordHash = hash

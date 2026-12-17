@@ -162,25 +162,25 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 	return nil
 }
 
-// AcceptInvitePassword creates the account the invite names with a password
-// and signs it in, or under Rules.RequireSecondFactor answers a Pending
-// NextEnrol whose finish consumes the invite; a plain c is
-// access.ErrHTTPSRequired. The invite (liveInvite), password and Policy
-// (ViaInvite) checks and the IP limiter run before the hash; a refusal or a
-// backend error leaves the invite usable. One Update consumes the invite and
-// creates the user and session; a key-issued invite's refused issuer deletes
-// it and answers access.ErrTokenInvalid, an accepted one appends a record.
+// AcceptInvitePassword creates the invited account with a password and signs it
+// in, or under Rules.RequireSecondFactor answers a Pending NextEnrol whose
+// finish consumes the invite; a plain c is access.ErrHTTPSRequired. The invite
+// (liveInvite), password and Policy (ViaInvite) checks, the IP limiter and the
+// breach lookup run before the hash; a refusal or a backend error leaves the
+// invite usable. One Update consumes it and creates the user and session; a
+// key-issued invite's refused issuer deletes it and answers
+// access.ErrTokenInvalid, an accepted one appends a record.
 func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
 	}
 	if r.RequireSecondFactor {
-		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
-			invite, d, checkErr := s.inviteChecks(ctx, r, in)
-			if checkErr != nil {
-				return access.User{}, draftOf{}, checkErr
-			}
+		invite, d, checkErr := s.inviteChecks(ctx, r, in)
+		if checkErr != nil {
+			return LoginResult{}, checkErr
+		}
+		return s.passwordDraft(ctx, r, c, in.Password, s.accountLookup(ratelimit.NameKey(invite.Username)), func() (access.User, draftOf, error) {
 			return s.newAccount(invite.Username, invite.Role), d, nil
 		})
 	}
@@ -201,6 +201,9 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 			limit: s.ipAttempt(c),
 		},
 		prepare: func(*ratelimit.Reservation) error {
+			if breachErr := s.checkBreach(ctx, r, in.Password, s.accountLookup(ratelimit.NameKey(invite.Username))); breachErr != nil {
+				return breachErr
+			}
 			hash, hashErr := d.hash(ctx, s.hashes, in.Password.Reveal())
 			base = s.newAccount(invite.Username, "")
 			base.PasswordHash = hash
@@ -224,16 +227,15 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 	return out, err
 }
 
-// inviteChecks is the acceptance's refusals before the limiter and the
-// hash: liveInvite, the password rule, then the Policy (OpCreateUser,
-// ViaInvite). It returns the live invite and the creation its stored token
-// hash backs.
+// inviteChecks is the acceptance's refusals before the limiter: liveInvite,
+// the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
+// mode. It returns the live invite and the draftOf that creates its account.
 func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
 	invite, err := s.liveInvite(ctx, tokenHash(in.Token))
 	if err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
-	if err := s.checkPassword(ctx, r, invite.Username, in.Password); err != nil {
+	if err := checkPassword(r, invite.Username, in.Password); err != nil {
 		return access.OneTimeToken{}, draftOf{}, err
 	}
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {

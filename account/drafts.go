@@ -16,8 +16,6 @@ type draftOf struct {
 	choice []byte    // a setup's SetupPassword.Choice
 }
 
-// backs reports whether d holds a token hash, which only the invite or
-// setup token checks fill, from the token they found live.
 func (d *draftOf) backs() bool { return d != nil && !d.token.IsZero() }
 
 // hash derives text for d's creation: in the protected share when a token
@@ -55,9 +53,10 @@ func (entry *pending) hash(ctx context.Context, h hashShares, text string) (acce
 // NextEnrol that holds the would-be account, which only its enrolment finish
 // creates, so nothing is written and no token spent. checks are the
 // operation's own refusals and answer the would-be user and its creation;
-// then the ticket's methods, read through the Store; then c's IP attempt and
-// the hash. A draft replaces its token's earlier one (pendingCache.put).
-func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+// then the ticket's methods, read through the Store; then c's IP attempt,
+// the breach lookup charged by charge (checkBreach) and the hash. A draft
+// replaces its token's earlier one (pendingCache.put).
+func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		u       access.User
 		d       draftOf
@@ -80,7 +79,11 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	if err != nil {
 		return LoginResult{}, err
 	}
-	hash, err := d.hash(ctx, s.hashes, password.Reveal())
+	var hash access.Hash
+	err = s.checkBreach(ctx, r, password, charge)
+	if err == nil {
+		hash, err = d.hash(ctx, s.hashes, password.Reveal())
+	}
 	res.Cancel()
 	if err != nil {
 		return LoginResult{}, err

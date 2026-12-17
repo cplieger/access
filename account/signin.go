@@ -80,9 +80,7 @@ type ticket struct {
 }
 
 // backs reports whether t is an existing user's ticket: a next step and no
-// draft. Each such ticket starts at pendAt or the temporary password
-// sign-in, once the user's step 1 verified, and later steps only copy it; a
-// draft's ticket backs nothing, its draft backs its creation.
+// draft. A draft's ticket backs nothing; its draft backs its creation.
 func (t *ticket) backs() bool { return t != nil && t.next != "" && t.draft == nil }
 
 // secondFactorHeld is the one predicate of whether u, read through tx under
