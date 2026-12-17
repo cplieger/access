@@ -54,6 +54,10 @@ type Config struct {
 	Trusted Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
+	// Lookup bounds the outbound breach lookups a signed-in account's
+	// password sets make, keyed on its user ID; each counts and is never
+	// refunded.
+	Lookup Rate
 	// IPv6Prefix is the IPv6 prefix length one IP key covers, 48 to 128.
 	IPv6Prefix int
 	// MaxEntries bounds the keys each dimension tracks, and so its memory.
@@ -71,8 +75,9 @@ type Config struct {
 
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
 // 20 per hour per account, 10 per hour per device, 10 sign-ins a minute
-// per account from its device cookies, 60 requests per minute per IP, an
-// IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
+// per account from its device cookies, 60 requests per minute per IP, 20
+// breach lookups per hour per signed-in account, an IPv6 /64 (RFC 6177),
+// 10000 keys per dimension and a 5m prune.
 // The account rate sits below account.FailureCap, so within one retained
 // window untrusted clients add at most 20 an hour toward that lock.
 // Devices is left nil for the caller to set.
@@ -83,6 +88,7 @@ func DefaultConfig() Config {
 		Device:     Rate{Limit: 10, Window: time.Hour},
 		Trusted:    Rate{Limit: 10, Window: time.Minute},
 		Request:    Rate{Limit: 60, Window: time.Minute},
+		Lookup:     Rate{Limit: 20, Window: time.Hour},
 		IPv6Prefix: 64,
 		MaxEntries: 10000,
 		Prune:      5 * time.Minute,
@@ -96,8 +102,8 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt or Request. Dimension is "ip",
-// "account", "device" or "request", whichever waits longest, and RetryAfter
+// RefusedError is a refused Attempt, Request or Lookup. Dimension is "ip",
+// "account", "device", "request" or "lookup", whichever waits longest, and RetryAfter
 // is exactly how long until that key's oldest live entry ages out. Another
 // package may refuse with a dimension of its own and the same RetryAfter
 // rule, as account does for a full table of in-flight entries.
@@ -125,7 +131,7 @@ func (c *Config) validate() error {
 	rates := []struct {
 		name string
 		rate Rate
-	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Trusted", c.Trusted}, {"Request", c.Request}}
+	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Trusted", c.Trusted}, {"Request", c.Request}, {"Lookup", c.Lookup}}
 	for _, r := range rates {
 		if r.rate.Limit <= 0 {
 			return &ConfigError{Field: r.name + ".Limit"}
@@ -160,13 +166,14 @@ type Limiter struct {
 	device  *dimension[deviceKey]
 	trusted *dimension[int64]
 	request *dimension[netip.Addr]
+	lookup  *dimension[Account]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
 	prune       time.Duration
 	ipv6Prefix  int
 	maxEntries  int
 	lastID      uint64
-	mu          sync.Mutex // guards ip, account, device, trusted, lastID and each Reservation's settled
+	mu          sync.Mutex // guards ip, account, device, trusted, lookup, lastID and each Reservation's settled
 	// requestMu guards request alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
@@ -201,6 +208,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.device = newDimension[deviceKey]("device", cfg.Device, cfg.MaxEntries)
 	l.trusted = newDimension[int64]("trusted", cfg.Trusted, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
+	l.lookup = newDimension[Account]("lookup", cfg.Lookup, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
 }
@@ -361,6 +369,20 @@ func (l *Limiter) Request(ip IP) error {
 	return nil
 }
 
+// Lookup counts one outbound breach lookup for acct, a signed-in account's
+// UserKey, refusing with *RefusedError when acct's lookup window is full.
+// A refused lookup is not counted, and a counted one is never refunded.
+func (l *Limiter) Lookup(acct Account) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if wait := l.lookup.check(acct, now); wait > 0 {
+		return &RefusedError{Dimension: l.lookup.name, RetryAfter: wait}
+	}
+	l.lookup.add(acct, entry{at: now})
+	return nil
+}
+
 // warnUnknown logs, at most once a minute, when ip is the shared unknown
 // key: a resolver that answers no address puts every client in that key.
 // Callers call it before taking a lock, so a slow log handler never stalls
@@ -418,6 +440,7 @@ func (l *Limiter) pruneAll() {
 	l.account.prune(now)
 	l.device.prune(now)
 	l.trusted.prune(now)
+	l.lookup.prune(now)
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
@@ -432,9 +455,9 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 5)
+	counts := make([]evicted, 0, 6)
 	l.mu.Lock()
-	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()}, evicted{l.trusted.name, l.trusted.drain()})
+	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()}, evicted{l.trusted.name, l.trusted.drain()}, evicted{l.lookup.name, l.lookup.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	counts = append(counts, evicted{l.request.name, l.request.drain()})

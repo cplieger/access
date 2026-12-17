@@ -108,6 +108,7 @@ func TestDefaultConfig(t *testing.T) {
 		Device:     Rate{Limit: 10, Window: time.Hour},
 		Trusted:    Rate{Limit: 10, Window: time.Minute},
 		Request:    Rate{Limit: 60, Window: time.Minute},
+		Lookup:     Rate{Limit: 20, Window: time.Hour},
 		IPv6Prefix: 64,
 		MaxEntries: 10000,
 		Prune:      5 * time.Minute,
@@ -145,6 +146,8 @@ func TestNewRefusesInvalidConfig(t *testing.T) {
 		"Trusted.Window": func(c *Config) { c.Trusted.Window = 0 },
 		"Request.Limit":  func(c *Config) { c.Request.Limit = 0 },
 		"Request.Window": func(c *Config) { c.Request.Window = 0 },
+		"Lookup.Limit":   func(c *Config) { c.Lookup.Limit = 0 },
+		"Lookup.Window":  func(c *Config) { c.Lookup.Window = 0 },
 		"IPv6Prefix":     func(c *Config) { c.IPv6Prefix = 47 },
 		"MaxEntries":     func(c *Config) { c.MaxEntries = 0 },
 		"Prune":          func(c *Config) { c.Prune = 0 },
@@ -1108,6 +1111,49 @@ func TestRequest(t *testing.T) {
 			t.Error("Request blocked while the attempt lock was held")
 		}
 	})
+}
+
+// TestLookup: an account's lookups count up to its window and the next is
+// refused until the oldest ages out; a refused lookup is not counted, and
+// accounts and the attempt windows count apart.
+func TestLookup(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Lookup = Rate{Limit: 2, Window: time.Minute}
+	l, clk := newTest(t, cfg)
+	alice, bob := UserKey(1), UserKey(2)
+	for range 2 {
+		if err := l.Lookup(alice); err != nil {
+			t.Fatalf("Lookup: %v", err)
+		}
+	}
+	clk.advance(10 * time.Second)
+	err := l.Lookup(alice)
+	var ref *RefusedError
+	if !errors.As(err, &ref) || !errors.Is(err, ErrRefused) {
+		t.Fatalf("third Lookup = %v, want *RefusedError", err)
+	}
+	if ref.Dimension != "lookup" || ref.RetryAfter != 50*time.Second {
+		t.Errorf("refused %+v, want lookup after 50s", *ref)
+	}
+	if err := l.Lookup(bob); err != nil {
+		t.Errorf("another account's Lookup = %v, want it counted", err)
+	}
+	admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: alice})
+	clk.advance(50 * time.Second) // the two counted lookups age out
+	for i := range 2 {
+		if err := l.Lookup(alice); err != nil {
+			t.Errorf("Lookup %d once the window passed: %v", i, err)
+		}
+	}
+	clk.advance(time.Minute)
+	l.pruneAll()
+	l.mu.Lock()
+	n := len(l.lookup.windows)
+	l.mu.Unlock()
+	if n != 0 {
+		t.Errorf("lookup windows after every lookup aged out and a prune = %d, want 0", n)
+	}
 }
 
 func TestRequestConcurrentExact(t *testing.T) {
