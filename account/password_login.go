@@ -8,13 +8,13 @@ import (
 )
 
 // nameAttempt is a password sign-in's admission on canonical, in the order
-// docs/configuration.md "Rate limiter" gives: a known browser is keyed on
-// its user and never looks the typed name up; any other request goes on as
-// a new device, cookie set aside: the IP check, the name's one user read,
-// found or not, and a key on that user's ID or on the name. It answers the
-// user's ID, 0 for none. A full account window is masked (the standard's
-// rule 1.7): the reservation holds the IP's slot alone and the sign-in
-// answers as a wrong password after the same work; a full IP answers its own.
+// docs/configuration.md "Rate limiter" gives: a known browser (knownBrowser)
+// is keyed on its user, reading no typed name before admission; any other
+// request goes on as a new device, cookie set aside: the IP check, the
+// name's one user read and a key on that user's ID or on the name. It
+// answers the user's ID, 0 for none. A full account window is masked (rule
+// 1.7): the IP's slot alone, then a wrong password's answer after the same
+// work; a full IP answers its own.
 func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device access.Secret, canonical string) (res *ratelimit.Reservation, userID int64, err error) {
 	u, err := s.knownBrowser(ctx, device, canonical)
 	if err != nil {
@@ -37,10 +37,10 @@ func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device acces
 	return res, userID, err
 }
 
-// knownBrowser is the user device was sealed for when that user holds
-// canonical and is enabled, else nil: a cookie that does not open, one past
-// its account's full Trusted window, which reads nothing, or one of another
-// account, which reads its own account and never the typed name.
+// knownBrowser is the user device was sealed for when KnownBrowser admits it
+// and that user, read by ID, holds canonical and is enabled, else nil, with
+// no store read when KnownBrowser does not admit it. It never reads the
+// typed name.
 func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canonical string) (*access.User, error) {
 	id, ok := s.limiter.KnownBrowser(device)
 	if !ok {
@@ -67,9 +67,8 @@ type Credentials struct {
 // says. It compares one counted hash, the live temporary password, else
 // PasswordHash unless Rules.DisablePasswordLogin, locking at FailureCap;
 // every other arm, a full account window included, is ErrInvalidCredentials
-// after the same work. It answers a session, a ticket or a refusal:
-// access.ErrHashBusy, or *ratelimit.RefusedError for the IP, a device
-// cookie's bucket or the allowance.
+// after the same work. It answers a session, a ticket, access.ErrHashBusy
+// or a *ratelimit.RefusedError.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -131,10 +130,11 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
+			device := trustedDevice(a.res, c)
 			if !a.viaTemporary {
-				return s.pendAt(ctx, tx, r, u, pageOrigin(c), a.res.Trusted())
+				return s.pendAt(ctx, tx, r, u, pageOrigin(c), device)
 			}
-			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, pageOrigin(c), a, u, &temporary, full)
+			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, pageOrigin(c), a, u, &temporary, full, device)
 			reenabled = cleared
 			return entry, refused, err
 		},

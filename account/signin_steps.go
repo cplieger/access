@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"io"
 	"slices"
@@ -92,11 +93,30 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
-// ticket's user (accountKey) and the request's device.
+// ticket's user (accountKey) and the device cookie step 1 trusted, while the
+// request still presents it (admits).
 func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
 	return func() (*ratelimit.Reservation, error) {
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: c.Device})
+		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: entry.ticket.admits(c.Device)})
 	}
+}
+
+// trustedDevice is the cookie res trusted, for res an Attempt on c.Device
+// or on none: c.Device, else the zero Secret.
+func trustedDevice(res *ratelimit.Reservation, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
+	if !res.Trusted() {
+		return access.Secret{}
+	}
+	return c.Device
+}
+
+// admits is presented when it is the cookie t's step 1 trusted, compared in
+// constant time, else the zero Secret.
+func (t *ticket) admits(presented access.Secret) access.Secret {
+	if t.device.IsZero() || subtle.ConstantTimeCompare([]byte(t.device.Reveal()), []byte(presented.Reveal())) != 1 {
+		return access.Secret{}
+	}
+	return presented
 }
 
 // SignInWithCode completes the pending sign-in ticket names with a TOTP

@@ -3,6 +3,7 @@ package account_test
 import (
 	"encoding/base32"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,20 @@ func codeAt(secret []byte, at time.Time) string { return totp.Code(secret, totp.
 
 // codeNow is secret's code for the current step.
 func codeNow(secret []byte) string { return codeAt(secret, time.Now()) }
+
+// wrongCodeNow is a code secret matches at no step within two of now, so a
+// test's wrong code is wrong by construction.
+func wrongCodeNow(secret []byte) string {
+	near := map[string]bool{}
+	for d := -2; d <= 2; d++ {
+		near[codeAt(secret, time.Now().Add(time.Duration(d)*totp.Period))] = true
+	}
+	for i := 0; ; i++ {
+		if code := strings.Repeat(strconv.Itoa(i), 6); !near[code] {
+			return code
+		}
+	}
+}
 
 // secretOf decodes an enrolment's text key, RFC 4648 §6 base32 without
 // padding, back to the secret.
