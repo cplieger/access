@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -79,20 +80,91 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 				if got := account.AllowanceUsed(f.svc); got != want {
 					t.Errorf("untrusted slots taken = %d, want %d: a slot follows what the store may hold", got, want)
 				}
-				alice, found, err := f.mem.UserByUsername(t.Context(), "alice")
-				if err != nil || !found {
-					t.Fatalf("UserByUsername(alice) = %t, %v", found, err)
-				}
-				res, err := f.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(alice.ID)})
-				if refused := err != nil; refused != published {
-					t.Errorf("alice's account window after the check refuses another attempt: %t (%v), want %t: the window counts what the store may hold", refused, err, published)
-				}
-				if res != nil {
-					res.Cancel()
+				if refused := windowRefuses(t, f, "alice"); refused != published {
+					t.Errorf("alice's account window after the check refuses another attempt: %t, want %t: the window counts what the store may hold", refused, published)
 				}
 			})
 		}
 	}
+}
+
+// TestRecoveryClearFailureKeepsTheCharges fails a right recovery code's
+// clear after its count committed: the clear's write fails, it publishes
+// and then errs, or the code was replaced since the count. A store write
+// that fails after the secret was compared stays counted (configuration.md
+// "Audit"), so the untrusted slot and the account's window stay charged.
+func TestRecoveryClearFailureKeepsTheCharges(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		arm    func(t *testing.T, f *sfFixture, fs *faultStore, alice *access.User) (afterCount func())
+		want   error
+		name   string
+		counts bool // the count's record is still in the store
+	}{
+		{name: "write_fails", want: access.ErrAuthBackend, counts: true, arm: func(_ *testing.T, _ *sfFixture, fs *faultStore, _ *access.User) func() {
+			fs.failCall("DeleteAuthFailure")
+			return nil
+		}},
+		{name: "published_then_errs", want: access.ErrAuthBackend, arm: func(_ *testing.T, _ *sfFixture, fs *faultStore, _ *access.User) func() {
+			fs.failAfterApplyOf("DeleteAuthFailure")
+			return nil
+		}},
+		{name: "code_replaced", want: access.ErrTokenInvalid, counts: true, arm: func(t *testing.T, f *sfFixture, _ *faultStore, alice *access.User) func() {
+			return func() {
+				h, err := f.hasher.Hash(t.Context(), "another recovery code")
+				if err != nil {
+					t.Fatalf("Hash: %v", err)
+				}
+				if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: alice.ID, Hash: h}); err != nil {
+					t.Fatalf("SetRecoveryCode: %v", err)
+				}
+			}
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			var afterCount func()
+			f := newSF(t, account.Rules{}, pwOptions{store: fs, hooks: account.Hooks{CodeCounted: func(context.Context) {
+				if afterCount != nil {
+					afterCount()
+				}
+			}}, limiter: func(lc *ratelimit.Config) {
+				lc.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+			}})
+			alice, ticket, _ := recoveryTicket(t, f, clientAt(1))
+			used := account.AllowanceUsed(f.svc)
+			afterCount = c.arm(t, f, fs, alice)
+			if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, c.want) {
+				t.Fatalf("a right recovery code whose clear fails = %v, want %v", err, c.want)
+			}
+			if _, found := failureOf(t, f.mem, f.svc, "alice", access.MethodRecoveryCode, false); found != c.counts {
+				t.Errorf("alice's recovery-code record present: %t, want %t", found, c.counts)
+			}
+			if got := account.AllowanceUsed(f.svc); got != used+1 {
+				t.Errorf("untrusted slots taken = %d, want %d: the count committed", got, used+1)
+			}
+			if !windowRefuses(t, f, "alice") {
+				t.Error("alice's account window is free after a counted recovery code whose clear failed, want it charged")
+			}
+		})
+	}
+}
+
+// windowRefuses reports whether name's account window refuses another
+// attempt now.
+func windowRefuses(t *testing.T, f *sfFixture, name string) bool {
+	t.Helper()
+	u, found, err := f.mem.UserByUsername(t.Context(), name)
+	if err != nil || !found {
+		t.Fatalf("UserByUsername(%s) = %t, %v", name, found, err)
+	}
+	res, err := f.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(u.ID)})
+	if res != nil {
+		res.Cancel()
+	}
+	return err != nil
 }
 
 // TestStoreErrorAfterApply runs every writing operation over an Update that

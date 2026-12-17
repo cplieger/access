@@ -71,10 +71,11 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 
 // matchRecoveryCode is the recovery-code step's count, in its own committed
 // Update, then its compare against the stored hash outside it, holding a
-// hash permit taken before the count. A match cancels the reservation,
-// since the sign-in goes on, and runs clearRecoveryIn in one more change,
-// then answers the replacement's methods or the refusal of an empty set; a
-// wrong code fails it. A failed clear fails the step.
+// hash permit taken before the count. A match runs clearRecoveryIn in one
+// more change and only then cancels the reservation, since the sign-in goes
+// on, answering the replacement's methods or the refusal of an empty set. A
+// wrong code fails the reservation, and so does a failed clear, which
+// leaves the count standing.
 func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, entry *pending, canonical string) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := s.stepAttempt(c, entry)()
 	if err != nil {
@@ -111,7 +112,6 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		res.Fail()
 		return recoveryMatch{}, nil, &CodeError{Reason: ReasonCodeInvalid}
 	}
-	res.Cancel()
 	clearErr := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		reenabled, err := clearRecoveryIn(ctx, tx, &entry.user, &m, ref)
 		at, actor := s.signInActor(&entry.user, nil)
@@ -119,8 +119,10 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		return err
 	})
 	if clearErr != nil {
+		res.Fail()
 		return recoveryMatch{}, nil, clearErr
 	}
+	res.Cancel()
 	return m, refused, nil
 }
 
