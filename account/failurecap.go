@@ -299,8 +299,8 @@ type countHold struct {
 
 // end releases h's permit and settles h's reservation unless handOff passed
 // it on: Fail once the store may hold the count, else Cancel with the slot
-// given back, as before a count. Every answer settles the reservation
-// first, so end's settle acts only for a panic.
+// given back, as before a count. Every answer settles the reservation and
+// the slot first, so only a panic leaves end anything to do.
 func (h *countHold) end() {
 	h.Release()
 	switch {

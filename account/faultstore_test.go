@@ -43,6 +43,7 @@ type faultStore struct {
 	seq           atomic.Int64           // orders commits and a test's own marks
 	failAt        atomic.Int64           // the write, counted from the arm, that fails; 0 off
 	panicAt       atomic.Int64           // likewise, panicking instead
+	panicStaged   atomic.Bool            // the next Update panics once its callback returned nil, before it publishes
 	published     atomic.Int64           // durable commits; a grouped one counts once
 	updateNanos   atomic.Int64           // wall time spent inside Update calls
 	failNamed     atomic.Pointer[string] // the next write of this name inside an Update fails
@@ -121,6 +122,10 @@ func (s *faultStore) panicWrite(n int) {
 	s.writes.Store(0)
 	s.panicAt.Store(int64(n))
 }
+
+// panicOnceStaged makes the next Update panic after its callback returned
+// nil, before anything is published.
+func (s *faultStore) panicOnceStaged() { s.panicStaged.Store(true) }
 
 // failAfterApply makes the next Update publish its writes and then return
 // errFault (rule 10).
@@ -458,6 +463,9 @@ func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int, faulte
 	ft := &faultTx{inner: tx, s: s, update: n}
 	if err := fn(ft); err != nil {
 		return err
+	}
+	if s.panicStaged.CompareAndSwap(true, false) {
+		panic(errFault)
 	}
 	s.applyDescopes(ft.descopes)
 	*faulted = s.appliedFault(n)

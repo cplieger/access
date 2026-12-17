@@ -103,20 +103,20 @@ type adminLinkVerify struct {
 // the attempt holds. nil means it verified a live record, recorded in v;
 // every other answer has settled res. A name that resolves to another user
 // since the lock, a rename meanwhile, is a wrong secret after the same
-// compare, as at a password sign-in.
+// compare, as at a password sign-in. It takes no allowance slot: an admin
+// link writes no failure record.
 func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, link *pendingLink, v *adminLinkVerify, canonical string, locked int64, secret access.Secret) error {
 	held, err := s.protectedFor(ctx, res, link)
 	if err != nil {
 		return err
 	}
-	permit, err := s.admitCount(ctx, res, !res.Trusted(), held)
+	permit, err := s.admitCount(ctx, res, false, held)
 	if err != nil {
 		return err
 	}
 	defer permit.end()
 	hash, err := s.adminLinkHash(ctx, canonical, locked, v)
 	if err != nil {
-		permit.refund() // it reads only
 		if !errors.Is(err, errRebound) {
 			res.Cancel()
 			return err
