@@ -104,10 +104,12 @@
 //  9. Handle probing. UserByWebAuthnHandle answers an unknown handle and a
 //     malformed one the same way.
 //  10. Durability. A write or an Update returns nil only when its new state
-//     is durable in the store's medium. On an error account treats the
-//     operation as not done: it answers [access.ErrAuthBackend] and fires no
-//     event, and it holds no state that could diverge, because every record
-//     it decides on lives in the store. A medium that can publish before it
+//     is durable in the store's medium. On an error account answers
+//     [access.ErrAuthBackend], fires no event and treats the operation as not
+//     done, except a failed attempt's count, whose Update may have published
+//     before it erred: that attempt stays counted. account holds no state
+//     that could diverge, because every record it decides on lives in the
+//     store. A medium that can publish before it
 //     confirms durability (a file store whose directory sync fails after its
 //     rename) therefore returns an error there; how that store then stays
 //     consistent, for example by fencing writes until a durable rewrite, is
