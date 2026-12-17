@@ -26,6 +26,7 @@ type faultStore struct {
 	// faultTx serves the single calls outside Update, with update 0.
 	faultTx
 	beforeUpdate  func(ctx context.Context, n int) // runs as an Update starts
+	onSingleRead  func(name string)                // runs on each single-call read
 	open          *batch                           // the grouped commit still collecting
 	calls         []storeCall
 	commits       []commitRecord
@@ -158,6 +159,14 @@ func (s *faultStore) reRun(on bool) { s.reRuns.Store(on) }
 // errRolledBack ends a re-run's discarded first run.
 var errRolledBack = errors.New("faultstore: first run rolled back")
 
+// onRead sets the hook every single-call read runs once recorded, with its
+// name; nil removes it.
+func (s *faultStore) onRead(f func(name string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onSingleRead = f
+}
+
 // onUpdate sets the hook every Update runs as it starts, with its ordinal.
 func (s *faultStore) onUpdate(f func(ctx context.Context, n int)) {
 	s.mu.Lock()
@@ -237,6 +246,12 @@ func (s *faultStore) read(ctx context.Context, update int, name, arg string) {
 
 func (s *faultStore) readCall(c storeCall) {
 	s.record(c)
+	s.mu.Lock()
+	hook := s.onSingleRead
+	s.mu.Unlock()
+	if hook != nil && c.update == 0 {
+		hook(c.name)
+	}
 	if d := time.Duration(s.readDelay.Load()); c.update == 0 && d > 0 {
 		time.Sleep(d) // the sleeping-single-call store: a check outside Update loses its race
 	}

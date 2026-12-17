@@ -1615,6 +1615,22 @@ func TestMaskAccountLimit(t *testing.T) {
 		refuseIn(t, l, Attempt{IP: ip}, "ip")
 		refuseIn(t, l, Attempt{IP: ipOf("192.0.2.3"), Account: UserKey(1)}, "account")
 	})
+	t.Run("a masked reservation settles once, the first settlement winning", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		admit(t, l, Attempt{IP: other, Account: UserKey(1)}).Fail()
+		failed := admit(t, l, masked(ip, 1, access.Secret{}))
+		failed.Fail()
+		failed.Cancel()
+		failed.Succeed()
+		cancelled := admit(t, l, masked(ip, 1, access.Secret{}))
+		cancelled.Cancel()
+		cancelled.Fail()
+		cancelled.Cancel()
+		if n := ipEntries(l, ip); n != 1 {
+			t.Errorf("IP entries after Fail then Cancel, and Cancel then Fail = %d, want 1: each keeps its first settlement", n)
+		}
+	})
 	t.Run("a full IP answers its own wait, whatever the account's", func(t *testing.T) {
 		t.Parallel()
 		for _, acct := range []time.Duration{5 * time.Minute, 50 * time.Minute} {

@@ -120,3 +120,41 @@ func TestRebindDuringMaskedFloodStaysRebound(t *testing.T) {
 		t.Errorf("alice's untrusted record after the flood and the new password = %+v, want none or a zero count: a write-back undid the new password", rec)
 	}
 }
+
+// TestIPFillsDuringNameLookup: when the IP's window fills between CheckIP
+// and the attempt, while the name is read, a fresh name and a name whose
+// account window is full both answer the IP's refusal, never a masked
+// wrong password that would tell them apart.
+func TestIPFillsDuringNameLookup(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	p := newPW(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
+		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+		c.IP = ratelimit.Rate{Limit: 3, Window: time.Hour}
+	}})
+	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	if _, err := p.login(t.Context(), clientAt(10), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
+	}
+	for i, name := range []string{"nobody", "alice"} {
+		c := clientAt(30 + i)
+		fs.onRead(func(call string) {
+			if call != "UserByUsername" {
+				return
+			}
+			fs.onRead(nil)
+			for range 3 {
+				res, err := p.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP())})
+				if err != nil {
+					t.Errorf("filling the IP window: %v", err)
+					return
+				}
+				res.Fail()
+			}
+		})
+		_, err := p.login(t.Context(), c, name, goodPassword)
+		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.Dimension != "ip" {
+			t.Errorf("%s with the IP window filled during its lookup = %v, want the IP's refusal", name, err)
+		}
+	}
+}
