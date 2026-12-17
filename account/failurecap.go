@@ -49,32 +49,29 @@ func permitOf(p *access.HashPermit, err error) (hashPermit, error) {
 	return p, nil
 }
 
-// backing is the value a check answers on success, the only way into the
-// hasher's protected share: a session, a known browser, a verified password
-// or proof, a checked token or ticket, a named pending identity, an
-// operator. backs reports whether the value is set; only its check sets it,
-// so a zero value backs nothing.
+// backing is the protected share's admission: the success value of the check
+// that admits the work (a session, a known browser, a verified password or
+// proof, a token or ticket, a named pending identity, an operator). backs
+// reports only that the value is set, so a zero value backs nothing, and a
+// value set anywhere but its check would back work no check admitted.
 type backing interface{ backs() bool }
 
-// errUnbacked is the protected share's answer for absent backing: a hash
-// site that names no check's success never reaches it.
+// errUnbacked is the protected share's answer to a nil or unset backing.
 var errUnbacked = errors.New("account: protected hash work without a check backing it")
 
 // hashShares is the hasher as account's operations reach it: the anonymous
 // share for work no check backs, the protected share only for a backing.
 type hashShares struct{ h hashing }
 
-// anonymous is a compare's permit in the anonymous share, refused at once
-// when that share is full.
+// anonymous is a compare's permit in the anonymous share.
 func (h hashShares) anonymous(ctx context.Context) (hashPermit, error) {
 	return h.h.ReserveAnonymous(ctx)
 }
 
-// deriveAnonymous hashes password in the anonymous share at Params' cost,
-// as access.Hasher.HashAnonymous does, refused at once when that share
-// lacks it.
+// deriveAnonymous hashes password in the anonymous share.
 func (h hashShares) deriveAnonymous(ctx context.Context, password string) (access.Hash, error) {
-	return h.h.HashAnonymous(ctx, password)
+	hash, err := h.h.HashAnonymous(ctx, password)
+	return derived(ctx, hash, err)
 }
 
 // backed is a compare's permit in the protected share for the work b backs,
@@ -94,7 +91,18 @@ func (h hashShares) derive(ctx context.Context, b backing, password string) (acc
 	if !backs(b) {
 		return access.Hash{}, errUnbacked
 	}
-	return h.h.Hash(ctx, password)
+	hash, err := h.h.Hash(ctx, password)
+	return derived(ctx, hash, err)
+}
+
+// derived is a derivation's answer: one whose ctx ended while it ran is
+// access.ErrHashBusy wrapping that end, the answer the hasher gives a ctx
+// ended before it, so no hash a gone client asked for reaches a write.
+func derived(ctx context.Context, hash access.Hash, err error) (access.Hash, error) {
+	if ctxErr := ctx.Err(); err == nil && ctxErr != nil {
+		return access.Hash{}, fmt.Errorf("%w: %w", access.ErrHashBusy, ctxErr)
+	}
+	return hash, err
 }
 
 func backs(b backing) bool { return b != nil && b.backs() }
