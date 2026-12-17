@@ -30,14 +30,15 @@ type codeCheck struct {
 	raw     string
 	field   string     // the input's name, for a MalformedError
 	invalid string     // the CodeError Reason of a code that matches no step
-	ref     FailureRef // the TOTP record in the reservation's trust context
+	ref     FailureRef // the TOTP record, in the trust context countCode binds
 	userID  int64
 }
 
-// newCodeCheck is a check of raw for u in res's trust context.
-func (s *Service) newCodeCheck(res *ratelimit.Reservation, u *access.User, raw string) codeCheck {
+// newCodeCheck is a check of raw for u, built before its reservation so no
+// work separates that from countCode, which owns it.
+func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 	return codeCheck{
-		ref:     FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: access.MethodTOTP, Trusted: res.Trusted()},
+		ref:     FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: access.MethodTOTP},
 		userID:  u.ID,
 		raw:     raw,
 		field:   fieldCode,
@@ -52,20 +53,28 @@ func (s *Service) newCodeCheck(res *ratelimit.Reservation, u *access.User, raw s
 // record no key opens (ErrSecondFactorUnavailable) and a malformed code (a
 // *MalformedError) write nothing; a locked record is method_locked whatever
 // the code. Otherwise it adds one, locking at FailureCap, and answers the
-// match or the code's *CodeError. It settles res on every refusal.
+// match or the code's *CodeError. It names ch's record in res's trust
+// context and settles res on every refusal; a panic settles it as Fail
+// only while the store may hold an unmatched count, else as Cancel.
 func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
-	matched := false
+	var stored, matched, handed bool
 	defer func() {
-		if !matched {
-			res.Fail() // a panic, which may come once the store holds the count
+		switch {
+		case handed:
+		case stored && !matched:
+			res.Fail()
+		default:
+			res.Cancel()
 		}
 	}()
+	ch.ref.Trusted = res.Trusted()
 	var got counted
-	unconfirmed, err := s.countUpdate(ctx, func(tx Tx) error {
+	unconfirmed, err := s.countUpdate(ctx, &stored, func(tx Tx) error {
 		var countErr error
 		got, countErr = s.countIn(ctx, tx, ch)
 		return countErr
 	})
+	matched = err == nil && got.result == totp.Matched
 	if s.hooks.codeCounted != nil {
 		s.hooks.codeCounted(ctx)
 	}
@@ -75,7 +84,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 	if err == nil {
 		switch got.result {
 		case totp.Matched:
-			matched = true
+			handed = true
 			return got.codeMatch, nil
 		case totp.Reused:
 			err = &CodeError{Reason: ReasonCodeReused}

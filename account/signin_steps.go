@@ -149,7 +149,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 		multiFactor: true,
 		gate:        admission{limit: s.stepAttempt(c, &entry)},
 		prepare: func(res *ratelimit.Reservation) error {
-			ch = s.newCodeCheck(res, &entry.user, code)
+			ch = s.newCodeCheck(&entry.user, code)
 			ch.missing = access.ErrTokenInvalid
 			ch.recheck = func(tx Tx) error {
 				_, userErr := s.ticketUserIn(ctx, tx, &entry)

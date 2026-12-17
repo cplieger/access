@@ -164,7 +164,8 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 // verified against a.verified, and the caller's success Update settles
 // a.res. Every other answer has settled a.res: Cancel before the count and
 // when the store holds none of it (the standard's rule 12.2), Fail once the
-// store may hold it, a panic included (countHold.end).
+// store may hold it. A panic settles by the same rule (countHold.end); one
+// past the verified compare is the caller's, whose deferred Cancel acts.
 func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
 	held := a.anonymous
 	if held == nil {
@@ -178,7 +179,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		return err
 	}
 	defer permit.end()
-	lockedBefore, unconfirmed, err := s.count(ctx, a, canonical)
+	lockedBefore, unconfirmed, err := s.count(ctx, a, canonical, &permit.counted)
 	switch {
 	case unconfirmed:
 		a.res.Fail()
@@ -206,13 +207,13 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		return a.wrongPassword(lockedBefore)
 	}
 	a.verified, a.viaTemporary = hash, viaTemporary
+	permit.handOff()
 	if s.hooks.afterVerify != nil {
 		s.hooks.afterVerify(ctx)
 	}
 	if needsRehash && !a.dormant && !viaTemporary {
 		s.rehash(ctx, a, text)
 	}
-	permit.handOff()
 	return nil
 }
 
@@ -285,28 +286,36 @@ func (a *passwordAttempt) backs() bool { return a != nil && !a.verified.IsZero()
 // countHold is what a counted check holds from its admission to its
 // answer: the hash permit, the allowance slot an untrusted attempt took,
 // which refund gives back when the store holds none of the count, and the
-// reservation, which end fails unless handOff passed it on.
+// reservation, which end settles unless handOff passed it on.
 type countHold struct {
 	hashPermit
 	res       *ratelimit.Reservation
 	allowance *allowance
 	gen       uint64
 	slot      bool
+	counted   bool // the store may hold the check's count (countUpdate)
 	handed    bool
 }
 
-// end releases h's permit and fails h's reservation unless handOff passed
-// it to the caller. Every answer settles the reservation first, so the
-// Fail acts only for a panic past the count, which the store may hold.
+// end releases h's permit and settles h's reservation unless handOff passed
+// it on: Fail once the store may hold the count, else Cancel with the slot
+// given back, as before a count. Every answer settles the reservation
+// first, so end's settle acts only for a panic.
 func (h *countHold) end() {
 	h.Release()
-	if !h.handed {
+	switch {
+	case h.handed:
+	case h.counted:
 		h.res.Fail()
+	default:
+		h.refund()
+		h.res.Cancel()
 	}
 }
 
-// handOff passes h's reservation to the caller, whose success Update
-// settles it.
+// handOff passes h's reservation to the caller once the check verified: a
+// panic from then on settles as the caller's Cancel, and its success Update
+// settles it otherwise.
 func (h *countHold) handOff() { h.handed = true }
 
 // refund gives h's allowance slot back, once: the interval's budget bounds
@@ -371,9 +380,10 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // a write no store can skip as unchanged. Only an unmasked attempt
 // on the user a was keyed on adds one, locking at FailureCap; one whose
 // name now resolves to another user, a rename meanwhile, keeps no user and
-// so compares as none. It reports whether the record was already locked.
-func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore, unconfirmed bool, err error) {
-	unconfirmed, err = s.countUpdate(ctx, func(tx Tx) error {
+// so compares as none. It reports whether the record was already locked;
+// *counted is countUpdate's.
+func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string, counted *bool) (lockedBefore, unconfirmed bool, err error) {
+	unconfirmed, err = s.countUpdate(ctx, counted, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
 		u, found, readErr := userByName(ctx, tx, canonical)
@@ -405,19 +415,19 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 	return lockedBefore, unconfirmed, err
 }
 
-// countUpdate runs a count's fn in one Update, as update does. unconfirmed
-// reports an error that came after fn's last run returned nil, when the
-// store may have published fn's writes (storage rule 10); an error fn
-// returned left none visible (rule 5).
-func (s *Service) countUpdate(ctx context.Context, fn func(tx Tx) error) (unconfirmed bool, err error) {
-	var staged bool
+// countUpdate runs a count's fn in one Update, as update does. *counted
+// is set once fn's last run returned nil: from then on the store may hold
+// fn's writes, which a panic in that run's fn never staged (rule 5).
+// unconfirmed reports an error after that, when the store may have
+// published them (storage rule 10).
+func (s *Service) countUpdate(ctx context.Context, counted *bool, fn func(tx Tx) error) (unconfirmed bool, err error) {
 	err = s.update(ctx, func(tx Tx) error {
-		staged = false
+		*counted = false
 		fnErr := fn(tx)
-		staged = fnErr == nil
+		*counted = fnErr == nil
 		return fnErr
 	})
-	return err != nil && staged, err
+	return err != nil && *counted, err
 }
 
 // countReads is count's reads after the name's user u: at a sign-in its

@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/ratelimit"
 )
 
 // SecondFactorProof is a current second factor sent with a change that
@@ -81,13 +80,13 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 // session of u from c, limited on the account and device as a step-up is.
 // invalid is the CodeError Reason of a code that matches no step.
 func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw, field, invalid string) (proven, error) { //nolint:gocritic // hugeParam: the request's Client
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID), Device: c.Device})
+	ch := s.newCodeCheck(u, raw)
+	ch.field, ch.invalid = field, invalid
+	ch.missing = &CodeError{Reason: invalid}
+	res, err := s.ownCheck(c, u.ID)
 	if err != nil {
 		return proven{}, err
 	}
-	ch := s.newCodeCheck(res, u, raw)
-	ch.field, ch.invalid = field, invalid
-	ch.missing = &CodeError{Reason: invalid}
 	m, err := s.countCode(ctx, res, &ch)
 	if err != nil {
 		return proven{}, err

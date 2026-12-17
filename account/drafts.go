@@ -84,6 +84,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	if err != nil {
 		return LoginResult{}, err
 	}
+	res.Cancel()
 	u.PasswordHash = hash
 	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d}}
 	minted, err := s.mintTicket(&entry)

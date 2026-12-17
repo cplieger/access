@@ -306,7 +306,7 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 		}
 		return completion{}, refused
 	case entry != nil || op.sessionless(user):
-		return s.heldBack(op, slot, user, entry)
+		return s.heldBack(res, op, slot, user, entry)
 	}
 	if res != nil {
 		res.Succeed()
@@ -354,8 +354,11 @@ func settleFailed(res *ratelimit.Reservation, err error) {
 // heldBack is complete's answer for a sign-in op.pend held back with entry,
 // its ticket stored in slot, in op.replaces' place, or minted; or, with
 // entry nil, for user's op.credentialOnly write or user waiting for
-// approval.
-func (s *Service) heldBack(op *sessionOp, slot *pendingSlot, user *access.User, entry *pending) (completion, error) {
+// approval. It cancels res first: the attempt ended with the Update.
+func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pendingSlot, user *access.User, entry *pending) (completion, error) {
+	if res != nil {
+		res.Cancel()
+	}
 	var (
 		minted *Pending
 		err    error

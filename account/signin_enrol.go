@@ -75,13 +75,14 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 // more change and only then cancels the reservation, since the sign-in goes
 // on, answering the replacement's methods or the refusal of an empty set. A
 // wrong code fails the reservation, and so does a failed clear, which
-// keeps the attempt's rate-limit and allowance charges.
+// keeps the attempt's rate-limit and allowance charges; a panic in the
+// clear cancels it, as the match earned.
 func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, entry *pending, canonical string) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := s.stepAttempt(c, entry)()
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}
-	defer res.Cancel() // a panic before the count; every return settles res first
+	defer res.Cancel() // a panic before the count or after the match; every return settles res first
 	held, err := s.protectedFor(ctx, res, &entry.ticket)
 	if err != nil {
 		return recoveryMatch{}, nil, err
@@ -92,7 +93,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	}
 	defer permit.end()
 	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.ID, entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
-	unconfirmed, err := s.countUpdate(ctx, func(tx Tx) error {
+	unconfirmed, err := s.countUpdate(ctx, &permit.counted, func(tx Tx) error {
 		var countErr error
 		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, pageOrigin(c), entry, ref)
 		return countErr
@@ -117,6 +118,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		res.Fail()
 		return recoveryMatch{}, nil, &CodeError{Reason: ReasonCodeInvalid}
 	}
+	permit.handOff()
 	clearErr := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		reenabled, err := clearRecoveryIn(ctx, tx, &entry.user, &m, ref)
 		at, actor := s.signInActor(&entry.user, nil)

@@ -97,11 +97,13 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 // nor a derivation; a refused or failed lookup or a busy hasher then
 // answers with that check settled (settleVerified).
 func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
-	a, err := s.ownAttempt(c, p, sess)
+	res, err := s.ownCheck(c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
-	defer a.res.Cancel() // a panic past the proof; every return settles a.res first
+	defer res.Cancel() // a panic past the proof; every return settles res first
+	a := s.newAttempt(res, p.User.ID, p.User.Username)
+	a.by, a.replaces = sess, true
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
@@ -197,11 +199,13 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
 		return Issued{}, guardErr
 	}
-	a, err := s.ownAttempt(c, p, sess)
+	res, err := s.ownCheck(c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
-	defer a.res.Cancel() // a panic past the proof; every return settles a.res first
+	defer res.Cancel() // a panic past the proof; every return settles res first
+	a := s.newAttempt(res, p.User.ID, p.User.Username)
+	a.by, a.replaces = sess, true
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
@@ -301,19 +305,11 @@ func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User
 	return u, nil
 }
 
-// ownAttempt admits a check of p's own current password to the limiter, on
-// the account and device dimensions only: the caller already holds sess, a
-// full session for that account, which backs the compare. The attempt
-// replaces or removes the hash, so it skips the rehash.
-func (s *Service) ownAttempt(c Client, p access.Principal, sess liveSession) (*passwordAttempt, error) { //nolint:gocritic // hugeParam: the request's Client and Principal
-	canonical := p.User.Username
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(p.User.ID), Device: c.Device})
-	if err != nil {
-		return nil, err
-	}
-	a := s.newAttempt(res, p.User.ID, canonical)
-	a.by, a.replaces = sess, true
-	return a, nil
+// ownCheck reserves a check of userID's own secret from c on the limiter's
+// account and device dimensions only: the caller holds a full session for
+// that account, which backs the compare.
+func (s *Service) ownCheck(c Client, userID int64) (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
+	return s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(userID), Device: c.Device})
 }
 
 // credentialChange is what a password set or change wrote besides the hash.

@@ -21,7 +21,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	canonical := p.User.Username
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(p.User.ID), Device: c.Device})
+	res, err := s.ownCheck(c, p.User.ID)
 	if err != nil {
 		return Issued{}, err
 	}
