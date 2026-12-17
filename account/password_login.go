@@ -78,7 +78,6 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 		},
 		prepare: func(res *ratelimit.Reservation) error {
 			a = s.newAttempt(res, userID, canonical)
-			a.limited = res.Masked()
 			var lockErr error
 			if unlock, lockErr = s.lockAccount(ctx, a.ref.Name); lockErr != nil {
 				return busy(lockErr)

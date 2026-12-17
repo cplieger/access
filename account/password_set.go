@@ -14,9 +14,9 @@ import (
 // user holding a password gives it as current, counted like StepUpPassword
 // (zero: ErrCurrentPasswordRequired before any limiter call); one equal to
 // it in NFC is a PasswordError PasswordUnchanged before the password policy
-// and the limiter, so a resend of a change finds its current replaced. One
-// Update writes the hash, ends its locks, rotates p's session and ends the
-// user's others; a first password, where current is ignored, also issues a recovery code.
+// and the limiter, counting nothing. One Update writes the hash, ends its
+// locks, rotates p's session and ends the user's others; a first password,
+// where current is ignored, also issues a recovery code.
 func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {

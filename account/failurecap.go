@@ -72,11 +72,6 @@ type passwordAttempt struct {
 	// it; no other check reads the record.
 	signIn, passwordOff    bool
 	liveTemp, viaTemporary bool
-	// limited marks a sign-in the account's window refused: its count
-	// writes the record back as read and its compare fails at full cost,
-	// so it answers as a wrong password after the same calls and never
-	// signs in.
-	limited bool
 }
 
 // newAttempt names res's record for the user whose ID is userID, as
@@ -145,7 +140,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 // verify when the account's window refused or the record was locked before.
 func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 	switch {
-	case a.limited:
+	case a.res.Masked():
 		return failreason.Wrap(ErrInvalidCredentials, failreason.AccountLimited)
 	case lockedBefore:
 		return failreason.Wrap(ErrInvalidCredentials, failreason.MethodLocked)
@@ -169,13 +164,13 @@ func settleBeforeCount(res *ratelimit.Reservation, err error) {
 // compared is the one hash a's compare verifies, with the text it
 // verifies: a live temporary password's, against password in its normalised
 // form; else PasswordHash unless passwordOff, password as typed; else the
-// zero hash, which fails at full cost so every arm derives once. A limited
-// attempt compares the zero hash.
+// zero hash, which fails after the same derivations. A masked attempt
+// compares the zero hash, so it never signs in.
 func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (hash access.Hash, text string, viaTemporary bool) {
 	text = password.Reveal()
 	u := a.user
 	switch {
-	case u == nil || !u.Enabled || lockedBefore || a.limited:
+	case u == nil || !u.Enabled || lockedBefore || a.res.Masked():
 		return access.Hash{}, text, false
 	case a.liveTemp:
 		return a.temporary.Hash, crockford.Normalize(text), true
@@ -257,7 +252,7 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // count is one Update reading the name's user, the stored SSO mode, at a
 // sign-in the user's temporary password, and a's record, adding one,
 // locking at FailureCap and writing the record: the same calls whether or
-// not a user has the name. A limited attempt writes the record back as
+// not a user has the name. A masked attempt writes the record back as
 // read in this Update, so it adds nothing, never locks and never undoes a
 // rebind. count reports whether the record was already locked. When the
 // name's user is not the one a was keyed on, it makes the same reads,
@@ -279,7 +274,7 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		}
 		lockedBefore = rec.Locked
 		rec.FailureRef = a.ref
-		if !a.limited {
+		if !a.res.Masked() {
 			rec.Count++
 			if rec.Count >= FailureCap && !rec.Locked {
 				rec.Locked, rec.LockedAt, rec.Unreported = true, s.stamp(), true
