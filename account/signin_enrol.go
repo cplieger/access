@@ -81,7 +81,11 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}
-	permit, err := s.admitCount(ctx, res, !res.Trusted(), nil)
+	held, err := s.protectedFor(ctx, res)
+	if err != nil {
+		return recoveryMatch{}, nil, err
+	}
+	permit, err := s.admitCount(ctx, res, !res.Trusted(), held)
 	if err != nil {
 		return recoveryMatch{}, nil, err
 	}

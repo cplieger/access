@@ -119,7 +119,14 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 // when the store holds none of it (the standard's rule 12.2), Fail once the
 // store may hold it.
 func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
-	permit, err := s.admitCount(ctx, a.res, slot, a.anonymous)
+	held := a.anonymous
+	if held == nil {
+		var err error
+		if held, err = s.protectedFor(ctx, a.res); err != nil {
+			return err
+		}
+	}
+	permit, err := s.admitCount(ctx, a.res, slot, held)
 	if err != nil {
 		return err
 	}
@@ -242,36 +249,46 @@ func (h *countHold) refund() {
 	}
 }
 
-// admitCount takes a hash permit, then an allowance slot when slot is set,
-// refusing before anything is written. Only a ctx that is still live
-// once both are held keeps them.
-func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool, held hashPermit) (*countHold, error) {
-	permit := held
-	if permit == nil {
-		var err error
-		if permit, err = s.hasher.Reserve(ctx); err != nil {
-			res.Cancel()
-			return nil, err
-		}
+// protectedFor is a protected hash permit for res's counted check; none
+// free within the wait cancels res, counting nothing.
+func (s *Service) protectedFor(ctx context.Context, res *ratelimit.Reservation) (hashPermit, error) {
+	permit, err := s.hasher.Reserve(ctx)
+	if err != nil {
+		res.Cancel()
+		return nil, err
 	}
-	h := &countHold{hashPermit: permit, allowance: s.allowance, slot: slot}
-	if slot {
-		var ok bool
-		if h.gen, ok = s.allowance.take(); !ok {
+	return permit, nil
+}
+
+// admitCount holds permit, the compare's hash permit its caller took, then
+// an allowance slot when slot is set, refusing before anything is written.
+// Only a ctx still live once both are held keeps them; every other exit, a
+// panic included, releases permit, gives back a slot it took and cancels
+// res.
+func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, slot bool, permit hashPermit) (*countHold, error) {
+	h := &countHold{hashPermit: permit, allowance: s.allowance}
+	handed := false
+	defer func() {
+		if !handed {
+			h.refund()
 			permit.Release()
 			res.Cancel()
+		}
+	}()
+	if slot {
+		gen, ok := s.allowance.take()
+		if !ok {
 			return nil, &ratelimit.RefusedError{Dimension: "untrusted", RetryAfter: untrustedRetry}
 		}
+		h.gen, h.slot = gen, true
 	}
 	if s.hooks.admitted != nil {
 		s.hooks.admitted(ctx)
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil {
-		h.refund()
-		permit.Release()
-		res.Cancel()
 		return nil, busy(ctxErr)
 	}
+	handed = true
 	return h, nil
 }
 

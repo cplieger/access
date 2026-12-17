@@ -227,3 +227,43 @@ func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
 		t.Errorf("untrusted slots taken = %d, want %d: a locked recovery code, which counts nothing, spends none", got, before)
 	}
 }
+
+// TestAdmissionPanicGivesBack pins that a panic between a counted check's
+// holds and their handoff gives back all it held: the hash permit, the
+// allowance slot and the limiter's reservation.
+func TestAdmissionPanicGivesBack(t *testing.T) {
+	t.Parallel()
+	var hk armed
+	p := newPW(t, pwOptions{edit: noTick, limiter: ipLimit(1), hooks: account.Hooks{Admitted: hk.hook}})
+	hk.arm(func(context.Context) {
+		hk.disarm()
+		panic("admitted")
+	})
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the admitted hook's panic did not reach the caller")
+			}
+		}()
+		_, _ = p.login(t.Context(), clientAt(1), "late", wrongPassword)
+	}()
+	if got := account.AllowanceUsed(p.svc); got != 0 {
+		t.Errorf("allowance slots held after the panic = %d, want 0", got)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	var shares []*access.HashPermit
+	for i := range fixtureShares {
+		permit, err := p.hasher.Reserve(ctx)
+		if err != nil {
+			t.Fatalf("share %d of %d after the panic: %v: the panic kept a permit", i+1, fixtureShares, err)
+		}
+		shares = append(shares, permit)
+	}
+	for _, permit := range shares {
+		permit.Release()
+	}
+	if _, err := p.login(t.Context(), clientAt(1), "fresh", wrongPassword); errors.Is(err, access.ErrHashBusy) || !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("the next attempt from the same address = %v, want ErrInvalidCredentials: the panic kept its reservation", err)
+	}
+}
