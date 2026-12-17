@@ -38,13 +38,13 @@ func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device acces
 }
 
 // knownBrowser is the user device was sealed for when that user holds
-// canonical and is enabled, else nil: a cookie that does not open, or one
-// of another account, which reads its own account and never the typed
-// name. A full Trusted window refuses before the read.
+// canonical and is enabled, else nil: a cookie that does not open, one past
+// its account's full Trusted window, which reads nothing, or one of another
+// account, which reads its own account and never the typed name.
 func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canonical string) (*access.User, error) {
-	id, ok, err := s.limiter.KnownBrowser(device)
-	if err != nil || !ok {
-		return nil, err
+	id, ok := s.limiter.KnownBrowser(device)
+	if !ok {
+		return nil, nil
 	}
 	u, found, err := s.store.UserByID(ctx, id)
 	switch {
@@ -68,8 +68,8 @@ type Credentials struct {
 // PasswordHash unless Rules.DisablePasswordLogin, locking at FailureCap;
 // every other arm, a full account window included, is ErrInvalidCredentials
 // after the same work. It answers a session, a ticket or a refusal:
-// access.ErrHashBusy, or *ratelimit.RefusedError for the IP, the Trusted
-// window, a device cookie's bucket or the allowance.
+// access.ErrHashBusy, or *ratelimit.RefusedError for the IP, a device
+// cookie's bucket or the allowance.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

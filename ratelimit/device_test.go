@@ -3,7 +3,6 @@ package ratelimit
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -248,7 +247,7 @@ func TestDevicePayload(t *testing.T) {
 			}
 			r := admit(t, l, Attempt{IP: src, Account: alice, Device: access.NewSecret(sealed)})
 			defer r.Cancel()
-			_, opens, _ := l.KnownBrowser(access.NewSecret(sealed))
+			_, opens := l.KnownBrowser(access.NewSecret(sealed))
 			if r.Trusted() != tc.trusted || opens != tc.opens {
 				t.Errorf("payload %x: Trusted() = %t, KnownBrowser ok = %t, want %t and %t", tc.payload, r.Trusted(), opens, tc.trusted, tc.opens)
 			}
@@ -258,8 +257,9 @@ func TestDevicePayload(t *testing.T) {
 
 // TestKnownBrowser pins the Trusted window: one window per sealed user ID,
 // over every device of the account, each opened cookie counted, charged
-// before its caller reads anything; a cookie that does not open counts
-// nothing, a refused try counts nothing, and Succeed forgives none of it.
+// before its caller reads anything. A cookie that does not open and a try
+// past a full window answer not known and count nothing, and Succeed
+// forgives none of it.
 func TestKnownBrowser(t *testing.T) {
 	t.Parallel()
 	cfg := testConfig()
@@ -267,16 +267,14 @@ func TestKnownBrowser(t *testing.T) {
 	alice, bob := UserKey(1), UserKey(2)
 	known := func(t *testing.T, l *Limiter, cookie access.Secret, wantID int64) {
 		t.Helper()
-		if id, ok, err := l.KnownBrowser(cookie); id != wantID || !ok || err != nil {
-			t.Fatalf("KnownBrowser = (%d, %t, %v), want (%d, true, nil)", id, ok, err, wantID)
+		if id, ok := l.KnownBrowser(cookie); id != wantID || !ok {
+			t.Fatalf("KnownBrowser = (%d, %t), want (%d, true)", id, ok, wantID)
 		}
 	}
-	refused := func(t *testing.T, l *Limiter, cookie access.Secret, wait time.Duration) {
+	unknown := func(t *testing.T, l *Limiter, cookie access.Secret) {
 		t.Helper()
-		id, ok, err := l.KnownBrowser(cookie)
-		re, is := errors.AsType[*RefusedError](err)
-		if id != 0 || ok || !is || re.Dimension != "trusted" || re.RetryAfter != wait {
-			t.Fatalf("KnownBrowser = (%d, %t, %v), want a trusted refusal after %v", id, ok, err, wait)
+		if id, ok := l.KnownBrowser(cookie); id != 0 || ok {
+			t.Fatalf("KnownBrowser = (%d, %t), want (0, false)", id, ok)
 		}
 	}
 
@@ -287,11 +285,13 @@ func TestKnownBrowser(t *testing.T) {
 			known(t, l, l.DeviceCookie(alice, access.Secret{}), 1)
 			clk.advance(10 * time.Second)
 		}
-		refused(t, l, l.DeviceCookie(alice, access.Secret{}), 30*time.Second)
+		unknown(t, l, l.DeviceCookie(alice, access.Secret{}))
 		known(t, l, l.DeviceCookie(bob, access.Secret{}), 2)
-		clk.advance(30 * time.Second)
+		clk.advance(29 * time.Second)
+		unknown(t, l, l.DeviceCookie(alice, access.Secret{}))
+		clk.advance(time.Second)
 		known(t, l, l.DeviceCookie(alice, access.Secret{}), 1)
-		refused(t, l, l.DeviceCookie(alice, access.Secret{}), 10*time.Second)
+		unknown(t, l, l.DeviceCookie(alice, access.Secret{}))
 	})
 	t.Run("a cookie that does not open counts nothing", func(t *testing.T) {
 		t.Parallel()
@@ -306,8 +306,8 @@ func TestKnownBrowser(t *testing.T) {
 			"another_sealer": other.DeviceCookie(alice, access.Secret{}),
 		} {
 			for range 4 {
-				if id, ok, err := l.KnownBrowser(cookie); id != 0 || ok || err != nil {
-					t.Fatalf("%s: KnownBrowser = (%d, %t, %v), want (0, false, nil)", name, id, ok, err)
+				if id, ok := l.KnownBrowser(cookie); id != 0 || ok {
+					t.Fatalf("%s: KnownBrowser = (%d, %t), want (0, false)", name, id, ok)
 				}
 			}
 		}
@@ -315,19 +315,20 @@ func TestKnownBrowser(t *testing.T) {
 		for range 3 {
 			known(t, l, cookie, 1)
 		}
-		refused(t, l, cookie, time.Minute)
+		unknown(t, l, cookie)
 	})
-	t.Run("a refused try counts nothing", func(t *testing.T) {
+	t.Run("a try past the window counts nothing", func(t *testing.T) {
 		t.Parallel()
 		l, clk := newTest(t, cfg)
 		cookie := l.DeviceCookie(alice, access.Secret{})
 		for range 3 {
 			known(t, l, cookie, 1)
 		}
+		clk.advance(30 * time.Second)
 		for range 5 {
-			refused(t, l, cookie, time.Minute)
+			unknown(t, l, cookie)
 		}
-		clk.advance(time.Minute)
+		clk.advance(30 * time.Second)
 		for range 3 {
 			known(t, l, cookie, 1)
 		}
@@ -341,7 +342,7 @@ func TestKnownBrowser(t *testing.T) {
 			r := admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: alice, Device: cookie})
 			r.Succeed()
 		}
-		refused(t, l, cookie, time.Minute)
+		unknown(t, l, cookie)
 	})
 	t.Run("concurrent tries admit exactly the limit", func(t *testing.T) {
 		t.Parallel()
@@ -351,7 +352,7 @@ func TestKnownBrowser(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 64 {
 			wg.Go(func() {
-				if _, ok, _ := l.KnownBrowser(cookie); ok {
+				if _, ok := l.KnownBrowser(cookie); ok {
 					admitted.Add(1)
 				}
 			})

@@ -1162,8 +1162,8 @@ func TestPrune(t *testing.T) {
 		t.Fatal(err)
 	}
 	known := func(id int64) {
-		if _, ok, err := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok || err != nil {
-			t.Fatalf("KnownBrowser(user %d) = %t, %v", id, ok, err)
+		if _, ok := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok {
+			t.Fatalf("KnownBrowser(user %d) = false", id)
 		}
 	}
 	known(6)
@@ -1412,8 +1412,8 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 		}
 	}
 	for _, id := range []int64{3, 4} {
-		if _, ok, err := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok || err != nil {
-			t.Fatalf("KnownBrowser(user %d) = %t, %v", id, ok, err)
+		if _, ok := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok {
+			t.Fatalf("KnownBrowser(user %d) = false", id)
 		}
 	}
 	l.tick()

@@ -96,12 +96,11 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt, KnownBrowser or Request. Dimension is
-// "ip", "account", "device", "trusted" or "request", whichever waits
-// longest, and RetryAfter is exactly how long until that key's oldest live
-// entry ages out. Another package may refuse with a dimension of its own
-// and the same RetryAfter rule, as account does for a full table of
-// in-flight entries.
+// RefusedError is a refused Attempt or Request. Dimension is "ip",
+// "account", "device" or "request", whichever waits longest, and RetryAfter
+// is exactly how long until that key's oldest live entry ages out. Another
+// package may refuse with a dimension of its own and the same RetryAfter
+// rule, as account does for a full table of in-flight entries.
 type RefusedError struct {
 	Dimension  string
 	RetryAfter time.Duration
@@ -314,21 +313,22 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 // KnownBrowser opens presented, a device cookie, and counts one sign-in in
 // the Trusted window of the user it seals, before any store read, so a
 // cookie's own lookup is bounded by its account's window. It answers that
-// user ID; ok is false, counting nothing, for a cookie that does not open
-// now, and a full window refuses with *RefusedError, counting nothing.
-func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, ok bool, err error) {
+// user ID. ok is false, counting nothing, for a cookie that does not open
+// now and past a full window: the caller then takes the request as a new
+// device's, so a cookie that fills the window refuses no other browser.
+func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, ok bool) {
 	userID, _, ok = l.openCookie(presented, l.now())
 	if !ok {
-		return 0, false, nil
+		return 0, false
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now() // read under the lock, as reserve does, so a window's entries stay in time order
-	if wait := l.trusted.check(userID, now); wait > 0 {
-		return 0, false, &RefusedError{Dimension: l.trusted.name, RetryAfter: wait}
+	if l.trusted.check(userID, now) > 0 {
+		return 0, false
 	}
 	l.trusted.add(userID, entry{at: now})
-	return userID, true, nil
+	return userID, true
 }
 
 // CheckIP refuses with *RefusedError when ip's failure window is full, and
