@@ -20,7 +20,7 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 	if err != nil {
 		return err
 	}
-	if oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
+	if _, oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
 		return oobErr
 	}
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, r, a, userID) })

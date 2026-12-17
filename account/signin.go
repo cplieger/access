@@ -79,6 +79,10 @@ type ticket struct {
 	failed     bool // a second step on it was refused and journalled
 }
 
+// backs reports whether t is an existing user's ticket, which step 1's
+// verified proof minted; a draft's backs only what its draft does.
+func (t *ticket) backs() bool { return t.next != "" && t.draft == nil }
+
 // secondFactorHeld is the one predicate of whether u, read through tx under
 // r, holds a second factor: a usable TOTP record, or under
 // Rules.RequireSecondFactor a password and a usable passkey. Held means

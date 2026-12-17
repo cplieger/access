@@ -219,7 +219,10 @@ func RequireUserTarget(op Operation, roles ...access.Role) error {
 }
 
 // RequireSession is the session-actor precondition.
-func RequireSession(p access.Principal) error { return requireSession(p) }
+func RequireSession(p access.Principal) error {
+	_, err := requireSession(p)
+	return err
+}
 
 // EventActorOf is a's identity as events carry it.
 func EventActorOf(a Actor) EventActor { return eventActor(a) }

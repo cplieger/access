@@ -124,7 +124,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 // ceremony is used once, verified or not. The new ceremony replaces the
 // user's earlier one.
 func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -188,7 +188,7 @@ func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access
 // proof ErrSecondFactorProofRequired, and a session no longer live
 // (ownSessionIn) ErrSessionGone, each storing nothing.
 func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (Registered, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(p.Secure, p)
+	r, sess, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return Registered{}, err
 	}
@@ -210,7 +210,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 		rot   rotated
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, by(As(p)), false, func(tx Tx, j *journal, code *issuable) error {
+	err = s.issuingChange(ctx, by(As(p)), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proved)
 		if userErr != nil {
 			return userErr
@@ -264,7 +264,7 @@ func (s *Service) StepUpPasskeyBegin(ctx context.Context, c Client, p access.Pri
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return PendingCeremony{}, sessErr
 	}
 	u, err := s.ownUser(ctx, p)
@@ -302,7 +302,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return Issued{}, sessErr
 	}
 	set, on := r.passkeyOps()
@@ -395,7 +395,7 @@ func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, 
 	if err != nil {
 		return nil, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
 	u, err := s.ownUser(ctx, p)
@@ -424,7 +424,7 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return err
 	}
 	name, err := checkName(TextFieldLabel, name, maxDisplayRunes)
@@ -446,7 +446,7 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 // rm.EndOtherSessions the same write ends the user's other sessions. It
 // commits only on p's live session (ErrSessionGone otherwise).
 func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, rm Removal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return err
 	}
@@ -524,7 +524,7 @@ func (s *Service) WebAuthnSignals(ctx context.Context, p access.Principal) (json
 	if err != nil {
 		return nil, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
 	set, on := r.passkeyOps()

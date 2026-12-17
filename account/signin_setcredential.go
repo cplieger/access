@@ -90,7 +90,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
-		same, err := s.verifyOnce(ctx, canonical, entry.ticket.temporary)
+		same, err := s.verifyOnce(ctx, &entry.ticket, canonical, entry.ticket.temporary)
 		switch {
 		case err != nil:
 			return access.Hash{}, err
@@ -101,12 +101,12 @@ func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending,
 	if err := s.checkPassword(ctx, r, entry.user.Username, password); err != nil {
 		return access.Hash{}, err
 	}
-	return s.hasher.Hash(ctx, password.Reveal())
+	return s.hashes.derive(ctx, &entry.ticket, password.Reveal())
 }
 
-// verifyOnce compares text against hash under one hash permit.
-func (s *Service) verifyOnce(ctx context.Context, text string, hash access.Hash) (bool, error) {
-	permit, err := s.hasher.Reserve(ctx)
+// verifyOnce compares text against hash under one hash permit b backs.
+func (s *Service) verifyOnce(ctx context.Context, b backing, text string, hash access.Hash) (bool, error) {
+	permit, err := s.hashes.backed(ctx, b)
 	if err != nil {
 		return false, err
 	}

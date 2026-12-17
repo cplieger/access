@@ -200,7 +200,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 			limit: s.ipAttempt(c),
 		},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := s.hasher.Hash(ctx, in.Password.Reveal())
+			hash, hashErr := (&draftOf{token: tokenHash(in.Token), via: ViaInvite}).hash(ctx, s.hashes, in.Password)
 			base = s.newAccount(username, "")
 			base.PasswordHash = hash
 			return hashErr

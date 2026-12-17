@@ -67,7 +67,7 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 					return busy(lockErr)
 				}
 			}
-			return s.verifyAdminLink(ctx, res, &v, canonical, locked, secret)
+			return s.verifyAdminLink(ctx, res, &link, &v, canonical, locked, secret)
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
@@ -99,13 +99,13 @@ type adminLinkVerify struct {
 }
 
 // verifyAdminLink compares secret in its normalised form with adminLinkHash's
-// hash under a hash permit, for locked, the user whose name lock the
-// attempt holds. nil means it verified a live record, recorded in v; every
-// other answer has settled res. A name that resolves to another user since
-// the lock, a rename meanwhile, is a wrong secret after the same compare,
-// as at a password sign-in.
-func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, v *adminLinkVerify, canonical string, locked int64, secret access.Secret) error {
-	held, err := s.protectedFor(ctx, res)
+// hash under a hash permit link backs, for locked, the user whose name lock
+// the attempt holds. nil means it verified a live record, recorded in v;
+// every other answer has settled res. A name that resolves to another user
+// since the lock, a rename meanwhile, is a wrong secret after the same
+// compare, as at a password sign-in.
+func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, link *pendingLink, v *adminLinkVerify, canonical string, locked int64, secret access.Secret) error {
+	held, err := s.protectedFor(ctx, res, link)
 	if err != nil {
 		return err
 	}

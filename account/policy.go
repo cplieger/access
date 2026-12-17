@@ -112,7 +112,8 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 	case OpRotateKey:
 		return p.rotateKey(d, actor, isPrincipal)
 	case OpSetTemporaryPassword, OpResetSecondFactor:
-		return outOfBandOnly(d.Op, d.Actor)
+		_, err := outOfBandOnly(d.Op, d.Actor)
+		return err
 	case OpManageAllKeys, OpUnlinkOIDC:
 		if d.Actor.isOutOfBand() {
 			return nil

@@ -139,7 +139,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"account.Pending.Next", "account.Pending.Methods",
 			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
 			// and the configured scope names.
-			"account.Service.store", "account.Service.policy", "account.Service.hasher", "account.Service.firstOwner",
+			"account.Service.store", "account.Service.policy", "account.hashShares.h", "account.Service.firstOwner",
 			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.

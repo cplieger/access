@@ -67,15 +67,16 @@ func (s *Service) prepareIssue(ctx context.Context, a Actor, in TemporaryPasswor
 	if err != nil {
 		return opRules{}, nil, err
 	}
-	if oobErr := outOfBandOnly(OpSetTemporaryPassword, a); oobErr != nil {
-		return opRules{}, nil, oobErr
+	op, err := outOfBandOnly(OpSetTemporaryPassword, a)
+	if err != nil {
+		return opRules{}, nil, err
 	}
 	ttl, err := tokenTTL(in.TTL, defaultTemporaryPasswordTTL)
 	if err != nil {
 		return opRules{}, nil, err
 	}
 	shown, canonical := newTemporaryPassword()
-	hash, err := s.hasher.Hash(ctx, canonical)
+	hash, err := s.hashes.derive(ctx, op, canonical)
 	if err != nil {
 		return opRules{}, nil, err
 	}

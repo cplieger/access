@@ -98,7 +98,7 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	if _, err := s.begin(); err != nil {
 		return access.Secret{}, err
 	}
-	if err := outOfBandOnly(OpCreateUser, a); err != nil {
+	if _, err := outOfBandOnly(OpCreateUser, a); err != nil {
 		return access.Secret{}, err
 	}
 	ttl, err := tokenTTL(ttl, defaultSetupTTL)
@@ -170,7 +170,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := s.hashFor(ctx, spend.IsZero(), in.Password.Reveal())
+			hash, hashErr := (&draftOf{token: spend, via: ViaSetup}).hash(ctx, s.hashes, in.Password)
 			base = s.firstAccount(username)
 			base.PasswordHash = hash
 			return hashErr

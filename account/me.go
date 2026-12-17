@@ -18,7 +18,7 @@ func (s *Service) Me(ctx context.Context, c Client, p access.Principal) (Me, err
 	if err != nil {
 		return Me{}, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return Me{}, sessErr
 	}
 	u, found, err := s.store.UserByID(ctx, p.User.ID)

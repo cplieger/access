@@ -18,7 +18,7 @@ func (s *Service) CheckSecondFactorReady(ctx context.Context, c Client, p access
 	if err != nil {
 		return err
 	}
-	if requireSession(p) != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return ErrEnableWithoutSecondFactor
 	}
 	if authErr := s.recentFullAuth(r, p); authErr != nil {

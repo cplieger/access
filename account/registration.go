@@ -55,7 +55,7 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := s.hashFor(ctx, true, in.Password.Reveal())
+			hash, hashErr := (&draftOf{via: ViaRegistration}).hash(ctx, s.hashes, in.Password)
 			base = s.newAccount(username, access.RoleUser)
 			base.PasswordHash = hash
 			return hashErr

@@ -741,12 +741,13 @@ func TestStaleAdminLinkSparesCounters(t *testing.T) {
 			}}, nil)
 			secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 			cookie := stale(t, f)
+			reserved, verified := f.counted.reserved.Load(), len(f.counted.verified())
 			for range 2 {
 				if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrConfirmRequired) {
 					t.Fatalf("LinkPendingOIDCByAdmin of %s = %v, want ErrConfirmRequired", name, err)
 				}
 			}
-			if n, v := f.counted.reserved.Load(), len(f.counted.verified()); n != 0 || v != 0 {
+			if n, v := f.counted.reserved.Load()-reserved, len(f.counted.verified())-verified; n != 0 || v != 0 {
 				t.Errorf("%d hash permits reserved and %d derivations, want none", n, v)
 			}
 			if _, held := tempRecord(t, f.mem, alice.ID); !held {

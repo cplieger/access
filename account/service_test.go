@@ -282,7 +282,7 @@ func TestServicePrinting(t *testing.T) {
 				"account.Service.firstOwner",
 				// Config.Hasher behind the hashing interface: Argon2
 				// parameters and a budget, no secret.
-				"account.Service.hasher",
+				"account.hashShares.h",
 				"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
 				// The 256-bit ceremony ID only names an entry, as the map key
 				// and on the entry; finishing a ceremony still needs the

@@ -61,13 +61,6 @@ type busyDerive struct {
 	busy *atomic.Bool
 }
 
-func (h busyDerive) Hash(ctx context.Context, password string) (access.Hash, error) {
-	if h.busy.Load() {
-		return access.Hash{}, access.ErrHashBusy
-	}
-	return h.Hashing.Hash(ctx, password)
-}
-
 func (h busyDerive) Reserve(ctx context.Context) (account.HashPermit, error) {
 	p, err := h.Hashing.Reserve(ctx)
 	if err != nil {

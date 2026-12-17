@@ -18,7 +18,7 @@ import (
 // locks, rotates p's session and ends the user's others; a first password,
 // where current is ignored, also issues a recovery code.
 func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal, current, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PasswordSet{}, err
 	}
@@ -40,9 +40,9 @@ func (s *Service) SetPassword(ctx context.Context, c Client, p access.Principal,
 		return PasswordSet{}, checkErr
 	}
 	if !held {
-		return s.firstPassword(ctx, r, c, p, password)
+		return s.firstPassword(ctx, r, c, p, sess, password)
 	}
-	is, err := s.changePassword(ctx, r, c, p, current, password)
+	is, err := s.changePassword(ctx, r, c, p, sess, current, password)
 	return PasswordSet{Issued: is}, err
 }
 
@@ -51,8 +51,8 @@ func sameNFC(a, b access.Secret) bool {
 	return subtle.ConstantTimeCompare([]byte(norm.NFC.String(a.Reveal())), []byte(norm.NFC.String(b.Reveal()))) == 1
 }
 
-func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
-	hash, err := s.hasher.Hash(ctx, password.Reveal())
+func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, password access.Secret) (PasswordSet, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+	hash, err := s.hashes.derive(ctx, sess, password.Reveal())
 	if err != nil {
 		return PasswordSet{}, err
 	}
@@ -60,7 +60,7 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 		ch    credentialChange
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, byClient(As(p), c), false, func(tx Tx, j *journal, code *issuable) error {
+	err = s.issuingChange(ctx, byClient(As(p), c), sess, false, func(tx Tx, j *journal, code *issuable) error {
 		u, found, readErr := tx.UserByID(ctx, p.User.ID)
 		switch {
 		case readErr != nil:
@@ -92,15 +92,15 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 // changePassword derives password only once current verifies; a busy
 // hasher then answers access.ErrHashBusy with that check settled
 // (settleVerified).
-func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
-	a, err := s.ownAttempt(c, p)
+func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, sess liveSession, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+	a, err := s.ownAttempt(c, p, sess)
 	if err != nil {
 		return Issued{}, err
 	}
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
-	next, err := s.hasher.Hash(ctx, password.Reveal())
+	next, err := s.hashes.derive(ctx, a, password.Reveal())
 	if err != nil {
 		return Issued{}, s.settleVerified(ctx, byClient(As(p), c), p, a, err)
 	}
@@ -167,7 +167,7 @@ func (s *Service) settleVerified(ctx context.Context, o origin, p access.Princip
 // the failure record of c's trust context, deletes the TOTP record and recovery
 // code it protected, and rotates p's session into Issued with the device cookie.
 func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Principal, current access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -188,7 +188,7 @@ func (s *Service) RemovePassword(ctx context.Context, c Client, p access.Princip
 	if guardErr := answer(s.guardBreakGlass(ctx, s.store, r, u, gone.method)); guardErr != nil {
 		return Issued{}, guardErr
 	}
-	a, err := s.ownAttempt(c, p)
+	a, err := s.ownAttempt(c, p, sess)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -253,24 +253,29 @@ func (s *Service) dropSecondFactors(ctx context.Context, tx Tx, j *journal, u *a
 }
 
 // beginRecentSession is the head of a change to p's own credential:
-// beginOver, then recentSession.
-func (s *Service) beginRecentSession(secure bool, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// beginOver, then recentSession, whose liveSession it answers.
+func (s *Service) beginRecentSession(secure bool, p access.Principal) (opRules, liveSession, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(secure)
 	if err != nil {
-		return opRules{}, err
+		return opRules{}, liveSession{}, err
 	}
-	if err := s.recentSession(r, p); err != nil {
-		return opRules{}, err
+	sess, err := s.recentSession(r, p)
+	if err != nil {
+		return opRules{}, liveSession{}, err
 	}
-	return r, nil
+	return r, sess, nil
 }
 
 // recentSession admits a full session within r.RecentAuth.
-func (s *Service) recentSession(r opRules, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
-	if err := requireSession(p); err != nil {
-		return err
+func (s *Service) recentSession(r opRules, p access.Principal) (liveSession, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+	sess, err := requireSession(p)
+	if err != nil {
+		return liveSession{}, err
 	}
-	return s.recentAuth(r, p)
+	if authErr := s.recentAuth(r, p); authErr != nil {
+		return liveSession{}, authErr
+	}
+	return sess, nil
 }
 
 // ownUser reads p's user as stored; one deleted since p was verified is
@@ -287,17 +292,17 @@ func (s *Service) ownUser(ctx context.Context, p access.Principal) (*access.User
 }
 
 // ownAttempt admits a check of p's own current password to the limiter, on
-// the account and device dimensions only: the caller already holds a full
-// session for that account. The attempt replaces or removes the hash, so it
-// skips the rehash.
-func (s *Service) ownAttempt(c Client, p access.Principal) (*passwordAttempt, error) { //nolint:gocritic // hugeParam: the request's Client and Principal
+// the account and device dimensions only: the caller already holds sess, a
+// full session for that account, which backs the compare. The attempt
+// replaces or removes the hash, so it skips the rehash.
+func (s *Service) ownAttempt(c Client, p access.Principal, sess liveSession) (*passwordAttempt, error) { //nolint:gocritic // hugeParam: the request's Client and Principal
 	canonical := p.User.Username
 	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(p.User.ID), Device: c.Device})
 	if err != nil {
 		return nil, err
 	}
 	a := s.newAttempt(res, p.User.ID, canonical)
-	a.replaces = true
+	a.by, a.replaces = sess, true
 	return a, nil
 }
 

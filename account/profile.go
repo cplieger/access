@@ -20,7 +20,7 @@ func (s *Service) UpdateProfile(ctx context.Context, c Client, p access.Principa
 	if beginErr != nil {
 		return Me{}, beginErr
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return Me{}, err
 	}
 	displayName, textErr := checkName(TextFieldDisplayName, displayName, maxDisplayRunes)

@@ -216,3 +216,36 @@ func TestAnonymousPermitReleasedOnPanic(t *testing.T) {
 		t.Errorf("anonymous permits free after the panic = %d, want %d: the panicking sign-in kept its permit", len(held), want)
 	}
 }
+
+// TestBackedWorkWithAnonymousShareFull: hash work a check backs runs in the
+// protected share (DESIGN-v3 section 6 step 1 point 5), so it goes on while
+// the anonymous share is full: a session's first and changed password, its
+// step-up, a recovery code replaced on a verified proof, and an operator's
+// temporary password.
+func TestBackedWorkWithAnonymousShareFull(t *testing.T) {
+	t.Parallel()
+	f := newSF(t, account.Rules{}, pwOptions{})
+	fresh := passwordUser(t, f.mem, nil, "fresh", "")
+	alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+	carol := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+	bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+	secret := sealTOTP(t, f.mem, f.sealer, bob)
+	storeRecoveryCode(t, f.mem, bob)
+	release := fillAnonymous(t, f.hasher)
+	defer release()
+	if _, err := f.setPassword(t.Context(), f.sessionPrincipal(t, fresh, f.now()), "", newPassword); err != nil {
+		t.Errorf("a first password = %v, want it set", err)
+	}
+	if _, err := f.setPassword(t.Context(), f.sessionPrincipal(t, alice, f.now()), goodPassword, newPassword); err != nil {
+		t.Errorf("a changed password = %v, want it set", err)
+	}
+	if _, err := f.stepUp(t.Context(), localClient, f.sessionPrincipal(t, carol, f.now()), goodPassword); err != nil {
+		t.Errorf("a step-up = %v, want the session rotated", err)
+	}
+	if _, err := f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), f.sessionPrincipal(t, bob, f.now()), account.ProofCode(codeAt(secret, f.now()))); err != nil {
+		t.Errorf("a recovery code replaced on a right code = %v, want the new code", err)
+	}
+	if _, err := f.svc.SetTemporaryPassword(t.Context(), account.OutOfBand("cli"), carol.ID, account.TemporaryPasswordOptions{}); err != nil {
+		t.Errorf("an operator's temporary password = %v, want it issued", err)
+	}
+}

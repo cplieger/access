@@ -66,7 +66,7 @@ func (s *Service) OIDCStartRecover(c Client, w http.ResponseWriter, r *http.Requ
 // identity the provider proves to that user under that session, and returns
 // to redirect.
 func (s *Service) OIDCStartLink(c Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	rules, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	rules, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return "", err
 	}
@@ -85,7 +85,7 @@ func (s *Service) OIDCStartStepUp(c Client, p access.Principal, w http.ResponseW
 	if err != nil {
 		return "", err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return "", sessErr
 	}
 	u, err := s.ownUser(r.Context(), p)
@@ -589,7 +589,7 @@ func sessionActor(u *access.User, sess *access.Session) Actor {
 // p's session onto MethodOIDC, AuthTime kept, and ends the user's other
 // local sessions and pending sign-ins.
 func (s *Service) LinkPendingOIDC(ctx context.Context, c Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt PendingAttempt) (Issued, Me, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	rules, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	rules, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Issued{}, Me{}, err
 	}
@@ -744,7 +744,7 @@ func (s *Service) addLinked(j *journal, l *linked) {
 // removal that leaves no method able to sign the user in now ErrLastMethod,
 // both with nothing written.
 func (s *Service) UnlinkOIDC(ctx context.Context, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(p.Secure, p)
+	r, _, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return err
 	}

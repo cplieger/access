@@ -80,7 +80,7 @@ func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //
 		return r, access.Principal{}, nil
 	}
 	p, _ := a.Principal()
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return opRules{}, access.Principal{}, sessErr
 	}
 	if authErr := s.recentFullAuth(r, p); authErr != nil {

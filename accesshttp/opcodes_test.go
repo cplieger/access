@@ -1239,8 +1239,13 @@ func (p *producers) answered(n ast.Node) errValue {
 
 func (p *producers) eval(e ast.Expr) errValue {
 	e = ast.Unparen(e)
-	if tv, ok := p.info.Types[e]; ok && (tv.IsNil() || !isError(tv.Type)) {
-		return nil
+	if tv, ok := p.info.Types[e]; ok {
+		if results, multi := tv.Type.(*types.Tuple); multi {
+			return p.evalCall(e, errIndex(results))
+		}
+		if tv.IsNil() || !isError(tv.Type) {
+			return nil
+		}
 	}
 	switch e := e.(type) {
 	case *ast.Ident:
@@ -2149,8 +2154,27 @@ func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast
 			v := params.At(min(i, params.Len()-1))
 			args[v] = append(args[v], a)
 		}
+		if len(call.Args) == 1 {
+			// f(g()) binds every parameter to the call g; eval reads its error result.
+			if _, multi := p.info.TypeOf(call.Args[0]).(*types.Tuple); multi {
+				for v := range params.Variables() {
+					args[v] = call.Args[:1]
+				}
+			}
+		}
 	}
 	return args
+}
+
+// errIndex is the index of the last error among results, or the results'
+// length when none is one, which evalCall answers with nothing.
+func errIndex(results *types.Tuple) int {
+	for i := results.Len() - 1; i >= 0; i-- {
+		if errResult(results.At(i).Type()) {
+			return i
+		}
+	}
+	return results.Len()
 }
 
 // bindFields is tm with each string field naming a parameter in args

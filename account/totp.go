@@ -40,7 +40,7 @@ type Enrolled struct {
 // ticket replaces the user's earlier one; while the enrolment list is full
 // a newcomer is a *ratelimit.RefusedError.
 func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolment, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(p.Secure, p)
+	r, _, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return TOTPEnrolment{}, err
 	}
@@ -78,7 +78,7 @@ func (s *Service) BeginTOTP(ctx context.Context, p access.Principal) (TOTPEnrolm
 // current_code_invalid, the new code's code_invalid. BeginTOTP's refusals, a
 // plain c and storeEnrolment's ErrSessionGone are re-checked in one Update.
 func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, in TOTPFinish) (Enrolled, error) { //nolint:gocritic // hugeParam: the request's Client, Principal and input, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	r, sess, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return Enrolled{}, err
 	}
@@ -93,14 +93,18 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Enrolled{}, storeErr(err)
 	}
-	var pr proven
+	var (
+		pr   proven
+		back backing = sess
+	)
 	if e.replacing {
 		if pr, err = s.verifyCode(ctx, c, u, in.CurrentCode, fieldCurrentCode, ReasonCurrentCodeInvalid); err != nil {
 			return Enrolled{}, err
 		}
+		back = &pr
 	}
 	var done Enrolled
-	err = s.issuingChange(ctx, by(As(p)), !codeHeld, func(tx Tx, j *journal, code *issuable) error {
+	err = s.issuingChange(ctx, by(As(p)), back, !codeHeld, func(tx Tx, j *journal, code *issuable) error {
 		var inErr error
 		done, inErr = s.storeEnrolment(ctx, tx, j, r, p, &pr, e, code)
 		return inErr
@@ -224,7 +228,7 @@ func (s *Service) RemoveTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return sessErr
 	}
 	u, err := s.ownUser(ctx, p)
@@ -358,7 +362,7 @@ func (s *Service) stepUpCodeUser(ctx context.Context, c Client, p access.Princip
 	if err != nil {
 		return nil, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
 	u, err := s.ownUser(ctx, p)

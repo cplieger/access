@@ -215,6 +215,10 @@ type proven struct {
 	match    codeMatch
 }
 
+// backs reports whether pr is a verified proof: a code's match or an
+// assertion.
+func (pr *proven) backs() bool { return pr != nil && (pr.check != nil || pr.asserted != nil) }
+
 // commit is commitCode for a code, journalling a cleared reported lock by
 // p; for an assertion, its custody update over the credential it verified
 // against (assertedIn), so the update commits only with the change.

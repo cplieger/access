@@ -241,7 +241,10 @@ func (s *Service) admitOwnKeys(p access.Principal) error { //nolint:gocritic // 
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := admitKey(p, s.keysScope, func() error { return requireSession(p) }); err != nil {
+	if err := admitKey(p, s.keysScope, func() error {
+		_, sessErr := requireSession(p)
+		return sessErr
+	}); err != nil {
 		return err
 	}
 	if p.User == nil {

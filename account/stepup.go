@@ -16,7 +16,7 @@ import (
 // an allowance slot. A wrong or locked password is ErrInvalidCredentials, a
 // session rotated or ended meanwhile ErrSessionGone.
 func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Principal, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.passwordStepUpAdmitted(ctx, c, p)
+	r, sess, err := s.passwordStepUpAdmitted(ctx, c, p)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -26,6 +26,7 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 		return Issued{}, err
 	}
 	a := s.newAttempt(res, p.User.ID, canonical)
+	a.by = sess
 	if verifyErr := s.verifyCounted(ctx, a, canonical, password, false); verifyErr != nil {
 		return Issued{}, verifyErr
 	}
@@ -61,20 +62,24 @@ func (s *Service) StepUpPassword(ctx context.Context, c Client, p access.Princip
 }
 
 // passwordStepUpAdmitted is StepUpPassword's refusals before any limiter
-// charge, in its godoc's order, and the operation's Rules.
-func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+// charge, in its godoc's order, the operation's Rules and p's liveSession.
+func (s *Service) passwordStepUpAdmitted(ctx context.Context, c Client, p access.Principal) (opRules, liveSession, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
-		return opRules{}, err
+		return opRules{}, liveSession{}, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
-		return opRules{}, sessErr
+	sess, err := requireSession(p)
+	if err != nil {
+		return opRules{}, liveSession{}, err
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
-		return opRules{}, err
+		return opRules{}, liveSession{}, err
 	}
-	return r, answer(s.passwordStepUp(ctx, s.store, r, c, u))
+	if stepErr := answer(s.passwordStepUp(ctx, s.store, r, c, u)); stepErr != nil {
+		return opRules{}, liveSession{}, stepErr
+	}
+	return r, sess, nil
 }
 
 // passwordStepUp is the password's step-up admission of u from c under r,

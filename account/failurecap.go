@@ -12,15 +12,16 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// hashing is the part of *access.Hasher the operations call. It is an
-// interface so a test can count derivations at the hasher's boundary.
+// hashing is the part of *access.Hasher account reaches, only through
+// hashShares. It is an interface so a test can count or stall reservations
+// at the hasher's boundary.
 type hashing interface {
-	Hash(ctx context.Context, password string) (access.Hash, error)
 	Reserve(ctx context.Context) (hashPermit, error)
 	ReserveAnonymous(ctx context.Context) (hashPermit, error)
 }
 
-// hashPermit is the part of *access.HashPermit the operations call.
+// hashPermit is the part of *access.HashPermit the operations call: every
+// derivation and compare runs under one.
 type hashPermit interface {
 	Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error)
 	Hash(password string) (access.Hash, error)
@@ -47,14 +48,40 @@ func permitOf(p *access.HashPermit, err error) (hashPermit, error) {
 	return p, nil
 }
 
-// hashFor hashes password in the hasher's anonymous share when anonymous,
-// for work no proof backs (a public registration, a setup no setup token
-// guards), which refuses at once when that share is full; else as Hash.
-func (s *Service) hashFor(ctx context.Context, anonymous bool, password string) (access.Hash, error) {
-	if !anonymous {
-		return s.hasher.Hash(ctx, password)
+// backing is the result of a check that lets hash work into the hasher's
+// protected share: a session, a known browser, a verified password or
+// proof, a checked token or ticket, an admitted identity, an operator.
+// backs reports whether the value is that check's success; a zero value
+// backs nothing.
+type backing interface{ backs() bool }
+
+// errUnbacked is hashShares.backed's answer for absent backing: a hash site
+// that names no check's success never reaches the protected share.
+var errUnbacked = errors.New("account: protected hash work without a check backing it")
+
+// hashShares is the hasher as account's operations reach it: the anonymous
+// share for work no check backs, the protected share only for a backing.
+type hashShares struct{ h hashing }
+
+// anonymous is a permit in the anonymous share, refused at once when that
+// share is full.
+func (h hashShares) anonymous(ctx context.Context) (hashPermit, error) {
+	return h.h.ReserveAnonymous(ctx)
+}
+
+// backed is a permit in the protected share for the work b backs, waiting
+// as access.Hasher.Reserve does; a nil b, or one that backs nothing, is
+// errUnbacked.
+func (h hashShares) backed(ctx context.Context, b backing) (hashPermit, error) {
+	if b == nil || !b.backs() {
+		return nil, errUnbacked
 	}
-	permit, err := s.hasher.ReserveAnonymous(ctx)
+	return h.h.Reserve(ctx)
+}
+
+// derive hashes password under a backed permit.
+func (h hashShares) derive(ctx context.Context, b backing, password string) (access.Hash, error) {
+	permit, err := h.backed(ctx, b)
 	if err != nil {
 		return access.Hash{}, err
 	}
@@ -76,8 +103,9 @@ type passwordAttempt struct {
 	res  *ratelimit.Reservation
 	// anonymous is the anonymous hash permit nameAttempt took for a new
 	// device's sign-in, which the comparison verifies under; nil for a known
-	// browser and every other check.
+	// browser and every other check, whose protected permit by backs.
 	anonymous hashPermit
+	by        backing
 	verified  access.Hash // the stored hash the comparison verified
 	rehash    access.Hash // the new hash at the hasher's parameters; zero for none
 	// lockedAt is the LockedAt this attempt's own count set; zero when its
@@ -122,7 +150,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	held := a.anonymous
 	if held == nil {
 		var err error
-		if held, err = s.protectedFor(ctx, a.res); err != nil {
+		if held, err = s.protectedFor(ctx, a.res, a.by); err != nil {
 			return err
 		}
 	}
@@ -225,10 +253,14 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 		return
 	}
 	var err error
-	if a.rehash, err = s.hasher.Hash(ctx, password); err != nil {
+	if a.rehash, err = s.hashes.derive(ctx, a, password); err != nil {
 		s.logger().Debug("account: password rehash skipped; the next sign-in retries", "err", err)
 	}
 }
+
+// backs reports whether a's password verified (verifyCounted), which backs
+// its rehash and the replacement a change derives.
+func (a *passwordAttempt) backs() bool { return a != nil && !a.verified.IsZero() }
 
 // countHold is what a counted check holds from its admission to its
 // compare: the hash permit, and the allowance slot an untrusted attempt
@@ -249,10 +281,10 @@ func (h *countHold) refund() {
 	}
 }
 
-// protectedFor is a protected hash permit for res's counted check; none
-// free within the wait cancels res, counting nothing.
-func (s *Service) protectedFor(ctx context.Context, res *ratelimit.Reservation) (hashPermit, error) {
-	permit, err := s.hasher.Reserve(ctx)
+// protectedFor is a protected hash permit, which b backs, for res's
+// counted check; a refusal cancels res, counting nothing.
+func (s *Service) protectedFor(ctx context.Context, res *ratelimit.Reservation, b backing) (hashPermit, error) {
+	permit, err := s.hashes.backed(ctx, b)
 	if err != nil {
 		res.Cancel()
 		return nil, err

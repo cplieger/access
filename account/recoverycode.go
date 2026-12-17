@@ -44,13 +44,16 @@ type issuable struct {
 	hash  access.Hash
 }
 
-// prepareRecoveryCode draws and hashes a recovery code with the password
-// hasher, in its anonymous share when anonymous (hashFor), so it is stored
-// only as its salted hash; the hasher's access.ErrHashBusy is returned as
-// it is.
-func (s *Service) prepareRecoveryCode(ctx context.Context, anonymous bool) (issuable, error) {
+// prepareRecoveryCode draws a recovery code and hashes it under permit, so
+// it is stored only as its salted hash. err is the refusal of the
+// reservation that answered permit; it and the hasher's
+// access.ErrHashBusy are returned as they are.
+func prepareRecoveryCode(permit hashPermit, err error) (issuable, error) {
+	if err != nil {
+		return issuable{}, err
+	}
 	shown, canonical := newRecoveryCode()
-	hash, err := s.hashFor(ctx, anonymous, canonical)
+	hash, err := permit.Hash(canonical)
 	if err != nil {
 		return issuable{}, err
 	}
@@ -63,19 +66,20 @@ var errRecoveryCodeUndrawn = errors.New("account: a recovery code is due and non
 
 // issuingChange runs fn as one change. With drawFirst, the caller's read
 // that the issue rule will find a code due, it draws and hashes one before
-// the change; otherwise it runs fn with none, and a run that finds one due
-// rolls back and runs once more with one drawn. No hash runs inside a
-// transaction, and a change that issues nothing spends none. fn resets
-// what it sets outside; a draw that fails, a busy hasher's
-// access.ErrHashBusy, answers a *drawError, as no change committed.
-func (s *Service) issuingChange(ctx context.Context, o origin, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
+// the change, in the protected share b backs; otherwise it runs fn with
+// none, and a run that finds one due rolls back and runs once more with one
+// drawn. No hash runs inside a transaction, and a change that issues nothing
+// spends none. fn resets what it sets outside; a draw that fails, a busy
+// hasher's access.ErrHashBusy, answers a *drawError, as no change
+// committed.
+func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	if !drawFirst {
 		err := s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, nil) })
 		if !errors.Is(err, errRecoveryCodeUndrawn) {
 			return err
 		}
 	}
-	code, err := s.prepareRecoveryCode(ctx, false)
+	code, err := prepareRecoveryCode(s.hashes.backed(ctx, b))
 	if err != nil {
 		return &drawError{err: err}
 	}
@@ -137,7 +141,7 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, j *journal, u *a
 // and hashed only once the proof verifies; a busy hasher then answers
 // access.ErrHashBusy with the proof spent (settleProof).
 func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return access.Secret{}, err
 	}
@@ -155,7 +159,7 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if err != nil {
 		return access.Secret{}, err
 	}
-	code, err := s.prepareRecoveryCode(ctx, false)
+	code, err := prepareRecoveryCode(s.hashes.backed(ctx, &pr))
 	if err != nil {
 		return access.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)
 	}

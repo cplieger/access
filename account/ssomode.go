@@ -202,7 +202,10 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nol
 	if !ok {
 		return opRules{}, ErrSessionRequired
 	}
-	if err := admitKey(p, s.adminScope, func() error { return requireSession(p) }); err != nil {
+	if err := admitKey(p, s.adminScope, func() error {
+		_, sessErr := requireSession(p)
+		return sessErr
+	}); err != nil {
 		return opRules{}, err
 	}
 	if p.User == nil {
@@ -284,7 +287,7 @@ func (s *Service) beginSSO(a Actor, mode SSOMode) (opRules, error) { //nolint:go
 	if !p.Secure {
 		return opRules{}, access.ErrHTTPSRequired
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return opRules{}, err
 	}
 	if err := s.recentFullAuth(r, p); err != nil {

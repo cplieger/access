@@ -22,7 +22,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return nil, err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return nil, err
 	}
 	all, err := s.store.SessionsByUserID(ctx, p.User.ID)
@@ -47,7 +47,7 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return err
 	}
 	label, err := checkName(TextFieldLabel, in.Label, maxSessionLabelRunes)
@@ -67,7 +67,7 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return err
 	}
 	userID := p.User.ID
@@ -88,7 +88,7 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	if err != nil {
 		return err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return sessErr
 	}
 	if authErr := s.recentAuth(r, p); authErr != nil {

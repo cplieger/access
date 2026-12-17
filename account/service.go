@@ -29,7 +29,7 @@ type Service struct {
 	store   Store
 	policy  Policy
 	authn   *access.Authenticator
-	hasher  hashing
+	hashes  hashShares
 	limiter *ratelimit.Limiter
 	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
 	// once per operation; commitRules resolves oidc again inside a write.
@@ -89,7 +89,7 @@ type Service struct {
 
 // testHooks are set only from export_test.go; every nil hook is skipped.
 type testHooks struct {
-	// wrapHasher wraps Config.Hasher, to count its derivations.
+	// wrapHasher wraps Config.Hasher, to count or stall its reservations.
 	wrapHasher func(hashing) hashing
 	// betweenSessionCalls runs on the sweep goroutine after a full
 	// CleanupExpiredSessions call's events are dispatched, before the next.
@@ -130,7 +130,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		store:         cfg.Store,
 		policy:        cfg.Policy,
 		authn:         cfg.Authenticator,
-		hasher:        hasherOf{cfg.Hasher},
+		hashes:        hashShares{hasherOf{cfg.Hasher}},
 		limiter:       cfg.Limiter,
 		passkeys:      cfg.Passkeys,
 		oidc:          cfg.OIDC,
@@ -157,7 +157,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		firstOwner:    cfg.FirstOwner,
 	}
 	if hooks.wrapHasher != nil {
-		s.hasher = hooks.wrapHasher(s.hasher)
+		s.hashes.h = hooks.wrapHasher(s.hashes.h)
 	}
 	if s.interval == 0 {
 		s.interval = defaultCleanupInterval
