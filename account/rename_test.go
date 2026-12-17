@@ -5,12 +5,15 @@ import (
 	"errors"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // RFC 8265 §3.3: a new username is stored in its UsernameCaseMapped form
@@ -109,43 +112,76 @@ func TestRenameUser(t *testing.T) {
 		if _, err := c.login(t.Context(), localClient, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Fatalf("the control's wrong password = %v, want ErrInvalidCredentials", err)
 		}
-		var (
-			p    *pwFixture
-			once sync.Once
-		)
-		fs := newFaultStore()
-		rebind := func(ctx context.Context) {
-			once.Do(func() {
-				u, _, err := p.mem.UserByUsername(ctx, "alice")
-				if err != nil {
-					t.Errorf("UserByUsername: %v", err)
-					return
-				}
-				u.Username = "bob"
-				if err := p.mem.UpdateUser(ctx, u); err != nil {
-					t.Errorf("UpdateUser: %v", err)
-				}
-				passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-			})
-		}
-		p = newPW(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}})
-		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-		if out, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-			t.Errorf("step 1 across the rename = %+v, %v; want ErrInvalidCredentials", out, err)
-		}
 		want := countUpdateCalls(ctl)
 		if n := len(want); n == 0 || want[n-1] != "PutAuthFailure" {
 			t.Fatalf("the control's count Update = %v, want it to end on PutAuthFailure", want)
 		}
-		if got := countUpdateCalls(fs); !slices.Equal(got, want[:len(want)-1]) {
-			t.Errorf("the count Update across the rename = %v, want the control's reads %v and no write", got, want[:len(want)-1])
-		}
-		if got := p.counted.verified(); len(got) != 1 || !got[0].IsZero() {
-			t.Errorf("hashes compared across the rename = %d (zero: %d), want one compare of the zero hash", len(got), p.counted.zeroCompared())
-		}
-		for _, name := range []string{"alice", "bob"} {
-			if rec, found := failureOf(t, p.mem, p.svc, name, access.MethodPassword, false); found {
-				t.Errorf("%s's failure record = %+v, want none", name, rec)
+		// A masked attempt across the rename answers as every masked one
+		// does, account_limited; an unmasked one is the bare wrong password.
+		// Neither keeps its untrusted slot, and the unmasked one fails its
+		// reservation as a wrong password.
+		for _, masked := range []bool{false, true} {
+			var (
+				p     *pwFixture
+				once  sync.Once
+				armed atomic.Bool
+			)
+			fs := newFaultStore()
+			rebind := func(ctx context.Context) {
+				if !armed.Load() {
+					return
+				}
+				once.Do(func() {
+					u, _, err := p.mem.UserByUsername(ctx, "alice")
+					if err != nil {
+						t.Errorf("UserByUsername: %v", err)
+						return
+					}
+					u.Username = "bob"
+					if err := p.mem.UpdateUser(ctx, u); err != nil {
+						t.Errorf("UpdateUser: %v", err)
+					}
+					passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+				})
+			}
+			p = newPW(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}, limiter: func(c *ratelimit.Config) {
+				c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+			}})
+			first := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			if masked {
+				if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+					t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
+				}
+			}
+			armed.Store(true)
+			used, compared := account.AllowanceUsed(p.svc), len(p.counted.verified())
+			out, err := p.login(t.Context(), localClient, "alice", goodPassword)
+			reason := ""
+			if masked {
+				reason = failreason.AccountLimited
+			}
+			if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != reason {
+				t.Errorf("masked %t: step 1 across the rename = %+v, %v; want ErrInvalidCredentials with reason %q", masked, out, err, reason)
+			}
+			if got := countUpdateCalls(fs); !slices.Equal(got, want[:len(want)-1]) {
+				t.Errorf("masked %t: the count Update across the rename = %v, want the control's reads %v and no write", masked, got, want[:len(want)-1])
+			}
+			if got := p.counted.verified()[compared:]; len(got) != 1 || !got[0].IsZero() {
+				t.Errorf("masked %t: hashes compared across the rename = %d, want one compare of the zero hash", masked, len(got))
+			}
+			if got := account.AllowanceUsed(p.svc); got != used {
+				t.Errorf("masked %t: untrusted slots taken = %d, want %d: the rebound attempt wrote nothing", masked, got, used)
+			}
+			if !masked {
+				if rec, found := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, false); found {
+					t.Errorf("bob's failure record = %+v, want none", rec)
+				}
+				if _, err := p.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(first.ID)}); err == nil {
+					t.Error("the first alice's window after the rebound attempt admits another, want it refused: the attempt fails as a wrong password")
+				}
+			}
+			if rec, found := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); found {
+				t.Errorf("masked %t: the new alice's failure record = %+v, want none", masked, rec)
 			}
 		}
 	})
