@@ -30,7 +30,7 @@ var lookupWindow = map[string]string{
 var draftedPaths = map[string]bool{"SetupWithPassword": true, "RegisterPassword": true, "AcceptInvitePassword": true}
 
 // acceptedPassword is a password every path's rules accept for alice.
-const acceptedPassword = "violet-harbor-9"
+const acceptedPassword = "violet-harbor-9" // gitleaks:allow (test fixture password)
 
 // chargeFixture is a password path's world with the request and lookup
 // windows at limit each, rule as Rules.RequireSecondFactor and mode as
