@@ -364,7 +364,9 @@ func publicOperations() []operation {
 				want: events(account.Event{Kind: account.EventSetupTokenIssued, Actor: account.EventActor{OutOfBand: "socket"}}),
 			}
 		}},
-		{name: "SetupWithPassword", class: classPublic, transport: plainRefused, empty: true, asks: []account.Operation{account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
+		// Setup asks before the limiter and the breach lookup, then again
+		// inside the Update that creates the owner.
+		{name: "SetupWithPassword", class: classPublic, transport: plainRefused, empty: true, asks: []account.Operation{account.OpCreateUser, account.OpCreateUser}, prep: func(t *testing.T, w *opWorld, _ access.Principal) opCall {
 			var in account.SignedIn
 			return opCall{
 				run: func(ctx context.Context) (err error) {
