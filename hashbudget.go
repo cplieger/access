@@ -97,11 +97,7 @@ func (b *HashBudget) protect(share int64) error {
 	a := b.anon
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	reserve := max(a.reserve, share)
-	if 2*reserve > b.capacity {
-		return fmt.Errorf("%w: two verifications need %d bytes, the budget holds %d", ErrHashBudgetTooSmall, 2*reserve, b.capacity)
-	}
-	a.reserve = reserve
+	a.reserve = max(a.reserve, share)
 	return nil
 }
 
