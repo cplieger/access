@@ -20,7 +20,7 @@ The OIDC flow cookie, the pending-link cookie and the trusted-device cookie are 
 
 `Hasher.Hash` hashes a password with Argon2id and returns its PHC string as an `access.Hash`. `Hasher.Verify` checks a password against a stored hash and also reports whether the hash was made with other parameters, and `Hasher.NeedsRehash` reports that alone. `Hash` and `Verify` wait for room in the hasher's `HashBudget`, which bounds the memory all Argon2 work sharing it holds at once, and return `ErrHashBusy` when none comes in time.
 
-When the username does not exist, verify the password against the zero `access.Hash`. That derives once at the hasher's parameters and fails, so an unknown username takes as long to refuse as a wrong password.
+When the username does not exist, verify the password against the zero `access.Hash`. That runs the hasher's derivations and fails, so an unknown username takes as long to refuse as a wrong password, whichever listed parameter set your stored hashes were made with ([Password hasher](configuration.md#password-hasher)).
 
 `ValidatePasswordLength` requires at least 15 characters and allows 128 at most, counted in runes after Unicode NFC normalization. A refused password returns a `*PasswordError` whose `Reason` is `too_short` or `too_long`, with the bounds in `Min` and `Max`. `accesshttp`'s `StateResponse` publishes the same bounds as `password_length`, so a form states the limit before it sends a password; an `auth_password_rejected` answer carries the reason and no bounds.
 

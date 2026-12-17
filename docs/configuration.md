@@ -116,7 +116,7 @@ access sets the session cookie and three companion cookies derived from it: `__H
 
 `NewHasher(access.HasherConfig{})` uses `DefaultArgon2Params()`: 19456 KiB of memory, 2 iterations, 1 thread, a 16-byte salt and a 32-byte key. Each hash is a PHC string such as `$argon2id$v=19$m=19456,t=2,p=1$<salt>$<hash>`, held as an `access.Hash`.
 
-Every derivation draws on a `HashBudget`, which bounds the memory Argon2 may hold at once. `HashCost(params)` is one derivation's share, 19 MiB at the defaults. With a nil `HasherConfig.Budget`, each hasher gets a private budget of four shares. Build one budget per process and pass it to every hasher, so they share one bound:
+Every derivation draws on a `HashBudget`, which bounds the memory Argon2 may hold at once. `HashCost(params)` is one derivation's share, 19 MiB at the defaults. With a nil `HasherConfig.Budget`, each hasher gets a private budget of four verifications' shares. Build one budget per process and pass it to every hasher, so they share one bound:
 
 ```go
 budget, err := access.NewHashBudget(256 << 20) // four 64 MiB derivations at a time
@@ -140,11 +140,11 @@ ok, needsRehash, err := hasher.Verify(ctx, "my-secure-password", hash)
 
 A budget bounds the derivations charged to it, never a process: each `NewHasher` with a nil `Budget` makes its own, so two hashers in one process share a budget only when you pass both the same `HashBudget`. What it bounds is Argon2's block memory, `HashCost` per derivation, which leaves out the derived key, the goroutine stacks and Go's allocator overhead. Apps that share a host each hold their own, so the sum of every budget on the host bounds its concurrent Argon2 block memory: size each app's budget so that the sum fits the host's memory beside everything else it runs, or so that each fits its container's memory limit, and leave headroom for the rest of each process.
 
-When the budget has no room, `Hash`, `Verify` and `Reserve` wait for it. They return `ErrHashBusy` once the budget wait ends, 2 s by default, or once the context ends. Every verification holds one share, `HashCost` of the hasher's parameters, whatever hash is stored, so a full budget answers every account and an unknown username alike. Once `Verify` holds its share, it runs to completion even if the context ends.
+When the budget has no room, `Hash`, `Verify` and `Reserve` wait for it. They return `ErrHashBusy` once the budget wait ends, 2 s by default, or once the context ends. Every verification holds one share, the largest `HashCost` of `Params` and the `Previous` sets, whatever hash is stored, so a full budget answers every account and an unknown username alike. Once `Verify` holds its share, it runs to completion even if the context ends.
 
-A stored hash whose `HashCost` is above that of the hasher's parameters never verifies: `Verify` derives once at the hasher's parameters and returns `ErrHashInvalid`, and `account` answers the sign-in, admin link or recovery code as a wrong secret and logs an ERROR naming the fix. Raise the memory parameter, never lower it below that of hashes already stored. If you lowered it, restore the value the hashes were made with until their users sign in again. A stored hash of a lower or equal `HashCost`, made before you raised the parameters, verifies under the share, and a successful password sign-in rehashes it at the current parameters; until then its verification takes a different time than one at the current parameters.
+Every verification derives at `Params`, then at each set in `HasherConfig.Previous`, in order, whatever hash is stored: the stored hash's salt and key fill the slot of its own set, and zero bytes every other. The zero `Hash`, a malformed or out-of-bounds hash, an unknown username and an attempt `account` refuses without checking the password, a locked method or a full account window, so cost the same work as a wrong password, whichever set an account's hash was made with. The derivations run one after another, so a verification holds the largest share for as long as they all take, and `Hash` holds `HashCost(Params)`.
 
-`Verify` against the zero `Hash`, a malformed hash or an out-of-bounds one still derives once at the hasher's parameters and reports `ok=false`. An unknown username therefore costs what a wrong password does.
+A stored hash of a set the hasher does not run never verifies: `Verify` returns `ErrHashInvalid`, and `account` answers the sign-in, admin link or recovery code as a wrong secret and logs an ERROR naming `HasherConfig.Previous`. When you change `Params`, list the old set in `Previous`, at most two sets, until the accounts hashed with it have signed in, which rehashes their passwords at `Params`. Each set you list adds one derivation, and its time, to every verification.
 
 `Argon2Params.Validate`, and so `NewHasher`, refuses parameters outside these bounds:
 
@@ -153,9 +153,9 @@ A stored hash whose `HashCost` is above that of the hasher's parameters never ve
 - iterations from 1 to 100, and parallelism from 1 to 16;
 - a salt and a key of 16 to 64 bytes each.
 
-A stored hash outside the same bounds, or not in canonical PHC form, never matches. `NewHasher` also refuses a negative wait and a budget smaller than `HashCost(params)` with `ErrHashBudgetTooSmall`. Passwords are NFC-normalised before hashing and verifying.
+A stored hash outside the same bounds, or not in canonical PHC form, never matches. `NewHasher` also refuses a `Previous` set outside them, more than two sets, a set listed twice or equal to `Params`, a negative wait, and a budget smaller than one verification's share with `ErrHashBudgetTooSmall`. Passwords are NFC-normalised before hashing and verifying.
 
-`needsRehash`, and `NeedsRehash`, report a hash made with other parameters, so you can rehash the password at the user's next sign-in.
+`needsRehash` reports a hash of a `Previous` set, and `NeedsRehash` any hash not made with `Params`, so you can rehash the password at the user's next sign-in. `account` rehashes on a successful password sign-in.
 
 ## Rate limiter
 
@@ -179,7 +179,7 @@ A stored hash outside the same bounds, or not in canonical PHC form, never match
 
 `Attempt` checks and reserves a slot in every window that applies, under one lock, so concurrent attempts never pass a limit. The IP window applies unless `Attempt.OmitIP` is set, which `account` sets for a password step-up and for the current-password check of `SetPassword` and `RemovePassword`. A browser with a valid device cookie for the account counts against its own device bucket, and any other client against the account's untrusted bucket. A full window refuses with `*RefusedError`, which matches `ErrRefused` and names the `Dimension` that waits longest and the exact `RetryAfter`. An attempt with `Attempt.MaskAccountLimit`, which `PasswordLogin` sets, needs an account and the IP window: when the account's untrusted bucket is full it is admitted masked instead (`Reservation.Masked`), charging the IP window alone, so a refusal never carries that bucket's wait. A masked reservation verified nothing, so `Succeed` settles it as `Fail`. The default `Account` rate, 20 per hour, sits below the lock at 100 consecutive failures (`account.FailureCap`), so attempts without a device cookie reach the lock no faster than 20 an hour: past 20 in an hour, a password sign-in is masked and counts nothing toward it. A rate at or above 100 lets one window reach the lock.
 
-A password sign-in that the account's untrusted bucket refuses does not answer that refusal. Its status and `Retry-After` would tell an anonymous caller that others failed on the name, and when. `PasswordLogin` answers it as a wrong password instead: `ErrInvalidCredentials` (401 `auth_invalid_credentials`), after the same store calls and one hash at full cost, even for the right password. The attempt takes its IP slot as a failed attempt does and adds nothing to the failure count. A full IP window, a valid device cookie's full bucket and a spent allowance still answer `*RefusedError` (429 `rate_limited`). The audit event is `login.failure` with `Reason` `account_limited`.
+A password sign-in that the account's untrusted bucket refuses does not answer that refusal. Its status and `Retry-After` would tell an anonymous caller that others failed on the name, and when. `PasswordLogin` answers it as a wrong password instead: `ErrInvalidCredentials` (401 `auth_invalid_credentials`), after the same store calls and the same derivations ([Password hasher](#password-hasher)), even for the right password. The attempt takes its IP slot as a failed attempt does and adds nothing to the failure count. A full IP window, a valid device cookie's full bucket and a spent allowance still answer `*RefusedError` (429 `rate_limited`). The audit event is `login.failure` with `Reason` `account_limited`.
 
 The reservation counts as a failure until it is settled, so an abandoned one still counts:
 

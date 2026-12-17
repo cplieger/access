@@ -90,7 +90,8 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 
 // errRebound is count's answer when the name no longer resolves to the
 // user it resolved to before the limiter, a rename meanwhile: the attempt
-// counts as a wrong password, and nothing is written.
+// is a wrong password after the same reads and compare, and nothing is
+// written.
 var errRebound = errors.New("account: the name resolves to another user since the attempt began")
 
 // verifyCounted admits, counts and compares a's attempt, with an allowance
@@ -107,14 +108,10 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	lockedBefore, err := s.count(ctx, a, canonical)
 	if err != nil {
 		permit.refund() // no count was written
-	}
-	switch {
-	case errors.Is(err, errRebound):
-		a.res.Fail()
-		return ErrInvalidCredentials
-	case err != nil:
-		settleBeforeCount(a.res, err)
-		return err
+		if !errors.Is(err, errRebound) {
+			settleBeforeCount(a.res, err)
+			return err
+		}
 	}
 	hash, text, viaTemporary := a.compared(lockedBefore, password)
 	if s.hooks.beforeVerify != nil {
@@ -126,7 +123,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		a.res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with until its user signs in and it is rehashed", "user_id", a.user.ID, "err", err)
+		s.logger().Error("account: a stored password hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous until its user signs in and it is rehashed", "user_id", a.user.ID, "err", err)
 		a.res.Fail()
 		return ErrInvalidCredentials
 	case !ok:
@@ -261,30 +258,24 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 // sign-in the user's temporary password, and a's record, adding one,
 // locking at FailureCap, and writing the record, the same calls whether or
 // not a user has the name. A limited attempt adds nothing and writes the
-// record back as read, so others' failures never count twice. It reports whether the record was already locked,
-// and answers errRebound, writing nothing, when the name's user is not the
-// one a was keyed on.
+// record back as read, so others' failures never count twice. It reports
+// whether the record was already locked. When the name's user is not the
+// one a was keyed on, it makes the same reads and answers errRebound,
+// writing nothing.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore bool, err error) {
 	err = s.update(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
 		u, found, readErr := userByName(ctx, tx, canonical)
+		if readErr != nil {
+			return readErr
+		}
+		mode, rec, readErr := s.countReads(ctx, tx, a, u, found)
 		switch {
 		case readErr != nil:
 			return readErr
 		case idOf(u, found) != a.userID:
 			return errRebound
-		}
-		if tempErr := s.readTemporary(ctx, tx, a, u, found); tempErr != nil {
-			return tempErr
-		}
-		mode, readErr := storedMode(ctx, tx)
-		if readErr != nil {
-			return readErr
-		}
-		rec, _, readErr := tx.AuthFailure(ctx, a.ref)
-		if readErr != nil {
-			return readErr
 		}
 		lockedBefore = rec.Locked
 		rec.FailureRef = a.ref
@@ -301,6 +292,20 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		return tx.PutAuthFailure(ctx, rec)
 	})
 	return lockedBefore, err
+}
+
+// countReads is count's reads after the name's user u: at a sign-in its
+// temporary password, the stored SSO mode and a's record.
+func (s *Service) countReads(ctx context.Context, tx Tx, a *passwordAttempt, u *access.User, found bool) (SSOMode, FailureCount, error) {
+	if err := s.readTemporary(ctx, tx, a, u, found); err != nil {
+		return 0, FailureCount{}, err
+	}
+	mode, err := storedMode(ctx, tx)
+	if err != nil {
+		return 0, FailureCount{}, err
+	}
+	rec, _, err := tx.AuthFailure(ctx, a.ref)
+	return mode, rec, err
 }
 
 // readTemporary reads, at a sign-in, the live temporary password of the

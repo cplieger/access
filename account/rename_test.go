@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -100,11 +101,19 @@ func TestRenameUser(t *testing.T) {
 		// Step 1 keys its attempt on the user the name resolved to before
 		// the limiter. A rename that gives the name to another user before
 		// the count makes the count read another ID: the attempt is a
-		// wrong password that writes no record and signs no one in.
+		// wrong password that writes no record and signs no one in, after
+		// the reads and the one compare a wrong password costs.
+		ctl := newFaultStore()
+		c := newPW(t, pwOptions{store: ctl})
+		passwordUser(t, c.mem, c.hasher, "alice", goodPassword)
+		if _, err := c.login(t.Context(), localClient, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("the control's wrong password = %v, want ErrInvalidCredentials", err)
+		}
 		var (
 			p    *pwFixture
 			once sync.Once
 		)
+		fs := newFaultStore()
 		rebind := func(ctx context.Context) {
 			once.Do(func() {
 				u, _, err := p.mem.UserByUsername(ctx, "alice")
@@ -119,10 +128,20 @@ func TestRenameUser(t *testing.T) {
 				passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			})
 		}
-		p = newPW(t, pwOptions{hooks: account.Hooks{Admitted: rebind}})
+		p = newPW(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}})
 		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		if out, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
 			t.Errorf("step 1 across the rename = %+v, %v; want ErrInvalidCredentials", out, err)
+		}
+		want := countUpdateCalls(ctl)
+		if n := len(want); n == 0 || want[n-1] != "PutAuthFailure" {
+			t.Fatalf("the control's count Update = %v, want it to end on PutAuthFailure", want)
+		}
+		if got := countUpdateCalls(fs); !slices.Equal(got, want[:len(want)-1]) {
+			t.Errorf("the count Update across the rename = %v, want the control's reads %v and no write", got, want[:len(want)-1])
+		}
+		if got := p.counted.verified(); len(got) != 1 || !got[0].IsZero() {
+			t.Errorf("hashes compared across the rename = %d (zero: %d), want one compare of the zero hash", len(got), p.counted.zeroCompared())
 		}
 		for _, name := range []string{"alice", "bob"} {
 			if rec, found := failureOf(t, p.mem, p.svc, name, access.MethodPassword, false); found {

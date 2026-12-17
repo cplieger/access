@@ -495,18 +495,34 @@ func TestAdminLinkReboundName(t *testing.T) {
 			}
 		})
 	}
-	f, _, _ = adminLinkFixture(t, pwOptions{hooks: account.Hooks{Admitted: rebind}}, nil)
+	fs := newFaultStore()
+	f, _, _ = adminLinkFixture(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}}, nil)
 	carol = passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
 	secret := issueFor(t, f, socket, carol, account.TemporaryPasswordOptions{}).Password.Reveal()
 	before := account.AllowanceUsed(f.svc)
-	if err := f.adminLink(t, localClient, f.pendingFor(t, "carol-sub"), "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+	pending := f.pendingFor(t, "carol-sub")
+	fs.resetRecord()
+	if err := f.adminLink(t, localClient, pending, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
 		t.Fatalf("the admin link across the rename = %v, want ErrInvalidCredentials", err)
+	}
+	calls := fs.recorded()
+	last := -1
+	for i, c := range calls {
+		if c.update == 0 && c.name == "UserByUsername" {
+			last = i
+		}
+	}
+	if last < 0 || last+1 == len(calls) || calls[last+1].name != "TemporaryPasswordByUserID" {
+		t.Errorf("the reads across the rename = %+v, want the name lookup followed by the temporary password read every name makes", calls)
 	}
 	if u := storedUser(t, f.mem, carol.ID); !u.OIDC.IsZero() {
 		t.Error("the link verified and linked the user the name moved to")
 	}
 	if got := account.AllowanceUsed(f.svc); got != before {
 		t.Errorf("untrusted slots taken = %d, want %d: the rebound attempt counted nothing", got, before)
+	}
+	if got := f.counted.verified(); len(got) != 1 || !got[0].IsZero() {
+		t.Errorf("hashes compared across the rename = %d (zero: %d), want one compare of the zero hash, as a wrong secret costs", len(got), f.counted.zeroCompared())
 	}
 }
 

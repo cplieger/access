@@ -16,7 +16,9 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Argon2id parameters per OWASP recommendations.
+// Argon2id parameters per OWASP recommendations. Every release so far
+// wrote these; a change must also list the old set as the zero
+// HasherConfig's Previous, or no hash made with it verifies.
 const (
 	argonMemory      = 19456 // 19 MiB
 	argonIterations  = 2

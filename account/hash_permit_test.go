@@ -29,27 +29,28 @@ func costlierHash(t *testing.T, text string) access.Hash {
 	return hash
 }
 
-// requireCostlierRefusals checks that rec holds n ERROR lines for a stored
-// hash costlier than the hasher's parameters, each naming the fix.
-func requireCostlierRefusals(t *testing.T, f *pwFixture, n int) {
+// requireUnlistedRefusals checks that f's log holds n ERROR lines for a
+// stored hash made with parameters the hasher does not run, each naming the
+// fix.
+func requireUnlistedRefusals(t *testing.T, f *pwFixture, n int) {
 	t.Helper()
-	got := logRecords(t, f.logs, slog.LevelError, "costs more than the hasher's parameters")
+	got := logRecords(t, f.logs, slog.LevelError, "parameters the hasher does not run")
 	if len(got) != n {
-		t.Errorf("ERROR lines for a costlier stored hash = %d, want %d", len(got), n)
+		t.Errorf("ERROR lines for a stored hash of unlisted parameters = %d, want %d", len(got), n)
 	}
 	for _, r := range got {
-		if !strings.Contains(r.Message, "restore the parameters it was made with") {
-			t.Errorf("ERROR %q names no fix, want it to say to restore the parameters", r.Message)
+		if !strings.Contains(r.Message, "HasherConfig.Previous") {
+			t.Errorf("ERROR %q names no fix, want it to name HasherConfig.Previous", r.Message)
 		}
 	}
 }
 
 // TestUniformHashPermit: every verification holds one share of the hash
-// budget, the configured profile's HashCost, so a held budget answers every
-// account and an unknown name alike; a stored hash costlier than the
-// profile is refused, and an older cheaper one verifies and is rehashed
-// (RFC 9106 §3.2 step 2; OWASP Password Storage Cheat Sheet, "Upgrading the
-// Work Factor").
+// budget, so a held budget answers every account and an unknown name
+// alike; a stored hash of a profile the hasher does not run is refused, and
+// one of an older profile listed in Previous verifies and is rehashed (RFC
+// 9106 §3.2 step 2; OWASP Password Storage Cheat Sheet, "Upgrading the Work
+// Factor").
 func TestUniformHashPermit(t *testing.T) {
 	t.Parallel()
 	t.Run("held_budget_answers_alike", func(t *testing.T) {
@@ -86,7 +87,7 @@ func TestUniformHashPermit(t *testing.T) {
 		if ss := sessionsOf(t, p.mem, bob.ID); len(ss) != 0 {
 			t.Errorf("bob's sessions = %d, want none: a costlier stored hash never verifies", len(ss))
 		}
-		requireCostlierRefusals(t, p, 2)
+		requireUnlistedRefusals(t, p, 2)
 	})
 	t.Run("cheaper_profile_verifies_and_rehashes", func(t *testing.T) {
 		t.Parallel()
@@ -96,7 +97,7 @@ func TestUniformHashPermit(t *testing.T) {
 		if err != nil {
 			t.Fatalf("NewHashBudget: %v", err)
 		}
-		configured, err := access.NewHasher(access.HasherConfig{Params: params, Budget: budget, Wait: 50 * time.Millisecond})
+		configured, err := access.NewHasher(access.HasherConfig{Params: params, Previous: []access.Argon2Params{fastParams}, Budget: budget, Wait: 50 * time.Millisecond})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}
@@ -121,6 +122,24 @@ func TestUniformHashPermit(t *testing.T) {
 			t.Error("the stored hash is still at the older profile, want it rehashed onto the configured one")
 		}
 	})
+	t.Run("unlisted_cheaper_profile_refused", func(t *testing.T) {
+		t.Parallel()
+		params := fastParams
+		params.Memory *= 2
+		configured, err := access.NewHasher(access.HasherConfig{Params: params})
+		if err != nil {
+			t.Fatalf("NewHasher: %v", err)
+		}
+		p := newPW(t, pwOptions{edit: func(c *account.Config) { c.Hasher = configured }})
+		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		if out, err := p.login(t.Context(), localClient, "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Errorf("the right password at a profile the hasher does not run = %+v, %v; want ErrInvalidCredentials", out, err)
+		}
+		if ss := sessionsOf(t, p.mem, u.ID); len(ss) != 0 {
+			t.Errorf("alice's sessions = %d, want none", len(ss))
+		}
+		requireUnlistedRefusals(t, p, 1)
+	})
 	t.Run("costlier_recovery_code_refused", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
@@ -132,7 +151,7 @@ func TestUniformHashPermit(t *testing.T) {
 		if ce, ok := errors.AsType[*account.CodeError](err); !ok || ce.Reason != account.ReasonCodeInvalid {
 			t.Errorf("the right recovery code under a costlier stored hash = %v, want a CodeError of ReasonCodeInvalid", err)
 		}
-		requireCostlierRefusals(t, f.pwFixture, 1)
+		requireUnlistedRefusals(t, f.pwFixture, 1)
 	})
 	t.Run("costlier_temporary_password_refused_at_admin_link", func(t *testing.T) {
 		t.Parallel()
@@ -153,6 +172,6 @@ func TestUniformHashPermit(t *testing.T) {
 		if ss := sessionsOf(t, f.mem, alice.ID); len(ss) != 0 {
 			t.Errorf("alice's sessions = %d, want none: nothing was linked", len(ss))
 		}
-		requireCostlierRefusals(t, f.pwFixture, 1)
+		requireUnlistedRefusals(t, f.pwFixture, 1)
 	})
 }

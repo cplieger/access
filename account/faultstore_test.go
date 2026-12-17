@@ -198,6 +198,26 @@ func (s *faultStore) committed() []commitRecord {
 	return slices.Clone(s.commits)
 }
 
+// countUpdateCalls is the names of the calls inside the last Update that
+// read a user by name, a password attempt's count Update, without the
+// Update itself; nil when no Update read one.
+func countUpdateCalls(s *faultStore) []string {
+	calls := s.recorded()
+	n := 0
+	for _, c := range calls {
+		if c.name == "UserByUsername" && c.update != 0 {
+			n = c.update
+		}
+	}
+	var names []string
+	for _, c := range calls {
+		if n != 0 && c.update == n && c.name != "Update" {
+			names = append(names, c.name)
+		}
+	}
+	return names
+}
+
 // resetRecord drops the recorded calls and commits.
 func (s *faultStore) resetRecord() {
 	s.mu.Lock()
