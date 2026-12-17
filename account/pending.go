@@ -159,7 +159,8 @@ type pendingEntry struct {
 }
 
 // entryList is one list, oldest first, threaded through its entries.
-// reserved counts the places pendingSlots hold, which count toward max.
+// reserved counts the places pendingSlots hold for owners with no entry
+// listed, which count toward max.
 type entryList struct {
 	head, tail       *pendingEntry
 	lifetime         time.Duration
@@ -185,13 +186,15 @@ func (l *entryList) refusal(now time.Time) error {
 type pendingCache struct {
 	byID    map[string]*pendingEntry
 	byOwner map[owner]*pendingEntry
-	lists   [numLists]entryList
-	mu      sync.Mutex
+	// holds is each owner's one live pendingSlot.
+	holds map[owner]*pendingSlot
+	lists [numLists]entryList
+	mu    sync.Mutex
 }
 
 // newPendingCache bounds each ceremony list at maxCeremonies.
 func newPendingCache(maxCeremonies int) *pendingCache {
-	c := &pendingCache{byID: make(map[string]*pendingEntry), byOwner: make(map[owner]*pendingEntry)}
+	c := &pendingCache{byID: make(map[string]*pendingEntry), byOwner: make(map[owner]*pendingEntry), holds: make(map[owner]*pendingSlot)}
 	c.lists[listCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
 	c.lists[listOwnedCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
 	c.lists[listSignIn] = entryList{lifetime: ticketLifetime, max: maxPendingSignIns}
@@ -210,7 +213,8 @@ func newPendingID() string {
 
 // put stores v under a new ID for its list's lifetime from now, after
 // that list's expired entries go. In an owned list v replaces its owner's
-// earlier entry of purpose, and a newcomer to a full list is refused with a
+// earlier entry of purpose or takes the place its owner's slot holds, and
+// a newcomer to a full list is refused with a
 // *ratelimit.RefusedError retrying when the earliest entry expires; an
 // anonymous list evicts its oldest entry and never refuses.
 func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (string, error) { //nolint:gocritic // hugeParam: the entry keeps its own copy
@@ -227,6 +231,7 @@ func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (st
 		}
 	case mine:
 		c.unlinkLocked(earlier)
+	case c.holds[e.owner] != nil: // e takes the place its owner's slot holds
 	case list.full():
 		return "", list.refusal(now)
 	}
@@ -247,6 +252,7 @@ func (c *pendingCache) linkLocked(e *pendingEntry) {
 	list := &c.lists[e.purpose.list()]
 	if e.owned {
 		c.byOwner[e.owner] = e
+		c.shareLocked(e, true)
 	}
 	c.byID[e.id] = e
 	e.prev = list.tail
@@ -259,41 +265,55 @@ func (c *pendingCache) linkLocked(e *pendingEntry) {
 	list.n++
 }
 
-// pendingSlot is a place held in an owned list for one user's entry of
-// purpose, so a step spends a single-use credential only once its entry is
-// sure to fit. fill or release ends it; a nil slot's release does nothing.
+// pendingSlot is the place held in an owned list for one owner's entry, so
+// a step spends a single-use credential only once its entry is sure to fit.
+// An owner holds one slot at a time. While the owner's entry is listed the
+// slot shares its place, since the fill replaces that entry; otherwise it
+// counts a place of its own (counted). fill or release ends it; a nil
+// slot's release does nothing.
 type pendingSlot struct {
 	c       *pendingCache
-	purpose pendingPurpose
+	owner   owner
 	held    bool
+	counted bool
 }
 
 // reservedRetry is the refusal's RetryAfter while every place in a list is
-// held and none filled: a place is held only for its step's one Update.
+// held and none filled, or while the owner's own slot is held: a place is
+// held only for its step's one Update.
 const reservedRetry = time.Second
 
-// reserve holds a place in purpose's owned list for userID's entry, refused
-// while the list is full with a *ratelimit.RefusedError retrying when its
-// earliest entry expires; userID's own entry admits it, since the fill
-// replaces that entry.
+// reserve holds the place of userID's entry of purpose in its owned list.
+// It refuses with a *ratelimit.RefusedError a second slot of the same owner
+// while the first is held, retrying after reservedRetry, and a newcomer
+// while the list is full, retrying when its earliest entry expires.
 func (c *pendingCache) reserve(purpose pendingPurpose, userID int64, now time.Time) (*pendingSlot, error) {
 	l := purpose.list()
+	key := owner{purpose: purpose, user: userID}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pruneListLocked(l, now)
 	list := &c.lists[l]
-	if _, mine := c.byOwner[owner{purpose: purpose, user: userID}]; !mine && list.full() {
+	_, mine := c.byOwner[key]
+	switch {
+	case c.holds[key] != nil:
+		return nil, &ratelimit.RefusedError{Dimension: "pending", RetryAfter: reservedRetry}
+	case !mine && list.full():
 		return nil, list.refusal(now)
 	}
-	list.reserved++
-	return &pendingSlot{c: c, purpose: purpose, held: true}, nil
+	sl := &pendingSlot{c: c, owner: key, held: true, counted: !mine}
+	if sl.counted {
+		list.reserved++
+	}
+	c.holds[key] = sl
+	return sl, nil
 }
 
 // fill stores v, the entry sl was held for, under a new ID and ends sl. It
 // replaces v's owner's earlier entry and never refuses: the held place
 // counted toward the cap since reserve.
 func (sl *pendingSlot) fill(v pending, now time.Time) string { //nolint:gocritic // hugeParam: the entry keeps its own copy
-	e := newEntry(sl.purpose, v, now, sl.c.lists[sl.purpose.list()].lifetime)
+	e := newEntry(sl.owner.purpose, v, now, sl.c.lists[sl.owner.purpose.list()].lifetime)
 	c := sl.c
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -316,9 +336,29 @@ func (sl *pendingSlot) release() {
 }
 
 func (sl *pendingSlot) endLocked() {
-	if sl.held {
-		sl.held = false
-		sl.c.lists[sl.purpose.list()].reserved--
+	if !sl.held {
+		return
+	}
+	sl.held = false
+	delete(sl.c.holds, sl.owner)
+	if sl.counted {
+		sl.c.lists[sl.owner.purpose.list()].reserved--
+	}
+}
+
+// shareLocked moves the held slot of e's owner, if any, onto e's place, or
+// back to a place of its own when shares is false and e was the owner's
+// entry: an owner's entry and slot together count one place.
+func (c *pendingCache) shareLocked(e *pendingEntry, shares bool) {
+	sl := c.holds[e.owner]
+	if sl == nil || sl.counted != shares {
+		return
+	}
+	sl.counted = !shares
+	if shares {
+		c.lists[e.purpose.list()].reserved--
+	} else {
+		c.lists[e.purpose.list()].reserved++
 	}
 }
 
@@ -500,5 +540,6 @@ func (c *pendingCache) unlinkLocked(e *pendingEntry) {
 	list.n--
 	if e.owned && c.byOwner[e.owner] == e {
 		delete(c.byOwner, e.owner)
+		c.shareLocked(e, false)
 	}
 }
