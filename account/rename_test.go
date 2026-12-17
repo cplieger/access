@@ -104,8 +104,9 @@ func TestRenameUser(t *testing.T) {
 		// Step 1 keys its attempt on the user the name resolved to before
 		// the limiter. A rename that gives the name to another user before
 		// the count makes the count read another ID: the attempt is a
-		// wrong password that writes no record and signs no one in, after
-		// the reads and the one compare a wrong password costs.
+		// wrong password that adds nothing to any record and signs no one
+		// in, after the reads, the write and the one compare a wrong
+		// password costs.
 		ctl := newFaultStore()
 		c := newPW(t, pwOptions{store: ctl})
 		passwordUser(t, c.mem, c.hasher, "alice", goodPassword)
@@ -118,8 +119,8 @@ func TestRenameUser(t *testing.T) {
 		}
 		// A masked attempt across the rename answers as every masked one
 		// does, account_limited; an unmasked one is the bare wrong password.
-		// Neither keeps its untrusted slot, and the unmasked one fails its
-		// reservation as a wrong password.
+		// Each keeps its untrusted slot for the record it wrote, and the
+		// unmasked one fails its reservation as a wrong password.
 		for _, masked := range []bool{false, true} {
 			var (
 				p     *pwFixture
@@ -163,19 +164,23 @@ func TestRenameUser(t *testing.T) {
 			if !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != reason {
 				t.Errorf("masked %t: step 1 across the rename = %+v, %v; want ErrInvalidCredentials with reason %q", masked, out, err, reason)
 			}
-			if got := countUpdateCalls(fs); !slices.Equal(got, want[:len(want)-1]) {
-				t.Errorf("masked %t: the count Update across the rename = %v, want the control's reads %v and no write", masked, got, want[:len(want)-1])
+			if got := countUpdateCalls(fs); !slices.Equal(got, want) {
+				t.Errorf("masked %t: the count Update across the rename = %v, want the control's %v", masked, got, want)
 			}
 			if got := p.counted.verified()[compared:]; len(got) != 1 || !got[0].IsZero() {
 				t.Errorf("masked %t: hashes compared across the rename = %d, want one compare of the zero hash", masked, len(got))
 			}
-			if got := account.AllowanceUsed(p.svc); got != used {
-				t.Errorf("masked %t: untrusted slots taken = %d, want %d: the rebound attempt wrote nothing", masked, got, used)
+			if got := account.AllowanceUsed(p.svc); got != used+1 {
+				t.Errorf("masked %t: untrusted slots taken = %d, want %d: the rebound attempt wrote a record", masked, got, used+1)
+			}
+			wantCount := 0
+			if masked {
+				wantCount = 1
+			}
+			if rec, found := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, false); !found || rec.Count != wantCount || rec.Locked {
+				t.Errorf("masked %t: bob's failure record = %+v (found %t), want count %d, unlocked: the rebound attempt adds nothing", masked, rec, found, wantCount)
 			}
 			if !masked {
-				if rec, found := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, false); found {
-					t.Errorf("bob's failure record = %+v, want none", rec)
-				}
 				if _, err := p.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(first.ID)}); err == nil {
 					t.Error("the first alice's window after the rebound attempt admits another, want it refused: the attempt fails as a wrong password")
 				}

@@ -227,6 +227,10 @@ Every verification now derives at `HasherConfig.Params` and then at each set in 
 
 `accesstest.StoreContract` has a new case, `rule_05_update/failure_write_back`. An `Update` that reads a failure record and writes it back must never undo a write or a delete that committed after its read, from another `Update` or a single call; the case checks both, each both ways. A masked sign-in writes its record back that way while a new password deletes it. [The transaction boundary](storage.md#the-transaction-boundary) already asked for this, and a store with one writer at a time, such as bbolt's `Update` or `Batch`, meets it. A store fails the case when it runs each `Update` on the state at its start and publishes over writes committed since, or when its single-call failure-record writes skip the writer lock.
 
+### 41. Keep the failure record's `Revision`
+
+`account.FailureCount` has a new field, `Revision`, which changes on every count `account` writes. A masked sign-in adds nothing to `Count`, so without it its write equals the stored record, and a store that skips an unchanged write, as bolttable/v2 does, would commit nothing: during a write outage that attempt would answer as a wrong password while every other one answers 503. A store that maps the record field by field keeps `Revision` like the others, across a close and a reopen; `rule_20_fidelity` in `accesstest.StoreContract` fails one that drops it. A record stored before the upgrade reads `Revision` 0.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

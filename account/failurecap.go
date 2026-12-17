@@ -83,12 +83,6 @@ func (s *Service) newAttempt(res *ratelimit.Reservation, userID int64, canonical
 	}}
 }
 
-// errRebound is count's answer when the name no longer resolves to the
-// user it resolved to before the limiter, a rename meanwhile: the attempt
-// is a wrong password after the same reads and compare, and nothing is
-// written.
-var errRebound = errors.New("account: the name resolves to another user since the attempt began")
-
 // verifyCounted admits, counts and compares a's attempt, with an allowance
 // slot when slot is set, then rehashes an old hash. nil means password
 // verified against a.verified, and the caller's success Update settles
@@ -106,8 +100,6 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 	case unconfirmed:
 		a.res.Fail()
 		return err
-	case errors.Is(err, errRebound):
-		permit.refund()
 	case err != nil:
 		permit.refund()
 		a.res.Cancel()
@@ -205,9 +197,6 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 // countHold is what a counted check holds from its admission to its
 // compare: the hash permit, and the allowance slot an untrusted attempt
 // took, which refund gives back when the store holds none of the count.
-// The slot follows the store, not how the limiter settles: errRebound
-// writes nothing, so it refunds the slot while the limiter still fails the
-// attempt as a wrong password.
 type countHold struct {
 	hashPermit
 	allowance *allowance
@@ -258,14 +247,13 @@ func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, sl
 // carrying ctx's error, as a wait for the hash budget answers.
 func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, ctxErr) }
 
-// count is one countUpdate reading the name's user, the stored SSO mode,
-// at a sign-in the user's temporary password, and a's record, adding one,
-// locking at FailureCap and writing the record: the same calls whether or
-// not a user has the name. A masked attempt writes the record back as read
-// in this Update, so it adds nothing, never locks and never undoes a
-// rebind. It reports whether the record was already locked. When the name's
-// user is not the one a was keyed on, it makes the same reads, writes
-// nothing and answers errRebound.
+// count is one countUpdate reading the name's user, the stored SSO mode, at
+// a sign-in the user's temporary password, and a's record, then writing the
+// record with its Revision advanced: the same calls and a real write on
+// every arm, so a store fault answers each alike. Only an unmasked attempt
+// on the user a was keyed on adds one, locking at FailureCap; one whose
+// name now resolves to another user, a rename meanwhile, keeps no user and
+// so compares as none. It reports whether the record was already locked.
 func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore, unconfirmed bool, err error) {
 	unconfirmed, err = s.countUpdate(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
@@ -275,14 +263,15 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 			return readErr
 		}
 		mode, rec, readErr := s.countReads(ctx, tx, a, u, found)
-		switch {
-		case readErr != nil:
+		if readErr != nil {
 			return readErr
-		case idOf(u, found) != a.userID:
-			return errRebound
+		}
+		rec.FailureRef = a.ref
+		rec.Revision++
+		if idOf(u, found) != a.userID {
+			return tx.PutAuthFailure(ctx, rec)
 		}
 		lockedBefore = rec.Locked
-		rec.FailureRef = a.ref
 		if !a.res.Masked() {
 			rec.Count++
 			if rec.Count >= FailureCap && !rec.Locked {

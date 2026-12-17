@@ -55,6 +55,7 @@ type faultStore struct {
 	grouping      atomic.Bool
 	msTimes       atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
 	dirtyMisses   atomic.Bool            // AuthFailure answers a miss beside a locked record, which rule 1 allows
+	skipUnchanged atomic.Bool            // a PutAuthFailure equal to the stored record inside an Update is no write, as bolttable/v2 skips an unchanged row
 	reRuns        atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
 	locksFirst    atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
 }
@@ -941,6 +942,11 @@ func (t *faultTx) AuthFailure(ctx context.Context, ref account.FailureRef) (acco
 }
 
 func (t *faultTx) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	if t.update != 0 && t.s.skipUnchanged.Load() {
+		if cur, found, err := t.inner.AuthFailure(ctx, f.FailureRef); err == nil && found && cur == f {
+			return nil
+		}
+	}
 	if err := t.s.writeCall(storeCall{ctx: ctx, name: "PutAuthFailure", arg: f.Name, ref: f.FailureRef, update: t.update}); err != nil {
 		return err
 	}

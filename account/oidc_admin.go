@@ -135,6 +135,11 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 	return nil
 }
 
+// errRebound is adminLinkHash's answer when the name no longer resolves to
+// the user whose name lock the attempt holds, a rename meanwhile: a wrong
+// secret after the same reads and compare.
+var errRebound = errors.New("account: the name resolves to another user since the attempt began")
+
 // adminLinkHash reads canonical's user and its temporary password, the
 // same two reads whether or not a user has the name, and answers the hash
 // to compare: the live record of an enabled non-owner, else the zero hash,

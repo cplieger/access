@@ -136,6 +136,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropTokenUsernameStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"OneTimeToken.Username"},
 	},
+	"drops-failure-revision": {
+		make:  memVariant(func(m *MemStore) account.Store { return &dropFailureRevisionStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"FailureCount.Revision"},
+	},
 	"rotation-drops-multi-factor": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rotationDropsMultiFactorStore{m} }),
 		fails: []string{"rule_20_fidelity/rotate_read"}, mention: []string{"Rotation.Next.MultiFactor"},
@@ -707,6 +711,15 @@ type dropTokenUsernameStore struct{ *MemStore }
 func (s *dropTokenUsernameStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	tok.Username = ""
 	return s.MemStore.CreateOneTimeToken(ctx, tok)
+}
+
+// dropFailureRevisionStore writes every failure record without its
+// Revision, as a store mapping a record field by field may.
+type dropFailureRevisionStore struct{ *MemStore }
+
+func (s *dropFailureRevisionStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	f.Revision = 0
+	return s.MemStore.PutAuthFailure(ctx, f)
 }
 
 // dropIdleCaps is a medium that never wrote Session.IdleCap to disk.

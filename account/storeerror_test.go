@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 )
 
@@ -85,6 +88,72 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestMaskingHoldsThroughAWriteOutage runs step 1 on a store that skips an
+// unchanged record while every real write fails: a masked name, a fresh
+// one and one renamed during its attempt each answer ErrAuthBackend with no
+// compare, so an outage tells no name apart (the standard's rule 1.7). A
+// healthy masked attempt writes its record with only its Revision changed,
+// across the Revision's wrap too.
+func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	fs.skipUnchanged.Store(true)
+	var (
+		p      *pwFixture
+		rename atomic.Bool
+	)
+	p = newPW(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: func(ctx context.Context) {
+		if !rename.CompareAndSwap(true, false) {
+			return
+		}
+		u, _, err := p.mem.UserByUsername(ctx, "carol")
+		if err != nil {
+			t.Errorf("UserByUsername: %v", err)
+			return
+		}
+		u.Username = "dave"
+		if err := p.mem.UpdateUser(ctx, u); err != nil {
+			t.Errorf("UpdateUser: %v", err)
+		}
+		passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+	}}, limiter: func(c *ratelimit.Config) {
+		c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+	}})
+	passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+	passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+	if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
+	}
+	seed, found := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false)
+	if !found {
+		t.Fatal("alice's failure record is missing after her wrong password")
+	}
+	seed.Revision = math.MaxUint64
+	if err := p.mem.PutAuthFailure(t.Context(), seed); err != nil {
+		t.Fatalf("PutAuthFailure: %v", err)
+	}
+	compared := len(p.counted.verified())
+	for _, name := range []string{"alice", "nobody", "carol"} {
+		rename.Store(name == "carol")
+		fs.failWrite(1)
+		if _, err := p.login(t.Context(), clientAt(3), name, wrongPassword); !errors.Is(err, access.ErrAuthBackend) {
+			t.Errorf("step 1 for %s while writes fail = %v, want ErrAuthBackend", name, err)
+		}
+	}
+	fs.failWrite(0)
+	if n := len(p.counted.verified()) - compared; n != 0 {
+		t.Errorf("hashes compared while writes fail = %d, want 0", n)
+	}
+	if _, err := p.login(t.Context(), clientAt(3), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
+		t.Errorf("a masked attempt on a healthy store = %v, want ErrInvalidCredentials with reason %q", err, failreason.AccountLimited)
+	}
+	want := seed
+	want.Revision = 0
+	if got, _ := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false); got != want {
+		t.Errorf("alice's record after a masked attempt = %+v, want %+v: the count unchanged and the Revision moved on", got, want)
 	}
 }
 

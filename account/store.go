@@ -211,8 +211,12 @@ type FailureRef struct {
 type FailureCount struct {
 	LockedAt time.Time // set with Locked; the time the lock was reached
 	FailureRef
-	Count  int
-	Locked bool // Count reached the failure cap; the record stays locked until account deletes it (a binding of the method, or an operation that removes it)
+	Count int
+	// Revision changes on every count account writes, one that adds
+	// nothing to Count included, so no count write equals the stored record.
+	// A store keeps it like every other field (rule 20).
+	Revision uint64
+	Locked   bool // Count reached the failure cap; the record stays locked until account deletes it (a binding of the method, or an operation that removes it)
 	// Unreported is set with Locked; the sweep reports the lock when Name
 	// is a user's and clears it.
 	Unreported bool
