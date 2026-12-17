@@ -102,9 +102,13 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		<-entered
 		if counted.Load() != account.MaxUntrustedCounts || refused.Load() != 1000 {
-			t.Errorf("while the prune is held: %d counted, %d refused; want %d and 1000", counted.Load(), refused.Load(), account.MaxUntrustedCounts)
+			t.Errorf("before the prune refills: %d counted, %d refused; want %d and 1000", counted.Load(), refused.Load(), account.MaxUntrustedCounts)
+		}
+		select {
+		case <-entered:
+		case <-time.After(time.Minute):
+			t.Fatal("the spent allowance woke no prune within a minute")
 		}
 		stored := func() int {
 			n := 0
