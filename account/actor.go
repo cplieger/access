@@ -95,10 +95,11 @@ func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam
 // requireSession is the session-actor precondition every operation whose
 // actor is a session runs before any read: only a session the built-in
 // session verifier produced passes, answered as the liveSession that backs
-// the operation's protected hash work. A key, a custom verifier's principal
-// and a bypass principal get ErrSessionRequired.
+// the operation's protected hash work. A key, a custom verifier's principal,
+// a bypass principal and a session with no ID (a store breaking storage
+// rule 17) get ErrSessionRequired, so every liveSession it answers backs.
 func requireSession(p access.Principal) (liveSession, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if !p.IsSession() || p.User == nil {
+	if !p.IsSession() || p.User == nil || p.SessionID == "" {
 		return liveSession{}, ErrSessionRequired
 	}
 	return liveSession{id: p.SessionID}, nil

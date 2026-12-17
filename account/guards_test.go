@@ -1,11 +1,15 @@
 package account_test
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 )
 
@@ -137,16 +141,52 @@ func TestRequireKeyPermissionMatrix(t *testing.T) {
 	}
 }
 
+// blankSessionID is a store adapter breaking storage rule 17: every
+// session it reads back has no ID.
+type blankSessionID struct{ *accesstest.MemStore }
+
+func (s blankSessionID) SessionByHash(ctx context.Context, h access.Hash) (*access.Session, bool, error) {
+	sess, found, err := s.MemStore.SessionByHash(ctx, h)
+	if sess != nil {
+		blank := *sess
+		blank.ID = ""
+		sess = &blank
+	}
+	return sess, found, err
+}
+
+// sessionWithoutID is the principal an Authenticator over blankSessionID
+// grants for a live session of u.
+func sessionWithoutID(t *testing.T, f *fixture, u *access.User) access.Principal {
+	t.Helper()
+	now := time.Now()
+	_, token := f.principalOf(t, &access.Session{ID: newSessionID(t), UserID: u.ID, AuthMethod: access.MethodPassword, CreatedAt: now, LastActivity: now, AuthTime: now})
+	authn, err := access.New(blankSessionID{f.mem}, access.Config{})
+	if err != nil {
+		t.Fatalf("access.New: %v", err)
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com/", http.NoBody)
+	cookie := authn.Cookie()
+	req.AddCookie(&http.Cookie{Name: cookie.CookieName(), Value: token.Reveal()})
+	p, err := authn.Authenticate(req)
+	if err != nil || !p.IsSession() || p.SessionID != "" {
+		t.Fatalf("Authenticate over a store blanking the ID = %+v, %v; want a session principal with no ID", p.SessionID, err)
+	}
+	return p
+}
+
 func TestActorPrecondition(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, options{})
 	ps := newPrincipals(t, f)
+	noID := sessionWithoutID(t, f, ps.fresh.User)
 	for _, tc := range []struct {
 		want error
 		name string
 		p    access.Principal
 	}{
 		{name: "full_session", p: ps.fresh},
+		{name: "session_without_id", p: noID, want: account.ErrSessionRequired},
 		{name: "stale_full_session", p: ps.stale},
 		{name: "bypass", p: ps.bypass, want: account.ErrSessionRequired},
 		{name: "key", p: ps.keys[adminScope], want: account.ErrSessionRequired},
