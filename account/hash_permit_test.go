@@ -31,7 +31,8 @@ func costlierHash(t *testing.T, text string) access.Hash {
 
 // requireUnlistedRefusals checks that f's log holds n ERROR lines for a
 // stored hash made with parameters the hasher does not run, each naming the
-// fix.
+// fix: one per user and secret, whatever the number of attempts, so the
+// log write never times that arm apart from a wrong secret's.
 func requireUnlistedRefusals(t *testing.T, f *pwFixture, n int) {
 	t.Helper()
 	got := logRecords(t, f.logs, slog.LevelError, "parameters the hasher does not run")
@@ -87,7 +88,7 @@ func TestUniformHashPermit(t *testing.T) {
 		if ss := sessionsOf(t, p.mem, bob.ID); len(ss) != 0 {
 			t.Errorf("bob's sessions = %d, want none: a costlier stored hash never verifies", len(ss))
 		}
-		requireUnlistedRefusals(t, p, 2)
+		requireUnlistedRefusals(t, p, 1)
 	})
 	t.Run("cheaper_profile_verifies_and_rehashes", func(t *testing.T) {
 		t.Parallel()

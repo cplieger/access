@@ -53,9 +53,12 @@ type Service struct {
 	// allowance bounds the untrusted counted attempts between two
 	// failure-record prunes.
 	allowance *allowance
-	cancel    context.CancelFunc
-	done      chan struct{}
-	hooks     testHooks
+	// unverifiable holds the unverifiableKey of every ERROR
+	// reportUnverifiable logged.
+	unverifiable sync.Map
+	cancel       context.CancelFunc
+	done         chan struct{}
+	hooks        testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
 	failureKey access.Secret

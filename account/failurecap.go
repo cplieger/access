@@ -123,7 +123,7 @@ func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonic
 		a.res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored password hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous until its user signs in and it is rehashed", "user_id", a.user.ID, "err", err)
+		s.reportUnverifiable("account: a stored password hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous until its user signs in and it is rehashed", a.user.ID, err)
 		a.res.Fail()
 		return ErrInvalidCredentials
 	case !ok:
@@ -170,6 +170,23 @@ func (a *passwordAttempt) compared(lockedBefore bool, password access.Secret) (h
 		return access.Hash{}, text, false
 	}
 	return u.PasswordHash, text, false
+}
+
+// unverifiableKey is one ERROR reportUnverifiable logs: its message and
+// the user whose stored hash it names.
+type unverifiableKey struct {
+	msg    string
+	userID int64
+}
+
+// reportUnverifiable logs msg at ERROR for userID's stored hash of a set
+// the hasher does not run, once per message and user in the Service's
+// life: a write on every such attempt would time that arm apart from a
+// wrong secret's (the standard's rule 1.7).
+func (s *Service) reportUnverifiable(msg string, userID int64, err error) {
+	if _, seen := s.unverifiable.LoadOrStore(unverifiableKey{msg: msg, userID: userID}, struct{}{}); !seen {
+		s.logger().Error(msg, "user_id", userID, "err", err)
+	}
 }
 
 // rehash derives a's verified password at the hasher's parameters for the
