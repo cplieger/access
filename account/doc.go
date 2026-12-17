@@ -195,20 +195,14 @@
 //     the lowest free one, breaks it, and such a store keeps a high-water
 //     mark instead, which a delete never lowers and which commits with the
 //     row. Session.ID is the 128-bit hex string account mints.
-//  18. Context. A store call receives the context of the caller it serves,
-//     unchanged except for added values. Every call made while an account
-//     operation or a request runs receives that caller's context: every
-//     read, every Update and every Tx call inside it, CreateSession,
-//     RotateSession and the counted attempt's failure write included, and
-//     the Authenticator's SessionByHash, UpdateSessionActivity, UserByID,
-//     APIKeyByHash and TouchAPIKey. The change that settles a proof whose
-//     work failed after it verified (a busy hasher, a refused breach
-//     lookup) runs on that context's values without its cancellation,
-//     bounded at 5 s, so the proof is spent even when the request ended.
-//     The background sweep serves no caller and runs on the service
-//     context. A store never detaches or replaces the context it receives,
-//     so in any call made for a request it may read a value the app put on
-//     that request's context.
+//  18. Context. Every store call, the Authenticator's and every Tx call
+//     included, receives the context of the caller it serves, unchanged
+//     except for added values, so it may read a value the app put on a
+//     request's context. The change that settles a proof whose work failed
+//     after it verified runs on that context's values without its
+//     cancellation, bounded at 5 s, so the proof is spent once that change
+//     commits, even when the request ended. The background sweep serves no
+//     caller and runs on the service context.
 //  19. Writes to an absent row. UpdateSessionActivity, TouchAPIKey and
 //     UpdatePasskeyAfterLogin never create a row. For a hash or ID that
 //     names nothing, UpdateSessionActivity and TouchAPIKey write nothing and
