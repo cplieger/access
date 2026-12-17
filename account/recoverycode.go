@@ -66,7 +66,8 @@ var errRecoveryCodeUndrawn = errors.New("account: a recovery code is due and non
 // the change; otherwise it runs fn with none, and a run that finds one due
 // rolls back and runs once more with one drawn. No hash runs inside a
 // transaction, and a change that issues nothing spends none. fn resets
-// what it sets outside; a busy hasher answers access.ErrHashBusy.
+// what it sets outside; a draw that fails, a busy hasher's
+// access.ErrHashBusy, answers a *drawError, as no change committed.
 func (s *Service) issuingChange(ctx context.Context, o origin, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	if !drawFirst {
 		err := s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, nil) })
@@ -76,10 +77,19 @@ func (s *Service) issuingChange(ctx context.Context, o origin, drawFirst bool, f
 	}
 	code, err := s.prepareRecoveryCode(ctx, false)
 	if err != nil {
-		return err
+		return &drawError{err: err}
 	}
 	return s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, &code) })
 }
+
+// drawError is issuingChange's answer for a recovery code whose draw
+// failed, before any change committed, so a proof the change was to commit
+// is still its caller's to settle (settleProof). It wraps the hasher's
+// error.
+type drawError struct{ err error }
+
+func (d *drawError) Error() string { return d.err.Error() }
+func (d *drawError) Unwrap() error { return d.err }
 
 // issueRecoveryIn is the issue rule of every Update that adds a password or
 // a second factor to u, run after the addition inside tx: when u then holds
@@ -123,7 +133,9 @@ func (s *Service) storeRecoveryCode(ctx context.Context, tx Tx, j *journal, u *a
 // secure request, with a current second factor as proof (verifyProof's
 // answers). A dormant user is ErrSSOOnly and a user holding no recovery
 // code ErrNotFound, both before any count; a session ended, expired or of a
-// disabled user when it commits is ErrSessionGone.
+// disabled user when it commits is ErrSessionGone. The new code is drawn
+// and hashed only once the proof verifies; a busy hasher then answers
+// access.ErrHashBusy with the proof spent (settleProof).
 func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (access.Secret, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
 	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
@@ -139,13 +151,13 @@ func (s *Service) RegenerateRecoveryCode(ctx context.Context, c Client, p access
 	if _, found, readErr := s.store.RecoveryCodeByUserID(ctx, u.ID); readErr != nil || !found {
 		return access.Secret{}, answer(foundOr(readErr, found))
 	}
-	code, err := s.prepareRecoveryCode(ctx, false)
-	if err != nil {
-		return access.Secret{}, err
-	}
 	pr, err := s.verifyProof(ctx, r, c, p, u, proof)
 	if err != nil {
 		return access.Secret{}, err
+	}
+	code, err := s.prepareRecoveryCode(ctx, false)
+	if err != nil {
+		return access.Secret{}, s.settleProof(ctx, by(As(p)), p, &pr, err)
 	}
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
 		return s.regenerateIn(ctx, tx, j, p, &pr, &code)

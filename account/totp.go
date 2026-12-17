@@ -2,6 +2,7 @@ package account
 
 import (
 	"context"
+	"errors"
 	"math"
 
 	"github.com/cplieger/access"
@@ -88,15 +89,15 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 	if err != nil {
 		return Enrolled{}, err
 	}
+	_, codeHeld, err := s.store.RecoveryCodeByUserID(ctx, u.ID)
+	if err != nil {
+		return Enrolled{}, storeErr(err)
+	}
 	var pr proven
 	if e.replacing {
 		if pr, err = s.verifyCode(ctx, c, u, in.CurrentCode, fieldCurrentCode, ReasonCurrentCodeInvalid); err != nil {
 			return Enrolled{}, err
 		}
-	}
-	_, codeHeld, err := s.store.RecoveryCodeByUserID(ctx, u.ID)
-	if err != nil {
-		return Enrolled{}, storeErr(err)
 	}
 	var done Enrolled
 	err = s.issuingChange(ctx, by(As(p)), !codeHeld, func(tx Tx, j *journal, code *issuable) error {
@@ -104,6 +105,11 @@ func (s *Service) FinishTOTP(ctx context.Context, c Client, p access.Principal, 
 		done, inErr = s.storeEnrolment(ctx, tx, j, r, p, &pr, e, code)
 		return inErr
 	})
+	// A draw that failed after in.CurrentCode verified spends that code alone;
+	// the ticket stays for a retry with a fresh one.
+	if undrawn, ok := errors.AsType[*drawError](err); ok && e.replacing {
+		return Enrolled{}, s.settleProof(ctx, by(As(p)), p, &pr, undrawn.err)
+	}
 	pr.settle(err)
 	if err != nil {
 		return Enrolled{}, err

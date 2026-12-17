@@ -175,13 +175,7 @@ func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access
 	if err != nil {
 		return false, err
 	}
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
-		if _, _, liveErr := s.ownSessionIn(ctx, tx, p); liveErr != nil {
-			return liveErr
-		}
-		return pr.commit(ctx, s, tx, j, p)
-	})
-	pr.settle(err)
+	err = s.commitProof(ctx, byClient(As(p), c), p, &pr)
 	return err == nil, err
 }
 

@@ -855,7 +855,9 @@ func (t *faultTx) ListTOTP(ctx context.Context, afterUserID int64, limit int) ([
 }
 
 func (t *faultTx) RecoveryCodeByUserID(ctx context.Context, userID int64) (access.RecoveryCode, bool, error) {
-	t.s.read(ctx, t.update, "RecoveryCodeByUserID", "")
+	if err := t.s.refusableRead(ctx, t.update, "RecoveryCodeByUserID"); err != nil {
+		return access.RecoveryCode{}, false, err
+	}
 	return t.inner.RecoveryCodeByUserID(ctx, userID)
 }
 

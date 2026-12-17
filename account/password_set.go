@@ -89,18 +89,20 @@ func (s *Service) firstPassword(ctx context.Context, r opRules, c Client, p acce
 	return PasswordSet{Issued: Issued{Token: ch.rot.token, Session: ch.rot.session}, RecoveryCode: shown}, nil
 }
 
+// changePassword derives password only once current verifies; a busy
+// hasher then answers access.ErrHashBusy with that check settled
+// (settleVerified).
 func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p access.Principal, current, password access.Secret) (Issued, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	a, err := s.ownAttempt(c, p)
 	if err != nil {
 		return Issued{}, err
 	}
-	next, err := s.hasher.Hash(ctx, password.Reveal())
-	if err != nil {
-		a.res.Cancel()
-		return Issued{}, err
-	}
 	if verifyErr := s.verifyCounted(ctx, a, p.User.Username, current, false); verifyErr != nil {
 		return Issued{}, verifyErr
+	}
+	next, err := s.hasher.Hash(ctx, password.Reveal())
+	if err != nil {
+		return Issued{}, s.settleVerified(ctx, byClient(As(p), c), p, a, err)
 	}
 	var ch credentialChange
 	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
@@ -126,6 +128,34 @@ func (s *Service) changePassword(ctx context.Context, r opRules, c Client, p acc
 	a.res.Succeed()
 	s.pending.dropUser(p.User.ID)
 	return Issued{Token: ch.rot.token, DeviceCookie: s.deviceCookie(p.User.ID, c), Session: ch.rot.session}, nil
+}
+
+// settleVerified settles a, p's current password verified for a change,
+// when the work it backs failed with workErr before that change ran, a
+// busy hasher: the success Update's head alone (commitVerified) commits by
+// o on p's live session, past ctx's end within settleWait, so the
+// password's failure record resets as a verified one's does; then a.res
+// succeeds and workErr is the answer. A commit that fails is the answer
+// instead and fails a.res.
+func (s *Service) settleVerified(ctx context.Context, o origin, p access.Principal, a *passwordAttempt, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+	sctx, cancel := settling(ctx)
+	defer cancel()
+	err := s.change(sctx, o, func(tx Tx, j *journal) error {
+		if _, _, liveErr := s.ownSessionIn(sctx, tx, p); liveErr != nil {
+			return liveErr
+		}
+		_, cleared, commitErr := commitVerified(sctx, tx, a)
+		if commitErr == nil {
+			j.addReenabled(cleared, a.ref, s.now(), eventActor(As(p)))
+		}
+		return commitErr
+	})
+	if err != nil {
+		a.res.Fail()
+		return err
+	}
+	a.res.Succeed()
+	return workErr
 }
 
 // RemovePassword removes p's own password, for a full session within RecentAuth
