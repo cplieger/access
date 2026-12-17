@@ -233,10 +233,10 @@ func (h *Hasher) Reserve(ctx context.Context) (*HashPermit, error) {
 	return &HashPermit{h: h, used: new(atomic.Bool)}, nil
 }
 
-// HashPermit is one admitted derivation's share of a [HashBudget], from
-// [Hasher.Reserve]. It is used once, by Verify or Release. The zero value is
-// not usable. Its used flag is held by pointer, so a copied permit shares it
-// and the share is returned once.
+// HashPermit is one verification's share of a [HashBudget], the largest
+// HashCost of its hasher's sets, from [Hasher.Reserve]. It is used once, by
+// Verify or Release. The zero value is not usable. Its used flag is held by
+// pointer, so a copied permit shares it and the share is returned once.
 type HashPermit struct {
 	h    *Hasher
 	used *atomic.Bool
