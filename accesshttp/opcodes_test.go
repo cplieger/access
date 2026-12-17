@@ -2079,7 +2079,7 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 	for _, c := range sum {
 		var fixed chain
 		var parts []errValue
-		var markers [][]ast.Expr
+		var markers [][]arg
 		for _, tm := range c {
 			if bound, ok := p.bindFields(tm, args); ok {
 				parts = append(parts, bound)
@@ -2097,13 +2097,19 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 			}
 			part := errValue{}
 			for _, a := range bound {
-				switch tm.kind {
-				case termParam:
-					part.add(p.eval(a))
-				case termParamField:
-					part.add(p.exprField(a, tm.path))
+				switch {
+				case tm.kind == termParam && a.index < 0:
+					part.add(p.eval(a.e))
+				case tm.kind == termParam:
+					part.add(p.evalCall(a.e, a.index))
+				case tm.kind == termParamField && a.index < 0:
+					part.add(p.exprField(a.e, tm.path))
+				case tm.kind == termParamField:
+					part.add(p.calledField(a.e, a.index, tm.path))
+				case a.index < 0:
+					part.add(p.callValue(a.e, tm.path, tm.res))
 				default:
-					part.add(p.callValue(a, tm.path, tm.res))
+					part.add(opaqueValue) // a function value spread from a tuple, which no module call passes
 				}
 			}
 			if tm.guards != nil {
@@ -2123,7 +2129,7 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 		}
 		joinedAll := cross(append(parts, valueOf(fixed))...)
 		for _, bound := range markers {
-			joinedAll = p.declare(joinedAll, bound, call != nil && call.Ellipsis.IsValid())
+			joinedAll = p.declare(joinedAll, exprsOf(bound), call != nil && call.Ellipsis.IsValid())
 		}
 		for _, joined := range joinedAll {
 			if len(joined) > 0 {
@@ -2134,11 +2140,28 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 	return out
 }
 
+// arg is one argument a call binds to a parameter: e, or, where f(g())
+// spreads g's results over f's parameters, g's result index.
+type arg struct {
+	e     ast.Expr
+	index int // -1 for e's single value
+}
+
+// exprsOf is args' expressions.
+func exprsOf(args []arg) []ast.Expr {
+	out := make([]ast.Expr, len(args))
+	for i, a := range args {
+		out[i] = a.e
+	}
+	return out
+}
+
 // argsOf is the arguments call binds to each of fn's parameters and its
-// receiver; with no call, each is bound to nothing.
-func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast.Expr {
+// receiver; with no call, each is bound to nothing. A variadic parameter
+// takes every argument past the others, a spread tuple's results included.
+func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]arg {
 	_, sig := p.signature(fn)
-	args := map[*types.Var][]ast.Expr{}
+	args := map[*types.Var][]arg{}
 	params := sig.Params()
 	for v := range params.Variables() {
 		args[v] = nil
@@ -2147,23 +2170,25 @@ func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast
 		args[recv] = nil
 		if call != nil {
 			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && p.info.Selections[sel] != nil {
-				args[recv] = []ast.Expr{sel.X}
+				args[recv] = []arg{{e: sel.X, index: -1}}
 			}
 		}
 	}
-	if call != nil && params.Len() > 0 {
-		for i, a := range call.Args {
-			v := params.At(min(i, params.Len()-1))
-			args[v] = append(args[v], a)
-		}
-		if len(call.Args) == 1 {
-			// f(g()) binds every parameter to the call g; eval reads its error result.
-			if _, multi := p.info.TypeOf(call.Args[0]).(*types.Tuple); multi {
-				for v := range params.Variables() {
-					args[v] = call.Args[:1]
-				}
+	if call == nil || params.Len() == 0 {
+		return args
+	}
+	if len(call.Args) == 1 {
+		if tuple, spread := p.info.TypeOf(call.Args[0]).(*types.Tuple); spread {
+			for i := range tuple.Len() {
+				v := params.At(min(i, params.Len()-1))
+				args[v] = append(args[v], arg{e: call.Args[0], index: i})
 			}
+			return args
 		}
+	}
+	for i, a := range call.Args {
+		v := params.At(min(i, params.Len()-1))
+		args[v] = append(args[v], arg{e: a, index: -1})
 	}
 	return args
 }
@@ -2182,7 +2207,7 @@ func errIndex(results *types.Tuple) int {
 // bindFields is tm with each string field naming a parameter in args
 // replaced by what its argument holds, one term per combination; false
 // when no field names one.
-func (p *producers) bindFields(tm term, args map[*types.Var][]ast.Expr) (errValue, bool) {
+func (p *producers) bindFields(tm term, args map[*types.Var][]arg) (errValue, bool) {
 	if tm.fields == nil || !slices.ContainsFunc(tm.fields.vals, func(f fieldVal) bool {
 		_, isArg := args[f.val.obj]
 		return f.val.kind == strParam && isArg
@@ -2202,7 +2227,7 @@ func (p *producers) bindFields(tm term, args map[*types.Var][]ast.Expr) (errValu
 
 // bindStrs is vals with each parameter value in args replaced by what its
 // arguments hold where the call is; a parameter bound to nothing is open.
-func (p *producers) bindStrs(vals []strVal, args map[*types.Var][]ast.Expr) []strVal {
+func (p *producers) bindStrs(vals []strVal, args map[*types.Var][]arg) []strVal {
 	var out []strVal
 	for _, v := range vals {
 		bound, isArg := args[v.obj]
@@ -2213,10 +2238,13 @@ func (p *producers) bindStrs(vals []strVal, args map[*types.Var][]ast.Expr) []st
 			out = append(out, openStr...)
 		default:
 			for _, a := range bound {
-				if v.path == "" {
-					out = append(out, p.strs(a)...)
-				} else {
-					out = append(out, p.fieldStrs(a, v.path)...)
+				switch {
+				case a.index >= 0:
+					out = append(out, p.calledStrs(a.e, v.path, a.index)...)
+				case v.path == "":
+					out = append(out, p.strs(a.e)...)
+				default:
+					out = append(out, p.fieldStrs(a.e, v.path)...)
 				}
 			}
 		}
@@ -2711,4 +2739,82 @@ func terminates(b *ast.BlockStmt) bool {
 		return ok && isIdentNamed(call.Fun, "panic")
 	}
 	return false
+}
+
+// TestArgsOfSpreadsATuple: f(g()) binds each of f's parameters to its own
+// result of g, a variadic one to every result past the others (the Go
+// specification, "Calls"), so a reason string and a second error are read
+// from their own results, never from g's last error.
+func TestArgsOfSpreadsATuple(t *testing.T) {
+	t.Parallel()
+	const src = `package x
+
+func pair() (string, error)           { return "reason_x", nil }
+func three() (error, error, error)    { return nil, nil, nil }
+func use(reason string, err error)    {}
+func rest(first error, more ...error) {}
+
+func calls() {
+	use(pair())
+	rest(three())
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "x.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &producers{
+		fset:    fset,
+		info:    &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
+		decls:   map[*types.Func]*ast.FuncDecl{},
+		strBusy: map[strKey]bool{},
+	}
+	if _, err := (&types.Config{}).Check("x", fset, []*ast.File{f}, p.info); err != nil {
+		t.Fatal(err)
+	}
+	decls := map[string]*ast.FuncDecl{}
+	for _, d := range f.Decls {
+		if fd, ok := d.(*ast.FuncDecl); ok {
+			decls[fd.Name.Name] = fd
+			p.decls[p.info.Defs[fd.Name].(*types.Func)] = fd
+		}
+	}
+	var spread []*ast.CallExpr
+	ast.Inspect(decls["calls"].Body, func(n ast.Node) bool {
+		if c, ok := n.(*ast.CallExpr); ok && len(c.Args) == 1 {
+			spread = append(spread, c)
+		}
+		return true
+	})
+	params := func(name string) []*types.Var {
+		return slices.Collect(p.info.Defs[decls[name].Name].Type().(*types.Signature).Params().Variables())
+	}
+	indexes := func(as []arg) []int {
+		var out []int
+		for _, a := range as {
+			out = append(out, a.index)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		fn   string
+		call *ast.CallExpr
+		want [][]int
+	}{
+		{fn: "use", call: spread[0], want: [][]int{{0}, {1}}},
+		{fn: "rest", call: spread[1], want: [][]int{{0}, {1, 2}}},
+	} {
+		args := p.argsOf(decls[tc.fn], tc.call)
+		for i, v := range params(tc.fn) {
+			if got := indexes(args[v]); !slices.Equal(got, tc.want[i]) {
+				t.Errorf("%s: parameter %s bound to results %v, want %v", tc.fn, v.Name(), got, tc.want[i])
+			}
+		}
+	}
+	use := params("use")
+	got := p.bindStrs([]strVal{{kind: strParam, obj: use[0]}}, p.argsOf(decls["use"], spread[0]))
+	if len(got) != 1 || got[0].kind != strConst || got[0].s != "reason_x" {
+		t.Errorf("use(pair())'s reason = %+v, want the constant reason_x of pair's first result", got)
+	}
 }
