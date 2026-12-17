@@ -238,7 +238,7 @@ Work no proof backs now hashes in the budget's anonymous share, which never wait
 - Give a `HashBudget` you build yourself at least two shares of the largest `HashCost` of your `Params` and `Previous` sets: `NewHasher` refuses a smaller one with `ErrHashBudgetTooSmall`, where one share was enough. A nil `Budget` still holds four shares, three of them open to new devices.
 - Expect 503 `auth_busy` at once, for every name alike, when the anonymous share is full: a password sign-in from a new device takes its permit after the IP check and before it reads the typed name, and `RegisterPassword`, `SetupWithPassword` without a setup token, and a recovery code drawn for either's pending enrolment hash there, and so does a known browser's sign-in once its account's `Trusted` window is full. A sign-in from a browser admitted within its account's `Trusted` window, a step-up, an invite acceptance and every other check keep the rest of the budget.
 - In your own tests, hold every share to make a hasher busy, and size a budget for the new devices a test runs at once: they never wait.
-- `access.Hasher.ReserveAnonymous` takes an anonymous permit, and `HashPermit.Hash` hashes under a permit's share.
+- `access.Hasher.ReserveAnonymous` takes an anonymous permit for a compare, and `access.Hasher.HashAnonymous` hashes in the anonymous share at `HashCost(Params)`, as `Hash` does in the rest; neither waits.
 
 ### 43. Expect breach lookups charged to the caller
 

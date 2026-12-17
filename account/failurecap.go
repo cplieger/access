@@ -17,15 +17,15 @@ import (
 // work at its boundary.
 type hashing interface {
 	Hash(ctx context.Context, password string) (access.Hash, error)
+	HashAnonymous(ctx context.Context, password string) (access.Hash, error)
 	Reserve(ctx context.Context) (hashPermit, error)
 	ReserveAnonymous(ctx context.Context) (hashPermit, error)
 }
 
 // hashPermit is the part of *access.HashPermit the operations call: every
-// compare, and every derivation in the anonymous share, runs under one.
+// compare runs under one.
 type hashPermit interface {
 	Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error)
-	Hash(password string) (access.Hash, error)
 	Release()
 }
 
@@ -64,10 +64,17 @@ var errUnbacked = errors.New("account: protected hash work without a check backi
 // share for work no check backs, the protected share only for a backing.
 type hashShares struct{ h hashing }
 
-// anonymous is a permit in the anonymous share, refused at once when that
-// share is full.
+// anonymous is a compare's permit in the anonymous share, refused at once
+// when that share is full.
 func (h hashShares) anonymous(ctx context.Context) (hashPermit, error) {
 	return h.h.ReserveAnonymous(ctx)
+}
+
+// deriveAnonymous hashes password in the anonymous share at Params' cost,
+// as access.Hasher.HashAnonymous does, refused at once when that share
+// lacks it.
+func (h hashShares) deriveAnonymous(ctx context.Context, password string) (access.Hash, error) {
+	return h.h.HashAnonymous(ctx, password)
 }
 
 // backed is a compare's permit in the protected share for the work b backs,

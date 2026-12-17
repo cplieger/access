@@ -10,12 +10,18 @@ import (
 	"github.com/cplieger/access"
 )
 
-// reserveCount is a hashing that counts its protected derivations and its
-// reservations, and answers a permit that does nothing.
+// reserveCount is a hashing that counts its protected derivations, its
+// protected reservations and its anonymous work, and answers a permit that
+// does nothing.
 type reserveCount struct{ derived, protected, anonymous atomic.Int64 }
 
 func (r *reserveCount) Hash(context.Context, string) (access.Hash, error) {
 	r.derived.Add(1)
+	return access.Hash{}, nil
+}
+
+func (r *reserveCount) HashAnonymous(context.Context, string) (access.Hash, error) {
+	r.anonymous.Add(1)
 	return access.Hash{}, nil
 }
 
@@ -34,8 +40,7 @@ type nopPermit struct{}
 func (nopPermit) Verify(string, access.Hash) (ok, needsRehash bool, err error) {
 	return false, false, nil
 }
-func (nopPermit) Hash(string) (access.Hash, error) { return access.Hash{}, nil }
-func (nopPermit) Release()                         {}
+func (nopPermit) Release() {}
 
 // TestBackedRefusesAbsentBacking pins that the protected share is reached
 // only with a check's success. No backing, and each check's zero result, is
@@ -97,7 +102,7 @@ func TestBackedRefusesAbsentBacking(t *testing.T) {
 				t.Errorf("derive = %v, want a hash", err)
 			}
 			if got := [3]int64{r.derived.Load(), r.protected.Load(), r.anonymous.Load()}; got != [3]int64{1, 1, 0} {
-				t.Errorf("derivations, protected and anonymous reservations = %v, want [1 1 0]", got)
+				t.Errorf("protected derivations and reservations, anonymous work = %v, want [1 1 0]", got)
 			}
 		})
 	}
@@ -133,7 +138,7 @@ func TestDraftHashesByItsToken(t *testing.T) {
 				want = [3]int64{1, 0, 0}
 			}
 			if got := [3]int64{r.derived.Load(), r.protected.Load(), r.anonymous.Load()}; got != want {
-				t.Errorf("protected derivations, protected and anonymous reservations = %v, want %v", got, want)
+				t.Errorf("protected derivations and reservations, anonymous work = %v, want %v", got, want)
 			}
 		})
 	}
@@ -165,5 +170,35 @@ func TestBackedDeriveTakesParamsCost(t *testing.T) {
 	}
 	if _, err := (hashShares{h: hasherOf{h}}).derive(t.Context(), liveSession{id: "s1"}, "pw"); err != nil {
 		t.Errorf("derive with Params' cost free = %v, want a hash", err)
+	}
+}
+
+// TestAnonymousDeriveTakesParamsCost: an anonymous derivation, a public
+// registration's or a tokenless setup's, takes Params' HashCost too. With a
+// Previous set four times heavier and one anonymous compare held, the
+// anonymous share has room for a derivation but not for a second compare,
+// and the derivation goes on.
+func TestAnonymousDeriveTakesParamsCost(t *testing.T) {
+	t.Parallel()
+	params := access.Argon2Params{Memory: 7168, Iterations: 5, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+	heavier := params
+	heavier.Memory *= 4
+	budget, err := access.NewHashBudget(2*access.HashCost(heavier) + access.HashCost(params))
+	if err != nil {
+		t.Fatalf("NewHashBudget: %v", err)
+	}
+	h, err := access.NewHasher(access.HasherConfig{Params: params, Previous: []access.Argon2Params{heavier}, Budget: budget, Wait: 20 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("NewHasher: %v", err)
+	}
+	permit, err := h.ReserveAnonymous(t.Context())
+	if err != nil {
+		t.Fatalf("ReserveAnonymous: %v", err)
+	}
+	defer permit.Release()
+	for _, via := range []CreateVia{ViaRegistration, ViaSetup} {
+		if _, err := (&draftOf{via: via}).hash(t.Context(), hashShares{h: hasherOf{h}}, "pw"); err != nil {
+			t.Errorf("an anonymous %s derivation with Params' cost free = %v, want a hash", via, err)
+		}
 	}
 }

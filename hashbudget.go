@@ -23,8 +23,8 @@ var errBudgetWait = errors.New("access: hash budget wait elapsed")
 // Build one with [NewHashBudget] and share it through HasherConfig.Budget:
 // one budget per process bounds every [Hasher] in it together. The zero
 // value is not usable. Its state is held by pointer, so a copied HashBudget
-// shares it. Waiters are admitted first in, first out; an anonymous permit
-// ([Hasher.ReserveAnonymous]) never waits, and anonymous permits cannot
+// shares it. Waiters are admitted first in, first out; anonymous work
+// ([Hasher.ReserveAnonymous], [Hasher.HashAnonymous]) never waits and cannot
 // take the reserve: the bytes of the largest verification share on it.
 type HashBudget struct {
 	sem      *semaphore.Weighted
@@ -32,9 +32,8 @@ type HashBudget struct {
 	capacity int64
 }
 
-// anonymousShare is what anonymous permits hold of a budget, and the
-// reserve they leave free: the largest share a Hasher on the budget
-// verifies with.
+// anonymousShare is what anonymous work holds of a budget, and the reserve
+// it leaves free: the largest share a Hasher on the budget verifies with.
 type anonymousShare struct {
 	mu      sync.Mutex
 	held    int64
@@ -87,7 +86,7 @@ func (b *HashBudget) acquire(ctx context.Context, cost int64, wait time.Duration
 // release returns cost bytes that acquire took.
 func (b *HashBudget) release(cost int64) { b.sem.Release(cost) }
 
-// protect raises the reserve anonymous permits leave free to share, a new
+// protect raises the reserve anonymous work leaves free to share, a new
 // Hasher's verification share, unless the budget would then hold less than
 // twice the reserve: one share for work a proof backs, one for any other.
 func (b *HashBudget) protect(share int64) error {
@@ -102,7 +101,7 @@ func (b *HashBudget) protect(share int64) error {
 }
 
 // tryAnonymous takes cost bytes without waiting, only while the anonymous
-// permits then held still leave the reserve free and no acquire waits:
+// work then held still leaves the reserve free and no acquire waits:
 // TryAcquire fails behind a waiter.
 func (b *HashBudget) tryAnonymous(cost int64) bool {
 	a := b.anon

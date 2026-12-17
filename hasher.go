@@ -88,7 +88,7 @@ func (p Argon2Params) Validate() error {
 var (
 	// ErrHashBudgetTooSmall reports a budget that cannot hold two
 	// verifications' shares of the largest Hasher on it: one kept for work a
-	// proof backs, which anonymous permits never take, and one for any other.
+	// proof backs, which anonymous work never takes, and one for any other.
 	ErrHashBudgetTooSmall = errors.New("access: hash budget smaller than two verifications")
 	// ErrHashInvalid reports a stored hash made with parameters the hasher
 	// does not run, neither its Params nor one of its Previous sets, so it
@@ -190,12 +190,27 @@ func scheduleOf(params Argon2Params, previous []Argon2Params) (schedule []Argon2
 }
 
 // Hash returns the PHC string of password, NFC-normalised, as a [Hash], or
-// [ErrHashBusy] when the budget cannot admit it within the wait or ctx.
+// [ErrHashBusy] when the budget cannot admit it within the wait or ctx. It
+// takes [HashCost] of Params alone, since a derivation runs no other set.
 func (h *Hasher) Hash(ctx context.Context, password string) (Hash, error) {
 	if err := h.budget.acquire(ctx, h.cost, h.wait); err != nil {
 		return Hash{}, err
 	}
 	defer h.budget.release(h.cost)
+	return h.phc(password), nil
+}
+
+// HashAnonymous is Hash for work no proof backs. It never waits: it takes
+// Params' cost only under the rule [Hasher.ReserveAnonymous] keeps, and
+// otherwise, or once ctx has ended, returns [ErrHashBusy] at once.
+func (h *Hasher) HashAnonymous(ctx context.Context, password string) (Hash, error) {
+	if err := ctx.Err(); err != nil {
+		return Hash{}, fmt.Errorf("%w: %w", ErrHashBusy, err)
+	}
+	if !h.budget.tryAnonymous(h.cost) {
+		return Hash{}, ErrHashBusy
+	}
+	defer h.budget.releaseAnonymous(h.cost)
 	return h.phc(password), nil
 }
 
@@ -240,13 +255,12 @@ func (h *Hasher) Reserve(ctx context.Context) (*HashPermit, error) {
 	return &HashPermit{h: h, used: new(atomic.Bool)}, nil
 }
 
-// ReserveAnonymous is Reserve for work no proof backs: a sign-in from a
-// browser not admitted within its account's Trusted window, a public
-// registration. It never waits. It takes the share only while the anonymous
-// permits on the budget, this one included, leave the reserve free (one
-// verification's share of its largest Hasher), and no Reserve or Hash is
-// waiting; otherwise, or once ctx has
-// ended, it returns [ErrHashBusy] at once.
+// ReserveAnonymous is Reserve for a compare no proof backs: a sign-in from
+// a browser not admitted within its account's Trusted window. It never
+// waits. It takes the share only while the anonymous work on the budget,
+// this permit included, leaves the reserve free (one verification's share
+// of its largest Hasher), and no Reserve or Hash is waiting; otherwise, or
+// once ctx has ended, it returns [ErrHashBusy] at once.
 func (h *Hasher) ReserveAnonymous(ctx context.Context) (*HashPermit, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrHashBusy, err)
@@ -259,7 +273,7 @@ func (h *Hasher) ReserveAnonymous(ctx context.Context) (*HashPermit, error) {
 
 // HashPermit is one verification's share of a [HashBudget], the largest
 // HashCost of its hasher's sets, from [Hasher.Reserve] or
-// [Hasher.ReserveAnonymous]. It is used once, by Verify, Hash or Release.
+// [Hasher.ReserveAnonymous]. It is used once, by Verify or Release.
 // The zero value is not usable. Its used flag is held by pointer, so a
 // copied permit shares it and the share is returned once.
 type HashPermit struct {
@@ -275,16 +289,6 @@ func (p *HashPermit) release() {
 		return
 	}
 	p.h.budget.release(p.h.share)
-}
-
-// Hash is [Hasher.Hash] under the permit's share, which it then releases;
-// on a used permit it derives nothing and returns an error.
-func (p *HashPermit) Hash(password string) (Hash, error) {
-	if p.used.Swap(true) {
-		return Hash{}, errPermitUsed
-	}
-	defer p.release()
-	return p.h.phc(password), nil
 }
 
 // Verify derives at Params, then at each Previous set, under the permit's
@@ -322,8 +326,8 @@ func (p *HashPermit) Verify(password string, encoded Hash) (ok, needsRehash bool
 	return ok, stored.params != h.params, nil
 }
 
-// Release returns an unused permit's share; after Hash, Verify or Release
-// it does nothing.
+// Release returns an unused permit's share; after Verify or Release it does
+// nothing.
 func (p *HashPermit) Release() {
 	if !p.used.Swap(true) {
 		p.release()

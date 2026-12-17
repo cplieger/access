@@ -25,11 +25,7 @@ func (d *draftOf) hash(ctx context.Context, h hashShares, text string) (access.H
 	if d.backs() {
 		return h.derive(ctx, d, text)
 	}
-	permit, err := h.anonymous(ctx)
-	if err != nil {
-		return access.Hash{}, err
-	}
-	return permit.Hash(text)
+	return h.deriveAnonymous(ctx, text)
 }
 
 // newAccount is the enabled user a setup, an invite or a registration

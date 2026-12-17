@@ -124,8 +124,8 @@ func ipLimit(n int) func(*ratelimit.Config) {
 }
 
 // countingHasher records what the Service asks of its Hasher: the hash each
-// permit's Verify compared, each Hash that derived, by the hasher or under
-// a permit, and the permits reserved, anonymous ones also in anonymous.
+// permit's Verify compared, each Hash or HashAnonymous that derived, and the
+// permits reserved, anonymous ones also in anonymous.
 type countingHasher struct {
 	inner     account.Hashing
 	compared  []access.Hash
@@ -137,6 +137,14 @@ type countingHasher struct {
 
 func (h *countingHasher) Hash(ctx context.Context, password string) (access.Hash, error) {
 	out, err := h.inner.Hash(ctx, password)
+	if err == nil {
+		h.hashed.Add(1)
+	}
+	return out, err
+}
+
+func (h *countingHasher) HashAnonymous(ctx context.Context, password string) (access.Hash, error) {
+	out, err := h.inner.HashAnonymous(ctx, password)
 	if err == nil {
 		h.hashed.Add(1)
 	}
@@ -183,14 +191,6 @@ func (h *countingHasher) zeroCompared() int {
 type countingPermit struct {
 	account.HashPermit
 	h *countingHasher
-}
-
-func (p *countingPermit) Hash(password string) (access.Hash, error) {
-	out, err := p.HashPermit.Hash(password)
-	if err == nil {
-		p.h.hashed.Add(1)
-	}
-	return out, err
 }
 
 func (p *countingPermit) Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error) {

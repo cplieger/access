@@ -36,12 +36,16 @@ func (h *heldHasher) Hash(ctx context.Context, password string) (access.Hash, er
 	return h.inner.Hash(ctx, password)
 }
 
+// HashAnonymous passes through: the flows these tests hold hash in the
+// protected share.
+func (h *heldHasher) HashAnonymous(ctx context.Context, password string) (access.Hash, error) {
+	return h.inner.HashAnonymous(ctx, password)
+}
+
 func (h *heldHasher) Reserve(ctx context.Context) (account.HashPermit, error) {
 	return h.inner.Reserve(ctx)
 }
 
-// ReserveAnonymous passes through: the flows these tests hold hash in the
-// protected share.
 func (h *heldHasher) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
 	return h.inner.ReserveAnonymous(ctx)
 }

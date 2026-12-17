@@ -68,25 +68,11 @@ func (h busyDerive) Hash(ctx context.Context, password string) (access.Hash, err
 	return h.Hashing.Hash(ctx, password)
 }
 
-func (h busyDerive) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
-	p, err := h.Hashing.ReserveAnonymous(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return busyPermit{HashPermit: p, busy: h.busy}, nil
-}
-
-type busyPermit struct {
-	account.HashPermit
-	busy *atomic.Bool
-}
-
-func (p busyPermit) Hash(password string) (access.Hash, error) {
-	if p.busy.Load() {
-		p.Release()
+func (h busyDerive) HashAnonymous(ctx context.Context, password string) (access.Hash, error) {
+	if h.busy.Load() {
 		return access.Hash{}, access.ErrHashBusy
 	}
-	return p.HashPermit.Hash(password)
+	return h.Hashing.HashAnonymous(ctx, password)
 }
 
 // TestProofSettlesWhenHashBusy pins that a proof which verified before the
