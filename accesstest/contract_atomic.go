@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -333,61 +332,129 @@ func (c *contract) updateSerialisable(t *testing.T) {
 	}
 }
 
-// writeBackWait is how long updateFailureWriteBack's Update waits, after its
-// read, for a delete it started to finish: a store that orders the delete
+// writeBackWait is how long failureWriteBack's Update waits, once its
+// change has started, for it to return: a store that orders the change
 // after the Update makes it wait the whole time.
 const writeBackWait = 100 * time.Millisecond
 
+// changeWait bounds the wait for that change once the Update returned, so
+// a store whose change never returns fails the case instead of hanging it.
+const changeWait = 10 * time.Second
+
+// writtenCount is the Count the write passes of failureWriteBack put.
+const writtenCount = 7
+
 // updateFailureWriteBack: an Update that reads a failure record and writes
-// it back never undoes a delete committed after its read, by a single call
-// or another Update: the delete waits for it, or it runs again. A masked
-// sign-in writes its record back so, and a new password deletes it.
+// it back never undoes a delete or a write committed after its read, by a
+// single call or another Update: the change waits for it, or it runs
+// again. A masked sign-in writes its record back so, a new password
+// deletes the record, and another attempt's count writes it.
 func (c *contract) updateFailureWriteBack(t *testing.T) {
-	for _, how := range []string{"single_call", "update"} {
-		c.failureWriteBack(t, how)
+	for _, pass := range []struct {
+		name          string
+		put, inUpdate bool
+	}{
+		{name: "single_call_delete"},
+		{name: "update_delete", inUpdate: true},
+		{name: "single_call_put", put: true},
+		{name: "update_put", put: true, inUpdate: true},
+	} {
+		c.failureWriteBack(t, pass.name, pass.put, pass.inUpdate)
 	}
 }
 
-// failureWriteBack is one updateFailureWriteBack pass, its delete made how.
-func (c *contract) failureWriteBack(t *testing.T, how string) {
+// failureWriteBack is one updateFailureWriteBack pass: the change puts the
+// record at writtenCount when put is set, else deletes it, in its own
+// Update when inUpdate is set, else as a single call.
+func (c *contract) failureWriteBack(t *testing.T, name string, put, inUpdate bool) {
 	s, ctx := c.store(t), t.Context()
 	ref := failureRef("rebound", access.MethodPassword, false)
 	if err := s.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true, LockedAt: epoch}); err != nil {
 		t.Fatalf("PutAuthFailure: %v", err)
 	}
-	deleted := make(chan error, 1)
-	var once sync.Once
-	if err := s.Update(ctx, func(tx account.Tx) error {
-		rec, found, err := tx.AuthFailure(ctx, ref)
-		if err != nil || !found {
-			return err
-		}
-		once.Do(func() { go func() { deleted <- deleteFailure(ctx, s, ref, how) }() })
-		select {
-		case err := <-deleted:
-			deleted <- err
-		case <-time.After(writeBackWait):
-		}
-		return tx.PutAuthFailure(ctx, rec)
-	}); err != nil {
-		t.Fatalf("%s: the write-back Update: %v", how, err)
+	ch, err := writeBack(ctx, s, ref, put, inUpdate)
+	if err != nil {
+		t.Fatalf("%s: the write-back Update: %v", name, err)
 	}
-	if err := <-deleted; err != nil {
-		t.Fatalf("%s: the delete: %v", how, err)
+	select {
+	case <-ch.done:
+	case <-time.After(changeWait):
+		t.Fatalf("%s: the change had not returned %v after the write-back Update", name, changeWait)
 	}
-	if rec, found, err := s.AuthFailure(ctx, ref); err != nil || found {
-		t.Errorf("%s: the record after a delete made while an Update held its read = (%+v, %t, %v), want it absent: the Update wrote back a read older than the delete", how, rec, found, err)
+	if ch.err != nil {
+		t.Fatalf("%s: the change: %v", name, ch.err)
+	}
+	rec, found, err := s.AuthFailure(ctx, ref)
+	if err != nil || found != put || put && (rec.Count != writtenCount || rec.Locked) {
+		t.Errorf("%s: the record after a change made while an Update held its read = (%+v, %t, %v), want it present at count %d, unlocked: %t; the Update wrote back a read older than the change", name, rec, found, err, writtenCount, put)
 	}
 }
 
-// deleteFailure deletes ref's name's records of its method, by a single
-// call or inside an Update, as how says.
-func deleteFailure(ctx context.Context, s account.Store, ref account.FailureRef, how string) error {
-	methods := []access.Method{ref.Method}
-	if how == "single_call" {
-		return s.DeleteAuthFailures(ctx, ref.Name, methods)
+// writeBack is failureWriteBack's Update: it reads ref's record, starts
+// the change once, waits up to writeBackWait for it and writes the record
+// back as read.
+func writeBack(ctx context.Context, s account.Store, ref account.FailureRef, put, inUpdate bool) (*failureChange, error) {
+	var ch *failureChange
+	err := s.Update(ctx, func(tx account.Tx) error {
+		rec, found, err := tx.AuthFailure(ctx, ref)
+		switch {
+		case err != nil:
+			return err
+		case !found && ch == nil:
+			return errors.New("the record PutAuthFailure committed is absent")
+		case !found:
+			return nil // a re-run after the delete committed
+		}
+		if ch == nil {
+			ch = startFailureChange(ctx, s, ref, put, inUpdate)
+		}
+		select {
+		case <-ch.done:
+		case <-time.After(writeBackWait):
+		}
+		return tx.PutAuthFailure(ctx, rec)
+	})
+	return ch, err
+}
+
+// failureChange is the change failureWriteBack makes while its Update
+// holds its read: done closes once it returned err.
+type failureChange struct {
+	done chan struct{}
+	err  error
+}
+
+// startFailureChange starts changeFailure in its own goroutine, in its own
+// Update when inUpdate is set, and returns once that goroutine runs.
+func startFailureChange(ctx context.Context, s account.Store, ref account.FailureRef, put, inUpdate bool) *failureChange {
+	ch, started := &failureChange{done: make(chan struct{})}, make(chan struct{})
+	go func() {
+		defer close(ch.done)
+		close(started)
+		if inUpdate {
+			ch.err = s.Update(ctx, func(tx account.Tx) error { return changeFailure(ctx, tx, ref, put) })
+			return
+		}
+		ch.err = changeFailure(ctx, s, ref, put)
+	}()
+	<-started
+	return ch
+}
+
+// failureWriter is the part of a Store and of a Tx that changeFailure
+// calls.
+type failureWriter interface {
+	PutAuthFailure(ctx context.Context, f account.FailureCount) error
+	DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error
+}
+
+// changeFailure puts ref's record at writtenCount when put is set, else
+// deletes its name's records of its method.
+func changeFailure(ctx context.Context, w failureWriter, ref account.FailureRef, put bool) error {
+	if put {
+		return w.PutAuthFailure(ctx, account.FailureCount{FailureRef: ref, Count: writtenCount})
 	}
-	return s.Update(ctx, func(tx account.Tx) error { return tx.DeleteAuthFailures(ctx, ref.Name, methods) })
+	return w.DeleteAuthFailures(ctx, ref.Name, []access.Method{ref.Method})
 }
 
 func (c *contract) updateRerun(t *testing.T) {

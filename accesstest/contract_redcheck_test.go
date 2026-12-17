@@ -278,6 +278,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &unorderedFailureDeleteStore{m} }),
 		fails: []string{"rule_05_update/failure_write_back"}, only: true,
 	},
+	"failure-put-unordered": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unorderedFailurePutStore{m} }),
+		fails: []string{"rule_05_update/failure_write_back"}, only: true,
+	},
 	"update-unisolated": {
 		make:  memVariant(func(m *MemStore) account.Store { return &unisolatedUpdateStore{m} }),
 		fails: []string{"rule_05_update/failure_write_back"},
@@ -1273,6 +1277,23 @@ func (s *unorderedFailureDeleteStore) DeleteAuthFailures(ctx context.Context, na
 		old := s.snap.Load()
 		tx := &memTx{s: old.clone()}
 		if err := tx.DeleteAuthFailures(ctx, name, methods); err != nil {
+			return err
+		}
+		if s.snap.CompareAndSwap(old, tx.s) {
+			return nil
+		}
+	}
+}
+
+// unorderedFailurePutStore's single-call PutAuthFailure publishes without
+// the writer lock, so it is not ordered against an Update.
+type unorderedFailurePutStore struct{ *MemStore }
+
+func (s *unorderedFailurePutStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	for {
+		old := s.snap.Load()
+		tx := &memTx{s: old.clone()}
+		if err := tx.PutAuthFailure(ctx, f); err != nil {
 			return err
 		}
 		if s.snap.CompareAndSwap(old, tx.s) {
