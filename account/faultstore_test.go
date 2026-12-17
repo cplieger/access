@@ -129,8 +129,9 @@ func (s *faultStore) failAfterApply() { s.failApplied.Store(true) }
 // writes and then return errFault; an Update that fails anyway spends it.
 func (s *faultStore) failAfterApplyOf(name string) { s.failAppliedOf.Store(&name) }
 
-// appliedFault reports whether Update n, which published, answers errFault
-// instead (failAfterApply, failAfterApplyOf), grouped or not.
+// appliedFault reports whether Update n, about to publish under the
+// MemStore's writer lock, answers errFault instead (failAfterApply,
+// failAfterApplyOf), grouped or not.
 func (s *faultStore) appliedFault(n int) bool {
 	return s.failApplied.Swap(false) || s.failAppliedIn.CompareAndSwap(int64(n), 0)
 }
@@ -334,7 +335,8 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 			return err
 		}
 	}
-	err := s.mem.Update(ctx, func(tx account.Tx) error { return s.run(fn, tx, n) })
+	var faulted bool
+	err := s.mem.Update(ctx, func(tx account.Tx) error { return s.run(fn, tx, n, &faulted) })
 	if err != nil {
 		return err
 	}
@@ -343,7 +345,7 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	if d := time.Duration(s.publishDelay.Load()); d > 0 {
 		time.Sleep(d) // a durable medium's publish
 	}
-	if s.appliedFault(n) {
+	if faulted {
 		return errFault
 	}
 	return nil
@@ -357,10 +359,11 @@ type batch struct {
 }
 
 type groupedCall struct {
-	ctx context.Context
-	fn  func(account.Tx) error
-	err error
-	n   int
+	ctx     context.Context
+	fn      func(account.Tx) error
+	err     error
+	n       int
+	faulted bool // it takes the armed after-apply fault
 }
 
 // grouped joins the open batch, or opens one and, once groupSize calls
@@ -395,19 +398,15 @@ func (s *faultStore) grouped(ctx context.Context, n int, fn func(account.Tx) err
 		s.open = nil
 		s.gmu.Unlock()
 	}
-	for _, gc := range s.runBatch(b.calls) {
-		if s.appliedFault(gc.n) {
-			gc.err = errFault
-		}
-	}
+	s.runBatch(b.calls)
 	close(b.done)
 	return c.err
 }
 
 // runBatch commits calls as one Update; when one fails, it runs that one
-// alone and the rest again. It returns the calls that committed, in commit
-// order, so an after-apply fault goes to the first to commit.
-func (s *faultStore) runBatch(calls []*groupedCall) (committed []*groupedCall) {
+// alone and the rest again. A committed call that took the after-apply
+// fault answers errFault.
+func (s *faultStore) runBatch(calls []*groupedCall) {
 	for len(calls) > 0 {
 		failed := -1
 		err := s.mem.Update(calls[0].ctx, func(tx account.Tx) error {
@@ -421,36 +420,46 @@ func (s *faultStore) runBatch(calls []*groupedCall) (committed []*groupedCall) {
 				pending = append(pending, ft.descopes...)
 			}
 			s.applyDescopes(pending)
+			for _, c := range calls {
+				c.faulted = s.appliedFault(c.n)
+			}
 			return nil
 		})
 		if err == nil {
 			s.published.Add(1)
 			for _, c := range calls {
 				s.commit(c.ctx)
+				if c.faulted {
+					c.err = errFault
+				}
 			}
-			return append(committed, calls...)
+			return
 		}
 		c := calls[failed]
-		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n) })
+		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n, &c.faulted) })
 		if c.err == nil {
 			s.published.Add(1)
 			s.commit(c.ctx)
-			committed = append(committed, c)
+			if c.faulted {
+				c.err = errFault
+			}
 		}
 		calls = slices.Delete(slices.Clone(calls), failed, failed+1)
 	}
-	return committed
 }
 
 // run is one Update callback on the MemStore's tx: fn, then the de-scopes
 // fn made, applied while the MemStore still holds its writer lock, so the
-// next Update reads them and a failed fn applies none.
-func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int) error {
+// next Update reads them and a failed fn applies none. Under the same lock
+// it sets faulted when this Update takes the armed after-apply fault, so
+// the fault goes to the first Update to publish.
+func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int, faulted *bool) error {
 	ft := &faultTx{inner: tx, s: s, update: n}
 	if err := fn(ft); err != nil {
 		return err
 	}
 	s.applyDescopes(ft.descopes)
+	*faulted = s.appliedFault(n)
 	return nil
 }
 
