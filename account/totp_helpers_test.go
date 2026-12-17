@@ -51,12 +51,12 @@ func codeAt(secret []byte, at time.Time) string { return totp.Code(secret, totp.
 // codeNow is secret's code for the current step.
 func codeNow(secret []byte) string { return codeAt(secret, time.Now()) }
 
-// wrongCodeNow is a code secret matches at no step within two of now, so a
-// test's wrong code is wrong by construction.
-func wrongCodeNow(secret []byte) string {
+// wrongCodeAt is a code secret matches at no step within two of at's, so a
+// test whose Service clock stands at at has a wrong code by construction.
+func wrongCodeAt(secret []byte, at time.Time) string {
 	near := map[string]bool{}
 	for d := -2; d <= 2; d++ {
-		near[codeAt(secret, time.Now().Add(time.Duration(d)*totp.Period))] = true
+		near[codeAt(secret, at.Add(time.Duration(d)*totp.Period))] = true
 	}
 	for i := 0; ; i++ {
 		if code := strings.Repeat(strconv.Itoa(i), 6); !near[code] {

@@ -268,16 +268,52 @@ func TestTrustedWindowCountsEveryTry(t *testing.T) {
 // ticket keep step 1's answer.
 func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	t.Parallel()
-	setup := func(t *testing.T, edit func(*ratelimit.Config)) (*sfFixture, *access.User, []byte) {
+	// fixture's Service clock stands still, so every code a subtest makes
+	// is right, or wrong, at the step the Service reads.
+	fixture := func(t *testing.T, r account.Rules, edit func(*ratelimit.Config)) *sfFixture {
 		t.Helper()
-		f := newSF(t, account.Rules{}, pwOptions{limiter: func(c *ratelimit.Config) {
+		f := newSF(t, r, pwOptions{limiter: func(c *ratelimit.Config) {
 			c.Trusted = ratelimit.Rate{Limit: 1, Window: time.Hour}
 			if edit != nil {
 				edit(c)
 			}
 		}})
+		now := time.Now()
+		f.at.Store(&now)
+		return f
+	}
+	setup := func(t *testing.T, edit func(*ratelimit.Config)) (*sfFixture, *access.User, []byte) {
+		t.Helper()
+		f := fixture(t, account.Rules{}, edit)
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		return f, u, sealTOTP(t, f.mem, f.sealer, u)
+	}
+	// fullAccountWindow fills alice's window of attempts without a device
+	// cookie, an Account rate of one an hour, with one new device's failure.
+	fullAccountWindow := func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} }
+	fillAccountWindow := func(t *testing.T, f *sfFixture) {
+		t.Helper()
+		if _, err := f.login(t.Context(), clientAt(9), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("the window's one new-device failure = %v, want ErrInvalidCredentials", err)
+		}
+	}
+	// enrolTOTP is a TOTP enrolment's begin and finish on ticket from c; a
+	// finish from the device step 1 trusted is admitted on its device bucket,
+	// and one from any other is refused on the full account window.
+	enrolTOTP := func(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, trusted bool) {
+		t.Helper()
+		e, err := f.svc.PendingTOTPBegin(t.Context(), c, ticket)
+		if err != nil {
+			t.Fatalf("PendingTOTPBegin = %v", err)
+		}
+		_, err = f.svc.PendingTOTPFinish(t.Context(), c, ticket, codeAt(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text}), f.now()))
+		refused, limited := errors.AsType[*ratelimit.RefusedError](err)
+		switch {
+		case trusted && err != nil:
+			t.Errorf("the enrolment finish from step 1's device = %v, want its device bucket to admit it", err)
+		case !trusted && (!limited || refused.Dimension != "account"):
+			t.Errorf("the enrolment finish from another device = %v, want the full account window's refusal", err)
+		}
 	}
 	from := func(i int, device access.Secret) account.Client {
 		c := clientAt(i)
@@ -293,7 +329,7 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	// whether its failure counted in the trusted record.
 	countedTrusted := func(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, secret []byte) bool {
 		t.Helper()
-		if _, err := f.svc.SignInWithCode(t.Context(), c, ticket, wrongCodeNow(secret)); codeReason(err) != account.ReasonCodeInvalid {
+		if _, err := f.svc.SignInWithCode(t.Context(), c, ticket, wrongCodeAt(secret, f.now())); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("a wrong code = %v, want ReasonCodeInvalid", err)
 		}
 		trusted, inTrusted := totpFailures(t, f.mem, f.svc, "alice", true)
@@ -313,6 +349,17 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 		x := f.knownDevice("alice")
 		if !countedTrusted(t, f, from(1, x), ticketFrom(t, f, from(1, x), access.MethodTOTP), secret) {
 			t.Error("a second step from step 1's known browser counted as a new device's")
+		}
+	})
+	// A sign-in completed in another tab seals the browser's cookie again
+	// for the same device.
+	t.Run("a_fresh_seal_of_step_ones_device_keeps_its_trust", func(t *testing.T) {
+		t.Parallel()
+		f, u, secret := setup(t, nil)
+		x := f.knownDevice("alice")
+		ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP)
+		if !countedTrusted(t, f, from(1, f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), x)), ticket, secret) {
+			t.Error("a second step from a fresh seal of step 1's device counted as a new device's")
 		}
 	})
 	for name, cookies := range map[string]func(x, y access.Secret) (step1, step2 access.Secret){
@@ -339,36 +386,38 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 			t.Error("the second step of a sign-in admitted past the Trusted window trusted its cookie")
 		}
 	})
-	// A recovery replaces the ticket; its enrolment finish meets a full
-	// window of attempts without a device cookie.
+	// Both replacements of a ticket, a recovery code's and a temporary
+	// password's staged replacement, keep step 1's device for the enrolment
+	// finish, which meets a full account window.
 	for name, swap := range map[string]bool{"keeps_step_ones_cookie": false, "refuses_another_cookie": true} {
-		t.Run("a_replaced_ticket_"+name, func(t *testing.T) {
-			t.Parallel()
-			f, u, _ := setup(t, func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} })
-			storeKnownRecoveryCode(t, f, u)
-			if _, err := f.login(t.Context(), clientAt(9), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-				t.Fatalf("the window's one new-device failure = %v, want ErrInvalidCredentials", err)
+		finish := func(f *sfFixture, x access.Secret) account.Client {
+			if swap {
+				return from(1, f.knownDevice("alice"))
 			}
+			return from(1, x)
+		}
+		t.Run("a_recovered_ticket_"+name, func(t *testing.T) {
+			t.Parallel()
+			f, u, _ := setup(t, fullAccountWindow)
+			storeKnownRecoveryCode(t, f, u)
+			fillAccountWindow(t, f)
 			x := f.knownDevice("alice")
 			ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP, access.MethodRecoveryCode)
 			out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, x), ticket, knownRecoveryShown)
-			next := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
-			finish := from(1, x)
-			if swap {
-				finish.Device = f.knownDevice("alice")
-			}
-			e, err := f.svc.PendingTOTPBegin(t.Context(), finish, next)
-			if err != nil {
-				t.Fatalf("PendingTOTPBegin = %v", err)
-			}
-			_, err = f.svc.PendingTOTPFinish(t.Context(), finish, next, codeNow(secretOf(t, account.TOTPEnrolment{URI: e.URI, Text: e.Text})))
-			refused, limited := errors.AsType[*ratelimit.RefusedError](err)
-			switch {
-			case !swap && err != nil:
-				t.Errorf("the enrolment finish from step 1's cookie = %v, want its device bucket to admit it", err)
-			case swap && (!limited || refused.Dimension != "account"):
-				t.Errorf("the enrolment finish from another cookie = %v, want the full account window's refusal", err)
-			}
+			enrolTOTP(t, f, finish(f, x), recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket, !swap)
+		})
+		t.Run("a_staged_password_ticket_"+name, func(t *testing.T) {
+			t.Parallel()
+			f := fixture(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, fullAccountWindow)
+			mustOwner(t, f.mem, "root")
+			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			temporary := issueTemp(t, f, account.OutOfBand("cli"), alice)
+			fillAccountWindow(t, f)
+			x := f.knownDevice("alice")
+			out, err := f.step1(t.Context(), from(1, x), "alice", temporary)
+			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, x), ticket, access.NewSecret(chosenPassword))
+			enrolTOTP(t, f, finish(f, x), pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket, !swap)
 		})
 	}
 }

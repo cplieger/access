@@ -63,7 +63,7 @@ type ticket struct {
 	staged access.Hash
 	// device is the device cookie step 1's attempt trusted, zero for a new
 	// device: the sign-in's one trust decision, which every later step
-	// reads through admits, whatever cookie its own request carries.
+	// reads through admits.
 	device  access.Secret
 	next    Next
 	methods []access.Method

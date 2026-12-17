@@ -196,6 +196,43 @@ func TestTrustedIsAttemptsContext(t *testing.T) {
 	}
 }
 
+// TestSameDevice checks that a device cookie matches another seal of its own
+// device for its own account, and nothing else: a sign-in's later step
+// trusts a refreshed cookie of step 1's device, and no other cookie.
+func TestSameDevice(t *testing.T) {
+	t.Parallel()
+	alice, bob := UserKey(1), UserKey(2)
+	l, clk := newTest(t, testConfig())
+	x := l.DeviceCookie(alice, access.Secret{})
+	refreshed := l.DeviceCookie(alice, x)
+	if refreshed.Reveal() == x.Reveal() {
+		t.Fatal("DeviceCookie returned the presented cookie, want a fresh seal")
+	}
+	for _, tc := range []struct {
+		name               string
+		acct               Account
+		trusted, presented access.Secret
+		advance            time.Duration
+		want               bool
+	}{
+		{name: "the same cookie", acct: alice, trusted: x, presented: x, want: true},
+		{name: "a fresh seal of the same device", acct: alice, trusted: x, presented: refreshed, want: true},
+		{name: "another device of the account", acct: alice, trusted: x, presented: l.DeviceCookie(alice, access.Secret{})},
+		{name: "another account's cookie", acct: alice, trusted: x, presented: l.DeviceCookie(bob, access.Secret{})},
+		{name: "another account", acct: bob, trusted: x, presented: x},
+		{name: "no trusted cookie", acct: alice, presented: x},
+		{name: "no presented cookie", acct: alice, trusted: x},
+		{name: "not a cookie", acct: alice, trusted: access.NewSecret("not-a-cookie"), presented: access.NewSecret("not-a-cookie")},
+		{name: "a name key", acct: NameKey("alice"), trusted: x, presented: x},
+		{name: "expired", acct: alice, trusted: x, presented: refreshed, advance: deviceLifetime},
+	} {
+		clk.advance(tc.advance)
+		if got := l.SameDevice(tc.acct, tc.trusted, tc.presented); got != tc.want {
+			t.Errorf("%s: SameDevice = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestDevicePayload pins the sealed format: the user ID, the device ID,
 // then the device generation and the granted flag, both sealed 0, so a
 // cookie binds one device to one user and carries nothing else (OWASP,

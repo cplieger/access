@@ -67,8 +67,7 @@ type Credentials struct {
 // says. It compares one counted hash, the live temporary password, else
 // PasswordHash unless Rules.DisablePasswordLogin, locking at FailureCap;
 // every other arm, a full account window included, is ErrInvalidCredentials
-// after the same work. It answers a session, a ticket, access.ErrHashBusy
-// or a *ratelimit.RefusedError.
+// after the same work.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

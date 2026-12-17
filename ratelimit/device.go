@@ -60,6 +60,19 @@ func (l *Limiter) Trusted(acct Account, presented access.Secret) bool {
 	return ok
 }
 
+// SameDevice reports whether trusted and presented are both device cookies
+// Trusted reports for acct and seal the same device, so a cookie DeviceCookie
+// sealed again for that device matches the one it replaced.
+func (l *Limiter) SameDevice(acct Account, trusted, presented access.Secret) bool {
+	now := l.now()
+	want, ok := l.openDevice(acct, trusted, now)
+	if !ok {
+		return false
+	}
+	got, ok := l.openDevice(acct, presented, now)
+	return ok && got == want
+}
+
 // openDevice returns the device ID of presented when acct is a UserKey and
 // presented is a device cookie sealed for acct's user and unexpired at now.
 func (l *Limiter) openDevice(acct Account, presented access.Secret, now time.Time) (id deviceID, ok bool) {

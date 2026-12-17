@@ -23,14 +23,12 @@ func (s *Service) newAccount(username string, role access.Role) access.User {
 }
 
 // passwordDraft is a password setup's, invite acceptance's or
-// registration's answer under
-// Rules.RequireSecondFactor: a new account holds no second factor, so
-// pendAt's rule pends it at NextEnrol. checks are the operation's own
-// refusals and answer the would-be user and its creation; then the ticket's
-// methods, read through the Store; then c's IP attempt and the hash. The
-// ticket holds the account, created only by its enrolment finish, so
-// nothing is written and no token spent. A draft replaces its token's
-// earlier one (pendingCache.put).
+// registration's answer under Rules.RequireSecondFactor: a ticket at
+// NextEnrol that holds the would-be account, which only its enrolment finish
+// creates, so nothing is written and no token spent. checks are the
+// operation's own refusals and answer the would-be user and its creation;
+// then the ticket's methods, read through the Store; then c's IP attempt and
+// the hash. A draft replaces its token's earlier one (pendingCache.put).
 func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		u       access.User

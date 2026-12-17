@@ -2,7 +2,6 @@ package account
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"io"
 	"slices"
@@ -93,11 +92,11 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
-// ticket's user (accountKey) and the device cookie step 1 trusted, while the
-// request still presents it (admits).
+// ticket's user (accountKey) and the request's device cookie as admits
+// passes it.
 func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
 	return func() (*ratelimit.Reservation, error) {
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: entry.ticket.admits(c.Device)})
+		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: s.admits(entry, c.Device)})
 	}
 }
 
@@ -110,10 +109,13 @@ func trustedDevice(res *ratelimit.Reservation, c Client) access.Secret { //nolin
 	return c.Device
 }
 
-// admits is presented when it is the cookie t's step 1 trusted, compared in
-// constant time, else the zero Secret.
-func (t *ticket) admits(presented access.Secret) access.Secret {
-	if t.device.IsZero() || subtle.ConstantTimeCompare([]byte(t.device.Reveal()), []byte(presented.Reveal())) != 1 {
+// admits is presented when it seals the device whose cookie entry's step 1
+// trusted, for entry's user (ratelimit.Limiter.SameDevice), else the zero
+// Secret: a cookie sealed again for that device since keeps step 1's trust,
+// and a cookie of another device, or one where step 1 trusted none, counts
+// as none.
+func (s *Service) admits(entry *pending, presented access.Secret) access.Secret {
+	if !s.limiter.SameDevice(accountKey(&entry.user), entry.ticket.device, presented) {
 		return access.Secret{}
 	}
 	return presented
