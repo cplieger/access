@@ -94,7 +94,7 @@ func (s *Service) Users(ctx context.Context, p access.Principal, f UserFilter) (
 	if err != nil {
 		return nil, err
 	}
-	if admitErr := s.admitKey(p, s.adminScope, func() error { return nil }); admitErr != nil {
+	if admitErr := admitKey(p, s.adminScope, func() error { return nil }); admitErr != nil {
 		return nil, admitErr
 	}
 	if polErr := s.authorize(ctx, Decision{Op: OpListUsers, Actor: As(p)}); polErr != nil {

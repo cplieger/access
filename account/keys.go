@@ -241,7 +241,7 @@ func (s *Service) admitOwnKeys(p access.Principal) error { //nolint:gocritic // 
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := s.admitKey(p, s.keysScope, func() error { return requireSession(p) }); err != nil {
+	if err := admitKey(p, s.keysScope, func() error { return requireSession(p) }); err != nil {
 		return err
 	}
 	if p.User == nil {
@@ -464,7 +464,7 @@ func (s *Service) admitAllKeys(a Actor) error { //nolint:gocritic // hugeParam: 
 	if !ok {
 		return ErrSessionRequired
 	}
-	return s.admitKey(p, s.adminScope, func() error { return nil })
+	return admitKey(p, s.adminScope, func() error { return nil })
 }
 
 // revokeSubtree deletes userID's key id and every key of that user whose
@@ -529,7 +529,7 @@ func (s *Service) admitAdminScope(p access.Principal) error { //nolint:gocritic 
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	return s.admitKey(p, s.adminScope, func() error { return nil })
+	return admitKey(p, s.adminScope, func() error { return nil })
 }
 
 // byID sorts keys by ascending ID.

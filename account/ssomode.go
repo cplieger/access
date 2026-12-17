@@ -202,7 +202,7 @@ func (s *Service) admitReadiness(a Actor, mode SSOMode) (opRules, error) { //nol
 	if !ok {
 		return opRules{}, ErrSessionRequired
 	}
-	if err := s.admitKey(p, s.adminScope, func() error { return requireSession(p) }); err != nil {
+	if err := admitKey(p, s.adminScope, func() error { return requireSession(p) }); err != nil {
 		return opRules{}, err
 	}
 	if p.User == nil {

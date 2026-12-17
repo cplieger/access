@@ -379,7 +379,7 @@ func (s *Service) RequireKeyScope(p access.Principal, scope string) error { //no
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
-	return s.admitKey(p, scope, func() error { return nil })
+	return admitKey(p, scope, func() error { return nil })
 }
 
 // RequireKeyPermission admits p to an operation that scope opens to keys:
@@ -395,13 +395,13 @@ func (s *Service) RequireKeyPermission(p access.Principal, scope string) error {
 	if err != nil {
 		return err
 	}
-	return s.admitKey(p, scope, func() error { return s.recentAuth(r, p) })
+	return admitKey(p, scope, func() error { return s.recentAuth(r, p) })
 }
 
 // admitKey is the one shape of both guards: a session gets session's
 // answer, an empty scope ErrSessionRequired, a key carrying scope nil, and
 // anything else ErrScopeRequired.
-func (*Service) admitKey(p access.Principal, scope string, session func() error) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
+func admitKey(p access.Principal, scope string, session func() error) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
 	switch {
 	case p.IsSession():
 		return session()
@@ -423,7 +423,7 @@ func (s *Service) admitPermission(r opRules, a Actor, scope string, recent func(
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
 	}
-	if err := s.admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
+	if err := admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
 		return access.Principal{}, err
 	}
 	if p.User == nil {
