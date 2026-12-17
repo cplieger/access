@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -393,9 +394,8 @@ func (s *faultStore) grouped(ctx context.Context, n int, fn func(account.Tx) err
 		s.open = nil
 		s.gmu.Unlock()
 	}
-	s.runBatch(b.calls)
-	for _, gc := range b.calls {
-		if gc.err == nil && s.appliedFault(gc.n) {
+	for _, gc := range s.runBatch(b.calls) {
+		if s.appliedFault(gc.n) {
 			gc.err = errFault
 		}
 	}
@@ -403,7 +403,10 @@ func (s *faultStore) grouped(ctx context.Context, n int, fn func(account.Tx) err
 	return c.err
 }
 
-func (s *faultStore) runBatch(calls []*groupedCall) {
+// runBatch commits calls as one Update; when one fails, it runs that one
+// alone and the rest again. It returns the calls that committed, in commit
+// order, so an after-apply fault goes to the first to commit.
+func (s *faultStore) runBatch(calls []*groupedCall) (committed []*groupedCall) {
 	for len(calls) > 0 {
 		failed := -1
 		err := s.mem.Update(calls[0].ctx, func(tx account.Tx) error {
@@ -424,16 +427,18 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 			for _, c := range calls {
 				s.commit(c.ctx)
 			}
-			return
+			return append(committed, calls...)
 		}
 		c := calls[failed]
 		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n) })
 		if c.err == nil {
 			s.published.Add(1)
 			s.commit(c.ctx)
+			committed = append(committed, c)
 		}
 		calls = slices.Delete(slices.Clone(calls), failed, failed+1)
 	}
+	return committed
 }
 
 // run is one Update callback on the MemStore's tx: fn, then the de-scopes
@@ -1046,6 +1051,57 @@ func TestFaultStore(t *testing.T) {
 			t.Errorf("the Update after a refused one = %v, want nil: the refused one spent the fault", err)
 		}
 	})
+	type tag struct{}
+	// putsAll runs n grouped Updates at once, Update i writing "w<i>" with i
+	// on its context, and returns their answers.
+	putsAll := func(s *faultStore, n int) []error {
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() { errs[i] = s.Update(context.WithValue(t.Context(), tag{}, i), put("w"+strconv.Itoa(i))) })
+		}
+		wg.Wait()
+		return errs
+	}
+	// putBy is the index of the Update that made s's nth PutAuthFailure.
+	putBy := func(s *faultStore, nth int) int {
+		who, puts, update := map[int]int{}, 0, 0
+		for _, c := range s.recorded() {
+			switch c.name {
+			case "Update":
+				who[c.update], _ = c.ctx.Value(tag{}).(int)
+			case "PutAuthFailure":
+				if puts++; puts == nth {
+					update = c.update
+				}
+			}
+		}
+		return who[update]
+	}
+	// faultedOnly reports whether errs holds errFault at i alone, nil
+	// elsewhere.
+	faultedOnly := func(errs []error, i int) bool {
+		for j, err := range errs {
+			if (j == i) != errors.Is(err, errFault) || (j != i && err != nil) {
+				return false
+			}
+		}
+		return true
+	}
+	t.Run("fail_after_apply_after_solo_retry", func(t *testing.T) {
+		t.Parallel()
+		s := newFaultStore()
+		s.groupOf(3)
+		s.failCallNth("PutAuthFailure", 2)
+		s.failAfterApply()
+		errs := putsAll(s, 3)
+		if solo := putBy(s, 2); !faultedOnly(errs, solo) {
+			t.Errorf("answers %v; want errFault only for Update %d, retried alone, which committed first", errs, solo)
+		}
+		if s.published.Load() != 2 || !stored(s, "w0") || !stored(s, "w1") || !stored(s, "w2") {
+			t.Errorf("%d commits; want the solo retry and the rest, every write stored", s.published.Load())
+		}
+	})
 	t.Run("fail_after_apply_grouped", func(t *testing.T) {
 		t.Parallel()
 		for _, arm := range []struct {
@@ -1058,22 +1114,12 @@ func TestFaultStore(t *testing.T) {
 			s := newFaultStore()
 			s.groupOf(2)
 			arm.arm(s)
-			errs := make([]error, 2)
-			var wg sync.WaitGroup
-			wg.Go(func() { errs[0] = s.Update(t.Context(), put("a")) })
-			wg.Go(func() { errs[1] = s.Update(t.Context(), put("b")) })
-			wg.Wait()
-			faults := 0
-			for _, err := range errs {
-				switch {
-				case errors.Is(err, errFault):
-					faults++
-				case err != nil:
-					t.Errorf("%s: grouped Update = %v, want nil or errFault", arm.name, err)
-				}
+			errs := putsAll(s, 2)
+			if first := putBy(s, 1); !faultedOnly(errs, first) {
+				t.Errorf("%s: grouped answers = %v; want errFault only for Update %d, whose write ran first", arm.name, errs, first)
 			}
-			if faults != 1 || !stored(s, "a") || !stored(s, "b") || s.published.Load() != 1 {
-				t.Errorf("%s: grouped answers = %v, a %t, b %t, %d commits; want one errFault, both published in one commit", arm.name, errs, stored(s, "a"), stored(s, "b"), s.published.Load())
+			if !stored(s, "w0") || !stored(s, "w1") || s.published.Load() != 1 {
+				t.Errorf("%s: w0 %t, w1 %t, %d commits; want both published in one commit", arm.name, stored(s, "w0"), stored(s, "w1"), s.published.Load())
 			}
 		}
 	})
