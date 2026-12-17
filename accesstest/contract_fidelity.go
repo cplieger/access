@@ -94,8 +94,12 @@ func (f *filler) fill(v reflect.Value, path string) {
 	case reflect.String:
 		v.SetString(fmt.Sprintf("%s-%d", path, f.next()))
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32:
 		v.Set(reflect.ValueOf(f.next()).Convert(v.Type()))
+	case reflect.Uint64:
+		// The top bit set: a store that narrows a 64-bit counter, such as
+		// FailureCount.Revision, fails.
+		v.SetUint(reflect.ValueOf(f.next()).Convert(v.Type()).Uint() | 1<<63)
 	case reflect.Bool:
 		v.SetBool(true)
 	case reflect.Slice:
@@ -179,6 +183,7 @@ func writeFilled(t *testing.T, s account.Store) *fidelityRecords {
 	check(t, "PutAuthFailure", s.PutAuthFailure(ctx, *r.failure))
 	r.log = filled[account.LogEntry](f)
 	r.log.Class = account.LogClassChange
+	r.log.Event.Seq &^= 1 << 63 // rule 22 bounds Seq to 2^53 − 1
 	check(t, "AppendLog", s.AppendLog(ctx, r.log))
 	r.totp = filled[access.TOTP](f)
 	r.totp.UserID = r.user.ID

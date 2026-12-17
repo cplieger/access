@@ -17,21 +17,17 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// TestCountChargesFollowTheStore fails each counted check's count Update in
-// its two ways: the callback failed, so the store holds none of its writes
-// (rule 5), or the store published them and then erred (rule 10). Both
-// answer ErrAuthBackend. The untrusted slot and the account's window stay
-// charged exactly when the store may hold the count, so no count a store
-// published escapes the allowance's bound or the rate limit.
-func TestCountChargesFollowTheStore(t *testing.T) {
-	t.Parallel()
-	checks := []struct {
-		// prep gives alice what the check needs and returns its attempt.
-		prep   func(t *testing.T, f *sfFixture) func() error
-		name   string
-		method access.Method
-		slot   bool // the check takes an untrusted slot
-	}{
+// countedCheck is one counted check on alice: prep gives her what the
+// check needs and returns its attempt, a wrong secret.
+type countedCheck struct {
+	prep   func(t *testing.T, f *sfFixture) func() error
+	name   string
+	method access.Method
+	slot   bool // the check takes an untrusted slot
+}
+
+func countedChecks() []countedCheck {
+	return []countedCheck{
 		{name: "password", method: access.MethodPassword, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
 			passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			return func() error {
@@ -42,7 +38,7 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 		{name: "recovery_code", method: access.MethodRecoveryCode, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
 			_, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			return func() error {
-				_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+				_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, "0000-0000-0000-0000")
 				return err
 			}
 		}},
@@ -54,14 +50,22 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 			}
 		}},
 	}
-	for _, c := range checks {
+}
+
+// TestCountChargesFollowTheStore fails each counted check's count Update in
+// its two ways: the callback failed, so the store holds none of its writes
+// (rule 5), or the store published them and then erred (rule 10). Both
+// answer ErrAuthBackend. The untrusted slot and the account's window stay
+// charged exactly when the store may hold the count, so no count a store
+// published escapes the allowance's bound or the rate limit.
+func TestCountChargesFollowTheStore(t *testing.T) {
+	t.Parallel()
+	for _, c := range countedChecks() {
 		for _, published := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/published_%t", c.name, published), func(t *testing.T) {
 				t.Parallel()
 				fs := newFaultStore()
-				f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: func(lc *ratelimit.Config) {
-					lc.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
-				}})
+				f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: twoPerHour})
 				attempt := c.prep(t, f)
 				used := account.AllowanceUsed(f.svc)
 				if published {
@@ -83,11 +87,29 @@ func TestCountChargesFollowTheStore(t *testing.T) {
 				if got := account.AllowanceUsed(f.svc); got != want {
 					t.Errorf("untrusted slots taken = %d, want %d: a slot follows what the store may hold", got, want)
 				}
-				if refused := windowRefuses(t, f, "alice"); refused != published {
-					t.Errorf("alice's account window after the check refuses another attempt: %t, want %t: the window counts what the store may hold", refused, published)
-				}
+				wantWindowFailure(t, f, "alice", published)
 			})
 		}
+	}
+}
+
+// TestCountsAdvanceRevision runs each counted check once on a healthy
+// store: its record is written at count 1 with its Revision advanced from
+// the absent record's 0, so no count write equals the stored record (storage
+// rule 15).
+func TestCountsAdvanceRevision(t *testing.T) {
+	t.Parallel()
+	for _, c := range countedChecks() {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newSF(t, account.Rules{}, pwOptions{})
+			if err := c.prep(t, f)(); err == nil || errors.Is(err, access.ErrAuthBackend) {
+				t.Fatalf("the wrong secret = %v, want a refusal", err)
+			}
+			if rec, found := failureOf(t, f.mem, f.svc, "alice", c.method, false); !found || rec.Count != 1 || rec.Revision != 1 {
+				t.Errorf("alice's %s record = (%+v, %t), want count 1 and Revision 1", c.method, rec, found)
+			}
+		})
 	}
 }
 
@@ -157,28 +179,31 @@ func TestMaskingHoldsThroughAWriteOutage(t *testing.T) {
 	}
 }
 
-// TestRecoveryClearFailureKeepsTheCharges fails a right recovery code's
-// clear after its count committed: the clear's write fails, it publishes
-// and then errs, or the code was replaced since the count. A store write
-// that fails after the secret was compared stays counted (configuration.md
-// "Audit"), so the untrusted slot and the account's window stay charged.
-func TestRecoveryClearFailureKeepsTheCharges(t *testing.T) {
+// TestRecoveryCodeChargesFollowTheClear runs a right recovery code whose
+// count committed. A clear that fails after the compare stays counted
+// (configuration.md "Audit"): its write fails, it publishes and then errs,
+// or the code was replaced since the count, and each keeps the untrusted
+// slot and a failure in the account's window. A clear that commits ends
+// the count and settles nothing as a failure, even when the answer is the
+// refusal of an empty method set.
+func TestRecoveryCodeChargesFollowTheClear(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		arm    func(t *testing.T, f *sfFixture, fs *faultStore, alice *access.User) (afterCount func())
 		want   error
 		name   string
 		counts bool // the count's record is still in the store
+		failed bool // the account's window holds the attempt as a failure
 	}{
-		{name: "write_fails", want: access.ErrAuthBackend, counts: true, arm: func(_ *testing.T, _ *sfFixture, fs *faultStore, _ *access.User) func() {
+		{name: "write_fails", want: access.ErrAuthBackend, counts: true, failed: true, arm: func(_ *testing.T, _ *sfFixture, fs *faultStore, _ *access.User) func() {
 			fs.failCall("DeleteAuthFailure")
 			return nil
 		}},
-		{name: "published_then_errs", want: access.ErrAuthBackend, arm: func(_ *testing.T, _ *sfFixture, fs *faultStore, _ *access.User) func() {
+		{name: "published_then_errs", want: access.ErrAuthBackend, failed: true, arm: func(_ *testing.T, _ *sfFixture, fs *faultStore, _ *access.User) func() {
 			fs.failAfterApplyOf("DeleteAuthFailure")
 			return nil
 		}},
-		{name: "code_replaced", want: access.ErrTokenInvalid, counts: true, arm: func(t *testing.T, f *sfFixture, _ *faultStore, alice *access.User) func() {
+		{name: "code_replaced", want: access.ErrTokenInvalid, counts: true, failed: true, arm: func(t *testing.T, f *sfFixture, _ *faultStore, alice *access.User) func() {
 			return func() {
 				h, err := f.hasher.Hash(t.Context(), "another recovery code")
 				if err != nil {
@@ -189,24 +214,26 @@ func TestRecoveryClearFailureKeepsTheCharges(t *testing.T) {
 				}
 			}
 		}},
+		{name: "cleared_then_no_usable_method", want: account.ErrNoUsableMethod, arm: func(_ *testing.T, f *sfFixture, _ *faultStore, _ *access.User) func() {
+			f.set(account.Rules{DisableTOTP: true})
+			return nil
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			fs := newFaultStore()
 			var afterCount func()
-			f := newSF(t, account.Rules{}, pwOptions{store: fs, hooks: account.Hooks{CodeCounted: func(context.Context) {
+			f := newSF(t, account.Rules{}, pwOptions{store: fs, edit: allowOnly(access.MethodPassword), hooks: account.Hooks{CodeCounted: func(context.Context) {
 				if afterCount != nil {
 					afterCount()
 				}
-			}}, limiter: func(lc *ratelimit.Config) {
-				lc.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
-			}})
+			}}, limiter: twoPerHour})
 			alice, ticket, _ := recoveryTicket(t, f, clientAt(1))
 			used := account.AllowanceUsed(f.svc)
 			afterCount = c.arm(t, f, fs, alice)
 			if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, c.want) {
-				t.Fatalf("a right recovery code whose clear fails = %v, want %v", err, c.want)
+				t.Fatalf("a right recovery code = %v, want %v", err, c.want)
 			}
 			if _, found := failureOf(t, f.mem, f.svc, "alice", access.MethodRecoveryCode, false); found != c.counts {
 				t.Errorf("alice's recovery-code record present: %t, want %t", found, c.counts)
@@ -214,26 +241,69 @@ func TestRecoveryClearFailureKeepsTheCharges(t *testing.T) {
 			if got := account.AllowanceUsed(f.svc); got != used+1 {
 				t.Errorf("untrusted slots taken = %d, want %d: the count committed", got, used+1)
 			}
-			if !windowRefuses(t, f, "alice") {
-				t.Error("alice's account window is free after a counted recovery code whose clear failed, want it charged")
-			}
+			wantWindowFailure(t, f, "alice", c.failed)
 		})
 	}
 }
 
-// windowRefuses reports whether name's account window refuses another
-// attempt now.
-func windowRefuses(t *testing.T, f *sfFixture, name string) bool {
+// twoPerHour sets the account's window to 2 attempts an hour, for
+// wantWindowFailure.
+func twoPerHour(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 2, Window: time.Hour} }
+
+// wantWindowFailure checks name's account window of twoPerHour. With
+// failed it holds one failure, which a later success forgives, so the
+// attempt was settled by Fail and is not left pending; otherwise it holds
+// nothing.
+func wantWindowFailure(t *testing.T, f *sfFixture, name string, failed bool) {
+	t.Helper()
+	free := 2
+	if failed {
+		free = 1
+	}
+	if got := windowRoom(t, f, name); got != free {
+		t.Errorf("%s's account window admits %d more attempts, want %d: the window counts what the store may hold", name, got, free)
+	}
+	if !failed {
+		return
+	}
+	res, err := f.limiter.Attempt(windowProbe(t, f, name))
+	if err != nil {
+		t.Fatalf("the attempt that succeeds = %v", err)
+	}
+	res.Succeed()
+	if got := windowRoom(t, f, name); got != 2 {
+		t.Errorf("%s's account window admits %d attempts after a success, want 2: a settled failure is forgiven, a pending one is not", name, got)
+	}
+}
+
+// windowRoom reports how many more attempts name's account window admits
+// now, up to twoPerHour's 2 and one more.
+func windowRoom(t *testing.T, f *sfFixture, name string) int {
+	t.Helper()
+	a := windowProbe(t, f, name)
+	var held []*ratelimit.Reservation
+	for range 3 {
+		res, err := f.limiter.Attempt(a)
+		if err != nil {
+			break
+		}
+		held = append(held, res)
+	}
+	for _, res := range held {
+		res.Cancel()
+	}
+	return len(held)
+}
+
+// windowProbe is an attempt on name's account window from an address no
+// test signs in from.
+func windowProbe(t *testing.T, f *sfFixture, name string) ratelimit.Attempt {
 	t.Helper()
 	u, found, err := f.mem.UserByUsername(t.Context(), name)
 	if err != nil || !found {
 		t.Fatalf("UserByUsername(%s) = %t, %v", name, found, err)
 	}
-	res, err := f.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(u.ID)})
-	if res != nil {
-		res.Cancel()
-	}
-	return err != nil
+	return ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(u.ID)}
 }
 
 // TestStoreErrorAfterApply runs every writing operation over an Update that

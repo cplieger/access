@@ -136,8 +136,8 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &dropTokenUsernameStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"OneTimeToken.Username"},
 	},
-	"drops-failure-revision": {
-		make:  memVariant(func(m *MemStore) account.Store { return &dropFailureRevisionStore{m} }),
+	"narrows-failure-revision": {
+		make:  memVariant(func(m *MemStore) account.Store { return &narrowFailureRevisionStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"FailureCount.Revision"},
 	},
 	"rotation-drops-multi-factor": {
@@ -713,12 +713,13 @@ func (s *dropTokenUsernameStore) CreateOneTimeToken(ctx context.Context, tok acc
 	return s.MemStore.CreateOneTimeToken(ctx, tok)
 }
 
-// dropFailureRevisionStore writes every failure record without its
-// Revision, as a store mapping a record field by field may.
-type dropFailureRevisionStore struct{ *MemStore }
+// narrowFailureRevisionStore keeps only the low 32 bits of every failure
+// record's Revision, as a store mapping a record field by field into a
+// narrower column may; one that drops the field fails the same way.
+type narrowFailureRevisionStore struct{ *MemStore }
 
-func (s *dropFailureRevisionStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
-	f.Revision = 0
+func (s *narrowFailureRevisionStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	f.Revision &= math.MaxUint32
 	return s.MemStore.PutAuthFailure(ctx, f)
 }
 

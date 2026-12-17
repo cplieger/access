@@ -117,10 +117,10 @@ func TestRenameUser(t *testing.T) {
 		if n := len(want); n == 0 || want[n-1] != "PutAuthFailure" {
 			t.Fatalf("the control's count Update = %v, want it to end on PutAuthFailure", want)
 		}
-		// A masked attempt across the rename answers as every masked one
-		// does, account_limited; an unmasked one is the bare wrong password.
-		// Each keeps its untrusted slot for the record it wrote, and the
-		// unmasked one fails its reservation as a wrong password.
+		// A masked attempt across the rename answers account_limited, an
+		// unmasked one the bare wrong password. Each writes its record with
+		// only the Revision advanced, past a store that skips unchanged
+		// writes, and keeps its slot; the unmasked one fails its reservation.
 		for _, masked := range []bool{false, true} {
 			var (
 				p     *pwFixture
@@ -128,6 +128,7 @@ func TestRenameUser(t *testing.T) {
 				armed atomic.Bool
 			)
 			fs := newFaultStore()
+			fs.skipUnchanged.Store(true)
 			rebind := func(ctx context.Context) {
 				if !armed.Load() {
 					return
@@ -145,14 +146,20 @@ func TestRenameUser(t *testing.T) {
 					passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 				})
 			}
+			limit := 2
+			if masked {
+				limit = 1
+			}
 			p = newPW(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}, limiter: func(c *ratelimit.Config) {
-				c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+				c.Account = ratelimit.Rate{Limit: limit, Window: time.Hour}
 			}})
 			first := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
-			if masked {
-				if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
-					t.Fatalf("the failure that fills alice's window = %v, want ErrInvalidCredentials", err)
-				}
+			if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Fatalf("the failure that seeds alice's record = %v, want ErrInvalidCredentials", err)
+			}
+			seed, seeded := failureOf(t, p.mem, p.svc, "alice", access.MethodPassword, false)
+			if !seeded {
+				t.Fatal("alice's failure record is missing after her wrong password")
 			}
 			armed.Store(true)
 			used, compared := account.AllowanceUsed(p.svc), len(p.counted.verified())
@@ -173,12 +180,10 @@ func TestRenameUser(t *testing.T) {
 			if got := account.AllowanceUsed(p.svc); got != used+1 {
 				t.Errorf("masked %t: untrusted slots taken = %d, want %d: the rebound attempt wrote a record", masked, got, used+1)
 			}
-			wantCount := 0
-			if masked {
-				wantCount = 1
-			}
-			if rec, found := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, false); !found || rec.Count != wantCount || rec.Locked {
-				t.Errorf("masked %t: bob's failure record = %+v (found %t), want count %d, unlocked: the rebound attempt adds nothing", masked, rec, found, wantCount)
+			wantRec := seed
+			wantRec.Revision++
+			if rec, found := failureOf(t, p.mem, p.svc, "bob", access.MethodPassword, false); !found || rec != wantRec {
+				t.Errorf("masked %t: bob's failure record = %+v (found %t), want %+v: the rebound attempt adds nothing and advances the Revision", masked, rec, found, wantRec)
 			}
 			if !masked {
 				if _, err := p.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(first.ID)}); err == nil {
