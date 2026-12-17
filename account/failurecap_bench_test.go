@@ -26,9 +26,10 @@ func BenchmarkCountCommit(b *testing.B) {
 				if grouped {
 					fs.group(10 * time.Millisecond)
 				}
+				perProc := max(1, callers/runtime.GOMAXPROCS(0)) // RunParallel's goroutines per GOMAXPROCS
 				workers := callers
 				if callers > 1 {
-					workers = max(1, callers/runtime.GOMAXPROCS(0)) * runtime.GOMAXPROCS(0)
+					workers = perProc * runtime.GOMAXPROCS(0)
 				}
 				budget, err := access.NewHashBudget(int64(workers+1) * access.HashCost(fastParams))
 				if err != nil {
@@ -52,7 +53,7 @@ func BenchmarkCountCommit(b *testing.B) {
 						spent.Add(int64(attempt(int(n.Add(1)))))
 					}
 				} else {
-					b.SetParallelism(max(1, callers/runtime.GOMAXPROCS(0)))
+					b.SetParallelism(perProc)
 					b.RunParallel(func(pb *testing.PB) {
 						for pb.Next() {
 							spent.Add(int64(attempt(int(n.Add(1)))))
