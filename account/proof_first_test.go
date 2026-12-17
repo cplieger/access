@@ -158,7 +158,7 @@ func proofSettles(t *testing.T, ended bool) {
 		}
 		stop.disarm()
 		if got := storedTOTP(t, f.mem, u).LastStep; got != totp.Step(f.now()) {
-			t.Errorf("LastStep after the stopped work = %d, want %d: the verified code was not spent", got, totp.Step(f.now()))
+			t.Errorf("LastStep after the stopped work = %d, want %d: the verified code was not spent (RFC 6238 §5.2: a validated code is never accepted again)", got, totp.Step(f.now()))
 		}
 		if rc := storedRecoveryCode(t, f.mem, u); !rc.Hash.Equal(access.NewHash("recovery")) {
 			t.Error("the stopped work replaced the recovery code")
@@ -219,7 +219,7 @@ func proofSettles(t *testing.T, ended bool) {
 		stop.disarm()
 		rec := storedTOTP(t, f.mem, u)
 		if !rec.CreatedAt.Equal(before.CreatedAt) || rec.LastStep != totp.Step(f.now()) {
-			t.Errorf("TOTP after the stopped work = created %v step %d, want the old record at step %d: the current code was not spent alone", rec.CreatedAt, rec.LastStep, totp.Step(f.now()))
+			t.Errorf("TOTP after the stopped work = created %v step %d, want the old record at step %d: the current code was not spent alone (RFC 6238 §5.2)", rec.CreatedAt, rec.LastStep, totp.Step(f.now()))
 		}
 		f.nextStep()
 		in = account.TOTPFinish{Ticket: e.Ticket, Code: codeAt(fresh, f.now()), CurrentCode: codeAt(old, f.now())}

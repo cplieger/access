@@ -215,6 +215,40 @@ func TestSetPasswordLooksUpAfterTheProof(t *testing.T) {
 		_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(breachedPassword))
 		requirePasswordError(t, err, access.PasswordBreached)
 	})
+	t.Run("a_refusal_after_the_proof_clears_the_record_alone", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			check  func(t *testing.T, err error)
+			name   string
+			pw     string
+			filled bool
+		}{
+			{name: "breached", pw: breachedPassword, check: func(t *testing.T, err error) { requirePasswordError(t, err, access.PasswordBreached) }},
+			{name: "lookup_window_full", pw: acceptedPassword, filled: true, check: func(t *testing.T, err error) { requireRefusedOn(t, err, "lookup") }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				f, _ := chargeFixture(t, account.BreachFailClosed, false, 1)
+				alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+				pr := f.sessionPrincipal(t, alice, time.Now())
+				storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodPassword, Count: 3}, "alice")
+				if tc.filled {
+					if err := spendWindow(t, f, "SetPassword"); err != nil {
+						t.Fatalf("spending the window = %v", err)
+					}
+				}
+				before := aliceHash(t, f)
+				_, err := f.svc.SetPassword(t.Context(), localClient, pr, access.NewSecret(goodPassword), access.NewSecret(tc.pw))
+				tc.check(t, err)
+				if rec, found := failureOf(t, f.mem, f.svc, "alice", access.MethodPassword, false); found {
+					t.Errorf("the password's record after its current password verified = %+v, want it cleared", rec)
+				}
+				if !aliceHash(t, f).Equal(before) {
+					t.Error("the refused change replaced the password's hash")
+				}
+			})
+		}
+	})
 	t.Run("a_first_password_is_charged_after_the_rules", func(t *testing.T) {
 		t.Parallel()
 		f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
