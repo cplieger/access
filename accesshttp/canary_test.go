@@ -17,9 +17,9 @@ import (
 	"github.com/cplieger/access/accesstest"
 )
 
-// canary is request text shaped like a secret. security.md: an error about
-// untrusted input names where it failed, never the input's bytes, so no
-// answer, refusal Err, audit event or log line may carry it.
+// canary is request text shaped like a secret. An error about untrusted
+// input names where it failed, never the input's bytes, so no answer,
+// refusal Err, audit event or log line may carry it.
 const canary = "sk-canary-5ec7e7f00d"
 
 // TestRequestBytesReachNoLogOrAnswer feeds canary through every request

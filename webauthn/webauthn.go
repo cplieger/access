@@ -389,7 +389,7 @@ func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind
 
 // errResponseRead is a finish whose response reader failed. A reader's own
 // text can quote what it refused (a request body's malformed chunk or
-// trailer), so the refusal carries none of it (security.md "Secrets").
+// trailer), so the refusal carries none of it.
 var errResponseRead = errors.New("access/webauthn: the authenticator response could not be read")
 
 // readResponse reads one authenticator response under the

@@ -200,8 +200,8 @@ func TestArrayAndStrings(t *testing.T) {
 	}
 }
 
-// security.md "Secrets": a refused document is never quoted, since a
-// provider can fill a repeated member's name with anything.
+// A refused document is never quoted, since a provider can fill a repeated
+// member's name with anything.
 func TestObject_RefusalQuotesNoDocument(t *testing.T) {
 	t.Parallel()
 	const canary = "sk-canary-5ec7e7f00d"

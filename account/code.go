@@ -50,12 +50,11 @@ func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 // countCode is ch's count, in its own committed Update, and its match:
 // RFC 6238 §5.2's one acceptance needs the count to survive whatever the
 // match then answers (Vikunja GHSA-fgfv-pv97-6cmj). A refused recheck, a
-// record no key opens (ErrSecondFactorUnavailable) and a malformed code (a
-// *MalformedError) write nothing; a locked record is method_locked whatever
-// the code. Otherwise it adds one, locking at FailureCap, and answers the
-// match or the code's *CodeError. It names ch's record in res's trust
-// context and settles res on every refusal; a panic settles it as Fail
-// only while the store may hold an unmatched count, else as Cancel.
+// record no key opens (ErrSecondFactorUnavailable) and a malformed code
+// write nothing; a locked record is method_locked whatever the code.
+// Otherwise it adds one, locking at FailureCap. It names ch's record in
+// res's trust context and settles res on every refusal; a panic fails res
+// only while the store may hold an unmatched count, else cancels it.
 func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
 	var stored, matched, handed bool
 	defer func() {

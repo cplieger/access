@@ -18,7 +18,7 @@ import (
 // TestRefusalsQuoteNoResponseBytes: a Go caller hands the finish body to
 // the engine with no wire stage in front, so each parse of it (the
 // response JSON, clientDataJSON, the attestation format) refuses with its
-// fixed reason and never the bytes it refused (security.md "Secrets").
+// fixed reason and never the bytes it refused.
 func TestRefusalsQuoteNoResponseBytes(t *testing.T) {
 	t.Parallel()
 	const canary = "sk-canary-5ec7e7f00d"
