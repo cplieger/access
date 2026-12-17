@@ -77,7 +77,9 @@
 //     key attributions, TOTP, recovery code and temporary password) is one
 //     transaction. A failed single-call write leaves no partial state. In
 //     Update, a callback returning an error, or panicking, leaves no write
-//     visible; a nil return makes every write visible at once and durably;
+//     visible; a nil return only stages its writes, and Update's nil return
+//     makes them all visible at once and durably (an error after the final
+//     run returned nil may come once they are published, rule 10);
 //     concurrent Updates are serialisable, also when the store groups them
 //     into one commit; a read inside the callback sees the callback's own
 //     earlier writes. A callback the store re-runs leaves only its last
@@ -107,9 +109,10 @@
 //     is durable in the store's medium. On an error account answers
 //     [access.ErrAuthBackend], fires no event and treats the operation as not
 //     done, except a failed attempt's count, whose Update may have published
-//     before it erred: that attempt stays counted. account holds no state
-//     that could diverge, because every record it decides on lives in the
-//     store. A medium that can publish before it
+//     before it erred once the callback's final run returned nil: that
+//     attempt stays counted, keeping its rate-limit and allowance charges.
+//     account holds no state that could diverge, because every record it
+//     decides on lives in the store. A medium that can publish before it
 //     confirms durability (a file store whose directory sync fails after its
 //     rename) therefore returns an error there; how that store then stays
 //     consistent, for example by fencing writes until a durable rewrite, is
@@ -153,14 +156,17 @@
 //     UnreportedLocks returns exactly the records with Unreported set. A
 //     record's Revision changes on every count account writes, so no count
 //     write equals the stored record; the store keeps it like every other
-//     field (rule 20). The
-//     bound, which the store's prune and account's admission make together:
-//     at any time the store holds at most 6 × len(users) records of user
-//     names (three counted methods, two trust contexts), plus
+//     field (rule 20). The bound, which the store's prune and account's
+//     admission make together: at any time the store holds at most
+//     6 × len(users) records of user names (three counted methods, two
+//     trust contexts), plus
 //     2 × MaxUntrustedCounts (20,000) records of other names, plus the
 //     records of users deleted since the last sweep, plus at most one
 //     trusted record per counted method for each user deleted within the
-//     device-cookie lifetime (180 days), whose old cookie can recreate it.
+//     device-cookie lifetime (180 days), whose old cookie can recreate it,
+//     plus the attempts admitted before a sweep and written after it, at
+//     most the verifications the hash budget runs at once. The bound is per
+//     Service: two over one store each admit their own.
 //  16. Reads never wait across a write's fsync or rename. A read sees the
 //     last committed state and never blocks on an in-progress Update or
 //     single-call write. bbolt's read transactions give this, except that a

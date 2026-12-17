@@ -249,8 +249,8 @@ func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, 
 
 // count is one countUpdate reading the name's user, the stored SSO mode, at
 // a sign-in the user's temporary password, and a's record, then writing the
-// record with its Revision advanced: the same calls and a real write on
-// every arm, so a store fault answers each alike. Only an unmasked attempt
+// record with its Revision advanced, so every arm makes the same calls and
+// a write no store can skip as unchanged. Only an unmasked attempt
 // on the user a was keyed on adds one, locking at FailureCap; one whose
 // name now resolves to another user, a rename meanwhile, keeps no user and
 // so compares as none. It reports whether the record was already locked.

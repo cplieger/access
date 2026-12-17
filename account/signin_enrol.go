@@ -75,7 +75,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 // more change and only then cancels the reservation, since the sign-in goes
 // on, answering the replacement's methods or the refusal of an empty set. A
 // wrong code fails the reservation, and so does a failed clear, which
-// leaves the count standing.
+// keeps the attempt's rate-limit and allowance charges.
 func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, entry *pending, canonical string) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := s.stepAttempt(c, entry)()
 	if err != nil {

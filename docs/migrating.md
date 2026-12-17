@@ -229,7 +229,7 @@ Every verification now derives at `HasherConfig.Params` and then at each set in 
 
 ### 41. Keep the failure record's `Revision`
 
-`account.FailureCount` has a new field, `Revision`, which changes on every count `account` writes. A masked sign-in adds nothing to `Count`, so without it its write equals the stored record, and a store that skips an unchanged write, as bolttable/v2 does, would commit nothing: during a write outage that attempt would answer as a wrong password while every other one answers 503. A store that maps the record field by field keeps `Revision` like the others, across a close and a reopen; `rule_20_fidelity` in `accesstest.StoreContract` fails one that drops it. A record stored before the upgrade reads `Revision` 0.
+`account.FailureCount` has a new field, `Revision`, which changes on every count `account` writes. A masked sign-in adds nothing to `Count`, so without it its write equals the stored record, and a store that skips an unchanged write, as bolttable/v2 does, would commit nothing: during a write outage that attempt would answer as a wrong password while every other one answers 503. A store that maps the record field by field keeps `Revision` like the others, across a close and a reopen; `rule_20_fidelity` in `accesstest.StoreContract` fails one that drops it. Read a record stored before the upgrade, which has no `Revision`, as `Revision` 0, and keep all 64 bits: the value wraps from the largest `uint64` to 0.
 
 ## Upgrading to v1.0.0-dev.30
 
