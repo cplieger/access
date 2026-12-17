@@ -93,20 +93,25 @@ var errRebound = errors.New("account: the name resolves to another user since th
 // slot when slot is set, then rehashes an old hash. nil means password
 // verified against a.verified, and the caller's success Update settles
 // a.res. Every other answer has settled a.res: Cancel before the count and
-// when the count's store write fails, Fail once it is counted.
+// when the store holds none of it (the standard's rule 12.2), Fail once the
+// store may hold it.
 func (s *Service) verifyCounted(ctx context.Context, a *passwordAttempt, canonical string, password access.Secret, slot bool) error {
 	permit, err := s.admitCount(ctx, a.res, slot)
 	if err != nil {
 		return err
 	}
 	defer permit.Release()
-	lockedBefore, err := s.count(ctx, a, canonical)
-	if err != nil {
-		permit.refund() // no count was written
-		if !errors.Is(err, errRebound) {
-			settleBeforeCount(a.res, err)
-			return err
-		}
+	lockedBefore, unconfirmed, err := s.count(ctx, a, canonical)
+	switch {
+	case unconfirmed:
+		a.res.Fail()
+		return err
+	case errors.Is(err, errRebound):
+		permit.refund()
+	case err != nil:
+		permit.refund()
+		a.res.Cancel()
+		return err
 	}
 	hash, text, viaTemporary := a.compared(lockedBefore, password)
 	if s.hooks.beforeVerify != nil {
@@ -148,19 +153,6 @@ func (a *passwordAttempt) wrongPassword(lockedBefore bool) error {
 	return ErrInvalidCredentials
 }
 
-// settleBeforeCount settles res for an attempt that ended in err before any
-// compare. A backend failure cancels it: the standard's rule 12.2 counts no
-// failed sign-in the store could not record. Any other error fails it. A
-// failure after the compare keeps Fail, or a 503 that only a right secret
-// reaches would be an unlimited oracle.
-func settleBeforeCount(res *ratelimit.Reservation, err error) {
-	if errors.Is(err, access.ErrAuthBackend) {
-		res.Cancel()
-		return
-	}
-	res.Fail()
-}
-
 // compared is the one hash a's compare verifies, with the text it
 // verifies: a live temporary password's, against password in its normalised
 // form; else PasswordHash unless passwordOff, password as typed; else the
@@ -195,9 +187,9 @@ func (s *Service) rehash(ctx context.Context, a *passwordAttempt, password strin
 
 // countHold is what a counted check holds from its admission to its
 // compare: the hash permit, and the allowance slot an untrusted attempt
-// took, which refund gives back when the check writes no count. The slot
-// follows what was written, not how the limiter settles: errRebound writes
-// nothing, so it refunds the slot while the limiter still fails the
+// took, which refund gives back when the store holds none of the count.
+// The slot follows the store, not how the limiter settles: errRebound
+// writes nothing, so it refunds the slot while the limiter still fails the
 // attempt as a wrong password.
 type countHold struct {
 	hashPermit
@@ -249,16 +241,16 @@ func (s *Service) admitCount(ctx context.Context, res *ratelimit.Reservation, sl
 // carrying ctx's error, as a wait for the hash budget answers.
 func busy(ctxErr error) error { return fmt.Errorf("%w: %w", access.ErrHashBusy, ctxErr) }
 
-// count is one Update reading the name's user, the stored SSO mode, at a
-// sign-in the user's temporary password, and a's record, adding one,
+// count is one countUpdate reading the name's user, the stored SSO mode,
+// at a sign-in the user's temporary password, and a's record, adding one,
 // locking at FailureCap and writing the record: the same calls whether or
-// not a user has the name. A masked attempt writes the record back as
-// read in this Update, so it adds nothing, never locks and never undoes a
-// rebind. count reports whether the record was already locked. When the
-// name's user is not the one a was keyed on, it makes the same reads,
-// writes nothing and answers errRebound.
-func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore bool, err error) {
-	err = s.update(ctx, func(tx Tx) error {
+// not a user has the name. A masked attempt writes the record back as read
+// in this Update, so it adds nothing, never locks and never undoes a
+// rebind. It reports whether the record was already locked. When the name's
+// user is not the one a was keyed on, it makes the same reads, writes
+// nothing and answers errRebound.
+func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical string) (lockedBefore, unconfirmed bool, err error) {
+	unconfirmed, err = s.countUpdate(ctx, func(tx Tx) error {
 		a.user, a.lockedAt, a.dormant, lockedBefore = nil, time.Time{}, false, false
 		a.temporary, a.liveTemp = access.TemporaryPassword{}, false
 		u, found, readErr := userByName(ctx, tx, canonical)
@@ -286,7 +278,22 @@ func (s *Service) count(ctx context.Context, a *passwordAttempt, canonical strin
 		}
 		return tx.PutAuthFailure(ctx, rec)
 	})
-	return lockedBefore, err
+	return lockedBefore, unconfirmed, err
+}
+
+// countUpdate runs a count's fn in one Update, as update does. unconfirmed
+// reports an error that came after fn's last run returned nil, when the
+// store may have published fn's writes (storage rule 10); an error fn
+// returned left none visible (rule 5).
+func (s *Service) countUpdate(ctx context.Context, fn func(tx Tx) error) (unconfirmed bool, err error) {
+	var staged bool
+	err = s.update(ctx, func(tx Tx) error {
+		staged = false
+		fnErr := fn(tx)
+		staged = fnErr == nil
+		return fnErr
+	})
+	return err != nil && staged, err
 }
 
 // countReads is count's reads after the name's user u: at a sign-in its

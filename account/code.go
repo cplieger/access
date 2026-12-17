@@ -56,7 +56,7 @@ func (s *Service) newCodeCheck(res *ratelimit.Reservation, u *access.User, raw s
 // the code's *CodeError. It settles res on every refusal.
 func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch *codeCheck) (codeMatch, error) {
 	var got counted
-	err := s.update(ctx, func(tx Tx) error {
+	unconfirmed, err := s.countUpdate(ctx, func(tx Tx) error {
 		var countErr error
 		got, countErr = s.countIn(ctx, tx, ch)
 		return countErr
@@ -77,7 +77,7 @@ func (s *Service) countCode(ctx context.Context, res *ratelimit.Reservation, ch 
 			err = &CodeError{Reason: ch.invalid}
 		}
 	}
-	settleRefused(res, nil, err)
+	settleRefused(res, nil, err, unconfirmed)
 	return codeMatch{}, err
 }
 
@@ -142,11 +142,15 @@ func (s *Service) addFailure(ctx context.Context, tx Tx, ref FailureRef) (locked
 	return f.LockedAt, tx.PutAuthFailure(ctx, f)
 }
 
-// settleRefused settles res for a check that answered err: hold's allowance
-// slot goes back, a refused code, a locked one included, fails res, and any
-// other answer cancels it. countCode calls it after its count committed, and
-// a recovery code's check when its count Update answered err, so wrote none.
-func settleRefused(res *ratelimit.Reservation, hold *countHold, err error) {
+// settleRefused settles res for a code check that answered err, unconfirmed
+// as countUpdate reported it. A count the store may hold fails res and
+// keeps hold's allowance slot. Otherwise the slot goes back, a refused
+// code, a locked one included, fails res, and any other answer cancels it.
+func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, unconfirmed bool) {
+	if unconfirmed {
+		res.Fail()
+		return
+	}
 	hold.refund()
 	if errors.Is(err, ErrCodeInvalid) {
 		res.Fail()

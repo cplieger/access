@@ -6,10 +6,94 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
 )
+
+// TestCountChargesFollowTheStore fails each counted check's count Update in
+// its two ways: the callback failed, so the store holds none of its writes
+// (rule 5), or the store published them and then erred (rule 10). Both
+// answer ErrAuthBackend. The untrusted slot and the account's window stay
+// charged exactly when the store may hold the count, so no count a store
+// published escapes the allowance's bound or the rate limit.
+func TestCountChargesFollowTheStore(t *testing.T) {
+	t.Parallel()
+	checks := []struct {
+		// prep gives alice what the check needs and returns its attempt.
+		prep   func(t *testing.T, f *sfFixture) func() error
+		name   string
+		method access.Method
+		slot   bool // the check takes an untrusted slot
+	}{
+		{name: "password", method: access.MethodPassword, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
+			passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			return func() error {
+				_, err := f.step1(t.Context(), clientAt(1), "alice", wrongPassword)
+				return err
+			}
+		}},
+		{name: "recovery_code", method: access.MethodRecoveryCode, slot: true, prep: func(t *testing.T, f *sfFixture) func() error {
+			_, ticket, _ := recoveryTicket(t, f, clientAt(1))
+			return func() error {
+				_, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+				return err
+			}
+		}},
+		{name: "totp_code", method: access.MethodTOTP, prep: func(t *testing.T, f *sfFixture) func() error {
+			_, ticket, _ := codeTicket(t, f, clientAt(1))
+			return func() error {
+				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, "000000")
+				return err
+			}
+		}},
+	}
+	for _, c := range checks {
+		for _, published := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/published_%t", c.name, published), func(t *testing.T) {
+				t.Parallel()
+				fs := newFaultStore()
+				f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: func(lc *ratelimit.Config) {
+					lc.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+				}})
+				attempt := c.prep(t, f)
+				used := account.AllowanceUsed(f.svc)
+				if published {
+					fs.failAfterApplyOf("PutAuthFailure")
+				} else {
+					fs.failWrite(1)
+				}
+				if err := attempt(); !errors.Is(err, access.ErrAuthBackend) {
+					t.Fatalf("the check whose count Update fails = %v, want access.ErrAuthBackend", err)
+				}
+				fs.failWrite(0)
+				if rec, found := failureOf(t, f.mem, f.svc, "alice", c.method, false); found != published || published && rec.Count != 1 {
+					t.Errorf("alice's %s record = (%+v, %t), want it present at count 1: %t", c.method, rec, found, published)
+				}
+				want := used
+				if published && c.slot {
+					want++
+				}
+				if got := account.AllowanceUsed(f.svc); got != want {
+					t.Errorf("untrusted slots taken = %d, want %d: a slot follows what the store may hold", got, want)
+				}
+				alice, found, err := f.mem.UserByUsername(t.Context(), "alice")
+				if err != nil || !found {
+					t.Fatalf("UserByUsername(alice) = %t, %v", found, err)
+				}
+				res, err := f.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(9).IP()), Account: ratelimit.UserKey(alice.ID)})
+				if refused := err != nil; refused != published {
+					t.Errorf("alice's account window after the check refuses another attempt: %t (%v), want %t: the window counts what the store may hold", refused, err, published)
+				}
+				if res != nil {
+					res.Cancel()
+				}
+			})
+		}
+	}
+}
 
 // TestStoreErrorAfterApply runs every writing operation over an Update that
 // publishes its writes and then errs (rule 10): the operation answers

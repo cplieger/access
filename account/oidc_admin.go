@@ -112,9 +112,9 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 	defer permit.Release()
 	hash, err := s.adminLinkHash(ctx, canonical, locked, v)
 	if err != nil {
-		permit.refund() // no count was written
+		permit.refund() // it reads only
 		if !errors.Is(err, errRebound) {
-			settleBeforeCount(res, err)
+			res.Cancel()
 			return err
 		}
 	}

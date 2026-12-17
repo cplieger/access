@@ -86,7 +86,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	}
 	defer permit.Release()
 	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.ID, entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
-	err = s.update(ctx, func(tx Tx) error {
+	unconfirmed, err := s.countUpdate(ctx, func(tx Tx) error {
 		var countErr error
 		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, pageOrigin(c), entry, ref)
 		return countErr
@@ -95,7 +95,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 		s.hooks.codeCounted(ctx)
 	}
 	if err != nil {
-		settleRefused(res, permit, err)
+		settleRefused(res, permit, err, unconfirmed)
 		return recoveryMatch{}, nil, err
 	}
 	ok, _, err := permit.Verify(canonical, m.hash)
