@@ -39,9 +39,11 @@ func (ip IP) bucket(bits int) netip.Addr {
 // or IdentityKey; the zero value means no account, an IP-only Attempt.
 type Account struct {
 	// digest is the SHA-256 of a flag byte naming the key's kind and the
-	// key bytes, so every key, and the device cookie naming it, has one
-	// size whatever the name's length, and keys of two kinds never meet.
+	// key bytes, so every key has one size whatever the name's length, and
+	// keys of two kinds never meet.
 	digest [sha256.Size]byte
+	// id is a UserKey's user ID, which its device cookies seal.
+	id int64
 	// user marks UserKey's keys, the only ones a device cookie is sealed
 	// for and trusted on.
 	user bool
@@ -53,7 +55,7 @@ type Account struct {
 // freed name inherits neither.
 func UserKey(id int64) Account {
 	key := binary.BigEndian.AppendUint64([]byte{flagUser}, uint64(id)) //nolint:gosec // G115: the ID's bits, not its value
-	return Account{digest: sha256.Sum256(key), user: true}
+	return Account{digest: sha256.Sum256(key), id: id, user: true}
 }
 
 // NameKey returns the key of username when no user holds it: its

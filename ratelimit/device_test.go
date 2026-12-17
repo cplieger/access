@@ -1,7 +1,12 @@
 package ratelimit
 
 import (
+	"bytes"
+	"encoding/binary"
+	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,37 +197,168 @@ func TestTrustedIsAttemptsContext(t *testing.T) {
 	}
 }
 
-// TestDevicePayload pins the sealed format, the account's digest then the
-// device ID, so a cookie binds one device to one account and carries
-// nothing else (OWASP, "Slow Down Online Guessing Attacks with Device
-// Cookies": a device cookie is the login, a nonce and their signature). A
-// payload with any byte after the ID is no device cookie.
+// TestDevicePayload pins the sealed format: the user ID, the device ID,
+// then the device generation and the granted flag, both sealed 0, so a
+// cookie binds one device to one user and carries nothing else (OWASP,
+// "Slow Down Online Guessing Attacks with Device Cookies": a device cookie
+// is the login, a nonce and their signature). Open refuses any other
+// length, a tail that is not 0, and another user's ID.
 func TestDevicePayload(t *testing.T) {
 	t.Parallel()
 	alice := UserKey(1)
 	src := ipOf("192.0.2.1")
+	id := newDeviceID()
+	payload := func(user uint64, tail ...byte) []byte {
+		return append(append(binary.BigEndian.AppendUint64(nil, user), id[:]...), tail...)
+	}
+	zero := make([]byte, 9)
+	t.Run("DeviceCookie seals it", func(t *testing.T) {
+		t.Parallel()
+		cfg := testConfig()
+		l, clk := newTest(t, cfg)
+		cookie := l.DeviceCookie(alice, access.Secret{})
+		got, err := cfg.Devices.Open(devicePurpose, cookie.Reveal(), clk.now())
+		dev := deviceOf(t, l, clk, alice, cookie)
+		want := append(append(binary.BigEndian.AppendUint64(nil, 1), dev[:]...), zero...)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Errorf("sealed payload = %x, %v, want %x", got, err, want)
+		}
+	})
 	for _, tc := range []struct {
 		name    string
-		extra   []byte
-		trusted bool
+		payload []byte
+		opens   bool // KnownBrowser counts it, for the user it seals
+		trusted bool // and Attempt trusts it on alice's key
 	}{
-		{name: "digest_and_id", trusted: true},
-		{name: "a_trailing_byte", extra: []byte{1}},
+		{name: "user_device_zero_tail", payload: payload(1, zero...), opens: true, trusted: true},
+		{name: "a_trailing_byte", payload: payload(1, append(zero, 0)...)},
+		{name: "no_granted_flag", payload: payload(1, zero[:8]...)},
+		{name: "generation_1", payload: payload(1, 0, 0, 0, 0, 0, 0, 0, 1, 0)},
+		{name: "granted_1", payload: payload(1, 0, 0, 0, 0, 0, 0, 0, 0, 1)},
+		{name: "another_user", payload: payload(2, zero...), opens: true},
+		{name: "the_digest_form", payload: append(alice.digest[:], id[:]...)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := testConfig()
 			l, clk := newTest(t, cfg)
-			id := newDeviceID()
-			sealed, err := cfg.Devices.Seal(devicePurpose, append(append(alice.digest[:], id[:]...), tc.extra...), clk.now().Add(time.Hour))
+			sealed, err := cfg.Devices.Seal(devicePurpose, tc.payload, clk.now().Add(time.Hour))
 			if err != nil {
 				t.Fatalf("Seal: %v", err)
 			}
 			r := admit(t, l, Attempt{IP: src, Account: alice, Device: access.NewSecret(sealed)})
 			defer r.Cancel()
-			if r.Trusted() != tc.trusted {
-				t.Errorf("a %d-byte payload: Trusted() = %t, want %t", len(alice.digest)+len(id)+len(tc.extra), r.Trusted(), tc.trusted)
+			_, opens, _ := l.KnownBrowser(access.NewSecret(sealed))
+			if r.Trusted() != tc.trusted || opens != tc.opens {
+				t.Errorf("payload %x: Trusted() = %t, KnownBrowser ok = %t, want %t and %t", tc.payload, r.Trusted(), opens, tc.trusted, tc.opens)
 			}
 		})
 	}
+}
+
+// TestKnownBrowser pins the Trusted window: one window per sealed user ID,
+// over every device of the account, each opened cookie counted, charged
+// before its caller reads anything; a cookie that does not open counts
+// nothing, a refused try counts nothing, and Succeed forgives none of it.
+func TestKnownBrowser(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Trusted = Rate{Limit: 3, Window: time.Minute}
+	alice, bob := UserKey(1), UserKey(2)
+	known := func(t *testing.T, l *Limiter, cookie access.Secret, wantID int64) {
+		t.Helper()
+		if id, ok, err := l.KnownBrowser(cookie); id != wantID || !ok || err != nil {
+			t.Fatalf("KnownBrowser = (%d, %t, %v), want (%d, true, nil)", id, ok, err, wantID)
+		}
+	}
+	refused := func(t *testing.T, l *Limiter, cookie access.Secret, wait time.Duration) {
+		t.Helper()
+		id, ok, err := l.KnownBrowser(cookie)
+		re, is := errors.AsType[*RefusedError](err)
+		if id != 0 || ok || !is || re.Dimension != "trusted" || re.RetryAfter != wait {
+			t.Fatalf("KnownBrowser = (%d, %t, %v), want a trusted refusal after %v", id, ok, err, wait)
+		}
+	}
+
+	t.Run("one window over every device", func(t *testing.T) {
+		t.Parallel()
+		l, clk := newTest(t, cfg)
+		for range 3 {
+			known(t, l, l.DeviceCookie(alice, access.Secret{}), 1)
+			clk.advance(10 * time.Second)
+		}
+		refused(t, l, l.DeviceCookie(alice, access.Secret{}), 30*time.Second)
+		known(t, l, l.DeviceCookie(bob, access.Secret{}), 2)
+		clk.advance(30 * time.Second)
+		known(t, l, l.DeviceCookie(alice, access.Secret{}), 1)
+		refused(t, l, l.DeviceCookie(alice, access.Secret{}), 10*time.Second)
+	})
+	t.Run("a cookie that does not open counts nothing", func(t *testing.T) {
+		t.Parallel()
+		l, clk := newTest(t, cfg)
+		other, _ := newTest(t, testConfig())
+		expired := l.DeviceCookie(alice, access.Secret{})
+		clk.advance(deviceLifetime)
+		for name, cookie := range map[string]access.Secret{
+			"absent":         {},
+			"garbage":        access.NewSecret("not-a-cookie"),
+			"expired":        expired,
+			"another_sealer": other.DeviceCookie(alice, access.Secret{}),
+		} {
+			for range 4 {
+				if id, ok, err := l.KnownBrowser(cookie); id != 0 || ok || err != nil {
+					t.Fatalf("%s: KnownBrowser = (%d, %t, %v), want (0, false, nil)", name, id, ok, err)
+				}
+			}
+		}
+		cookie := l.DeviceCookie(alice, access.Secret{})
+		for range 3 {
+			known(t, l, cookie, 1)
+		}
+		refused(t, l, cookie, time.Minute)
+	})
+	t.Run("a refused try counts nothing", func(t *testing.T) {
+		t.Parallel()
+		l, clk := newTest(t, cfg)
+		cookie := l.DeviceCookie(alice, access.Secret{})
+		for range 3 {
+			known(t, l, cookie, 1)
+		}
+		for range 5 {
+			refused(t, l, cookie, time.Minute)
+		}
+		clk.advance(time.Minute)
+		for range 3 {
+			known(t, l, cookie, 1)
+		}
+	})
+	t.Run("Succeed forgives none of it", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		cookie := l.DeviceCookie(alice, access.Secret{})
+		for range 3 {
+			known(t, l, cookie, 1)
+			r := admit(t, l, Attempt{IP: ipOf("192.0.2.1"), Account: alice, Device: cookie})
+			r.Succeed()
+		}
+		refused(t, l, cookie, time.Minute)
+	})
+	t.Run("concurrent tries admit exactly the limit", func(t *testing.T) {
+		t.Parallel()
+		l, _ := newTest(t, cfg)
+		cookie := l.DeviceCookie(alice, access.Secret{})
+		var admitted atomic.Int64
+		var wg sync.WaitGroup
+		for range 64 {
+			wg.Go(func() {
+				if _, ok, _ := l.KnownBrowser(cookie); ok {
+					admitted.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if got := admitted.Load(); got != 3 {
+			t.Errorf("64 concurrent tries admitted %d, want 3", got)
+		}
+	})
 }

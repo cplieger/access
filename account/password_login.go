@@ -7,28 +7,53 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// nameAttempt is a password sign-in's admission on canonical: the IP check
-// before any store read, the name's one user read, found or not, then the
-// attempt keyed on that user's ID, or on the name when no user has it, and
-// it answers the user's ID, 0 for none. A 429 for the account's window would
-// tell an anonymous caller that others failed on the name, and when (the
-// standard's rule 1.7), so the attempt masks it: a masked reservation holds
-// the IP's slot alone and the sign-in answers as a wrong password after the
-// same work. A full IP still answers its own refusal, whatever the name.
+// nameAttempt is a password sign-in's admission on canonical, in the order
+// docs/configuration.md "Rate limiter" gives: a known browser is keyed on
+// its user and never looks the typed name up; any other request goes on as
+// a new device, cookie set aside: the IP check, the name's one user read,
+// found or not, and a key on that user's ID or on the name. It answers the
+// user's ID, 0 for none. A full account window is masked (the standard's
+// rule 1.7): the reservation holds the IP's slot alone and the sign-in
+// answers as a wrong password after the same work; a full IP answers its own.
 func (s *Service) nameAttempt(ctx context.Context, ip ratelimit.IP, device access.Secret, canonical string) (res *ratelimit.Reservation, userID int64, err error) {
-	if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
-		return nil, 0, ipErr
-	}
-	u, found, err := userByName(ctx, s.store, canonical)
+	u, err := s.knownBrowser(ctx, device, canonical)
 	if err != nil {
-		return nil, 0, storeErr(err)
+		return nil, 0, err
+	}
+	if u == nil {
+		device = access.Secret{}
+		if ipErr := s.limiter.CheckIP(ip); ipErr != nil {
+			return nil, 0, ipErr
+		}
+		if u, _, err = userByName(ctx, s.store, canonical); err != nil {
+			return nil, 0, storeErr(err)
+		}
 	}
 	key := ratelimit.NameKey(canonical)
-	if found {
-		key = ratelimit.UserKey(u.ID)
+	if u != nil {
+		key, userID = ratelimit.UserKey(u.ID), u.ID
 	}
 	res, err = s.limiter.Attempt(ratelimit.Attempt{IP: ip, Account: key, Device: device, MaskAccountLimit: true})
-	return res, idOf(u, found), err
+	return res, userID, err
+}
+
+// knownBrowser is the user device was sealed for when that user holds
+// canonical and is enabled, else nil: a cookie that does not open, or one
+// of another account, which reads its own account and never the typed
+// name. A full Trusted window refuses before the read.
+func (s *Service) knownBrowser(ctx context.Context, device access.Secret, canonical string) (*access.User, error) {
+	id, ok, err := s.limiter.KnownBrowser(device)
+	if err != nil || !ok {
+		return nil, err
+	}
+	u, found, err := s.store.UserByID(ctx, id)
+	switch {
+	case err != nil:
+		return nil, storeErr(err)
+	case !found || u == nil || u.ID != id || u.Username != canonical || !u.Enabled:
+		return nil, nil
+	}
+	return u, nil
 }
 
 // Credentials is the input of PasswordLogin.
@@ -37,14 +62,14 @@ type Credentials struct {
 	Username string
 }
 
-// PasswordLogin is a password sign-in's step 1. It refuses a plain c, a bad
-// name and a refused IP before any store call, reads the name's user once
-// and keys the attempt on its ID, or on the name when none has it. It
-// compares one counted hash, the live temporary password, else PasswordHash
-// unless Rules.DisablePasswordLogin, locking at FailureCap; every other arm,
-// a full account window included, is ErrInvalidCredentials after the same
-// work. It answers a session, a ticket or a refusal: access.ErrHashBusy, or
-// *ratelimit.RefusedError for the IP, a device cookie's bucket or allowance.
+// PasswordLogin is a password sign-in's step 1. It refuses a plain c and a
+// bad name before any store call, then admits the attempt as nameAttempt
+// says. It compares one counted hash, the live temporary password, else
+// PasswordHash unless Rules.DisablePasswordLogin, locking at FailureCap;
+// every other arm, a full account window included, is ErrInvalidCredentials
+// after the same work. It answers a session, a ticket or a refusal:
+// access.ErrHashBusy, or *ratelimit.RefusedError for the IP, the Trusted
+// window, a device cookie's bucket or the allowance.
 func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

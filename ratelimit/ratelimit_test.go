@@ -106,6 +106,7 @@ func TestDefaultConfig(t *testing.T) {
 		IP:         Rate{Limit: 10, Window: 15 * time.Minute},
 		Account:    Rate{Limit: 20, Window: time.Hour},
 		Device:     Rate{Limit: 10, Window: time.Hour},
+		Trusted:    Rate{Limit: 10, Window: time.Minute},
 		Request:    Rate{Limit: 60, Window: time.Minute},
 		IPv6Prefix: 64,
 		MaxEntries: 10000,
@@ -140,6 +141,8 @@ func TestNewRefusesInvalidConfig(t *testing.T) {
 		"Account.Window": func(c *Config) { c.Account.Window = 0 },
 		"Device.Limit":   func(c *Config) { c.Device.Limit = 0 },
 		"Device.Window":  func(c *Config) { c.Device.Window = 0 },
+		"Trusted.Limit":  func(c *Config) { c.Trusted.Limit = 0 },
+		"Trusted.Window": func(c *Config) { c.Trusted.Window = 0 },
 		"Request.Limit":  func(c *Config) { c.Request.Limit = 0 },
 		"Request.Window": func(c *Config) { c.Request.Window = 0 },
 		"IPv6Prefix":     func(c *Config) { c.IPv6Prefix = 47 },
@@ -695,15 +698,15 @@ func TestDeviceCookiePayloadSize(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			cookie := l.DeviceCookie(acct, access.Secret{})
-			if got := len(cookie.Reveal()); got != 118 {
-				t.Errorf("device cookie is %d characters, want 118", got)
+			if got := len(cookie.Reveal()); got != 98 {
+				t.Errorf("device cookie is %d characters, want 98", got)
 			}
 			payload, err := l.devices.Open(devicePurpose, cookie.Reveal(), clk.now())
 			if err != nil {
 				t.Fatalf("Open: %v", err)
 			}
-			if len(payload) != 48 {
-				t.Errorf("device payload is %d bytes, want 48 (access.MaxSealPayload is %d)", len(payload), access.MaxSealPayload)
+			if len(payload) != 33 {
+				t.Errorf("device payload is %d bytes, want 33 (access.MaxSealPayload is %d)", len(payload), access.MaxSealPayload)
 			}
 		})
 	}
@@ -1158,9 +1161,16 @@ func TestPrune(t *testing.T) {
 	if err := l.Request(stale.IP); err != nil {
 		t.Fatal(err)
 	}
+	known := func(id int64) {
+		if _, ok, err := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok || err != nil {
+			t.Fatalf("KnownBrowser(user %d) = %t, %v", id, ok, err)
+		}
+	}
+	known(6)
 	clk.advance(time.Hour)
 	fresh := Attempt{IP: ipOf("192.0.2.2"), Account: UserKey(7)}
 	admit(t, l, fresh).Fail()
+	known(7)
 	l.pruneAll()
 	l.requestMu.Lock()
 	if len(l.request.windows) != 0 {
@@ -1183,6 +1193,9 @@ func TestPrune(t *testing.T) {
 	}
 	if len(l.device.windows) != 1 {
 		t.Errorf("tracking %d devices, want the live one", len(l.device.windows))
+	}
+	if _, ok := l.trusted.windows[7]; !ok || len(l.trusted.windows) != 1 {
+		t.Errorf("tracking %d Trusted windows, want user 7's alone", len(l.trusted.windows))
 	}
 }
 
@@ -1379,6 +1392,7 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 	cfg.IP = Rate{Limit: 1, Window: time.Hour}
 	cfg.Device = Rate{Limit: 1, Window: time.Hour}
 	cfg.Request = Rate{Limit: 1, Window: time.Hour}
+	cfg.Trusted = Rate{Limit: 1, Window: time.Hour}
 	l, _ := newTest(t, cfg)
 	// Every attempt below uses a new IP, so each after the first evicts the
 	// previous IP at its limit: three ip evictions, one of each other kind.
@@ -1397,6 +1411,11 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 			t.Fatalf("Request %d: %v", i, err)
 		}
 	}
+	for _, id := range []int64{3, 4} {
+		if _, ok, err := l.KnownBrowser(l.DeviceCookie(UserKey(id), access.Secret{})); !ok || err != nil {
+			t.Fatalf("KnownBrowser(user %d) = %t, %v", id, ok, err)
+		}
+	}
 	l.tick()
 	got := map[string]int64{}
 	for _, wn := range w.all() {
@@ -1405,7 +1424,7 @@ func TestEvictionWarningPerDimension(t *testing.T) {
 		}
 		got[wn.dim] += wn.evicted
 	}
-	want := map[string]int64{"ip": 3, "account": 1, "device": 1, "request": 1}
+	want := map[string]int64{"ip": 3, "account": 1, "device": 1, "request": 1, "trusted": 1}
 	if !maps.Equal(got, want) || len(w.all()) != len(want) {
 		t.Errorf("warnings = %+v, want one per dimension with evicted %v", w.all(), want)
 	}

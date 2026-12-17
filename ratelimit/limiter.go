@@ -48,6 +48,10 @@ type Config struct {
 	Account Rate
 	// Device bounds failures per account and device cookie.
 	Device Rate
+	// Trusted bounds the sign-ins from the device cookies of one account,
+	// over all its devices, successes included, keyed on the user ID the
+	// cookie seals.
+	Trusted Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
 	// IPv6Prefix is the IPv6 prefix length one IP key covers, 48 to 128.
@@ -66,8 +70,9 @@ type Config struct {
 }
 
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
-// 20 per hour per account, 10 per hour per device, 60 requests per minute
-// per IP, an IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
+// 20 per hour per account, 10 per hour per device, 10 sign-ins a minute
+// per account from its device cookies, 60 requests per minute per IP, an
+// IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
 // The account rate sits below account.FailureCap, so within one retained
 // window untrusted clients add at most 20 an hour toward that lock.
 // Devices is left nil for the caller to set.
@@ -76,6 +81,7 @@ func DefaultConfig() Config {
 		IP:         Rate{Limit: 10, Window: 15 * time.Minute},
 		Account:    Rate{Limit: 20, Window: time.Hour},
 		Device:     Rate{Limit: 10, Window: time.Hour},
+		Trusted:    Rate{Limit: 10, Window: time.Minute},
 		Request:    Rate{Limit: 60, Window: time.Minute},
 		IPv6Prefix: 64,
 		MaxEntries: 10000,
@@ -90,11 +96,12 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt or Request. Dimension is "ip",
-// "account", "device" or "request", whichever waits longest, and RetryAfter
-// is exactly how long until that key's oldest live entry ages out. Another
-// package may refuse with a dimension of its own and the same RetryAfter
-// rule, as account does for a full table of in-flight entries.
+// RefusedError is a refused Attempt, KnownBrowser or Request. Dimension is
+// "ip", "account", "device", "trusted" or "request", whichever waits
+// longest, and RetryAfter is exactly how long until that key's oldest live
+// entry ages out. Another package may refuse with a dimension of its own
+// and the same RetryAfter rule, as account does for a full table of
+// in-flight entries.
 type RefusedError struct {
 	Dimension  string
 	RetryAfter time.Duration
@@ -119,7 +126,7 @@ func (c *Config) validate() error {
 	rates := []struct {
 		name string
 		rate Rate
-	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Request", c.Request}}
+	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Trusted", c.Trusted}, {"Request", c.Request}}
 	for _, r := range rates {
 		if r.rate.Limit <= 0 {
 			return &ConfigError{Field: r.name + ".Limit"}
@@ -152,6 +159,7 @@ type Limiter struct {
 	ip      *dimension[netip.Addr]
 	account *dimension[Account]
 	device  *dimension[deviceKey]
+	trusted *dimension[int64]
 	request *dimension[netip.Addr]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
@@ -159,7 +167,7 @@ type Limiter struct {
 	ipv6Prefix  int
 	maxEntries  int
 	lastID      uint64
-	mu          sync.Mutex // guards ip, account, device, lastID and each Reservation's settled
+	mu          sync.Mutex // guards ip, account, device, trusted, lastID and each Reservation's settled
 	// requestMu guards request alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
@@ -192,6 +200,7 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.ip = newDimension[netip.Addr]("ip", cfg.IP, cfg.MaxEntries)
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
 	l.device = newDimension[deviceKey]("device", cfg.Device, cfg.MaxEntries)
+	l.trusted = newDimension[int64]("trusted", cfg.Trusted, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
@@ -236,7 +245,7 @@ var (
 // OmitIP attempt with no Account, or a MaskAccountLimit one without both, is
 // an error that is not a *RefusedError. A reservation is a recorded failure
 // until Succeed or Cancel, so an abandoned one never leaks a free attempt.
-func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
+func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic // hugeParam: by-value Attempt is the public signature, built once per attempt
 	switch {
 	case a.OmitIP && a.Account.isZero():
 		return nil, errNoDimension
@@ -300,6 +309,26 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 		l.account.add(r.account, e)
 	}
 	return nil
+}
+
+// KnownBrowser opens presented, a device cookie, and counts one sign-in in
+// the Trusted window of the user it seals, before any store read, so a
+// cookie's own lookup is bounded by its account's window. It answers that
+// user ID; ok is false, counting nothing, for a cookie that does not open
+// now, and a full window refuses with *RefusedError, counting nothing.
+func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, ok bool, err error) {
+	userID, _, ok = l.openCookie(presented, l.now())
+	if !ok {
+		return 0, false, nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now() // read under the lock, as reserve does, so a window's entries stay in time order
+	if wait := l.trusted.check(userID, now); wait > 0 {
+		return 0, false, &RefusedError{Dimension: l.trusted.name, RetryAfter: wait}
+	}
+	l.trusted.add(userID, entry{at: now})
+	return userID, true, nil
 }
 
 // CheckIP refuses with *RefusedError when ip's failure window is full, and
@@ -388,6 +417,7 @@ func (l *Limiter) pruneAll() {
 	l.ip.prune(now)
 	l.account.prune(now)
 	l.device.prune(now)
+	l.trusted.prune(now)
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
@@ -402,9 +432,9 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 4)
+	counts := make([]evicted, 0, 5)
 	l.mu.Lock()
-	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()})
+	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()}, evicted{l.trusted.name, l.trusted.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	counts = append(counts, evicted{l.request.name, l.request.drain()})

@@ -108,7 +108,7 @@ func newPW(t testing.TB, o pwOptions) *pwFixture {
 func permissiveLimits() ratelimit.Config {
 	lc := ratelimit.DefaultConfig()
 	wide := ratelimit.Rate{Limit: 1 << 30, Window: time.Hour}
-	lc.IP, lc.Account, lc.Device, lc.Request = wide, wide, wide, wide
+	lc.IP, lc.Account, lc.Device, lc.Trusted, lc.Request = wide, wide, wide, wide, wide
 	lc.Devices = access.NewEphemeralSealer()
 	return lc
 }

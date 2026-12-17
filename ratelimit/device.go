@@ -3,7 +3,7 @@ package ratelimit
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
 	"time"
 
@@ -14,10 +14,14 @@ const (
 	devicePurpose  = "ratelimit-device"
 	deviceLifetime = 180 * 24 * time.Hour
 	deviceIDLen    = 16
-	// devicePayloadLen is the sealed payload: the account's digest, then the
-	// device ID.
-	devicePayloadLen = sha256.Size + deviceIDLen
+	// devicePayloadLen is the sealed payload: the user ID, the device ID,
+	// then the device generation (8 bytes) and the granted flag (1 byte),
+	// which every cookie seals 0 and open refuses otherwise.
+	devicePayloadLen = 8 + deviceIDLen + 8 + 1
 )
+
+// deviceZeroTail is the payload's generation and granted flag.
+var deviceZeroTail [devicePayloadLen - 8 - deviceIDLen]byte
 
 type deviceID [deviceIDLen]byte
 
@@ -57,20 +61,34 @@ func (l *Limiter) Trusted(acct Account, presented access.Secret) bool {
 }
 
 // openDevice returns the device ID of presented when acct is a UserKey and
-// presented is a device cookie sealed for it and unexpired at now.
+// presented is a device cookie sealed for acct's user and unexpired at now.
 func (l *Limiter) openDevice(acct Account, presented access.Secret, now time.Time) (id deviceID, ok bool) {
-	if !acct.user || presented.IsZero() {
+	if !acct.user {
 		return deviceID{}, false
+	}
+	userID, id, ok := l.openCookie(presented, now)
+	if !ok || userID != acct.id {
+		return deviceID{}, false
+	}
+	return id, true
+}
+
+// openCookie returns the user ID and device ID presented seals when it is a
+// device cookie of this format, unexpired at now.
+func (l *Limiter) openCookie(presented access.Secret, now time.Time) (userID int64, id deviceID, ok bool) {
+	if presented.IsZero() {
+		return 0, deviceID{}, false
 	}
 	payload, err := l.devices.Open(devicePurpose, presented.Reveal(), now)
-	if err != nil || len(payload) != devicePayloadLen || !bytes.Equal(payload[:sha256.Size], acct.digest[:]) {
-		return deviceID{}, false
+	if err != nil || len(payload) != devicePayloadLen || !bytes.Equal(payload[8+deviceIDLen:], deviceZeroTail[:]) {
+		return 0, deviceID{}, false
 	}
-	return deviceID(payload[sha256.Size:]), true
+	return int64(binary.BigEndian.Uint64(payload)), deviceID(payload[8 : 8+deviceIDLen]), true //nolint:gosec // G115: the ID's bits, as sealed
 }
 
 func (l *Limiter) sealDevice(acct Account, id deviceID, now time.Time) access.Secret {
-	payload := append(acct.digest[:], id[:]...)
+	payload := binary.BigEndian.AppendUint64(make([]byte, 0, devicePayloadLen), uint64(acct.id)) //nolint:gosec // G115: the ID's bits, not its value
+	payload = append(append(payload, id[:]...), deviceZeroTail[:]...)
 	sealed, err := l.devices.Seal(devicePurpose, payload, now.Add(deviceLifetime))
 	if err != nil {
 		// Seal refuses only a payload over access.MaxSealPayload, and this
