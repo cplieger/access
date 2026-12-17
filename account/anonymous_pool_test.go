@@ -2,7 +2,6 @@ package account_test
 
 import (
 	"errors"
-	"sync"
 	"testing"
 	"time"
 
@@ -105,8 +104,8 @@ func TestProtectedLoginDuringAnonymousSaturation(t *testing.T) {
 // TestOneAccountCannotDrainProtectedShare: the device cookies of one
 // account reach the protected share its Trusted window's limit of times
 // (DESIGN-v3 section 6, step 1 point 5); the rest go on as new devices, in
-// the anonymous share, and another account's known browser signs in during
-// the flood.
+// the anonymous share. With that share held full, each of the rest is busy
+// and another account's known browser still signs in.
 func TestOneAccountCannotDrainProtectedShare(t *testing.T) {
 	t.Parallel()
 	const cookies, trusted = 24, 3
@@ -123,31 +122,21 @@ func TestOneAccountCannotDrainProtectedShare(t *testing.T) {
 	bob := clientAt(200)
 	bob.Device = p.deviceCookie(t, clientAt(201), "bob", goodPassword)
 	reserved, anonymous := p.counted.reserved.Load(), p.counted.anonymous.Load()
-	var wg sync.WaitGroup
-	start := make(chan struct{})
-	errs := make(chan error, cookies)
-	for _, c := range alice {
-		wg.Go(func() {
-			<-start
-			if _, err := p.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) && !errors.Is(err, access.ErrHashBusy) {
-				errs <- err
-			}
-		})
+	for _, c := range alice[:trusted] {
+		if _, err := p.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+			t.Fatalf("a cookie within the Trusted window = %v, want ErrInvalidCredentials", err)
+		}
 	}
-	bobErr := make(chan error, 1)
-	go func() {
-		<-start
-		_, err := p.login(t.Context(), bob, "bob", goodPassword)
-		bobErr <- err
-	}()
-	close(start)
-	wg.Wait()
-	close(errs)
-	for err := range errs {
-		t.Errorf("a cookie's wrong password = %v, want ErrInvalidCredentials or access.ErrHashBusy", err)
+	release := fillAnonymous(t, p.hasher)
+	for _, c := range alice[trusted:] {
+		if _, err := p.login(t.Context(), c, "alice", wrongPassword); !errors.Is(err, access.ErrHashBusy) {
+			t.Errorf("a cookie past the Trusted window with the anonymous share full = %v, want access.ErrHashBusy", err)
+		}
 	}
-	if err := <-bobErr; err != nil {
-		t.Errorf("another account's known browser during the flood = %v, want a sign-in", err)
+	_, bobErr := p.login(t.Context(), bob, "bob", goodPassword)
+	release()
+	if bobErr != nil {
+		t.Errorf("another account's known browser with the anonymous share full = %v, want a sign-in", bobErr)
 	}
 	if n := (p.counted.reserved.Load() - reserved) - (p.counted.anonymous.Load() - anonymous); n != trusted+1 {
 		t.Errorf("protected permits = %d, want %d: the Trusted limit for alice's cookies and bob's one", n, trusted+1)
