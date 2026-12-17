@@ -57,7 +57,7 @@ func TestReserveAnonymous(t *testing.T) {
 			}
 		})
 	})
-	t.Run("an anonymous permit never passes a waiting Reserve", func(t *testing.T) {
+	t.Run("anonymous work never passes a waiting Reserve", func(t *testing.T) {
 		t.Parallel()
 		synctest.Test(t, func(t *testing.T) {
 			small := DefaultArgon2Params()
@@ -78,6 +78,9 @@ func TestReserveAnonymous(t *testing.T) {
 			synctest.Wait()
 			if _, err := hs.ReserveAnonymous(t.Context()); !errors.Is(err, ErrHashBusy) {
 				t.Errorf("anonymous permit behind a waiting Reserve: err = %v, want ErrHashBusy", err)
+			}
+			if _, err := hs.HashAnonymous(t.Context(), "correct horse"); !errors.Is(err, ErrHashBusy) {
+				t.Errorf("anonymous hash behind a waiting Reserve: err = %v, want ErrHashBusy", err)
 			}
 			releaseAll(held)
 			releaseAll([]*HashPermit{<-waiting})

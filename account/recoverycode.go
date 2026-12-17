@@ -60,13 +60,11 @@ func prepareRecoveryCode(hash func(code string) (access.Hash, error)) (issuable,
 // rule found a code due before one was drawn; it never leaves issuingChange.
 var errRecoveryCodeUndrawn = errors.New("account: a recovery code is due and none was drawn")
 
-// issuingChange runs fn as one change, with a recovery code drawn before it
-// when one is due, in the protected share b backs: no hash runs inside a
-// transaction, and a change that issues nothing spends none. drawFirst is
-// the caller's read that one is due; without it, a run whose issue rule
-// finds one due rolls back and runs again with one drawn, so fn resets what
-// it sets outside. A failed draw, a busy hasher's access.ErrHashBusy
-// included, is a *drawError: no change committed.
+// issuingChange runs fn as one change with a recovery code drawn, in the
+// protected share b backs, when one is due: first when drawFirst says so,
+// else after a run whose issue rule found one due rolled back, so fn resets
+// what it sets outside. No hash runs inside a transaction. A failed draw is
+// a *drawError, with no change committed.
 func (s *Service) issuingChange(ctx context.Context, o origin, b backing, drawFirst bool, fn func(tx Tx, j *journal, code *issuable) error) error { //nolint:gocritic // hugeParam: the change's one origin
 	if !drawFirst {
 		err := s.change(ctx, o, func(tx Tx, j *journal) error { return fn(tx, j, nil) })

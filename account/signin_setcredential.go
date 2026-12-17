@@ -40,10 +40,10 @@ func (s *Service) setCredentialEntry(r *opRules, ticket access.Secret) (pending,
 // password, written or, under Rules.RequireSecondFactor, held unwritten in a
 // NextEnrol sign-in that replaces the ticket. Refusals, in order: stepTicket's;
 // no live NextSetCredential ticket, access.ErrTokenInvalid; password not listed
-// or sign-in off, ErrPasswordLoginDisabled; the limiter's;
-// *access.PasswordError (PasswordIsTemporary, then the rules') and the breach
-// lookup's, keeping the ticket; the hasher's; a user it no longer signs in, or
-// replaceTicket's, ending it.
+// or sign-in off, ErrPasswordLoginDisabled; the password rules'
+// *access.PasswordError; the limiter's; PasswordIsTemporary and the breach
+// lookup's, these keeping the ticket; the hasher's; a user it no longer signs
+// in, or replaceTicket's, ending it.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, err := s.setCredentialTicket(ticket, c)
 	if err != nil {
@@ -52,12 +52,16 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	if r.DisablePasswordLogin || !slices.Contains(entry.ticket.methods, access.MethodPassword) {
 		return LoginResult{}, ErrPasswordLoginDisabled
 	}
+	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	var hash access.Hash
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method:         access.MethodPassword,
 		credentialOnly: true,
-		gate:           admission{limit: s.stepAttempt(c, &entry)},
-		replaces:       ticket,
+		gate: admission{
+			refusals: func() error { return checkPassword(r, entry.user.Username, password) },
+			limit:    s.stepAttempt(c, &entry),
+		},
+		replaces: ticket,
 		prepare: func(*ratelimit.Reservation) error {
 			var prepErr error
 			hash, prepErr = s.chosenPassword(ctx, r, &entry, password)
@@ -80,15 +84,14 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 	return s.setAnswered(ticket, &entry, out, err)
 }
 
-// chosenPassword is SetCredentialPassword's check and hash of password, a
-// refusal keeping the ticket. Every check reads password NFC-normalised, the
-// text the hasher derives from, so a spelling that normalises to the
-// temporary password is refused as it. Only a value in the one form the
-// ticket's temporary password hash can match is verified against it, under
-// a hash permit and before the password rules and the breach lookup, so no
-// other password costs a second derivation.
+// chosenPassword is SetCredentialPassword's work on password, NFC-normalised
+// (the text the hasher derives from, so a spelling that normalises to the
+// temporary password is refused as it) and past the password rules: the
+// temporary-password check, the breach lookup and the hash, a refusal
+// keeping the ticket. Only a value in the one form the ticket's temporary
+// password hash can match is verified against it, so no other password
+// costs a second derivation.
 func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending, password access.Secret) (access.Hash, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	password = access.NewSecret(norm.NFC.String(password.Reveal()))
 	if canonical, ok := temporaryPasswordForm(password.Reveal()); ok && !entry.ticket.temporary.IsZero() {
 		permit, err := s.hashes.backed(ctx, &entry.ticket)
 		if err != nil {
@@ -101,9 +104,6 @@ func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending,
 		case same:
 			return access.Hash{}, &access.PasswordError{Reason: access.PasswordIsTemporary}
 		}
-	}
-	if err := checkPassword(r, entry.user.Username, password); err != nil {
-		return access.Hash{}, err
 	}
 	if err := s.checkBreach(ctx, r, password, s.accountLookup(ratelimit.UserKey(entry.user.ID))); err != nil {
 		return access.Hash{}, err

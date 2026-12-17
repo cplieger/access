@@ -50,12 +50,15 @@ func checkPassword(r opRules, username string, pw access.Secret) error { //nolin
 // caller's window first (anonymousLookup, accountLookup), its refusal being
 // the answer with no call made; nil when the operation's begin counted the
 // whole request. A counted lookup stays counted whatever it answers, and
-// BreachOff charges and calls nothing. A caller whose ctx ended during the
-// lookup gets that context's error under either mode, with no WARN:
-// fail-open covers only the breach service failing to answer.
+// BreachOff charges and calls nothing. A caller whose ctx ended, before the
+// charge or during the lookup, gets that context's error under either mode,
+// with no WARN: fail-open covers only the breach service failing to answer.
 func (s *Service) checkBreach(ctx context.Context, r opRules, pw access.Secret, charge func() error) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if r.Breach == BreachOff {
 		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("account: password check ended: %w", ctxErr)
 	}
 	if charge != nil {
 		if err := charge(); err != nil {

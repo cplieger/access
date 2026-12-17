@@ -1,16 +1,11 @@
-// Package ratelimit admits authentication attempts against sliding windows
-// of failures per IP key, per account and per trusted device, counts
-// requests on anonymous routes per IP key, and counts breach lookups per
-// proven account. What it guarantees is a bound on failed attempts, and on
-// those requests and lookups, per window, per key, under the key rules of
-// IPKey, UserKey and NameKey, for the Config.MaxEntries keys each dimension
-// used most recently; its windows live in memory and reset on restart.
-//
-// Devices follow OWASP's device-cookie protocol
-// (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies):
-// a browser that signed in to an account carries a sealed cookie naming it,
-// and its failures count against its own bucket, so locking the account for
-// untrusted clients leaves that browser working.
+// Package ratelimit bounds, per sliding window and key, failed sign-in
+// attempts per IP key, account and trusted device, requests on anonymous
+// routes per IP key, and breach lookups per proven account, for the
+// Config.MaxEntries keys each dimension used most recently; its windows live
+// in memory and reset on restart. Devices follow OWASP's device-cookie
+// protocol (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies):
+// a signed-in browser's sealed cookie gives it its own failure bucket, so
+// locking an account for untrusted clients leaves that browser working.
 package ratelimit
 
 import (

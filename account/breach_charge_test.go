@@ -266,3 +266,22 @@ func TestSetupAsksPolicyBeforeLookup(t *testing.T) {
 		})
 	}
 }
+
+// TestEndedRequestChargesNoLookup: a request whose context ended before its
+// breach lookup answers that end and spends no slot of the window, whose
+// slots are never refunded.
+func TestEndedRequestChargesNoLookup(t *testing.T) {
+	t.Parallel()
+	f, h := chargeFixture(t, account.BreachFailClosed, false, 1)
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+	in := account.SetupPassword{Username: "alice", Password: access.NewSecret(breachedPassword)}
+	if _, err := f.svc.SetupWithPassword(ended, localClient, in); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a setup on an ended context = %v, want context.Canceled", err)
+	}
+	_, err := f.svc.SetupWithPassword(t.Context(), localClient, in)
+	requirePasswordError(t, err, access.PasswordBreached)
+	if n := h.requests.Load(); n != 1 {
+		t.Errorf("breach lookups = %d, want 1: none for the ended request", n)
+	}
+}
