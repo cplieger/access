@@ -108,7 +108,7 @@ func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) 
 	if a.isOutOfBand() {
 		return minter{actor: a, op: OpCreateKeyFor}, nil
 	}
-	p, err := s.admitPermission(r, a, s.keysScope, s.recentFullAuth)
+	p, err := admitPermission(r, a, s.keysScope, s.recentFullAuth)
 	if err != nil {
 		return minter{}, err
 	}

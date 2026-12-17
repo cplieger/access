@@ -418,7 +418,7 @@ func admitKey(p access.Principal, scope string, session func() error) error { //
 // a session answering recent instead of recentAuth, then the principal's
 // user: the zero Actor and a principal naming no user are
 // ErrSessionRequired.
-func (s *Service) admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
