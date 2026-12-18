@@ -464,9 +464,9 @@ func TestSignInWithCode(t *testing.T) {
 			at := time.Now()
 			f.at.Store(&at)
 			u, first, secret := codeTicket(t, f, clientAt(1))
-			before, _, err := f.mem.TOTPByUserID(t.Context(), u.ID)
-			if err != nil {
-				t.Fatalf("TOTPByUserID = %v", err)
+			before, found, err := f.mem.TOTPByUserID(t.Context(), u.ID)
+			if err != nil || !found {
+				t.Fatalf("TOTPByUserID = %t, %v; want alice's record", found, err)
 			}
 			code := codeAt(secret, at)
 			errs := make([]error, 2)
@@ -487,11 +487,11 @@ func TestSignInWithCode(t *testing.T) {
 			}
 			step(0, first)
 			step(1, again(t, f, clientAt(1)))
-			if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 2 {
-				t.Errorf("TOTP failure count with both steps counted = %d, want 2 committed", rec.Count)
+			if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); !found || rec.Count != 2 {
+				t.Errorf("TOTP failure count with both steps counted = %d, %t; want 2 committed", rec.Count, found)
 			}
-			if rec, _, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || rec.LastStep != before.LastStep {
-				t.Errorf("TOTP LastStep with both steps counted = %d, %v; want %d, unspent", rec.LastStep, err, before.LastStep)
+			if rec, found, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || !found || rec.LastStep != before.LastStep {
+				t.Errorf("TOTP LastStep with both steps counted = %d, %t, %v; want %d, unspent", rec.LastStep, found, err, before.LastStep)
 			}
 			free()
 			wg.Wait()

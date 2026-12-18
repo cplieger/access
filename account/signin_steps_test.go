@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -128,67 +129,164 @@ func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 
 // TestCeremonyFinishTakesUnderTheLock: a pending sign-in's passkey finish
 // takes its ceremony only once it holds the ticket's step lock
-// (docs/configuration.md, Pending sign-ins). A finish whose ceremony a new
-// begin replaced while it waited is refused unread, since the relying party
-// checks a response against the challenge it stored last (WebAuthn Level 3
-// section 13.4.3), and the new ceremony signs in. A finish whose wait ends
-// leaves its ceremony for a retry.
+// (docs/configuration.md, Pending sign-ins), on each route that has one. A
+// finish whose ceremony a new begin replaced while it waited is refused
+// unread, since the relying party checks a response against the challenge it
+// stored last (WebAuthn Level 3 section 13.4.3), and the new ceremony
+// finishes. A finish queued behind a held ticket waits; one whose wait ends
+// leaves the ceremony to the next.
 func TestCeremonyFinishTakesUnderTheLock(t *testing.T) {
 	t.Parallel()
-	// begun is alice's pending sign-in and its passkey ceremony, on a
-	// Service that runs *onWait once, the next time a step waits on a
-	// ticket's lock.
-	begun := func(t *testing.T, onWait *atomic.Pointer[func(context.Context)]) (*sfFixture, access.Secret, *accesstest.PasskeyDevice, account.PendingCeremony) {
-		t.Helper()
-		f := newSF(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, pwOptions{hooks: account.Hooks{StepLockWait: func(ctx context.Context) {
-			if run := onWait.Swap(nil); run != nil {
-				(*run)(ctx)
-			}
-		}}})
-		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		dev := accesstest.NewPasskeyDevice(t)
-		f.enrol(t, u, dev)
-		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
-		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
-		if err != nil {
-			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
-		}
-		return f, ticket, dev, pc
+	for _, route := range ceremonyRoutes() {
+		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
+			t.Run("replaced_while_its_finish_waits", func(t *testing.T) {
+				t.Parallel()
+				var onWait atomic.Pointer[func()]
+				s := route.open(t, account.Hooks{StepLockWait: func(context.Context) {
+					if run := onWait.Swap(nil); run != nil {
+						(*run)()
+					}
+				}})
+				old := s.mustBegin(t)
+				var renewed account.PendingCeremony
+				rebegin := func() { renewed = s.mustBegin(t) }
+				onWait.Store(&rebegin)
+				if _, err := s.finish(t.Context(), old.ID, unreadBody{t}); !errors.Is(err, access.ErrCeremonyInvalid) {
+					t.Errorf("the finish of a ceremony a new begin replaced while it waited = %v, want ErrCeremonyInvalid", err)
+				}
+				if done, err := s.finish(t.Context(), renewed.ID, bytes.NewReader(s.respond(renewed))); err != nil || !done {
+					t.Errorf("the new ceremony's finish = %t, %v; want the step completed", done, err)
+				}
+			})
+			t.Run("queued_behind_a_held_ticket", func(t *testing.T) {
+				t.Parallel()
+				synctest.Test(t, func(t *testing.T) {
+					s := route.open(t, account.Hooks{})
+					pc := s.mustBegin(t)
+					body := s.respond(pc)
+					release, err := account.HoldTicket(t.Context(), s.svc, s.ticket)
+					if err != nil {
+						t.Fatalf("HoldTicket = %v", err)
+					}
+					ctx, cancel := context.WithCancel(t.Context())
+					ended, finished := make(chan error, 1), make(chan error, 1)
+					go func() {
+						_, err := s.finish(ctx, pc.ID, unreadBody{t})
+						ended <- err
+					}()
+					go func() {
+						done, err := s.finish(t.Context(), pc.ID, bytes.NewReader(body))
+						if err == nil && !done {
+							err = errors.New("no completed step")
+						}
+						finished <- err
+					}()
+					synctest.Wait()
+					if len(ended) > 0 || len(finished) > 0 {
+						t.Error("a finish answered while another step held its ticket, want both waiting")
+					}
+					cancel()
+					if err := <-ended; !errors.Is(err, context.Canceled) {
+						t.Errorf("a queued finish whose wait was cancelled = %v, want context.Canceled", err)
+					}
+					release()
+					if err := <-finished; err != nil {
+						t.Errorf("the finish queued beside it, once the ticket was free = %v, want the step completed", err)
+					}
+				})
+			})
+		})
 	}
-	t.Run("replaced_while_its_finish_waits", func(t *testing.T) {
-		t.Parallel()
-		var onWait atomic.Pointer[func(context.Context)]
-		f, ticket, dev, old := begun(t, &onWait)
-		var renewed account.PendingCeremony
-		rebegin := func(context.Context) {
-			var err error
-			if renewed, err = f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket); err != nil {
-				t.Errorf("the new begin = %v", err)
+}
+
+// ceremonyRoute is one ticket step a passkey ceremony finishes: open gives
+// alice's ticket at that step on a Service with hooks.
+type ceremonyRoute struct {
+	name string
+	open func(t *testing.T, hooks account.Hooks) ceremonyStep
+}
+
+// ceremonyStep is a route's ticket and client with its begin, its finish,
+// which reports whether the step completed, and dev's response to a
+// ceremony.
+type ceremonyStep struct {
+	svc     *account.Service
+	ticket  access.Secret
+	c       account.Client
+	begin   func(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)
+	finish  func(ctx context.Context, id string, body io.Reader) (done bool, err error)
+	respond func(pc account.PendingCeremony) []byte
+}
+
+// mustBegin is s's begin, failing t on a refusal.
+func (s *ceremonyStep) mustBegin(t *testing.T) account.PendingCeremony {
+	t.Helper()
+	pc, err := s.begin(t.Context(), s.c, s.ticket)
+	if err != nil {
+		t.Fatalf("the begin = %v", err)
+	}
+	return pc
+}
+
+// ceremonyRoutes are the second factor, the enrolment and the
+// set-credential step.
+func ceremonyRoutes() []ceremonyRoute {
+	rule := account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
+	return []ceremonyRoute{
+		{"second_factor", func(t *testing.T, hooks account.Hooks) ceremonyStep {
+			f := newSF(t, rule, pwOptions{hooks: hooks})
+			dev := accesstest.NewPasskeyDevice(t)
+			f.enrol(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), dev)
+			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
+			return ceremonyStep{
+				svc:    f.svc,
+				ticket: pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket,
+				c:      clientAt(1),
+				begin:  f.svc.SecondFactorPasskeyBegin,
+				finish: func(ctx context.Context, id string, body io.Reader) (bool, error) {
+					out, err := f.svc.SecondFactorPasskeyFinish(ctx, clientAt(1), id, body)
+					return out.SignedIn.User != nil, err
+				},
+				respond: func(pc account.PendingCeremony) []byte { return dev.Assert(pc.Options) },
 			}
-		}
-		onWait.Store(&rebegin)
-		if _, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), old.ID, unreadBody{t}); !errors.Is(err, access.ErrCeremonyInvalid) {
-			t.Errorf("the finish of a ceremony a new begin replaced while it waited = %v, want ErrCeremonyInvalid", err)
-		}
-		if out, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), renewed.ID, bytes.NewReader(dev.Assert(renewed.Options))); err != nil || out.SignedIn.User == nil {
-			t.Errorf("the new ceremony's finish = %+v, %v; want a sign-in", out, err)
-		}
-	})
-	t.Run("a_wait_that_ends_keeps_the_ceremony", func(t *testing.T) {
-		t.Parallel()
-		var onWait atomic.Pointer[func(context.Context)]
-		f, _, dev, pc := begun(t, &onWait)
-		ctx, cancel := context.WithCancel(t.Context())
-		end := func(context.Context) { cancel() }
-		onWait.Store(&end)
-		if _, err := f.svc.SecondFactorPasskeyFinish(ctx, clientAt(1), pc.ID, unreadBody{t}); !errors.Is(err, context.Canceled) {
-			t.Errorf("a finish whose wait for the ticket was cancelled = %v, want context.Canceled", err)
-		}
-		if out, err := f.svc.SecondFactorPasskeyFinish(t.Context(), clientAt(1), pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil || out.SignedIn.User == nil {
-			t.Errorf("the retry of that ceremony = %+v, %v; want a sign-in", out, err)
-		}
-	})
+		}},
+		{"enrolment", func(t *testing.T, hooks account.Hooks) ceremonyStep {
+			f := newSF(t, rule, pwOptions{hooks: hooks})
+			passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
+			known := clientAt(1)
+			known.Device = f.knownDevice("alice")
+			out, err := f.step1(t.Context(), known, "alice", goodPassword)
+			dev := accesstest.NewPasskeyDevice(t)
+			return ceremonyStep{
+				svc:    f.svc,
+				ticket: pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket,
+				c:      clientAt(1),
+				begin:  f.svc.PendingPasskeyBegin,
+				finish: func(ctx context.Context, id string, body io.Reader) (bool, error) {
+					out, err := f.svc.PendingPasskeyFinish(ctx, clientAt(1), id, body)
+					return out.SignedIn.User != nil, err
+				},
+				respond: func(pc account.PendingCeremony) []byte { return dev.Register(pc.Options) },
+			}
+		}},
+		{"set_credential", func(t *testing.T, hooks account.Hooks) ceremonyStep {
+			f := newSF(t, account.Rules{}, pwOptions{hooks: hooks})
+			_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
+			dev := accesstest.NewPasskeyDevice(t)
+			return ceremonyStep{
+				svc:    f.svc,
+				ticket: ticket,
+				c:      localClient,
+				begin:  f.svc.SetCredentialPasskeyBegin,
+				finish: func(ctx context.Context, id string, body io.Reader) (bool, error) {
+					out, err := f.svc.SetCredentialPasskeyFinish(ctx, localClient, id, body)
+					return out.User != nil, err
+				},
+				respond: func(pc account.PendingCeremony) []byte { return dev.Register(pc.Options) },
+			}
+		}},
+	}
 }
 
 // TestEveryStepReachesItsTicketLock: every operation that reads a pending

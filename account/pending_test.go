@@ -69,19 +69,15 @@ func TestPendingCache(t *testing.T) {
 		t.Parallel()
 		tickets := map[string]struct {
 			kind, ceremony account.PendingPurpose
-			put            func(c account.PendingCache) string
+			put            func(t *testing.T, c account.PendingCache) string
 		}{
-			"sign_in": {account.PurposeSignIn, account.PurposeSecondFactor, func(c account.PendingCache) string {
+			"sign_in": {account.PurposeSignIn, account.PurposeSecondFactor, func(t *testing.T, c account.PendingCache) string {
 				return mustPut(t, c, account.PurposeSignIn, user(1), t0)
 			}},
-			"draft": {account.PurposeDraft, account.PurposeEnrolPasskey, func(c account.PendingCache) string {
-				id, err := c.PutToken(account.PurposeDraft, access.NewHash("invite"), t0)
-				if err != nil {
-					t.Fatalf("PutToken = %v", err)
-				}
-				return id
+			"draft": {account.PurposeDraft, account.PurposeEnrolPasskey, func(t *testing.T, c account.PendingCache) string {
+				return mustPutToken(t, c, account.PurposeDraft, access.NewHash("invite"), t0)
 			}},
-			"registration_draft": {account.PurposeRegistrationDraft, account.PurposeEnrolPasskey, func(c account.PendingCache) string {
+			"registration_draft": {account.PurposeRegistrationDraft, account.PurposeEnrolPasskey, func(t *testing.T, c account.PendingCache) string {
 				return mustPut(t, c, account.PurposeRegistrationDraft, user(1), t0)
 			}},
 		}
@@ -89,7 +85,7 @@ func TestPendingCache(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				c := account.NewPendingCache(10)
-				ticket := tc.put(c)
+				ticket := tc.put(t, c)
 				ceremony, ok := c.PutOnTicket(ticket, tc.ceremony, user(1), t0)
 				if !ok {
 					t.Fatal("PutOnTicket refused a live ticket")

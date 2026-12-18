@@ -257,7 +257,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 		p, at := frozenPK(t, nil)
 		alice, dev := passkeyHolder(t, p, "alice")
 		t0 := *at.Load()
-		fillShare(t, p, dev)
+		signInTimes(t, p, dev, share)
 		begun := t0.Add(10 * time.Second)
 		at.Store(&begun)
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
@@ -277,7 +277,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 		alice, dev := passkeyHolder(t, p, "alice")
 		_, bobDev := passkeyHolder(t, p, "bob")
 		t0 := *at.Load()
-		fillShare(t, p, dev)
+		signInTimes(t, p, dev, share)
 		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
 		at.Store(&changed)
 		if _, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil {
@@ -312,7 +312,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 		}
 		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
 		at.Store(&changed)
-		fillShare(t, p, dev)
+		signInTimes(t, p, dev, share)
 		begun := changed.Add(10 * time.Second)
 		at.Store(&begun)
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
@@ -337,16 +337,10 @@ func TestSealedLoginCeremony(t *testing.T) {
 		p, at := frozenPK(t, nil)
 		alice, dev := passkeyHolder(t, p, "alice")
 		t0 := *at.Load()
-		if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
-			t.Fatalf("alice's sign-in under the first key = %v", err)
-		}
+		signInTimes(t, p, dev, 1)
 		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
 		at.Store(&changed)
-		for i := range share - 1 {
-			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
-				t.Fatalf("alice's sign-in %d under the second key = %v", i+1, err)
-			}
-		}
+		signInTimes(t, p, dev, share-1)
 		begun := changed.Add(10 * time.Second)
 		at.Store(&begun)
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
@@ -395,7 +389,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 		p, _ := frozenPK(t, nil)
 		_, dev := passkeyHolder(t, p, "alice")
 		bob, bobDev := passkeyHolder(t, p, "bob")
-		fillShare(t, p, dev)
+		signInTimes(t, p, dev, share)
 		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("alice's sign-in past her share = %v, want a *ratelimit.RefusedError", err)
 		}
@@ -413,10 +407,10 @@ const (
 	keyLife = 2 * access.PasskeyCeremonyTimeout
 )
 
-// fillShare signs dev's user in share times at p's frozen clock.
-func fillShare(t *testing.T, p *pkFixture, dev *accesstest.PasskeyDevice) {
+// signInTimes signs dev's user in n times at p's frozen clock.
+func signInTimes(t *testing.T, p *pkFixture, dev *accesstest.PasskeyDevice, n int) {
 	t.Helper()
-	for i := range share {
+	for i := range n {
 		if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
 			t.Fatalf("sign-in %d = %v", i+1, err)
 		}

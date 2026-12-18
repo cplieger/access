@@ -42,6 +42,12 @@ func NewWithHooks(ctx context.Context, cfg Config, h Hooks) (*Service, error) {
 	})
 }
 
+// HoldTicket takes ticket's step lock, as a running step of that pending
+// sign-in holds it, and answers its release.
+func HoldTicket(ctx context.Context, s *Service, ticket access.Secret) (release func(), err error) {
+	return s.steps.Lock(ctx, ticket.Reveal())
+}
+
 // SweepFailures runs the failure-record leg once, as the sweep does.
 func SweepFailures(ctx context.Context, s *Service) error { return s.sweepFailures(ctx) }
 
