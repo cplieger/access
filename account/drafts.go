@@ -97,10 +97,10 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 // enrolAccountIn is a pending enrolment finish's user inside tx under the
 // finish's r: a draft's new account (draftAccountIn), with acc what its
 // creation did, or the ticket's user re-checked (ticketUserIn). A ticket a
-// password minted to enrol also needs step 1's reason to hold: a user who
-// now holds a second factor is access.ErrTokenInvalid, since a new sign-in
-// would ask for it. A recovery's and a temporary password's ticket do not.
-func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// password minted to enrol also needs step 1's reason to hold at page: a
+// user a new sign-in would ask for a second factor (asksSecondFactor) is
+// access.ErrTokenInvalid. A recovery's and a temporary password's do not.
+func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, page access.Origin, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if entry.ticket.draft != nil {
 		return s.draftAccountIn(ctx, tx, r, entry, acc)
 	}
@@ -108,11 +108,11 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 	if err != nil || !entry.byPassword() || entry.ticket.recovered != (access.HashKey{}) {
 		return u, err
 	}
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
 	switch {
 	case err != nil:
 		return nil, err
-	case held:
+	case asks:
 		return nil, refuse(access.ErrTokenInvalid)
 	}
 	return u, nil

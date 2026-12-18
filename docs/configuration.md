@@ -281,14 +281,14 @@ After a correct password, `PasswordLogin` answers either a session or an `accoun
 
 A new password sign-in of the same user replaces its earlier ticket. `SetPassword`, `RemovePassword`, `ResetSecondFactor`, `SetTemporaryPassword`, disabling, deleting, `AdminUnlinkOIDC` and `AdminRelinkOIDC` drop it from memory, as do an OIDC link, `ApplySSO`, `MigrateSSO` and `SetOwner` removing an owner whenever they leave the user's local methods dormant.
 
-A drop only clears memory, so no step relies on it. A begin reads the ticket's user from the store, and a finish checks again, in the write that decides it:
+A dropped ticket answers as an unknown one at its next step. A step already past its read when the drop runs does not rely on it: the write that decides a finish checks again what the ticket stands for.
 
-- that the user is still stored, enabled and local, with the password step 1 verified, and for a temporary password's ticket that its recovery has not ended;
-- for a ticket a password minted to enrol, that the user still holds no second factor;
-- the second factor a step proves, which must still be stored;
-- for a draft, the admission that let it start.
+- An existing user's ticket: the user is still stored, enabled and local, with the password step 1 verified. A temporary password's ticket also needs its recovery not ended.
+- A ticket a password minted to enrol: a new sign-in would still not ask for a second factor.
+- A second step: the factor it proves is still stored.
+- A draft: the admission that let it start, checked again where the account is created.
 
-A step already past its read when a drop runs therefore finishes only while all of that holds. To stop a person signing in, disable the account. Every step reads the rules as they stand, and each passkey begin and finish asks `Rules.MethodUsable` again for the account it signs in or creates.
+A begin reads an existing user's ticket's user from the store in the same way, and a step that replaces its ticket publishes the replacement only while the ticket is still in memory. To stop a person signing in, disable the account. Every step reads the rules as they stand, and each passkey begin and finish asks `Rules.MethodUsable` again for the account it signs in or creates.
 
 The steps of one ticket run one at a time. A step sent while another step of the same ticket runs waits for it, then meets the ticket as that step left it.
 
@@ -300,7 +300,7 @@ Each step's answer decides what is left of its ticket, of the ticket's passkey c
 | Every step | `DisablePasswordLogin` is on and a password minted the ticket: `access.ErrTokenInvalid`. A temporary password's ticket and a draft go on | ended | ended | ended |
 | Every step that names its ticket | No live ticket, a ticket at another step, or a method the ticket does not list: `access.ErrTokenInvalid`. TOTP off: `ErrTOTPDisabled` for `SignInWithCode` and the TOTP enrolment. Password sign-in off or not listed: `ErrPasswordLoginDisabled` for `SetCredentialPassword` | kept | kept | kept |
 | The three passkey finishes | The ceremony is unknown, spent, expired, ended with its ticket, begun for another step, or replaced by a new begin while the finish waited: `access.ErrCeremonyInvalid`, with the body unread | kept | kept | kept |
-| The three passkey finishes | Passkeys are no longer allowed: the relying party is unwired, or `Rules.MethodUsable` refuses passkeys for the account the finish's write reads or would create, and that write creates and writes nothing (`ErrPasskeysUnavailable`); or the relying party's ID changed since the begin (`access.ErrCeremonyInvalid`). An origin the relying party no longer accepts fails the response, as a refused assertion or registration | kept | spent | kept |
+| The three passkey finishes | Passkeys are no longer allowed: the relying party is unwired, or `Rules.MethodUsable` refuses passkeys for the account the finish's write reads or would create, and that write rolls back, creating and writing nothing, though a verified second-factor assertion has already updated its passkey record (`ErrPasskeysUnavailable`); or the relying party's ID changed since the begin (`access.ErrCeremonyInvalid`). An origin the relying party no longer accepts fails the response, as a refused assertion or registration | kept | spent | kept |
 | The four begins | At a passkey begin, passkeys not allowed: the relying party is unwired, or `Rules.MethodUsable` refuses passkeys for the ticket's user or draft (`ErrPasskeysUnavailable`); the IP request limit (`rate_limited`), a store error, a page origin the relying party refuses, or for `SecondFactorPasskeyBegin` no passkey under the current relying party ID (`access.ErrTokenInvalid`) | kept | kept | kept |
 | The four begins | The ticket's user no longer signs in as step 1 verified: deleted, disabled, another password, local methods dormant, or a temporary password's recovery ended (`access.ErrTokenInvalid`). A draft skips this check | ended | ended | ended |
 | The four begins | Success | kept | replaced by a passkey begin, kept by `PendingTOTPBegin` | replaced by `PendingTOTPBegin`, kept by a passkey begin |
@@ -312,7 +312,7 @@ Each step's answer decides what is left of its ticket, of the ticket's passkey c
 | `SignInWithRecoveryCode`, `SetCredentialPassword` under `RequireSecondFactor` | The ticket ended while the step ran, so no replacement takes its place: `access.ErrTokenInvalid` | ended, a newer ticket kept | ended | none |
 | `PendingTOTPFinish` | No `PendingTOTPBegin` drew a secret: `access.ErrTokenInvalid` | kept | kept | none |
 | `PendingTOTPFinish` | The IP request limit (`rate_limited`), or a malformed or wrong code | kept | kept | kept |
-| `PendingTOTPFinish`, `PendingPasskeyFinish` | The account the ticket signs in or creates can no longer be: the user changed as for the begins, a second factor the user holds since a password minted the ticket (a new sign-in would ask for it), a TOTP bound since (at `PendingTOTPFinish`), a setup token or invite no longer live, or an invite whose name an account took (`access.ErrTokenInvalid`), a setup completed since (`ErrSetupComplete`), a registration's name taken (`ErrUsernameTaken`), or registration turned off (`ErrRegistrationClosed`) | ended | ended | ended |
+| `PendingTOTPFinish`, `PendingPasskeyFinish` | The account the ticket signs in or creates can no longer be: the user changed as for the begins, for a ticket a password minted to enrol, a second factor a new sign-in would now ask for (a TOTP, a passkey or a saved recovery code), a TOTP bound since (at `PendingTOTPFinish`), a setup token or invite no longer live, or an invite whose name an account took (`access.ErrTokenInvalid`), a setup completed since (`ErrSetupComplete`), a registration's name taken (`ErrUsernameTaken`), or registration turned off (`ErrRegistrationClosed`) | ended | ended | ended |
 | `PendingTOTPFinish`, `PendingPasskeyFinish` | A setup begun with no token finished from a client `SetupTokenRequired` asks one of (`ErrSetupTokenRequired`), a full waiting room (`ErrRegistrationFull`), a first-owner hook's refusal before its `commit` created the owner (`*account.OwnerError`), `rate_limited`, a refused registration or a passkey already registered (`ErrDuplicateCredential`), or a hash, store or policy refusal | kept | kept, spent by `PendingPasskeyFinish` | kept |
 | `PendingTOTPFinish`, `PendingPasskeyFinish` | A first-owner hook's error after its `commit` created the owner (`*account.OwnerError`) | ended | ended | ended |
 | `PendingTOTPFinish`, `PendingPasskeyFinish` | Success: signed in, waiting for approval, or the credential written | ended, as is any newer ticket of the user | ended | ended |

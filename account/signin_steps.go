@@ -64,11 +64,9 @@ func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID str
 	return cer, entry, found, release, nil
 }
 
-// passkeyBegin is the head of a pending passkey begin whose ticket lists a
-// passkey: passkeys wired, c's IP request limit, the ticket's user
-// (beginUser), passkeys allowed for that user by the rules as they stand,
-// read through the Store, then the user's stored passkeys. Unwired or not
-// allowed is ErrPasskeysUnavailable.
+// passkeyBegin is the shared head of the pending passkey begins, after their
+// ticket check. A relying party unwired, or rules that no longer allow the
+// ticket's user passkeys (read through the Store), is ErrPasskeysUnavailable.
 func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket access.Secret, entry *pending) (wiring.PasskeyOps, *access.User, []access.PasskeyCredential, error) { //nolint:gocritic // hugeParam: the request's Client
 	set, on := r.passkeyOps()
 	if !on {
@@ -89,9 +87,10 @@ func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket
 }
 
 // passkeyHolderIn is u, the account a pending passkey finish's deciding
-// Update read or created, once the rules allow it passkeys as tx reads
-// them (passkeysAllowed); otherwise ErrPasskeysUnavailable, refused so the
-// Update writes nothing. err, or a nil u, comes back as it is.
+// Update read or created, once the rules allow it passkeys through tx;
+// otherwise ErrPasskeysUnavailable, refused so the Update writes nothing.
+// err, or the nil u of a spent invite, which creates no account, comes back
+// as it is.
 func passkeyHolderIn(ctx context.Context, tx Tx, r Rules, rpID string, u *access.User, err error) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if err != nil || u == nil || passkeysAllowed(ctx, tx, r, rpID, u) {
 		return u, err

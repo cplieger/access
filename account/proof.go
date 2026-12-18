@@ -73,7 +73,9 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	if err != nil {
 		return proven{}, err
 	}
-	allowed := func(ctx context.Context, tx Tx) bool { return passkeysAllowed(ctx, tx, r.Rules, set.ID, u) }
+	allowed := func(ctx context.Context, tx Tx, u *access.User) bool {
+		return passkeysAllowed(ctx, tx, r.Rules, set.ID, u)
+	}
 	return proven{asserted: &a, allowed: allowed, rpID: set.ID}, nil
 }
 
@@ -108,10 +110,11 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 // session, and settles it by that change's result.
 func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal, pr *proven) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
 	err := s.change(ctx, o, func(tx Tx, j *journal) error {
-		if _, _, liveErr := s.ownSessionIn(ctx, tx, p); liveErr != nil {
+		u, _, liveErr := s.ownSessionIn(ctx, tx, p)
+		if liveErr != nil {
 			return liveErr
 		}
-		return pr.commit(ctx, s, tx, j, p)
+		return pr.commit(ctx, s, tx, j, p, u)
 	})
 	pr.settle(err)
 	return err

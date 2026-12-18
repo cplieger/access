@@ -194,7 +194,7 @@ func (s *Service) storeEnrolment(ctx context.Context, tx Tx, j *journal, r opRul
 	case found != e.replacing || found && !cur.CreatedAt.Equal(e.old.CreatedAt):
 		return Enrolled{}, refuse(access.ErrTokenInvalid)
 	}
-	if commitErr := pr.commit(ctx, s, tx, j, p); commitErr != nil {
+	if commitErr := pr.commit(ctx, s, tx, j, p, u); commitErr != nil {
 		return Enrolled{}, commitErr
 	}
 	sealed, err := s.sealTOTP(u.ID, e.secret)
@@ -276,7 +276,7 @@ func (s *Service) removeTOTPIn(ctx context.Context, tx Tx, j *journal, r opRules
 		if guardErr := s.guardSecondFactor(ctx, tx, r, cur, gone); guardErr != nil {
 			return guardErr
 		}
-		if commitErr := pr.commit(ctx, s, tx, j, p); commitErr != nil {
+		if commitErr := pr.commit(ctx, s, tx, j, p, cur); commitErr != nil {
 			return commitErr
 		}
 	}

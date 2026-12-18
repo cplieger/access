@@ -281,7 +281,8 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 		}
 		requireIssued(t, f, u, shown)
 	})
-	// The change's own Update asks the rules about the passkey that proved it.
+	// The change's own Update asks the rules about the passkey that proved
+	// it, for the user as that Update reads it.
 	t.Run("passkey_refused_by_the_rules_in_its_change", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
@@ -296,13 +297,22 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		f.set(account.Rules{MethodUsable: refusePasskeysInUpdate})
+		admin := storedUser(t, f.mem, u.ID)
+		admin.Role = access.RoleAdmin
+		if err := f.mem.UpdateUser(t.Context(), admin); err != nil {
+			t.Fatalf("UpdateUser: %v", err)
+		}
+		held, _ := f.mem.PasskeysByUserID(t.Context(), u.ID)
+		f.set(account.Rules{MethodUsable: refuseAdminPasskeys})
 		_, err = f.svc.RegenerateRecoveryCode(t.Context(), clientAt(1), pr, account.ProofPasskey(pc.ID, dev.Assert(pc.Options)))
 		if !errors.Is(err, account.ErrPasskeysUnavailable) || errors.Is(err, access.ErrAuthBackend) {
 			t.Errorf("RegenerateRecoveryCode under rules refusing the passkey = %v, want ErrPasskeysUnavailable", err)
 		}
 		if after, _, _ := f.mem.RecoveryCodeByUserID(t.Context(), u.ID); !after.Hash.Equal(before.Hash) {
 			t.Error("the refused change replaced the recovery code")
+		}
+		if after, _ := f.mem.PasskeysByUserID(t.Context(), u.ID); len(after) != 1 || after[0].SignCount != held[0].SignCount {
+			t.Errorf("the passkey after the refused change = %+v, want its record as it was", after)
 		}
 	})
 	refusals := []struct {

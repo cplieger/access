@@ -225,9 +225,8 @@ type proven struct {
 	res      *ratelimit.Reservation
 	check    *codeCheck
 	asserted *wiring.PasskeyAssertion
-	// allowed is the rules' passkey check for asserted's user, read
-	// through the change's own tx.
-	allowed func(ctx context.Context, tx Tx) bool
+	// allowed is the operation's passkey rule for u, read through tx.
+	allowed func(ctx context.Context, tx Tx, u *access.User) bool
 	rpID    string // the relying party's ID asserted was verified under
 	match   codeMatch
 }
@@ -237,12 +236,13 @@ type proven struct {
 func (pr *proven) backs() bool { return pr != nil && (pr.check != nil || pr.asserted != nil) }
 
 // commit is commitCode for a code, journalling a cleared reported lock by
-// p; for an assertion, the rules' passkey check through tx
-// (ErrPasskeysUnavailable), then its custody update over the credential it
-// verified against (assertedIn), so the update commits only with the change.
-func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+// p; for an assertion, the passkey rule for u, p's user as the change's tx
+// reads it (ErrPasskeysUnavailable), then its custody update over the
+// credential it verified against (assertedIn), so the update commits only
+// with the change.
+func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal, u *access.User) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if pr.asserted != nil {
-		if !pr.allowed(ctx, tx) {
+		if !pr.allowed(ctx, tx, u) {
 			return refuse(ErrPasskeysUnavailable)
 		}
 		rec, err := assertedIn(ctx, tx, pr.asserted, pr.rpID)

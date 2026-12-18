@@ -278,7 +278,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 			drawn, drawErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return entry.hash(ctx, s.hashes, code) })
 			return drawErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
+		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, pageOrigin(c), &entry, &acc) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			actor := boundBy(u, sess)
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
@@ -500,7 +500,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			return prepErr
 		},
 		in: func(tx Tx) (*access.User, error) {
-			u, inErr := s.enrolAccountIn(ctx, tx, r, &entry, &acc)
+			u, inErr := s.enrolAccountIn(ctx, tx, r, pageOrigin(c), &entry, &acc)
 			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, inErr)
 		},
 		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },

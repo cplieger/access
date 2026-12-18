@@ -24,21 +24,22 @@ type fate struct{ ticket, ceremony, totp, newer string }
 // where the route has one, its drawn TOTP secret, beside bob's ticket on
 // the same Service.
 type fateWorld struct {
-	f       *sfFixture
-	c       account.Client
-	alice   *access.User
-	ticket  access.Secret
-	pc      account.PendingCeremony
-	purpose account.PendingPurpose
-	dev     *accesstest.PasskeyDevice // the device respond answers with
-	respond func(account.PendingCeremony) []byte
-	secret  []byte                        // the drawn TOTP secret; nil for none
-	stored  []byte                        // alice's stored TOTP secret on the second-factor route
-	control access.Secret                 // bob's ticket; zero on a setup draft, beside which no account exists
-	invite  access.Hash                   // an invite draft's invite
-	rp      atomicRP                      // Config.Passkeys' relying party; nil turns passkeys off
-	newer   atomic.Pointer[access.Secret] // alice's ticket of signInMeanwhile
-	counted atomic.Pointer[func()]        // runs once, after the next code's count
+	f         *sfFixture
+	c         account.Client
+	alice     *access.User
+	ticket    access.Secret
+	pc        account.PendingCeremony
+	purpose   account.PendingPurpose
+	dev       *accesstest.PasskeyDevice // the device respond answers with
+	respond   func(account.PendingCeremony) []byte
+	secret    []byte                        // the drawn TOTP secret; nil for none
+	stored    []byte                        // alice's stored TOTP secret on the second-factor route
+	control   access.Secret                 // bob's ticket; zero on a setup draft, beside which no account exists
+	token     access.Hash                   // a draft's setup token or invite
+	plaintext access.Secret                 // an invite draft's invite
+	rp        atomicRP                      // Config.Passkeys' relying party; nil turns passkeys off
+	newer     atomic.Pointer[access.Secret] // alice's ticket of signInMeanwhile
+	counted   atomic.Pointer[func()]        // runs once, after the next code's count
 }
 
 // stepped is a step's answer, with the ticket, ceremony or secret it
@@ -168,12 +169,32 @@ func TestTicketFate(t *testing.T) {
 			requireUsers(t, w, 0)
 			return stepped{err: err}
 		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
-		{"passkeys_refused_for_the_invited_account", invitingAdmin, func(t *testing.T, w *fateWorld) stepped {
-			defer w.refusing(refuseAdminPasskeys)()
+		{"passkeys_refused_for_the_role_the_invite_write_accepts", inviting, func(t *testing.T, w *fateWorld) stepped {
+			restoreInvite(t, w.f.mem, w.plaintext, access.RoleAdmin)
+			var asked atomic.Int64
+			defer w.refusing(func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
+				if refuseAdminPasskeys(ctx, tx, u, m) {
+					return true
+				}
+				asked.Store(u.ID)
+				return false
+			})()
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			if asked.Load() == 0 {
+				t.Error("the finish's write asked MethodUsable about no created account")
+			}
 			requireUsers(t, w, 1)
-			if !tokenLive(t, w.f.mem, w.invite) {
+			if !tokenLive(t, w.f.mem, w.token) {
 				t.Error("the refused finish spent the invite")
+			}
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
+		{"passkeys_refused_for_a_draft_holding_a_setup_token", tokenDrafting, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeysInUpdate)()
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			requireUsers(t, w, 0)
+			if !tokenLive(t, w.f.mem, w.token) {
+				t.Error("the refused finish spent the setup token")
 			}
 			return stepped{err: err}
 		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
@@ -195,8 +216,17 @@ func TestTicketFate(t *testing.T) {
 		{"passkeys_refused_at_a_draft_begin", func(t *testing.T) *fateWorld {
 			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes})
 		}, func(t *testing.T, w *fateWorld) stepped {
-			defer w.refusing(refusePasskeys)()
+			var asked atomic.Bool
+			defer w.refusing(func(_ context.Context, tx account.Tx, u *access.User, m access.Method) bool {
+				if _, store := tx.(account.Store); m == access.MethodPasskey && store && u.ID == 0 {
+					asked.Store(true)
+				}
+				return m != access.MethodPasskey
+			})()
 			_, err := w.f.svc.PendingPasskeyBegin(t.Context(), w.c, w.ticket)
+			if !asked.Load() {
+				t.Error("the begin asked MethodUsable about no would-be account through the Store")
+			}
 			return stepped{err: err}
 		}, is(account.ErrPasskeysUnavailable), keep},
 		{"passkeys_refused_at_the_set_credential_begin", settingCredential, func(t *testing.T, w *fateWorld) stepped {
@@ -294,7 +324,13 @@ func TestTicketFate(t *testing.T) {
 			storeTOTP(t, w.f.mem, w.alice)
 			return w.totpFinish(t, w.c, w.secret)
 		}, is(access.ErrTokenInvalid), end},
-		{"second_factor_bound_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
+		{"recovery_code_saved_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			storeKnownRecoveryCode(t, w.f, w.alice)
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			w.requirePasskeys(t, 0)
+			return stepped{err: err}
+		}, plainly(access.ErrTokenInvalid), end},
+		{"totp_bound_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			storeTOTP(t, w.f.mem, w.alice)
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
 			w.requirePasskeys(t, 0)
@@ -305,6 +341,7 @@ func TestTicketFate(t *testing.T) {
 			return w.totpFinish(t, w.c, w.secret)
 		}, plainly(access.ErrTokenInvalid), end},
 		{"passkey_already_registered", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			// WebAuthn L3 §7.1: a credential ID registered to another user is refused.
 			w.heldByAnother(t)
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
 			return stepped{err: err}
@@ -362,6 +399,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, is(account.ErrNoUsableMethod), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"passkey_already_registered_at_the_set_credential", settingCredential, func(t *testing.T, w *fateWorld) stepped {
+			// WebAuthn L3 §7.1: a credential ID registered to another user is refused.
 			w.heldByAnother(t)
 			_, err := w.f.svc.SetCredentialPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
 			return stepped{err: err}
@@ -490,8 +528,6 @@ func refusePasskeysInUpdate(_ context.Context, tx account.Tx, _ *access.User, m 
 	return store || m != access.MethodPasskey
 }
 
-// heldByAnother registers w's device for carol, so alice's registration
-// of it is a passkey already registered.
 func (w *fateWorld) heldByAnother(t *testing.T) {
 	t.Helper()
 	w.f.enrol(t, passwordUser(t, w.f.mem, w.f.hasher, "carol", goodPassword), w.dev)
@@ -504,13 +540,11 @@ func (w *fateWorld) requirePasskeys(t *testing.T, n int) {
 	}
 }
 
-// refuseAdminPasskeys refuses passkeys to an admin inside an Update, so
-// only the account the finish's own write holds can meet it.
+// refuseAdminPasskeys refuses passkeys to an admin inside an Update only.
 func refuseAdminPasskeys(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
 	return refusePasskeysInUpdate(ctx, tx, u, m) || u.Role != access.RoleAdmin
 }
 
-// signCount is the stored sign count of alice's one passkey.
 func (w *fateWorld) signCount(t *testing.T) uint32 {
 	t.Helper()
 	held, err := w.f.mem.PasskeysByUserID(t.Context(), w.alice.ID)
@@ -660,15 +694,35 @@ func drafting(t *testing.T, hook account.FirstOwner, fs *faultStore) *fateWorld 
 	return w
 }
 
-// invitingAdmin is an invite draft of an admin under ruleOn, with a passkey
+// inviting is an invite draft of a user under ruleOn, with a passkey
 // ceremony begun and a TOTP secret drawn.
-func invitingAdmin(t *testing.T) *fateWorld {
+func inviting(t *testing.T) *fateWorld {
 	w := newFateWorld(t, ruleOn, pwOptions{})
 	w.c = localClient
 	root := mustOwner(t, w.f.mem, "root")
-	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), access.RoleAdmin)
-	w.invite = hashOf(inv)
+	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), access.RoleUser)
+	w.token, w.plaintext = hashOf(inv), inv.Plaintext
 	w.ticket = inviteDraft(t, w.f, inv)
+	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
+	w.drawSecret(t)
+	return w
+}
+
+// tokenDrafting is a setup draft under rules that ask every setup for a
+// token, with a passkey ceremony begun and a TOTP secret drawn.
+func tokenDrafting(t *testing.T) *fateWorld {
+	r := ruleOn
+	r.SetupTokenRequired = nil
+	w := newFateWorld(t, r, pwOptions{})
+	w.c = localClient
+	tok, err := w.f.svc.IssueSetupToken(t.Context(), account.OutOfBand("cli"), 0)
+	if err != nil {
+		t.Fatalf("IssueSetupToken: %v", err)
+	}
+	in := setupIn("owner")
+	in.Token = tok
+	w.token = access.NewHash(access.HexSHA256(tok.Reveal()))
+	w.ticket = setupDraft(t, w.f, w.c, in, access.MethodTOTP, access.MethodPasskey)
 	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
 	w.drawSecret(t)
 	return w
