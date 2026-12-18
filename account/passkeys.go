@@ -734,8 +734,9 @@ func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps,
 }
 
 // takeOwn takes the pending ceremony id of purpose p's session began, at
-// now: one that is unknown, spent, expired, of another purpose or begun on
-// another session is access.ErrCeremonyInvalid, and is spent all the same.
+// now: one that is unknown, spent, expired or of another purpose is
+// access.ErrCeremonyInvalid, and so is one begun on another session, which
+// is spent all the same.
 func (s *Service) takeOwn(id string, purpose pendingPurpose, p access.Principal, now time.Time) (pending, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	entry, ok := s.pending.take(id, purpose, now)
 	if !ok || !entry.ownedBy(&p) {

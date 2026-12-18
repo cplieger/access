@@ -387,10 +387,10 @@ func (c *pendingCache) replace(oldID string, v pending, now time.Time) (string, 
 }
 
 // putOnTicket stores v, a passkey ceremony of purpose begun for ticketID's
-// live pending sign-in, as that ticket's one ceremony for
-// access.PasskeyCeremonyTimeout from now, replacing an earlier one; false when
-// the ticket is gone. The ceremony ends with its ticket, so the ticket lists
-// bound it.
+// live pending sign-in, as that ticket's one ceremony, replacing an earlier
+// one; false when the ticket is gone. The ceremony lasts
+// access.PasskeyCeremonyTimeout from now and never past its ticket's expiry,
+// and it ends with its ticket, so the ticket lists bound it.
 func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pending, now time.Time) (string, bool) { //nolint:gocritic // hugeParam: the entry keeps its own copy
 	e := &pendingEntry{id: newPendingID(), purpose: purpose, value: v, expires: now.Add(access.PasskeyCeremonyTimeout)}
 	c.mu.Lock()
@@ -398,6 +398,9 @@ func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pe
 	t, ok := c.byID[ticketID]
 	if !ok || !t.purpose.isTicket() || !now.Before(t.expires) {
 		return "", false
+	}
+	if t.expires.Before(e.expires) {
+		e.expires = t.expires
 	}
 	if t.ceremony != nil {
 		c.unlinkLocked(t.ceremony)
@@ -407,19 +410,18 @@ func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pe
 	return e.id, true
 }
 
-// take removes id's entry, a pending sign-in excepted, and returns it only
-// when it is of purpose and not expired at now, so every ceremony ID is
-// used once; a pending sign-in is never taken, so a finish that names one
-// leaves it and its ceremony.
+// take removes id's entry of purpose and returns it when it has not expired
+// at now, so every ceremony ID is used once. An entry of another purpose,
+// and a pending sign-in, is left in place.
 func (c *pendingCache) take(id string, purpose pendingPurpose, now time.Time) (pending, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.byID[id]
-	if !ok || e.purpose.isTicket() {
+	if !ok || e.purpose != purpose || e.purpose.isTicket() {
 		return pending{}, false
 	}
 	c.unlinkLocked(e)
-	if e.purpose != purpose || !now.Before(e.expires) {
+	if !now.Before(e.expires) {
 		return pending{}, false
 	}
 	return e.value, true

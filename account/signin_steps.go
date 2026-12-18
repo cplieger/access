@@ -48,11 +48,10 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 // live ceremony of purpose ceremonyID names, then takes the ceremony, so no
 // other step of that ticket runs between the take and the finish's settle.
 // A ceremony gone, expired or of another purpose at the peek, or gone at the
-// take after the wait, is access.ErrCeremonyInvalid, and a take spends one
-// of another purpose; a ctx that ends while it waits leaves the ceremony.
+// take after the wait, is access.ErrCeremonyInvalid; a ctx that ends while
+// it waits leaves the ceremony.
 func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
 	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
-		s.pending.take(ceremonyID, purpose, s.now())
 		return pending{}, pending{}, false, func() {}, access.ErrCeremonyInvalid
 	}
 	if entry, found, release, err = s.ticketUnder(ctx, r, cer.ticketID); err != nil {
