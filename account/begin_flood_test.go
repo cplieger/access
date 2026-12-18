@@ -12,10 +12,10 @@ import (
 )
 
 // TestBeginFloodDoesNotEvictLiveCeremony checks that begins from any number
-// of addresses never void a ceremony already handed out (WebAuthn L3
-// §13.4.3: the challenge stays valid for its timeout): a sign-in's is
-// sealed into its ID, so no begin holds a place another can take, and a
-// full table of registration ceremonies refuses a newcomer.
+// of addresses never void a ceremony already handed out
+// (WebAuthn L3 §13.4.3: the challenge stays valid for its timeout): a
+// sign-in's is sealed into its ID, so no begin holds a place another can
+// take, and a full table of registration ceremonies refuses a newcomer.
 func TestBeginFloodDoesNotEvictLiveCeremony(t *testing.T) {
 	t.Parallel()
 	const maxPending = 2

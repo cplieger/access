@@ -47,11 +47,11 @@ func requireUnlistedRefusals(t *testing.T, f *pwFixture, n int) {
 }
 
 // TestUniformHashPermit: every verification holds one share of the hash
-// budget, so a held budget answers every account and an unknown name
-// alike; a stored hash of a profile the hasher does not run is refused, and
-// one of an older profile listed in Previous verifies and is rehashed (RFC
-// 9106 §3.2 step 2; OWASP Password Storage Cheat Sheet, "Upgrading the Work
-// Factor").
+// budget, so a held budget answers every account and an unknown name alike;
+// a stored hash of a profile the hasher does not run is refused, and one of
+// an older profile listed in Previous verifies and is rehashed
+// (RFC 9106 §3.2 step 2; OWASP Password Storage Cheat Sheet, "Upgrading the
+// Work Factor").
 func TestUniformHashPermit(t *testing.T) {
 	t.Parallel()
 	t.Run("held_budget_answers_alike", func(t *testing.T) {

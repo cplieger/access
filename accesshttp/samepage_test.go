@@ -36,10 +36,11 @@ func requireCrossOrigin(t *testing.T, e *env, before, code int) {
 }
 
 // TestPasskeyBeginSamePage: a passkey begin binds its ceremony to the
-// request's page origin, account.Client.Origin, the one the offers read,
-// and the client data must name it at the finish (WebAuthn L3 §7.1 step 9,
-// §7.2 step 13). An Origin header naming another page, or sent twice, is
-// refused before account runs, and a begin with none needs no header.
+// request's page origin, account.Client.Origin, the one the offers read, and
+// the client data must name it at the finish (WebAuthn L3 §7.1 step 9,
+// WebAuthn L3 §7.2 step 13). An Origin header naming another page, or sent
+// twice, is refused before account runs, and a begin with none needs no
+// header.
 func TestPasskeyBeginSamePage(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, passkeys)

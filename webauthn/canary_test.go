@@ -79,9 +79,10 @@ func TestReadFailureQuotesNoResponseBytes(t *testing.T) {
 // TestFinishRefusalsAreMarked: every refusal of the response either finish
 // answers, on a ceremony this engine sealed, is a *ceremonyfail.Error, the
 // one error a finish route answers with its ceremony's code (WebAuthn §7.1
-// and §7.2 refuse a response failing any step), and a sentinel inside it
-// still matches. A failure of the caller's reader is no refusal of the
-// response, so it is not marked: the route answers it as a contract break.
+// and WebAuthn §7.2 refuse a response failing any step), and a sentinel
+// inside it still matches. A failure of the caller's reader is no refusal of
+// the response, so it is not marked: the route answers it as a contract
+// break.
 func TestFinishRefusalsAreMarked(t *testing.T) {
 	t.Parallel()
 	set := testSet(t, testRelyingParty(t))
