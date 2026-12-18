@@ -199,10 +199,13 @@
 //     Authenticator's included, receives the context of the caller it
 //     serves, unchanged except for added values, and a store never detaches
 //     or replaces it, so it may read a value the app put on a request's
-//     context. The change that settles a proof whose work failed after it
-//     verified runs on that context's values without its cancellation,
-//     bounded at 5 s, so the proof is spent once that change commits. The
-//     background sweep serves no caller and runs on the service context.
+//     context. A verified proof whose work failed first is settled alone,
+//     in its own Update (a password's failure reset, a code's step and
+//     failure reset, an assertion's custody update, its ceremony spent at
+//     verification), on that context's values without its cancellation
+//     and under a 5 s deadline; a settlement that fails counts the attempt
+//     as a failure. The background sweep serves no caller and runs on the
+//     service context.
 //  19. Writes to an absent row. UpdateSessionActivity, TouchAPIKey and
 //     UpdatePasskeyAfterLogin never create a row. For a hash or ID that
 //     names nothing, UpdateSessionActivity and TouchAPIKey write nothing and
