@@ -408,8 +408,8 @@ func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pe
 
 // take removes id's entry and returns it when it is of purpose and not
 // expired at now. A take of the wrong purpose still removes the entry, so
-// every ceremony ID is used once; a pending sign-in is never taken, so only
-// its own steps end it.
+// every ceremony ID is used once; a pending sign-in is never taken, so a
+// finish that names one leaves it and its ceremony.
 func (c *pendingCache) take(id string, purpose pendingPurpose, now time.Time) (pending, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

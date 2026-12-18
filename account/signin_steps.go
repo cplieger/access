@@ -11,7 +11,7 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// stepTicket is the head of every second step: the Rules, then
+// stepTicket heads a step that names its ticket: the Rules, then
 // access.ErrHTTPSRequired for a plain c, then ticketUnder's read of ticket.
 // found is false for no live ticket, which each step answers itself.
 func (s *Service) stepTicket(ctx context.Context, ticket access.Secret, c Client) (r opRules, entry pending, found bool, release func(), err error) { //nolint:gocritic // hugeParam: the request's Client
@@ -48,7 +48,8 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 // live ceremony of purpose ceremonyID names, then takes the ceremony, so no
 // other step of that ticket runs between the take and the finish's settle.
 // A ceremony that is gone, expired or of another purpose is
-// access.ErrCeremonyInvalid, and the take spends one of another purpose.
+// access.ErrCeremonyInvalid, and the take spends one of another purpose;
+// ticketUnder's refusals keep it.
 func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
 	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
 		s.pending.take(ceremonyID, purpose, s.now())
@@ -233,9 +234,9 @@ func refusedProof(err error, m access.Method) bool {
 }
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
-// sign-in ticket names, at c's page origin, limited to the user's passkeys under the
-// relying party's ID. Its refusals: stepTicket's; no live ticket listing
-// passkey, access.ErrTokenInvalid; passkeys off
+// sign-in ticket names, at c's page origin, limited to the user's passkeys
+// under the relying party's ID. Its refusals: stepTicket's; no live ticket
+// listing passkey, access.ErrTokenInvalid; passkeys off
 // ErrPasskeysUnavailable; c's IP request limit; a user ticketUserIn no
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
 // the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
@@ -280,11 +281,12 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
 // ticket names with the passkey assertion in body: a MethodPassword session
-// whose AuthTime is the challenge's issuance, CloneWarning the passkey's
-// warning as its custody update stored it. A plain c is
-// access.ErrHTTPSRequired before the take; then ceremonyTicket's refusals, a
-// ticket gone access.ErrTokenInvalid, the limiter's, and the assertion's,
-// which keep the ticket, the first journalling EventSecondFactorFailed.
+// whose AuthTime is the challenge's issuance, CloneWarning as the passkey's
+// custody update stored it. A plain c is access.ErrHTTPSRequired before the
+// take; then ceremonyTicket's refusals; no live ticket listing passkey for
+// the ceremony's user, access.ErrTokenInvalid; passkeys off
+// ErrPasskeysUnavailable; the limiter's; the assertion's, which keep the
+// ticket, its first one journalling EventSecondFactorFailed.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

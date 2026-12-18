@@ -172,27 +172,9 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, page ac
 	return m, refused, err
 }
 
-// enrolTicket is the head of every pending passkey enrolment call:
-// stepTicket, then a live NextEnrol ticket listing passkey (else
-// access.ErrTokenInvalid), with ticketUnder's release.
-func (s *Service) enrolTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) { //nolint:gocritic // hugeParam: the request's Client
-	r, err := s.beginOver(c.Secure)
-	if err != nil {
-		return opRules{}, pending{}, func() {}, err
-	}
-	entry, found, release, err := s.ticketUnder(ctx, &r, ticket)
-	switch {
-	case err != nil:
-		return opRules{}, pending{}, release, err
-	case !enrolling(&entry, found, access.MethodPasskey):
-		return opRules{}, pending{}, release, access.ErrTokenInvalid
-	}
-	return r, entry, release, nil
-}
-
-// totpEnrolTicket is enrolTicket for totp, with ErrTOTPDisabled for a
-// TOTP that is not usable before the ticket is read, keeping it for its
-// other methods.
+// totpEnrolTicket is stepTicket for a TOTP enrolment: ErrTOTPDisabled for
+// a TOTP that is not usable, keeping the ticket for its other methods, then
+// access.ErrTokenInvalid for no live NextEnrol ticket listing totp.
 func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) { //nolint:gocritic // hugeParam: the request's Client
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
@@ -442,15 +424,19 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 }
 
 // PendingPasskeyBegin starts registering a passkey for the NextEnrol ticket
-// names, at c's page origin. Its refusals: enrolTicket's; passkeys off
+// names, at c's page origin. Its refusals: stepTicket's; no live NextEnrol
+// ticket listing passkey, access.ErrTokenInvalid; passkeys off
 // ErrPasskeysUnavailable; c's IP request limit; a user the ticket no longer
 // signs in, access.ErrTokenInvalid; the relying party's
 // *access.OriginError.
 func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, release, err := s.enrolTicket(ctx, ticket, c)
+	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
-	if err != nil {
+	switch {
+	case err != nil:
 		return PendingCeremony{}, err
+	case !enrolling(&entry, found, access.MethodPasskey):
+		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	set, on := r.passkeyOps()
 	if !on {
@@ -480,12 +466,13 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 }
 
 // PendingPasskeyFinish completes ceremonyID's pending sign-in by registering
-// the passkey in body: a MethodPassword session from the challenge's
-// issuance with issueRecoveryIn's code, or PendingTOTPFinish's Waiting
-// account or CredentialSet; a Recovered ticket spends its recovery as TOTP's
-// does. A plain c is access.ErrHTTPSRequired before the take; then
-// ceremonyTicket's refusals, enrolTicket's, draftSetupHolds', the limiter's, the registration's, the hasher's,
-// ErrDuplicateCredential and enrolAccountIn's (enrolAnswered's end the ticket).
+// the passkey in body, answering as PendingTOTPFinish does, a session's
+// AuthTime the challenge's issuance. A plain c is access.ErrHTTPSRequired
+// before the take; then ceremonyTicket's refusals; no live NextEnrol ticket
+// listing passkey for the ceremony's user, access.ErrTokenInvalid; passkeys
+// off ErrPasskeysUnavailable; draftSetupHolds', the limiter's, the
+// registration's, the hasher's, ErrDuplicateCredential and enrolAccountIn's
+// (enrolAnswered's end the ticket).
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
