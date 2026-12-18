@@ -75,8 +75,9 @@ func TestPasskeyCeremonies(t *testing.T) {
 		// WebAuthn L3 §5.1.9: the bare request dictionary; the page sets the
 		// mediation (Credential Management Level 1 §2.3.1).
 		var members map[string]json.RawMessage
-		if err := json.Unmarshal(pc.Options, &members); err != nil || members["challenge"] == nil || members["publicKey"] != nil || members["mediation"] != nil || len(pc.ID) != 64 {
-			t.Fatalf("ceremony %q options %s, want request options with no wrapper member and a 64-hex ID", pc.ID, pc.Options)
+		_, idErr := base64.RawURLEncoding.Strict().DecodeString(pc.ID)
+		if err := json.Unmarshal(pc.Options, &members); err != nil || members["challenge"] == nil || members["publicKey"] != nil || members["mediation"] != nil || idErr != nil {
+			t.Fatalf("ceremony %q options %s, want request options with no wrapper member and an unpadded base64url ID", pc.ID, pc.Options)
 		}
 		in, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
 		if err != nil {
@@ -215,12 +216,8 @@ func TestBeginRequestLimit(t *testing.T) {
 					t.Fatalf("begin %d = %v, want admitted", i+1, err)
 				}
 			}
-			before := account.PendingOf(p.svc).Len()
 			if err := begin(t.Context(), p, localClient); !errors.Is(err, ratelimit.ErrRefused) {
 				t.Errorf("third begin from one IP = %v, want *ratelimit.RefusedError", err)
-			}
-			if n := account.PendingOf(p.svc).Len(); n != before {
-				t.Errorf("pending ceremonies = %d, want %d: the refused begin grew the cache", n, before)
 			}
 			if err := begin(t.Context(), p, clientAt(1)); err != nil {
 				t.Errorf("a begin from another IP = %v, want admitted", err)

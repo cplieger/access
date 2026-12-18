@@ -106,7 +106,7 @@ const (
 // PendingCeremony is a begun WebAuthn ceremony, held by the service until
 // its finish call takes it.
 type PendingCeremony struct {
-	ID string // 256-bit random hex; the X-Auth-Ceremony value
+	ID string // opaque unpadded base64url, the X-Auth-Ceremony value: a sign-in's ceremony sealed, any other's 256 random bits in hex
 	// Options is the dictionary the browser's parse*OptionsFromJSON reads
 	// (WebAuthn L3 §5.1.8, §5.1.9): PublicKeyCredentialCreationOptionsJSON
 	// for a registration, PublicKeyCredentialRequestOptionsJSON for a sign-in

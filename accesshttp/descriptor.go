@@ -494,7 +494,7 @@ var opAnswers = map[string]answers{
 		with(access.CodeLastMethod, ReasonLastSecondFactor, account.ReasonOwnerNeedsBreakGlass),
 	"PasskeyLoginBegin": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable).
 		with(access.CodeOriginRefused, originReasons...),
-	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeInvalidCredentials, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
+	"PasskeyLoginFinish": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeInvalidCredentials, access.CodeAccountsUnavailable, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeUnknownCredential, access.CodeAssertionFailed),
 	"Logout":             none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable),
 	"AcceptInvitePassword": none(access.CodeHTTPSRequired, access.CodeRateLimited, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeBreachCheckUnavailable, access.CodeTokenInvalid, access.CodeSSOOnly).
 		open(access.CodeForbidden, ReasonNoUsableMethod, account.ReasonSingleOwner).

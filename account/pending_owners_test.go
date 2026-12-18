@@ -141,13 +141,12 @@ func TestPendingOwnedTables(t *testing.T) {
 }
 
 // TestPendingAnonymousTables checks the lists anyone can fill, which keep
-// their oldest-first bound and never refuse: passkey sign-in and
-// registration ceremonies, and registration drafts.
+// their oldest-first bound and never refuse: registration ceremonies and
+// registration drafts.
 func TestPendingAnonymousTables(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for name, purpose := range map[string]account.PendingPurpose{
-		"passkey_sign_in":    account.PurposeLogin,
 		"registration":       account.PurposeRegistration,
 		"registration_draft": account.PurposeRegistrationDraft,
 	} {
@@ -174,11 +173,11 @@ func TestPendingAnonymousTables(t *testing.T) {
 			owned[purpose] = mustPut(t, c, purpose, access.User{ID: 1}, t0)
 		}
 		for i := range 5 {
-			mustPut(t, c, account.PurposeLogin, access.User{}, t0.Add(time.Duration(i)*time.Second))
+			mustPut(t, c, account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second))
 		}
 		for purpose, id := range owned {
 			if !c.Peek(id, purpose, t0.Add(time.Minute)) {
-				t.Errorf("a flood of passkey sign-in begins evicted a purpose %d ceremony", purpose)
+				t.Errorf("a flood of registration begins evicted a purpose %d ceremony", purpose)
 			}
 		}
 	})
@@ -253,10 +252,10 @@ func TestPendingTicketCeremonies(t *testing.T) {
 				ticket := mustPut(t, c, account.PurposeSignIn, alice, t0)
 				ceremony, _ := c.PutOnTicket(ticket, purpose, alice, t0)
 				for i := range 5 {
-					mustPut(t, c, account.PurposeLogin, access.User{}, t0.Add(time.Duration(i)*time.Second))
+					mustPut(t, c, account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second))
 				}
 				if _, ok := c.Take(ceremony, purpose, t0.Add(time.Minute)); !ok {
-					t.Error("a flood of passkey sign-in begins evicted a ticket's ceremony")
+					t.Error("a flood of registration begins evicted a ticket's ceremony")
 				}
 			})
 			t.Run("lives_one_ceremony_timeout", func(t *testing.T) {

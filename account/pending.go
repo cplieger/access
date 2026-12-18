@@ -35,8 +35,7 @@ const (
 type pendingPurpose int
 
 const (
-	purposeLogin pendingPurpose = iota + 1
-	purposeAddPasskey
+	purposeAddPasskey pendingPurpose = iota + 1
 	purposeStepUp
 	purposeSignIn       // a pending sign-in of an existing user
 	purposeSecondFactor // a passkey assertion as a pending sign-in's second step
@@ -59,14 +58,14 @@ const (
 type pendingList int
 
 const (
-	// listCeremony is anonymous (passkey sign-in and registration begins), so
-	// it evicts its oldest; the per-IP Request limit bounds its rate.
-	listCeremony pendingList = iota
+	// listRegistration is anonymous (passkey registration begins), so it
+	// evicts its oldest; the per-IP Request limit bounds its rate.
+	listRegistration pendingList = iota
 	listOwnedCeremony
 	listSignIn
 	listEnrolment
 	listDraft
-	// listRegistrationDraft is anonymous, as listCeremony is.
+	// listRegistrationDraft is anonymous, as listRegistration is.
 	listRegistrationDraft
 	numLists
 )
@@ -83,8 +82,8 @@ func (p pendingPurpose) list() pendingList {
 		return listDraft
 	case purposeRegistrationDraft:
 		return listRegistrationDraft
-	default: // purposeLogin, purposeRegistration; a ticket's ceremony is in no list
-		return listCeremony
+	default: // purposeRegistration; a ticket's ceremony is in no list
+		return listRegistration
 	}
 }
 
@@ -122,7 +121,7 @@ type pending struct {
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
 	ticketID access.Secret
-	user     access.User // the ceremony's user, the ticket's user (a draft's has ID zero), or zero for a sign-in ceremony
+	user     access.User // the ceremony's user, or the ticket's user (a draft's has ID zero)
 	// sessionID is the session a session's own entry was begun on: a TOTP
 	// enrolment, adding a passkey or a passkey step-up.
 	sessionID string
@@ -195,7 +194,7 @@ type pendingCache struct {
 // newPendingCache bounds each ceremony list at maxCeremonies.
 func newPendingCache(maxCeremonies int) *pendingCache {
 	c := &pendingCache{byID: make(map[string]*pendingEntry), byOwner: make(map[owner]*pendingEntry), holds: make(map[owner]*pendingSlot)}
-	c.lists[listCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
+	c.lists[listRegistration] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
 	c.lists[listOwnedCeremony] = entryList{lifetime: access.PasskeyCeremonyTimeout, max: maxCeremonies}
 	c.lists[listSignIn] = entryList{lifetime: ticketLifetime, max: maxPendingSignIns}
 	c.lists[listEnrolment] = entryList{lifetime: ticketLifetime, max: maxEnrolments}

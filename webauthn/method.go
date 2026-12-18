@@ -46,9 +46,19 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 			options, st, err := rp.assertionOptions(origin, ceremonyReauthentication, u, creds, now)
 			return sealed(options, st, now, err)
 		},
-		BeginLogin: func(origin access.Origin, now time.Time) (json.RawMessage, wiring.Ceremony, error) {
+		BeginLogin: func(origin access.Origin, now time.Time) (json.RawMessage, []byte, error) {
 			options, st, err := rp.assertionOptions(origin, ceremonyLogin, nil, nil, now)
-			return sealed(options, st, now, err)
+			if err != nil {
+				return nil, nil, err
+			}
+			return encodeJSON(options), encodeLogin(st, now), nil
+		},
+		OpenLogin: func(state []byte, origin access.Origin) (wiring.Ceremony, error) {
+			st, issued, err := decodeLogin(state, rp, origin)
+			if err != nil {
+				return wiring.Ceremony{}, err
+			}
+			return wiring.SealCeremony(st, issued), nil
 		},
 		FinishRegistration: func(u *access.User, c wiring.Ceremony, response io.Reader, now time.Time) (cred access.PasskeyCredential, _ error) {
 			body, err := readResponse(response)

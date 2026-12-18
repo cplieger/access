@@ -144,6 +144,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.
 			"account.pendingEntry.id", "account.pendingCache.byID",
+			// The SHA-256 of a used sign-in ceremony's public state; a
+			// sign-in still needs the authenticator's signature.
+			"account.loginCeremonies.used", "account.usedLogin.key",
 			// A draft's or a setup ceremony's owner is the HashKey of the
 			// token it spends, which shows no more than the Hash.
 			"account.owner.token",

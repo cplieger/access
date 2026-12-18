@@ -319,6 +319,9 @@ func publicScenarios() map[scenarioKey]scenario {
 				}
 			})
 		}},
+		{"authLoginPasskeyFinish", access.CodeRateLimited}: {opts: with(passkeys, limited), arrange: func(t *testing.T, e *env) *http.Request {
+			return e.loginFinish(t, nil) // its begin spends the one request ipLimit allows
+		}},
 		{"authLoginPasskeyFinish", access.CodeAccountsUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.loginFinish(t, func(*accesstest.PasskeyDevice) { e.shutdown(t) })
 		}},

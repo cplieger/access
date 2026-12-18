@@ -16,9 +16,10 @@ import (
 )
 
 // TestBeginFloodBounded floods authLoginPasskeyBegin with concurrent
-// requests, then finishes every admitted ceremony with alice's passkey. A
-// begin the cache evicted answers auth_ceremony_invalid, so the ceremonies
-// that still sign in are what the cache held once the flood ended.
+// requests, then finishes every admitted ceremony with alice's passkey from
+// its own address. No begin voids another's ceremony, so no finish answers
+// auth_ceremony_invalid: a finish is refused only by its address's request
+// window, which the begins share, or by the full set of used ceremonies.
 func TestBeginFloodBounded(t *testing.T) {
 	t.Run("one_ip", func(t *testing.T) {
 		const limit, maxPending, flood = 6, 4, 64
@@ -27,7 +28,7 @@ func TestBeginFloodBounded(t *testing.T) {
 		if len(admitted) != limit || refused != flood-limit {
 			t.Fatalf("%d begins admitted and %d refused, want %d and %d", len(admitted), refused, limit, flood-limit)
 		}
-		e.requireLive(t, dev, admitted, maxPending)
+		e.requireFinishes(t, dev, admitted, 0)
 	})
 	t.Run("many_ips", func(t *testing.T) {
 		const maxPending, flood = 8, 200
@@ -36,7 +37,7 @@ func TestBeginFloodBounded(t *testing.T) {
 		if len(admitted) != flood || refused != 0 {
 			t.Fatalf("%d begins admitted and %d refused, want every one of %d admitted", len(admitted), refused, flood)
 		}
-		e.requireLive(t, dev, admitted, maxPending)
+		e.requireFinishes(t, dev, admitted, maxPending)
 	})
 }
 
@@ -104,31 +105,31 @@ func (e *env) floodBegins(t *testing.T, n int, remote func(int) string) (admitte
 	return admitted, refused
 }
 
-// requireLive finishes every admitted ceremony from its own address with
-// dev's assertion and requires exactly live of them to sign in, every
-// other one answering auth_ceremony_invalid.
-func (e *env) requireLive(t *testing.T, dev *accesstest.PasskeyDevice, admitted []begun, live int) {
+// requireFinishes finishes every admitted ceremony from its own address
+// with dev's assertion and requires exactly signIns of them to sign in,
+// every other one answering rate_limited.
+func (e *env) requireFinishes(t *testing.T, dev *accesstest.PasskeyDevice, admitted []begun, signIns int) {
 	t.Helper()
 	rt := e.route(t, "authLoginPasskeyFinish")
 	before := len(e.errs.all())
-	var signedIn, invalid int
+	var signedIn, refused int
 	for _, b := range admitted {
 		r := finish(rt, b.id, dev.Assert(b.options))
 		r.RemoteAddr = b.remote
 		switch w := do(rt, r); w.Code {
 		case http.StatusOK:
 			signedIn++
-		case http.StatusUnauthorized:
-			invalid++
+		case http.StatusTooManyRequests:
+			refused++
 		default:
-			t.Fatalf("finish of %s = %d, errors %+v, want 200 or 401", b.id, w.Code, e.errs.all()[before:])
+			t.Fatalf("finish of %s = %d, errors %+v, want 200 or 429", b.id, w.Code, e.errs.all()[before:])
 		}
 	}
-	if signedIn != live {
-		t.Errorf("%d of %d admitted ceremonies signed in, want MaxPending %d", signedIn, len(admitted), live)
+	if signedIn != signIns {
+		t.Errorf("%d of %d admitted ceremonies signed in, want %d", signedIn, len(admitted), signIns)
 	}
 	errs := e.errs.all()[before:]
-	if len(errs) != invalid || slices.ContainsFunc(errs, func(er access.Error) bool { return er.Code != access.CodeCeremonyInvalid }) {
-		t.Errorf("the ErrorWriter got %+v for %d refused finishes, want auth_ceremony_invalid each", errs, invalid)
+	if len(errs) != refused || slices.ContainsFunc(errs, func(er access.Error) bool { return er.Code != access.CodeRateLimited }) {
+		t.Errorf("the ErrorWriter got %+v for %d refused finishes, want rate_limited each", errs, refused)
 	}
 }

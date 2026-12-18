@@ -2006,6 +2006,13 @@
         "open": false
       },
       {
+        "code": "rate_limited",
+        "reasons": [
+          ""
+        ],
+        "open": false
+      },
+      {
         "code": "accounts_unavailable",
         "reasons": [
           ""

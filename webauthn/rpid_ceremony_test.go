@@ -88,14 +88,24 @@ func TestCeremonyKeepsRPID(t *testing.T) {
 		t.Parallel()
 		dev := device(t, origin)
 		cred := enrolUnder(t, before, r, origin, dev)
-		options, c, err := before.BeginLogin(origin, r.begun)
+		options, c, err := before.BeginReauthentication(r.alice, []access.PasskeyCredential{cred}, origin, r.begun)
 		if err != nil {
-			t.Fatalf("BeginLogin: %v", err)
+			t.Fatalf("BeginReauthentication: %v", err)
 		}
 		body := dev.Assert(renamed(t, options, after.ID, "rpId"))
 		f := &records{users: []*access.User{r.alice}, creds: map[int64][]access.PasskeyCredential{r.alice.ID: {cred}}}
 		if _, err := after.FinishAssertion(t.Context(), c, bytes.NewReader(body), f.find, r.begun); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("an assertion begun under %s finished under %s = %v, want access.ErrCeremonyInvalid", before.ID, after.ID, err)
+		}
+	})
+	t.Run("sign_in_state", func(t *testing.T) {
+		t.Parallel()
+		_, state, err := before.BeginLogin(origin, r.begun)
+		if err != nil {
+			t.Fatalf("BeginLogin: %v", err)
+		}
+		if _, err := after.OpenLogin(state, origin); !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("a sign-in begun under %s opened under %s = %v, want access.ErrCeremonyInvalid", before.ID, after.ID, err)
 		}
 	})
 	t.Run("same_id_rebuilt", func(t *testing.T) {

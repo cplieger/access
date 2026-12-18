@@ -696,7 +696,7 @@ func TestSweepPrunesPending(t *testing.T) {
 		f := newFixture(t, options{edit: withInterval})
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
 		cache := account.PendingOf(f.svc)
-		mustPut(t, cache, account.PurposeLogin, *u, time.Now())
+		mustPut(t, cache, account.PurposeRegistration, *u, time.Now())
 		time.Sleep(access.PasskeyCeremonyTimeout)
 		tick()
 		if n := cache.Len(); n != 0 {

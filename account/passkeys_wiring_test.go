@@ -333,7 +333,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 			}
 			assertion := dev.Assert(login.Options)
 			current.Store(build(t, tc.cfg))
-			_, err = p.svc.PasskeyLoginFinish(t.Context(), localClient, login.ID, bytes.NewReader(assertion))
+			_, err = p.svc.PasskeyLoginFinish(t.Context(), onPage(localClient, origin), login.ID, bytes.NewReader(assertion))
 			check(t, "assertion", err)
 		})
 	}

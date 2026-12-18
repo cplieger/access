@@ -216,7 +216,7 @@ func begins(t *testing.T, rp *RelyingParty, u *access.User, creds []access.Passk
 		"registration": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
 			return set.BeginRegistration(u, creds, o, now)
 		}),
-		"login": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) { return set.BeginLogin(o, now) }),
+		"login": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) { return beginLogin(t, set, o, now) }),
 		"reauthentication": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
 			return set.BeginReauthentication(u, creds, o, now)
 		}),

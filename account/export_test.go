@@ -244,7 +244,6 @@ type PendingCache struct{ c *pendingCache }
 type PendingPurpose = pendingPurpose
 
 const (
-	PurposeLogin             = purposeLogin
 	PurposeAddPasskey        = purposeAddPasskey
 	PurposeStepUp            = purposeStepUp
 	PurposeSignIn            = purposeSignIn
@@ -330,6 +329,9 @@ func (p PendingCache) Len() int {
 	defer p.c.mu.Unlock()
 	return len(p.c.byID)
 }
+
+// MaxSpentPerUser is one user's share of the used sign-in ceremonies.
+const MaxSpentPerUser = maxSpentPerUser
 
 // PendingOf is s's own cache.
 func PendingOf(s *Service) PendingCache { return PendingCache{s.pending} }

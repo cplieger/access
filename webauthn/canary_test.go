@@ -92,7 +92,7 @@ func TestFinishRefusalsAreMarked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginRegistration = %v", err)
 	}
-	_, loginCer, err := set.BeginLogin(origin, now)
+	_, loginCer, err := beginLogin(t, set, origin, now)
 	if err != nil {
 		t.Fatalf("BeginLogin = %v", err)
 	}

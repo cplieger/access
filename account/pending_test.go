@@ -28,7 +28,7 @@ func TestPendingCache(t *testing.T) {
 	t.Run("ids", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(10)
-		a, b := mustPut(t, c, account.PurposeLogin, user(1), t0), mustPut(t, c, account.PurposeLogin, user(2), t0)
+		a, b := mustPut(t, c, account.PurposeRegistration, user(1), t0), mustPut(t, c, account.PurposeRegistration, user(2), t0)
 		for _, id := range []string{a, b} {
 			if raw, err := hex.DecodeString(id); err != nil || len(raw) != 32 {
 				t.Errorf("ID %q is not 256 bits of hex", id)
@@ -66,21 +66,21 @@ func TestPendingCache(t *testing.T) {
 	t.Run("expiry_at_take", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(10)
-		early := mustPut(t, c, account.PurposeLogin, user(1), t0)
-		late := mustPut(t, c, account.PurposeLogin, user(2), t0)
-		if _, ok := c.Take(early, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout-time.Nanosecond)); !ok {
+		early := mustPut(t, c, account.PurposeRegistration, user(1), t0)
+		late := mustPut(t, c, account.PurposeRegistration, user(2), t0)
+		if _, ok := c.Take(early, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout-time.Nanosecond)); !ok {
 			t.Error("Take just before the ceremony timeout failed")
 		}
-		if _, ok := c.Take(late, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout)); ok {
+		if _, ok := c.Take(late, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)); ok {
 			t.Error("Take at the ceremony timeout succeeded")
 		}
 	})
 	t.Run("expiry_at_insert", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(10)
-		mustPut(t, c, account.PurposeLogin, user(1), t0)
-		mustPut(t, c, account.PurposeLogin, user(2), t0.Add(time.Minute))
-		mustPut(t, c, account.PurposeLogin, user(3), t0.Add(access.PasskeyCeremonyTimeout))
+		mustPut(t, c, account.PurposeRegistration, user(1), t0)
+		mustPut(t, c, account.PurposeRegistration, user(2), t0.Add(time.Minute))
+		mustPut(t, c, account.PurposeRegistration, user(3), t0.Add(access.PasskeyCeremonyTimeout))
 		if n := c.Len(); n != 2 {
 			t.Errorf("entries after a put at the first one's expiry = %d, want 2", n)
 		}
@@ -94,13 +94,13 @@ func TestPendingCache(t *testing.T) {
 		c := account.NewPendingCache(3)
 		ids := make([]string, 5)
 		for i := range ids {
-			ids[i] = mustPut(t, c, account.PurposeLogin, user(int64(i)), t0.Add(time.Duration(i)*time.Second))
+			ids[i] = mustPut(t, c, account.PurposeRegistration, user(int64(i)), t0.Add(time.Duration(i)*time.Second))
 			if n := c.Len(); n > 3 {
 				t.Fatalf("entries = %d, above the bound 3", n)
 			}
 		}
 		for i, id := range ids {
-			_, ok := c.Take(id, account.PurposeLogin, t0.Add(5*time.Second))
+			_, ok := c.Take(id, account.PurposeRegistration, t0.Add(5*time.Second))
 			if want := i >= 2; ok != want {
 				t.Errorf("entry %d present = %t, want %t: the oldest go first", i, ok, want)
 			}
@@ -111,14 +111,14 @@ func TestPendingCache(t *testing.T) {
 		f := newFixture(t, options{edit: func(c *account.Config) { c.MaxPending = 2 }})
 		c := account.PendingOf(f.svc)
 		for i := range 4 {
-			mustPut(t, c, account.PurposeLogin, user(int64(i)), time.Now())
+			mustPut(t, c, account.PurposeRegistration, user(int64(i)), time.Now())
 		}
 		if n := c.Len(); n != 2 {
 			t.Errorf("a Service with MaxPending 2 holds %d entries", n)
 		}
 		d := account.PendingOf(newFixture(t, options{}).svc)
 		for i := range 10001 {
-			mustPut(t, d, account.PurposeLogin, user(int64(i)), t0)
+			mustPut(t, d, account.PurposeRegistration, user(int64(i)), t0)
 		}
 		if n := d.Len(); n != 10000 {
 			t.Errorf("the default MaxPending holds %d entries, want 10000", n)
@@ -134,14 +134,14 @@ func TestPendingCacheConcurrent(t *testing.T) {
 		c := account.NewPendingCache(1000)
 		ids := make([]string, 200)
 		for i := range ids {
-			ids[i] = mustPut(t, c, account.PurposeLogin, access.User{ID: int64(i)}, t0)
+			ids[i] = mustPut(t, c, account.PurposeRegistration, access.User{ID: int64(i)}, t0)
 		}
 		var taken [200]atomic.Int32
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
 				for i, id := range ids {
-					if _, ok := c.Take(id, account.PurposeLogin, t0); ok {
+					if _, ok := c.Take(id, account.PurposeRegistration, t0); ok {
 						taken[i].Add(1)
 					}
 				}
@@ -162,12 +162,12 @@ func TestPendingCacheConcurrent(t *testing.T) {
 		for g := range 16 {
 			wg.Go(func() {
 				for i := range 500 {
-					id, _ := c.Put(account.PurposeLogin, access.User{ID: int64(g*1000 + i)}, t0)
+					id, _ := c.Put(account.PurposeRegistration, access.User{ID: int64(g*1000 + i)}, t0)
 					if c.Len() > 100 {
 						over.Store(true)
 					}
 					if i%3 == 0 {
-						c.Take(id, account.PurposeLogin, t0)
+						c.Take(id, account.PurposeRegistration, t0)
 					}
 				}
 			})
@@ -191,7 +191,7 @@ func TestPendingCacheLists(t *testing.T) {
 		c := account.NewPendingCache(2)
 		signIn := mustPut(t, c, account.PurposeSignIn, user(1), t0)
 		for i := range 5 {
-			mustPut(t, c, account.PurposeLogin, user(0), t0.Add(time.Duration(i)*time.Second))
+			mustPut(t, c, account.PurposeRegistration, user(0), t0.Add(time.Duration(i)*time.Second))
 		}
 		if _, ok := c.Take(signIn, account.PurposeSignIn, t0.Add(time.Minute)); !ok {
 			t.Error("a flood of ceremonies evicted a pending sign-in")
@@ -200,10 +200,10 @@ func TestPendingCacheLists(t *testing.T) {
 	t.Run("lifetimes", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(10)
-		ceremony := mustPut(t, c, account.PurposeLogin, user(0), t0)
+		ceremony := mustPut(t, c, account.PurposeRegistration, user(0), t0)
 		late := mustPut(t, c, account.PurposeSignIn, user(1), t0)
 		early := mustPut(t, c, account.PurposeSignIn, user(2), t0)
-		if _, ok := c.Take(ceremony, account.PurposeLogin, t0.Add(access.PasskeyCeremonyTimeout)); ok {
+		if _, ok := c.Take(ceremony, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)); ok {
 			t.Error("a ceremony outlived PasskeyCeremonyTimeout")
 		}
 		if _, ok := c.Take(early, account.PurposeSignIn, t0.Add(10*time.Minute-time.Nanosecond)); !ok {

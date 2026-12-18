@@ -266,7 +266,7 @@ func TestRequestOptions_WebAuthn5_5_members(t *testing.T) {
 	}{
 		{
 			name:  "login",
-			begin: func() (json.RawMessage, wiring.Ceremony, error) { return set.BeginLogin(exampleOrigin(t), now) },
+			begin: func() (json.RawMessage, wiring.Ceremony, error) { return beginLogin(t, set, exampleOrigin(t), now) },
 			want:  `{` + common + `}`,
 		},
 		{

@@ -1,0 +1,210 @@
+package account_test
+
+import (
+	"bytes"
+	"errors"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
+)
+
+// frozenPK is newPK whose Service clock reads at, which starts just after
+// the wall clock, so a session the fixture signs in on it is recent, with
+// edit applied to its Config.
+func frozenPK(t *testing.T, edit func(*account.Config)) (*pkFixture, *atomic.Pointer[time.Time]) {
+	t.Helper()
+	at := &atomic.Pointer[time.Time]{}
+	t0 := time.Now().Add(time.Second)
+	at.Store(&t0)
+	p := newPK(t, pwOptions{edit: func(c *account.Config) {
+		c.Now = func() time.Time { return *at.Load() }
+		if edit != nil {
+			edit(c)
+		}
+	}})
+	return p, at
+}
+
+// passkeyHolder is name's password account with dev enrolled as its one
+// passkey.
+func passkeyHolder(t *testing.T, p *pkFixture, name string) (*access.User, *accesstest.PasskeyDevice) {
+	t.Helper()
+	u := passwordUser(t, p.mem, p.hasher, name, goodPassword)
+	dev := accesstest.NewPasskeyDevice(t)
+	p.enrol(t, u, dev)
+	return u, dev
+}
+
+// TestSealedLoginCeremony checks that a sealed sign-in ceremony is used once,
+// by its first verified assertion (WebAuthn L3 §13.4.3), and that only a
+// verified use is kept.
+func TestSealedLoginCeremony(t *testing.T) {
+	t.Parallel()
+	t.Run("a_refused_assertion_leaves_it_open", func(t *testing.T) {
+		t.Parallel()
+		p := newPK(t, pwOptions{})
+		alice, dev := passkeyHolder(t, p, "alice")
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		stranger := accesstest.NewPasskeyDevice(t)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(stranger.Assert(pc.Options))); err == nil || errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Fatalf("finish with an unregistered passkey = %v, want the assertion refused", err)
+		}
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("finish with alice's passkey after the refusal = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
+	t.Run("a_finish_at_another_origin_is_refused", func(t *testing.T) {
+		t.Parallel()
+		p := newPK(t, pwOptions{})
+		alice, dev := passkeyHolder(t, p, "alice")
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		body := dev.Assert(pc.Options)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), onPage(localClient, rejectedOrigin(t)), pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("finish from another page origin = %v, want ErrCeremonyInvalid", err)
+		}
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("finish from the begin's page origin after the refusal = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
+	t.Run("concurrent_replays_sign_in_once", func(t *testing.T) {
+		t.Parallel()
+		p := newPK(t, pwOptions{})
+		alice, dev := passkeyHolder(t, p, "alice")
+		before := len(sessionsOf(t, p.mem, alice.ID))
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		body := dev.Assert(pc.Options)
+		const replays = 8
+		errs := make([]error, replays)
+		var wg sync.WaitGroup
+		for i := range replays {
+			wg.Go(func() {
+				_, errs[i] = p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
+			})
+		}
+		wg.Wait()
+		signedIn := 0
+		for i, err := range errs {
+			switch {
+			case err == nil:
+				signedIn++
+			case !errors.Is(err, access.ErrCeremonyInvalid):
+				t.Errorf("replay %d = %v, want a sign-in or ErrCeremonyInvalid", i, err)
+			}
+		}
+		if after := len(sessionsOf(t, p.mem, alice.ID)); signedIn != 1 || after != before+1 {
+			t.Errorf("%d replays signed in %d times and left %d sessions, want once and %d", replays, signedIn, after, before+1)
+		}
+	})
+	t.Run("an_altered_id_does_not_open", func(t *testing.T) {
+		t.Parallel()
+		p := newPK(t, pwOptions{})
+		_, dev := passkeyHolder(t, p, "alice")
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		last := byte('A')
+		if pc.ID[len(pc.ID)-1] == last {
+			last = 'B'
+		}
+		for name, id := range map[string]string{"altered": pc.ID[:len(pc.ID)-1] + string(last), "cut": pc.ID[:len(pc.ID)-4]} {
+			if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(dev.Assert(pc.Options))); !errors.Is(err, access.ErrCeremonyInvalid) {
+				t.Errorf("finish of the %s ID = %v, want ErrCeremonyInvalid", name, err)
+			}
+		}
+	})
+	t.Run("another_service_cannot_open_it", func(t *testing.T) {
+		t.Parallel()
+		p := newPK(t, pwOptions{})
+		_, dev := passkeyHolder(t, p, "alice")
+		pc, err := newPK(t, pwOptions{}).svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("finish of another Service's ceremony = %v, want ErrCeremonyInvalid", err)
+		}
+	})
+	t.Run("it_opens_across_a_key_change", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, nil)
+		alice, dev := passkeyHolder(t, p, "alice")
+		t0 := *at.Load()
+		if _, err := p.svc.PasskeyLoginBegin(t.Context(), localClient); err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		late := t0.Add(access.PasskeyCeremonyTimeout - time.Minute)
+		at.Store(&late)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		next := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
+		at.Store(&next)
+		if _, err := p.svc.PasskeyLoginBegin(t.Context(), localClient); err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("finish of a ceremony sealed before a later begin's key = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
+	t.Run("a_full_set_refuses_until_its_earliest_use_drops", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, func(c *account.Config) { c.MaxPending = 2 })
+		alice, dev := passkeyHolder(t, p, "alice")
+		t0 := *at.Load()
+		for i := range 2 {
+			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
+				t.Fatalf("sign-in %d = %v", i+1, err)
+			}
+		}
+		later := t0.Add(time.Minute)
+		at.Store(&later)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		body := dev.Assert(pc.Options)
+		_, err = p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
+		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.RetryAfter != access.PasskeyCeremonyTimeout-time.Minute {
+			t.Fatalf("a third use while two are kept = %v, want a *ratelimit.RefusedError retrying in %s", err, access.PasskeyCeremonyTimeout-time.Minute)
+		}
+		dropped := t0.Add(access.PasskeyCeremonyTimeout)
+		at.Store(&dropped)
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("the refused ceremony's finish once the first uses dropped = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
+	t.Run("one_user_fills_only_its_share", func(t *testing.T) {
+		t.Parallel()
+		p, _ := frozenPK(t, nil)
+		_, dev := passkeyHolder(t, p, "alice")
+		bob, bobDev := passkeyHolder(t, p, "bob")
+		for i := range account.MaxSpentPerUser {
+			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
+				t.Fatalf("alice's sign-in %d = %v", i+1, err)
+			}
+		}
+		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, ratelimit.ErrRefused) {
+			t.Errorf("alice's sign-in past her share = %v, want a *ratelimit.RefusedError", err)
+		}
+		if out, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil || out.User == nil || out.User.ID != bob.ID {
+			t.Errorf("bob's sign-in beside alice's full share = %+v, %v; want bob signed in", out.User, err)
+		}
+	})
+}
