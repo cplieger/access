@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
@@ -259,6 +260,18 @@ func (c *loginCase) assert(t testing.TB, body []byte) (wiring.PasskeyAssertion, 
 	return c.rp.assert(t.Context(), c.st, body, c.finder.find, c.now)
 }
 
+// wantMarked checks that the case's assertion, finished as account finishes
+// one, answers an error marked as the response's refusal exactly when want
+// is no backend fault.
+func (c *loginCase) wantMarked(t *testing.T, want error) {
+	t.Helper()
+	_, err := c.rp.ops().FinishAssertion(t.Context(), wiring.SealCeremony(c.st, c.now), bytes.NewReader(c.body(t)), c.finder.find, c.now)
+	_, marked := errors.AsType[*ceremonyfail.Error](err)
+	if refusal := !errors.Is(want, access.ErrAuthBackend); !errors.Is(err, want) || marked != refusal {
+		t.Errorf("FinishAssertion = %v, marked as the response's refusal: %t; want %v, marked: %t", err, marked, want, refusal)
+	}
+}
+
 func wantNoLogin(t *testing.T, a wiring.PasskeyAssertion, err, want error) {
 	t.Helper()
 	if !errors.Is(err, want) {
@@ -381,9 +394,10 @@ func TestAssert_WebAuthn7_2_response(t *testing.T) {
 // TestAssert_WebAuthn7_2_identification checks §7.2's identification step
 // for a user not identified before the ceremony: userHandle is required, and
 // the account it names must hold a credential record whose id is rawId;
-// anything else is access.ErrUnknownCredential, and a finder failure is
-// access.ErrAuthBackend. The finder's answer is checked against the handle
-// and rawId it was asked for.
+// anything else is access.ErrUnknownCredential. A finder failure, and a
+// found answer for no account or for another account or record than the
+// handle and rawId it was asked for, are access.ErrAuthBackend, which a
+// finish does not mark as the response's refusal.
 func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 	t.Parallel()
 	errStore := errors.New("store down")
@@ -411,6 +425,7 @@ func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 			c.edit(lc)
 			a, err := lc.finish(t)
 			wantNoLogin(t, a, err, c.want)
+			lc.wantMarked(t, c.want)
 			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(c.want, errFinderAnswer) && !errors.Is(err, errStore) {
 				t.Errorf("finish = %v, want it to wrap the finder's error", err)
 			}
@@ -633,6 +648,7 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 			if _, err := lc.finish(t); !errors.Is(err, access.ErrAuthBackend) {
 				t.Errorf("finish over a stored key that does not parse = %v, want access.ErrAuthBackend: the record is the store's, not the response's", err)
 			}
+			lc.wantMarked(t, access.ErrAuthBackend)
 		})
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
 			t.Parallel()

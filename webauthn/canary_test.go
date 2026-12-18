@@ -104,7 +104,7 @@ func TestFinishRefusalsAreMarked(t *testing.T) {
 		name    string
 		refusal bool
 	}{
-		{name: "malformed", body: func() io.Reader { return strings.NewReader("{}") }, reg: regCer, login: loginCer, refusal: true},
+		{name: "malformed", body: func() io.Reader { return strings.NewReader("{") }, reg: regCer, login: loginCer, is: errResponseJSON, refusal: true},
 		{name: "too_large", body: func() io.Reader { return strings.NewReader(strings.Repeat("a", access.MaxPasskeyResponseBytes+1)) }, reg: regCer, login: loginCer, is: access.ErrPasskeyResponseTooLarge, refusal: true},
 		{name: "not_sealed_here", body: func() io.Reader { return strings.NewReader("{}") }, refusal: true},
 		{name: "unread", body: func() io.Reader { return canaryReader{errors.New("cut")} }, reg: regCer, login: loginCer},

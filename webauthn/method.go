@@ -3,6 +3,7 @@ package webauthn
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"time"
 
@@ -56,7 +57,7 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 			}
 			rec, err := rp.register(opened(c), u, body, now)
 			if err != nil {
-				return cred, ceremonyfail.Wrap(err)
+				return cred, refusal(err)
 			}
 			return *rec, nil
 		},
@@ -66,7 +67,7 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 				return a, err
 			}
 			a, err = rp.assert(ctx, opened(c), body, find, now)
-			return a, ceremonyfail.Wrap(err)
+			return a, refusal(err)
 		},
 		Name:       passkeyFriendlyName,
 		Algorithms: cose.Offered(),
@@ -74,6 +75,17 @@ func (rp *RelyingParty) ops() wiring.PasskeyOps {
 			return encodeJSON(signals(rp.id, u, creds))
 		},
 	}
+}
+
+// refusal marks err, a finish's error, as the response's refusal
+// (ceremonyfail), unless it is access.ErrAuthBackend: a lookup that failed
+// or broke its contract, or a stored key that no longer parses, is a fault
+// of the store, not of the response.
+func refusal(err error) error {
+	if errors.Is(err, access.ErrAuthBackend) {
+		return err
+	}
+	return ceremonyfail.Wrap(err)
 }
 
 // opened is c's state, nil for a ceremony this engine did not seal, which
