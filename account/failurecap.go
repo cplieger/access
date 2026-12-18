@@ -33,11 +33,13 @@ type hashPermit interface {
 type hasherOf struct{ *access.Hasher }
 
 func (h hasherOf) Reserve(ctx context.Context) (hashPermit, error) {
-	return permitOf(h.Hasher.Reserve(ctx))
+	p, err := h.Hasher.Reserve(ctx)
+	return permitOf(p, err)
 }
 
 func (h hasherOf) ReserveAnonymous(ctx context.Context) (hashPermit, error) {
-	return permitOf(h.Hasher.ReserveAnonymous(ctx))
+	p, err := h.Hasher.ReserveAnonymous(ctx)
+	return permitOf(p, err)
 }
 
 // permitOf is a reservation's answer as a hashPermit: on an error, a nil
