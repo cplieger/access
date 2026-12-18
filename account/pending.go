@@ -244,10 +244,9 @@ func newEntry(purpose pendingPurpose, v pending, now time.Time, lifetime time.Du
 	return e
 }
 
-// linkLocked adds e to its list in expiry order, after every entry that
-// expires no later: an entry put with an earlier now than the tail's goes
-// before it, so the head stays the earliest expiry that pruning and a
-// refusal's retry read.
+// linkLocked adds e to its list after every entry that expires no later,
+// keeping e's own expiry: pruning and a full list's refusal read the head
+// as the list's earliest expiry.
 func (c *pendingCache) linkLocked(e *pendingEntry) {
 	list := &c.lists[e.purpose.list()]
 	if e.owned {

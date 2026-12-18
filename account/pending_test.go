@@ -94,15 +94,31 @@ func TestPendingCache(t *testing.T) {
 	t.Run("out_of_order_puts_keep_their_expiry", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(10)
-		late := mustPut(t, c, account.PurposeRegistration, user(1), t0.Add(time.Second))
+		late := mustPut(t, c, account.PurposeRegistration, user(1), t0.Add(2*time.Second))
 		early := mustPut(t, c, account.PurposeRegistration, user(2), t0)
+		middle := mustPut(t, c, account.PurposeRegistration, user(3), t0.Add(time.Second))
 		if !c.Peek(early, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout-time.Nanosecond)) || c.Peek(early, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)) {
 			t.Error("an entry put after a later one did not expire one ceremony timeout after its own put")
 		}
-		c.Prune(t0.Add(access.PasskeyCeremonyTimeout))
-		if n := c.Len(); n != 1 || !c.Peek(late, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)) {
-			t.Errorf("entries after a prune at the earlier expiry = %d, want only the later entry", n)
+		if _, ok := c.Take(late, account.PurposeRegistration, t0); !ok {
+			t.Fatal("Take of the latest entry failed")
 		}
+		c.Prune(t0.Add(access.PasskeyCeremonyTimeout))
+		if n := c.Len(); n != 1 || !c.Peek(middle, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)) {
+			t.Errorf("entries after the latest was taken and a prune at the earliest expiry = %d, want only the middle one", n)
+		}
+		c.Prune(t0.Add(access.PasskeyCeremonyTimeout + time.Second))
+		if n := c.Len(); n != 0 {
+			t.Errorf("entries after a prune at the last expiry = %d, want none", n)
+		}
+	})
+	t.Run("a_full_list_retries_at_its_earliest_expiry", func(t *testing.T) {
+		t.Parallel()
+		c := account.NewPendingCache(2)
+		mustPut(t, c, account.PurposeRegistration, user(1), t0.Add(time.Second))
+		mustPut(t, c, account.PurposeRegistration, user(2), t0)
+		_, err := c.Put(account.PurposeRegistration, user(3), t0.Add(2*time.Second))
+		requireFull(t, err, t0, t0.Add(2*time.Second), access.PasskeyCeremonyTimeout)
 	})
 	t.Run("refuses_at_max", func(t *testing.T) {
 		t.Parallel()
