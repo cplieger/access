@@ -3,6 +3,7 @@ package ratelimit
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -196,41 +197,134 @@ func TestTrustedIsAttemptsContext(t *testing.T) {
 	}
 }
 
-// TestSameDevice checks that a device cookie matches another seal of its own
-// device for its own account, and nothing else: a sign-in's later step
-// trusts a refreshed cookie of step 1's device, and no other cookie.
-func TestSameDevice(t *testing.T) {
+// TestAttemptBinding checks a later step's trust under its first step's
+// Binding: a trusted binding trusts only a cookie, opening now, of its user
+// and device, a fresh seal included, under that user's account; an
+// untrusted one trusts no cookie; the zero Binding keeps a first step's
+// rule. Each row checks which bucket the reservation charged.
+func TestAttemptBinding(t *testing.T) {
 	t.Parallel()
 	alice, bob := UserKey(1), UserKey(2)
-	l, clk := newTest(t, testConfig())
-	x := l.DeviceCookie(alice, access.Secret{})
-	refreshed := l.DeviceCookie(alice, x)
-	if refreshed.Reveal() == x.Reveal() {
-		t.Fatal("DeviceCookie returned the presented cookie, want a fresh seal")
-	}
+	ip := ipOf("192.0.2.1")
 	for _, tc := range []struct {
-		name               string
-		acct               Account
-		trusted, presented access.Secret
-		advance            time.Duration
-		want               bool
+		// step1 is the first step's cookie and account; the binding is that
+		// reservation's. later answers the later step's cookie and account.
+		step1   func(l *Limiter) (access.Secret, Account)
+		later   func(t *testing.T, l *Limiter, x access.Secret) (access.Secret, Account)
+		zero    bool          // the later step passes the zero Binding
+		advance time.Duration // before later
+		after   time.Duration // after later, before the later step's Attempt
+		name    string
+		want    bool
 	}{
-		{name: "the same cookie", acct: alice, trusted: x, presented: x, want: true},
-		{name: "a fresh seal of the same device", acct: alice, trusted: x, presented: refreshed, want: true},
-		{name: "another device of the account", acct: alice, trusted: x, presented: l.DeviceCookie(alice, access.Secret{})},
-		{name: "another account's cookie", acct: alice, trusted: x, presented: l.DeviceCookie(bob, access.Secret{})},
-		{name: "another account", acct: bob, trusted: x, presented: x},
-		{name: "no trusted cookie", acct: alice, presented: x},
-		{name: "no presented cookie", acct: alice, trusted: x},
-		{name: "not a cookie", acct: alice, trusted: access.NewSecret("not-a-cookie"), presented: access.NewSecret("not-a-cookie")},
-		{name: "a name key", acct: NameKey("alice"), trusted: x, presented: x},
-		{name: "expired", acct: alice, trusted: x, presented: refreshed, advance: deviceLifetime},
+		{name: "a fresh seal of the bound device", want: true, step1: aliceCookie, later: func(_ *testing.T, l *Limiter, x access.Secret) (access.Secret, Account) {
+			return l.DeviceCookie(alice, x), alice
+		}},
+		{name: "the very cookie step 1 presented", want: true, step1: aliceCookie, later: func(_ *testing.T, _ *Limiter, x access.Secret) (access.Secret, Account) { return x, alice }},
+		{name: "another device of the user", step1: aliceCookie, later: func(_ *testing.T, l *Limiter, _ access.Secret) (access.Secret, Account) {
+			return l.DeviceCookie(alice, access.Secret{}), alice
+		}},
+		{name: "another user's cookie of the bound device ID, under the bound account", step1: aliceCookie, later: func(t *testing.T, l *Limiter, x access.Secret) (access.Secret, Account) {
+			return bobSealOf(t, l, x), alice
+		}},
+		{name: "another user's cookie of the bound device ID, under that user's account", step1: aliceCookie, later: func(t *testing.T, l *Limiter, x access.Secret) (access.Secret, Account) {
+			return bobSealOf(t, l, x), bob
+		}},
+		{name: "the bound cookie under another account", step1: aliceCookie, later: func(_ *testing.T, _ *Limiter, x access.Secret) (access.Secret, Account) { return x, bob }},
+		{name: "a fresh seal once step 1's seal expired", want: true, step1: aliceCookie, advance: deviceLifetime - time.Minute, after: 2 * time.Minute, later: func(_ *testing.T, l *Limiter, x access.Secret) (access.Secret, Account) {
+			return l.DeviceCookie(alice, x), alice
+		}},
+		{name: "the presented seal expired", step1: aliceCookie, advance: deviceLifetime, later: func(_ *testing.T, _ *Limiter, x access.Secret) (access.Secret, Account) { return x, alice }},
+		{name: "an untrusted binding with a valid cookie of the account", step1: func(*Limiter) (access.Secret, Account) { return access.Secret{}, alice }, later: func(_ *testing.T, l *Limiter, _ access.Secret) (access.Secret, Account) {
+			return l.DeviceCookie(alice, access.Secret{}), alice
+		}},
+		{name: "bound, no cookie", step1: aliceCookie, later: func(*testing.T, *Limiter, access.Secret) (access.Secret, Account) { return access.Secret{}, alice }},
+		{name: "bound, a cookie that does not open", step1: aliceCookie, later: func(*testing.T, *Limiter, access.Secret) (access.Secret, Account) {
+			return access.NewSecret("not-a-cookie"), alice
+		}},
+		{name: "bound, a name key", step1: aliceCookie, later: func(_ *testing.T, _ *Limiter, x access.Secret) (access.Secret, Account) { return x, NameKey("alice") }},
+		{name: "the zero binding trusts a valid cookie of the account", want: true, zero: true, step1: func(*Limiter) (access.Secret, Account) { return access.Secret{}, alice }, later: func(_ *testing.T, l *Limiter, _ access.Secret) (access.Secret, Account) {
+			return l.DeviceCookie(alice, access.Secret{}), alice
+		}},
 	} {
-		clk.advance(tc.advance)
-		if got := l.SameDevice(tc.acct, tc.trusted, tc.presented); got != tc.want {
-			t.Errorf("%s: SameDevice = %t, want %t", tc.name, got, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			l, clk := newTest(t, testConfig())
+			x, acct := tc.step1(l)
+			first := admit(t, l, Attempt{IP: ip, Account: acct, Device: x})
+			first.Cancel()
+			binding := first.Binding()
+			if binding == (Binding{}) || binding.Trusted() != first.Trusted() {
+				t.Fatalf("step 1's Binding = %+v, want set and trusted exactly as its reservation (%t)", binding, first.Trusted())
+			}
+			if tc.zero {
+				binding = Binding{}
+			}
+			clk.advance(tc.advance)
+			cookie, acct := tc.later(t, l, x)
+			clk.advance(tc.after)
+			r := admit(t, l, Attempt{IP: ip, Account: acct, Device: cookie, Binding: binding})
+			defer r.Cancel()
+			if r.Trusted() != tc.want || chargedDevice(l, r) != tc.want || chargedAccount(l, r) == tc.want {
+				t.Errorf("later step trusted %t, device bucket %t, account bucket %t; want trusted %t", r.Trusted(), chargedDevice(l, r), chargedAccount(l, r), tc.want)
+			}
+		})
 	}
+}
+
+// TestBoundFailureCountsInItsDevice checks that a later step's failure
+// under a trusted binding counts in the bound device's bucket: with a
+// one-entry device limit, that device is then refused, and another device
+// of the user keeps its allowance.
+func TestBoundFailureCountsInItsDevice(t *testing.T) {
+	t.Parallel()
+	cfg := testConfig()
+	cfg.Device = Rate{Limit: 1, Window: time.Hour}
+	l, _ := newTest(t, cfg)
+	alice, ip := UserKey(1), ipOf("192.0.2.1")
+	x := l.DeviceCookie(alice, access.Secret{})
+	first := admit(t, l, Attempt{IP: ip, Account: alice, Device: x})
+	first.Cancel()
+	admit(t, l, Attempt{IP: ip, Account: alice, Device: l.DeviceCookie(alice, x), Binding: first.Binding()}).Fail()
+	if ref := refuse(t, l, Attempt{IP: ip, Account: alice, Device: x}); ref.Dimension != "device" {
+		t.Errorf("the bound device after its failure = %+v, want refused in its device bucket", ref)
+	}
+	other := admit(t, l, Attempt{IP: ip, Account: alice, Device: l.DeviceCookie(alice, access.Secret{})})
+	defer other.Cancel()
+	if !other.Trusted() {
+		t.Error("another device of the user lost its trust")
+	}
+}
+
+// aliceCookie is a first step from a fresh device of user 1.
+func aliceCookie(l *Limiter) (access.Secret, Account) {
+	return l.DeviceCookie(UserKey(1), access.Secret{}), UserKey(1)
+}
+
+// bobSealOf is a cookie of user 2 that seals the device ID x seals.
+func bobSealOf(t *testing.T, l *Limiter, x access.Secret) access.Secret {
+	t.Helper()
+	_, id, ok := l.openCookie(x, l.now())
+	if !ok {
+		t.Fatal("the bound cookie does not open")
+	}
+	return l.sealDevice(UserKey(2), id, l.now())
+}
+
+// chargedDevice and chargedAccount report whether r holds an entry in its
+// device bucket or its account's untrusted bucket.
+func chargedDevice(l *Limiter, r *Reservation) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.device.windows[r.deviceKey()]
+	return w != nil && slices.ContainsFunc(w.entries, func(e entry) bool { return e.id == r.id })
+}
+
+func chargedAccount(l *Limiter, r *Reservation) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.account.windows[r.account]
+	return w != nil && slices.ContainsFunc(w.entries, func(e entry) bool { return e.id == r.id })
 }
 
 // TestDevicePayload pins the sealed format: the user ID, the device ID,

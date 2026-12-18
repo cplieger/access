@@ -26,8 +26,8 @@ func setupDraft(t *testing.T, f *sfFixture, c account.Client, in account.SetupPa
 	out, err := f.svc.SetupWithPassword(t.Context(), c, in)
 	p := pending(t, out, err, account.NextEnrol, methods...)
 	got, ok := account.TicketOf(f.svc, p.Ticket)
-	if !ok || got.Draft != account.ViaSetup || got.UserID != 0 || got.Username != canonicalOf(t, in.Username) {
-		t.Fatalf("the ticket = %+v, %t; want setup's draft of %q with no user", got, ok, in.Username)
+	if !ok || got.Draft != account.ViaSetup || got.UserID != 0 || got.Username != canonicalOf(t, in.Username) || !got.Bound || got.Trusted {
+		t.Fatalf("the ticket = %+v, %t; want setup's untrusted draft of %q with no user", got, ok, in.Username)
 	}
 	return p.Ticket
 }
@@ -250,8 +250,8 @@ func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken) access.Sec
 	t.Helper()
 	out, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 	p := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
-	if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaInvite || got.UserID != 0 {
-		t.Fatalf("the ticket = %+v, %t; want an invite's draft with no user", got, ok)
+	if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaInvite || got.UserID != 0 || !got.Bound || got.Trusted {
+		t.Fatalf("the ticket = %+v, %t; want an invite's untrusted draft with no user", got, ok)
 	}
 	return p.Ticket
 }

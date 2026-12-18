@@ -1,12 +1,14 @@
 package account_test
 
 import (
+	"bytes"
 	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
@@ -388,7 +390,8 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 	})
 	// Both replacements of a ticket, a recovery code's and a temporary
 	// password's staged replacement, keep step 1's device for the enrolment
-	// finish, which meets a full account window.
+	// finish, which meets a full account window, even when the replacing
+	// request presents another device's cookie.
 	for name, swap := range map[string]bool{"keeps_step_ones_cookie": false, "refuses_another_cookie": true} {
 		finish := func(f *sfFixture, x access.Secret) account.Client {
 			if swap {
@@ -400,11 +403,12 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 			t.Parallel()
 			f, u, _ := setup(t, fullAccountWindow)
 			storeKnownRecoveryCode(t, f, u)
-			fillAccountWindow(t, f)
-			x := f.knownDevice("alice")
+			x, other := f.knownDevice("alice"), f.knownDevice("alice")
 			ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP, access.MethodRecoveryCode)
-			out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, x), ticket, knownRecoveryShown)
-			enrolTOTP(t, f, finish(f, x), recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket, !swap)
+			out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, other), ticket, knownRecoveryShown)
+			replaced := recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket
+			fillAccountWindow(t, f)
+			enrolTOTP(t, f, finish(f, x), replaced, !swap)
 		})
 		t.Run("a_staged_password_ticket_"+name, func(t *testing.T) {
 			t.Parallel()
@@ -412,12 +416,90 @@ func TestSecondStepKeepsStepOnesDevice(t *testing.T) {
 			mustOwner(t, f.mem, "root")
 			alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			temporary := issueTemp(t, f, account.OutOfBand("cli"), alice)
-			fillAccountWindow(t, f)
-			x := f.knownDevice("alice")
+			x, other := f.knownDevice("alice"), f.knownDevice("alice")
 			out, err := f.step1(t.Context(), from(1, x), "alice", temporary)
 			ticket := pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
-			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, x), ticket, access.NewSecret(chosenPassword))
-			enrolTOTP(t, f, finish(f, x), pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket, !swap)
+			out, err = f.svc.SetCredentialPassword(t.Context(), from(1, other), ticket, access.NewSecret(chosenPassword))
+			staged := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket
+			fillAccountWindow(t, f)
+			enrolTOTP(t, f, finish(f, x), staged, !swap)
+		})
+	}
+	// Every ticket an existing user's sign-in mints or replaces carries step
+	// 1's device trust; the drafts' helpers (setupDraft, inviteDraft, the
+	// registration draft) check theirs.
+	t.Run("every_ticket_carries_step_ones_binding", func(t *testing.T) {
+		t.Parallel()
+		bound := func(t *testing.T, f *sfFixture, what string, ticket access.Secret, trusted bool) {
+			t.Helper()
+			if got, ok := account.TicketOf(f.svc, ticket); !ok || !got.Bound || got.Trusted != trusted {
+				t.Errorf("%s: ticket %+v (live %t), want bound and trusted %t", what, got, ok, trusted)
+			}
+		}
+		f, u, _ := setup(t, nil)
+		storeKnownRecoveryCode(t, f, u)
+		x := f.knownDevice("alice")
+		bound(t, f, "a password from a new device", ticketFrom(t, f, from(2, access.Secret{}), access.MethodTOTP, access.MethodRecoveryCode), false)
+		ticket := ticketFrom(t, f, from(1, x), access.MethodTOTP, access.MethodRecoveryCode)
+		bound(t, f, "a password from a known browser", ticket, true)
+		out, err := f.svc.SignInWithRecoveryCode(t.Context(), from(1, x), ticket, knownRecoveryShown)
+		bound(t, f, "the recovered replacement", recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket, true)
+		g := fixture(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}, nil)
+		mustOwner(t, g.mem, "root")
+		alice := passwordUser(t, g.mem, g.hasher, "alice", goodPassword)
+		y := g.knownDevice("alice")
+		out, err = g.step1(t.Context(), from(1, y), "alice", issueTemp(t, g, account.OutOfBand("cli"), alice))
+		ticket = pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket
+		bound(t, g, "a temporary password from a known browser", ticket, true)
+		out, err = g.svc.SetCredentialPassword(t.Context(), from(1, y), ticket, access.NewSecret(chosenPassword))
+		bound(t, g, "the staged replacement", pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket, true)
+		out, err = g.step1(t.Context(), from(3, access.Secret{}), "alice", issueTemp(t, g, account.OutOfBand("cli"), alice))
+		bound(t, g, "a temporary password from a new device", pending(t, out, err, account.NextSetCredential, access.MethodPassword, access.MethodPasskey).Ticket, false)
+	})
+}
+
+// TestPasskeySecondStepKeepsStepOnesDevice: a passkey second step trusts
+// only step 1's device, as every later step does. With the account window
+// for untrusted clients full, a fresh seal of step 1's device finishes on
+// its device bucket and another device's cookie meets the full window. The
+// ratelimit tests cover a fresh seal past step 1's cookie's expiry.
+func TestPasskeySecondStepKeepsStepOnesDevice(t *testing.T) {
+	t.Parallel()
+	for name, sameDevice := range map[string]bool{"a_fresh_seal_of_step_ones_device_finishes": true, "another_device_meets_the_full_window": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newPK(t, pwOptions{
+				rules:   func() account.Rules { return account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin} },
+				limiter: func(c *ratelimit.Config) { c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour} },
+			})
+			u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+			dev := accesstest.NewPasskeyDevice(t)
+			p.enrol(t, u, dev)
+			x := p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+			step1 := clientAt(1)
+			step1.Device = x
+			out, err := p.step1(t.Context(), step1, "alice", goodPassword)
+			ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
+			if _, err := p.login(t.Context(), clientAt(9), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Fatalf("the window's one new-device failure = %v, want ErrInvalidCredentials", err)
+			}
+			finish := clientAt(1)
+			finish.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
+			if sameDevice {
+				finish.Device = p.limiter.DeviceCookie(ratelimit.UserKey(u.ID), x)
+			}
+			pc, err := p.svc.SecondFactorPasskeyBegin(t.Context(), finish, ticket)
+			if err != nil {
+				t.Fatalf("SecondFactorPasskeyBegin = %v", err)
+			}
+			_, err = p.svc.SecondFactorPasskeyFinish(t.Context(), finish, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
+			refused, limited := errors.AsType[*ratelimit.RefusedError](err)
+			switch {
+			case sameDevice && err != nil:
+				t.Errorf("the passkey finish from a fresh seal of step 1's device = %v, want its device bucket to admit it", err)
+			case !sameDevice && (!limited || refused.Dimension != "account"):
+				t.Errorf("the passkey finish from another device = %v, want the full account window's refusal", err)
+			}
 		})
 	}
 }

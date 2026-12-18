@@ -233,6 +233,10 @@ type Attempt struct {
 	// alone, so the answer never tells that others failed on the account.
 	// It needs an Account and the IP dimension.
 	MaskAccountLimit bool
+	// Binding is the first step's Reservation.Binding for a later step of
+	// its sign-in, so the step trusts Device only as a cookie of the user
+	// and device that step trusted, and none after an untrusted one.
+	Binding Binding
 }
 
 var (
@@ -243,11 +247,12 @@ var (
 // Attempt reserves one failure slot in every applicable dimension under the
 // lock and refuses with *RefusedError when any is full: the IP dimension
 // unless OmitIP, then the device bucket for a valid device cookie of the
-// attempt's account, else the account's untrusted bucket, which a
-// MaskAccountLimit attempt finds full as a masked admission instead. An
-// OmitIP attempt with no Account, or a MaskAccountLimit one without both, is
-// an error that is not a *RefusedError. A reservation is a recorded failure
-// until Succeed or Cancel, so an abandoned one never leaks a free attempt.
+// attempt's account that its Binding admits, else the account's untrusted
+// bucket, which a MaskAccountLimit attempt finds full as a masked admission
+// instead. An OmitIP attempt with no Account, or a MaskAccountLimit one
+// without both, is an error that is not a *RefusedError. A reservation is a
+// recorded failure until Succeed or Cancel, so an abandoned one never leaks
+// a free attempt.
 func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic // hugeParam: by-value Attempt is the public signature, built once per attempt
 	switch {
 	case a.OmitIP && a.Account.isZero():
@@ -258,10 +263,9 @@ func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic /
 	if !a.OmitIP {
 		l.warnUnknown(a.IP)
 	}
-	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP}
-	if !a.Account.isZero() {
-		r.device.acct = a.Account
-		r.device.id, r.trusted = l.openDevice(a.Account, a.Device, l.now())
+	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: Binding{state: boundUntrusted}}
+	if id, ok := l.openDevice(a.Account, a.Device, l.now()); ok && a.Binding.admits(a.Account, id) {
+		r.binding = Binding{state: boundTrusted, userID: a.Account.id, device: id}
 	}
 	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
 		return nil, err
@@ -287,8 +291,8 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 		refuse(l.ip.name, l.ip.check(r.ip, now))
 	}
 	switch {
-	case r.trusted:
-		refuse(l.device.name, l.device.check(r.device, now))
+	case r.Trusted():
+		refuse(l.device.name, l.device.check(r.deviceKey(), now))
 	case !r.account.isZero():
 		if wait := l.account.check(r.account, now); wait > 0 && mask {
 			r.masked, r.account = true, Account{}
@@ -306,8 +310,8 @@ func (l *Limiter) reserve(r *Reservation, mask bool) error {
 		l.ip.add(r.ip, e)
 	}
 	switch {
-	case r.trusted:
-		l.device.add(r.device, e)
+	case r.Trusted():
+		l.device.add(r.deviceKey(), e)
 	case !r.account.isZero():
 		l.account.add(r.account, e)
 	}

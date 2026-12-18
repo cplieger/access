@@ -60,17 +60,38 @@ func (l *Limiter) Trusted(acct Account, presented access.Secret) bool {
 	return ok
 }
 
-// SameDevice reports whether trusted and presented are both device cookies
-// Trusted reports for acct and seal the same device, so a cookie DeviceCookie
-// sealed again for that device matches the one it replaced.
-func (l *Limiter) SameDevice(acct Account, trusted, presented access.Secret) bool {
-	now := l.now()
-	want, ok := l.openDevice(acct, trusted, now)
-	if !ok {
-		return false
+// Binding is the device trust an admitted Reservation fixed for the rest of
+// its sign-in, holding no secret. The zero Binding is no earlier step: a
+// first step or a step-up. A bound one is untrusted, or trusted for the
+// user and device its step's cookie sealed.
+type Binding struct {
+	state  bindState
+	userID int64
+	device deviceID
+}
+
+type bindState uint8
+
+const (
+	unbound bindState = iota
+	boundUntrusted
+	boundTrusted
+)
+
+// Trusted reports whether b is trusted for a device.
+func (b Binding) Trusted() bool { return b.state == boundTrusted }
+
+// admits reports whether b lets an attempt on acct trust the device id its
+// cookie opened to: any device for the zero Binding, none for an untrusted
+// one, and only b's user and device for a trusted one.
+func (b Binding) admits(acct Account, id deviceID) bool {
+	switch b.state {
+	case unbound:
+		return true
+	case boundTrusted:
+		return acct.id == b.userID && id == b.device
 	}
-	got, ok := l.openDevice(acct, presented, now)
-	return ok && got == want
+	return false
 }
 
 // openDevice returns the device ID of presented when acct is a UserKey and

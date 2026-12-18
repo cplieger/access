@@ -92,33 +92,12 @@ func (s *Service) ticketUserIn(ctx context.Context, tx Tx, entry *pending) (*acc
 }
 
 // stepAttempt is a second step's limiter key: the request's IP, the
-// ticket's user (accountKey) and the request's device cookie as admits
-// passes it.
+// ticket's user (accountKey) and the request's device cookie under the
+// ticket's binding, so only a cookie of step 1's device is trusted.
 func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reservation, error) { //nolint:gocritic // hugeParam: the request's Client
 	return func() (*ratelimit.Reservation, error) {
-		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: s.admits(entry, c.Device)})
+		return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: accountKey(&entry.user), Device: c.Device, Binding: entry.ticket.binding})
 	}
-}
-
-// trustedDevice is the cookie res trusted, for res an Attempt on c.Device
-// or on none: c.Device, else the zero Secret.
-func trustedDevice(res *ratelimit.Reservation, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
-	if !res.Trusted() {
-		return access.Secret{}
-	}
-	return c.Device
-}
-
-// admits is presented when it seals the device whose cookie entry's step 1
-// trusted, for entry's user (ratelimit.Limiter.SameDevice), else the zero
-// Secret: a cookie sealed again for that device since keeps step 1's trust,
-// and a cookie of another device, or one where step 1 trusted none, counts
-// as none.
-func (s *Service) admits(entry *pending, presented access.Secret) access.Secret {
-	if !s.limiter.SameDevice(accountKey(&entry.user), entry.ticket.device, presented) {
-		return access.Secret{}
-	}
-	return presented
 }
 
 // SignInWithCode completes the pending sign-in ticket names with a TOTP

@@ -150,6 +150,9 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The SHA-256 of a user ID or a typed username, the limiter's
 			// account key.
 			"ratelimit.Account.digest",
+			// A sign-in's binding names the device its first step trusted;
+			// trusting it again still needs a cookie the limiter sealed.
+			"ratelimit.Binding.device",
 			// The account lock's keys: failure-record names, each kept
 			// only while its verifier runs.
 			"keylock.Set[string].m",

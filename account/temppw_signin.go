@@ -43,9 +43,10 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // temporary password rec verified: a dormant user's is refused as a wrong
 // secret, committing nothing; else the spend into a NextSetCredential
 // ticket, which only a held place allows: full is the refusal of that
-// place's reservation, answered before the spend. device is pendAt's.
+// place's reservation, answered before the spend. The ticket carries a's
+// reservation's binding, as pendAt's does.
 // reenabled is resetFailures' answer.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error, device access.Secret) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	switch {
 	case err != nil:
@@ -68,7 +69,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, device: device}
+	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding()}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
 }
 

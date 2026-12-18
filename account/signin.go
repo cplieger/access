@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // Next is the step a pending sign-in needs before it completes, by its wire
@@ -60,13 +61,12 @@ type ticket struct {
 	temporary access.Hash
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
-	staged access.Hash
-	// device is the device cookie step 1's attempt trusted, zero for a new
-	// device: the sign-in's one trust decision, which every later step
-	// reads through admits.
-	device  access.Secret
+	staged  access.Hash
 	next    Next
 	methods []access.Method
+	// binding is step 1's device trust, its reservation's: the sign-in's
+	// one trust decision, which every later step's Attempt passes.
+	binding ratelimit.Binding
 	// digest is the PasswordHash step 1 left stored; the next step goes on
 	// only while the stored hash still matches it.
 	digest access.HashKey
@@ -226,12 +226,12 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 
 // pendAt is step 1's decision, in its change, for u whose password
 // verified: nil and nil sign in; else the pending sign-in to
-// mint, or the refusal that answers instead. device is the cookie step 1
-// trusted (trustedDevice), zero for a new device. Under
+// mint, or the refusal that answers instead. binding is step 1's
+// reservation's (ratelimit.Reservation.Binding). Under
 // Rules.RequireSecondFactor a held recovery code is a second factor (NIST
 // SP 800-63B-4, saved recovery codes), so it is asked before any enrolment,
 // on every device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, device access.Secret) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
 		return nil, nil, err
@@ -250,11 +250,11 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	default:
 		return nil, nil, nil
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, device.IsZero())
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !binding.Trusted())
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
-	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), device: device}}, nil, nil
+	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding}}, nil, nil
 }
 
 // mintTicket puts entry, a pending sign-in, in the cache and answers it, or

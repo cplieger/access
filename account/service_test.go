@@ -297,6 +297,10 @@ func TestServicePrinting(t *testing.T) {
 				// the digest and the matched recovery code's key are HashKeys,
 				// which show no more than the Hash.
 				"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+				// A ticket's binding names the device its first step
+				// trusted; trusting it again still needs a cookie the
+				// limiter sealed.
+				"ratelimit.Binding.device",
 				// A draft's creation path is a public route's name for it.
 				"account.draftOf.via",
 				// setup_choice names an export to import; it holds no credential.

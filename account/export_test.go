@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // Hooks are the test hooks of testHooks; each nil one is skipped.
@@ -363,6 +364,9 @@ type Ticket struct {
 	Username string
 	// Temporary is a ticket a temporary password minted.
 	Temporary bool
+	// Bound is a ticket carrying its first step's device trust, Trusted
+	// whether that trust is a device's.
+	Bound, Trusted bool
 }
 
 // TicketOf returns the live entry ticket names in s's cache, removing
@@ -375,7 +379,11 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 		return Ticket{}, false
 	}
 	v := e.value
-	out := Ticket{Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID, Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero()}
+	out := Ticket{
+		Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID,
+		Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero(),
+		Bound: v.ticket.binding != ratelimit.Binding{}, Trusted: v.ticket.binding.Trusted(),
+	}
 	if d := v.ticket.draft; d != nil {
 		out.Draft = d.via
 	}

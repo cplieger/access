@@ -153,11 +153,10 @@ func (s *Service) PasswordLogin(ctx context.Context, c Client, in Credentials) (
 			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
 		},
 		pend: func(tx Tx, j *journal, u *access.User, full error) (*pending, error, error) {
-			device := trustedDevice(a.res, c)
 			if !a.viaTemporary {
-				return s.pendAt(ctx, tx, r, u, pageOrigin(c), device)
+				return s.pendAt(ctx, tx, r, u, pageOrigin(c), a.res.Binding())
 			}
-			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, pageOrigin(c), a, u, &temporary, full, device)
+			entry, refused, cleared, err := s.pendTemporary(ctx, tx, j, r, pageOrigin(c), a, u, &temporary, full)
 			reenabled = cleared
 			return entry, refused, err
 		},

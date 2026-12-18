@@ -985,7 +985,7 @@ func TestRefusedAttemptAddsNothing(t *testing.T) {
 		after := stateOfAttempts(l)
 		checkKept(t, "ip", before.ip, after.ip, keyB, keyA)
 		checkKept(t, "account", before.account, after.account)
-		checkKept(t, "device", before.device, after.device, dev.device)
+		checkKept(t, "device", before.device, after.device, dev.deviceKey())
 	})
 	t.Run("refused in ip for an untracked account and device", func(t *testing.T) {
 		t.Parallel()
