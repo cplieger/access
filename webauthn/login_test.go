@@ -261,13 +261,11 @@ func (c *loginCase) assert(t testing.TB, body []byte) (wiring.PasskeyAssertion, 
 }
 
 // wantMarked checks that the case's assertion, finished as account finishes
-// one, answers an error marked as the response's refusal exactly when want
-// is no backend fault.
-func (c *loginCase) wantMarked(t *testing.T, want error) {
+// one, answers want, marked as the response's refusal exactly when refusal.
+func (c *loginCase) wantMarked(t *testing.T, want error, refusal bool) {
 	t.Helper()
 	_, err := c.rp.ops().FinishAssertion(t.Context(), wiring.SealCeremony(c.st, c.now), bytes.NewReader(c.body(t)), c.finder.find, c.now)
-	_, marked := errors.AsType[*ceremonyfail.Error](err)
-	if refusal := !errors.Is(want, access.ErrAuthBackend); !errors.Is(err, want) || marked != refusal {
+	if _, marked := errors.AsType[*ceremonyfail.Error](err); !errors.Is(err, want) || marked != refusal {
 		t.Errorf("FinishAssertion = %v, marked as the response's refusal: %t; want %v, marked: %t", err, marked, want, refusal)
 	}
 }
@@ -402,19 +400,20 @@ func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 	t.Parallel()
 	errStore := errors.New("store down")
 	for _, c := range []struct {
-		edit func(*loginCase)
-		want error
-		name string
+		edit    func(*loginCase)
+		want    error
+		name    string
+		refusal bool
 	}{
-		{name: "no userHandle", edit: func(c *loginCase) { c.userHandle = nil }, want: errNoUserHandle},
-		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: access.ErrUnknownCredential},
-		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: access.ErrUnknownCredential},
-		{name: "the account holds no such credential", edit: func(c *loginCase) { c.finder.passkeys[42] = nil }, want: access.ErrUnknownCredential},
+		{name: "no userHandle", edit: func(c *loginCase) { c.userHandle = nil }, want: errNoUserHandle, refusal: true},
+		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: access.ErrUnknownCredential, refusal: true},
+		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: access.ErrUnknownCredential, refusal: true},
+		{name: "the account holds no such credential", edit: func(c *loginCase) { c.finder.passkeys[42] = nil }, want: access.ErrUnknownCredential, refusal: true},
 		{name: "another credential of the account", edit: func(c *loginCase) {
 			c.finder.passkeys[42] = []access.PasskeyCredential{registered(t, "16.3")}
-		}, want: access.ErrUnknownCredential},
+		}, want: access.ErrUnknownCredential, refusal: true},
 		{name: "the finder fails", edit: func(c *loginCase) { c.finder.err = errStore }, want: access.ErrAuthBackend},
-		{name: "not found beside an account", edit: func(c *loginCase) { c.finder.lookup = lookupNotFound }, want: access.ErrUnknownCredential},
+		{name: "not found beside an account", edit: func(c *loginCase) { c.finder.lookup = lookupNotFound }, want: access.ErrUnknownCredential, refusal: true},
 		{name: "found with no account", edit: func(c *loginCase) { c.finder.lookup = lookupNoAccount }, want: errFinderAnswer},
 		{name: "found as another account", edit: func(c *loginCase) { c.finder.lookup = lookupOtherAccount }, want: errFinderAnswer},
 		{name: "found as another record", edit: func(c *loginCase) { c.finder.lookup = lookupOtherRecord }, want: errFinderAnswer},
@@ -425,7 +424,7 @@ func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 			c.edit(lc)
 			a, err := lc.finish(t)
 			wantNoLogin(t, a, err, c.want)
-			lc.wantMarked(t, c.want)
+			lc.wantMarked(t, c.want, c.refusal)
 			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(c.want, errFinderAnswer) && !errors.Is(err, errStore) {
 				t.Errorf("finish = %v, want it to wrap the finder's error", err)
 			}
@@ -648,7 +647,7 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 			if _, err := lc.finish(t); !errors.Is(err, access.ErrAuthBackend) {
 				t.Errorf("finish over a stored key that does not parse = %v, want access.ErrAuthBackend: the record is the store's, not the response's", err)
 			}
-			lc.wantMarked(t, access.ErrAuthBackend)
+			lc.wantMarked(t, access.ErrAuthBackend, false)
 		})
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
 			t.Parallel()
