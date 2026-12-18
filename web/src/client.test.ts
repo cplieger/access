@@ -690,7 +690,19 @@ describe("request", () => {
     const held = Object.create(
       Object.defineProperties(
         {},
-        Object.fromEntries(Object.entries(options).map(([k, v]) => [k, { get: () => v }])),
+        Object.fromEntries(
+          Object.entries(options).map(([k, v]) => {
+            let reads = 0;
+            const get = (): unknown => {
+              reads++;
+              if (reads > 1) {
+                throw new Error(`${k} read twice`);
+              }
+              return v;
+            };
+            return [k, { get }];
+          }),
+        ),
       ),
     ) as typeof options;
     const handed: unknown[] = [];
@@ -779,18 +791,22 @@ describe("request", () => {
       sent: false,
       code: "invalid",
     });
-    const unrooted = createAuthClient({
-      fetch: { requestRaw: () => Promise.reject(new Error("sent")) },
-      base: "https://app.test/area/page",
-      prefix: "api/auth",
-      oidcPrefix: "api/auth/oidc",
-    });
-    expect(await unrooted.me()).toMatchObject({
+    expect(await client.request("GET", undefined as never)).toMatchObject({
       ok: false,
       status: 0,
       sent: false,
       code: "invalid",
     });
+    const unrooted = (prefix: string, oidcPrefix: string): AuthClient =>
+      createAuthClient({
+        fetch: { requestRaw: () => Promise.reject(new Error("sent")) },
+        base: "https://app.test/area/page",
+        prefix,
+        oidcPrefix,
+      });
+    const refused = { ok: false, status: 0, sent: false, code: "invalid" };
+    expect(await unrooted("api/auth", OIDC_PREFIX).me()).toMatchObject(refused);
+    expect(await unrooted(PREFIX, "api/auth/oidc").oidcStartSignIn({})).toMatchObject(refused);
     expect(handed).toEqual([]);
   });
 

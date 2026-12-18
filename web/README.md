@@ -41,7 +41,7 @@ Each route path, `prefix` or `oidcPrefix` followed by the route's own path, reso
 
 Before sending any call, the client checks it in this order. Each refusal sends nothing and answers `{ ok: false, status: 0, sent: false }` with its code:
 
-1. A path that does not start with `/`, such as every route's under a `prefix` or `oidcPrefix` with no leading `/`, or one that does not resolve against `base`, answers `invalid`.
+1. A path that does not start with `/`, such as every route under a non-empty `prefix` or `oidcPrefix` with no leading `/`, or one that does not resolve against `base`, answers `invalid`.
 2. The resolved URL must be `https:`, or `http:` on a loopback origin the browser treats as secure: the host `localhost`, an IPv4 literal in 127.0.0.0/8, or `[::1]`, in Node as in a browser. Any other URL answers `auth_https_required`, whatever its origin, a `file:` page's included.
 3. The URL's origin must be the origin of `base` and, where a page exists, the page's. Any other origin answers `auth_cross_origin`.
 4. A URL that carries a user name or password answers `invalid`.
@@ -61,7 +61,7 @@ Every call returns an `AuthResult`: `ok` with the decoded `data` and the answer'
 
 `request(method, path, options)` sends your app's own call by the same rules. `path` starts with `/` and resolves against the origin of `base`, with no prefix; the destination checks apply, a redirect is refused, and the error answer's `code` and `reason` are read through `refusal`, so `authCode`, `authReason` and `withStepUp` read it as they read the client's. Pass a `decoder` to read a 2xx body as your type, and `data` is then `undefined` for an empty 2xx answer; with none, `data` is the parsed JSON as `unknown`. `method` is one of `AuthMethod`'s, `PUT` and `PATCH` included.
 
-The client reads each option by name, so one held on a prototype, such as a class's `decoder`, is kept. A `body` is sent as `JSON.stringify` writes it, own fields only. An `AuthClient` you implement yourself answers plain JSON values, as the wire carries them.
+The client reads each option by name, so one held on a prototype, such as a class's `decoder`, is kept. The client hands `body` to your transport as it is; `@cplieger/reactive`'s transport sends it as `JSON.stringify` writes it, own fields only. An `AuthClient` you implement yourself answers plain JSON values, as the wire carries them.
 
 `withStepUp` runs an action that needs a recent sign-in. On an `auth_recent_auth_required` refusal with no reason, it asks your `prompt` which of the offered methods to use: those `methods.step_up` lists, which the server decides for this page by each step-up start's own admission, so `withStepUp` reads nothing else. It then re-authenticates with it and retries the action once.
 

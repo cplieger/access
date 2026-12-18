@@ -491,11 +491,11 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   // above, so only a path's own reaches the check below.
   async function send<T>(
     method: AuthMethod,
-    path: string,
+    path: unknown,
     o: Omit<AuthRequestOptions<T>, "redirect"> | null | undefined,
   ): Promise<Settled<T>> {
-    if (!path.startsWith("/")) {
-      return invalid("the path does not start with /");
+    if (typeof path !== "string" || !path.startsWith("/")) {
+      return invalid("the path is not a string that starts with /");
     }
     let url: URL;
     try {
