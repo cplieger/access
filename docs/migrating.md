@@ -136,7 +136,15 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 ### 24. Drop the client's reactive peer
 
-`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`. An `AuthClient` you implement yourself, such as a test double, adds `request(method, path, options)`, and every call of it answers a `Settled` result. Send your app's own call that may need a step-up through `auth.request`, as in `withStepUp(auth, () => auth.request("PATCH", "/api/items/7", { body }), options)`, and keep `Settled` in the action's annotation: `withStepUp` takes only a `Settled` result, reads it as it is, and has no way to settle another. Its first argument is a `StepUpClient`, the six calls it makes. `stepUpPasskeyBegin`, `startOIDC`, `pendingLink`, `confirmPendingLink`, `completePendingLink` and `withStepUp`'s `done` result answer `Settled` too.
+`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`.
+
+- Send your app's own call that may need a step-up through `auth.request(method, path, options)`, as in `withStepUp(auth, () => auth.request("PATCH", "/api/items/7", { body }), options)`. `withStepUp` takes only a `Settled` result and reads it as it is; nothing settles a result after the fact.
+- Keep `Settled` in an action's annotation, `() => Promise<Settled<T>>`, where `AuthResult` would widen it.
+- Pass `withStepUp` an `AuthClient`, or any `StepUpClient`: the six calls it makes.
+- In an `AuthClient` you implement yourself, such as a test double, add `request` and answer a `Settled` result from every call, `stepUpPasskeyBegin` included.
+- Expect `Settled` from `startOIDC`, `pendingLink`, `confirmPendingLink`, `completePendingLink` and `withStepUp`'s `done` result.
+- Expect a passkey finish, once handed to the client, to be awaited whatever the prompt's signal: an abort after that answers the finish's result, not `cancelled`.
+- Expect `failed` where `signInWithPasskey`, `loginSecondPasskey`, `passkeyProof` or `stepUpWithPasskey` threw on request options the browser cannot read.
 
 ### 25. Replace the removed client exports
 

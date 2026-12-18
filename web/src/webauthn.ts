@@ -291,9 +291,9 @@ function rkOf(results: AuthenticationExtensionsClientOutputs): boolean | undefin
 type Unmade = Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
 
 /**
- * What every function that opens a passkey prompt takes. An aborted signal ends the prompt and
- * answers cancelled with no finish sent, up to the moment the finish is handed to the client.
- * Once sent, the finish's answer is awaited whatever the signal, since the server may already
+ * What every function that opens a passkey prompt takes. Until the finish is handed to the
+ * client, an aborted signal ends the prompt and answers cancelled with no finish sent. Once
+ * handed over, the finish's answer is awaited whatever the signal, since the server may already
  * have signed the person in or issued a recovery code.
  */
 export interface PromptOptions {

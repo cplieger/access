@@ -10,7 +10,7 @@ import type {
   RemovalOptions,
   Settled,
 } from "./client.js";
-import type { completePendingLink, confirmPendingLink, pendingLink, startOIDC } from "./oidc.js";
+import { completePendingLink, confirmPendingLink, pendingLink, startOIDC } from "./oidc.js";
 import type { StepUpResult } from "./stepup.js";
 import type { AuthErr, AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
 import { fakeServer } from "./test-helpers/server.js";
@@ -592,6 +592,36 @@ describe("the error-body contract", () => {
     expect(r.ok ? undefined : r.code).toBe("invalid_body");
   });
 
+  // A transport's failure may hold its fields on a prototype; the client's copy keeps each.
+  it("keeps every field of a failure whose fields sit on its prototype", async () => {
+    const failure: Required<AuthErr> = {
+      ok: false,
+      status: 409,
+      sent: true,
+      error: "x",
+      code: "top",
+      reason: "top",
+      serverMessage: "the server's message",
+      requestId: "req-1",
+      redirected: true,
+      body: envelope,
+      headers: new Headers({ "X-Request-Id": "req-1" }),
+    };
+    const held = Object.create(
+      Object.defineProperties(
+        {},
+        Object.fromEntries(Object.entries(failure).map(([k, v]) => [k, { get: () => v }])),
+      ),
+    ) as AuthErr;
+    const r = await createAuthClient({
+      fetch: { requestRaw: <T>(): Promise<AuthResult<T>> => Promise.resolve(held) },
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      refusal: fromError,
+    }).me();
+    expect(r).toEqual({ ...failure, code: "invalid_body", reason: "label_empty" });
+  });
+
   it("keeps the transport's own code on a failure with no answer body", async () => {
     const r = await createAuthClient({
       fetch: createFetch({ fetchFn: () => Promise.reject(new TypeError("down")) }),
@@ -605,15 +635,15 @@ describe("the error-body contract", () => {
 
 // Every answer is read through refusal once, where it arrives, so every result a client call
 // or a helper answers is Settled, withStepUp's done result included, and none is read again.
-type Answer<F> = F extends (...args: never[]) => Promise<infer R> ? R : never;
+type SettledCall = (...args: never[]) => Promise<Settled<unknown>>;
 type Unsettled = {
-  [K in keyof AuthClient]: Answer<AuthClient[K]> extends Settled<unknown> ? never : K;
+  [K in keyof AuthClient]: AuthClient[K] extends string | SettledCall ? never : K;
 }[keyof AuthClient];
 expectTypeOf<Unsettled>().toEqualTypeOf<never>();
-expectTypeOf<Answer<typeof startOIDC>>().toExtend<Settled<unknown>>();
-expectTypeOf<Answer<typeof pendingLink>>().toExtend<Settled<unknown>>();
-expectTypeOf<Answer<typeof confirmPendingLink>>().toExtend<Settled<unknown>>();
-expectTypeOf<Answer<typeof completePendingLink>>().toExtend<Settled<unknown>>();
+expectTypeOf(startOIDC).toExtend<SettledCall>();
+expectTypeOf(pendingLink).toExtend<SettledCall>();
+expectTypeOf(confirmPendingLink).toExtend<SettledCall>();
+expectTypeOf(completePendingLink).toExtend<SettledCall>();
 expectTypeOf<Extract<StepUpResult<number>, { kind: "done" }>["result"]>().toEqualTypeOf<
   Settled<number>
 >();
@@ -648,6 +678,14 @@ describe("request", () => {
     const raw = await stub(200, { any: "thing" }).client.request("GET", "/app/items/7");
     expectTypeOf(raw).toEqualTypeOf<Settled<unknown>>();
     expect(raw).toMatchObject({ ok: true, data: { any: "thing" } });
+  });
+
+  it("runs a decoder held on the options' prototype", async () => {
+    const options = Object.create({ decoder: (v: unknown) => decodeCount(v) * 10 }) as {
+      readonly decoder: (v: unknown) => number;
+    };
+    const r = await stub(200, { n: 3 }).client.request("GET", "/app/items/7", options);
+    expect(r).toMatchObject({ ok: true, data: 30 });
   });
 
   it("decodes a 2xx body that is not the app's type as a decode failure", async () => {

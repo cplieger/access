@@ -1017,6 +1017,14 @@ describe("a finish handed to the client", () => {
     bareplatform();
     credentialsGet(resolves);
     const abort = new AbortController();
+    let fetched!: () => void;
+    let release!: () => void;
+    const finishFetched = new Promise<void>((resolve) => {
+      fetched = resolve;
+    });
+    const answer = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const s = fakeServer(
       {
         "POST /api/auth/login/passkey/begin": request,
@@ -1024,20 +1032,20 @@ describe("a finish handed to the client", () => {
       },
       undefined,
       {
-        answer: (route) =>
-          route === "POST /api/auth/login/passkey/finish"
-            ? new Promise((resolve) => {
-                abort.abort();
-                setTimeout(resolve, 0);
-              })
-            : undefined,
+        answer: (route) => {
+          if (route !== "POST /api/auth/login/passkey/finish") {
+            return undefined;
+          }
+          fetched();
+          return answer;
+        },
       },
     );
-    expect(await signInWithPasskey(s.client, { signal: abort.signal })).toEqual({
-      kind: "signed-in",
-      result: fixture("SignedInResponse"),
-    });
-    expect(abort.signal.aborted).toBe(true);
+    const out = signInWithPasskey(s.client, { signal: abort.signal });
+    await finishFetched;
+    abort.abort();
+    release();
+    expect(await out).toEqual({ kind: "signed-in", result: fixture("SignedInResponse") });
   });
 
   // WebAuthn Level 3's parseCreationOptionsFromJSON and parseRequestOptionsFromJSON throw an

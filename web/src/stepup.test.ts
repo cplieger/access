@@ -434,9 +434,6 @@ describe("withStepUp: the passkey signal", () => {
   });
 });
 
-// An app's own action goes through request, which reads its refusal through the client's
-// refusal hook, as the client's own calls do, so a code and reason only in the body still
-// decide the step-up.
 const APP = "PATCH /app/items/7";
 const appCall = (c: AuthClient) => (): Promise<Settled<unknown>> =>
   c.request("PATCH", "/app/items/7", { body: { n: 2 } });

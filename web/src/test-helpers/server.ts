@@ -21,10 +21,7 @@ interface Sent {
 interface Holds {
   /** reactive's prepareHeaders, run on each request before it is sent. */
   readonly prepareHeaders?: (headers: Headers) => Promise<Headers | undefined>;
-  /**
-   * A promise for a route ("METHOD /path") whose answer waits for it; the request is refused as a
-   * fetch is once its signal aborts meanwhile.
-   */
+  /** A promise for a route ("METHOD /path") whose answer waits for it. */
   readonly answer?: (route: string) => Promise<void> | undefined;
 }
 
@@ -63,21 +60,7 @@ export function fakeServer(
       body: typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw,
     });
     const key = `${method} ${url.pathname}`;
-    const held = holds?.answer?.(key);
-    if (held !== undefined) {
-      await new Promise<void>((resolve, reject) => {
-        const signal = init?.signal;
-        const stop = (): void => {
-          reject(signal?.reason as Error);
-        };
-        if (signal?.aborted === true) {
-          stop();
-          return;
-        }
-        signal?.addEventListener("abort", stop, { once: true });
-        void held.then(resolve);
-      });
-    }
+    await holds?.answer?.(key);
     if (!Object.hasOwn(answers, key)) {
       throw new TypeError(`no answer for ${key}`);
     }

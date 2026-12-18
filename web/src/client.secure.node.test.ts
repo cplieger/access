@@ -141,6 +141,26 @@ describe("a credential call off a secure origin", () => {
     },
   );
 
+  it.each([
+    ["a path that does not resolve", "//"],
+    ["credentials in the URL", "//user:secret@app.example/api/items"],
+  ] as const)("refuses %s as invalid, sending nothing", async (_, path) => {
+    const { client, urls } = recorded("https://app.example");
+    expect(await client.request("GET", path)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    expect(urls).toEqual([]);
+  });
+
+  it("hands the transport no userinfo from base", async () => {
+    const { client, urls } = recorded("https://user:secret@app.example");
+    expect((await client.me()).ok).toBe(true);
+    expect(urls).toEqual(["https://app.example/api/auth/me"]);
+  });
+
   it("sends an app call to the origin of base, with no prefix", async () => {
     const { client, urls } = recorded("https://app.example/some/page");
     expect((await client.request("PATCH", "/api/items/7", { body: { n: 2 } })).ok).toBe(true);

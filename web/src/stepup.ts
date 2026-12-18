@@ -39,7 +39,7 @@ export interface StepUpOptions {
   readonly redirect?: string;
   /** Default location.assign. */
   readonly navigate?: (url: string) => void;
-  /** Ends a passkey step-up's prompt until its finish is sent, as `PromptOptions` says. */
+  /** Ends a passkey step-up's prompt until its finish is handed to the client, as `PromptOptions` says. */
   readonly signal?: AbortSignal;
 }
 

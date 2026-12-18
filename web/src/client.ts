@@ -361,6 +361,9 @@ function query(params: Readonly<Record<string, string | readonly string[] | unde
 // unsent is a refusal the client made before sending: no answer arrived, so none is read.
 const unsent = (e: AuthErr): Settled<never> => e as Settled<never>;
 
+const invalid = (error: string): Settled<never> =>
+  unsent({ ok: false, status: 0, sent: false, code: "invalid", error });
+
 // RFC 3986 §5.2.4 removes "." and ".." segments, and "" names the collection, so none of the
 // three can address one resource; the request is refused before it is sent.
 function withSegment<T>(
@@ -368,15 +371,7 @@ function withSegment<T>(
   send: (seg: string) => Promise<Settled<T>>,
 ): Promise<Settled<T>> {
   if (id === "" || id === "." || id === "..") {
-    return Promise.resolve(
-      unsent({
-        ok: false,
-        status: 0,
-        sent: false,
-        code: "invalid",
-        error: "the path segment is empty or a dot segment",
-      }),
-    );
+    return Promise.resolve(invalid("the path segment is empty or a dot segment"));
   }
   return send(encodeURIComponent(id));
 }
@@ -435,17 +430,26 @@ function topLevel(body: unknown): Refusal {
 }
 
 // An error answer with a body takes its code and reason from the refusal hook alone, so a code
-// the transport lifted from the body's top level never stands beside a nested one.
+// the transport lifted from the body's top level never stands beside a nested one. Each field is
+// read by name, so one a transport's failure holds on its prototype is kept.
 function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
-  if (e.status < 400 || e.status > 599 || e.body === undefined) {
+  const { status, sent, error, serverMessage, requestId, redirected, body, headers } = e;
+  if (status < 400 || status > 599 || body === undefined) {
     return e;
   }
-  const { code: _code, reason: _reason, ...rest } = e;
-  const r = read(e.body);
+  const r = read(body);
   const code = typeof r.code === "string" && r.code !== "" ? r.code : undefined;
   const reason = typeof r.reason === "string" && r.reason !== "" ? r.reason : undefined;
   return {
-    ...rest,
+    ok: false,
+    status,
+    error,
+    body,
+    ...(sent === undefined ? {} : { sent }),
+    ...(serverMessage === undefined ? {} : { serverMessage }),
+    ...(requestId === undefined ? {} : { requestId }),
+    ...(redirected === undefined ? {} : { redirected }),
+    ...(headers === undefined ? {} : { headers }),
     ...(code === undefined ? {} : { code }),
     ...(reason === undefined ? {} : { reason }),
   };
@@ -466,16 +470,25 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   const root = new URL(base);
 
   // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,
-  // to the redirect's target (Fetch standard, HTTP-redirect fetch).
+  // to the redirect's target (Fetch standard, HTTP-redirect fetch). A path resolves against the
+  // origin alone, so userinfo in base never reaches the transport.
   async function send<T>(
     method: AuthMethod,
     path: string,
     o: AuthRequestOptions<T>,
   ): Promise<Settled<T>> {
-    const url = new URL(path, root);
+    let url: URL;
+    try {
+      url = new URL(path, root.origin);
+    } catch {
+      return invalid("the path does not resolve to a URL");
+    }
     const refused = localRefusal(url, root);
     if (refused !== undefined) {
       return unsent(refused);
+    }
+    if (url.username !== "" || url.password !== "") {
+      return invalid("the path carries credentials in the URL");
     }
     return settled(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
   }
@@ -494,7 +507,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     path: `/${string}`,
     o: Omit<AuthRequestOptions<unknown>, "redirect"> = {},
   ): Promise<Settled<unknown>> {
-    return send(method, path, o);
+    // Read by name, so an option held on a prototype, such as a class's decoder, is kept.
+    const { body, headers, signal, decoder, ignoreBody } = o;
+    return send(method, path, {
+      ...(body === undefined ? {} : { body }),
+      ...(headers === undefined ? {} : { headers }),
+      ...(signal === undefined ? {} : { signal }),
+      ...(decoder === undefined ? {} : { decoder }),
+      ...(ignoreBody === undefined ? {} : { ignoreBody }),
+    });
   }
   function json<T>(
     method: AuthMethod,
