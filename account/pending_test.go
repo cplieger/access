@@ -91,6 +91,19 @@ func TestPendingCache(t *testing.T) {
 			t.Errorf("entries after a prune = %d, want 1", n)
 		}
 	})
+	t.Run("out_of_order_puts_keep_their_expiry", func(t *testing.T) {
+		t.Parallel()
+		c := account.NewPendingCache(10)
+		late := mustPut(t, c, account.PurposeRegistration, user(1), t0.Add(time.Second))
+		early := mustPut(t, c, account.PurposeRegistration, user(2), t0)
+		if !c.Peek(early, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout-time.Nanosecond)) || c.Peek(early, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)) {
+			t.Error("an entry put after a later one did not expire one ceremony timeout after its own put")
+		}
+		c.Prune(t0.Add(access.PasskeyCeremonyTimeout))
+		if n := c.Len(); n != 1 || !c.Peek(late, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)) {
+			t.Errorf("entries after a prune at the earlier expiry = %d, want only the later entry", n)
+		}
+	})
 	t.Run("refuses_at_max", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(3)

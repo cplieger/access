@@ -110,12 +110,11 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 
 // passkeyLogin verifies body, the assertion for the sealed sign-in ceremony
 // ceremonyID, and records its custody, answering it and when its challenge
-// was issued. The use is recorded before the custody, so a ceremony signs in
-// once even when a later write fails, and an assertion refused before that
-// leaves the ceremony open. An ID that does not open, a used, expired or
-// other ceremony, and one begun at another page origin than c's are
-// access.ErrCeremonyInvalid; a user holding maxSpentPerUser uses is a
-// *ratelimit.RefusedError.
+// was issued. The use is recorded before the custody and stays when a later
+// write fails, and an assertion refused before it leaves the ceremony open.
+// An ID that does not open, a used, expired or other ceremony, and one
+// begun at another page origin than c's are access.ErrCeremonyInvalid; a
+// user holding maxSpentPerUser uses is a *ratelimit.RefusedError.
 func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Client, ceremonyID string, body io.Reader) (wiring.PasskeyAssertion, time.Time, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	now := s.now()
 	state, key, use, err := s.logins.open(ceremonyID, now)
@@ -131,7 +130,7 @@ func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Cl
 	if err != nil {
 		return wiring.PasskeyAssertion{}, time.Time{}, err
 	}
-	if err := s.logins.spend(key, use, asserted.User.ID, issued.Add(access.PasskeyCeremonyTimeout), s.now()); err != nil {
+	if err := s.logins.spend(key, use, asserted.User.ID, issued.Add(access.PasskeyCeremonyTimeout), s.now); err != nil {
 		return wiring.PasskeyAssertion{}, time.Time{}, err
 	}
 	if err := s.recordAssertion(ctx, &asserted, set.ID); err != nil {

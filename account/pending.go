@@ -244,26 +244,32 @@ func newEntry(purpose pendingPurpose, v pending, now time.Time, lifetime time.Du
 	return e
 }
 
-// linkLocked adds e at the tail of its list, the newest end. An entry put
-// with an earlier now than the tail's expires with the tail, so the head
-// stays the earliest expiry that pruning and a refusal's retry read.
+// linkLocked adds e to its list in expiry order, after every entry that
+// expires no later: an entry put with an earlier now than the tail's goes
+// before it, so the head stays the earliest expiry that pruning and a
+// refusal's retry read.
 func (c *pendingCache) linkLocked(e *pendingEntry) {
 	list := &c.lists[e.purpose.list()]
-	if list.tail != nil && e.expires.Before(list.tail.expires) {
-		e.expires = list.tail.expires
-	}
 	if e.owned {
 		c.byOwner[e.owner] = e
 		c.shareLocked(e, true)
 	}
 	c.byID[e.id] = e
-	e.prev = list.tail
-	if list.tail != nil {
-		list.tail.next = e
-	} else {
-		list.head = e
+	after := list.tail
+	for after != nil && after.expires.After(e.expires) {
+		after = after.prev
 	}
-	list.tail = e
+	e.prev = after
+	if after != nil {
+		e.next, after.next = after.next, e
+	} else {
+		e.next, list.head = list.head, e
+	}
+	if e.next != nil {
+		e.next.prev = e
+	} else {
+		list.tail = e
+	}
 	list.n++
 }
 
