@@ -303,11 +303,11 @@ func TestServicePrinting(t *testing.T) {
 				// Step 1's page is the request origin the browser sent, a
 				// public URL.
 				"account.ticket.page",
-				// A passkey add's held proof is the passkey its begin asserted
-				// and the relying party ID it was verified for. None is
-				// secret: signing needs the private key, which never leaves
-				// the authenticator.
-				"account.heldProof.asserted", "account.heldProof.rpID",
+				// A passkey add's held proof keeps the asserted passkey's
+				// credential ID and public key and the relying party ID it was
+				// verified for. None is secret: signing needs the private key,
+				// which never leaves the authenticator.
+				"wiring.PasskeyAssertion.CredentialID", "wiring.PasskeyAssertion.PublicKey", "account.heldProof.rpID",
 				// A ticket's binding names the device its first step
 				// trusted; trusting it again still needs a cookie the
 				// limiter sealed.
