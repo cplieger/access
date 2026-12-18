@@ -32,7 +32,12 @@ type FirstOwner interface {
 // succeeded, also when Owner then refused or ran it again. Its text names
 // a broken contract and is otherwise fixed, since Owner's error may quote
 // the request's setup_choice.
-type OwnerError struct{ Err error }
+type OwnerError struct {
+	Err error
+	// committed is a commit that succeeded before Owner answered: the owner
+	// exists.
+	committed bool
+}
 
 func (e *OwnerError) Error() string {
 	for _, broke := range []error{errOwnerSkipped, errCommitTwice, errCommitLate} {
@@ -155,13 +160,14 @@ func (s *Service) owned(ctx context.Context, choice []byte, write func(context.C
 	mu.Lock()
 	defer mu.Unlock()
 	returned = true
+	wrote := ran && failed == nil
 	switch {
 	case twice:
-		return &OwnerError{Err: errCommitTwice}
+		return &OwnerError{Err: errCommitTwice, committed: wrote}
 	case failed != nil && hookErr == error(failed) && !s.declared(hookErr):
 		return writeErr
 	case hookErr != nil:
-		return &OwnerError{Err: hookErr}
+		return &OwnerError{Err: hookErr, committed: wrote}
 	case !ran:
 		return &OwnerError{Err: errOwnerSkipped}
 	}

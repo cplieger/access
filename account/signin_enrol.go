@@ -31,13 +31,8 @@ type recoveryMatch struct {
 	methods  []access.Method
 }
 
-// SignInWithRecoveryCode spends nothing: a matching code clears its own
-// failure count and puts a Recovered NextEnrol sign-in in ticket's place
-// (replaceTicket), whose enrolment finish spends the code; a match whose
-// enrolment set ticketMethods refuses ends the ticket with that refusal.
-// Every other refusal but access.ErrTokenInvalid keeps it, and stepAnswered
-// settles the match's; access.ErrTokenInvalid means the ticket does not
-// serve this step.
+// SignInWithRecoveryCode verifies a saved recovery code and returns a
+// recovered NextEnrol ticket. The enrolment finish spends the saved code.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -51,13 +46,9 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 	if b, ok := crockford.Decode(canonical); !ok || len(b) != recoveryCodeBytes {
 		return LoginResult{}, &MalformedError{Field: fieldCode}
 	}
-	m, refused, err := s.matchRecoveryCode(ctx, r, c, &entry, canonical)
+	m, err := s.matchRecoveryCode(ctx, r, c, &entry, canonical)
 	if err != nil {
 		return s.stepAnswered(ctx, c, ticket, &entry, access.MethodRecoveryCode, LoginResult{}, err)
-	}
-	if refused != nil {
-		s.pending.drop(ticket.Reveal())
-		return LoginResult{}, refused
 	}
 	next := entry
 	next.ticket.next, next.ticket.methods, next.ticket.failed = NextEnrol, m.methods, false
@@ -77,22 +68,23 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 // wrong code fails the reservation, and so does a failed clear, which
 // keeps the attempt's rate-limit and allowance charges; a panic in the
 // clear cancels it, as the match earned.
-func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, entry *pending, canonical string) (m recoveryMatch, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, entry *pending, canonical string) (m recoveryMatch, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := s.stepAttempt(c, entry)()
 	if err != nil {
-		return recoveryMatch{}, nil, err
+		return recoveryMatch{}, err
 	}
 	defer res.Cancel() // a panic before the count or after the match; every return settles res first
 	held, err := s.protectedFor(ctx, res, &entry.ticket)
 	if err != nil {
-		return recoveryMatch{}, nil, err
+		return recoveryMatch{}, err
 	}
 	permit, err := s.admitCount(ctx, res, !res.Trusted(), held)
 	if err != nil {
-		return recoveryMatch{}, nil, err
+		return recoveryMatch{}, err
 	}
 	defer permit.end()
 	ref := FailureRef{Name: failureName(s.failureMAC(), entry.user.ID, entry.user.Username), Method: access.MethodRecoveryCode, Trusted: res.Trusted()}
+	var refused error
 	unconfirmed, err := s.countUpdate(ctx, &permit.counted, func(tx Tx) error {
 		var countErr error
 		m, refused, countErr = s.countRecoveryIn(ctx, tx, r, pageOrigin(c), entry, ref)
@@ -103,20 +95,20 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	}
 	if err != nil {
 		settleRefused(res, permit, err, unconfirmed)
-		return recoveryMatch{}, nil, err
+		return recoveryMatch{}, err
 	}
 	ok, _, err := permit.Verify(canonical, m.hash)
 	switch {
 	case errors.Is(err, access.ErrHashBusy):
 		res.Fail()
-		return recoveryMatch{}, nil, err
+		return recoveryMatch{}, err
 	case err != nil:
 		s.reportUnverifiable("account: a stored recovery code hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous until the user replaces the code", entry.user.ID, err)
 		res.Fail()
-		return recoveryMatch{}, nil, &CodeError{Reason: ReasonCodeInvalid}
+		return recoveryMatch{}, &CodeError{Reason: ReasonCodeInvalid}
 	case !ok:
 		res.Fail()
-		return recoveryMatch{}, nil, &CodeError{Reason: ReasonCodeInvalid}
+		return recoveryMatch{}, &CodeError{Reason: ReasonCodeInvalid}
 	}
 	permit.handOff()
 	clearErr := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
@@ -127,10 +119,13 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	})
 	if clearErr != nil {
 		res.Fail()
-		return recoveryMatch{}, nil, clearErr
+		return recoveryMatch{}, clearErr
 	}
 	res.Cancel()
-	return m, refused, nil
+	if refused != nil {
+		return recoveryMatch{}, refused
+	}
+	return m, nil
 }
 
 // clearRecoveryIn runs resetFailures on ref with m's LockedAt once u's
@@ -385,16 +380,16 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 // enrolAnswered settles a pending enrolment finish's answer in the cache: a
 // registration that waits drops its draft's ticket, a sign-in or a written
 // replacement drops the ticket and the user's others, and each carries
-// shown; a draft whose invite was spent is access.ErrTokenInvalid; a refusal
-// no retry of the ticket can pass (access.ErrTokenInvalid, ErrSetupComplete,
-// ErrSetupTokenRequired, ErrUsernameTaken, ErrRegistrationClosed,
-// ErrRegistrationFull) drops it, and an *OwnerError keeps it whatever it
-// wraps: the hook refused, and the person may retry.
+// shown; a draft whose invite was spent is access.ErrTokenInvalid. An
+// *OwnerError drops the ticket only once its commit created the owner,
+// whatever it wraps. access.ErrTokenInvalid, ErrSetupComplete,
+// ErrUsernameTaken and ErrRegistrationClosed drop it, and every other
+// refusal keeps it for a retry, which checks again.
 func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	if err == nil && spent {
 		err = access.ErrTokenInvalid
 	}
-	_, hooked := errors.AsType[*OwnerError](err)
+	oe, hooked := errors.AsType[*OwnerError](err)
 	switch {
 	case err == nil && out.waiting != nil:
 		s.pending.drop(ticket.Reveal())
@@ -409,9 +404,11 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 		s.pending.dropUser(out.SignedIn.User.ID)
 		out.SignedIn.RecoveryCode = shown
 		return EnrolmentResult{SignedIn: out.SignedIn}, nil
-	case hooked: // a hook refusal keeps the ticket, so the person can retry
-	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupComplete), errors.Is(err, ErrSetupTokenRequired),
-		errors.Is(err, ErrUsernameTaken), errors.Is(err, ErrRegistrationClosed), errors.Is(err, ErrRegistrationFull):
+	case hooked:
+		if oe.committed {
+			s.pending.drop(ticket.Reveal())
+		}
+	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrSetupComplete), errors.Is(err, ErrUsernameTaken), errors.Is(err, ErrRegistrationClosed):
 		s.pending.drop(ticket.Reveal())
 	}
 	return EnrolmentResult{}, err

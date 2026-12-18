@@ -470,18 +470,22 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 		pending(t, out, err, account.NextEnrol, access.MethodTOTP)
 	})
 	// An empty NextEnrol set at the replacement is no_usable_method and
-	// drops the ticket.
+	// keeps the ticket, the temporary password's only grant left, so a
+	// retry once a method is back stages the password.
 	t.Run("no_way_to_enrol", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true, MethodUsable: refusePasskeys})
 		if _, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword)); !errors.Is(err, account.ErrNoUsableMethod) {
-			t.Errorf("SetCredentialPassword = %v, want ErrNoUsableMethod", err)
+			t.Fatalf("SetCredentialPassword = %v, want ErrNoUsableMethod", err)
 		}
-		if _, ok := account.TicketOf(f.svc, ticket); ok {
-			t.Error("no_usable_method kept the ticket")
+		if _, ok := account.TicketOf(f.svc, ticket); !ok {
+			t.Fatal("no_usable_method ended the ticket")
 		}
+		f.set(rule)
+		out, err := f.svc.SetCredentialPassword(t.Context(), localClient, ticket, access.NewSecret(chosenPassword))
+		pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
 	})
 }
 

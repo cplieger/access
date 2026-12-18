@@ -143,9 +143,9 @@ func (s *Service) writeStagedIn(ctx context.Context, tx Tx, j *journal, entry *p
 
 // setAnswered settles a NextSetCredential step's answer in the cache: a
 // written credential drops the user's tickets; a replacement has already
-// taken the old ticket's place (replaceTicket); a refusal no retry of the
-// ticket can pass (access.ErrTokenInvalid, an empty enrolment set, a
-// transport the replacement refuses) drops it.
+// taken the old ticket's place (replaceTicket); access.ErrTokenInvalid drops
+// the ticket, and any other refusal keeps it, so a retry decides the
+// replacement's methods again.
 func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginResult, err error) (LoginResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	switch {
 	case err == nil && out.Pending != nil:
@@ -154,7 +154,7 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 		s.pending.dropUser(entry.user.ID)
 		s.pending.drop(ticket.Reveal())
 		return out, nil
-	case errors.Is(err, access.ErrTokenInvalid), errors.Is(err, ErrNoUsableMethod), errors.Is(err, access.ErrHTTPSRequired):
+	case errors.Is(err, access.ErrTokenInvalid):
 		s.pending.drop(ticket.Reveal())
 	}
 	return LoginResult{}, err

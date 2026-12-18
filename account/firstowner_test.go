@@ -195,6 +195,25 @@ func TestFirstOwnerRunsAroundTheOwnerWrite(t *testing.T) {
 			t.Errorf("PendingTOTPFinish retried after the hook's refusal = %v, want the owner created", err)
 		}
 	})
+	// A hook that committed and then refused leaves the owner, so the
+	// draft ends: its retry could only meet ErrSetupComplete.
+	t.Run("committed_draft_ends_its_ticket", func(t *testing.T) {
+		t.Parallel()
+		busy := &access.Error{Code: "setup_busy", Status: 409, Detail: "Setup is busy."}
+		o := &fakeOwner{codes: lifecycleCodes, after: busy}
+		f := ownerFixture(t, o, ruleOn)
+		ticket := setupDraft(t, f, localClient, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+		_, _, err := pendingEnrolTOTP(t, f, localClient, ticket)
+		if _, ok := errors.AsType[*account.OwnerError](err); !ok || !errors.Is(err, busy) {
+			t.Fatalf("PendingTOTPFinish = %v, want an *OwnerError carrying the hook's error", err)
+		}
+		if n, countErr := f.mem.UserCount(t.Context()); countErr != nil || n != 1 {
+			t.Fatalf("UserCount = %d, %v, want the committed owner", n, countErr)
+		}
+		if _, ok := account.TicketOf(f.svc, ticket); ok {
+			t.Error("a hook error after a successful commit kept the draft's ticket")
+		}
+	})
 	t.Run("draft_runs_at_enrolment_finish", func(t *testing.T) {
 		t.Parallel()
 		o := &fakeOwner{codes: lifecycleCodes}
