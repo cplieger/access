@@ -260,14 +260,17 @@ func (c *loginCase) assert(t testing.TB, body []byte) (wiring.PasskeyAssertion, 
 	return c.rp.assert(t.Context(), c.st, body, c.finder.find, c.now)
 }
 
-// wantMarked checks that the case's assertion, finished as account finishes
-// one, answers want, marked as the response's refusal exactly when refusal.
-func (c *loginCase) wantMarked(t *testing.T, want error, refusal bool) {
+// finishRefused finishes the case's assertion as account finishes one and
+// checks that it answers want with no login, marked as the response's
+// refusal exactly when refusal. It returns the finish's error.
+func (c *loginCase) finishRefused(t *testing.T, want error, refusal bool) error {
 	t.Helper()
-	_, err := c.rp.ops().FinishAssertion(t.Context(), wiring.SealCeremony(c.st, c.now), bytes.NewReader(c.body(t)), c.finder.find, c.now)
-	if _, marked := errors.AsType[*ceremonyfail.Error](err); !errors.Is(err, want) || marked != refusal {
-		t.Errorf("FinishAssertion = %v, marked as the response's refusal: %t; want %v, marked: %t", err, marked, want, refusal)
+	a, err := c.rp.ops().FinishAssertion(t.Context(), wiring.SealCeremony(c.st, c.now), bytes.NewReader(c.body(t)), c.finder.find, c.now)
+	wantNoLogin(t, a, err, want)
+	if _, marked := errors.AsType[*ceremonyfail.Error](err); marked != refusal {
+		t.Errorf("FinishAssertion = %v, marked as the response's refusal: %t, want %t", err, marked, refusal)
 	}
+	return err
 }
 
 func wantNoLogin(t *testing.T, a wiring.PasskeyAssertion, err, want error) {
@@ -422,9 +425,7 @@ func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, ceremonyLogin, "16.2")
 			c.edit(lc)
-			a, err := lc.finish(t)
-			wantNoLogin(t, a, err, c.want)
-			lc.wantMarked(t, c.want, c.refusal)
+			err := lc.finishRefused(t, c.want, c.refusal)
 			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(c.want, errFinderAnswer) && !errors.Is(err, errStore) {
 				t.Errorf("finish = %v, want it to wrap the finder's error", err)
 			}
@@ -611,19 +612,20 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		for _, c := range []struct {
-			edit func(*loginCase)
-			want error
-			name string
+			edit    func(*loginCase)
+			want    error
+			name    string
+			refusal bool
 		}{
-			{name: "a flipped signature byte", edit: func(c *loginCase) { c.sig[len(c.sig)-1] ^= 1 }, want: errAssertionSignature},
-			{name: "signed over authData alone", edit: func(c *loginCase) { c.sig = signM(t, c.signer, c.authData) }, want: errAssertionSignature},
+			{name: "a flipped signature byte", edit: func(c *loginCase) { c.sig[len(c.sig)-1] ^= 1 }, want: errAssertionSignature, refusal: true},
+			{name: "signed over authData alone", edit: func(c *loginCase) { c.sig = signM(t, c.signer, c.authData) }, want: errAssertionSignature, refusal: true},
 			{name: "signed over the cData parsed", edit: func(c *loginCase) {
 				c.sig = signM(t, c.signer, signedMessage(c.authData, c.clientData))
 				c.clientData = append(bytes.Clone(utf8BOM), c.clientData...)
-			}, want: errAssertionSignature},
+			}, want: errAssertionSignature, refusal: true},
 			{name: "signed by another credential", edit: func(c *loginCase) {
 				c.sig = signM(t, vectorSigner(t, "16.3"), signedMessage(c.authData, c.clientData))
-			}, want: errAssertionSignature},
+			}, want: errAssertionSignature, refusal: true},
 			{name: "a stored key of an algorithm not offered", edit: func(c *loginCase) {
 				v := s16Section(t, "16.8")
 				c.finder.passkeys[42][0].PublicKey = vectorAuthData(t, v)[55+len(v.Registration.bytes(t, "credential_id")):]
@@ -636,18 +638,14 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 				t.Parallel()
 				lc := resigned(t, k.kind, "16.2")
 				c.edit(lc)
-				a, err := lc.finish(t)
-				wantNoLogin(t, a, err, c.want)
+				lc.finishRefused(t, c.want, c.refusal)
 			})
 		}
 		t.Run(k.name+" a stored key that does not parse is a backend fault", func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")
 			lc.finder.passkeys[42][0].PublicKey = lc.finder.passkeys[42][0].PublicKey[:10]
-			if _, err := lc.finish(t); !errors.Is(err, access.ErrAuthBackend) {
-				t.Errorf("finish over a stored key that does not parse = %v, want access.ErrAuthBackend: the record is the store's, not the response's", err)
-			}
-			lc.wantMarked(t, access.ErrAuthBackend, false)
+			lc.finishRefused(t, access.ErrAuthBackend, false) // the record is the store's, not the response's
 		})
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
 			t.Parallel()
