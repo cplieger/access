@@ -13,27 +13,28 @@ import (
 
 // setCredentialTicket is the head of every NextSetCredential step:
 // stepTicket under rule, then a live NextSetCredential ticket (else
-// access.ErrTokenInvalid). Each step checks its own method is listed.
-func (s *Service) setCredentialTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
+// access.ErrTokenInvalid), with ticketUnder's release. Each step checks its
+// own method is listed.
+func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) { //nolint:gocritic // hugeParam: the request's Client
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
-		return opRules{}, pending{}, err
+		return opRules{}, pending{}, func() {}, err
 	}
-	entry, err := s.setCredentialEntry(&r, ticket)
-	return r, entry, err
+	entry, release, err := s.setCredentialEntry(ctx, &r, ticket)
+	return r, entry, release, err
 }
 
 // setCredentialEntry is setCredentialTicket's ticket read under r, the
 // rules the step already read.
-func (s *Service) setCredentialEntry(r *opRules, ticket access.Secret) (pending, error) {
-	entry, found, err := s.ticketUnder(r, ticket)
+func (s *Service) setCredentialEntry(ctx context.Context, r *opRules, ticket access.Secret) (pending, func(), error) {
+	entry, found, release, err := s.ticketUnder(ctx, r, ticket)
 	switch {
 	case err != nil:
-		return pending{}, err
+		return pending{}, release, err
 	case !found || entry.ticket.next != NextSetCredential:
-		return pending{}, access.ErrTokenInvalid
+		return pending{}, release, access.ErrTokenInvalid
 	}
-	return entry, nil
+	return entry, release, nil
 }
 
 // SetCredentialPassword completes ticket's NextSetCredential step with a chosen
@@ -45,7 +46,8 @@ func (s *Service) setCredentialEntry(r *opRules, ticket access.Secret) (pending,
 // lookup's, these keeping the ticket; the hasher's; a user it no longer signs
 // in, or replaceTicket's, ending it.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, err := s.setCredentialTicket(ticket, c)
+	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
+	defer release()
 	if err != nil {
 		return LoginResult{}, err
 	}
@@ -179,7 +181,8 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 // limit; a user the ticket no longer signs in, access.ErrTokenInvalid; the
 // relying party's *access.OriginError.
 func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, err := s.setCredentialTicket(ticket, c)
+	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
+	defer release()
 	switch {
 	case err != nil:
 		return PendingCeremony{}, err
@@ -231,7 +234,8 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 		return CredentialSet{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	entry, err := s.setCredentialEntry(&r, ticket)
+	entry, release, err := s.setCredentialEntry(ctx, &r, ticket)
+	defer release()
 	switch {
 	case err != nil:
 		return CredentialSet{}, err

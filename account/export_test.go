@@ -24,6 +24,7 @@ type Hooks struct {
 	AfterVerify         func(ctx context.Context)
 	NameLockWait        func(ctx context.Context, key string)
 	CodeCounted         func(ctx context.Context)
+	StepLockWait        func(ctx context.Context)
 }
 
 // Hashing is the hasher boundary WrapHasher wraps.
@@ -37,7 +38,7 @@ func NewWithHooks(ctx context.Context, cfg Config, h Hooks) (*Service, error) {
 	return newService(ctx, cfg, testHooks{
 		wrapHasher: h.WrapHasher, betweenSessionCalls: h.BetweenSessionCalls, failureSweep: h.FailureSweep,
 		admitted: h.Admitted, beforeVerify: h.BeforeVerify, afterVerify: h.AfterVerify,
-		nameLockWait: h.NameLockWait, codeCounted: h.CodeCounted,
+		nameLockWait: h.NameLockWait, codeCounted: h.CodeCounted, stepLockWait: h.StepLockWait,
 	})
 }
 

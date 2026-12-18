@@ -12,27 +12,35 @@ import (
 )
 
 // stepTicket is the head of every second step: the Rules, then
-// access.ErrHTTPSRequired for a plain c, then ticket's pending sign-in read
-// without removing it. A password's ticket under Rules.DisablePasswordLogin
-// is dropped, as access.ErrTokenInvalid. found is false for no live ticket,
-// which each step answers itself.
-func (s *Service) stepTicket(ticket access.Secret, c Client) (r opRules, entry pending, found bool, err error) { //nolint:gocritic // hugeParam: the request's Client
+// access.ErrHTTPSRequired for a plain c, then ticketUnder's read of ticket.
+// found is false for no live ticket, which each step answers itself.
+func (s *Service) stepTicket(ctx context.Context, ticket access.Secret, c Client) (r opRules, entry pending, found bool, release func(), err error) { //nolint:gocritic // hugeParam: the request's Client
 	if r, err = s.beginOver(c.Secure); err != nil {
-		return opRules{}, pending{}, false, err
+		return opRules{}, pending{}, false, func() {}, err
 	}
-	entry, found, err = s.ticketUnder(&r, ticket)
-	return r, entry, found, err
+	entry, found, release, err = s.ticketUnder(ctx, &r, ticket)
+	return r, entry, found, release, err
 }
 
-// ticketUnder is stepTicket's ticket read under r, the rules the step
-// already read, as a ceremony's finish reads them before its take.
-func (s *Service) ticketUnder(r *opRules, ticket access.Secret) (entry pending, found bool, err error) {
+// ticketUnder reads ticket's pending sign-in under r, the rules the step
+// already read, without removing it, once it holds the ticket's step lock;
+// a ctx that ends first answers ctx.Err(). The caller calls release once it
+// has settled its answer, so a concurrent step of the ticket reads it only
+// after that. A password's ticket under Rules.DisablePasswordLogin is
+// dropped, as access.ErrTokenInvalid.
+func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Secret) (entry pending, found bool, release func(), err error) {
+	if s.hooks.stepLockWait != nil {
+		s.hooks.stepLockWait(ctx)
+	}
+	if release, err = s.steps.Lock(ctx, ticket.Reveal()); err != nil {
+		return pending{}, false, func() {}, err
+	}
 	entry, found = s.pending.peekTicket(ticket.Reveal(), s.now())
 	if found && r.DisablePasswordLogin && entry.byPassword() {
 		s.pending.drop(ticket.Reveal())
-		return pending{}, false, access.ErrTokenInvalid
+		return pending{}, false, release, access.ErrTokenInvalid
 	}
-	return entry, found, nil
+	return entry, found, release, nil
 }
 
 // byPassword reports whether v is an existing user's ticket a password
@@ -109,7 +117,8 @@ func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reser
 // access.ErrTokenInvalid. A wrong code keeps the ticket, and the first one
 // journals EventSecondFactorFailed.
 func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c)
+	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
+	defer release()
 	switch {
 	case err != nil:
 		return LoginResult{}, err
@@ -210,7 +219,8 @@ func refusedProof(err error, m access.Method) bool {
 // longer passes, access.ErrTokenInvalid ending the ticket; no passkey under
 // the relying party's ID, access.ErrTokenInvalid; its *access.OriginError.
 func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c)
+	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
+	defer release()
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -265,7 +275,8 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		return LoginResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	entry, found, err := s.ticketUnder(&r, ticket)
+	entry, found, release, err := s.ticketUnder(ctx, &r, ticket)
+	defer release()
 	switch {
 	case err != nil:
 		return LoginResult{}, err

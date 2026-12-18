@@ -51,6 +51,10 @@ type Service struct {
 	// (the user's ID, or a typed name no user holds), from admission
 	// through its success Update.
 	names *keylock.Set[string]
+	// steps orders the steps of one pending sign-in: a step holds its
+	// ticket's lock from its read of the ticket until its answer is settled
+	// in the cache.
+	steps *keylock.Set[string]
 	// allowance bounds the untrusted counted attempts between two
 	// failure-record prunes.
 	allowance *allowance
@@ -109,6 +113,8 @@ type testHooks struct {
 	// codeCounted runs once a code's count Update returned, whether it
 	// stored a count or not, before its success Update.
 	codeCounted func(ctx context.Context)
+	// stepLockWait runs before a step waits on its ticket's lock.
+	stepLockWait func(ctx context.Context)
 }
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
@@ -153,6 +159,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		done:          make(chan struct{}),
 		allowance:     newAllowance(),
 		names:         keylock.New(strings.Compare),
+		steps:         keylock.New(strings.Compare),
 		singleUser:    cfg.Policy.SingleUser(),
 		totp:          cfg.TOTP,
 		firstOwner:    cfg.FirstOwner,

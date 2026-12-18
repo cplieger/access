@@ -445,16 +445,20 @@ func TestSignInWithCode(t *testing.T) {
 			}
 		})
 	}
-	// Gitea GHSA-gx3v-q759-g323: two parallel submissions of one code.
+	// Gitea GHSA-gx3v-q759-g323: two parallel submissions of one code. The
+	// steps of one ticket run one at a time, so the two meet through two
+	// tickets: the first step already holds the ticket a second step 1
+	// replaces, and both have counted before either commits.
 	t.Run("parallel_steps_pass_once", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs})
-		_, ticket, secret := codeTicket(t, f, clientAt(1))
+		_, first, secret := codeTicket(t, f, clientAt(1))
 		code := codeNow(secret)
 		type key struct{}
 		var mu sync.Mutex
 		seen := map[any]int{}
+		firstCounting := make(chan struct{})
 		bothCounted := make(chan struct{})
 		counted := 0
 		fs.onUpdate(func(ctx context.Context, _ int) {
@@ -464,14 +468,17 @@ func TestSignInWithCode(t *testing.T) {
 			}
 			mu.Lock()
 			seen[id]++
-			second := seen[id] == 2
-			if second {
+			n := seen[id]
+			if n == 1 && id == 0 {
+				close(firstCounting)
+			}
+			if n == 2 {
 				if counted++; counted == 2 {
 					close(bothCounted)
 				}
 			}
 			mu.Unlock()
-			if second {
+			if n == 2 {
 				select {
 				case <-bothCounted:
 				case <-time.After(10 * time.Second):
@@ -480,12 +487,14 @@ func TestSignInWithCode(t *testing.T) {
 		})
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
-		for i := range 2 {
-			wg.Go(func() {
-				ctx := context.WithValue(t.Context(), key{}, i)
-				_, errs[i] = f.svc.SignInWithCode(ctx, clientAt(1), ticket, code)
-			})
-		}
+		wg.Go(func() {
+			_, errs[0] = f.svc.SignInWithCode(context.WithValue(t.Context(), key{}, 0), clientAt(1), first, code)
+		})
+		<-firstCounting
+		second := again(t, f, clientAt(1))
+		wg.Go(func() {
+			_, errs[1] = f.svc.SignInWithCode(context.WithValue(t.Context(), key{}, 1), clientAt(1), second, code)
+		})
 		wg.Wait()
 		ok := 0
 		for _, err := range errs {

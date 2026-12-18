@@ -109,8 +109,8 @@ func requireEnded(t *testing.T, f *sfFixture, err error, u *access.User, sets in
 // (RFC 6749 §10.5; OWASP Forgot Password Cheat Sheet), and a recovery or a
 // change to the account voids every outstanding one (OWASP, "Account
 // Recovery After Suspected Compromise"). A copy of its ticket taken before a
-// reissue, SetPassword, a role, owner or enabled-state change, or another
-// finish of the same ticket completes nothing.
+// reissue, SetPassword, or a role, owner or enabled-state change completes
+// nothing, and every finish raises the generation itself.
 func TestTicketRecoveryGeneration(t *testing.T) {
 	t.Parallel()
 	// The reissue's own ticket still finishes after the copy is refused.
@@ -189,20 +189,6 @@ func TestTicketRecoveryGeneration(t *testing.T) {
 			if _, err := f.svc.UpdateUser(t.Context(), pr, alice.ID, account.UserChange{Enabled: &on}); err != nil {
 				t.Fatalf("UpdateUser(enabled %t) = %v", on, err)
 			}
-		}
-		requireEnded(t, f, resume(), alice, 0)
-	})
-	// A passkey set on the ticket writes no password, so only the finish's
-	// own spend refuses the copy.
-	t.Run("finished_once", func(t *testing.T) {
-		t.Parallel()
-		f, h := heldFixture(t, account.Rules{}, nil)
-		mustOwner(t, f.mem, "root")
-		alice := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		ticket := recoveryOf(t, f, alice)
-		resume := copied(t, f, h, ticket)
-		if _, err := setPasskey(t, f, localClient, ticket, accesstest.NewPasskeyDevice(t)); err != nil {
-			t.Fatalf("SetCredentialPasskeyFinish = %v", err)
 		}
 		requireEnded(t, f, resume(), alice, 0)
 	})

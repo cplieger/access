@@ -40,7 +40,8 @@ type recoveryMatch struct {
 // or ticket gone ending it. A wrong code keeps it, journalling
 // EventSecondFactorFailed once; an empty enrolment set is ErrNoUsableMethod.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, found, err := s.stepTicket(ticket, c)
+	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
+	defer release()
 	switch {
 	case err != nil:
 		return LoginResult{}, err
@@ -173,43 +174,43 @@ func (s *Service) countRecoveryIn(ctx context.Context, tx Tx, r opRules, page ac
 
 // enrolTicket is the head of every pending passkey enrolment call:
 // stepTicket, then a live NextEnrol ticket listing passkey (else
-// access.ErrTokenInvalid).
-func (s *Service) enrolTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
+// access.ErrTokenInvalid), with ticketUnder's release.
+func (s *Service) enrolTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) { //nolint:gocritic // hugeParam: the request's Client
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
-		return opRules{}, pending{}, err
+		return opRules{}, pending{}, func() {}, err
 	}
-	entry, err := s.enrolEntry(&r, ticket)
-	return r, entry, err
+	entry, release, err := s.enrolEntry(ctx, &r, ticket)
+	return r, entry, release, err
 }
 
 // enrolEntry is enrolTicket's ticket read under r, the rules the call
 // already read.
-func (s *Service) enrolEntry(r *opRules, ticket access.Secret) (pending, error) {
-	entry, found, err := s.ticketUnder(r, ticket)
+func (s *Service) enrolEntry(ctx context.Context, r *opRules, ticket access.Secret) (pending, func(), error) {
+	entry, found, release, err := s.ticketUnder(ctx, r, ticket)
 	switch {
 	case err != nil:
-		return pending{}, err
+		return pending{}, release, err
 	case !enrolling(&entry, found, access.MethodPasskey):
-		return pending{}, access.ErrTokenInvalid
+		return pending{}, release, access.ErrTokenInvalid
 	}
-	return entry, nil
+	return entry, release, nil
 }
 
 // totpEnrolTicket is enrolTicket for totp, with ErrTOTPDisabled for a
 // TOTP that is not usable before the ticket is read, keeping it for its
 // other methods.
-func (s *Service) totpEnrolTicket(ticket access.Secret, c Client) (opRules, pending, error) { //nolint:gocritic // hugeParam: the request's Client
-	r, entry, found, err := s.stepTicket(ticket, c)
+func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c Client) (opRules, pending, func(), error) { //nolint:gocritic // hugeParam: the request's Client
+	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	switch {
 	case err != nil:
-		return opRules{}, pending{}, err
+		return opRules{}, pending{}, release, err
 	case !s.totpOn(r):
-		return opRules{}, pending{}, ErrTOTPDisabled
+		return opRules{}, pending{}, release, ErrTOTPDisabled
 	case !enrolling(&entry, found, access.MethodTOTP):
-		return opRules{}, pending{}, access.ErrTokenInvalid
+		return opRules{}, pending{}, release, access.ErrTokenInvalid
 	}
-	return r, entry, nil
+	return r, entry, release, nil
 }
 
 // enrolling reports whether entry is a live NextEnrol ticket listing m.
@@ -236,7 +237,8 @@ func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pe
 // refusals: totpEnrolTicket's, c's IP request limit, and a user the ticket no
 // longer signs in, access.ErrTokenInvalid.
 func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	_, entry, err := s.totpEnrolTicket(ticket, c)
+	_, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
+	defer release()
 	if err != nil {
 		return PendingTOTP{}, err
 	}
@@ -263,7 +265,8 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // wrong code, counted nowhere; then draftSetupHolds', the step limiter's, the
 // hasher's and enrolAccountIn's, those enrolAnswered lists ending the ticket.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, err := s.totpEnrolTicket(ticket, c)
+	r, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
+	defer release()
 	if err != nil {
 		return EnrolmentResult{}, err
 	}
@@ -451,7 +454,8 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 // signs in, access.ErrTokenInvalid; the relying party's
 // *access.OriginError.
 func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
-	r, entry, err := s.enrolTicket(ticket, c)
+	r, entry, release, err := s.enrolTicket(ctx, ticket, c)
+	defer release()
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -500,7 +504,8 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 		return EnrolmentResult{}, access.ErrCeremonyInvalid
 	}
 	ticket := cer.ticketID
-	entry, err := s.enrolEntry(&r, ticket)
+	entry, release, err := s.enrolEntry(ctx, &r, ticket)
+	defer release()
 	switch {
 	case err != nil:
 		return EnrolmentResult{}, err

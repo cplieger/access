@@ -2,7 +2,10 @@ package account_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -65,4 +68,85 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 			t.Fatalf("a passkey for a temporary password's ticket after password sign-in was turned off = %+v, %v; want alice signed in", in.User, err)
 		}
 	})
+}
+
+// TestDuplicateStepWaitsForTheFirst: a code accepted once is refused the
+// second time (RFC 6238 section 5.2), and a duplicate step of the same ticket,
+// sent while the first one is signing in, waits for it, then finds the
+// ticket ended: it answers access.ErrTokenInvalid and journals no failed
+// second factor, since none was sent.
+func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
+	t.Parallel()
+	var (
+		armed      atomic.Bool
+		waiting    = make(chan struct{})
+		duplicated = make(chan error, 1)
+		once       sync.Once
+		second     func()
+	)
+	o := pwOptions{edit: func(c *account.Config) {
+		record := c.OnEvent
+		c.OnEvent = func(ev account.Event) {
+			record(ev)
+			if ev.Kind == account.EventSignedIn {
+				once.Do(second)
+			}
+		}
+	}}
+	o.hooks.StepLockWait = func(context.Context) {
+		if armed.Load() {
+			close(waiting)
+		}
+	}
+	f := newSF(t, account.Rules{}, o)
+	_, ticket, secret := codeTicket(t, f, clientAt(1))
+	code := codeNow(secret)
+	second = func() {
+		armed.Store(true)
+		go func() {
+			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
+			duplicated <- err
+		}()
+		select {
+		case <-waiting:
+		case err := <-duplicated:
+			duplicated <- err
+		}
+	}
+	if out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code); err != nil || out.SignedIn.User == nil {
+		t.Fatalf("the first step = %+v, %v; want a sign-in", out, err)
+	}
+	if err := <-duplicated; !errors.Is(err, access.ErrTokenInvalid) {
+		t.Errorf("the duplicate step = %v, want access.ErrTokenInvalid: the first one ended the ticket", err)
+	}
+	if failed := eventsOf(f.events, account.EventSecondFactorFailed); len(failed) != 0 {
+		t.Errorf("the duplicate step journalled %d failed second factors, want none", len(failed))
+	}
+}
+
+// TestEveryStepHoldsItsTicket: every operation that reads a pending
+// sign-in's ticket first waits on that ticket's step lock, and no other
+// operation does.
+func TestEveryStepHoldsItsTicket(t *testing.T) {
+	t.Parallel()
+	for _, op := range operations() {
+		t.Run(op.name, func(t *testing.T) {
+			t.Parallel()
+			var armed atomic.Bool
+			var waits atomic.Int32
+			w := newOpWorld(t, worldOptions{empty: op.empty, hooks: account.Hooks{StepLockWait: func(context.Context) {
+				if armed.Load() {
+					waits.Add(1)
+				}
+			}}})
+			call := op.prep(t, w, w.actorFor(t, op.class))
+			armed.Store(true)
+			if err := call.run(t.Context()); err != nil {
+				t.Fatalf("%s = %v", op.name, err)
+			}
+			if got := waits.Load() > 0; got != op.step {
+				t.Errorf("%s waited on a ticket's step lock: %t, want %t", op.name, got, op.step)
+			}
+		})
+	}
 }
