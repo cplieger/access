@@ -649,7 +649,7 @@ export async function sendSignals(c: AuthClient): Promise<void> {
     );
   }
   if (typeof details === "function") {
-    sent.push(bounded(() => details.call(pk, { ...d })));
+    sent.push(bounded(() => details.call(pk, d)));
   }
   await Promise.all(sent);
 }
