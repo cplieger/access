@@ -12,6 +12,10 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
+// pendingDimension is the RefusedError dimension of every full in-memory
+// table.
+const pendingDimension = "pending"
+
 const (
 	defaultMaxPending = 10000
 	// maxPendingSignIns bounds the pending sign-ins of existing users,
@@ -174,7 +178,7 @@ func (l *entryList) refusal(now time.Time) error {
 	if l.head != nil {
 		retry = l.head.expires.Sub(now)
 	}
-	return &ratelimit.RefusedError{Dimension: "pending", RetryAfter: retry}
+	return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: retry}
 }
 
 // pendingCache holds the begun ceremonies and the pending sign-ins, one
@@ -240,9 +244,14 @@ func newEntry(purpose pendingPurpose, v pending, now time.Time, lifetime time.Du
 	return e
 }
 
-// linkLocked adds e at the tail of its list, the newest end.
+// linkLocked adds e at the tail of its list, the newest end. An entry put
+// with an earlier now than the tail's expires with the tail, so the head
+// stays the earliest expiry that pruning and a refusal's retry read.
 func (c *pendingCache) linkLocked(e *pendingEntry) {
 	list := &c.lists[e.purpose.list()]
+	if list.tail != nil && e.expires.Before(list.tail.expires) {
+		e.expires = list.tail.expires
+	}
 	if e.owned {
 		c.byOwner[e.owner] = e
 		c.shareLocked(e, true)
@@ -290,7 +299,7 @@ func (c *pendingCache) reserve(purpose pendingPurpose, userID int64, now time.Ti
 	_, mine := c.byOwner[key]
 	switch {
 	case c.holds[key] != nil:
-		return nil, &ratelimit.RefusedError{Dimension: "pending", RetryAfter: reservedRetry}
+		return nil, &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: reservedRetry}
 	case !mine && list.full():
 		return nil, list.refusal(now)
 	}
@@ -499,9 +508,8 @@ func (c *pendingCache) prune(now time.Time) {
 	}
 }
 
-// pruneListLocked walks l from its head, where the oldest entry is: every
-// entry of l expires one lifetime after its put, so the first live one ends
-// the walk while Config.Now does not run backwards.
+// pruneListLocked walks l from its head, where the earliest expiry is
+// (linkLocked), so the first live entry ends the walk.
 func (c *pendingCache) pruneListLocked(l pendingList, now time.Time) {
 	for h := c.lists[l].head; h != nil && !now.Before(h.expires); h = c.lists[l].head {
 		c.unlinkLocked(h)

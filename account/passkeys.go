@@ -50,18 +50,14 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client) (PendingCeremon
 	return PendingCeremony{ID: s.logins.seal(state, now), Options: options}, nil
 }
 
-// PasskeyLoginFinish completes the sign-in ceremonyID began and creates a full
-// session for the asserting user, AuthTime the challenge's issuance, with a
-// device cookie keeping c.Device's ID when valid for the user. A ceremony is
-// used once, by its first verified assertion; a refused one stays open. A
-// plain c is access.ErrHTTPSRequired, passkeys off ErrPasskeysUnavailable,
-// then the call counts against c's IP request limit
-// (*ratelimit.RefusedError). An unknown, used, expired or other ceremony is
-// access.ErrCeremonyInvalid, a full set of used ceremonies or the user's
-// full share of it a *ratelimit.RefusedError, a credential not held
-// (assertedIn) when the session is written access.ErrUnknownCredential, and
-// a disabled or dormant user ErrInvalidCredentials, after the custody update
-// is stored. CloneWarning is the passkey's warning as that update stored it.
+// PasskeyLoginFinish completes the sign-in ceremonyID began (passkeyLogin)
+// and creates a full session for the asserting user, AuthTime the challenge's
+// issuance, with a device cookie keeping c.Device's ID when valid for the
+// user. Refusals: access.ErrHTTPSRequired, ErrPasskeysUnavailable, c's IP
+// request limit (*ratelimit.RefusedError), passkeyLogin's, then, after the
+// custody update is stored, access.ErrUnknownCredential for a credential no
+// longer held and ErrInvalidCredentials for a disabled or dormant user.
+// CloneWarning is the passkey's warning as that update stored it.
 func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -86,24 +82,9 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			limit: s.requestLimit(c),
 		},
 		prepare: func(*ratelimit.Reservation) error {
-			now := s.now()
-			state, key, openErr := s.logins.open(ceremonyID, now)
-			if openErr != nil {
-				return openErr
-			}
-			ceremony, stateErr := set.OpenLogin(state, pageOrigin(c))
-			if stateErr != nil {
-				return stateErr
-			}
-			issued = ceremony.Issued()
 			var verifyErr error
-			if asserted, verifyErr = set.FinishAssertion(ctx, ceremony, body, s.loginFinder(), now); verifyErr != nil {
-				return verifyErr
-			}
-			if spendErr := s.logins.spend(key, asserted.User.ID, issued.Add(access.PasskeyCeremonyTimeout), now); spendErr != nil {
-				return spendErr
-			}
-			return s.recordAssertion(ctx, &asserted, set.ID)
+			asserted, issued, verifyErr = s.passkeyLogin(ctx, &set, c, ceremonyID, body)
+			return verifyErr
 		},
 		in: func(tx Tx) (*access.User, error) {
 			u, found, readErr := tx.UserByID(ctx, asserted.User.ID)
@@ -125,6 +106,38 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 	}
 	out.CloneWarning = asserted.Update.CloneWarning
 	return out, nil
+}
+
+// passkeyLogin verifies body, the assertion for the sealed sign-in ceremony
+// ceremonyID, and records its custody, answering it and when its challenge
+// was issued. The use is recorded before the custody, so a ceremony signs in
+// once even when a later write fails, and an assertion refused before that
+// leaves the ceremony open. An ID that does not open, a used, expired or
+// other ceremony, and one begun at another page origin than c's are
+// access.ErrCeremonyInvalid; a user holding maxSpentPerUser uses is a
+// *ratelimit.RefusedError.
+func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Client, ceremonyID string, body io.Reader) (wiring.PasskeyAssertion, time.Time, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	now := s.now()
+	state, key, use, err := s.logins.open(ceremonyID, now)
+	if err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	ceremony, err := set.OpenLogin(state, pageOrigin(c))
+	if err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	issued := ceremony.Issued()
+	asserted, err := set.FinishAssertion(ctx, ceremony, body, s.loginFinder(), now)
+	if err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	if err := s.logins.spend(key, use, asserted.User.ID, issued.Add(access.PasskeyCeremonyTimeout), s.now()); err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	if err := s.recordAssertion(ctx, &asserted, set.ID); err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	return asserted, issued, nil
 }
 
 // PasskeyRegisterBegin starts enrolling a passkey for p's own user at c's

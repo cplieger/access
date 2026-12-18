@@ -3,6 +3,7 @@ package account_test
 import (
 	"bytes"
 	"errors"
+	"io"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -118,11 +119,11 @@ func TestSealedLoginCeremony(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
-		last := byte('A')
-		if pc.ID[len(pc.ID)-1] == last {
-			last = 'B'
+		mid, repl := len(pc.ID)/2, byte('A')
+		if pc.ID[mid] == repl {
+			repl = 'B'
 		}
-		for name, id := range map[string]string{"altered": pc.ID[:len(pc.ID)-1] + string(last), "cut": pc.ID[:len(pc.ID)-4]} {
+		for name, id := range map[string]string{"altered": pc.ID[:mid] + string(repl) + pc.ID[mid+1:], "cut": pc.ID[:len(pc.ID)-4]} {
 			if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, id, bytes.NewReader(dev.Assert(pc.Options))); !errors.Is(err, access.ErrCeremonyInvalid) {
 				t.Errorf("finish of the %s ID = %v, want ErrCeremonyInvalid", name, err)
 			}
@@ -163,31 +164,93 @@ func TestSealedLoginCeremony(t *testing.T) {
 			t.Errorf("finish of a ceremony sealed before a later begin's key = %+v, %v; want alice signed in", out.User, err)
 		}
 	})
-	t.Run("a_full_set_refuses_until_its_earliest_use_drops", func(t *testing.T) {
+	t.Run("a_used_id_is_refused_before_its_body_is_read", func(t *testing.T) {
 		t.Parallel()
-		p, at := frozenPK(t, func(c *account.Config) { c.MaxPending = 2 })
-		alice, dev := passkeyHolder(t, p, "alice")
-		t0 := *at.Load()
-		for i := range 2 {
-			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
-				t.Fatalf("sign-in %d = %v", i+1, err)
-			}
+		p := newPK(t, pwOptions{})
+		_, dev := passkeyHolder(t, p, "alice")
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
-		later := t0.Add(time.Minute)
-		at.Store(&later)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil {
+			t.Fatalf("first finish = %v", err)
+		}
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, unreadBody{t}); !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("finish of a used ID = %v, want ErrCeremonyInvalid", err)
+		}
+	})
+	t.Run("a_failed_custody_write_still_uses_it", func(t *testing.T) {
+		t.Parallel()
+		p := newPK(t, pwOptions{edit: func(c *account.Config) { c.Store = custodyFailing{c.Store} }})
+		_, dev := passkeyHolder(t, p, "alice")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
 		body := dev.Assert(pc.Options)
-		_, err = p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
-		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.RetryAfter != access.PasskeyCeremonyTimeout-time.Minute {
-			t.Fatalf("a third use while two are kept = %v, want a *ratelimit.RefusedError retrying in %s", err, access.PasskeyCeremonyTimeout-time.Minute)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); err == nil {
+			t.Fatal("finish with a failing custody write = nil, want its failure")
 		}
-		dropped := t0.Add(access.PasskeyCeremonyTimeout)
-		at.Store(&dropped)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("the same finish again = %v, want ErrCeremonyInvalid: the verified use outlives the failed write", err)
+		}
+	})
+	t.Run("a_stalled_finish_cannot_sign_in_twice", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, nil)
+		alice, dev := passkeyHolder(t, p, "alice")
+		_, bobDev := passkeyHolder(t, p, "bob")
+		t0 := *at.Load()
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		body := dev.Assert(pc.Options)
+		stall := &stallReader{r: bytes.NewReader(body), reading: make(chan struct{}), release: make(chan struct{})}
+		stalled := make(chan error, 1)
+		go func() {
+			_, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, stall)
+			stalled <- err
+		}()
+		<-stall.reading
 		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); err != nil || out.User == nil || out.User.ID != alice.ID {
-			t.Errorf("the refused ceremony's finish once the first uses dropped = %+v, %v; want alice signed in", out.User, err)
+			t.Fatalf("the prompt finish = %+v, %v; want alice signed in", out.User, err)
+		}
+		for i := range 2 {
+			later := t0.Add(time.Duration(i+1)*access.PasskeyCeremonyTimeout + time.Minute)
+			at.Store(&later)
+			if _, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil {
+				t.Fatalf("bob's sign-in %d = %v", i+1, err)
+			}
+		}
+		close(stall.release)
+		if err := <-stalled; !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("the stalled finish of the used ceremony = %v, want ErrCeremonyInvalid", err)
+		}
+	})
+	t.Run("a_clock_step_back_cannot_revive_it", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, nil)
+		_, dev := passkeyHolder(t, p, "alice")
+		_, bobDev := passkeyHolder(t, p, "bob")
+		t0 := *at.Load()
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		body := dev.Assert(pc.Options)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); err != nil {
+			t.Fatalf("first finish = %v", err)
+		}
+		later := t0.Add(access.PasskeyCeremonyTimeout + time.Minute)
+		at.Store(&later)
+		if _, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil {
+			t.Fatalf("bob's sign-in = %v", err)
+		}
+		back := t0.Add(time.Minute)
+		at.Store(&back)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
+			t.Errorf("finish of the used ceremony after the clock stepped back = %v, want ErrCeremonyInvalid", err)
 		}
 	})
 	t.Run("one_user_fills_only_its_share", func(t *testing.T) {
@@ -207,4 +270,27 @@ func TestSealedLoginCeremony(t *testing.T) {
 			t.Errorf("bob's sign-in beside alice's full share = %+v, %v; want bob signed in", out.User, err)
 		}
 	})
+}
+
+// unreadBody is a finish body the test fails on reading.
+type unreadBody struct{ t *testing.T }
+
+func (u unreadBody) Read([]byte) (int, error) {
+	u.t.Error("the finish read the body of a used ceremony")
+	return 0, io.EOF
+}
+
+// stallReader is r whose first read closes reading and waits for release.
+type stallReader struct {
+	r                *bytes.Reader
+	reading, release chan struct{}
+	once             sync.Once
+}
+
+func (s *stallReader) Read(b []byte) (int, error) {
+	s.once.Do(func() {
+		close(s.reading)
+		<-s.release
+	})
+	return s.r.Read(b)
 }

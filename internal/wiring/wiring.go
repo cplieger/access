@@ -97,8 +97,9 @@ type PasskeyOps struct {
 	// dictionary allowing creds.
 	BeginReauthentication func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
 	// BeginLogin answers a PublicKeyCredentialRequestOptionsJSON dictionary
-	// for a discoverable credential and the ceremony as versioned bytes the
-	// caller holds sealed, so no server-side entry stands for it.
+	// for a discoverable credential and the ceremony as versioned bytes of
+	// one fixed size, far below access.MaxSealPayload, which the caller holds
+	// sealed, so no server-side entry stands for it.
 	BeginLogin func(origin access.Origin, now time.Time) (options json.RawMessage, state []byte, err error)
 	// OpenLogin answers the ceremony BeginLogin encoded as state, to finish
 	// at origin: access.ErrCeremonyInvalid for any other bytes, and for one

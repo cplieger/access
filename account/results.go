@@ -103,8 +103,8 @@ const (
 	HTTPSOIDC     HTTPSFeature = "oidc"
 )
 
-// PendingCeremony is a begun WebAuthn ceremony, held by the service until
-// its finish call takes it.
+// PendingCeremony is a begun WebAuthn ceremony: a sign-in's is sealed into
+// its ID, and the service holds any other one until its finish takes it.
 type PendingCeremony struct {
 	ID string // opaque unpadded base64url, the X-Auth-Ceremony value: a sign-in's ceremony sealed, any other's 256 random bits in hex
 	// Options is the dictionary the browser's parse*OptionsFromJSON reads

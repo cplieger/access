@@ -70,7 +70,6 @@ func (s *Service) sweep(ctx context.Context) {
 		s.logger().Warn("account: expired-token sweep failed; retrying next tick", "err_class", errclass.Of(err))
 	}
 	s.pending.prune(now)
-	s.logins.prune(now)
 	if ctx.Err() != nil {
 		return
 	}

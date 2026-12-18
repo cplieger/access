@@ -42,6 +42,9 @@ func TestLoginState(t *testing.T) {
 	encoded := encodeLogin(st, now)
 	t.Run("round_trip", func(t *testing.T) {
 		t.Parallel()
+		if len(encoded) != loginStateLen || loginStateLen > access.MaxSealPayload {
+			t.Errorf("encoded %d bytes, want the fixed %d, at most access.MaxSealPayload", len(encoded), loginStateLen)
+		}
 		got, issued, err := decodeLogin(encoded, rp, origin)
 		if err != nil {
 			t.Fatalf("decodeLogin = %v", err)

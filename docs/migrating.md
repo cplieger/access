@@ -254,7 +254,7 @@ With `Rules.Breach` on, every outbound breach lookup is now charged once, before
 A passkey sign-in's ceremony is now sealed into its `ceremony` value, so the begin keeps nothing and no flood of begins can void a ceremony already handed out. Before, every sign-in begin took a place in a table that dropped its oldest entry when full.
 
 - Echo `CeremonyResponse.ceremony` (`PendingCeremony.ID`) in `X-Auth-Ceremony` as you received it. A sign-in's value is unpadded base64url and longer than the 64 hexadecimal characters every ceremony value was, and a restart voids it as before.
-- Expect 429 `rate_limited` from `authLoginPasskeyFinish` (`PasskeyLoginFinish`): the finish now counts against the IP key's `Request` window as its begin does, and `account` keeps each verified use until its ceremony can no longer open, up to `MaxPending` uses at a time and 100 for one user. Past either bound the finish leaves its ceremony open.
+- Expect 429 `rate_limited` from `authLoginPasskeyFinish` (`PasskeyLoginFinish`). The finish now counts against the IP key's `Request` window as its begin does, so a passkey sign-in takes two requests from one address: size `Request` for both. One user holds at most 100 verified uses at a time, and past that the finish answers 429 and leaves its ceremony open.
 - A sign-in finish whose assertion is refused leaves its ceremony open, so the same `ceremony` value finishes on a later try. Only the first verified finish uses it. A finish from another page origin than its begin's answers 401 `auth_ceremony_invalid`.
 
 ### 45. Expect `rate_limited` from a registration while its table is full

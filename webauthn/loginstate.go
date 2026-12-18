@@ -32,7 +32,7 @@ func encodeLogin(st *ceremonyState, issued time.Time) []byte {
 	rpID, origin := sha256.Sum256([]byte(st.rpID)), sha256.Sum256([]byte(st.origin.String()))
 	b := make([]byte, 0, loginStateLen)
 	b = append(b, loginStateVersion)
-	b = binary.BigEndian.AppendUint64(b, uint64(issued.UnixNano())) //nolint:gosec // G115: decodeLogin reads the bits back as an int64
+	b = binary.BigEndian.AppendUint64(b, uint64(issued.UnixNano()))
 	b = append(b, st.challenge...)
 	b = append(b, rpID[:]...)
 	return append(b, origin[:]...)

@@ -79,10 +79,9 @@ type Config struct {
 	// naming the panic's type and stack, and the next interval runs every
 	// leg again.
 	CleanupInterval time.Duration
-	// MaxPending bounds each of three in-memory tables: the passkey
-	// registration ceremonies, a user's own passkey ceremonies, and the
-	// passkey sign-ins kept as used; zero means 10000. Pending sign-ins,
-	// enrolments and drafts have caps of their own.
+	// MaxPending bounds each of two in-memory tables, the passkey
+	// registration ceremonies and a user's own passkey ceremonies; zero means
+	// 10000. Pending sign-ins, enrolments and drafts have caps of their own.
 	MaxPending int
 	// LogMaxAge is how long a security-log entry is kept; zero means
 	// DefaultLogMaxAge. Each sweep removes older entries, so one may stay up

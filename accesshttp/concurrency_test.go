@@ -19,7 +19,7 @@ import (
 // requests, then finishes every admitted ceremony with alice's passkey from
 // its own address. No begin voids another's ceremony, so no finish answers
 // auth_ceremony_invalid: a finish is refused only by its address's request
-// window, which the begins share, or by the full set of used ceremonies.
+// window, which the begins share, or once alice holds her share of uses.
 func TestBeginFloodBounded(t *testing.T) {
 	t.Run("one_ip", func(t *testing.T) {
 		const limit, maxPending, flood = 6, 4, 64
@@ -37,7 +37,8 @@ func TestBeginFloodBounded(t *testing.T) {
 		if len(admitted) != flood || refused != 0 {
 			t.Fatalf("%d begins admitted and %d refused, want every one of %d admitted", len(admitted), refused, flood)
 		}
-		e.requireFinishes(t, dev, admitted, maxPending)
+		const share = 100 // the used sign-in ceremonies one user holds at a time (docs/webauthn.md)
+		e.requireFinishes(t, dev, admitted, share)
 	})
 }
 

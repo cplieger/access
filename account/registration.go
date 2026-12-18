@@ -22,13 +22,12 @@ type RegistrationPasskey struct {
 
 // RegisterPassword creates a regular account with a password under
 // Rules.Registration, signed in under RegistrationOpen and Waiting under
-// RegistrationApproval, in one Update re-checking the mode and the cap, or as a
-// Pending NextEnrol under Rules.RequireSecondFactor. Refusals, in order: plain
+// RegistrationApproval, in one Update re-checking the mode and the cap, or as
+// a Pending NextEnrol under Rules.RequireSecondFactor. Refusals, in order:
 // access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed, before
-// owner setup too; the username and password rules; the Policy
-// (ViaRegistration); ErrSSOOnly; ErrRegistrationFull at the waiting cap; c's IP
-// attempt; the breach lookup; a taken name ErrUsernameTaken; a full table of
-// registration drafts *ratelimit.RefusedError.
+// owner setup too; the name and password rules; the Policy (ViaRegistration);
+// ErrSSOOnly; ErrRegistrationFull; c's IP attempt; the breach lookup;
+// ErrUsernameTaken; a full table of drafts *ratelimit.RefusedError.
 func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)
 	if err != nil {

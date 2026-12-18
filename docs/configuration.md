@@ -169,7 +169,7 @@ A stored hash outside the same bounds, or not in canonical PHC form, never match
 | `Account` | 20 per 1h | failures from untrusted clients per account |
 | `Device` | 10 per 1h | failures per account and device cookie |
 | `Trusted` | 10 per 1m | password sign-ins from the device cookies of one account, over all its browsers, successes included; past it a sign-in goes on as a new device to its last step |
-| `Request` | 60 per 1m | requests on an anonymous passkey begin route, `authRegisterPassword`, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`), and the breach lookups of `authSetupPassword`, per IP key |
+| `Request` | 60 per 1m | requests on an anonymous passkey begin route, `authLoginPasskeyFinish` (so a passkey sign-in takes two), `authRegisterPassword`, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`), and the breach lookups of `authSetupPassword`, per IP key |
 | `Lookup` | 20 per 1h | breach lookups of `authPasswordSet`, `authLoginSetPassword` and `authInviteAcceptPassword` per account, keyed on the user ID a session or sign-in ticket proved, or the name an invite reserves; none is refunded |
 | `IPv6Prefix` | 64 | the IPv6 prefix one IP key covers, 48 to 128 |
 | `MaxEntries` | 10000 | the keys, and so the memory, each dimension tracks |
@@ -254,7 +254,7 @@ An ephemeral `FlowSealer` means a flow begun under one provider cannot finish un
 | `ManageUsersScope` | The key scope that lets a key manage `RoleUser` accounts, described below | empty: session only, under recent sign-in |
 | `CreateKeysScope` | The key scope that lets a key mint, list, rename and revoke its own user's keys, described below | empty: session only, minting under a recent full sign-in |
 | `CleanupInterval` | How often expired sessions, tokens, pending ceremonies, stale failure records and security-log entries past `LogMaxAge` are swept and locks reported. A pass that a panic from your store ends logs one ERROR with the panic's type (`panic_type`) and the function names on its stack (`frames`), and the next interval runs every part again | 5m |
-| `MaxPending` | The most entries in each of three in-memory tables: passkey registration ceremonies, a user's own passkey ceremonies, and the passkey sign-ins kept as used ([In-flight entries](#in-flight-entries)) | 10000 |
+| `MaxPending` | The most entries in each of two in-memory tables, passkey registration ceremonies and a user's own passkey ceremonies ([In-flight entries](#in-flight-entries)) | 10000 |
 | `LogMaxAge` | How long a security-log entry is kept; the sweep removes older ones | `account.DefaultLogMaxAge`, 365 days |
 | `LogMaxChanges` | The most entries of the security log's change class; each append removes the oldest beyond it | `account.DefaultLogMaxChanges`, 10000 |
 | `LogMaxSessions` | The most entries of the security log's session class, with the same rule | `account.DefaultLogMaxSessions`, 10000 |
@@ -280,12 +280,12 @@ Under `RequireSecondFactor`, `SetupWithPassword`, `AcceptInvitePassword` and `Re
 
 ### In-flight entries
 
-Begun ceremonies, pending sign-ins, enrolments and drafts live in memory, never in the store, so a restart drops them. A passkey sign-in's ceremony is sealed into its ID under a key only the process holds, so a restart voids it too, and the table keeps only its use. Each table has one lifetime and a bound:
+Begun ceremonies, pending sign-ins, enrolments and drafts live in memory, never in the store, so a restart drops them. A passkey sign-in's ceremony is sealed into its ID under a key only the process holds, so a restart voids it too, and the table keeps only its use. Each table has a lifetime and a bound:
 
 | Entries | Begun by | Lifetime | Bound | When full |
 | --- | --- | --- | --- | --- |
 | Passkey registration ceremonies (`RegisterPasskeyBegin`) | anyone | 5 minutes | `MaxPending` | refuses a newcomer |
-| Used passkey sign-in ceremonies (`PasskeyLoginFinish`) | a verified assertion, 100 for one user | 5 minutes after the use, or until the ceremony expires if later | `MaxPending` | refuses a newcomer |
+| Used passkey sign-in ceremonies (`PasskeyLoginFinish`) | a verified assertion | until the key that sealed the ceremony is replaced twice, which is never before the ceremony expires | 100 for one user | refuses that user's next use |
 | Registration drafts | anyone | 10 minutes | 1,000 | refuses a newcomer |
 | Passkey add and step-up ceremonies (`PasskeyRegisterBegin`, `StepUpPasskeyBegin`) | a user, one of each kind per user | 5 minutes | `MaxPending` | refuses a newcomer |
 | Pending sign-ins of existing users | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
