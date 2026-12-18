@@ -136,7 +136,7 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 ### 24. Drop the client's reactive peer
 
-`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`.
+`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. In your annotations, replace `ApiResult` with `Settled` for a client call's answer and with `AuthResult` for a transport's, and `ApiErr` with `AuthErr`. Read a refusal's reason from `AuthErr.reason`, never from its `body`.
 
 - Send your app's own call that may need a step-up through `auth.request(method, path, options)`, as in `withStepUp(auth, () => auth.request("PATCH", "/api/items/7", { body }), options)`. `withStepUp` takes only a `Settled` result and reads it as it is; nothing settles a result after the fact.
 - Keep `Settled` in an action's annotation, `() => Promise<Settled<T>>`, where `AuthResult` would widen it.
