@@ -575,8 +575,8 @@ func (s *Service) storedPasskeys(ctx context.Context, u *access.User) ([]access.
 // handle (WebAuthn L3 §7.2, the identification step).
 func (s *Service) loginFinder() wiring.PasskeyFinder {
 	return func(ctx context.Context, handle, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
-		u, found, err := s.store.UserByWebAuthnHandle(ctx, handle)
-		if err != nil || !found || u == nil {
+		u, found, err := userByHandle(ctx, s.store, handle)
+		if err != nil || !found {
 			return nil, access.PasskeyCredential{}, false, withoutSentinel(err)
 		}
 		return s.heldCredential(ctx, u, credentialID)

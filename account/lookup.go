@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"context"
 
 	"github.com/cplieger/access"
@@ -34,6 +35,16 @@ func sessionByHash(ctx context.Context, sessions SessionStore, hash access.Hash)
 		return nil, false, err
 	}
 	return sess, true, nil
+}
+
+// userByHandle is the user users stores under the WebAuthn user handle; a
+// store answering a user of another handle has found none (rule 4).
+func userByHandle(ctx context.Context, users UserStore, handle []byte) (*access.User, bool, error) {
+	u, found, err := users.UserByWebAuthnHandle(ctx, handle)
+	if err != nil || !found || u == nil || !bytes.Equal(u.WebAuthnHandle, handle) {
+		return nil, false, err
+	}
+	return u, true, nil
 }
 
 // userByOIDC is the user users links to id; a store answering a user

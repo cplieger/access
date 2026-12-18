@@ -18,15 +18,18 @@ import (
 // looseStore answers a read by key with the record stored under another
 // key, as a store doing a prefix or collated lookup that matched another
 // row: a read by hash outside an Update for the hashes in reads, inside one
-// for those in tx, and a user read by name or identity, in or out of one,
-// for those in names and links.
+// for those in tx, a user read by name or identity, in or out of one, for
+// those in names and links, and a user read by WebAuthn handle for those in
+// handles. A passkey read of a user in refusePasskeys fails.
 type looseStore struct {
 	account.Store
-	reads, tx map[access.HashKey]access.Hash
-	names     map[string]string
-	links     map[access.OIDCIdentity]access.OIDCIdentity
-	updates   atomic.Int32
-	mu        sync.Mutex
+	reads, tx      map[access.HashKey]access.Hash
+	names          map[string]string
+	handles        map[string][]byte
+	refusePasskeys map[int64]bool
+	links          map[access.OIDCIdentity]access.OIDCIdentity
+	updates        atomic.Int32
+	mu             sync.Mutex
 }
 
 // withLoose puts ls in front of the Config's store.
@@ -40,7 +43,7 @@ func withLoose(ls *looseStore) func(*account.Config) {
 func newLooseStore() *looseStore {
 	return &looseStore{
 		reads: map[access.HashKey]access.Hash{}, tx: map[access.HashKey]access.Hash{},
-		names: map[string]string{}, links: map[access.OIDCIdentity]access.OIDCIdentity{},
+		names: map[string]string{}, handles: map[string][]byte{}, refusePasskeys: map[int64]bool{}, links: map[access.OIDCIdentity]access.OIDCIdentity{},
 	}
 }
 
@@ -67,6 +70,23 @@ func (s *looseStore) name(n string) string {
 	return n
 }
 
+// answerHandle makes the store answer a user read of the handle from with
+// the user stored under the handle to.
+func (s *looseStore) answerHandle(from, to []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handles[string(from)] = to
+}
+
+func (s *looseStore) handle(h []byte) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if to, ok := s.handles[string(h)]; ok {
+		return to
+	}
+	return h
+}
+
 func (s *looseStore) link(id access.OIDCIdentity) access.OIDCIdentity {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -82,6 +102,30 @@ func (s *looseStore) UserByUsername(ctx context.Context, name string) (*access.U
 
 func (s *looseStore) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
 	return s.Store.UserByOIDC(ctx, s.link(id))
+}
+
+func (s *looseStore) UserByWebAuthnHandle(ctx context.Context, h []byte) (*access.User, bool, error) {
+	return s.Store.UserByWebAuthnHandle(ctx, s.handle(h))
+}
+
+// errPasskeyRead is a passkey read the loose store refuses.
+var errPasskeyRead = errors.New("loose store: the passkey read failed")
+
+// refusePasskeysOf makes a passkey read of userID fail.
+func (s *looseStore) refusePasskeysOf(userID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusePasskeys[userID] = true
+}
+
+func (s *looseStore) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+	s.mu.Lock()
+	refused := s.refusePasskeys[userID]
+	s.mu.Unlock()
+	if refused {
+		return nil, errPasskeyRead
+	}
+	return s.Store.PasskeysByUserID(ctx, userID)
 }
 
 // answerRead and answerInTx make the store answer a read of from with the

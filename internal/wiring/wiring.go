@@ -120,11 +120,13 @@ type PasskeyOps struct {
 }
 
 // PasskeyFinder answers the account an assertion is for and its credential
-// record credentialID, found false when either is unknown (WebAuthn L3 §7.2,
-// the identification step): for a login, the account whose WebAuthn user
-// handle is userHandle; for a reauthentication, the user identified before
-// the ceremony, userHandle being the one the ceremony was begun for.
-// FinishAssertion refuses an answer whose user handle is not userHandle.
+// record credentialID (WebAuthn L3 §7.2, the identification step): for a
+// login, the account whose WebAuthn user handle is userHandle; for a
+// reauthentication, the user identified before the ceremony. Found means a
+// non-nil user and its record whose ID is credentialID, and found false that
+// either is unknown. FinishAssertion answers any other found answer as
+// access.ErrAuthBackend, and a reauthentication's user of another handle
+// than the ceremony's as access.ErrCeremonyInvalid.
 type PasskeyFinder func(ctx context.Context, userHandle, credentialID []byte) (user *access.User, cred access.PasskeyCredential, found bool, err error)
 
 // PasskeyAssertion is a verified assertion and the custody update account
