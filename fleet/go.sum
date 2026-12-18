@@ -2,8 +2,6 @@ github.com/cplieger/access v1.0.0-dev.31 h1:xhASLNHr6jhzABQZ+bn5dLulhqOd2p7sxyhb
 github.com/cplieger/access v1.0.0-dev.31/go.mod h1:bG1Y/7wohOsHqhi3JXt6rtoNIvl/mcDNxdfPZSbGmGM=
 github.com/cplieger/go/errcode v1.0.0-dev.8 h1:chbbBNjlxfmWL07r5aVcKo8qQ5X/3d/TT/AqlT/iD7Y=
 github.com/cplieger/go/errcode v1.0.0-dev.8/go.mod h1:RezPOptxHU/rAkhOyG/Jh58C0NTfK82oJQMzaRlJny8=
-github.com/cplieger/go/filesafe v1.3.0-dev.7 h1:nDiAYGGB+1Rry1jwogHH69m+0pp7iGuA1avzZ3ldSbE=
-github.com/cplieger/go/filesafe v1.3.0-dev.7/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/filesafe v1.3.0-dev.8 h1:h0c24+gdW+jAwX3iFQYy4GMG1bJG+YS+V0zjNo/wPdU=
 github.com/cplieger/go/filesafe v1.3.0-dev.8/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/health/v2 v2.1.0-dev.12 h1:m+7VX4jRqyIe8mnLHVsH6wOY4bUvLz8W0hth+g8l7cM=
