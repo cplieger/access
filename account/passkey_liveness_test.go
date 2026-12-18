@@ -369,6 +369,34 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 			}
 		})
 	}
+	// The proof's passkey rule is asked in the deciding write, for the user
+	// that write reads: the user becomes an admin as that write starts.
+	for _, op := range ops {
+		t.Run(op.name+"_passkey_refused_for_the_user_the_write_reads", func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			f, fu := factorFixture(t, fs)
+			count := fu.signCount(t, f.mem)
+			f.set(account.Rules{MethodUsable: refuseAdminPasskeys})
+			fs.onUpdate(func(ctx context.Context, _ int) {
+				fs.onUpdate(nil)
+				admin := storedUser(t, fs.mem, fu.u.ID)
+				admin.Role = access.RoleAdmin
+				if err := fs.mem.UpdateUser(ctx, admin); err != nil {
+					t.Errorf("UpdateUser: %v", err)
+				}
+			})
+			if err := op.run(t, f, fu); !errors.Is(err, account.ErrPasskeysUnavailable) || errors.Is(err, access.ErrAuthBackend) {
+				t.Errorf("%s with the user made an admin as its write starts = %v, want ErrPasskeysUnavailable", op.name, err)
+			}
+			if !op.kept(t, f, fu) {
+				t.Errorf("%s committed for a user the rules refuse the passkey", op.name)
+			}
+			if got := fu.signCount(t, f.mem); got != count {
+				t.Errorf("the proof's sign count is %d after the refused write, want %d", got, count)
+			}
+		})
+	}
 	t.Run("proof_credential_removed", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()

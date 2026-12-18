@@ -344,6 +344,22 @@ func TestTicketFate(t *testing.T) {
 			out, err := w.f.svc.SignInWithRecoveryCode(t.Context(), elsewhere(w.c), w.ticket, knownRecoveryShown)
 			return stepped{err: err, ticket: recovered(t, out, err, access.MethodPasskey).Ticket}
 		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
+		{"recovery_code_saved_since_step_1_at_the_totp_finish", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			storeKnownRecoveryCode(t, w.f, w.alice)
+			return w.totpFinish(t, w.c, w.secret)
+		}, plainly(access.ErrTokenInvalid), end},
+		{"recovery_code_read_fails_in_the_finish", func(t *testing.T) *fateWorld {
+			fs := newFaultStore()
+			w := enrollingBareWith(t, pwOptions{store: fs})
+			w.drawSecret(t)
+			fs.onUpdate(func(context.Context, int) {
+				fs.onUpdate(nil)
+				fs.refuseCall("RecoveryCodeByUserID", errFault)
+			})
+			return w
+		}, func(t *testing.T, w *fateWorld) stepped {
+			return w.totpFinish(t, w.c, w.secret)
+		}, is(access.ErrAuthBackend), keep},
 		{"password_set_from_another_page", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
 			out, err := w.f.svc.SetCredentialPassword(t.Context(), elsewhere(w.c), w.ticket, access.NewSecret(chosenPassword))
@@ -646,8 +662,11 @@ func (w *fateWorld) bobTicket(t *testing.T) access.Secret {
 
 // enrollingBare is alice's NextEnrol ticket from a known device under
 // fateRule, with a passkey ceremony begun.
-func enrollingBare(t *testing.T) *fateWorld {
-	w := newFateWorld(t, fateRule, pwOptions{})
+func enrollingBare(t *testing.T) *fateWorld { return enrollingBareWith(t, pwOptions{}) }
+
+// enrollingBareWith is enrollingBare over o.
+func enrollingBareWith(t *testing.T, o pwOptions) *fateWorld {
+	w := newFateWorld(t, fateRule, o)
 	w.alice = passwordUser(t, w.f.mem, w.f.hasher, "alice", goodPassword)
 	w.c = clientAt(1)
 	known := w.c
