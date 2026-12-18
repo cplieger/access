@@ -630,9 +630,6 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 				v := s16Section(t, "16.8")
 				c.finder.passkeys[42][0].PublicKey = vectorAuthData(t, v)[55+len(v.Registration.bytes(t, "credential_id")):]
 			}, want: cose.ErrUnsupported},
-			{name: "a stored key that does not parse", edit: func(c *loginCase) {
-				c.finder.passkeys[42][0].PublicKey = c.finder.passkeys[42][0].PublicKey[:10]
-			}, want: errCredentialKey},
 		} {
 			t.Run(k.name+" "+c.name, func(t *testing.T) {
 				t.Parallel()
@@ -645,7 +642,10 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")
 			lc.finder.passkeys[42][0].PublicKey = lc.finder.passkeys[42][0].PublicKey[:10]
-			lc.finishRefused(t, access.ErrAuthBackend, false) // the record is the store's, not the response's
+			// The record is the store's, not the response's.
+			if err := lc.finishRefused(t, access.ErrAuthBackend, false); !errors.Is(err, errCredentialKey) {
+				t.Errorf("FinishAssertion = %v, want it to name the stored key's parse failure", err)
+			}
 		})
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
 			t.Parallel()
