@@ -29,7 +29,9 @@ type hashPermit interface {
 	Release()
 }
 
-// hasherOf adapts *access.Hasher to hashing.
+// hasherOf adapts *access.Hasher to hashing. Its methods name a
+// reservation's results before passing them on: accesshttp's error census
+// reads explicit arguments only and refuses a spread call.
 type hasherOf struct{ *access.Hasher }
 
 func (h hasherOf) Reserve(ctx context.Context) (hashPermit, error) {
