@@ -248,11 +248,10 @@ var (
 // lock and refuses with *RefusedError when any is full: the IP dimension
 // unless OmitIP, then the device bucket for a valid device cookie of the
 // attempt's account that its Binding admits, else the account's untrusted
-// bucket, which a MaskAccountLimit attempt finds full as a masked admission
-// instead. An OmitIP attempt with no Account, or a MaskAccountLimit one
-// without both, is an error that is not a *RefusedError. A reservation is a
-// recorded failure until Succeed or Cancel, so an abandoned one never leaks
-// a free attempt.
+// bucket, which admits a MaskAccountLimit attempt masked when full. An
+// Attempt missing a dimension its flags need fails with another error. A
+// reservation is a recorded failure until Succeed or Cancel, so an abandoned
+// one never leaks a free attempt.
 func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic // hugeParam: by-value Attempt is the public signature, built once per attempt
 	switch {
 	case a.OmitIP && a.Account.isZero():
