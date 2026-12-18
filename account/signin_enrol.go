@@ -33,6 +33,8 @@ type recoveryMatch struct {
 
 // SignInWithRecoveryCode verifies a saved recovery code and returns a
 // recovered NextEnrol ticket. The enrolment finish spends the saved code.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -197,10 +199,9 @@ func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pe
 }
 
 // PendingTOTPBegin draws a TOTP secret for the NextEnrol ticket names and
-// keeps it on the ticket, replacing one an earlier begin drew. Every refusal
-// but access.ErrTokenInvalid keeps the ticket; that one means the ticket
-// does not serve this step, and beginUser ends a ticket whose user it no
-// longer signs in.
+// keeps it on the ticket.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
@@ -224,10 +225,10 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // PendingTOTPFinish binds the secret PendingTOTPBegin drew once code matches
 // it, its step spent, completing ticket's sign-in as a MethodPassword session,
 // a registration draft under RegistrationApproval as Waiting, or a temporary
-// password's replacement as CredentialSet, with issueRecoveryIn's code; a
-// Recovered ticket runs spendRecoveryIn. Every refusal keeps the ticket but
-// those enrolAnswered says end it, and a malformed or wrong code is counted
-// nowhere; access.ErrTokenInvalid means the ticket does not serve this step.
+// password's replacement as CredentialSet. The result includes a recovery
+// code when one is issued, and a malformed or wrong code is counted nowhere.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
@@ -415,9 +416,9 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 }
 
 // PendingPasskeyBegin starts registering a passkey for the NextEnrol ticket
-// names, at c's page origin. Every refusal but access.ErrTokenInvalid keeps
-// the ticket; that one means the ticket does not serve this step, and
-// beginUser ends a ticket whose user it no longer signs in.
+// names, at c's page origin.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -456,10 +457,9 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 
 // PendingPasskeyFinish completes ceremonyID's pending sign-in by registering
 // the passkey in body, answering as PendingTOTPFinish does, a session's
-// AuthTime the challenge's issuance. A plain c is access.ErrHTTPSRequired
-// before ceremonyTicket, which decides when the ceremony is spent. Every
-// later refusal keeps the ticket but those enrolAnswered says end it;
-// access.ErrTokenInvalid means the ticket does not serve this step.
+// AuthTime the challenge's issuance.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
