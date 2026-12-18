@@ -330,9 +330,6 @@ func (p PendingCache) Len() int {
 	return len(p.c.byID)
 }
 
-// MaxSpentPerUser is one user's share of the used sign-in ceremonies.
-const MaxSpentPerUser = maxSpentPerUser
-
 // PendingOf is s's own cache.
 func PendingOf(s *Service) PendingCache { return PendingCache{s.pending} }
 

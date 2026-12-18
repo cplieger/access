@@ -19,17 +19,31 @@ import (
 )
 
 // custodyFailing is a store whose post-login custody write fails inside
-// its Update.
-type custodyFailing struct{ account.Store }
-
-func (c custodyFailing) Update(ctx context.Context, fn func(tx account.Tx) error) error {
-	return c.Store.Update(ctx, func(tx account.Tx) error { return fn(custodyFailingTx{tx}) })
+// its Update, counting each failed write in reached.
+type custodyFailing struct {
+	account.Store
+	reached *atomic.Int32
 }
 
-type custodyFailingTx struct{ account.Tx }
+func (c custodyFailing) Update(ctx context.Context, fn func(tx account.Tx) error) error {
+	return c.Store.Update(ctx, func(tx account.Tx) error { return fn(custodyFailingTx{tx, c.reached}) })
+}
 
-func (custodyFailingTx) UpdatePasskeyAfterLogin(context.Context, int64, []byte, access.PasskeyLoginUpdate) error {
+type custodyFailingTx struct {
+	account.Tx
+	reached *atomic.Int32
+}
+
+func (c custodyFailingTx) UpdatePasskeyAfterLogin(context.Context, int64, []byte, access.PasskeyLoginUpdate) error {
+	c.reached.Add(1)
 	return errors.New("custody write failed")
+}
+
+// failingCustody is a pwOptions edit that installs custodyFailing and the
+// counter it fills.
+func failingCustody() (func(*account.Config), *atomic.Int32) {
+	reached := &atomic.Int32{}
+	return func(c *account.Config) { c.Store = custodyFailing{c.Store, reached} }, reached
 }
 
 func TestPasskeyCeremonies(t *testing.T) {
@@ -167,13 +181,14 @@ func TestPasskeyCeremonies(t *testing.T) {
 	})
 	t.Run("custody_failure", func(t *testing.T) {
 		t.Parallel()
-		p := newPK(t, pwOptions{edit: func(c *account.Config) { c.Store = custodyFailing{c.Store} }})
+		edit, reached := failingCustody()
+		p := newPK(t, pwOptions{edit: edit})
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, u, dev)
 		before := len(sessionsOf(t, p.mem, u.ID))
-		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, access.ErrAuthBackend) {
-			t.Errorf("sign-in whose custody write fails = %v, want access.ErrAuthBackend", err)
+		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, access.ErrAuthBackend) || reached.Load() != 1 {
+			t.Errorf("sign-in whose custody write fails = %v after %d custody writes, want access.ErrAuthBackend after 1", err, reached.Load())
 		}
 		if after := len(sessionsOf(t, p.mem, u.ID)); after != before {
 			t.Errorf("sessions %d after the failed sign-in, want %d", after, before)

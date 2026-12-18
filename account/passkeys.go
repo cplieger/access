@@ -117,7 +117,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 // user holding maxSpentPerUser uses is a *ratelimit.RefusedError.
 func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Client, ceremonyID string, body io.Reader) (wiring.PasskeyAssertion, time.Time, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	now := s.now()
-	state, key, use, err := s.logins.open(ceremonyID, now)
+	state, use, err := s.logins.open(ceremonyID, now)
 	if err != nil {
 		return wiring.PasskeyAssertion{}, time.Time{}, err
 	}
@@ -130,7 +130,11 @@ func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Cl
 	if err != nil {
 		return wiring.PasskeyAssertion{}, time.Time{}, err
 	}
-	if err := s.logins.spend(key, use, asserted.User.ID, issued.Add(access.PasskeyCeremonyTimeout), s.now); err != nil {
+	verified := s.now()
+	if !verified.Before(issued.Add(access.PasskeyCeremonyTimeout)) {
+		return wiring.PasskeyAssertion{}, time.Time{}, errLoginExpired
+	}
+	if err := s.logins.spend(use, asserted.User.ID, verified); err != nil {
 		return wiring.PasskeyAssertion{}, time.Time{}, err
 	}
 	if err := s.recordAssertion(ctx, &asserted, set.ID); err != nil {

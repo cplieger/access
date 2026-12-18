@@ -2,7 +2,6 @@ package account
 
 import (
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -31,127 +30,125 @@ var (
 // kept, whatever the clock does. The keys are this process's own: a
 // restart voids every ID and its uses together.
 type loginCeremonies struct {
-	// gens[0] seals, from sealedSince; gens[1] is the key before it, which
-	// only opens. Each key seals for at least one ceremony lifetime, far
-	// below the 2^32 random GCM nonces a key may take.
-	gens        [2]*loginKey
-	sealedSince time.Time
-	nextID      uint64
-	mu          sync.Mutex
+	// keys[1] is the newest key and keys[0] the one before it: a key seals
+	// only for one ceremony lifetime from its start, so no more are kept.
+	keys   [2]*loginKey
+	nextID uint64
+	mu     sync.Mutex
 }
 
+// loginKey seals for one ceremony lifetime from since, far below the 2^32
+// random GCM nonces a key may take, and goes with its uses at retires.
 type loginKey struct {
+	since  time.Time
 	sealer *access.Sealer
 	used   map[[sha256.Size]byte]struct{}
 	byUser map[int64]int
 	id     uint64
 }
 
-// rotateLocked replaces the sealing key once it has sealed for one ceremony
-// lifetime at now, the key before it going with its uses: every ceremony
-// that key sealed has expired by then.
-func (l *loginCeremonies) rotateLocked(now time.Time) {
-	if l.gens[0] != nil && now.Before(l.sealedSince.Add(access.PasskeyCeremonyTimeout)) {
-		return
+func (k *loginKey) seals(now time.Time) bool {
+	return now.Before(k.since.Add(access.PasskeyCeremonyTimeout))
+}
+
+// retires is one ceremony lifetime after k's last seal, when every
+// ceremony it sealed has expired.
+func (k *loginKey) retires() time.Time {
+	return k.since.Add(2 * access.PasskeyCeremonyTimeout)
+}
+
+// loginUse names a ceremony's use among the uses of the key that sealed it.
+type loginUse struct {
+	digest [sha256.Size]byte
+	key    uint64
+}
+
+// retireLocked drops every key due at now.
+func (l *loginCeremonies) retireLocked(now time.Time) {
+	for i, k := range l.keys {
+		if k != nil && !now.Before(k.retires()) {
+			l.keys[i] = nil
+		}
 	}
-	l.nextID++
-	l.gens[1] = l.gens[0]
-	l.gens[0] = &loginKey{sealer: access.NewEphemeralSealer(), used: make(map[[sha256.Size]byte]struct{}), byUser: make(map[int64]int), id: l.nextID}
-	l.sealedSince = now
 }
 
 // seal is the ceremony ID of state, a sign-in ceremony begun at now, open
-// for access.PasskeyCeremonyTimeout.
+// for access.PasskeyCeremonyTimeout. Once the newest key no longer seals, a
+// new key takes its place, and the key before it, dropped, is due by then.
 func (l *loginCeremonies) seal(state []byte, now time.Time) string {
 	l.mu.Lock()
-	l.rotateLocked(now)
-	sealer := l.gens[0].sealer
+	l.retireLocked(now)
+	if l.keys[1] == nil || !l.keys[1].seals(now) {
+		l.nextID++
+		l.keys = [2]*loginKey{l.keys[1], {since: now, sealer: access.NewEphemeralSealer(), used: make(map[[sha256.Size]byte]struct{}), byUser: make(map[int64]int), id: l.nextID}}
+	}
+	sealer := l.keys[1].sealer
 	l.mu.Unlock()
 	id, _ := sealer.Seal(loginSealPurpose, state, now.Add(access.PasskeyCeremonyTimeout)) // BeginLogin's state has one size, far below access.MaxSealPayload
 	return id
 }
 
-// open answers the state id seals at now, the ID of the key that sealed it
-// and the use's key among that key's uses: errLoginUnsealed for an id no
-// kept key opens, errLoginSpent for one whose ceremony was used.
-func (l *loginCeremonies) open(id string, now time.Time) (state []byte, keyID uint64, use [sha256.Size]byte, err error) {
+// open answers the state id seals at now and its use: errLoginUnsealed for
+// an id no kept key opens before its expiry, errLoginSpent for one whose
+// ceremony was used.
+func (l *loginCeremonies) open(id string, now time.Time) ([]byte, loginUse, error) {
 	l.mu.Lock()
-	gens := l.gens
+	keys := l.keys
 	l.mu.Unlock()
-	err = errLoginUnsealed
-	var k *loginKey
-	for _, g := range gens {
-		if g == nil {
+	for _, k := range keys {
+		if k == nil {
 			continue
 		}
-		if state, err = g.sealer.Open(loginSealPurpose, id, now); !errors.Is(err, access.ErrSealInvalid) {
-			k = g
-			break
+		state, err := k.sealer.Open(loginSealPurpose, id, now)
+		if err != nil {
+			continue
 		}
+		use := loginUse{digest: sha256.Sum256(state), key: k.id}
+		l.mu.Lock()
+		_, used := k.used[use.digest]
+		l.mu.Unlock()
+		if used {
+			return nil, use, errLoginSpent
+		}
+		return state, use, nil
 	}
-	if err != nil {
-		return nil, 0, use, errLoginUnsealed
-	}
-	use = sha256.Sum256(state)
-	l.mu.Lock()
-	_, used := k.used[use]
-	l.mu.Unlock()
-	if used {
-		return nil, 0, use, errLoginSpent
-	}
-	return state, k.id, use, nil
+	return nil, loginUse{}, errLoginUnsealed
 }
 
-// spend records user's verified use of the ceremony key keyID sealed, which
-// expires at expires, at clock's time under the lock. An earlier use is
-// errLoginSpent, a use at or after expires errLoginExpired, and one after
-// the key went errLoginUnsealed; a user holding maxSpentPerUser uses is a
-// *ratelimit.RefusedError retrying once their oldest key can go.
-func (l *loginCeremonies) spend(keyID uint64, use [sha256.Size]byte, user int64, expires time.Time, clock func() time.Time) error {
+// spend records user's verified use at now: errLoginSpent for an earlier
+// use and errLoginUnsealed once its key went. A user holding
+// maxSpentPerUser uses is a *ratelimit.RefusedError retrying when the
+// oldest key holding them goes.
+func (l *loginCeremonies) spend(use loginUse, user int64, now time.Time) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := clock()
-	l.rotateLocked(now)
-	var k *loginKey
-	for _, g := range l.gens {
-		if g != nil && g.id == keyID {
-			k = g
+	l.retireLocked(now)
+	var sealed, oldest *loginKey
+	held := 0
+	for _, k := range l.keys {
+		if k == nil {
+			continue
+		}
+		if k.id == use.key {
+			sealed = k
+		}
+		if n := k.byUser[user]; n > 0 {
+			held += n
+			if oldest == nil {
+				oldest = k
+			}
 		}
 	}
-	if k == nil {
+	if sealed == nil {
 		return errLoginUnsealed
 	}
-	switch _, used := k.used[use]; {
-	case used:
+	if _, used := sealed.used[use.digest]; used {
 		return errLoginSpent
-	case !now.Before(expires):
-		return errLoginExpired
-	case l.heldLocked(user) >= maxSpentPerUser:
-		return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: l.retryLocked(user, now)}
 	}
-	k.used[use] = struct{}{}
-	k.byUser[user]++
+	if held >= maxSpentPerUser {
+		return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: max(oldest.retires().Sub(now), reservedRetry)}
+	}
+	sealed.used[use.digest] = struct{}{}
+	sealed.byUser[user]++
 	return nil
-}
-
-// heldLocked is the uses user's ceremonies hold in both keys.
-func (l *loginCeremonies) heldLocked(user int64) int {
-	n := 0
-	for _, g := range l.gens {
-		if g != nil {
-			n += g.byUser[user]
-		}
-	}
-	return n
-}
-
-// retryLocked is how long until the key holding user's oldest uses goes:
-// the sealing key's lifetime ends, and a use the previous key does not hold
-// waits one lifetime more.
-func (l *loginCeremonies) retryLocked(user int64, now time.Time) time.Duration {
-	next := l.sealedSince.Add(access.PasskeyCeremonyTimeout)
-	if l.gens[1] == nil || l.gens[1].byUser[user] == 0 {
-		next = next.Add(access.PasskeyCeremonyTimeout)
-	}
-	return max(next.Sub(now), reservedRetry)
 }

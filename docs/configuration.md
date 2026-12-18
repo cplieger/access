@@ -191,7 +191,16 @@ The reservation counts as a failure until it is settled, so an abandoned one sti
 - `Fail` settles it as the failure it already counts.
 - `Cancel` removes it without crediting a success, so the attempt neither counts nor forgives and earlier failures stay. It is for a refusal before the password was checked, and for a correct password that signed nobody in: a pending sign-in, a temporary password's replacement, or a refusal after it. A sign-in the SSO mode refuses settles with `Fail`, as a wrong password.
 
-Only the first of the three acts. `Request` counts one request on an anonymous passkey begin route, `authLoginPasskeyFinish`, `authRegisterPassword`, a pending sign-in's step that charges it (`authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin`, `authPendingTOTPFinish`) or an anonymous OIDC route (`authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending`, `authOIDCLinkByAdmin`) against the IP key's request window. On `RegisterPassword` and `RegisterPasskeyBegin` it counts every call after the transport check and before any other check, a refused one included, so one address makes at most that many registrations a window whether each succeeds or fails, and so at most that many breach lookups, store reads and hashes; `RegisterPassword`'s IP attempt still counts its failures. `RegisterPasskeyFinish` charges nothing, since it completes only the one ceremony a charged begin stored.
+Only the first of the three acts.
+
+`Request` counts one request against the IP key's request window on each of these routes:
+
+- an anonymous passkey begin route, and `authLoginPasskeyFinish`;
+- `authRegisterPassword`;
+- a pending sign-in's step that charges it: `authLoginSecondPasskeyBegin`, `authLoginSetPasskeyBegin`, `authPendingPasskeyBegin`, `authPendingTOTPBegin` and `authPendingTOTPFinish`;
+- an anonymous OIDC route: `authOIDCStartSignIn`, `authOIDCStartConfirm`, `authOIDCStartRecover`, `authInviteAcceptOIDC`, `authOIDCCallback`, `authOIDCPending`, `authOIDCCreatePending` and `authOIDCLinkByAdmin`.
+
+On `RegisterPassword` and `RegisterPasskeyBegin` it counts every call after the transport check and before any other check, a refused one included. One address then makes at most that many registrations a window, whether each succeeds or fails, and so at most that many breach lookups, store reads and hashes. `RegisterPassword`'s IP attempt still counts its failures. `RegisterPasskeyFinish` charges nothing, since it completes only the one ceremony a charged begin stored.
 
 Each outbound breach lookup (`Rules.Breach` other than `BreachOff`) is charged once, before the call, to the window of the caller that triggered it, and a refused charge makes no call. `SetupWithPassword` charges the IP key's `Request` window after its IP attempt, and `RegisterPassword`'s begin charge already counts its lookup. `Lookup` bounds an account that a session, a sign-in ticket or an invite proved, whatever address each request comes from: `AcceptInvitePassword` charges the name the invite reserves after its IP attempt, `SetCredentialPassword` the ticket's user after the temporary-password check and the password rules, and `SetPassword` the session's user after the password rules and, for a user holding a password, only once the current one verified, so a session without it can neither reach the breach service nor fill the window its holder's own change needs. A lookup stays counted whatever it answers, a breached password and a failed call included.
 
@@ -285,7 +294,7 @@ Begun ceremonies, pending sign-ins, enrolments and drafts live in memory, never 
 | Entries | Begun by | Lifetime | Bound | When full |
 | --- | --- | --- | --- | --- |
 | Passkey registration ceremonies (`RegisterPasskeyBegin`) | anyone | 5 minutes | `MaxPending` | refuses a newcomer |
-| Used passkey sign-in ceremonies (`PasskeyLoginFinish`) | a verified assertion | until the key that sealed the ceremony is replaced twice, which is never before the ceremony expires | 100 for one user | refuses that user's next use |
+| Used passkey sign-in ceremonies (`PasskeyLoginFinish`) | a verified assertion | 10 minutes from the start of the key that sealed the ceremony, which is never before the ceremony expires | 100 for one user | refuses that user's next use |
 | Registration drafts | anyone | 10 minutes | 1,000 | refuses a newcomer |
 | Passkey add and step-up ceremonies (`PasskeyRegisterBegin`, `StepUpPasskeyBegin`) | a user, one of each kind per user | 5 minutes | `MaxPending` | refuses a newcomer |
 | Pending sign-ins of existing users | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |

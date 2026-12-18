@@ -181,18 +181,19 @@ func TestSealedLoginCeremony(t *testing.T) {
 	})
 	t.Run("a_failed_custody_write_still_uses_it", func(t *testing.T) {
 		t.Parallel()
-		p := newPK(t, pwOptions{edit: func(c *account.Config) { c.Store = custodyFailing{c.Store} }})
+		edit, reached := failingCustody()
+		p := newPK(t, pwOptions{edit: edit})
 		_, dev := passkeyHolder(t, p, "alice")
 		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
 		body := dev.Assert(pc.Options)
-		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrAuthBackend) {
-			t.Fatalf("finish with a failing custody write = %v, want access.ErrAuthBackend", err)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrAuthBackend) || reached.Load() != 1 {
+			t.Fatalf("finish with a failing custody write = %v after %d custody writes, want access.ErrAuthBackend after 1", err, reached.Load())
 		}
-		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) {
-			t.Errorf("the same finish again = %v, want ErrCeremonyInvalid: the verified use outlives the failed write", err)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); !errors.Is(err, access.ErrCeremonyInvalid) || reached.Load() != 1 {
+			t.Errorf("the same finish again = %v after %d custody writes, want ErrCeremonyInvalid and no other write: the verified use outlives the failed write", err, reached.Load())
 		}
 	})
 	t.Run("a_stalled_finish_cannot_sign_in_twice", func(t *testing.T) {
@@ -251,17 +252,32 @@ func TestSealedLoginCeremony(t *testing.T) {
 			t.Errorf("a finish that opened before its ceremony's expiry and verified at it = %v, want ErrCeremonyInvalid", err)
 		}
 	})
-	t.Run("a_full_share_frees_with_its_key", func(t *testing.T) {
+	t.Run("a_full_share_in_the_sealing_key_frees_when_it_goes", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, nil)
+		alice, dev := passkeyHolder(t, p, "alice")
+		t0 := *at.Load()
+		fillShare(t, p, dev)
+		begun := t0.Add(10 * time.Second)
+		at.Store(&begun)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		retry := refusedFinish(t, p, pc, dev, t0.Add(keyLife).Sub(begun))
+		retried := begun.Add(retry)
+		at.Store(&retried)
+		if out, err := p.signIn(t.Context(), t, localClient, dev); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("a new sign-in at the refusal's RetryAfter, with no request between = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
+	t.Run("a_full_share_in_the_previous_key_frees_when_it_goes", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
 		alice, dev := passkeyHolder(t, p, "alice")
 		_, bobDev := passkeyHolder(t, p, "bob")
 		t0 := *at.Load()
-		for i := range account.MaxSpentPerUser {
-			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
-				t.Fatalf("alice's sign-in %d = %v", i+1, err)
-			}
-		}
+		fillShare(t, p, dev)
 		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
 		at.Store(&changed)
 		if _, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil {
@@ -273,15 +289,16 @@ func TestSealedLoginCeremony(t *testing.T) {
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin = %v", err)
 		}
-		body := dev.Assert(pc.Options)
-		_, err = p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body))
-		if refused, ok := errors.AsType[*ratelimit.RefusedError](err); !ok || refused.RetryAfter != access.PasskeyCeremonyTimeout-time.Minute {
-			t.Fatalf("alice's finish past her share = %v, want a *ratelimit.RefusedError retrying when the old key goes, in %s", err, access.PasskeyCeremonyTimeout-time.Minute)
+		retry := refusedFinish(t, p, pc, dev, t0.Add(keyLife).Sub(begun))
+		early := begun.Add(retry - time.Nanosecond)
+		at.Store(&early)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); !errors.Is(err, ratelimit.ErrRefused) {
+			t.Fatalf("the refused ceremony finished again just before its RetryAfter = %v, want a *ratelimit.RefusedError", err)
 		}
-		freed := changed.Add(access.PasskeyCeremonyTimeout)
-		at.Store(&freed)
-		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(body)); err != nil || out.User == nil || out.User.ID != alice.ID {
-			t.Errorf("the refused finish retried once the old key could go = %+v, %v; want alice signed in", out.User, err)
+		retried := begun.Add(retry)
+		at.Store(&retried)
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("the refused ceremony finished again at its RetryAfter, with no request between = %+v, %v; want alice signed in", out.User, err)
 		}
 	})
 	t.Run("a_clock_step_back_cannot_revive_it", func(t *testing.T) {
@@ -314,11 +331,7 @@ func TestSealedLoginCeremony(t *testing.T) {
 		p, _ := frozenPK(t, nil)
 		_, dev := passkeyHolder(t, p, "alice")
 		bob, bobDev := passkeyHolder(t, p, "bob")
-		for i := range account.MaxSpentPerUser {
-			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
-				t.Fatalf("alice's sign-in %d = %v", i+1, err)
-			}
-		}
+		fillShare(t, p, dev)
 		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, ratelimit.ErrRefused) {
 			t.Errorf("alice's sign-in past her share = %v, want a *ratelimit.RefusedError", err)
 		}
@@ -326,6 +339,36 @@ func TestSealedLoginCeremony(t *testing.T) {
 			t.Errorf("bob's sign-in beside alice's full share = %+v, %v; want bob signed in", out.User, err)
 		}
 	})
+}
+
+// share and keyLife are docs/webauthn.md's: a user holds at most 100 uses,
+// and a key seals for one ceremony lifetime, then keeps its uses for one
+// more.
+const (
+	share   = 100
+	keyLife = 2 * access.PasskeyCeremonyTimeout
+)
+
+// fillShare signs dev's user in share times at p's frozen clock.
+func fillShare(t *testing.T, p *pkFixture, dev *accesstest.PasskeyDevice) {
+	t.Helper()
+	for i := range share {
+		if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
+			t.Fatalf("sign-in %d = %v", i+1, err)
+		}
+	}
+}
+
+// refusedFinish finishes pc with dev's assertion, which must be refused
+// for a full share retrying after want, and answers that RetryAfter.
+func refusedFinish(t *testing.T, p *pkFixture, pc account.PendingCeremony, dev *accesstest.PasskeyDevice, want time.Duration) time.Duration {
+	t.Helper()
+	_, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options)))
+	refused, ok := errors.AsType[*ratelimit.RefusedError](err)
+	if !ok || refused.RetryAfter != want {
+		t.Fatalf("finish past the share = %v, want a *ratelimit.RefusedError retrying in %s, when the oldest key holding the uses goes", err, want)
+	}
+	return refused.RetryAfter
 }
 
 // unreadBody is a finish body the test fails on reading.
