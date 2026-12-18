@@ -10,7 +10,6 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
-	"github.com/cplieger/access/totp"
 	"github.com/cplieger/access/webauthn"
 )
 
@@ -42,18 +41,22 @@ type fateWorld struct {
 }
 
 // stepped is a step's answer, with the ticket, ceremony or secret it
-// answered in place of the world's.
+// answered in place of the world's; after, when set, checks what the row
+// says of a later step once the fate is read.
 type stepped struct {
 	err    error
 	ticket access.Secret
 	pc     account.PendingCeremony
 	secret []byte
+	after  func()
 }
 
 // TestTicketFate drives each row of docs/configuration.md "Pending
 // sign-ins" through the real steps and checks the row's answer and what is
 // left of the ticket, its passkey ceremony and its TOTP secret. Bob's
-// ticket on the same Service stays live in every case.
+// ticket on the same Service stays live in every case. A route whose
+// ticket can hold no TOTP enrolment reads "none" in that column: its
+// begin refuses (TestPendingEnrolment).
 func TestTicketFate(t *testing.T) {
 	t.Parallel()
 	busy := &access.Error{Code: "setup_busy", Status: 409, Detail: "Setup is busy."}
@@ -90,6 +93,14 @@ func TestTicketFate(t *testing.T) {
 			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, "000000")
 			return stepped{err: err}
 		}, is(access.ErrTokenInvalid), keep},
+		{"totp_turned_off", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
+			return w.totpFinish(t, w.c, w.secret)
+		}, is(account.ErrTOTPDisabled), keep},
+		{"unknown_ceremony", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, "unknown", unreadBody{t})
+			return stepped{err: err}
+		}, is(access.ErrCeremonyInvalid), keep},
 		{"ceremony_begun_for_another_step", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			_, err := w.f.svc.SecondFactorPasskeyFinish(t.Context(), w.c, w.pc.ID, unreadBody{t})
 			return stepped{err: err}
@@ -128,7 +139,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, is(access.ErrTokenInvalid), fate{ticket: "ended", ceremony: "ended", totp: "none"}},
 		{"wrong_code", secondFactor, func(t *testing.T, w *fateWorld) stepped {
-			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, wrongCode(w))
+			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, wrongCodeAt(w.stored, w.f.now()))
 			return stepped{err: err}
 		}, reasonIs(account.ReasonCodeInvalid), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"refused_assertion", secondFactor, func(t *testing.T, w *fateWorld) stepped {
@@ -137,18 +148,20 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, is(access.ErrUnknownCredential), fate{ticket: "kept", ceremony: "spent", totp: "none"}},
 		{"first_refusal_fails_to_journal", journalFails, func(t *testing.T, w *fateWorld) stepped {
-			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, wrongCode(w))
-			if _, next := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, wrongCode(w)); codeReason(next) != account.ReasonCodeInvalid {
-				t.Errorf("the next wrong code = %v, want code_invalid", next)
-			}
-			if n := len(eventsOf(w.f.events, account.EventSecondFactorFailed)); n != 1 {
-				t.Errorf("second_factor_failed entries = %d, want the next refusal's one", n)
-			}
-			return stepped{err: err}
+			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, wrongCodeAt(w.stored, w.f.now()))
+			return stepped{err: err, after: func() {
+				if _, next := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, wrongCodeAt(w.stored, w.f.now())); codeReason(next) != account.ReasonCodeInvalid {
+					t.Errorf("the next wrong code = %v, want code_invalid", next)
+				}
+				if n := len(eventsOf(w.f.events, account.EventSecondFactorFailed)); n != 1 {
+					t.Errorf("second_factor_failed entries = %d, want the next refusal's one", n)
+				}
+			}}
 		}, is(errFault), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"second_factor_signs_in", secondFactor, func(t *testing.T, w *fateWorld) stepped {
 			w.meanwhile.Store(true)
-			_, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, codeAt(w.stored, w.f.now()))
+			out, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, codeAt(w.stored, w.f.now()))
+			w.signedIn(t, out.SignedIn, err)
 			return stepped{err: err}
 		}, is(nil), fate{ticket: "ended", ceremony: "ended", totp: "none", newer: "ended"}},
 		{"recovery_code_matches", secondFactor, func(t *testing.T, w *fateWorld) stepped {
@@ -165,7 +178,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err}
 		}, is(access.ErrTokenInvalid), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"wrong_enrolment_code", enrolling, func(t *testing.T, w *fateWorld) stepped {
-			_, err := w.f.svc.PendingTOTPFinish(t.Context(), w.c, w.ticket, "000000")
+			_, err := w.f.svc.PendingTOTPFinish(t.Context(), w.c, w.ticket, wrongCodeAt(w.secret, w.f.now()))
 			return stepped{err: err}
 		}, reasonIs(account.ReasonCodeInvalid), keep},
 		{"totp_bound_since", enrolling, func(t *testing.T, w *fateWorld) stepped {
@@ -187,7 +200,7 @@ func TestTicketFate(t *testing.T) {
 			return s
 		}, ownerError, end},
 		{"hook_commits_twice", func(t *testing.T) *fateWorld {
-			return drafting(t, &twiceOwner{}, nil)
+			return drafting(t, &swallowingOwner{}, nil)
 		}, func(t *testing.T, w *fateWorld) stepped {
 			s := w.totpFinish(t, localClient, w.secret)
 			requireUsers(t, w, 1)
@@ -201,8 +214,18 @@ func TestTicketFate(t *testing.T) {
 			requireUsers(t, w, 0)
 			return s
 		}, ownerError, keep},
+		{"setup_token_asked_at_the_finish", func(t *testing.T) *fateWorld {
+			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes})
+		}, func(t *testing.T, w *fateWorld) stepped {
+			asked := &atomic.Bool{}
+			asked.Store(true)
+			defer w.while(askedLater(ruleOn, asked))()
+			return w.totpFinish(t, localClient, w.secret)
+		}, is(account.ErrSetupTokenRequired), keep},
 		{"enrolment_signs_in", enrolling, func(t *testing.T, w *fateWorld) stepped {
-			return w.totpFinish(t, w.c, w.secret)
+			out, err := w.f.svc.PendingTOTPFinish(t.Context(), w.c, w.ticket, codeAt(w.secret, w.f.now()))
+			w.signedIn(t, out.SignedIn, err)
+			return stepped{err: err}
 		}, is(nil), end},
 		{"user_changed_before_the_credential", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			w.disable(t)
@@ -241,8 +264,8 @@ func TestTicketFate(t *testing.T) {
 			if got := w.read(t, s); got != tc.want {
 				t.Errorf("fate = %+v, want %+v", got, tc.want)
 			}
-			if !w.control.IsZero() && !live(w.f, w.control) {
-				t.Error("bob's ticket ended")
+			if s.after != nil {
+				s.after()
 			}
 		})
 	}
@@ -277,6 +300,9 @@ func (w *fateWorld) read(t *testing.T, s stepped) fate {
 		out.ceremony = "spent"
 	default:
 		out.ceremony = "ended"
+	}
+	if !w.control.IsZero() && !live(w.f, w.control) {
+		t.Error("bob's ticket ended")
 	}
 	finishes := func(secret []byte) bool {
 		_, err := w.f.svc.PendingTOTPFinish(t.Context(), w.c, w.ticket, codeAt(secret, w.f.now()))
@@ -399,7 +425,7 @@ func secondFactor(t *testing.T) *fateWorld { return secondFactorWith(t, pwOption
 // journalFails is secondFactor whose next security-log write fails.
 func journalFails(t *testing.T) *fateWorld {
 	fs := newFaultStore()
-	w := secondFactorWith(t, pwOptions{options: options{store: fs}})
+	w := secondFactorWith(t, pwOptions{store: fs})
 	fs.failCall("AppendLog")
 	return w
 }
@@ -436,7 +462,7 @@ func settingCredential(t *testing.T) *fateWorld {
 // ceremony begun and a TOTP secret drawn; hook runs at the first finish
 // and a plain commit at every later one, so a kept draft's retry finishes.
 func drafting(t *testing.T, hook account.FirstOwner, fs *faultStore) *fateWorld {
-	o := pwOptions{options: options{store: fs, edit: func(c *account.Config) { c.FirstOwner = &firstOnly{FirstOwner: hook} }}}
+	o := pwOptions{store: fs, edit: func(c *account.Config) { c.FirstOwner = &firstOnly{FirstOwner: hook} }}
 	w := newFateWorld(t, ruleOn, o)
 	w.c = localClient
 	w.ticket = setupDraft(t, w.f, w.c, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
@@ -496,9 +522,12 @@ func mustBegin(t *testing.T, begin func(context.Context, account.Client, access.
 	return pc
 }
 
-// wrongCode is a code of alice's stored secret ten periods back.
-func wrongCode(w *fateWorld) string {
-	return codeAt(w.stored, w.f.now().Add(-10*totp.Period))
+// signedIn fails unless the step answered alice's session.
+func (w *fateWorld) signedIn(t *testing.T, in account.SignedIn, err error) {
+	t.Helper()
+	if err == nil && (in.User == nil || in.User.ID != w.alice.ID || in.Token.IsZero()) {
+		t.Errorf("the step signed in %+v, want alice with a session", in.User)
+	}
 }
 
 // requireUsers fails when the world's store does not hold n accounts.
