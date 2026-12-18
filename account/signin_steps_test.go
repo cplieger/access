@@ -128,11 +128,10 @@ func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 }
 
 // TestCeremonyFinishTakesUnderTheLock: a pending sign-in's passkey finish
-// takes its ceremony only once it holds the ticket's step lock
-// (docs/configuration.md, Pending sign-ins), on each route that has one. A
-// finish whose ceremony a new begin replaced while it waited is refused
-// unread, since the relying party checks a response against the challenge it
-// stored last (WebAuthn Level 3 section 13.4.3), and the new ceremony
+// takes its ceremony only once it holds the ticket's step lock, on each
+// route that has one (docs/configuration.md, Pending sign-ins). A finish
+// whose ceremony a new begin replaced between its peek and its lock answers
+// access.ErrCeremonyInvalid with its body unread, and the new ceremony
 // finishes. A finish queued behind a held ticket waits; one whose wait ends
 // leaves the ceremony to the next.
 func TestCeremonyFinishTakesUnderTheLock(t *testing.T) {
@@ -140,7 +139,7 @@ func TestCeremonyFinishTakesUnderTheLock(t *testing.T) {
 	for _, route := range ceremonyRoutes() {
 		t.Run(route.name, func(t *testing.T) {
 			t.Parallel()
-			t.Run("replaced_while_its_finish_waits", func(t *testing.T) {
+			t.Run("replaced_between_its_peek_and_its_lock", func(t *testing.T) {
 				t.Parallel()
 				var onWait atomic.Pointer[func()]
 				s := route.open(t, account.Hooks{StepLockWait: func(context.Context) {
@@ -153,7 +152,7 @@ func TestCeremonyFinishTakesUnderTheLock(t *testing.T) {
 				rebegin := func() { renewed = s.mustBegin(t) }
 				onWait.Store(&rebegin)
 				if _, err := s.finish(t.Context(), old.ID, unreadBody{t}); !errors.Is(err, access.ErrCeremonyInvalid) {
-					t.Errorf("the finish of a ceremony a new begin replaced while it waited = %v, want ErrCeremonyInvalid", err)
+					t.Errorf("the finish of a ceremony a new begin replaced between its peek and its lock = %v, want ErrCeremonyInvalid", err)
 				}
 				if done, err := s.finish(t.Context(), renewed.ID, bytes.NewReader(s.respond(renewed))); err != nil || !done {
 					t.Errorf("the new ceremony's finish = %t, %v; want the step completed", done, err)

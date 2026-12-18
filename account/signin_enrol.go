@@ -32,13 +32,12 @@ type recoveryMatch struct {
 }
 
 // SignInWithRecoveryCode spends nothing: a matching code clears its own
-// failure count and puts a Recovered NextEnrol sign-in in ticket's place,
-// whose enrolment finish spends the code. Refusals, in order: stepTicket's;
-// no live ticket listing recovery_code, access.ErrTokenInvalid; a code not
-// 16 Crockford symbols once normalised, a *MalformedError; the limiter's,
-// the hasher's, the count's, the clear's and replaceTicket's, a code, user
-// or ticket gone ending it. A wrong code keeps it, journalling
-// EventSecondFactorFailed once; an empty enrolment set is ErrNoUsableMethod.
+// failure count and puts a Recovered NextEnrol sign-in in ticket's place
+// (replaceTicket), whose enrolment finish spends the code; a match whose
+// enrolment set ticketMethods refuses ends the ticket with that refusal.
+// Every other refusal but access.ErrTokenInvalid keeps it, and stepAnswered
+// settles the match's; access.ErrTokenInvalid means the ticket does not
+// serve this step.
 func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -203,9 +202,10 @@ func (s *Service) beginUser(ctx context.Context, ticket access.Secret, entry *pe
 }
 
 // PendingTOTPBegin draws a TOTP secret for the NextEnrol ticket names and
-// keeps it on the ticket, replacing one an earlier begin drew. Its
-// refusals: totpEnrolTicket's, c's IP request limit, and a user the ticket no
-// longer signs in, access.ErrTokenInvalid.
+// keeps it on the ticket, replacing one an earlier begin drew. Every refusal
+// but access.ErrTokenInvalid keeps the ticket; that one means the ticket
+// does not serve this step, and beginUser ends a ticket whose user it no
+// longer signs in.
 func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.Secret) (PendingTOTP, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	_, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
@@ -230,10 +230,9 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // it, its step spent, completing ticket's sign-in as a MethodPassword session,
 // a registration draft under RegistrationApproval as Waiting, or a temporary
 // password's replacement as CredentialSet, with issueRecoveryIn's code; a
-// Recovered ticket runs spendRecoveryIn. Refusals: totpEnrolTicket's; no
-// secret drawn, access.ErrTokenInvalid; c's IP request limit; a malformed or
-// wrong code, counted nowhere; then draftSetupHolds', the step limiter's, the
-// hasher's and enrolAccountIn's, those enrolAnswered lists ending the ticket.
+// Recovered ticket runs spendRecoveryIn. Every refusal keeps the ticket but
+// those enrolAnswered says end it, and a malformed or wrong code is counted
+// nowhere; access.ErrTokenInvalid means the ticket does not serve this step.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, release, err := s.totpEnrolTicket(ctx, ticket, c)
 	defer release()
@@ -384,13 +383,13 @@ func boundBy(u *access.User, sess *access.Session) EventActor {
 }
 
 // enrolAnswered settles a pending enrolment finish's answer in the cache: a
-// sign-in, a written replacement or a registration that waits drops the
-// ticket and the user's others and carries shown; a draft whose invite was
-// spent is access.ErrTokenInvalid; and a refusal no retry of the ticket can
-// pass (access.ErrTokenInvalid, ErrSetupComplete, ErrSetupTokenRequired,
-// ErrUsernameTaken, ErrRegistrationClosed, ErrRegistrationFull) drops it.
-// An *OwnerError keeps it whatever it wraps: the hook refused, and the
-// person may retry.
+// registration that waits drops its draft's ticket, a sign-in or a written
+// replacement drops the ticket and the user's others, and each carries
+// shown; a draft whose invite was spent is access.ErrTokenInvalid; a refusal
+// no retry of the ticket can pass (access.ErrTokenInvalid, ErrSetupComplete,
+// ErrSetupTokenRequired, ErrUsernameTaken, ErrRegistrationClosed,
+// ErrRegistrationFull) drops it, and an *OwnerError keeps it whatever it
+// wraps: the hook refused, and the person may retry.
 func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown access.Secret, spent bool, err error) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the step's own result
 	if err == nil && spent {
 		err = access.ErrTokenInvalid
@@ -419,11 +418,9 @@ func (s *Service) enrolAnswered(ticket access.Secret, out completion, shown acce
 }
 
 // PendingPasskeyBegin starts registering a passkey for the NextEnrol ticket
-// names, at c's page origin. Its refusals: stepTicket's; no live NextEnrol
-// ticket listing passkey, access.ErrTokenInvalid; passkeys off
-// ErrPasskeysUnavailable; c's IP request limit; a user the ticket no longer
-// signs in, access.ErrTokenInvalid; the relying party's
-// *access.OriginError.
+// names, at c's page origin. Every refusal but access.ErrTokenInvalid keeps
+// the ticket; that one means the ticket does not serve this step, and
+// beginUser ends a ticket whose user it no longer signs in.
 func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -463,11 +460,9 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 // PendingPasskeyFinish completes ceremonyID's pending sign-in by registering
 // the passkey in body, answering as PendingTOTPFinish does, a session's
 // AuthTime the challenge's issuance. A plain c is access.ErrHTTPSRequired
-// before the take; then ceremonyTicket's refusals; no live NextEnrol ticket
-// listing passkey for the ceremony's user, access.ErrTokenInvalid; passkeys
-// off ErrPasskeysUnavailable; draftSetupHolds', the limiter's, the
-// registration's, the hasher's, ErrDuplicateCredential and enrolAccountIn's
-// (enrolAnswered's end the ticket).
+// before ceremonyTicket, which decides when the ceremony is spent. Every
+// later refusal keeps the ticket but those enrolAnswered says end it;
+// access.ErrTokenInvalid means the ticket does not serve this step.
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

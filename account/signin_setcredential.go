@@ -25,14 +25,12 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 	return r, entry, release, nil
 }
 
-// SetCredentialPassword completes ticket's NextSetCredential step with a chosen
-// password, written or, under Rules.RequireSecondFactor, held unwritten in a
-// NextEnrol sign-in that replaces the ticket. Refusals, in order:
-// setCredentialTicket's; password not listed or sign-in off,
-// ErrPasswordLoginDisabled; the password rules' *access.PasswordError; the
-// limiter's; PasswordIsTemporary and the breach lookup's, these keeping the
-// ticket; the hasher's; a user it no longer signs in, or replaceTicket's,
-// ending it.
+// SetCredentialPassword completes ticket's NextSetCredential step with a
+// chosen password, written or, under Rules.RequireSecondFactor, held
+// unwritten in a NextEnrol sign-in that replaces the ticket. A password not
+// listed, or password sign-in off, is ErrPasswordLoginDisabled. Every
+// refusal keeps the ticket but those setAnswered says end it;
+// access.ErrTokenInvalid means the ticket does not serve this step.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
@@ -163,11 +161,10 @@ func (s *Service) setAnswered(ticket access.Secret, entry *pending, out LoginRes
 }
 
 // SetCredentialPasskeyBegin starts registering a passkey for the
-// NextSetCredential ticket names, at c's page origin. Its refusals:
-// setCredentialTicket's; passkey not listed, access.ErrTokenInvalid; passkeys
-// off ErrPasskeysUnavailable; c's IP request limit; a user the ticket no
-// longer signs in, access.ErrTokenInvalid; the relying party's
-// *access.OriginError.
+// NextSetCredential ticket names, at c's page origin. Every refusal but
+// access.ErrTokenInvalid keeps the ticket; that one means the ticket does
+// not serve this step, and beginUser ends a ticket whose user it no longer
+// signs in.
 func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
@@ -207,11 +204,9 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // SetCredentialPasskeyFinish completes the NextSetCredential step
 // ceremonyID's ticket names by registering the passkey in body, with no
 // session, under either setting of Rules.RequireSecondFactor, since a
-// passkey meets it. A plain c is access.ErrHTTPSRequired before the take;
-// then ceremonyTicket's refusals; no live ticket listing passkey for the
-// ceremony's user, access.ErrTokenInvalid; passkeys off
-// ErrPasskeysUnavailable; the limiter's, the registration's,
-// ErrDuplicateCredential, and a user the ticket no longer signs in, ending it.
+// passkey meets it. A plain c is access.ErrHTTPSRequired before
+// ceremonyTicket, which decides when the ceremony is spent. Every later
+// refusal keeps the ticket but those setAnswered says end it.
 func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
