@@ -360,8 +360,8 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		recovered(t, out, err, access.MethodTOTP)
 	})
-	// An empty enrolment set at the replacement is
-	// no_usable_method, and the replaced ticket ends.
+	// An empty enrolment set at the replacement is no_usable_method and
+	// keeps the ticket, so the same code recovers once a method is back.
 	t.Run("no_usable_method", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{edit: allowOnly(access.MethodPassword)})
@@ -370,9 +370,12 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Fatalf("a recovery whose enrolment set is empty = %v, want ErrNoUsableMethod", err)
 		}
-		if live(f, ticket) {
-			t.Error("the replaced ticket outlived no_usable_method")
+		if !live(f, ticket) {
+			t.Fatal("no_usable_method ended the ticket")
 		}
+		f.set(account.Rules{})
+		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+		recovered(t, out, err, access.MethodTOTP)
 	})
 }
 

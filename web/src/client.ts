@@ -110,6 +110,7 @@ export interface AuthClientOptions {
   /**
    * Reads `code` and `reason` from the app's error body, for an app whose ErrorWriter nests them.
    * Unset, they are read at the body's top level. What it answers is the failure's code and reason.
+   * It must return for any parsed body: one that throws rejects the call.
    */
   readonly refusal?: (body: unknown) => Refusal;
 }
@@ -455,6 +456,20 @@ function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
   };
 }
 
+// The options a call hands the transport, each read by name, so one held on a prototype, such as
+// a class's decoder, is kept, and redirect "error" on every call.
+function byName<T>(o: Omit<AuthRequestOptions<T>, "redirect">): AuthRequestOptions<T> {
+  const { body, headers, signal, decoder, ignoreBody } = o;
+  return {
+    redirect: "error",
+    ...(body === undefined ? {} : { body }),
+    ...(headers === undefined ? {} : { headers }),
+    ...(signal === undefined ? {} : { signal }),
+    ...(decoder === undefined ? {} : { decoder }),
+    ...(ignoreBody === undefined ? {} : { ignoreBody }),
+  };
+}
+
 const num = (n: number | undefined): string | undefined =>
   n === undefined ? undefined : String(n);
 
@@ -468,18 +483,23 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     throw new TypeError("createAuthClient needs a base URL where no page exists");
   }
   const root = new URL(base);
+  root.username = "";
+  root.password = "";
 
   // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,
-  // to the redirect's target (Fetch standard, HTTP-redirect fetch). A path resolves against the
-  // origin alone, so userinfo in base never reaches the transport.
+  // to the redirect's target (Fetch standard, HTTP-redirect fetch). base's userinfo is removed
+  // above, so only a path's own reaches the check below.
   async function send<T>(
     method: AuthMethod,
-    path: string,
-    o: AuthRequestOptions<T>,
+    path: unknown,
+    o: Omit<AuthRequestOptions<T>, "redirect"> | null | undefined,
   ): Promise<Settled<T>> {
+    if (typeof path !== "string" || !path.startsWith("/")) {
+      return invalid("the path is not a string that starts with /");
+    }
     let url: URL;
     try {
-      url = new URL(path, root.origin);
+      url = new URL(path, root);
     } catch {
       return invalid("the path does not resolve to a URL");
     }
@@ -490,7 +510,13 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     if (url.username !== "" || url.password !== "") {
       return invalid("the path carries credentials in the URL");
     }
-    return settled(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
+    let options: AuthRequestOptions<T>;
+    try {
+      options = byName(o ?? {});
+    } catch {
+      return invalid("the request options cannot be read");
+    }
+    return settled(await transport.requestRaw<T>(method, url.href, options));
   }
   function request<T>(
     method: AuthMethod,
@@ -505,23 +531,15 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   function request(
     method: AuthMethod,
     path: `/${string}`,
-    o: Omit<AuthRequestOptions<unknown>, "redirect"> = {},
+    o?: Omit<AuthRequestOptions<unknown>, "redirect">,
   ): Promise<Settled<unknown>> {
-    // Read by name, so an option held on a prototype, such as a class's decoder, is kept.
-    const { body, headers, signal, decoder, ignoreBody } = o;
-    return send(method, path, {
-      ...(body === undefined ? {} : { body }),
-      ...(headers === undefined ? {} : { headers }),
-      ...(signal === undefined ? {} : { signal }),
-      ...(decoder === undefined ? {} : { decoder }),
-      ...(ignoreBody === undefined ? {} : { ignoreBody }),
-    });
+    return send(method, path, o);
   }
   function json<T>(
     method: AuthMethod,
     path: string,
     validate: Validator<T>,
-    o: AuthRequestOptions<T> = {},
+    o: Omit<AuthRequestOptions<T>, "redirect"> = {},
   ): Promise<Settled<T>> {
     return send<T>(method, path, { ...o, decoder: decoder(validate) });
   }

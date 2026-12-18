@@ -57,7 +57,7 @@ A sign-in's ceremony is sealed into its `ID` under a key only that process holds
 
 A finish uses the `ID` once its assertion verifies inside the ceremony's five minutes and the user has a free use, before `account` records the passkey's new sign count and flags. A finish refused before that leaves the `ID` open for another try, and a failed write of that record after it does not. A key seals the ceremonies begun in its first five minutes. `account` keeps each use with that key and drops both five minutes later, so a used `ID` never opens unused again, whatever the clock does.
 
-One user holds at most 100 uses at a time. Past that, the user's next finish answers a `*ratelimit.RefusedError` (`rate_limited`, 429) and leaves the ceremony open. Its `RetryAfter` is when the key holding that user's oldest uses goes, at most ten minutes away. That can be after the ceremony expires, so a retry may need a new begin. Every other ceremony is an in-memory entry `account` keeps until the finish of its own kind takes it.
+One user holds at most 100 uses at a time. Past that, the user's next finish answers a `*ratelimit.RefusedError` (`rate_limited`, 429) and leaves the ceremony open. Its `RetryAfter` is when the key holding that user's oldest uses goes, at most ten minutes away. That can be after the ceremony expires, so a retry may need a new begin. Every other ceremony is an in-memory entry `account` keeps ([In-flight entries](configuration.md#in-flight-entries)).
 
 One sign-in begin serves the passkey dialog and the autofill form of sign-in (conditional mediation) alike, since the page chooses the mediation when it calls the browser.
 

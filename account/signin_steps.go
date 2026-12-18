@@ -48,11 +48,10 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 // live ceremony of purpose ceremonyID names, then takes the ceremony, so no
 // other step of that ticket runs between the take and the finish's settle.
 // A ceremony gone, expired or of another purpose at the peek, or gone at the
-// take after the wait, is access.ErrCeremonyInvalid, and a take spends one
-// of another purpose; a ctx that ends while it waits leaves the ceremony.
+// take after the wait, is access.ErrCeremonyInvalid; a ctx that ends while
+// it waits leaves the ceremony.
 func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
 	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
-		s.pending.take(ceremonyID, purpose, s.now())
 		return pending{}, pending{}, false, func() {}, access.ErrCeremonyInvalid
 	}
 	if entry, found, release, err = s.ticketUnder(ctx, r, cer.ticketID); err != nil {
@@ -132,9 +131,9 @@ func (s *Service) stepAttempt(c Client, entry *pending) func() (*ratelimit.Reser
 }
 
 // SignInWithCode completes the pending sign-in ticket names with a TOTP
-// code, as a session of MethodPassword. Every refusal but
-// access.ErrTokenInvalid keeps the ticket, and stepAnswered settles the
-// answer; access.ErrTokenInvalid means the ticket does not serve this step.
+// code, as a session of MethodPassword.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Secret, code string) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -233,9 +232,9 @@ func refusedProof(err error, m access.Method) bool {
 
 // SecondFactorPasskeyBegin starts the passkey second step of the pending
 // sign-in ticket names, at c's page origin, limited to the user's passkeys
-// under the relying party's ID. Every refusal but access.ErrTokenInvalid
-// keeps the ticket; that one means the ticket does not serve this step, and
-// beginUser ends a ticket whose user it no longer signs in.
+// under the relying party's ID.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket access.Secret) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, found, release, err := s.stepTicket(ctx, ticket, c)
 	defer release()
@@ -277,10 +276,9 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
 // ticket names with body's passkey assertion: a MethodPassword session whose
-// AuthTime is the challenge's issuance, CloneWarning as custody stored it. A
-// plain c is access.ErrHTTPSRequired before ceremonyTicket, which decides
-// when the ceremony is spent. Every later refusal but access.ErrTokenInvalid
-// keeps the ticket, and stepAnswered settles the answer.
+// AuthTime is the challenge's issuance, CloneWarning as custody stored it.
+// docs/configuration.md "Pending sign-ins" says what each answer leaves of
+// the ticket.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {

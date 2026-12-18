@@ -61,8 +61,8 @@ func TestPendingCache(t *testing.T) {
 		if _, ok := c.Take(id, account.PurposeStepUp, t0); ok {
 			t.Error("Take of another purpose succeeded")
 		}
-		if _, ok := c.Take(id, account.PurposeAddPasskey, t0); ok {
-			t.Error("the entry survived a mismatched Take")
+		if _, ok := c.Take(id, account.PurposeAddPasskey, t0); !ok {
+			t.Error("a mismatched Take spent the entry")
 		}
 	})
 	t.Run("a_ticket_is_never_taken", func(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -208,7 +209,8 @@ type ceremonyRoute struct {
 
 // ceremonyStep is a route's ticket and client with its begin, its finish,
 // which reports whether the step completed, and dev's response to a
-// ceremony.
+// ceremony. The Service's clock stands still at the ticket's mint until at
+// moves it to d after that mint.
 type ceremonyStep struct {
 	svc     *account.Service
 	ticket  access.Secret
@@ -216,6 +218,15 @@ type ceremonyStep struct {
 	begin   func(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)
 	finish  func(ctx context.Context, id string, body io.Reader) (done bool, err error)
 	respond func(pc account.PendingCeremony) []byte
+	at      func(d time.Duration)
+}
+
+// frozen stops f's clock at the present and returns the function that moves
+// it to d after that instant.
+func frozen(f *sfFixture) func(d time.Duration) {
+	start := time.Now()
+	f.at.Store(&start)
+	return func(d time.Duration) { later(f, start, d) }
 }
 
 // mustBegin is s's begin, failing t on a refusal.
@@ -237,8 +248,10 @@ func ceremonyRoutes() []ceremonyRoute {
 			f := newSF(t, rule, pwOptions{hooks: hooks})
 			dev := accesstest.NewPasskeyDevice(t)
 			f.enrol(t, passwordUser(t, f.mem, f.hasher, "alice", goodPassword), dev)
+			at := frozen(f)
 			out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 			return ceremonyStep{
+				at:     at,
 				svc:    f.svc,
 				ticket: pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket,
 				c:      clientAt(1),
@@ -255,9 +268,11 @@ func ceremonyRoutes() []ceremonyRoute {
 			passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 			known := clientAt(1)
 			known.Device = f.knownDevice("alice")
+			at := frozen(f)
 			out, err := f.step1(t.Context(), known, "alice", goodPassword)
 			dev := accesstest.NewPasskeyDevice(t)
 			return ceremonyStep{
+				at:     at,
 				svc:    f.svc,
 				ticket: pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket,
 				c:      clientAt(1),
@@ -271,9 +286,11 @@ func ceremonyRoutes() []ceremonyRoute {
 		}},
 		{"set_credential", func(t *testing.T, hooks account.Hooks) ceremonyStep {
 			f := newSF(t, account.Rules{}, pwOptions{hooks: hooks})
+			at := frozen(f)
 			_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
 			dev := accesstest.NewPasskeyDevice(t)
 			return ceremonyStep{
+				at:     at,
 				svc:    f.svc,
 				ticket: ticket,
 				c:      localClient,
@@ -285,6 +302,86 @@ func ceremonyRoutes() []ceremonyRoute {
 				respond: func(pc account.PendingCeremony) []byte { return dev.Register(pc.Options) },
 			}
 		}},
+	}
+}
+
+// TestCeremonyAtAnotherFinish: a ticket's passkey ceremony sent to the
+// finish of another step answers access.ErrCeremonyInvalid with its body
+// unread, and stays live for its own finish (docs/configuration.md, Pending
+// sign-ins).
+func TestCeremonyAtAnotherFinish(t *testing.T) {
+	t.Parallel()
+	for _, route := range ceremonyRoutes() {
+		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
+			s := route.open(t, account.Hooks{})
+			pc := s.mustBegin(t)
+			for name, finish := range ceremonyFinishes(s.svc, s.c) {
+				if name == route.name {
+					continue
+				}
+				if err := finish(t.Context(), pc.ID, unreadBody{t}); !errors.Is(err, access.ErrCeremonyInvalid) {
+					t.Errorf("the %s finish of a %s ceremony = %v, want ErrCeremonyInvalid", name, route.name, err)
+				}
+			}
+			if done, err := s.finish(t.Context(), pc.ID, bytes.NewReader(s.respond(pc))); err != nil || !done {
+				t.Errorf("its own finish after the others = %t, %v; want the step completed", done, err)
+			}
+		})
+	}
+}
+
+// ceremonyFinishes are the passkey finishes of the three ticket steps on svc
+// from c, by route name.
+func ceremonyFinishes(svc *account.Service, c account.Client) map[string]func(ctx context.Context, id string, body io.Reader) error {
+	return map[string]func(ctx context.Context, id string, body io.Reader) error{
+		"second_factor": func(ctx context.Context, id string, body io.Reader) error {
+			_, err := svc.SecondFactorPasskeyFinish(ctx, c, id, body)
+			return err
+		},
+		"enrolment": func(ctx context.Context, id string, body io.Reader) error {
+			_, err := svc.PendingPasskeyFinish(ctx, c, id, body)
+			return err
+		},
+		"set_credential": func(ctx context.Context, id string, body io.Reader) error {
+			_, err := svc.SetCredentialPasskeyFinish(ctx, c, id, body)
+			return err
+		},
+	}
+}
+
+// TestTicketCeremonyEndsWithItsTicket: a passkey ceremony begun six minutes
+// into its ticket's ten ends with the ticket, a minute before its own five
+// minutes are up. Its finish completes the step a second before the ticket
+// ends and, with no sweep run, answers access.ErrCeremonyInvalid after it
+// with its body unread (docs/configuration.md, Pending sign-ins).
+func TestTicketCeremonyEndsWithItsTicket(t *testing.T) {
+	t.Parallel()
+	const ticketLife = 10 * time.Minute
+	for _, route := range ceremonyRoutes() {
+		t.Run(route.name, func(t *testing.T) {
+			t.Parallel()
+			t.Run("before_the_ticket_ends", func(t *testing.T) {
+				t.Parallel()
+				s := route.open(t, account.Hooks{})
+				s.at(6 * time.Minute)
+				pc := s.mustBegin(t)
+				s.at(ticketLife - time.Second)
+				if done, err := s.finish(t.Context(), pc.ID, bytes.NewReader(s.respond(pc))); err != nil || !done {
+					t.Errorf("the finish a second before the ticket ends = %t, %v; want the step completed", done, err)
+				}
+			})
+			t.Run("after_the_ticket_ends", func(t *testing.T) {
+				t.Parallel()
+				s := route.open(t, account.Hooks{})
+				s.at(6 * time.Minute)
+				pc := s.mustBegin(t)
+				s.at(ticketLife + 30*time.Second)
+				if _, err := s.finish(t.Context(), pc.ID, unreadBody{t}); !errors.Is(err, access.ErrCeremonyInvalid) {
+					t.Errorf("the finish after the ticket ended = %v, want ErrCeremonyInvalid", err)
+				}
+			})
+		})
 	}
 }
 

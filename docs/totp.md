@@ -43,8 +43,6 @@ A correct password from a user who holds a usable TOTP answers a pending sign-in
 - `passkey`: `SecondFactorPasskeyBegin` and `SecondFactorPasskeyFinish` (`authLoginSecondPasskeyBegin` and `authLoginSecondPasskeyFinish`) take a passkey assertion.
 - `recovery_code`: `SignInWithRecoveryCode` (`authLoginRecoveryCode`) takes the recovery code, described below.
 
-Turning `Rules.DisablePasswordLogin` on ends such a pending sign-in: its next step answers 401 `auth_token_invalid`, and the person signs in another way.
-
 Each wrong code counts against the account in the code's own failure record, before the code is compared. After 100 consecutive failures the authenticator app is locked for that account in that trust context, as a password is. A correct code clears the count of its own trust context only. A locked authenticator app comes back only bound again, which ends its lock in both trust contexts: a new enrolment through `FinishTOTP`, whose proof is a code of the old app and so comes from a browser where it is not locked, or the enrolment a recovery-code sign-in leads to. The first refused second step of a ticket appends `second_factor_failed` to the [security log](security-log.md), because someone holding the right password failed it.
 
 A record whose sealer key is gone cannot check any code. It answers 503 `auth_second_factor_unavailable`, is logged at ERROR and counts as no failure. The user's way back is the recovery code or an admin's reset.

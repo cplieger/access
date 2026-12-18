@@ -332,8 +332,16 @@ func TestRegistrationRefusals(t *testing.T) {
 		if err := pendingEnrolTOTPRaw(t, f, localClient, p.Ticket); !errors.Is(err, account.ErrRegistrationFull) {
 			t.Errorf("the draft's finish at the cap = %v, want ErrRegistrationFull (the cap is re-checked there)", err)
 		}
-		if usernameTakenIn(t, f.mem, "drafted") || live(f, p.Ticket) {
-			t.Error("a finish refused at the cap created the account or kept its ticket")
+		if usernameTakenIn(t, f.mem, "drafted") || !live(f, p.Ticket) {
+			t.Fatal("a finish refused at the cap created the account or ended its ticket")
+		}
+		r.MaxWaitingRegistrations = 2
+		f.set(r)
+		if err := pendingEnrolTOTPRaw(t, f, localClient, p.Ticket); err != nil {
+			t.Errorf("the draft's finish once a place is free = %v, want it waiting", err)
+		}
+		if !usernameTakenIn(t, f.mem, "drafted") {
+			t.Error("the finish once a place is free created no account")
 		}
 	})
 	t.Run("closed_since_the_draft", func(t *testing.T) {

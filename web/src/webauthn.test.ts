@@ -1044,6 +1044,7 @@ describe("a finish handed to the client", () => {
     const out = signInWithPasskey(s.client, { signal: abort.signal });
     await finishFetched;
     abort.abort();
+    expect(s.sent.at(-1)?.signal?.aborted ?? false).toBe(false);
     release();
     expect(await out).toEqual({ kind: "signed-in", result: fixture("SignedInResponse") });
   });
