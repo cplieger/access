@@ -126,20 +126,22 @@ describe("a credential call off a secure origin", () => {
   });
 
   // WHATWG URL: a path that begins "//", or "/\\" under a special scheme, names another host.
-  // With no page, only the origin of base keeps an app's own call from leaving it.
-  it.each(["//other.example/api/items", "/\\other.example/api/items"])(
-    "sends nothing for an app call to %s",
-    async (path) => {
-      const { client, urls } = recorded("https://app.example");
-      expect(await client.request("GET", path as `/${string}`)).toMatchObject({
-        ok: false,
-        status: 0,
-        sent: false,
-        code: "auth_cross_origin",
-      });
-      expect(urls).toEqual([]);
-    },
-  );
+  // With no page, only the origin of base keeps an app's own call from leaving it, and the origin is
+  // checked before any userinfo the URL carries.
+  it.each([
+    "//other.example/api/items",
+    "/\\other.example/api/items",
+    "//user:secret@other.example/api/items",
+  ])("sends nothing for an app call to %s", async (path) => {
+    const { client, urls } = recorded("https://app.example");
+    expect(await client.request("GET", path as `/${string}`)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "auth_cross_origin",
+    });
+    expect(urls).toEqual([]);
+  });
 
   it.each([
     ["a path that does not resolve", "//"],
@@ -151,6 +153,20 @@ describe("a credential call off a secure origin", () => {
       status: 0,
       sent: false,
       code: "invalid",
+    });
+    expect(urls).toEqual([]);
+  });
+
+  it.each([
+    ["a file: base", "file:///app/index.html", "auth_https_required"],
+    ["a base with an opaque origin", "data:text/plain,app", "invalid"],
+  ] as const)("sends nothing from %s", async (_, base, code) => {
+    const { client, urls } = recorded(base);
+    expect(await client.request("GET", "/api/items")).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code,
     });
     expect(urls).toEqual([]);
   });

@@ -592,7 +592,6 @@ describe("the error-body contract", () => {
     expect(r.ok ? undefined : r.code).toBe("invalid_body");
   });
 
-  // A transport's failure may hold its fields on a prototype; the client's copy keeps each.
   it("keeps every field of a failure whose fields sit on its prototype", async () => {
     const failure: Required<AuthErr> = {
       ok: false,
@@ -680,12 +679,57 @@ describe("request", () => {
     expect(raw).toMatchObject({ ok: true, data: { any: "thing" } });
   });
 
-  it("runs a decoder held on the options' prototype", async () => {
-    const options = Object.create({ decoder: (v: unknown) => decodeCount(v) * 10 }) as {
-      readonly decoder: (v: unknown) => number;
+  it("hands the transport every option it is given, each read by name", async () => {
+    const options: Required<Omit<AuthRequestOptions<number>, "redirect">> = {
+      body: { n: 2 },
+      headers: { "X-Item": "7" },
+      signal: new AbortController().signal,
+      decoder: decodeCount,
+      ignoreBody: false,
     };
-    const r = await stub(200, { n: 3 }).client.request("GET", "/app/items/7", options);
-    expect(r).toMatchObject({ ok: true, data: 30 });
+    const held = Object.create(
+      Object.defineProperties(
+        {},
+        Object.fromEntries(Object.entries(options).map(([k, v]) => [k, { get: () => v }])),
+      ),
+    ) as typeof options;
+    const handed: unknown[] = [];
+    const client = createAuthClient({
+      fetch: {
+        requestRaw<T>(_m: string, _p: string, o?: AuthRequestOptions<T>): Promise<AuthResult<T>> {
+          handed.push(o);
+          return Promise.resolve(NO_CONTENT as AuthResult<T>);
+        },
+      },
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+    });
+    await client.request("POST", "/app/items", held);
+    expect(handed).toEqual([{ ...options, redirect: "error" }]);
+  });
+
+  it("sends null options as none", async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    expect((await client.request("GET", "/app/items", null as never)).ok).toBe(true);
+    expect(handed).toEqual([
+      { path: new URL("/app/items", location.href).href, redirect: "error" },
+    ]);
+  });
+
+  it("sends nothing for options it cannot read", async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    const unreadable = Object.defineProperty({}, "body", {
+      get: () => {
+        throw new Error("unreadable");
+      },
+    });
+    expect(await client.request("POST", "/app/items", unreadable)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    expect(handed).toEqual([]);
   });
 
   it("decodes a 2xx body that is not the app's type as a decode failure", async () => {
