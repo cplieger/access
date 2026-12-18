@@ -144,9 +144,20 @@ func TestOpCodesFromProducers(t *testing.T) {
 // wantModelled fails t for each form the census met and does not model.
 func (p *producers) wantModelled(t *testing.T) {
 	t.Helper()
-	for _, form := range slices.Sorted(maps.Keys(p.unmodelled)) {
+	for _, form := range p.forms() {
 		t.Errorf("%s, which the census does not model: write the source with explicit arguments and named sentinels", form)
 	}
+}
+
+// forms is each form the census met and does not model, as
+// "file:line:column: what", sorted.
+func (p *producers) forms() []string {
+	var out []string
+	for pos, what := range p.unmodelled {
+		out = append(out, p.fset.Position(pos).String()+": "+what)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // TestFrontAnswersFromProducers holds the guard's and the transport's
@@ -592,11 +603,16 @@ const (
 	termParamField                 // the error parameter obj's field at path holds, bound at the call
 	termWrapper                    // an unregistered wrapper type obj, for errors.AsType
 	termDeclared                   // refused when it matches a sentinel bound to the slice parameter obj
+	termRefusal                    // refused when, bound, it matches one of sentinels
 )
 
 type term struct {
 	obj    types.Object
 	guards *guardList // the filters a parameter's value passes, applied at its binding
+	// call is a termParamCall's own call, whose arguments bind the function
+	// the parameter is bound to.
+	call      *ast.CallExpr
+	sentinels *sentinelList
 	// fields is the reason-bearing string fields a leaf's or wrapper's
 	// literal sets; nil for a leaf no literal built.
 	fields *fieldList
@@ -612,6 +628,12 @@ func (t term) key() string {
 	}
 	if t.fields != nil {
 		k += ":f" + t.fields.key
+	}
+	if t.call != nil {
+		k += fmt.Sprintf(":c%p", t.call)
+	}
+	if t.sentinels != nil {
+		k += ":s" + t.sentinels.key
 	}
 	return k
 }
@@ -680,6 +702,13 @@ type guardStep struct {
 type guardList struct {
 	key   string
 	steps []guardStep
+}
+
+// sentinelList is an interned list of refusal sentinels, for the same
+// reason.
+type sentinelList struct {
+	key  string
+	objs []types.Object
 }
 
 // chain is the errors one returned value matches: what errors.Is and
@@ -787,8 +816,10 @@ type producers struct {
 	stack        map[summaryKey]bool
 	parent       map[ast.Node]ast.Node
 	guardLists   map[string]*guardList
+	sentinelSets map[string]*sentinelList
 	evaluating   map[evalKey]bool
 	resolving    map[funcPath]bool
+	rebinding    map[string]bool
 	impls        map[*types.Func][]*types.Func
 	unregistered map[string]bool
 	fieldDefs    map[*types.Var]map[string][]varDef // each assignment to a variable's field, by its path
@@ -804,10 +835,9 @@ type producers struct {
 	module      string
 	root        string
 	concrete    []types.Type
-	// unmodelled is each form the census refuses to guess at, by source
-	// position: a call that spreads a tuple, or a refusal sentinel that is
-	// not a named package variable.
-	unmodelled map[string]bool
+	// unmodelled is each form the census refuses to guess at (modelled), by
+	// source position.
+	unmodelled map[token.Pos]string
 	iter       int
 	changed    bool
 }
@@ -859,39 +889,7 @@ func loadProducers(t *testing.T) *producers {
 		path, file, _ := strings.Cut(sc.Text(), "\t")
 		exports[path] = file
 	}
-	p := &producers{
-		fset: token.NewFileSet(),
-		info: &types.Info{
-			Types:      map[ast.Expr]types.TypeAndValue{},
-			Defs:       map[*ast.Ident]types.Object{},
-			Uses:       map[*ast.Ident]types.Object{},
-			Implicits:  map[ast.Node]types.Object{},
-			Selections: map[*ast.SelectorExpr]*types.Selection{},
-			Instances:  map[*ast.Ident]types.Instance{},
-		},
-		pkgs:         map[string]*types.Package{},
-		decls:        map[*types.Func]*ast.FuncDecl{},
-		defs:         map[*types.Var][]varDef{},
-		inits:        map[*types.Var]ast.Expr{},
-		sums:         map[summaryKey]errValue{},
-		round:        map[summaryKey]int{},
-		stack:        map[summaryKey]bool{},
-		parent:       map[ast.Node]ast.Node{},
-		guardLists:   map[string]*guardList{},
-		evaluating:   map[evalKey]bool{},
-		resolving:    map[funcPath]bool{},
-		impls:        map[*types.Func][]*types.Func{},
-		unregistered: map[string]bool{},
-		unmodelled:   map[string]bool{},
-		fieldDefs:    map[*types.Var]map[string][]varDef{},
-		fieldAssigns: map[types.Object][]varDef{},
-		fieldLists:   map[string]*fieldList{},
-		setFields:    map[*types.Var][]ast.Expr{},
-		strBusy:      map[strKey]bool{},
-		bearing:      map[string]bool{},
-		module:       module,
-		root:         root,
-	}
+	p := newProducers(module, root)
 	gc := importer.ForCompiler(p.fset, "gc", func(path string) (io.ReadCloser, error) {
 		file := exports[path]
 		if file == "" {
@@ -923,12 +921,59 @@ func loadProducers(t *testing.T) *producers {
 	if p.policy == nil || p.policyError == nil {
 		t.Fatal("no account.Policy or account.PolicyError")
 	}
-	h, _ := p.accesshttp().Scope().Lookup("Handler").(*types.TypeName)
-	m, _, _ := types.LookupFieldOrMethod(types.NewPointer(h.Type()), false, p.accesshttp(), "refusal")
-	if p.refusal, _ = m.(*types.Func); p.refusal == nil {
+	if p.refusal = handlerRefusal(p.accesshttp()); p.refusal == nil {
 		t.Fatal("no (*Handler).refusal")
 	}
 	return p
+}
+
+func newProducers(module, root string) *producers {
+	return &producers{
+		fset: token.NewFileSet(),
+		info: &types.Info{
+			Types:      map[ast.Expr]types.TypeAndValue{},
+			Defs:       map[*ast.Ident]types.Object{},
+			Uses:       map[*ast.Ident]types.Object{},
+			Implicits:  map[ast.Node]types.Object{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Instances:  map[*ast.Ident]types.Instance{},
+		},
+		pkgs:         map[string]*types.Package{},
+		decls:        map[*types.Func]*ast.FuncDecl{},
+		defs:         map[*types.Var][]varDef{},
+		inits:        map[*types.Var]ast.Expr{},
+		sums:         map[summaryKey]errValue{},
+		round:        map[summaryKey]int{},
+		stack:        map[summaryKey]bool{},
+		parent:       map[ast.Node]ast.Node{},
+		guardLists:   map[string]*guardList{},
+		sentinelSets: map[string]*sentinelList{},
+		evaluating:   map[evalKey]bool{},
+		resolving:    map[funcPath]bool{},
+		rebinding:    map[string]bool{},
+		impls:        map[*types.Func][]*types.Func{},
+		unregistered: map[string]bool{},
+		unmodelled:   map[token.Pos]string{},
+		fieldDefs:    map[*types.Var]map[string][]varDef{},
+		fieldAssigns: map[types.Object][]varDef{},
+		fieldLists:   map[string]*fieldList{},
+		setFields:    map[*types.Var][]ast.Expr{},
+		strBusy:      map[strKey]bool{},
+		bearing:      map[string]bool{},
+		module:       module,
+		root:         root,
+	}
+}
+
+// handlerRefusal is pkg's (*Handler).refusal, or nil.
+func handlerRefusal(pkg *types.Package) *types.Func {
+	h, ok := pkg.Scope().Lookup("Handler").(*types.TypeName)
+	if !ok {
+		return nil
+	}
+	m, _, _ := types.LookupFieldOrMethod(types.NewPointer(h.Type()), false, pkg, "refusal")
+	fn, _ := m.(*types.Func)
+	return fn
 }
 
 type moduleImporter struct {
@@ -1107,7 +1152,7 @@ func (p *producers) setCall(call *ast.CallExpr, res int) (errValue, bool) {
 			out = out.add(p.bind(p.summary(lit, chReturned, res), lit, call))
 			continue
 		}
-		out = out.add(p.callValue(v, "", res))
+		out = out.add(p.callValue(v, "", res, call))
 	}
 	return out, true
 }
@@ -1241,7 +1286,7 @@ func (p *producers) answered(n ast.Node) errValue {
 			return true
 		}
 		fn, ok := p.callee(call.Fun).(*types.Func)
-		if !ok || fn.Pkg() != p.accesshttp() {
+		if !ok || fn.Pkg() != p.accesshttp() || !p.modelled(call) {
 			return true
 		}
 		if fn == p.refusal {
@@ -1386,7 +1431,7 @@ func (p *producers) calledField(x ast.Expr, index int, path string) errValue {
 		return opaqueValue
 	}
 	fn, ok := p.callee(call.Fun).(*types.Func)
-	if !ok || p.decls[fn.Origin()] == nil {
+	if !ok || p.decls[fn.Origin()] == nil || !p.modelled(call) {
 		return opaqueValue
 	}
 	results := fn.Signature().Results().Len()
@@ -1825,6 +1870,9 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	if !ok || index >= sig.Results().Len() || !isError(sig.Results().At(index).Type()) {
 		return nil
 	}
+	if !p.modelled(call) {
+		return opaqueValue
+	}
 	fn, ok := p.callee(call.Fun).(*types.Func)
 	if !ok {
 		if out, isSet := p.setCall(call, index); isSet {
@@ -1837,7 +1885,7 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 			}
 			return out
 		}
-		return p.callValue(call.Fun, "", index)
+		return p.callValue(call.Fun, "", index, call)
 	}
 	switch qualified(fn.Origin()) {
 	case "errors.New":
@@ -1851,8 +1899,7 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	case "errors.Unwrap":
 		return p.eval(call.Args[0])
 	case p.module + "/account.refusedBy":
-		val, sentinels := p.refusedByArgs(call)
-		return p.declare(val, sentinels, call.Ellipsis.IsValid())
+		return p.declare(p.eval(call.Args[0]), call.Args[1:], call.Ellipsis.IsValid())
 	}
 	return p.callFunc(fn, call, index)
 }
@@ -1879,76 +1926,140 @@ func (p *producers) closures(fun ast.Expr) []*ast.FuncLit {
 	return lits
 }
 
-// refusedByArgs is a refusedBy call's value and sentinels; a spread
-// refusedBy(g()) is unmodelled.
-func (p *producers) refusedByArgs(call *ast.CallExpr) (errValue, []ast.Expr) {
-	if p.spreads(call) {
-		return opaqueValue, nil
+// modelled reports whether the census models call, recording the form it
+// does not by position: a spread tuple, whose results it cannot tell apart
+// by return (the Go specification, "Calls"); a method expression, whose
+// receiver is an argument; a slice spread into a parameter that can hold an
+// error, unless it forwards an unassigned variadic parameter into a module
+// sentinel list; and a sentinel in such a list that no chain names as itself.
+func (p *producers) modelled(call *ast.CallExpr) bool {
+	at, what := p.unmodelledForm(call)
+	if what != "" {
+		p.unmodelled[at] = what
 	}
-	return p.eval(call.Args[0]), call.Args[1:]
+	return what == ""
 }
 
-// spreads reports whether call spreads a tuple over its parameters, which
-// the census does not model: which results come from one return is lost
-// (the Go specification, "Calls"), so the source assigns them first.
-func (p *producers) spreads(call *ast.CallExpr) bool {
-	if len(call.Args) != 1 {
+func (p *producers) unmodelledForm(call *ast.CallExpr) (token.Pos, string) {
+	if len(call.Args) == 1 {
+		if _, tuple := p.info.TypeOf(call.Args[0]).(*types.Tuple); tuple {
+			return call.Pos(), "a call spreads a tuple"
+		}
+	}
+	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+		if s := p.info.Selections[sel]; s != nil && s.Kind() == types.MethodExpr {
+			return call.Pos(), "a method expression's call"
+		}
+	}
+	sig, ok := p.info.TypeOf(call.Fun).Underlying().(*types.Signature)
+	if p.info.Types[call.Fun].IsType() || !ok || !sig.Variadic() {
+		return token.NoPos, ""
+	}
+	n := sig.Params().Len()
+	elem := sig.Params().At(n - 1).Type().(*types.Slice).Elem()
+	fn, _ := p.callee(call.Fun).(*types.Func)
+	list := types.Identical(elem, errorType) && fn != nil && p.inModule(fn.Pkg())
+	for _, e := range call.Args[n-1:] {
+		switch {
+		case !call.Ellipsis.IsValid():
+			if list && !p.sentinel(e) {
+				return e.Pos(), "a sentinel that is not a module error variable"
+			}
+		case !list || !p.forwarded(e):
+			if isError(elem) || types.AssignableTo(errorType, elem) {
+				return e.Pos(), "a slice spread into a parameter that can hold an error"
+			}
+		}
+	}
+	return token.NoPos, ""
+}
+
+// sentinel reports whether e names a module error variable a chain holds
+// as itself (evalObj's leaf), so a match is by identity.
+func (p *producers) sentinel(e ast.Expr) bool {
+	var id *ast.Ident
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		id = e
+	case *ast.SelectorExpr:
+		if p.info.Selections[e] == nil {
+			id = e.Sel
+		}
+	}
+	v, ok := p.info.Uses[id].(*types.Var)
+	return ok && v.Kind() == types.PackageVar && p.inModule(v.Pkg()) && (registered(v) || v.Exported())
+}
+
+// forwarded reports whether e names the variadic parameter of a function
+// enclosing it that nothing assigns: the slice its caller's call built.
+func (p *producers) forwarded(e ast.Expr) bool {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
 		return false
 	}
-	if _, tuple := p.info.TypeOf(call.Args[0]).(*types.Tuple); !tuple {
+	v, ok := p.info.Uses[id].(*types.Var)
+	if !ok || v.Kind() != types.ParamVar || len(p.defs[v]) > 0 {
 		return false
 	}
-	p.unmodelled[p.fset.Position(call.Pos()).String()+": a call spreads a tuple"] = true
-	return true
+	for n := p.parent[id]; n != nil; n = p.parent[n] {
+		switch n.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			if _, sig := p.signature(n); sig.Variadic() && sig.Params().At(sig.Params().Len()-1) == v {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // declare is account.refusedBy(val, sentinels...): each chain of val that
 // matches a sentinel among args gains the refusal wrapper. A forwarded
-// parameter slice leaves the decision to its binding.
+// variadic parameter, the one slice modelled spreads, leaves the decision
+// to its binding.
 func (p *producers) declare(val errValue, args []ast.Expr, ellipsis bool) errValue {
-	if ellipsis && len(args) == 1 {
-		if id, ok := ast.Unparen(args[0]).(*ast.Ident); ok {
-			if v, ok := p.info.Uses[id].(*types.Var); ok && v.Kind() == types.ParamVar {
-				return cross(val, valueOf(chain{{kind: termDeclared, obj: v}}))
-			}
-		}
-		return val
+	if ellipsis {
+		v := p.info.Uses[ast.Unparen(args[0]).(*ast.Ident)]
+		return cross(val, valueOf(chain{{kind: termDeclared, obj: v}}))
 	}
-	var sentinels []types.Object
-	for _, e := range args {
-		if obj := p.sentinelOf(e); obj != nil {
-			sentinels = append(sentinels, obj)
-		}
+	sentinels := make([]types.Object, len(args))
+	for i, e := range args {
+		sentinels[i] = p.callee(e)
 	}
 	return p.refuseMatching(val, sentinels)
 }
 
-// sentinelOf is the package variable e names as a refusal sentinel; any
-// other sentinel expression is unmodelled.
-func (p *producers) sentinelOf(e ast.Expr) types.Object {
-	if v, ok := p.callee(e).(*types.Var); ok && v.Pkg() != nil && v.Parent() == v.Pkg().Scope() {
-		return v
-	}
-	p.unmodelled[p.fset.Position(e.Pos()).String()+": a refusal sentinel that is not a package variable"] = true
-	return nil
-}
-
+// refuseMatching wraps each chain of val that matches one of sentinels in
+// the account refusal; a chain whose match waits on a parameter defers it
+// to the binding (termRefusal).
 func (p *producers) refuseMatching(val errValue, sentinels []types.Object) errValue {
 	refusal := p.pkgs[p.module+"/account"].Scope().Lookup("refusal")
 	out := errValue{}
 	for _, c := range val {
-		matched := false
+		matched, open := false, false
 		for _, s := range sentinels {
-			if m, _ := p.matches(c, errTest{sentinel: s}); m {
-				matched = true
-			}
+			m, known := p.matches(c, errTest{sentinel: s})
+			matched, open = matched || m, open || !known
 		}
-		if matched {
+		switch {
+		case matched:
 			c = append(slices.Clone(c), term{kind: termWrapper, obj: refusal})
+		case open && slices.ContainsFunc(c, isParamTerm):
+			c = append(slices.Clone(c), term{kind: termRefusal, sentinels: p.sentinelList(sentinels)})
 		}
 		out.add(valueOf(c))
 	}
 	return out
+}
+
+func (p *producers) sentinelList(objs []types.Object) *sentinelList {
+	key := ""
+	for _, s := range objs {
+		key += fmt.Sprintf("%p;", s)
+	}
+	if p.sentinelSets[key] == nil {
+		p.sentinelSets[key] = &sentinelList{key: key, objs: objs}
+	}
+	return p.sentinelSets[key]
 }
 
 // wrap is fmt.Errorf's or errors.Join's error over args: every error
@@ -2021,9 +2132,9 @@ func (p *producers) implementations(fn *types.Func) []*types.Func {
 	return impls
 }
 
-// callValue is what calling the function value x, or its field at path,
-// returns in result res, the function's own parameters unbound.
-func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
+// callValue is what call, a call of the function value x or of its field
+// at path, returns in result res.
+func (p *producers) callValue(x ast.Expr, path string, res int, call *ast.CallExpr) errValue {
 	x = ast.Unparen(x)
 	k := funcPath{x: x, path: path, res: res}
 	if p.resolving[k] {
@@ -2034,24 +2145,26 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 	switch x := x.(type) {
 	case *ast.FuncLit:
 		if path == "" {
-			return p.bind(p.summary(x, chReturned, res), x, nil)
+			return p.bind(p.summary(x, chReturned, res), x, call)
 		}
 	case *ast.UnaryExpr:
-		return p.callValue(x.X, path, res)
+		return p.callValue(x.X, path, res, call)
 	case *ast.CompositeLit:
 		field, rest, _ := strings.Cut(path, ".")
 		for _, elt := range x.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok && isIdentNamed(kv.Key, field) {
-				return p.callValue(kv.Value, rest, res)
+				return p.callValue(kv.Value, rest, res, call)
 			}
 		}
 		return nil
 	case *ast.SelectorExpr:
 		if sel, ok := p.info.Selections[x]; ok && sel.Kind() == types.FieldVal {
-			return p.callValue(x.X, strings.TrimSuffix(x.Sel.Name+"."+path, "."), res)
+			return p.callValue(x.X, strings.TrimSuffix(x.Sel.Name+"."+path, "."), res, call)
 		}
+		// A method value binds its receiver as x's own call would.
+		call = &ast.CallExpr{Fun: x, Lparen: call.Lparen, Args: call.Args, Ellipsis: call.Ellipsis, Rparen: call.Rparen}
 	case *ast.CallExpr:
-		return p.returnedFuncs(x, path, res)
+		return p.returnedFuncs(x, path, res, call)
 	}
 	switch obj := p.callee(x).(type) {
 	case *types.Func:
@@ -2059,11 +2172,11 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 			break
 		}
 		if decl := p.decls[obj.Origin()]; decl != nil {
-			return p.bind(p.summary(decl, chReturned, res), decl, nil)
+			return p.bind(p.summary(decl, chReturned, res), decl, call)
 		}
 		var out errValue
 		for _, m := range p.implementations(obj.Origin()) {
-			out = out.add(p.bind(p.summary(p.decls[m], chReturned, res), p.decls[m], nil))
+			out = out.add(p.bind(p.summary(p.decls[m], chReturned, res), p.decls[m], call))
 		}
 		if out != nil {
 			return out
@@ -2071,10 +2184,10 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 	case *types.Var:
 		switch obj.Kind() {
 		case types.ParamVar, types.RecvVar:
-			return valueOf(chain{{kind: termParamCall, obj: obj, path: path, res: res}})
+			return valueOf(chain{{kind: termParamCall, obj: obj, path: path, res: res, call: call}})
 		case types.PackageVar:
 			if init := p.inits[obj]; init != nil {
-				return p.callValue(init, path, res)
+				return p.callValue(init, path, res, call)
 			}
 		default:
 			var out errValue
@@ -2086,10 +2199,10 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 						out = out.add(opaqueValue)
 					}
 					for _, elt := range elts {
-						out = out.add(p.callValue(elt, path, res))
+						out = out.add(p.callValue(elt, path, res, call))
 					}
 				case d.index < 0:
-					out = out.add(p.callValue(d.rhs, path, res))
+					out = out.add(p.callValue(d.rhs, path, res, call))
 				}
 			}
 			return out
@@ -2098,10 +2211,11 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 	return opaqueValue
 }
 
-// returnedFuncs is what calling the function value call returns in result
-// res, or its field at path: the values its callee's return statements give.
-func (p *producers) returnedFuncs(call *ast.CallExpr, path string, res int) errValue {
-	fn, ok := p.callee(call.Fun).(*types.Func)
+// returnedFuncs is what call, a call of the function value producer returns
+// or of its field at path, returns in result res: the values producer's
+// callee's return statements give.
+func (p *producers) returnedFuncs(producer *ast.CallExpr, path string, res int, call *ast.CallExpr) errValue {
+	fn, ok := p.callee(producer.Fun).(*types.Func)
 	if !ok || p.decls[fn.Origin()] == nil {
 		return opaqueValue
 	}
@@ -2112,7 +2226,7 @@ func (p *producers) returnedFuncs(call *ast.CallExpr, path string, res int) errV
 			return false
 		case *ast.ReturnStmt:
 			if len(x.Results) == 1 {
-				out = out.add(p.callValue(x.Results[0], path, res))
+				out = out.add(p.callValue(x.Results[0], path, res, call))
 			}
 		}
 		return true
@@ -2120,8 +2234,8 @@ func (p *producers) returnedFuncs(call *ast.CallExpr, path string, res int) errV
 	return out
 }
 
-// bind replaces fn's parameter terms in sum with call's arguments; with no
-// call, it drops them.
+// bind replaces fn's parameter terms in sum with call's arguments, then
+// settles each refusal a chain left to its binding.
 func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue {
 	args := p.argsOf(fn, call)
 	var out errValue
@@ -2129,9 +2243,14 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 		var fixed chain
 		var parts []errValue
 		var markers [][]ast.Expr
+		var refusals [][]types.Object
 		for _, tm := range c {
 			if bound, ok := p.bindFields(tm, args); ok {
 				parts = append(parts, bound)
+				continue
+			}
+			if tm.kind == termRefusal {
+				refusals = append(refusals, tm.sentinels.objs)
 				continue
 			}
 			v, _ := tm.obj.(*types.Var)
@@ -2152,7 +2271,7 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 				case termParamField:
 					part.add(p.exprField(e, tm.path))
 				default:
-					part.add(p.callValue(e, tm.path, tm.res))
+					part.add(p.rebind(p.callValue(e, tm.path, tm.res, tm.call), fn, call, tm))
 				}
 			}
 			if tm.guards != nil {
@@ -2172,7 +2291,10 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 		}
 		joinedAll := cross(append(parts, valueOf(fixed))...)
 		for _, bound := range markers {
-			joinedAll = p.declare(joinedAll, bound, call != nil && call.Ellipsis.IsValid())
+			joinedAll = p.declare(joinedAll, bound, call.Ellipsis.IsValid())
+		}
+		for _, sentinels := range refusals {
+			joinedAll = p.refuseMatching(joinedAll, sentinels)
 		}
 		for _, joined := range joinedAll {
 			if len(joined) > 0 {
@@ -2183,9 +2305,22 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 	return out
 }
 
+// rebind binds fn's parameters in v, what fn's parameter call tm returns
+// once its function is bound, since tm's arguments are fn's own
+// expressions; a value that comes back to tm, as when fn passes its own
+// parameter on, keeps it.
+func (p *producers) rebind(v errValue, fn ast.Node, call *ast.CallExpr, tm term) errValue {
+	k := tm.key()
+	if p.rebinding[k] {
+		return v
+	}
+	p.rebinding[k] = true
+	defer delete(p.rebinding, k)
+	return p.bind(v, fn, call)
+}
+
 // argsOf is the arguments call binds to each of fn's parameters and its
-// receiver; with no call, or with a spread one (unmodelled), each is bound
-// to nothing. A variadic parameter takes every argument past the others.
+// receiver. A variadic parameter takes every argument past the others.
 func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast.Expr {
 	_, sig := p.signature(fn)
 	args := map[*types.Var][]ast.Expr{}
@@ -2195,14 +2330,9 @@ func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast
 	}
 	if recv := sig.Recv(); recv != nil {
 		args[recv] = nil
-		if call != nil {
-			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && p.info.Selections[sel] != nil {
-				args[recv] = []ast.Expr{sel.X}
-			}
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && p.info.Selections[sel] != nil {
+			args[recv] = []ast.Expr{sel.X}
 		}
-	}
-	if call == nil || params.Len() == 0 || p.spreads(call) {
-		return args
 	}
 	for i, a := range call.Args {
 		v := params.At(min(i, params.Len()-1))
@@ -2533,6 +2663,8 @@ func chainString(c chain) string {
 			parts[i] = "wrapper " + tm.obj.Name()
 		case termDeclared:
 			parts[i] = "declared " + tm.obj.Name()
+		case termRefusal:
+			parts[i] = "refusal pending"
 		default:
 			parts[i] = "param " + tm.obj.Name() + " " + tm.path
 		}
@@ -2760,53 +2892,41 @@ func terminates(b *ast.BlockStmt) bool {
 // package path in module x, and its function declarations by name.
 func syntheticProducers(t *testing.T, path, src string) (*producers, map[string]*ast.FuncDecl) {
 	t.Helper()
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "x.go", src, parser.SkipObjectResolution)
+	p := newProducers("x", "")
+	p.iter = 1
+	f, err := parser.ParseFile(p.fset, "x.go", src, parser.SkipObjectResolution)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &producers{
-		module:       "x",
-		unregistered: map[string]bool{},
-		unmodelled:   map[string]bool{},
-		sums:         map[summaryKey]errValue{},
-		round:        map[summaryKey]int{},
-		stack:        map[summaryKey]bool{},
-		iter:         1,
-		fset:         fset,
-		info:         &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}},
-		decls:        map[*types.Func]*ast.FuncDecl{},
-		strBusy:      map[strKey]bool{},
-		evaluating:   map[evalKey]bool{},
-		resolving:    map[funcPath]bool{},
-		guardLists:   map[string]*guardList{},
-		fieldLists:   map[string]*fieldList{},
-		bearing:      map[string]bool{},
-	}
-	pkg, err := (&types.Config{}).Check(path, fset, []*ast.File{f}, p.info)
+	pkg, err := (&types.Config{Importer: importer.Default()}).Check(path, p.fset, []*ast.File{f}, p.info)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.pkgs = map[string]*types.Package{path: pkg}
+	p.pkgs[path] = pkg
+	p.refusal = handlerRefusal(pkg)
+	p.index(f)
 	decls := map[string]*ast.FuncDecl{}
-	for _, d := range f.Decls {
-		if fd, ok := d.(*ast.FuncDecl); ok {
-			decls[fd.Name.Name] = fd
-			p.decls[p.info.Defs[fd.Name].(*types.Func)] = fd
-		}
+	for _, d := range p.decls {
+		decls[d.Name.Name] = d
 	}
 	return p, decls
 }
 
-// TestCensusRefusesUnmodelledForms: a call that spreads a tuple, into
-// refusedBy, through a forwarding parameter slice or into any other call,
-// and a refusal sentinel that is not a package variable are each reported
-// by position, since which results come from one return is lost (the Go
-// specification, "Calls"). Explicit arguments stay modelled: a value is a
-// refusal exactly when it is one of its named sentinels.
+// TestCensusRefusesUnmodelledForms: each form the census does not model
+// is reported at its own position and answers opaque, since what it holds
+// is lost (a spread tuple's results by return, the Go specification
+// "Calls"; a slice's elements; a method expression's receiver; a sentinel
+// no chain names as itself). Explicit arguments stay modelled: a value is
+// a refusal exactly when it is one of its named sentinels, wherever the
+// call that binds it is.
 func TestCensusRefusesUnmodelledForms(t *testing.T) {
 	t.Parallel()
 	const src = `package account
+
+import (
+	"errors"
+	"fmt"
+)
 
 type sentinel string
 
@@ -2819,6 +2939,8 @@ func (r *refusal) Error() string { return r.err.Error() }
 var (
 	ErrA error = sentinel("a")
 	ErrB error = sentinel("b")
+	errAlias   = ErrA
+	list       = []error{ErrA}
 )
 
 func refuse(err error) error { return &refusal{err: err} }
@@ -2841,74 +2963,165 @@ func swapped() (error, error) {
 	return ErrB, ErrA
 }
 
+func pair() (string, error) { return "%w", ErrA }
+
 func use(err, other error) error { return err }
 
 func forward(err error, sentinels ...error) error { return refusedBy(err, sentinels...) }
 
+func reassigned(err error, rest ...error) error {
+	rest = rest[1:]
+	return refusedBy(err, rest...)
+}
+
+func fixedSlice(err error, fixed []error) error { return refusedBy(err, fixed...) }
+
+func helper(err error) error { return refusedBy(err, ErrA) }
+
+func apply(fn func(error) error) error { return fn(ErrA) }
+
+type checker struct{}
+
+func (checker) check(err error) error { return refusedBy(err, ErrA) }
+
 func direct() error    { return refusedBy(swapped()) }
 func forwarded() error { return forward(swapped()) }
 func spread() error    { return use(swapped()) }
-func destructured() error {
-	a, b := swapped()
-	return refusedBy(a, b)
+func wrapped() error   { return fmt.Errorf(pair()) }
+func joined() error {
+	errs := []error{ErrA}
+	return errors.Join(errs...)
 }
+func errorfSlice() error {
+	args := []any{ErrA}
+	return fmt.Errorf("%w", args...)
+}
+func sliceSentinels() error    { return refusedBy(ErrA, list...) }
+func literalSentinels() error  { return refusedBy(ErrA, []error{ErrB}...) }
+func reassignedForward() error { return reassigned(ErrA, ErrB, ErrA) }
+func fixedForward() error      { return fixedSlice(ErrA, nil) }
+func destructured() error {
+	first, second := swapped()
+	return refusedBy(first, second)
+}
+func indexed() error    { return refusedBy(ErrA, list[0]) }
+func aliased() error    { return refusedBy(ErrA, errAlias) }
+func methodExpr() error { return checker.check(checker{}, ErrA) }
 
 func apart() error            { return refusedBy(ErrA, ErrB) }
 func matched() error          { return refusedBy(ErrA, ErrA, ErrB) }
+func matchedLater() error     { return refusedBy(ErrB, ErrA, ErrB) }
 func forwardedApart() error   { return forward(ErrA, ErrB) }
-func forwardedMatched() error { return forward(ErrA, ErrA, ErrB) }
+func forwardedMatched() error { return forward(ErrA, ErrB, ErrA) }
+func viaHelper() error        { return helper(ErrA) }
+func viaHelperApart() error   { return helper(ErrB) }
+func viaValue() error {
+	f := helper
+	return f(ErrA)
+}
+func viaMethodValue() error {
+	f := checker{}.check
+	return f(ErrA)
+}
+func viaParam() error { return apply(helper) }
 `
+	const (
+		spreadTuple  = "a call spreads a tuple"
+		spreadSlice  = "a slice spread into a parameter that can hold an error"
+		notSentinel  = "a sentinel that is not a module error variable"
+		methodCall   = "a method expression's call"
+		errA, errB   = "{x/account.ErrA}", "{x/account.ErrB}"
+		refusedA     = "{x/account.ErrA, wrapper refusal}"
+		refusedB     = "{x/account.ErrB, wrapper refusal}"
+		opaqueChains = "{opaque}"
+	)
 	for _, tc := range []struct {
-		fn, form string
-		refused  bool
+		fn, at, form, want string
 	}{
-		{fn: "direct", form: "a call spreads a tuple"},
-		{fn: "forwarded", form: "a call spreads a tuple"},
-		{fn: "spread", form: "a call spreads a tuple"},
-		{fn: "destructured", form: "a refusal sentinel that is not a package variable"},
-		{fn: "apart"},
-		{fn: "matched", refused: true},
-		{fn: "forwardedApart"},
-		{fn: "forwardedMatched", refused: true},
+		{fn: "direct", at: "refusedBy(swapped())", form: spreadTuple},
+		{fn: "forwarded", at: "forward(swapped())", form: spreadTuple},
+		{fn: "spread", at: "use(swapped())", form: spreadTuple},
+		{fn: "wrapped", at: "fmt.Errorf(pair())", form: spreadTuple},
+		{fn: "joined", at: "errs...", form: spreadSlice},
+		{fn: "errorfSlice", at: "args...", form: spreadSlice},
+		{fn: "sliceSentinels", at: "list...", form: spreadSlice},
+		{fn: "literalSentinels", at: "[]error{ErrB}...", form: spreadSlice},
+		{fn: "reassignedForward", at: "rest...", form: spreadSlice},
+		{fn: "fixedForward", at: "fixed...", form: spreadSlice},
+		{fn: "destructured", at: "second)", form: notSentinel},
+		{fn: "indexed", at: "list[0]", form: notSentinel},
+		{fn: "aliased", at: "errAlias)", form: notSentinel},
+		{fn: "methodExpr", at: "checker.check(", form: methodCall},
+		{fn: "apart", want: errA},
+		{fn: "matched", want: refusedA},
+		{fn: "matchedLater", want: refusedB},
+		{fn: "forwardedApart", want: errA},
+		{fn: "forwardedMatched", want: refusedA},
+		{fn: "viaHelper", want: refusedA},
+		{fn: "viaHelperApart", want: errB},
+		{fn: "viaValue", want: refusedA},
+		{fn: "viaMethodValue", want: refusedA},
+		{fn: "viaParam", want: refusedA},
 	} {
-		p, decls := syntheticProducers(t, "x/account", src)
-		decl := decls[tc.fn]
-		body := decl.Body.List
-		got := p.eval(body[len(body)-1].(*ast.ReturnStmt).Results[0])
-		from, to := p.fset.Position(decl.Pos()).Line, p.fset.Position(decl.End()).Line
-		var forms []string
-		for form := range p.unmodelled {
-			pos, what, _ := strings.Cut(form, ": ")
-			if line := p.fset.Position(decl.Pos()); !strings.HasPrefix(pos, line.Filename+":") || what != tc.form {
-				t.Errorf("%s: reported %q, want %q in its own lines", tc.fn, form, tc.form)
+		t.Run(tc.fn, func(t *testing.T) {
+			t.Parallel()
+			p, decls := syntheticProducers(t, "x/account", src)
+			body := decls[tc.fn].Body.List
+			got := p.eval(body[len(body)-1].(*ast.ReturnStmt).Results[0])
+			var forms []string
+			want := tc.want
+			if tc.form != "" {
+				forms, want = []string{fixtureAt(t, src, tc.at) + ": " + tc.form}, opaqueChains
 			}
-			forms = append(forms, pos)
-		}
-		switch {
-		case tc.form != "" && len(forms) == 0:
-			t.Errorf("%s: no form reported, want %q at lines %d to %d", tc.fn, tc.form, from, to)
-		case tc.form != "":
-			for _, pos := range forms {
-				if _, line, _ := strings.Cut(strings.TrimPrefix(pos, p.fset.Position(decl.Pos()).Filename+":"), ":"); line == "" {
-					t.Errorf("%s: position %q has no column", tc.fn, pos)
-				}
+			if reported := p.forms(); !slices.Equal(reported, forms) {
+				t.Errorf("reported %q, want %q", reported, forms)
 			}
-		case len(forms) > 0:
-			t.Errorf("%s: reported %v, want explicit arguments modelled", tc.fn, forms)
-		case refusedAll(p, got) != tc.refused:
-			t.Errorf("%s = %v, want a refusal: %t", tc.fn, got, tc.refused)
-		}
+			if chains := chainStrings(got); !slices.Equal(chains, []string{want}) {
+				t.Errorf("= %v, want %s", chains, want)
+			}
+		})
 	}
+	t.Run("a handler refusal over a spread tuple", func(t *testing.T) {
+		t.Parallel()
+		const src = `package accesshttp
+
+type Handler struct{}
+
+type call struct{}
+
+func (h *Handler) refusal(c *call, err error) {}
+
+func answer() (*call, error) { return nil, nil }
+
+func (h *Handler) serve() { h.refusal(answer()) }
+`
+		p, decls := syntheticProducers(t, "x/accesshttp", src)
+		got := p.answered(decls["serve"])
+		if want := []string{fixtureAt(t, src, "h.refusal(answer())") + ": " + spreadTuple}; !slices.Equal(p.forms(), want) {
+			t.Errorf("reported %q, want %q", p.forms(), want)
+		}
+		if len(got) > 0 {
+			t.Errorf("answered %v, want nothing from an unmodelled call", chainStrings(got))
+		}
+	})
 }
 
-// refusedAll reports whether v has chains and every one carries the
-// account refusal wrapper.
-func refusedAll(p *producers, v errValue) bool {
-	refusal := p.pkgs["x/account"].Scope().Lookup("refusal")
-	for _, c := range v {
-		if !slices.ContainsFunc(c, func(tm term) bool { return tm.kind == termWrapper && tm.obj == refusal }) {
-			return false
-		}
+// fixtureAt is fragment's position in src, the one place it occurs, as
+// token.Position prints it for x.go.
+func fixtureAt(t *testing.T, src, fragment string) string {
+	t.Helper()
+	if strings.Count(src, fragment) != 1 {
+		t.Fatalf("%q is not in the fixture exactly once", fragment)
 	}
-	return len(v) > 0
+	i := strings.Index(src, fragment)
+	return fmt.Sprintf("x.go:%d:%d", strings.Count(src[:i], "\n")+1, i-strings.LastIndex(src[:i], "\n"))
+}
+
+func chainStrings(v errValue) []string {
+	var out []string
+	for _, c := range v {
+		out = append(out, chainString(c))
+	}
+	slices.Sort(out)
+	return out
 }
