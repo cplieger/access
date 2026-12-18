@@ -57,6 +57,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 		u       access.User
 		d       draftOf
 		methods []access.Method
+		page    = pageOrigin(c)
 	)
 	gate := admission{
 		refusals: func() error {
@@ -64,7 +65,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, pageOrigin(c), NextEnrol, false); err != nil {
+			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, page, NextEnrol, false); err != nil {
 				return storeErr(err)
 			}
 			return refused
@@ -86,7 +87,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	}
 	res.Cancel()
 	u.PasswordHash = hash
-	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d, binding: res.Binding()}}
+	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d, binding: res.Binding(), page: page}}
 	minted, err := s.mintTicket(&entry)
 	if err != nil {
 		return LoginResult{}, err
@@ -97,10 +98,11 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 // enrolAccountIn is a pending enrolment finish's user inside tx under the
 // finish's r: a draft's new account (draftAccountIn), with acc what its
 // creation did, or the ticket's user re-checked (ticketUserIn). A ticket a
-// password minted to enrol also needs step 1's reason to hold at page: a
-// user a new sign-in would ask for a second factor (asksSecondFactor) is
-// access.ErrTokenInvalid. A recovery's and a temporary password's do not.
-func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, page access.Origin, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// password minted to enrol also needs step 1's reason to hold at step 1's
+// page: a user a new sign-in would ask for a second factor
+// (asksSecondFactor) is access.ErrTokenInvalid. A recovery's and a
+// temporary password's do not.
+func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, entry *pending, acc *accepted) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if entry.ticket.draft != nil {
 		return s.draftAccountIn(ctx, tx, r, entry, acc)
 	}
@@ -108,7 +110,7 @@ func (s *Service) enrolAccountIn(ctx context.Context, tx Tx, r opRules, page acc
 	if err != nil || !entry.byPassword() || entry.ticket.recovered != (access.HashKey{}) {
 		return u, err
 	}
-	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
+	asks, err := s.asksSecondFactor(ctx, tx, r, u, entry.ticket.page)
 	switch {
 	case err != nil:
 		return nil, err

@@ -300,6 +300,9 @@ func TestServicePrinting(t *testing.T) {
 				// the digest and the matched recovery code's key are HashKeys,
 				// which show no more than the Hash.
 				"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+				// Step 1's page is the request origin the browser sent, a
+				// public URL.
+				"account.ticket.page",
 				// A passkey add's held proof is the passkey its begin asserted
 				// and the relying party ID it was verified for. None is
 				// secret: signing needs the private key, which never leaves

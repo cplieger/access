@@ -72,7 +72,12 @@ type ticket struct {
 	// generation is the user's RecoveryGeneration a temporary password's
 	// ticket was minted under; the ticket goes on only while it is stored.
 	generation uint64
-	failed     bool // a second step on it was refused and journalled
+	// page is step 1's page origin, at which every later step decides the
+	// methods step 1 decided, so a step from another page reads the same
+	// rules; a ceremony begin still checks its own page against the relying
+	// party.
+	page   access.Origin
+	failed bool // a second step on it was refused and journalled
 }
 
 // backs reports whether t is an existing user's ticket: a next step and no
@@ -136,7 +141,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 }
 
 // ticketMethods decides a ticket's Methods at every mint, reading through
-// tx: the app's set for next at page (the request's pageOrigin), then
+// tx: the app's set for next at page (step 1's page, ticket.page), then
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
 // (unknownDevice). refused is the mint's answer; err a store error.
@@ -243,7 +248,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
-	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding}}, nil, nil
+	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding, page: page}}, nil, nil
 }
 
 // asksSecondFactor reports whether a password sign-in of u at page asks

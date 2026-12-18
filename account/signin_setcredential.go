@@ -59,7 +59,7 @@ func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, p
 			if !r.RequireSecondFactor {
 				return nil, nil, nil
 			}
-			return s.stagePassword(ctx, tx, r, pageOrigin(c), &entry, u, hash)
+			return s.stagePassword(ctx, tx, r, &entry, u, hash)
 		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
@@ -100,9 +100,9 @@ func (s *Service) chosenPassword(ctx context.Context, r opRules, entry *pending,
 
 // stagePassword is SetCredentialPassword's replacement under the rule,
 // inside its Update: a NextEnrol ticket of entry's origin holding hash,
-// with the methods ticketMethods gives u, or its refusal.
-func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, page access.Origin, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, NextEnrol, false)
+// with the methods ticketMethods gives u at step 1's page, or its refusal.
+func (s *Service) stagePassword(ctx context.Context, tx Tx, r opRules, entry *pending, u *access.User, hash access.Hash) (*pending, error, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextEnrol, false)
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}

@@ -330,6 +330,25 @@ func TestTicketFate(t *testing.T) {
 			w.requirePasskeys(t, 0)
 			return stepped{err: err}
 		}, plainly(access.ErrTokenInvalid), end},
+		// A pending sign-in decides its methods at step 1's page, so a later
+		// step from a page the relying party refuses gets step 1's decision.
+		{"recovery_code_saved_since_step_1_from_another_page", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
+			storeKnownRecoveryCode(t, w.f, w.alice)
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), elsewhere(w.c), w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			w.requirePasskeys(t, 0)
+			return stepped{err: err}
+		}, plainly(access.ErrTokenInvalid), end},
+		{"recovery_from_another_page", secondFactor, func(t *testing.T, w *fateWorld) stepped {
+			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
+			out, err := w.f.svc.SignInWithRecoveryCode(t.Context(), elsewhere(w.c), w.ticket, knownRecoveryShown)
+			return stepped{err: err, ticket: recovered(t, out, err, access.MethodPasskey).Ticket}
+		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
+		{"password_set_from_another_page", settingCredential, func(t *testing.T, w *fateWorld) stepped {
+			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
+			out, err := w.f.svc.SetCredentialPassword(t.Context(), elsewhere(w.c), w.ticket, access.NewSecret(chosenPassword))
+			return stepped{err: err, ticket: pending(t, out, err, account.NextEnrol, access.MethodPasskey).Ticket}
+		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
 		{"totp_bound_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			storeTOTP(t, w.f.mem, w.alice)
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
@@ -488,6 +507,12 @@ func (w *fateWorld) read(t *testing.T, s stepped) fate {
 		out.totp = "lost"
 	}
 	return out
+}
+
+// elsewhere is c from a page the relying party refuses.
+func elsewhere(c account.Client) account.Client {
+	c.Origin = originOf("https://elsewhere.example")
+	return c
 }
 
 // totpFinish is the TOTP enrolment finish of w's ticket from c with a code
