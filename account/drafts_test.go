@@ -440,14 +440,14 @@ func TestDraftList(t *testing.T) {
 	for i := range 5 {
 		_, _ = c.Put(account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 	}
-	if _, ok := c.Take(draft, account.PurposeDraft, t0.Add(time.Minute)); !ok {
+	if !c.Peek(draft, account.PurposeDraft, t0.Add(time.Minute)) {
 		t.Error("a flood of ceremonies evicted a draft")
 	}
-	if _, ok := c.Take(signIn, account.PurposeSignIn, t0.Add(time.Minute)); !ok {
+	if !c.Peek(signIn, account.PurposeSignIn, t0.Add(time.Minute)) {
 		t.Error("a draft evicted a pending sign-in")
 	}
 	late := mustPutToken(t, c, account.PurposeDraft, tokenHash(2), t0)
-	if _, ok := c.Take(late, account.PurposeDraft, t0.Add(10*time.Minute)); ok {
+	if c.Peek(late, account.PurposeDraft, t0.Add(10*time.Minute)) {
 		t.Error("a draft outlived its ten minutes")
 	}
 }

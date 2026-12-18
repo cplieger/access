@@ -180,21 +180,14 @@ func (s *Service) enrolTicket(ctx context.Context, ticket access.Secret, c Clien
 	if err != nil {
 		return opRules{}, pending{}, func() {}, err
 	}
-	entry, release, err := s.enrolEntry(ctx, &r, ticket)
-	return r, entry, release, err
-}
-
-// enrolEntry is enrolTicket's ticket read under r, the rules the call
-// already read.
-func (s *Service) enrolEntry(ctx context.Context, r *opRules, ticket access.Secret) (pending, func(), error) {
-	entry, found, release, err := s.ticketUnder(ctx, r, ticket)
+	entry, found, release, err := s.ticketUnder(ctx, &r, ticket)
 	switch {
 	case err != nil:
-		return pending{}, release, err
+		return opRules{}, pending{}, release, err
 	case !enrolling(&entry, found, access.MethodPasskey):
-		return pending{}, release, access.ErrTokenInvalid
+		return opRules{}, pending{}, release, access.ErrTokenInvalid
 	}
-	return entry, release, nil
+	return r, entry, release, nil
 }
 
 // totpEnrolTicket is enrolTicket for totp, with ErrTOTPDisabled for a
@@ -490,28 +483,23 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 // the passkey in body: a MethodPassword session from the challenge's
 // issuance with issueRecoveryIn's code, or PendingTOTPFinish's Waiting
 // account or CredentialSet; a Recovered ticket spends its recovery as TOTP's
-// does. A plain c is access.ErrHTTPSRequired before the take, an unknown,
-// spent or expired ceremony access.ErrCeremonyInvalid; then enrolTicket's,
-// draftSetupHolds', the limiter's, the registration's, the hasher's,
+// does. A plain c is access.ErrHTTPSRequired before the take; then
+// ceremonyTicket's refusals, enrolTicket's, draftSetupHolds', the limiter's, the registration's, the hasher's,
 // ErrDuplicateCredential and enrolAccountIn's (enrolAnswered's end the ticket).
 func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return EnrolmentResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, ok := s.pending.take(ceremonyID, purposeEnrolPasskey, s.now())
-	if !ok {
-		return EnrolmentResult{}, access.ErrCeremonyInvalid
-	}
-	ticket := cer.ticketID
-	entry, release, err := s.enrolEntry(ctx, &r, ticket)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r, ceremonyID, purposeEnrolPasskey)
 	defer release()
 	switch {
 	case err != nil:
 		return EnrolmentResult{}, err
-	case entry.user.ID != cer.user.ID:
+	case !enrolling(&entry, found, access.MethodPasskey) || entry.user.ID != cer.user.ID:
 		return EnrolmentResult{}, access.ErrTokenInvalid
 	}
+	ticket := cer.ticketID
 	set, on := r.passkeyOps()
 	if !on {
 		return EnrolmentResult{}, ErrPasskeysUnavailable

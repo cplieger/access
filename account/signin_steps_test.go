@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -71,57 +71,59 @@ func TestPasswordTicketRechecksRule(t *testing.T) {
 }
 
 // TestDuplicateStepWaitsForTheFirst: a code accepted once is refused the
-// second time (RFC 6238 section 5.2), and a duplicate step of the same ticket,
-// sent while the first one is signing in, waits for it, then finds the
+// second time (RFC 6238 section 5.2). A duplicate step of the same ticket,
+// sent while the first one is signing in, waits for it and then finds the
 // ticket ended: it answers access.ErrTokenInvalid and journals no failed
-// second factor, since none was sent.
+// second factor, since none was sent. Another ticket's step does not wait.
 func TestDuplicateStepWaitsForTheFirst(t *testing.T) {
 	t.Parallel()
-	var (
-		armed      atomic.Bool
-		waiting    = make(chan struct{})
-		duplicated = make(chan error, 1)
-		once       sync.Once
-		second     func()
-	)
-	o := pwOptions{edit: func(c *account.Config) {
-		record := c.OnEvent
-		c.OnEvent = func(ev account.Event) {
-			record(ev)
-			if ev.Kind == account.EventSignedIn {
-				once.Do(second)
+	synctest.Test(t, func(t *testing.T) {
+		var (
+			fired      atomic.Bool
+			duplicated = make(chan error, 1)
+			meanwhile  func()
+		)
+		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) {
+			record := c.OnEvent
+			c.OnEvent = func(ev account.Event) {
+				record(ev)
+				if ev.Kind == account.EventSignedIn && fired.CompareAndSwap(false, true) {
+					meanwhile()
+				}
+			}
+		}})
+		_, ticket, secret := codeTicket(t, f, clientAt(1))
+		bob := passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
+		bobSecret := sealTOTP(t, f.mem, f.sealer, bob)
+		out, err := f.step1(t.Context(), clientAt(2), "bob", goodPassword)
+		bobTicket := pending(t, out, err, account.NextSecondFactor, access.MethodTOTP).Ticket
+		code := codeNow(secret)
+		meanwhile = func() {
+			go func() {
+				_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
+				duplicated <- err
+			}()
+			synctest.Wait()
+			select {
+			case err := <-duplicated:
+				t.Errorf("the duplicate step answered %v before the first one settled, want it waiting", err)
+				duplicated <- err
+			default:
+			}
+			if out, err := f.svc.SignInWithCode(t.Context(), clientAt(2), bobTicket, codeNow(bobSecret)); err != nil || out.SignedIn.User == nil {
+				t.Errorf("bob's step while alice's ticket is held = %+v, %v; want a sign-in", out, err)
 			}
 		}
-	}}
-	o.hooks.StepLockWait = func(context.Context) {
-		if armed.Load() {
-			close(waiting)
+		if out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code); err != nil || out.SignedIn.User == nil {
+			t.Fatalf("the first step = %+v, %v; want a sign-in", out, err)
 		}
-	}
-	f := newSF(t, account.Rules{}, o)
-	_, ticket, secret := codeTicket(t, f, clientAt(1))
-	code := codeNow(secret)
-	second = func() {
-		armed.Store(true)
-		go func() {
-			_, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
-			duplicated <- err
-		}()
-		select {
-		case <-waiting:
-		case err := <-duplicated:
-			duplicated <- err
+		if err := <-duplicated; !errors.Is(err, access.ErrTokenInvalid) {
+			t.Errorf("the duplicate step = %v, want access.ErrTokenInvalid: the first one ended the ticket", err)
 		}
-	}
-	if out, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code); err != nil || out.SignedIn.User == nil {
-		t.Fatalf("the first step = %+v, %v; want a sign-in", out, err)
-	}
-	if err := <-duplicated; !errors.Is(err, access.ErrTokenInvalid) {
-		t.Errorf("the duplicate step = %v, want access.ErrTokenInvalid: the first one ended the ticket", err)
-	}
-	if failed := eventsOf(f.events, account.EventSecondFactorFailed); len(failed) != 0 {
-		t.Errorf("the duplicate step journalled %d failed second factors, want none", len(failed))
-	}
+		if failed := eventsOf(f.events, account.EventSecondFactorFailed); len(failed) != 0 {
+			t.Errorf("the steps journalled %d failed second factors, want none", len(failed))
+		}
+	})
 }
 
 // TestEveryStepHoldsItsTicket: every operation that reads a pending

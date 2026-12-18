@@ -65,6 +65,19 @@ func TestPendingCache(t *testing.T) {
 			t.Error("the entry survived a mismatched Take")
 		}
 	})
+	t.Run("a_ticket_is_never_taken", func(t *testing.T) {
+		t.Parallel()
+		c := account.NewPendingCache(10)
+		ticket := mustPut(t, c, account.PurposeSignIn, user(1), t0)
+		for _, purpose := range []account.PendingPurpose{account.PurposeSignIn, account.PurposeSecondFactor} {
+			if _, ok := c.Take(ticket, purpose, t0); ok {
+				t.Errorf("Take of a pending sign-in as purpose %d succeeded", purpose)
+			}
+		}
+		if !c.Peek(ticket, account.PurposeSignIn, t0) {
+			t.Error("a refused Take removed the pending sign-in")
+		}
+	})
 	t.Run("expiry_at_take", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(10)
@@ -229,7 +242,7 @@ func TestPendingCacheLists(t *testing.T) {
 		for i := range 5 {
 			_, _ = c.Put(account.PurposeRegistration, user(0), t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 		}
-		if _, ok := c.Take(signIn, account.PurposeSignIn, t0.Add(time.Minute)); !ok {
+		if !c.Peek(signIn, account.PurposeSignIn, t0.Add(time.Minute)) {
 			t.Error("a flood of ceremonies evicted a pending sign-in")
 		}
 	})
@@ -242,10 +255,10 @@ func TestPendingCacheLists(t *testing.T) {
 		if _, ok := c.Take(ceremony, account.PurposeRegistration, t0.Add(access.PasskeyCeremonyTimeout)); ok {
 			t.Error("a ceremony outlived PasskeyCeremonyTimeout")
 		}
-		if _, ok := c.Take(early, account.PurposeSignIn, t0.Add(10*time.Minute-time.Nanosecond)); !ok {
+		if !c.Peek(early, account.PurposeSignIn, t0.Add(10*time.Minute-time.Nanosecond)) {
 			t.Error("a pending sign-in died before its ten minutes")
 		}
-		if _, ok := c.Take(late, account.PurposeSignIn, t0.Add(10*time.Minute)); ok {
+		if c.Peek(late, account.PurposeSignIn, t0.Add(10*time.Minute)) {
 			t.Error("a pending sign-in outlived its ten minutes")
 		}
 	})
@@ -255,11 +268,11 @@ func TestPendingCacheLists(t *testing.T) {
 		old := mustPut(t, c, account.PurposeSignIn, user(1), t0)
 		other := mustPut(t, c, account.PurposeSignIn, user(2), t0)
 		fresh := mustPut(t, c, account.PurposeSignIn, user(1), t0)
-		if _, ok := c.Take(old, account.PurposeSignIn, t0); ok {
+		if c.Peek(old, account.PurposeSignIn, t0) {
 			t.Error("a user's earlier pending sign-in survived a new one")
 		}
 		for name, id := range map[string]string{"fresh": fresh, "other user's": other} {
-			if _, ok := c.Take(id, account.PurposeSignIn, t0); !ok {
+			if !c.Peek(id, account.PurposeSignIn, t0) {
 				t.Errorf("the %s pending sign-in is gone", name)
 			}
 		}
@@ -271,17 +284,17 @@ func TestPendingCacheLists(t *testing.T) {
 		ceremony := mustPut(t, c, account.PurposeStepUp, user(1), t0)
 		theirs := mustPut(t, c, account.PurposeSignIn, user(2), t0)
 		c.DropUser(1)
-		if _, ok := c.Take(mine, account.PurposeSignIn, t0); ok {
+		if c.Peek(mine, account.PurposeSignIn, t0) {
 			t.Error("DropUser left the user's pending sign-in")
 		}
-		if _, ok := c.Take(theirs, account.PurposeSignIn, t0); !ok {
+		if !c.Peek(theirs, account.PurposeSignIn, t0) {
 			t.Error("DropUser dropped another user's pending sign-in")
 		}
 		if _, ok := c.Take(ceremony, account.PurposeStepUp, t0); !ok {
 			t.Error("DropUser dropped a ceremony")
 		}
-		if n := c.Len(); n != 0 {
-			t.Errorf("entries after the takes = %d, want 0", n)
+		if n := c.Len(); n != 1 {
+			t.Errorf("entries after the drop and the take = %d, want the other user's pending sign-in alone", n)
 		}
 	})
 }

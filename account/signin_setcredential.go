@@ -20,21 +20,20 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 	if err != nil {
 		return opRules{}, pending{}, func() {}, err
 	}
-	entry, release, err := s.setCredentialEntry(ctx, &r, ticket)
-	return r, entry, release, err
-}
-
-// setCredentialEntry is setCredentialTicket's ticket read under r, the
-// rules the step already read.
-func (s *Service) setCredentialEntry(ctx context.Context, r *opRules, ticket access.Secret) (pending, func(), error) {
-	entry, found, release, err := s.ticketUnder(ctx, r, ticket)
+	entry, found, release, err := s.ticketUnder(ctx, &r, ticket)
 	switch {
 	case err != nil:
-		return pending{}, release, err
-	case !found || entry.ticket.next != NextSetCredential:
-		return pending{}, release, access.ErrTokenInvalid
+		return opRules{}, pending{}, release, err
+	case !settingCredential(&entry, found):
+		return opRules{}, pending{}, release, access.ErrTokenInvalid
 	}
-	return entry, release, nil
+	return r, entry, release, nil
+}
+
+// settingCredential reports whether entry is a live NextSetCredential
+// ticket.
+func settingCredential(entry *pending, found bool) bool {
+	return found && entry.ticket.next == NextSetCredential
 }
 
 // SetCredentialPassword completes ticket's NextSetCredential step with a chosen
@@ -220,8 +219,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 // ceremonyID's ticket names by registering the passkey in body, with no
 // session, under either setting of Rules.RequireSecondFactor, since a
 // passkey meets it. A plain c is access.ErrHTTPSRequired before the take;
-// an unknown, spent or expired ceremony is access.ErrCeremonyInvalid; then
-// SetCredentialPasskeyBegin's ticket refusals, the limiter's, the
+// then ceremonyTicket's refusals, SetCredentialPasskeyBegin's ticket refusals, the limiter's, the
 // registration's, ErrDuplicateCredential, and a user the ticket no longer
 // signs in, ending it.
 func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (CredentialSet, error) { //nolint:gocritic // hugeParam: the request's Client, read once
@@ -229,19 +227,15 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	if err != nil {
 		return CredentialSet{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, ok := s.pending.take(ceremonyID, purposeSetPasskey, s.now())
-	if !ok {
-		return CredentialSet{}, access.ErrCeremonyInvalid
-	}
-	ticket := cer.ticketID
-	entry, release, err := s.setCredentialEntry(ctx, &r, ticket)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r, ceremonyID, purposeSetPasskey)
 	defer release()
 	switch {
 	case err != nil:
 		return CredentialSet{}, err
-	case !slices.Contains(entry.ticket.methods, access.MethodPasskey), entry.user.ID != cer.user.ID:
+	case !settingCredential(&entry, found), !slices.Contains(entry.ticket.methods, access.MethodPasskey), entry.user.ID != cer.user.ID:
 		return CredentialSet{}, access.ErrTokenInvalid
 	}
+	ticket := cer.ticketID
 	set, on := r.passkeyOps()
 	if !on {
 		return CredentialSet{}, ErrPasskeysUnavailable

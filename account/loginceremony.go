@@ -63,7 +63,6 @@ type loginUse struct {
 	key    uint64
 }
 
-// retireLocked drops every key due at now.
 func (l *loginCeremonies) retireLocked(now time.Time) {
 	for i, k := range l.keys {
 		if k != nil && !now.Before(k.retires()) {
@@ -146,7 +145,7 @@ func (l *loginCeremonies) spend(use loginUse, user int64, now time.Time) error {
 		return errLoginSpent
 	}
 	if held >= maxSpentPerUser {
-		return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: max(oldest.retires().Sub(now), reservedRetry)}
+		return &ratelimit.RefusedError{Dimension: pendingDimension, RetryAfter: oldest.retires().Sub(now)}
 	}
 	sealed.used[use.digest] = struct{}{}
 	sealed.byUser[user]++

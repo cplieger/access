@@ -244,9 +244,8 @@ func newEntry(purpose pendingPurpose, v pending, now time.Time, lifetime time.Du
 	return e
 }
 
-// linkLocked adds e to its list after every entry that expires no later,
-// keeping e's own expiry: pruning and a full list's refusal read the head
-// as the list's earliest expiry.
+// linkLocked keeps e's list in expiry order: pruning and a full list's
+// refusal read its head as the earliest expiry.
 func (c *pendingCache) linkLocked(e *pendingEntry) {
 	list := &c.lists[e.purpose.list()]
 	if e.owned {
@@ -409,12 +408,13 @@ func (c *pendingCache) putOnTicket(ticketID string, purpose pendingPurpose, v pe
 
 // take removes id's entry and returns it when it is of purpose and not
 // expired at now. A take of the wrong purpose still removes the entry, so
-// every ceremony ID is used once.
+// every ceremony ID is used once; a pending sign-in is never taken, so only
+// its own steps end it.
 func (c *pendingCache) take(id string, purpose pendingPurpose, now time.Time) (pending, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.byID[id]
-	if !ok {
+	if !ok || e.purpose.isTicket() {
 		return pending{}, false
 	}
 	c.unlinkLocked(e)

@@ -301,6 +301,37 @@ func TestSealedLoginCeremony(t *testing.T) {
 			t.Errorf("the refused ceremony finished again at its RetryAfter, with no request between = %+v, %v; want alice signed in", out.User, err)
 		}
 	})
+	t.Run("a_full_share_waits_only_for_its_own_oldest_key", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, nil)
+		alice, dev := passkeyHolder(t, p, "alice")
+		_, bobDev := passkeyHolder(t, p, "bob")
+		t0 := *at.Load()
+		if _, err := p.signIn(t.Context(), t, localClient, bobDev); err != nil {
+			t.Fatalf("bob's sign-in = %v", err)
+		}
+		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
+		at.Store(&changed)
+		fillShare(t, p, dev)
+		begun := changed.Add(10 * time.Second)
+		at.Store(&begun)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		refusedFinish(t, p, pc, dev, changed.Add(keyLife).Sub(begun))
+		late := changed.Add(keyLife - 500*time.Millisecond)
+		at.Store(&late)
+		if pc, err = p.svc.PasskeyLoginBegin(t.Context(), localClient); err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		refusedFinish(t, p, pc, dev, 500*time.Millisecond)
+		gone := changed.Add(keyLife)
+		at.Store(&gone)
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("the refused ceremony finished again when alice's key went = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
 	t.Run("a_clock_step_back_cannot_revive_it", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)

@@ -43,6 +43,27 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 	return entry, found, release, nil
 }
 
+// ceremonyTicket is the head of a pending sign-in's ceremony finish, after
+// its transport check: it reads, under ticketUnder's lock, the ticket whose
+// live ceremony of purpose ceremonyID names, then takes the ceremony, so no
+// other step of that ticket runs between the take and the finish's settle.
+// A ceremony that is gone, expired or of another purpose is
+// access.ErrCeremonyInvalid, and the take spends one of another purpose.
+func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
+	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
+		s.pending.take(ceremonyID, purpose, s.now())
+		return pending{}, pending{}, false, func() {}, access.ErrCeremonyInvalid
+	}
+	if entry, found, release, err = s.ticketUnder(ctx, r, cer.ticketID); err != nil {
+		return pending{}, pending{}, false, release, err
+	}
+	var taken bool
+	if cer, taken = s.pending.take(ceremonyID, purpose, s.now()); !taken {
+		return pending{}, pending{}, false, release, access.ErrCeremonyInvalid
+	}
+	return cer, entry, found, release, nil
+}
+
 // byPassword reports whether v is an existing user's ticket a password
 // minted: neither a draft's nor a temporary password's, whose recovery
 // Rules.DisablePasswordLogin leaves open.
@@ -261,8 +282,7 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 // ticket names with the passkey assertion in body: a MethodPassword session
 // whose AuthTime is the challenge's issuance, CloneWarning the passkey's
 // warning as its custody update stored it. A plain c is
-// access.ErrHTTPSRequired before the take; an unknown, spent or expired
-// ceremony is access.ErrCeremonyInvalid; then stepTicket's refusals, a
+// access.ErrHTTPSRequired before the take; then ceremonyTicket's refusals, a
 // ticket gone access.ErrTokenInvalid, the limiter's, and the assertion's,
 // which keep the ticket, the first journalling EventSecondFactorFailed.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
@@ -270,12 +290,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	if err != nil {
 		return LoginResult{}, err // before the take: a plain retry keeps the ceremony for its secure one
 	}
-	cer, ok := s.pending.take(ceremonyID, purposeSecondFactor, s.now())
-	if !ok {
-		return LoginResult{}, access.ErrCeremonyInvalid
-	}
-	ticket := cer.ticketID
-	entry, found, release, err := s.ticketUnder(ctx, &r, ticket)
+	cer, entry, found, release, err := s.ceremonyTicket(ctx, &r, ceremonyID, purposeSecondFactor)
 	defer release()
 	switch {
 	case err != nil:
@@ -283,6 +298,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	case !lists(&entry, found, access.MethodPasskey) || entry.user.ID != cer.user.ID:
 		return LoginResult{}, access.ErrTokenInvalid
 	}
+	ticket := cer.ticketID
 	set, on := r.passkeyOps()
 	if !on {
 		return LoginResult{}, ErrPasskeysUnavailable

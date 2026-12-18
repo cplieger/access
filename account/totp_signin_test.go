@@ -451,51 +451,52 @@ func TestSignInWithCode(t *testing.T) {
 	// replaces, and both have counted before either commits.
 	t.Run("parallel_steps_pass_once", func(t *testing.T) {
 		t.Parallel()
-		fs := newFaultStore()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs})
-		_, first, secret := codeTicket(t, f, clientAt(1))
-		code := codeNow(secret)
-		type key struct{}
-		var mu sync.Mutex
-		seen := map[any]int{}
-		firstCounting := make(chan struct{})
-		bothCounted := make(chan struct{})
-		counted := 0
-		fs.onUpdate(func(ctx context.Context, _ int) {
-			id := ctx.Value(key{})
-			if id == nil {
-				return
-			}
+		var (
+			mu           sync.Mutex
+			counted      int
+			firstCounted = make(chan struct{})
+			bothCounted  = make(chan struct{})
+			firstDone    = make(chan struct{})
+			secondDone   = make(chan struct{})
+		)
+		f := newSF(t, account.Rules{}, pwOptions{hooks: account.Hooks{CodeCounted: func(context.Context) {
 			mu.Lock()
-			seen[id]++
-			n := seen[id]
-			if n == 1 && id == 0 {
-				close(firstCounting)
-			}
-			if n == 2 {
-				if counted++; counted == 2 {
-					close(bothCounted)
-				}
-			}
+			counted++
+			n := counted
 			mu.Unlock()
-			if n == 2 {
+			switch n {
+			case 1:
+				close(firstCounted)
 				select {
 				case <-bothCounted:
-				case <-time.After(10 * time.Second):
+				case <-secondDone:
 				}
+			case 2:
+				close(bothCounted)
 			}
-		})
+		}}})
+		_, first, secret := codeTicket(t, f, clientAt(1))
+		code := codeNow(secret)
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
 		wg.Go(func() {
-			_, errs[0] = f.svc.SignInWithCode(context.WithValue(t.Context(), key{}, 0), clientAt(1), first, code)
+			defer close(firstDone)
+			_, errs[0] = f.svc.SignInWithCode(t.Context(), clientAt(1), first, code)
 		})
-		<-firstCounting
+		select {
+		case <-firstCounted:
+		case <-firstDone:
+			t.Fatalf("the first step = %v before it counted the code", errs[0])
+		}
 		second := again(t, f, clientAt(1))
 		wg.Go(func() {
-			_, errs[1] = f.svc.SignInWithCode(context.WithValue(t.Context(), key{}, 1), clientAt(1), second, code)
+			defer close(secondDone)
+			_, errs[1] = f.svc.SignInWithCode(t.Context(), clientAt(1), second, code)
 		})
 		wg.Wait()
+		if counted != 2 {
+			t.Fatalf("steps that counted the code before either committed = %d, want 2 (errors %v)", counted, errs)
+		}
 		ok := 0
 		for _, err := range errs {
 			if err == nil {
