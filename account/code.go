@@ -34,8 +34,7 @@ type codeCheck struct {
 	userID  int64
 }
 
-// newCodeCheck is a check of raw for u, built before its reservation so no
-// work separates that from countCode, which owns it.
+// newCodeCheck is a check of raw for u, for countCode, which owns it.
 func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 	return codeCheck{
 		ref:     FailureRef{Name: failureName(s.failureMAC(), u.ID, u.Username), Method: access.MethodTOTP},
@@ -47,11 +46,11 @@ func (s *Service) newCodeCheck(u *access.User, raw string) codeCheck {
 	}
 }
 
-// countCode is ch's count, in its own committed Update, and its match:
-// RFC 6238 §5.2's one acceptance needs the count to survive whatever the
-// match then answers (Vikunja GHSA-fgfv-pv97-6cmj). A refused recheck, a
-// record no key opens (ErrSecondFactorUnavailable) and a malformed code
-// write nothing; a locked record is method_locked whatever the code.
+// countCode is ch's count, in its own committed Update, and its match, so
+// the count survives whatever the match then answers (Vikunja
+// GHSA-fgfv-pv97-6cmj). A refused recheck, a record no key opens
+// (ErrSecondFactorUnavailable) and a malformed code write nothing; a locked
+// record is method_locked whatever the code.
 // Otherwise it adds one, locking at FailureCap. It names ch's record in
 // res's trust context and settles res on every refusal; a panic fails res
 // only while the store may hold an unmatched count, else cancels it.
@@ -176,10 +175,11 @@ func settleRefused(res *ratelimit.Reservation, hold *countHold, err error, uncon
 
 // commitCode is the head of a matched code's success Update, inside tx: it
 // re-reads the record, answers one replaced since the count as gone (ch's
-// missing), refuses a step at or below its LastStep, so of two parallel
-// matches only one commits (Gitea GHSA-gx3v-q759-g323), then writes the
-// step with the secret sealed under the first key and runs resetFailures
-// on the check's record, returning its answer.
+// missing), refuses a step at or below its LastStep (RFC 6238 §5.2's one
+// acceptance), so of two parallel matches of one step only one commits
+// (Gitea GHSA-gx3v-q759-g323), then writes the step with the secret sealed
+// under the first key and runs resetFailures on the check's record,
+// returning its answer.
 func (s *Service) commitCode(ctx context.Context, tx Tx, ch *codeCheck, m codeMatch) (reenabled bool, err error) {
 	rec, found, err := tx.TOTPByUserID(ctx, ch.userID)
 	switch {

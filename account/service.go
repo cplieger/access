@@ -105,8 +105,8 @@ type testHooks struct {
 	afterVerify func(ctx context.Context)
 	// nameLockWait runs before a verifier waits on the account lock key.
 	nameLockWait func(ctx context.Context, key string)
-	// codeCounted runs after a code's count Update committed, before its
-	// success Update.
+	// codeCounted runs once a code's count Update returned, whether it
+	// stored a count or not, before its success Update.
 	codeCounted func(ctx context.Context)
 }
 

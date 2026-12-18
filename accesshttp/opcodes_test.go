@@ -2768,10 +2768,6 @@ func terminates(b *ast.BlockStmt) bool {
 	return false
 }
 
-// TestArgsOfSpreadsATuple: f(g()) binds each of f's parameters to its own
-// result of g, a variadic one to every result past the others (the Go
-// specification, "Calls"), so a reason string and a second error are read
-// from their own results, never from g's last error.
 // syntheticProducers is a producers analysis of src alone, type-checked as
 // package path in module x, and its function declarations by name.
 func syntheticProducers(t *testing.T, path, src string) (*producers, map[string]*ast.FuncDecl) {
@@ -2813,6 +2809,10 @@ func syntheticProducers(t *testing.T, path, src string) (*producers, map[string]
 	return p, decls
 }
 
+// TestArgsOfSpreadsATuple: f(g()) binds each of f's parameters to its own
+// result of g, a variadic one to every result past the others (the Go
+// specification, "Calls"), so a reason string and a second error are read
+// from their own results, never from g's last error.
 func TestArgsOfSpreadsATuple(t *testing.T) {
 	t.Parallel()
 	const src = `package x

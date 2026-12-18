@@ -267,14 +267,14 @@ func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp
 	return out.LoginResult, err
 }
 
-// complete runs op: the admission, prepare, Rules.SessionCaps once with c,
-// then one change holding op.in, op.pend, op.bind, op.fill and the session
-// write (draft.store). A completed sign-in succeeds the reservation and gets
-// deviceCookie's cookie. A pend refusal answering as a wrong secret, an
-// Update error, or a commit whose op.in gave no user (the zero completion),
-// fails it. Every other exit cancels it, a panic included: a prepare error,
-// a sign-in pend holds back, one whose user waits for approval and so gets
-// no session, an op.credentialOnly write and any other refusal.
+// complete runs op's admission, prepare and Rules.SessionCaps, then one
+// change holding op.in, op.pend, op.bind, op.fill and the session write. A
+// completed sign-in succeeds the reservation and gets deviceCookie's cookie.
+// A pend refusal answering as a wrong secret, an Update error, or a commit
+// whose op.in gave no user fails it. Every other exit cancels it unless a
+// check in prepare settled it first, a panic included: a prepare error, a
+// pending or waiting sign-in, which gets no session, an op.credentialOnly
+// write and any other refusal.
 func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	res, err := op.gate.admit()
 	if err != nil {
@@ -334,7 +334,6 @@ func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *ses
 	return user, entry, refused, err
 }
 
-// prepared runs op's prepare on res; an op with none is nil.
 func (op *sessionOp) prepared(res *ratelimit.Reservation) error {
 	if op.prepare == nil {
 		return nil

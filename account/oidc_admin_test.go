@@ -469,7 +469,7 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 // between the link's lock and its verify is a wrong secret, as at a
 // password sign-in, even with that user's own temporary password: the
 // link holds the first user's name lock, so it verifies no other user,
-// links no one and gives the allowance slot it took back.
+// links no one and takes no allowance slot.
 func TestAdminLinkReboundName(t *testing.T) {
 	t.Parallel()
 	var (

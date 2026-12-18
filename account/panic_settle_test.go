@@ -395,9 +395,10 @@ func TestAdminLinkTakesNoAllowanceSlot(t *testing.T) {
 	}
 }
 
-// panicHooks arms the test hooks a case panics in: at is BeforeVerify and
-// CodeCounted, which fire once the store holds the count; after is
-// AfterVerify; admitted is Admitted, before the count.
+// panicHooks arms the test hooks a case panics in: at is BeforeVerify,
+// which fires once the store holds the count, and CodeCounted, which fires
+// once a code's count Update returned, stored or not; after is AfterVerify;
+// admitted is Admitted, before the count.
 type panicHooks struct{ at, after, admitted armed }
 
 func panicNextUpdate(hk *armed, fs *faultStore) {
