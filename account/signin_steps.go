@@ -48,8 +48,8 @@ func (s *Service) ticketUnder(ctx context.Context, r *opRules, ticket access.Sec
 // live ceremony of purpose ceremonyID names, then takes the ceremony, so no
 // other step of that ticket runs between the take and the finish's settle.
 // A ceremony that is gone, expired or of another purpose is
-// access.ErrCeremonyInvalid, and the take spends one of another purpose;
-// ticketUnder's refusals keep it.
+// access.ErrCeremonyInvalid, and the take spends one of another purpose; a
+// ctx that ends while it waits keeps the ceremony.
 func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID string, purpose pendingPurpose) (cer, entry pending, found bool, release func(), err error) {
 	if cer, found = s.pending.peek(ceremonyID, purpose, s.now()); !found {
 		s.pending.take(ceremonyID, purpose, s.now())
@@ -89,9 +89,10 @@ func (s *Service) spendTicketIn(ctx context.Context, tx Tx, entry *pending, u *a
 	return tx.UpdateUser(ctx, u)
 }
 
-// lists reports whether entry is a live NextSecondFactor ticket listing m.
-func lists(entry *pending, found bool, m access.Method) bool {
-	return found && entry.ticket.next == NextSecondFactor && slices.Contains(entry.ticket.methods, m)
+// awaits reports whether entry is a live ticket whose next step is next,
+// listing m.
+func awaits(entry *pending, found bool, next Next, m access.Method) bool {
+	return found && entry.ticket.next == next && slices.Contains(entry.ticket.methods, m)
 }
 
 // ticketUserIn is a later step's re-check, inside tx, of what step 1
@@ -146,7 +147,7 @@ func (s *Service) SignInWithCode(ctx context.Context, c Client, ticket access.Se
 		return LoginResult{}, err
 	case !s.totpOn(r):
 		return LoginResult{}, ErrTOTPDisabled
-	case !lists(&entry, found, access.MethodTOTP):
+	case !awaits(&entry, found, NextSecondFactor, access.MethodTOTP):
 		return LoginResult{}, access.ErrTokenInvalid
 	}
 	var (
@@ -246,7 +247,7 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if !lists(&entry, found, access.MethodPasskey) {
+	if !awaits(&entry, found, NextSecondFactor, access.MethodPasskey) {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	set, on := r.passkeyOps()
@@ -280,13 +281,13 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 }
 
 // SecondFactorPasskeyFinish completes the pending sign-in ceremonyID's
-// ticket names with the passkey assertion in body: a MethodPassword session
-// whose AuthTime is the challenge's issuance, CloneWarning as the passkey's
-// custody update stored it. A plain c is access.ErrHTTPSRequired before the
-// take; then ceremonyTicket's refusals; no live ticket listing passkey for
-// the ceremony's user, access.ErrTokenInvalid; passkeys off
-// ErrPasskeysUnavailable; the limiter's; the assertion's, which keep the
-// ticket, its first one journalling EventSecondFactorFailed.
+// ticket names with body's passkey assertion: a MethodPassword session whose
+// AuthTime is the challenge's issuance, CloneWarning as custody stored it. A
+// plain c is access.ErrHTTPSRequired before the take; then ceremonyTicket's
+// refusals; no live ticket listing passkey for the ceremony's user,
+// access.ErrTokenInvalid; passkeys off ErrPasskeysUnavailable; the
+// limiter's; the assertion's, keeping the ticket, the first journalling
+// EventSecondFactorFailed; a user the ticket no longer signs in, ending it.
 func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -297,7 +298,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 	switch {
 	case err != nil:
 		return LoginResult{}, err
-	case !lists(&entry, found, access.MethodPasskey) || entry.user.ID != cer.user.ID:
+	case !awaits(&entry, found, NextSecondFactor, access.MethodPasskey) || entry.user.ID != cer.user.ID:
 		return LoginResult{}, access.ErrTokenInvalid
 	}
 	ticket := cer.ticketID

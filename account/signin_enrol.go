@@ -45,7 +45,7 @@ func (s *Service) SignInWithRecoveryCode(ctx context.Context, c Client, ticket a
 	switch {
 	case err != nil:
 		return LoginResult{}, err
-	case !lists(&entry, found, access.MethodRecoveryCode):
+	case !awaits(&entry, found, NextSecondFactor, access.MethodRecoveryCode):
 		return LoginResult{}, access.ErrTokenInvalid
 	}
 	canonical := crockford.Normalize(code)
@@ -182,15 +182,10 @@ func (s *Service) totpEnrolTicket(ctx context.Context, ticket access.Secret, c C
 		return opRules{}, pending{}, release, err
 	case !s.totpOn(r):
 		return opRules{}, pending{}, release, ErrTOTPDisabled
-	case !enrolling(&entry, found, access.MethodTOTP):
+	case !awaits(&entry, found, NextEnrol, access.MethodTOTP):
 		return opRules{}, pending{}, release, access.ErrTokenInvalid
 	}
 	return r, entry, release, nil
-}
-
-// enrolling reports whether entry is a live NextEnrol ticket listing m.
-func enrolling(entry *pending, found bool, m access.Method) bool {
-	return found && entry.ticket.next == NextEnrol && slices.Contains(entry.ticket.methods, m)
 }
 
 // beginUser is a pending step begin's user: a draft's would-be account, or
@@ -435,7 +430,7 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 	switch {
 	case err != nil:
 		return PendingCeremony{}, err
-	case !enrolling(&entry, found, access.MethodPasskey):
+	case !awaits(&entry, found, NextEnrol, access.MethodPasskey):
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
 	set, on := r.passkeyOps()
@@ -483,7 +478,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 	switch {
 	case err != nil:
 		return EnrolmentResult{}, err
-	case !enrolling(&entry, found, access.MethodPasskey) || entry.user.ID != cer.user.ID:
+	case !awaits(&entry, found, NextEnrol, access.MethodPasskey) || entry.user.ID != cer.user.ID:
 		return EnrolmentResult{}, access.ErrTokenInvalid
 	}
 	ticket := cer.ticketID

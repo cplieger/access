@@ -19,26 +19,20 @@ func (s *Service) setCredentialTicket(ctx context.Context, ticket access.Secret,
 	switch {
 	case err != nil:
 		return opRules{}, pending{}, release, err
-	case !settingCredential(&entry, found):
+	case !found || entry.ticket.next != NextSetCredential:
 		return opRules{}, pending{}, release, access.ErrTokenInvalid
 	}
 	return r, entry, release, nil
 }
 
-// settingCredential reports whether entry is a live NextSetCredential
-// ticket.
-func settingCredential(entry *pending, found bool) bool {
-	return found && entry.ticket.next == NextSetCredential
-}
-
 // SetCredentialPassword completes ticket's NextSetCredential step with a chosen
 // password, written or, under Rules.RequireSecondFactor, held unwritten in a
-// NextEnrol sign-in that replaces the ticket. Refusals, in order: stepTicket's;
-// no live NextSetCredential ticket, access.ErrTokenInvalid; password not listed
-// or sign-in off, ErrPasswordLoginDisabled; the password rules'
-// *access.PasswordError; the limiter's; PasswordIsTemporary and the breach
-// lookup's, these keeping the ticket; the hasher's; a user it no longer signs
-// in, or replaceTicket's, ending it.
+// NextEnrol sign-in that replaces the ticket. Refusals, in order:
+// setCredentialTicket's; password not listed or sign-in off,
+// ErrPasswordLoginDisabled; the password rules' *access.PasswordError; the
+// limiter's; PasswordIsTemporary and the breach lookup's, these keeping the
+// ticket; the hasher's; a user it no longer signs in, or replaceTicket's,
+// ending it.
 func (s *Service) SetCredentialPassword(ctx context.Context, c Client, ticket, password access.Secret) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, entry, release, err := s.setCredentialTicket(ctx, ticket, c)
 	defer release()
@@ -228,7 +222,7 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 	switch {
 	case err != nil:
 		return CredentialSet{}, err
-	case !settingCredential(&entry, found), !slices.Contains(entry.ticket.methods, access.MethodPasskey), entry.user.ID != cer.user.ID:
+	case !awaits(&entry, found, NextSetCredential, access.MethodPasskey), entry.user.ID != cer.user.ID:
 		return CredentialSet{}, access.ErrTokenInvalid
 	}
 	ticket := cer.ticketID
