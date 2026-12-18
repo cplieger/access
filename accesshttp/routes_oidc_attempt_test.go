@@ -13,7 +13,7 @@ import (
 // Cheat Sheet ("what you see is what you sign") on the mounted handler. A
 // browser that went to the provider twice holds the newer attempt's cookie;
 // each pending write naming the attempt a stale page read answers 404
-// auth_not_found, keeps the cookie and changes nothing, and the same write
+// not_found, keeps the cookie and changes nothing, and the same write
 // naming the attempt authOIDCPending answers now succeeds. A body without
 // the attempt, or with an empty one, is refused by that member.
 func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
@@ -31,7 +31,7 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		}
 		return stale, current
 	}
-	// refusedKept fails unless w is 404 auth_not_found that left the
+	// refusedKept fails unless w is 404 not_found that left the
 	// pending cookie as it was.
 	refusedKept := func(t *testing.T, e *env, what string, w *httptest.ResponseRecorder) {
 		t.Helper()
@@ -136,8 +136,8 @@ func TestPendingWriteNamesItsAttemptMounted(t *testing.T) {
 		} {
 			rt := e.route(t, c.route)
 			w := b.send(rt, request(rt, c.body))
-			if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != "attempt" {
-				t.Errorf("%s %s: reason %q, want attempt", c.route, c.body, got.Reason)
+			if got := e.requireRefused(t, w, access.CodeInvalidBody); fieldsText(got) != "attempt:required" {
+				t.Errorf("%s %s: fields %q, want attempt required", c.route, c.body, fieldsText(got))
 			}
 		}
 	})

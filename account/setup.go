@@ -1,6 +1,7 @@
 package account
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"time"
@@ -21,6 +22,9 @@ type SetupPassword struct {
 	Token    access.Secret // zero when the setup rule asks for none
 	Password access.Secret
 	Username string
+	// Choice is the request's setup_choice, passed unchanged to
+	// Config.FirstOwner's Owner; nil when the request has none.
+	Choice []byte
 }
 
 // tokenTTL is ttl, or def for 0, refusing a negative one with
@@ -45,8 +49,9 @@ func tokenHash(token access.Secret) access.Hash {
 // State reports whether setup is needed, the stored SSO mode, the
 // registration mode a registration would meet, the single sign-on
 // provider's name, which sign-in methods c's transport admits, and what
-// HTTPS would add: a plain c is admitted none. It checks no transport, so
-// it answers a plain c, and it writes nothing.
+// HTTPS would add: a plain c is admitted none, and passkeys only at an
+// origin the relying party accepts. It checks no transport, so it answers
+// a plain c, and it writes nothing.
 func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.begin()
 	if err != nil {
@@ -73,7 +78,7 @@ func (s *Service) State(ctx context.Context, c Client) (State, error) { //nolint
 	}
 	st.PasswordLogin = admit(!r.DisablePasswordLogin, HTTPSPassword)
 	admit(st.SetupRequired, HTTPSSetup)
-	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys)
+	st.Passkeys = admit(r.passkeysOn, HTTPSPasskeys) && r.passkeyOffered(pageOrigin(c))
 	if set, err := r.oidcOps(); err == nil {
 		st.OIDCProvider = set.Name // named on every transport; admit decides the offer
 	}
@@ -93,7 +98,7 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	if _, err := s.begin(); err != nil {
 		return access.Secret{}, err
 	}
-	if err := outOfBandOnly(OpCreateUser, a); err != nil {
+	if _, err := outOfBandOnly(OpCreateUser, a); err != nil {
 		return access.Secret{}, err
 	}
 	ttl, err := tokenTTL(ttl, defaultSetupTTL)
@@ -124,14 +129,14 @@ func (s *Service) IssueSetupToken(ctx context.Context, a Actor, ttl time.Duratio
 	return plaintext, nil
 }
 
-// SetupWithPassword creates the first account, an admin and an owner, and
-// signs it in, or under Rules.RequireSecondFactor answers a Pending
-// NextEnrol whose finish creates it. Every refusal but the Policy's
-// (OpCreateUser, ViaSetup) runs before the hash: access.ErrHTTPSRequired
-// for a plain c, the user count, the token SetupTokenRequired
-// asks for (nil: always), the username and password rules, the IP limiter.
-// A concurrent setup that won is ErrSetupComplete or access.ErrTokenInvalid,
-// and a backend error leaves the token usable.
+// SetupWithPassword creates the first account, an admin and an owner, and signs
+// it in, or under Rules.RequireSecondFactor answers a Pending NextEnrol whose
+// finish creates it. Every refusal runs before the hash: a plain c's
+// access.ErrHTTPSRequired, the user count, the token SetupTokenRequired asks
+// for (nil: always), the username and password rules, the Policy (OpCreateUser,
+// ViaSetup), the IP limiter, then the breach lookup. A concurrent setup that
+// won is ErrSetupComplete or access.ErrTokenInvalid; a backend error keeps the
+// token usable.
 func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassword) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
@@ -142,29 +147,33 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 		username string
 		base     access.User
 	)
+	choice := bytes.Clone(in.Choice)
 	checks := func() error {
 		var checkErr error
 		if spend, username, checkErr = s.setupChecks(ctx, r, c, in.Token, in.Username); checkErr != nil {
 			return checkErr
 		}
-		return s.checkPassword(ctx, r, username, in.Password)
+		if pwErr := checkPassword(r, username, in.Password); pwErr != nil {
+			return pwErr
+		}
+		return s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin})
 	}
 	if r.RequireSecondFactor {
-		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
+		return s.passwordDraft(ctx, r, c, in.Password, s.anonymousLookup(c), func() (access.User, draftOf, error) {
 			if err := checks(); err != nil {
 				return access.User{}, draftOf{}, err
 			}
-			if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin}); err != nil {
-				return access.User{}, draftOf{}, err
-			}
-			return s.firstAccount(username), draftOf{token: spend, via: ViaSetup}, nil
+			return s.firstAccount(username), draftOf{token: spend, via: ViaSetup, choice: choice}, nil
 		})
 	}
 	return s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := s.hasher.Hash(ctx, in.Password.Reveal())
+			if breachErr := s.checkBreach(ctx, r, in.Password, s.anonymousLookup(c)); breachErr != nil {
+				return breachErr
+			}
+			hash, hashErr := (&draftOf{token: spend, via: ViaSetup}).hash(ctx, s.hashes, in.Password.Reveal())
 			base = s.firstAccount(username)
 			base.PasswordHash = hash
 			return hashErr
@@ -174,6 +183,7 @@ func (s *Service) SetupWithPassword(ctx context.Context, c Client, in SetupPassw
 			return &user, s.createFirstUser(ctx, tx, spend, &user)
 		},
 		announce: announceCreated,
+		setup:    &draftOf{via: ViaSetup, choice: choice},
 	})
 }
 
@@ -214,7 +224,7 @@ func (s *Service) setupChecks(ctx context.Context, r opRules, c Client, token ac
 		return access.Hash{}, "", ErrSetupComplete
 	}
 	if tokenAsked(ctx, r, c) {
-		if tokErr := s.peekSetupToken(ctx, token); tokErr != nil {
+		if tokErr := peekSetupToken(ctx, s.store, token, s.now()); tokErr != nil {
 			return access.Hash{}, "", tokErr
 		}
 		spend = tokenHash(token)
@@ -243,10 +253,18 @@ func tokenlessSetupHolds(ctx context.Context, r opRules, c Client, spend access.
 	return nil
 }
 
+// setupDraft is entry's draft when it is a setup's, nil otherwise.
+func (entry *pending) setupDraft() *draftOf {
+	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
+		return d
+	}
+	return nil
+}
+
 // draftSetupHolds is tokenlessSetupHolds for the enrolment finish of
 // entry, a setup draft's ticket; nil for every other ticket.
 func draftSetupHolds(ctx context.Context, r opRules, c Client, entry *pending) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Client
-	if d := entry.ticket.draft; d != nil && d.via == ViaSetup {
+	if d := entry.setupDraft(); d != nil {
 		return tokenlessSetupHolds(ctx, r, c, d.token)
 	}
 	return nil
@@ -265,7 +283,7 @@ func (s *Service) createFirstUser(ctx context.Context, tx Tx, spend access.Hash,
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaSetup, Role: access.RoleAdmin}); err != nil {
 		return refuse(err)
 	}
-	return s.createUser(ctx, tx, user, tx.CreateInitialUser, ErrSetupComplete)
+	return refusedBy(tx.CreateInitialUser(ctx, user), ErrSetupComplete)
 }
 
 // spendSetupToken consumes the setup token whose hash is spend inside the
@@ -282,19 +300,19 @@ func spendSetupToken(ctx context.Context, tx Tx, spend access.Hash, now time.Tim
 	return nil
 }
 
-// peekSetupToken requires a presented, unexpired setup token without
-// consuming it: ErrSetupTokenRequired when none was presented, else
+// peekSetupToken requires a presented setup token live at now in tx
+// without consuming it: ErrSetupTokenRequired when none was presented, else
 // access.ErrTokenInvalid.
-func (s *Service) peekSetupToken(ctx context.Context, token access.Secret) error {
+func peekSetupToken(ctx context.Context, tx Tx, token access.Secret, now time.Time) error {
 	if token.IsZero() {
 		return ErrSetupTokenRequired
 	}
 	hash := tokenHash(token)
-	tok, found, err := s.store.OneTimeTokenByHash(ctx, hash)
+	tok, found, err := tx.OneTimeTokenByHash(ctx, hash)
 	if err != nil {
 		return storeErr(err)
 	}
-	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(s.now()) {
+	if !found || !tok.Hash.Equal(hash) || tok.Purpose != access.PurposeSetup || !tok.ExpiresAt.After(now) {
 		return access.ErrTokenInvalid
 	}
 	return nil

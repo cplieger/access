@@ -305,7 +305,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("with_a_code", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr, secret := setup(t, account.Rules{})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); err != nil {
 			t.Fatalf("RemoveTOTP = %v", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -320,7 +320,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("no_proof", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr, _ := setup(t, account.Rules{})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("RemoveTOTP with no proof = %v, want ErrSecondFactorProofRequired", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); !found {
@@ -333,7 +333,7 @@ func TestRemoveTOTP(t *testing.T) {
 	t.Run("wrong_code", func(t *testing.T) {
 		t.Parallel()
 		f, u, pr, secret := setup(t, account.Rules{})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, time.Now().Add(-5*totp.Period)))); codeReason(err) != account.ReasonCodeInvalid {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeAt(secret, time.Now().Add(-5*totp.Period)))}); codeReason(err) != account.ReasonCodeInvalid {
 			t.Fatalf("RemoveTOTP with a wrong code = %v, want code_invalid", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); !found {
@@ -348,15 +348,15 @@ func TestRemoveTOTP(t *testing.T) {
 		f.enrol(t, u, dev)
 		sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
 		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, proof); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: proof}); err != nil {
 			t.Fatalf("RemoveTOTP with a passkey = %v", err)
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, proof); !errors.Is(err, account.ErrNotFound) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: proof}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RemoveTOTP again = %v, want ErrNotFound", err)
 		}
 	})
@@ -368,7 +368,7 @@ func TestRemoveTOTP(t *testing.T) {
 		f.enrol(t, u, dev)
 		sealTOTP(t, f.mem, f.sealer, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
@@ -376,7 +376,7 @@ func TestRemoveTOTP(t *testing.T) {
 		if _, err := f.svc.StepUpPasskeyFinish(t.Context(), clientAt(1), pr, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil {
 			t.Fatalf("StepUpPasskeyFinish = %v", err)
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), proof); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{Proof: proof}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("a proof whose ceremony a step-up spent = %v, want ErrCeremonyInvalid", err)
 		}
 	})
@@ -384,7 +384,7 @@ func TestRemoveTOTP(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.ProofCode("123456")); !errors.Is(err, account.ErrNotFound) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{Proof: account.ProofCode("123456")}); !errors.Is(err, account.ErrNotFound) {
 			t.Errorf("RemoveTOTP with no record = %v, want ErrNotFound", err)
 		}
 	})
@@ -394,18 +394,18 @@ func TestRemoveTOTP(t *testing.T) {
 		t.Parallel()
 		f, u, pr, secret := setup(t, account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 		addPasskey(t, f.mem, u, "old.example.com")
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); !errors.Is(err, account.ErrLastSecondFactor) || !errors.Is(err, account.ErrLastMethod) {
 			t.Fatalf("RemoveTOTP of the last usable factor = %v, want ErrLastSecondFactor", err)
 		}
 		if _, found := totpFailures(t, f.mem, f.svc, "alice", false); found {
 			t.Error("the guard's refusal counted the code")
 		}
-		me, err := f.svc.Me(t.Context(), pr)
+		me, err := f.svc.Me(t.Context(), localClient, pr)
 		if err != nil || me.Methods.TOTP.Removable || !me.Methods.TOTP.Usable {
 			t.Errorf("Me totp = %+v, %v; want usable and not removable", me.Methods.TOTP, err)
 		}
 		addPasskey(t, f.mem, u, rpID)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: account.ProofCode(codeNow(secret))}); err != nil {
 			t.Errorf("RemoveTOTP with a usable passkey kept = %v", err)
 		}
 	})
@@ -421,10 +421,10 @@ func TestRemoveTOTP(t *testing.T) {
 				t.Parallel()
 				f, u, pr, _ := setup(t, account.Rules{DisableTOTP: true})
 				old := f.sessionPrincipal(t, u, time.Now().Add(-time.Hour))
-				if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), old, tc.proof); !errors.Is(err, access.ErrRecentAuthRequired) {
+				if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), old, account.Removal{Proof: tc.proof}); !errors.Is(err, access.ErrRecentAuthRequired) {
 					t.Fatalf("a non-recent removal of a dormant record = %v, want access.ErrRecentAuthRequired", err)
 				}
-				if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, tc.proof); err != nil {
+				if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), pr, account.Removal{Proof: tc.proof}); err != nil {
 					t.Fatalf("a recent removal of a dormant record = %v, want it removed", err)
 				}
 				if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -440,7 +440,7 @@ func TestRemoveTOTP(t *testing.T) {
 		f := newPK(t, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		sealTOTP(t, f.mem, access.NewEphemeralSealer(), u)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.SecondFactorProof{}); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, u, time.Now()), account.Removal{}); err != nil {
 			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
 		}
 		if _, found := totpRecord(t, f.mem, u.ID); found {
@@ -569,7 +569,7 @@ func TestStepUpPasswordWhileHeld(t *testing.T) {
 	if _, found := record(t, f.mem, f.svc, "alice", false); found {
 		t.Error("the refusal wrote a password failure record")
 	}
-	res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey("alice")})
+	res, err := f.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.UserKey(u.ID)})
 	if err != nil {
 		t.Errorf("the account's one attempt after the refusal = %v, want admitted: the refusal charged the limiter", err)
 	} else {
@@ -601,14 +601,14 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		t.Parallel()
 		f, u, _, _, secret := setup(t, account.Rules{})
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("PasskeyRegisterBegin with no proof = %v, want ErrSecondFactorProofRequired", err)
 		}
 		code := codeNow(secret)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(code)); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); err != nil {
 			t.Fatalf("PasskeyRegisterBegin with a code = %v", err)
 		}
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(code)); codeReason(err) != account.ReasonCodeReused {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); codeReason(err) != account.ReasonCodeReused {
 			t.Errorf("the proof's code again = %v, want code_reused", err)
 		}
 	})
@@ -623,14 +623,14 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		cache.SetMax(account.PurposeAddPasskey, 1)
 		other := mustPut(t, cache, account.PurposeAddPasskey, access.User{ID: 999}, time.Now())
 		code := codeNow(secret)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(code)); !isRefused(err) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); !isRefused(err) {
 			t.Fatalf("PasskeyRegisterBegin with the list full = %v, want refused", err)
 		}
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != 0 {
 			t.Errorf("LastStep after the refused begin = %d, want 0: the proof's code was spent", rec.LastStep)
 		}
 		cache.Drop(other)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(code)); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); err != nil {
 			t.Errorf("the same code once a place freed = %v, want the ceremony", err)
 		}
 	})
@@ -640,17 +640,17 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		cache := account.PendingOf(f.svc)
 		cache.SetMax(account.PurposeAddPasskey, 2)
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
 		other := mustPut(t, cache, account.PurposeAddPasskey, access.User{ID: 999}, time.Now())
 		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); !isRefused(err) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, proof); !isRefused(err) {
 			t.Fatalf("PasskeyRegisterBegin with the list full = %v, want refused", err)
 		}
 		cache.Drop(other)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, proof); err != nil {
 			t.Errorf("the same assertion once a place freed = %v, want the ceremony: the refused begin spent its step-up", err)
 		}
 	})
@@ -664,13 +664,13 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		code := codeNow(secret)
 		var oe *access.OriginError
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), account.ProofCode(code)); !errors.As(err, &oe) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), onPage(clientAt(1), rejectedOrigin(t)), pr, account.ProofCode(code)); !errors.As(err, &oe) {
 			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
 		if rec, _ := totpRecord(t, f.mem, u.ID); rec.LastStep != 0 {
 			t.Errorf("LastStep after the rejected origin = %d, want 0: the proof's code was spent", rec.LastStep)
 		}
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(code)); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(code)); err != nil {
 			t.Errorf("the same code at the relying party's origin = %v, want the ceremony", err)
 		}
 	})
@@ -678,16 +678,16 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		t.Parallel()
 		f, u, dev, _, _ := setup(t, account.Rules{})
 		pr := f.sessionPrincipal(t, u, time.Now())
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
 		proof := account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		var oe *access.OriginError
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, rejectedOrigin(t), proof); !errors.As(err, &oe) {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), onPage(clientAt(1), rejectedOrigin(t)), pr, proof); !errors.As(err, &oe) {
 			t.Fatalf("PasskeyRegisterBegin at a rejected origin = %v, want *access.OriginError", err)
 		}
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, proof); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, proof); err != nil {
 			t.Errorf("the same assertion at the relying party's origin = %v, want the ceremony: the rejected begin spent its step-up", err)
 		}
 	})
@@ -695,10 +695,10 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		t.Parallel()
 		f, u, _, pk, secret := setup(t, account.Rules{})
 		pr := f.sessionPrincipal(t, u, time.Now())
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.SecondFactorProof{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{}); !errors.Is(err, account.ErrSecondFactorProofRequired) {
 			t.Fatalf("RemovePasskey with no proof = %v, want ErrSecondFactorProofRequired", err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.ProofCode(codeNow(secret))); err != nil {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{Proof: account.ProofCode(codeNow(secret))}); err != nil {
 			t.Fatalf("RemovePasskey with a code = %v", err)
 		}
 	})
@@ -707,11 +707,11 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		t.Parallel()
 		f, u, dev, pk, _ := setup(t, account.Rules{})
 		pr := f.sessionPrincipal(t, u, time.Now())
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.ProofPasskey(pc.ID, dev.Assert(pc.Options))); err != nil {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{Proof: account.ProofPasskey(pc.ID, dev.Assert(pc.Options))}); err != nil {
 			t.Errorf("RemovePasskey with its own assertion = %v", err)
 		}
 	})
@@ -725,7 +725,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if err != nil || len(listed) != 1 || listed[0].Removable {
 			t.Fatalf("Passkeys = %+v, %v; want one passkey that is not removable", listed, err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.SecondFactorProof{}); !errors.Is(err, account.ErrLastSecondFactor) {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{}); !errors.Is(err, account.ErrLastSecondFactor) {
 			t.Errorf("RemovePasskey of the last usable factor = %v, want ErrLastSecondFactor", err)
 		}
 	})
@@ -738,7 +738,7 @@ func TestPasskeyChangesNeedAFactor(t *testing.T) {
 		if listed, err := f.svc.Passkeys(t.Context(), pr); err != nil || len(listed) != 1 || !listed[0].Removable {
 			t.Fatalf("Passkeys = %+v, %v; want one removable passkey", listed, err)
 		}
-		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.SecondFactorProof{}); err != nil {
+		if err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, pk.ID, account.Removal{}); err != nil {
 			t.Errorf("RemovePasskey with no factor held = %v", err)
 		}
 	})
@@ -768,7 +768,7 @@ func TestMeTOTP(t *testing.T) {
 			if tc.stale {
 				addPasskey(t, f.mem, u, "old.example.com")
 			}
-			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 			if err != nil {
 				t.Fatalf("Me = %v", err)
 			}

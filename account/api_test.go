@@ -246,8 +246,9 @@ func TestAPIWalkReportsItsCases(t *testing.T) {
 }
 
 // The Go Programming Language Specification, "Interface types": the only
-// interfaces account exports are the Policy and the store an app supplies,
-// so no seam joint is an interface an app could implement.
+// interfaces account exports are the Policy, the store and the first-owner
+// hook an app supplies, so no seam joint is an interface an app could
+// implement.
 func TestAccountExportsNoSeamInterface(t *testing.T) {
 	t.Parallel()
 	pkg := golist.Types(t, ".", accessModule+"/account")
@@ -257,7 +258,7 @@ func TestAccountExportsNoSeamInterface(t *testing.T) {
 		if _, isType := obj.(*types.TypeName); !isType || !obj.Exported() || !types.IsInterface(obj.Type()) {
 			continue
 		}
-		if named, _ := types.Unalias(obj.Type()).(*types.Named); name != "Policy" && !stores[named] {
+		if named, _ := types.Unalias(obj.Type()).(*types.Named); name != "Policy" && name != "FirstOwner" && !stores[named] {
 			t.Errorf("account exports the interface %s", name)
 		}
 	}

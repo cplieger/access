@@ -12,9 +12,9 @@ const localhost = "localhost"
 
 // OriginsError reports an RPConfig.Origins entry [New] refused: one that is not
 // a usable origin, or one the origin policy for this relying party would itself
-// reject. A list may only narrow what the policy admits, never widen it. It
-// wraps the *[access.OriginError] naming the entry and the reason, so
-// errors.As reaches both.
+// reject. A list may only narrow what the policy admits, never widen it. Its
+// message names the entry by Index; it wraps the *[access.OriginError]
+// naming the reason, so errors.As reaches both.
 type OriginsError struct {
 	Err   *access.OriginError
 	Entry string

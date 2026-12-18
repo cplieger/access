@@ -164,7 +164,7 @@ func TestOIDCConfirmRoute(t *testing.T) {
 // before is refused beside another session, so the next person on a shared
 // browser cannot read, confirm or link it.
 func TestPendingLinkSessionMounted(t *testing.T) {
-	// requireEnded fails unless w is auth_not_found with the pending
+	// requireEnded fails unless w is not_found with the pending
 	// cookie cleared.
 	requireEnded := func(t *testing.T, e *env, what string, w *httptest.ResponseRecorder) {
 		t.Helper()

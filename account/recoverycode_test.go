@@ -63,7 +63,7 @@ func requireNoCode(t *testing.T, f *sfFixture, u *access.User, shown access.Secr
 // answer.
 func registerWith(t *testing.T, f *sfFixture, pr access.Principal, dev *accesstest.PasskeyDevice, proof account.SecondFactorProof) (account.Registered, error) {
 	t.Helper()
-	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, proof)
+	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, proof)
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin = %v", err)
 	}
@@ -126,7 +126,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		}
 		requireIssued(t, f, u, reg.RecoveryCode)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
@@ -165,7 +165,7 @@ func TestRecoveryCodeIssueRule(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr := f.sessionPrincipal(t, u, time.Now())
 		f.set(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, MethodUsable: refusesPasskeys})
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{})
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin = %v", err)
 		}
@@ -271,7 +271,7 @@ func TestRegenerateRecoveryCode(t *testing.T) {
 		sealTOTP(t, f.mem, f.sealer, u)
 		storeRecoveryCode(t, f.mem, u)
 		pr := f.sessionPrincipal(t, u, time.Now())
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin = %v", err)
 		}
@@ -329,11 +329,11 @@ func TestMethodsRecoveryCode(t *testing.T) {
 	f := newSF(t, account.Rules{}, pwOptions{})
 	u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 	pr := f.sessionPrincipal(t, u, time.Now())
-	if me, err := f.svc.Me(t.Context(), pr); err != nil || me.Methods.RecoveryCode {
+	if me, err := f.svc.Me(t.Context(), localClient, pr); err != nil || me.Methods.RecoveryCode {
 		t.Fatalf("Me = %t, %v; want recovery_code false with none held", me.Methods.RecoveryCode, err)
 	}
 	storeRecoveryCode(t, f.mem, u)
-	if me, err := f.svc.Me(t.Context(), pr); err != nil || !me.Methods.RecoveryCode {
+	if me, err := f.svc.Me(t.Context(), localClient, pr); err != nil || !me.Methods.RecoveryCode {
 		t.Errorf("Me = %t, %v; want recovery_code true", me.Methods.RecoveryCode, err)
 	}
 }

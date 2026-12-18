@@ -1,63 +1,268 @@
 /// <reference types="vite/client" />
 import {
   parseCeremonyResponse,
-  parseCodeRequest,
-  parseInviteAcceptRequest,
-  parseInviteRequest,
   parseKeyCreatedResponse,
   parseKeyView,
-  parseLoginRequest,
-  parseRegisterPasskeyBeginRequest,
-  parseRegisterPasswordRequest,
   parseRegistrationOutcome,
   parseMeResponse,
-  parseNameRequest,
-  parseNewKeyRequest,
-  parseNewUserRequest,
   parseOIDCStartResponse,
-  parseOwnerRequest,
-  parsePendingAttemptRequest,
-  parsePendingCreateRequest,
-  parsePendingLinkByAdminRequest,
   parseReadiness,
-  parseSSORequest,
   parsePasskeyView,
-  parsePasswordChangeRequest,
-  parsePasswordRemoveRequest,
-  parsePasswordRequest,
   parsePendingLinkResponse,
-  parseProfileRequest,
-  parseRedirectRequest,
-  parseSecondFactorProof,
   parseSecurityLogView,
   parseSessionView,
-  parseSetupPasswordRequest,
   parseSignInOutcome,
   parseSignedInResponse,
   parseStateResponse,
-  parseStepUpCodeRequest,
   parseTOTPBeginResponse,
   parsePendingTOTPBeginResponse,
   parseEnrolmentOutcome,
-  parseTOTPFinishRequest,
   parseRecoveryCodeIssuedResponse,
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
-  parseSetPasswordRequest,
-  parseTicketRequest,
-  parseTokenRequest,
   parseTokenResponse,
+  parsePasskeyEndpointsResponse,
   parseTokenView,
-  parseUserUpdateRequest,
   parseUserView,
   parseWebAuthnSignals,
 } from "../wire.js";
 import type { Validator } from "../wire.js";
+import {
+  object,
+  req,
+  opt,
+  str,
+  bool,
+  int,
+  strings as stringList,
+  role,
+  anyOf,
+  ssoMode,
+} from "../wire.js";
+import type {
+  AssertionJSON,
+  AttestationJSON,
+  CodeRequest,
+  FactorRemovalRequest,
+  InviteAcceptRequest,
+  InviteRequest,
+  LoginRequest,
+  NameRequest,
+  NewKeyRequest,
+  NewUserRequest,
+  OwnerRequest,
+  PasswordChangeRequest,
+  PasswordRemoveRequest,
+  PasswordRequest,
+  PendingAttemptRequest,
+  PendingCreateRequest,
+  PendingLinkByAdminRequest,
+  ProfileRequest,
+  RedirectRequest,
+  RegisterPasskeyBeginRequest,
+  RegisterPasswordRequest,
+  SSORequest,
+  SecondFactorProof,
+  SetPasswordRequest,
+  SetupPasswordRequest,
+  StepUpCodeRequest,
+  TOTPFinishRequest,
+  TicketRequest,
+  TokenRequest,
+  UserUpdateRequest,
+} from "../wire.js";
+
+// The request validators: the client sends typed requests, so only the tests read one.
+const jsonObject: Validator<Readonly<Record<string, unknown>>> = (v) =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : undefined;
+const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
+  token: opt(str),
+  username: req(str),
+  password: req(str),
+  setup_choice: opt(jsonObject),
+});
+
+const parseLoginRequest: Validator<LoginRequest> = object({
+  username: req(str),
+  password: req(str),
+});
+
+const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({
+  username: req(str),
+  password: req(str),
+});
+
+const parseRegisterPasskeyBeginRequest: Validator<RegisterPasskeyBeginRequest> = object({
+  username: req(str),
+});
+
+const parseRedirectRequest: Validator<RedirectRequest> = object({ redirect: opt(str) });
+
+const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
+  token: req(str),
+  password: req(str),
+});
+
+const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
+
+const parsePasswordRequest: Validator<PasswordRequest> = object({ password: req(str) });
+
+const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
+  current_password: opt(str),
+  password: req(str),
+});
+
+const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({
+  current_password: req(str),
+});
+
+const parseNameRequest: Validator<NameRequest> = object({ name: req(str) });
+
+const parseNewKeyRequest: Validator<NewKeyRequest> = object({
+  label: req(str),
+  scopes: req(stringList),
+  expires_in_days: opt(int),
+});
+
+const parseNewUserRequest: Validator<NewUserRequest> = object({
+  username: req(str),
+  role: req(role),
+});
+
+const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
+  role: opt(role),
+  enabled: opt(bool),
+  username: opt(str),
+});
+
+const parseTokenRequest: Validator<TokenRequest> = object({ token: req(str) });
+
+const parseCodeRequest: Validator<CodeRequest> = object({
+  ticket: req(str),
+  code: req(str),
+});
+
+const parseTicketRequest: Validator<TicketRequest> = object({ ticket: req(str) });
+
+const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
+  ticket: req(str),
+  password: req(str),
+});
+
+const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
+
+const parseTOTPFinishRequest: Validator<TOTPFinishRequest> = object({
+  ticket: req(str),
+  code: req(str),
+  current_code: opt(str),
+});
+
+// A registration finish's body, accesshttp.RegistrationResponseJSON.
+const parseRegistrationResponseJSON: Validator<AttestationJSON> = object<AttestationJSON>({
+  id: req(str),
+  rawId: req(str),
+  type: req(str),
+  authenticatorAttachment: opt(str),
+  response: req(
+    object<AttestationJSON["response"]>({
+      attestationObject: req(str),
+      clientDataJSON: req(str),
+      authenticatorData: opt(str),
+      publicKey: opt(str),
+      publicKeyAlgorithm: opt(int),
+      transports: opt(stringList),
+    }),
+  ),
+  clientExtensionResults: req(
+    object<AttestationJSON["clientExtensionResults"]>({
+      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
+    }),
+  ),
+});
+
+// An assertion finish's body, accesshttp.AuthenticationResponseJSON.
+const parseAuthenticationResponseJSON: Validator<AssertionJSON> = object<AssertionJSON>({
+  id: req(str),
+  rawId: req(str),
+  type: req(str),
+  authenticatorAttachment: opt(str),
+  response: req(
+    object<AssertionJSON["response"]>({
+      authenticatorData: req(str),
+      clientDataJSON: req(str),
+      signature: req(str),
+      userHandle: opt(str),
+    }),
+  ),
+  clientExtensionResults: req(
+    object<AssertionJSON["clientExtensionResults"]>({
+      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
+    }),
+  ),
+});
+
+const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<SecondFactorProof>(
+  object<{ readonly code: string }>({ code: req(str) }),
+  object<{ readonly ceremony: string; readonly assertion: AssertionJSON }>({
+    ceremony: req(str),
+    assertion: req(parseAuthenticationResponseJSON),
+  }),
+);
+
+const parseFactorRemovalRequest: Validator<FactorRemovalRequest> = anyOf<FactorRemovalRequest>(
+  object<{ readonly code: string; readonly end_other_sessions?: boolean }>({
+    code: req(str),
+    end_other_sessions: opt(bool),
+  }),
+  object<{
+    readonly ceremony: string;
+    readonly assertion: AssertionJSON;
+    readonly end_other_sessions?: boolean;
+  }>({
+    ceremony: req(str),
+    assertion: req(parseAuthenticationResponseJSON),
+    end_other_sessions: opt(bool),
+  }),
+  object<{ readonly end_other_sessions?: boolean }>({ end_other_sessions: opt(bool) }),
+);
+
+const parsePendingAttemptRequest: Validator<PendingAttemptRequest> = object({
+  attempt: req(str),
+});
+
+const parsePendingCreateRequest: Validator<PendingCreateRequest> = object({
+  attempt: req(str),
+  username: req(str),
+});
+
+const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = object({
+  attempt: req(str),
+  username: req(str),
+  temporary_password: req(str),
+});
+
+const parseOwnerRequest: Validator<OwnerRequest> = object({
+  owner: req(bool),
+});
+
+const parseSSORequest: Validator<SSORequest> = object({
+  mode: req(ssoMode),
+});
+
+const parseInviteRequest: Validator<InviteRequest> = object({
+  username: req(str),
+  role: req(role),
+  hours: opt(int),
+});
 
 // Keyed by the Go type name the fixtures use; wire.node.test.ts pins the keys against index.json
 // in both directions.
 export const validators: Readonly<Record<string, Validator<unknown>>> = {
+  AuthenticationResponseJSON: parseAuthenticationResponseJSON,
   CeremonyResponse: parseCeremonyResponse,
+  RegistrationResponseJSON: parseRegistrationResponseJSON,
   CodeRequest: parseCodeRequest,
   InviteAcceptRequest: parseInviteAcceptRequest,
   InviteRequest: parseInviteRequest,
@@ -83,6 +288,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   ProfileRequest: parseProfileRequest,
   RedirectRequest: parseRedirectRequest,
   SecondFactorProof: parseSecondFactorProof,
+  FactorRemovalRequest: parseFactorRemovalRequest,
   SecurityLogView: parseSecurityLogView,
   SessionView: parseSessionView,
   SetPasswordRequest: parseSetPasswordRequest,
@@ -105,6 +311,7 @@ export const validators: Readonly<Record<string, Validator<unknown>>> = {
   TicketRequest: parseTicketRequest,
   TokenRequest: parseTokenRequest,
   TokenResponse: parseTokenResponse,
+  PasskeyEndpointsResponse: parsePasskeyEndpointsResponse,
   TokenView: parseTokenView,
   UserUpdateRequest: parseUserUpdateRequest,
   UserView: parseUserView,
@@ -156,6 +363,21 @@ function strings(name: string): readonly string[] {
 export const index = strings("index");
 export const codes = strings("codes");
 export const reasons = strings("reasons");
+export const auditKinds = strings("auditkinds");
+
+/** eventkinds.json: every account.EventKind with its audience, in EventKinds() order. */
+export const eventKinds: readonly { readonly kind: string; readonly audience: string }[] = (() => {
+  const v = fixture("eventkinds");
+  if (
+    !Array.isArray(v) ||
+    !v.every(
+      (r) => isObject(r) && typeof r["kind"] === "string" && typeof r["audience"] === "string",
+    )
+  ) {
+    throw new Error("eventkinds.json is not a list of {kind, audience}");
+  }
+  return v as { kind: string; audience: string }[];
+})();
 
 /** queries.json: route name to the sorted query keys its Query struct declares. */
 export const queries: ReadonlyMap<string, readonly string[]> = (() => {
@@ -235,6 +457,13 @@ export const types: ReadonlyMap<string, readonly WireField[]> = (() => {
   return new Map(Object.entries(v).map(([type, fields]) => [type, wireFields(type, fields)]));
 })();
 
+interface WireAnswer {
+  readonly code: string;
+  /** The reasons the route fixes for code, "" being the answer with none. */
+  readonly reasons: readonly string[];
+  readonly open: boolean;
+}
+
 export interface WireRoute {
   readonly name: string;
   readonly method: string;
@@ -242,11 +471,47 @@ export interface WireRoute {
   readonly kind: "json" | "redirect";
   readonly request: string | null;
   readonly response: string | null;
+  readonly query: string | null;
   readonly array: boolean;
   readonly doc: string;
+  readonly class: string;
+  readonly scope: string;
+  /** Empty on a GET route. */
+  readonly resend: string;
+  readonly person_only: boolean;
+  readonly plain_http: boolean;
+  readonly full_sign_in: boolean;
+  readonly passive: boolean;
+  /** A fixed /.well-known/ path at the app's root, which the client calls none of. */
+  readonly well_known: boolean;
+  readonly params: readonly {
+    readonly name: string;
+    readonly type: "integer" | "session_id" | "invite_id";
+  }[];
+  readonly markers: readonly { readonly key: string; readonly values: readonly string[] }[];
+  readonly codes: readonly WireAnswer[];
+  /** The status a success answers. */
+  readonly status: number;
+  /** The headers the route requires beyond its credential: X-Auth-Ceremony on a passkey finish. */
+  readonly request_headers: readonly string[];
+  /** The headers a success carries for the client to read: Location on a 201 or a 302. */
+  readonly response_headers: readonly string[];
 }
 
-/** routes.json: accesshttp's route table, paths under {prefix} or {oidcPrefix}. */
+const RESEND = new Set([
+  "replaces_secret",
+  "creates_revocable",
+  "single_use",
+  "rotates_session",
+  "converging",
+]);
+const CLASSES = new Set(["public", "session", "recent_auth", "key_scope", "key_permission"]);
+
+function isStrings(x: unknown): x is readonly string[] {
+  return Array.isArray(x) && x.every((v) => typeof v === "string");
+}
+
+/** routes.json: accesshttp's route table, paths under {prefix} or {oidcPrefix} but the well-known ones. */
 export const routes: readonly WireRoute[] = (() => {
   const v = fixture("routes");
   if (!Array.isArray(v)) {
@@ -254,6 +519,8 @@ export const routes: readonly WireRoute[] = (() => {
   }
   return v.map((r: unknown): WireRoute => {
     const nullableString = (x: unknown): x is string | null => x === null || typeof x === "string";
+    const malformed = (): Error =>
+      new Error(`routes.json has a malformed row: ${JSON.stringify(r)}`);
     if (
       !isObject(r) ||
       typeof r["name"] !== "string" ||
@@ -262,11 +529,52 @@ export const routes: readonly WireRoute[] = (() => {
       (r["kind"] !== "json" && r["kind"] !== "redirect") ||
       !nullableString(r["request"]) ||
       !nullableString(r["response"]) ||
+      !nullableString(r["query"]) ||
       typeof r["array"] !== "boolean" ||
       typeof r["doc"] !== "string" ||
-      r["doc"] === ""
+      r["doc"] === "" ||
+      typeof r["class"] !== "string" ||
+      !CLASSES.has(r["class"]) ||
+      typeof r["scope"] !== "string" ||
+      typeof r["resend"] !== "string" ||
+      (r["resend"] !== "" && !RESEND.has(r["resend"])) ||
+      typeof r["person_only"] !== "boolean" ||
+      typeof r["plain_http"] !== "boolean" ||
+      typeof r["full_sign_in"] !== "boolean" ||
+      typeof r["passive"] !== "boolean" ||
+      typeof r["well_known"] !== "boolean" ||
+      typeof r["status"] !== "number" ||
+      !isStrings(r["request_headers"]) ||
+      !isStrings(r["response_headers"])
     ) {
-      throw new Error(`routes.json has a malformed row: ${JSON.stringify(r)}`);
+      throw malformed();
+    }
+    const params = r["params"];
+    const markers = r["markers"];
+    const codes = r["codes"];
+    if (
+      !Array.isArray(params) ||
+      !params.every(
+        (p: unknown) =>
+          isObject(p) &&
+          typeof p["name"] === "string" &&
+          (p["type"] === "integer" || p["type"] === "session_id" || p["type"] === "invite_id"),
+      ) ||
+      !Array.isArray(markers) ||
+      !markers.every(
+        (m: unknown) => isObject(m) && typeof m["key"] === "string" && isStrings(m["values"]),
+      ) ||
+      !Array.isArray(codes) ||
+      codes.length === 0 ||
+      !codes.every(
+        (c: unknown) =>
+          isObject(c) &&
+          typeof c["code"] === "string" &&
+          isStrings(c["reasons"]) &&
+          typeof c["open"] === "boolean",
+      )
+    ) {
+      throw malformed();
     }
     return {
       name: r["name"],
@@ -275,8 +583,23 @@ export const routes: readonly WireRoute[] = (() => {
       kind: r["kind"],
       request: r["request"],
       response: r["response"],
+      query: r["query"],
       array: r["array"],
       doc: r["doc"],
+      class: r["class"],
+      scope: r["scope"],
+      resend: r["resend"],
+      person_only: r["person_only"],
+      plain_http: r["plain_http"],
+      full_sign_in: r["full_sign_in"],
+      passive: r["passive"],
+      well_known: r["well_known"],
+      params: params as WireRoute["params"],
+      markers: markers as WireRoute["markers"],
+      codes: codes as WireRoute["codes"],
+      status: r["status"],
+      request_headers: r["request_headers"],
+      response_headers: r["response_headers"],
     };
   });
 })();

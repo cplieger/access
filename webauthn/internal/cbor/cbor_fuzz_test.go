@@ -76,6 +76,7 @@ func checkTree(t *testing.T, v Value, depth int, items *int) {
 		}
 	case kindInvalid:
 		t.Fatal("an accepted tree holds an invalid value")
+	case kindInt, kindBytes, kindText, kindOther:
 	}
 	for i := range v.kids {
 		checkTree(t, v.kids[i], depth+1, items)

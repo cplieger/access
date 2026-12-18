@@ -32,17 +32,18 @@ func serveState(h *Handler, c *call) error {
 }
 
 func serveSetupPassword(h *Handler, c *call) error {
-	req, err := decodeJSON[SetupPasswordRequest](c.w, c.r)
+	var off []string
+	if len(h.acct.OwnerCodes()) == 0 {
+		off = []string{"setup_choice"} // no hook takes it
+	}
+	req, err := decodeJSON[SetupPasswordRequest](c.w, c.r, off...)
 	if err != nil {
 		return err
 	}
 	token := access.NewSecret(req.Token)
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	c.username = canonical(req.Username)
-	out, err := h.acct.SetupWithPassword(c.r.Context(), c.client, account.SetupPassword{Token: token, Password: password, Username: req.Username})
+	out, err := h.acct.SetupWithPassword(c.r.Context(), c.client, account.SetupPassword{Token: token, Password: password, Username: req.Username, Choice: req.SetupChoice})
 	if err != nil {
 		return err
 	}
@@ -55,10 +56,7 @@ func serveLoginPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	c.username = canonical(req.Username)
 	out, err := h.acct.PasswordLogin(c.r.Context(), c.client, account.Credentials{Password: password, Username: req.Username})
 	if err != nil {
@@ -83,14 +81,14 @@ func (h *Handler) loginOutcome(c *call, out account.LoginResult) { //nolint:gocr
 // credentialSet audits set, a temporary password's replacement, and
 // answers its arm.
 func (h *Handler) credentialSet(c *call, set *account.CredentialSet) *CredentialSetResponse {
-	h.emit(c, access.AuditEvent{Kind: "credential_set", Username: set.User.Username, UserID: set.User.ID})
+	h.emit(c, access.AuditEvent{Kind: AuditCredentialSet, Username: set.User.Username, UserID: set.User.ID})
 	return &CredentialSetResponse{RecoveryCode: set.RecoveryCode.Reveal()}
 }
 
 // signInArms sets out's cookies and audits it, and returns its one arm.
 func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInResponse, *Pending) { //nolint:gocritic // hugeParam: account's own result, read once
 	if p := out.Pending; p != nil {
-		h.emit(c, access.AuditEvent{Kind: "pending", Username: c.username, Method: access.MethodPassword})
+		h.emit(c, access.AuditEvent{Kind: AuditPending, Username: c.username, Method: access.MethodPassword})
 		return nil, pendingView(p)
 	}
 	h.setSignedIn(c.w, out.SignedIn)
@@ -100,11 +98,7 @@ func (h *Handler) signInArms(c *call, out account.LoginResult) (*SignedInRespons
 }
 
 func serveLoginPasskeyBegin(h *Handler, c *call) error {
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.PasskeyLoginBegin(c.r.Context(), c.client, origin)
+	pc, err := h.acct.PasskeyLoginBegin(c.r.Context(), c.client)
 	if err != nil {
 		return err
 	}
@@ -117,7 +111,7 @@ func serveLoginPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.acct.PasskeyLoginFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	out, err := h.acct.PasskeyLoginFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
@@ -142,14 +136,8 @@ func serveInviteAcceptPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token, err := requireSecret("token", req.Token)
-	if err != nil {
-		return err
-	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	token := access.NewSecret(req.Token)
+	password := access.NewSecret(req.Password)
 	out, err := h.acct.AcceptInvitePassword(c.r.Context(), c.client, account.AcceptInvite{Token: token, Password: password})
 	if err != nil {
 		return err

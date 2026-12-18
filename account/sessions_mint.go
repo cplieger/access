@@ -229,6 +229,9 @@ type sessionOp struct {
 	// between EventSessionRevoked and EventSignedIn, in the same run; sess
 	// is nil when pend held the sign-in back.
 	announce func(j *journal, u *access.User, sess *access.Session)
+	// setup is the first owner's creation the operation's Update makes,
+	// which runs under Config.FirstOwner with its choice; nil otherwise.
+	setup *draftOf
 	// authTime is a MethodOIDC operation's verified auth_time, zero when
 	// the provider stated none; newDraft reads it for that method only.
 	authTime time.Time
@@ -264,18 +267,24 @@ func (s *Service) signIn(ctx context.Context, r opRules, c Client, op *sessionOp
 	return out.LoginResult, err
 }
 
-// complete runs op: the admission, prepare, Rules.SessionCaps once with c,
-// then one change holding op.in, op.pend, op.bind, op.fill and the session
-// write (draft.store). A completed sign-in succeeds the reservation and gets
-// deviceCookie's cookie. A sign-in pend holds back, one whose user waits for
-// approval and so gets no session, and an op.credentialOnly write cancel it;
-// a pend refusal answering as a wrong secret fails it. A prepare error
-// cancels it; an Update error, or a commit whose op.in gave no user (the zero
-// completion), fails it.
+// complete runs op's admission, prepare and Rules.SessionCaps, then one
+// change holding op.in, op.pend, op.bind, op.fill and the session write. A
+// completed sign-in succeeds the reservation and gets deviceCookie's cookie.
+// A pend refusal answering as a wrong secret, an Update error, or a commit
+// whose op.in gave no user fails it. Every other exit cancels it unless a
+// check in prepare settled it first, a panic included: a prepare error, a
+// pending or waiting sign-in, which gets no session, an op.credentialOnly
+// write and any other refusal.
 func (s *Service) complete(ctx context.Context, r opRules, c Client, op *sessionOp) (completion, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
-	res, err := op.admitAndPrepare()
+	res, err := op.gate.admit()
 	if err != nil {
 		return completion{}, err
+	}
+	if res != nil {
+		defer res.Cancel() // only a reservation's first settle acts
+	}
+	if prepErr := op.prepared(res); prepErr != nil {
+		return completion{}, prepErr
 	}
 	var (
 		slot *pendingSlot
@@ -286,39 +295,69 @@ func (s *Service) complete(ctx context.Context, r opRules, c Client, op *session
 	}
 	defer slot.release()
 	d := s.newDraft(ctx, r, c, op)
-	user, entry, refused, err := s.writeSession(ctx, r, c, op, &d, full)
+	user, entry, refused, err := s.writeAsOwner(ctx, r, c, op, &d, full)
 	switch {
 	case err != nil || user == nil && entry == nil && refused == nil:
-		if res != nil {
-			res.Fail()
-		}
+		settleFailed(res, err)
 		return completion{}, err
 	case refused != nil:
-		switch {
-		case res == nil:
-		case errors.Is(refused, ErrInvalidCredentials):
+		if res != nil && errors.Is(refused, ErrInvalidCredentials) {
 			res.Fail()
-		default:
-			res.Cancel()
 		}
 		return completion{}, refused
 	case entry != nil || op.sessionless(user):
-		if res != nil {
-			res.Cancel()
-		}
-		return s.heldBack(op, slot, user, entry)
+		return s.heldBack(res, op, slot, user, entry)
 	}
 	if res != nil {
 		res.Succeed()
 	}
-	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user.Username, c)}}, nil
+	return completion{SignedIn: SignedIn{User: user.Clone(), Session: d.session, Token: d.token, DeviceCookie: s.deviceCookie(user.ID, c)}}, nil
+}
+
+// writeAsOwner is writeSession, run as Config.FirstOwner's commit when op
+// creates the first owner.
+func (s *Service) writeAsOwner(ctx context.Context, r opRules, c Client, op *sessionOp, d *draft, full error) (user *access.User, entry *pending, refused, err error) { //nolint:gocritic // hugeParam: as writeSession
+	write := func(ctx context.Context) (writeErr error) {
+		user, entry, refused, writeErr = s.writeSession(ctx, r, c, op, d, full)
+		return writeErr
+	}
+	if op.setup == nil || s.firstOwner == nil {
+		err = write(ctx)
+		return user, entry, refused, err
+	}
+	err = s.owned(ctx, op.setup.choice, write, func() (string, error) {
+		if refused != nil {
+			return "", refused
+		}
+		return PersonID(user.ID), nil
+	})
+	return user, entry, refused, err
+}
+
+func (op *sessionOp) prepared(res *ratelimit.Reservation) error {
+	if op.prepare == nil {
+		return nil
+	}
+	return op.prepare(res)
+}
+
+// settleFailed fails res for a write that answered err, except a
+// FirstOwner refusal, which is no failed attempt and is left to complete's
+// Cancel.
+func settleFailed(res *ratelimit.Reservation, err error) {
+	if _, hooked := errors.AsType[*OwnerError](err); res != nil && !hooked {
+		res.Fail()
+	}
 }
 
 // heldBack is complete's answer for a sign-in op.pend held back with entry,
 // its ticket stored in slot, in op.replaces' place, or minted; or, with
 // entry nil, for user's op.credentialOnly write or user waiting for
-// approval.
-func (s *Service) heldBack(op *sessionOp, slot *pendingSlot, user *access.User, entry *pending) (completion, error) {
+// approval. It cancels res first: the attempt ended with the Update.
+func (s *Service) heldBack(res *ratelimit.Reservation, op *sessionOp, slot *pendingSlot, user *access.User, entry *pending) (completion, error) {
+	if res != nil {
+		res.Cancel()
+	}
 	var (
 		minted *Pending
 		err    error
@@ -341,26 +380,19 @@ func (s *Service) heldBack(op *sessionOp, slot *pendingSlot, user *access.User, 
 	return completion{Pending: minted}, nil
 }
 
-// deviceCookie is the device cookie a completed sign-in or step-up of
-// username from c answers.
-func (s *Service) deviceCookie(username string, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
-	return s.limiter.DeviceCookie(ratelimit.AccountKey(username), c.Device)
+// deviceCookie is the device cookie a completed sign-in or step-up of the
+// user whose ID is userID from c answers.
+func (s *Service) deviceCookie(userID int64, c Client) access.Secret { //nolint:gocritic // hugeParam: the request's Client
+	return s.limiter.DeviceCookie(ratelimit.UserKey(userID), c.Device)
 }
 
-// admitAndPrepare runs op's admission, then its prepare, cancelling the
-// reservation on a prepare error.
-func (op *sessionOp) admitAndPrepare() (*ratelimit.Reservation, error) {
-	res, err := op.gate.admit()
-	if err != nil || op.prepare == nil {
-		return res, err
+// accountKey is u's limiter key: its ID, or, for a draft that is no user
+// yet, its name, on which no device is trusted.
+func accountKey(u *access.User) ratelimit.Account {
+	if u.ID == 0 {
+		return ratelimit.NameKey(u.Username)
 	}
-	if err := op.prepare(res); err != nil {
-		if res != nil {
-			res.Cancel()
-		}
-		return nil, err
-	}
-	return res, nil
+	return ratelimit.UserKey(u.ID)
 }
 
 // writeSession is complete's change, from c's address: op.in, op.pend,
@@ -457,17 +489,6 @@ func (s *Service) storeSession(ctx context.Context, tx Tx, j *journal, r opRules
 	}
 	j.add(Event{Kind: EventSignedIn, At: d.session.CreatedAt, UserID: u.ID, Method: op.method, SessionIDs: []string{d.session.ID}})
 	return nil
-}
-
-// createUser creates user through create, which assigns its ID, and deletes
-// the new name's failure records in the same Update, so failures typed
-// against the name before it was a user lock nothing. refusals are the
-// store refusals create answers (refusedBy).
-func (s *Service) createUser(ctx context.Context, tx Tx, user *access.User, create func(context.Context, *access.User) error, refusals ...error) error {
-	if err := create(ctx, user); err != nil {
-		return refusedBy(err, refusals...)
-	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), user.Username), countedMethods)
 }
 
 // sanitizeUserAgent drops invalid UTF-8, controls, format characters (Cf,

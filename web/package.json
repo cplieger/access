@@ -27,6 +27,7 @@
     "LICENSE",
     "NOTICE"
   ],
+  "sseFixture": "../internal/conformance",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.tests.json",
     "typecheck:tests": "tsc -p tsconfig.tests.json",
@@ -54,11 +55,10 @@
     "vite": "8.4.3",
     "vitest": "5.1.2"
   },
+  "peerDependencies": {
+    "@cplieger/httpwire": "^1.0.0-dev.6"
+  },
   "overrides": {
     "minimatch": "^11.0.13"
-  },
-  "peerDependencies": {
-    "@cplieger/httpwire": "^1.0.0-dev.6",
-    "@cplieger/reactive": "^2.4.0-dev.1 || ^2.5.0-dev || ^3.0.0-dev"
   }
 }

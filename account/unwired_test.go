@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -98,12 +99,12 @@ func TestTOTPUnwired(t *testing.T) {
 			return err
 		}},
 		{"PasskeyRegisterBegin_code_proof", func(t *testing.T, w *unwiredWorld) error {
-			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, w.origin, account.ProofCode(codeNow(w.secret)))
+			_, err := w.svc.PasskeyRegisterBegin(t.Context(), localClient, w.pr, account.ProofCode(codeNow(w.secret)))
 			return err
 		}},
 		{"RemovePasskey_code_proof", func(t *testing.T, w *unwiredWorld) error {
 			extra := addPasskey(t, w.mem, w.alice, rpID) // a second one, so the removal passes its guards
-			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.ProofCode(codeNow(w.secret)))
+			return w.svc.RemovePasskey(t.Context(), localClient, w.pr, extra.ID, account.Removal{Proof: account.ProofCode(codeNow(w.secret))})
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -118,7 +119,7 @@ func TestTOTPUnwired(t *testing.T) {
 	t.Run("RemoveTOTP_dormant_arm", func(t *testing.T) {
 		t.Parallel()
 		w := newUnwiredWorld(t)
-		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.SecondFactorProof{}); err != nil {
+		if err := w.svc.RemoveTOTP(t.Context(), localClient, w.pr, account.Removal{}); err != nil {
 			t.Fatalf("RemoveTOTP with TOTP unwired = %v, want the dormant arm", err)
 		}
 		if _, found := totpRecord(t, w.mem, w.alice.ID); found {
@@ -142,7 +143,7 @@ func TestTOTPUnwired(t *testing.T) {
 		if err != nil || st.TOTP {
 			t.Errorf("State = %+v, %v; want TOTP false", st, err)
 		}
-		me, err := w.svc.Me(t.Context(), w.pr)
+		me, err := w.svc.Me(t.Context(), localClient, w.pr)
 		if got := me.Methods.TOTP; err != nil || !got.Enrolled || got.Usable || !got.Removable {
 			t.Errorf("Me TOTP = %+v, %v; want enrolled, not usable, removable", got, err)
 		}
@@ -169,8 +170,8 @@ func TestTOTPUnwiredRecordReadsAbsent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	me, err := f.svc.Me(t.Context(), pr)
-	if err != nil || me.Methods.SecondFactorHeld || !me.Methods.PasswordStepUp {
+	me, err := f.svc.Me(t.Context(), localClient, pr)
+	if err != nil || me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
 		t.Errorf("Me = %+v, %v; want no second factor held and password step-up offered", me.Methods, err)
 	}
 	if _, err := f.stepUp(t.Context(), clientAt(1), pr, goodPassword); err != nil {
@@ -200,7 +201,7 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 		r.Store(&account.Rules{})
 		f := newPW(t, pwOptions{rules: func() account.Rules { return *r.Load() }})
 		passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
-		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), ruleOn))
+		refused(t, "CheckRules", f.svc.CheckRules(t.Context(), f.mem, ruleOn))
 		r.Store(&ruleOn)
 		_, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		refused(t, "PasswordLogin after a reload", err)
@@ -208,7 +209,7 @@ func TestRequireSecondFactorNeedsAWiredFactor(t *testing.T) {
 	t.Run("passkeys_wired", func(t *testing.T) {
 		t.Parallel()
 		f := newPK(t, pwOptions{})
-		if err := f.svc.CheckRules(t.Context(), ruleOn); err != nil {
+		if err := f.svc.CheckRules(t.Context(), f.mem, ruleOn); err != nil {
 			t.Errorf("CheckRules with passkeys wired and TOTP unwired = %v, want nil", err)
 		}
 	})

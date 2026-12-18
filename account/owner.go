@@ -232,7 +232,7 @@ func (s *Service) SetOwner(ctx context.Context, a Actor, userID int64, owner boo
 	}
 	if !a.isOutOfBand() {
 		p, _ := a.Principal()
-		if sessErr := requireSession(p); sessErr != nil {
+		if _, sessErr := requireSession(p); sessErr != nil {
 			return nil, sessErr
 		}
 		if authErr := s.recentAuth(r, p); authErr != nil {

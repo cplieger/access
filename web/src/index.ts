@@ -1,5 +1,12 @@
 export { createAuthClient } from "./client.js";
-export type { AuthClient, AuthClientOptions, PublicKeyCredentialJSON } from "./client.js";
+export type {
+  AuthClient,
+  AuthClientOptions,
+  PublicKeyCredentialJSON,
+  Refusal,
+  RemovalOptions,
+  Settled,
+} from "./client.js";
 export { continuation, takeFragmentToken } from "./continuation.js";
 export {
   completePendingLink,
@@ -10,13 +17,15 @@ export {
 } from "./oidc.js";
 export type { OIDCReturn } from "./oidc.js";
 export { storePasswordCredential } from "./password-credential.js";
-export { shownOnce } from "./secret.js";
-export type { ShownOnce } from "./secret.js";
-export { createSessionsModel } from "./sessions.js";
-export type { SessionsModel } from "./sessions.js";
 export { withStepUp } from "./stepup.js";
 export { looksLikeTemporaryPassword } from "./temporary-password.js";
-export type { StepUpMethod, StepUpOptions, StepUpPrompt, StepUpResult } from "./stepup.js";
+export type {
+  StepUpClient,
+  StepUpMethod,
+  StepUpOptions,
+  StepUpPrompt,
+  StepUpResult,
+} from "./stepup.js";
 export {
   loginSecondPasskey,
   loginSetPasskey,
@@ -32,6 +41,7 @@ export {
 export type {
   DOMExceptionName,
   PasskeyProofOutcome,
+  PromptOptions,
   PasskeySignInOutcome,
   RegisterOutcome,
   SecondPasskeyOutcome,
@@ -39,78 +49,71 @@ export type {
   SetPasskeyOutcome,
   StepUpOutcome,
 } from "./webauthn.js";
+export type {
+  AuthErr,
+  AuthMethod,
+  AuthOk,
+  AuthRequestOptions,
+  AuthResult,
+  AuthTransport,
+} from "./transport.js";
 export {
+  AUDIT_KINDS,
+  AUTH_LOST_CODES,
   authCode,
   authReason,
+  EVENT_KINDS,
+  MAX_FIELDS,
+  refusedFields,
   parseCeremonyResponse,
   parseCreationCeremonyResponse,
   parseRequestCeremonyResponse,
-  parseCodeRequest,
   parseCurrentSessionView,
-  parseInviteAcceptRequest,
-  parseInviteRequest,
   parseKeyCreatedResponse,
   parseKeyView,
-  parseLoginRequest,
-  parseRegisterPasskeyBeginRequest,
-  parseRegisterPasswordRequest,
   parseRegistrationOutcome,
   parseMeResponse,
   parseMethodLockView,
   parseMethodsView,
-  parseNameRequest,
-  parseNewKeyRequest,
-  parseNewUserRequest,
   parseOIDCStartResponse,
-  parseOwnerRequest,
   parsePasskeyView,
-  parsePasswordChangeRequest,
-  parsePasswordRemoveRequest,
-  parsePasswordRequest,
   parsePending,
-  parsePendingAttemptRequest,
-  parsePendingCreateRequest,
-  parsePendingLinkByAdminRequest,
   parsePendingLinkResponse,
-  parseProfileRequest,
   parseReadiness,
-  parseRedirectRequest,
-  parseSecondFactorProof,
   parseSessionView,
-  parseSetPasswordRequest,
-  parseSetupPasswordRequest,
-  parseSSORequest,
   parseSignInOutcome,
   parseCredentialSetResponse,
   parseSignedInResponse,
   parseStateResponse,
-  parseStepUpCodeRequest,
   parseTOTPBeginResponse,
   parsePendingTOTPBeginResponse,
   parseEnrolmentOutcome,
-  parseTOTPFinishRequest,
   parseRecoveryCodeIssuedResponse,
   parseRecoveryCodeResponse,
   parsePasskeyRegisteredResponse,
   parseTOTPView,
-  parseTicketRequest,
-  parseTokenRequest,
   parseTokenResponse,
+  parsePasskeyEndpointsResponse,
   parseTemporaryPasswordView,
   parseTokenView,
   parseUserMethodsView,
-  parseUserUpdateRequest,
   parseUserView,
   parseWebAuthnSignals,
 } from "./wire.js";
 export type {
   AssertionJSON,
+  AttestationJSON,
   AuthCode,
   AuthReason,
+  RangeUnit,
+  RefusedField,
+  RefusedRange,
   CeremonyOptions,
   CeremonyResponse,
   CodeRequest,
   CurrentSessionView,
+  EventAudience,
+  EventKind,
   HTTPSFeature,
   InviteAcceptRequest,
   InviteRequest,
@@ -149,6 +152,7 @@ export type {
   ReadinessRefusal,
   RedirectRequest,
   SecondFactorProof,
+  FactorRemovalRequest,
   SecurityLogView,
   SessionView,
   SetPasswordRequest,
@@ -172,6 +176,7 @@ export type {
   TicketRequest,
   TokenRequest,
   TokenResponse,
+  PasskeyEndpointsResponse,
   TemporaryPasswordView,
   TokenView,
   UserMethodsView,

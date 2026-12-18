@@ -37,6 +37,10 @@ type Config struct {
 	// TOTP wires authenticator-app codes; the zero value wires none, and
 	// New refuses a half-set value.
 	TOTP TOTPConfig
+	// FirstOwner, when set, runs around the write that creates the first
+	// owner. New refuses one whose OwnerCodes is empty, holds a code outside
+	// errcode's grammar, or holds one twice.
+	FirstOwner FirstOwner
 	// OnEvent receives every Event after its commit, in Seq order,
 	// synchronously in the committing goroutine. It must not block. Delivery
 	// is at most once; the security log, appended in the same Update, is
@@ -75,8 +79,8 @@ type Config struct {
 	// naming the panic's type and stack, and the next interval runs every
 	// leg again.
 	CleanupInterval time.Duration
-	// MaxPending bounds each of the two lists of pending WebAuthn
-	// ceremonies, anonymous begins and a user's or setup's own; zero means
+	// MaxPending bounds each of two in-memory tables, the passkey
+	// registration ceremonies and a user's own passkey ceremonies; zero means
 	// 10000. Pending sign-ins, enrolments and drafts have caps of their own.
 	MaxPending int
 	// LogMaxAge is how long a security-log entry is kept; zero means

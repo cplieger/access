@@ -31,7 +31,8 @@ func (c *contract) absence(t *testing.T) {
 			return u == nil, f, err
 		},
 		opSessionByHash: func() (bool, bool, error) { v, f, err := s.SessionByHash(ctx, h); return v == nil, f, err },
-		"APIKeyByHash":  func() (bool, bool, error) { v, f, err := s.APIKeyByHash(ctx, h); return v == nil, f, err },
+		opKeyByHash:     func() (bool, bool, error) { v, f, err := s.APIKeyByHash(ctx, h); return v == nil, f, err },
+		opKeyByID:       func() (bool, bool, error) { v, f, err := s.APIKeyByID(ctx, 1); return v == nil, f, err },
 		"OneTimeTokenByHash": func() (bool, bool, error) {
 			v, f, err := s.OneTimeTokenByHash(ctx, h)
 			return v.Hash.IsZero(), f, err
@@ -135,15 +136,21 @@ func (c *contract) ownKey(t *testing.T) {
 			got.Scopes[0], got.LineageIDs[0] = mutated, 99
 		}
 	}
+	reads := map[string]func() (*access.Key, bool, error){
+		opKeyByHash: func() (*access.Key, bool, error) { return s.APIKeyByHash(ctx, k.KeyHash) },
+		opKeyByID:   func() (*access.Key, bool, error) { return s.APIKeyByID(ctx, k.ID) },
+	}
 	check := func(when string) {
-		got, found, err := s.APIKeyByHash(ctx, k.KeyHash)
-		if err != nil || !found {
-			t.Fatalf("APIKeyByHash = (%t, %v), want the key", found, err)
+		for _, name := range []string{opKeyByHash, opKeyByID} {
+			got, found, err := reads[name]()
+			if err != nil || !found {
+				t.Fatalf("%s = (%t, %v), want the key", name, found, err)
+			}
+			if !slices.Equal(got.Scopes, wantScopes) || !slices.Equal(got.LineageIDs, wantLineage) {
+				t.Errorf("%s: %s key = scopes %v lineage %v, want %v %v", when, name, got.Scopes, got.LineageIDs, wantScopes, wantLineage)
+			}
+			mutate(got)
 		}
-		if !slices.Equal(got.Scopes, wantScopes) || !slices.Equal(got.LineageIDs, wantLineage) {
-			t.Errorf("%s: key = scopes %v lineage %v, want %v %v", when, got.Scopes, got.LineageIDs, wantScopes, wantLineage)
-		}
-		mutate(got)
 	}
 	check("after mutating the written key")
 	check("after mutating a returned key")
@@ -258,6 +265,7 @@ func (c *contract) uniqueness(t *testing.T) {
 		"session_hash":  dupSessionHash,
 		"session_id":    dupSessionID,
 		"token_hash":    dupTokenHash,
+		"token_id":      dupTokenID,
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, want := dup(t, c.store(t))
@@ -334,6 +342,14 @@ func dupTokenHash(t *testing.T, s account.Store) (got, want error) {
 	return s.CreateOneTimeToken(t.Context(), b), nil
 }
 
+func dupTokenID(t *testing.T, s account.Store) (got, want error) {
+	a := newToken(access.PurposeInvite, epoch.Add(time.Hour))
+	mustToken(t, s, a)
+	b := newToken(access.PurposeSetup, epoch.Add(time.Hour))
+	b.ID = a.ID
+	return s.CreateOneTimeToken(t.Context(), b), nil
+}
+
 // hashRoundTrip: every hash written reads back Equal, and its record is
 // found by a fresh NewHash of the same text.
 func (c *contract) hashRoundTrip(t *testing.T) {
@@ -357,7 +373,7 @@ func (c *contract) hashRoundTrip(t *testing.T) {
 	k := newKey(u.ID)
 	mustKey(t, s, k)
 	gotKey, found, err := s.APIKeyByHash(ctx, fresher(k.KeyHash))
-	same("Key.KeyHash", found, err, mustFind(t, "APIKeyByHash", gotKey, found, err).KeyHash, k.KeyHash)
+	same("Key.KeyHash", found, err, mustFind(t, opKeyByHash, gotKey, found, err).KeyHash, k.KeyHash)
 	tok := newToken(access.PurposeInvite, epoch.Add(time.Hour))
 	mustToken(t, s, tok)
 	gotTok, found, err := s.OneTimeTokenByHash(ctx, fresher(tok.Hash))
@@ -456,7 +472,7 @@ func (c *contract) timeRoundTrip(t *testing.T) {
 	mustKey(t, s, k)
 	check(t, "TouchAPIKey", s.TouchAPIKey(ctx, k.ID, k.KeyHash, at))
 	gotKey, found, err := s.APIKeyByHash(ctx, k.KeyHash)
-	gotKey = mustFind(t, "APIKeyByHash", gotKey, found, err)
+	gotKey = mustFind(t, opKeyByHash, gotKey, found, err)
 	same("Key.CreatedAt", gotKey.CreatedAt)
 	same("Key.ExpiresAt", gotKey.ExpiresAt)
 	same("Key.LastUsedAt", gotKey.LastUsedAt)

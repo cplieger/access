@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeServer, refusal } from "./test-helpers/server.js";
 import type { Answer } from "./test-helpers/server.js";
-import { fixture } from "./test-helpers/wire.js";
+import { fixture, isObject } from "./test-helpers/wire.js";
+import type { AuthClient } from "./client.js";
+import type { AuthResult } from "./transport.js";
 import { authCode } from "./wire.js";
 import {
   passkeySupport,
@@ -225,11 +227,11 @@ describe("signInWithPasskey", () => {
     credentialsGet(resolves);
     const s = fakeServer({
       "POST /api/auth/login/passkey/begin": request,
-      "POST /api/auth/login/passkey/finish": refusal(429, "auth_rate_limited"),
+      "POST /api/auth/login/passkey/finish": refusal(429, "rate_limited"),
     });
     expect(await signInWithPasskey(s.client)).toMatchObject({
       kind: "failed",
-      error: { status: 429, code: "auth_rate_limited" },
+      error: { status: 429, code: "rate_limited" },
     });
   });
 
@@ -459,6 +461,24 @@ describe("passkeyProof", () => {
     credentialsGet(throws("NotAllowedError"));
     const s = fakeServer({ "POST /api/auth/stepup/passkey/begin": request });
     expect(await passkeyProof(s.client)).toEqual({ kind: "cancelled" });
+  });
+
+  // The proof is the caller's to send, so a signal aborted after the prompt settled, while the
+  // assertion is read, still answers cancelled and hands no proof back.
+  it("is cancelled by an abort once the prompt has settled", async () => {
+    bareplatform();
+    const ctl = new AbortController();
+    const cred = assertionCredential() as { id: string };
+    const { id } = cred;
+    Object.defineProperty(cred, "id", {
+      get: () => {
+        ctl.abort();
+        return id;
+      },
+    });
+    credentialsGet(() => Promise.resolve(cred));
+    const s = fakeServer({ "POST /api/auth/stepup/passkey/begin": request });
+    expect(await passkeyProof(s.client, { signal: ctl.signal })).toEqual({ kind: "cancelled" });
   });
 
   it("sends a proof with the registration begin when one is given", async () => {
@@ -713,5 +733,380 @@ describe("toCreationOptions and toRequestOptions", () => {
     expect(parseCreationOptionsFromJSON).toHaveBeenCalledWith(cjson);
     expect(toRequestOptions({ challenge: "AA" })).toBe(requested);
     expect(parseRequestOptionsFromJSON).toHaveBeenCalledWith({ challenge: "AA" });
+  });
+});
+
+// WebAuthn Level 3 §5.1.3 and §5.1.4: an aborted signal ends create() and get() with an
+// AbortError, and a signal already aborted makes them reject before any prompt.
+describe("every passkey prompt takes a signal", () => {
+  type Prompt = (s: ReturnType<typeof fakeServer>, o: { signal: AbortSignal }) => Promise<unknown>;
+  const ticket = "t-1";
+  const prompts: readonly (readonly [string, "get" | "create", string, string | null, Prompt])[] = [
+    [
+      "signInWithPasskey",
+      "get",
+      "/api/auth/login/passkey/begin",
+      "/api/auth/login/passkey/finish",
+      (s, o) => signInWithPasskey(s.client, o),
+    ],
+    [
+      "loginSecondPasskey",
+      "get",
+      "/api/auth/login/second-passkey/begin",
+      "/api/auth/login/second-passkey/finish",
+      (s, o) => loginSecondPasskey(s.client, ticket, o),
+    ],
+    [
+      "loginSetPasskey",
+      "create",
+      "/api/auth/login/set-passkey/begin",
+      "/api/auth/login/set-passkey/finish",
+      (s, o) => loginSetPasskey(s.client, ticket, o),
+    ],
+    [
+      "pendingPasskey",
+      "create",
+      "/api/auth/pending/passkey/begin",
+      "/api/auth/pending/passkey/finish",
+      (s, o) => pendingPasskey(s.client, ticket, o),
+    ],
+    [
+      "passkeyProof",
+      "get",
+      "/api/auth/stepup/passkey/begin",
+      null,
+      (s, o) => passkeyProof(s.client, o),
+    ],
+    [
+      "registerPasskey",
+      "create",
+      "/api/auth/passkeys/begin",
+      "/api/auth/passkeys/finish",
+      (s, o) => registerPasskey(s.client, undefined, o),
+    ],
+    [
+      "signUpWithPasskey",
+      "create",
+      "/api/auth/register/passkey/begin",
+      "/api/auth/register/passkey/finish",
+      (s, o) => signUpWithPasskey(s.client, { username: "carol" }, o),
+    ],
+    [
+      "stepUpWithPasskey",
+      "get",
+      "/api/auth/stepup/passkey/begin",
+      "/api/auth/stepup/passkey/finish",
+      (s, o) => stepUpWithPasskey(s.client, o),
+    ],
+  ];
+
+  for (const [name, leg, begin, finish, prompt] of prompts) {
+    const server = () =>
+      fakeServer({
+        [`POST ${begin}`]: leg === "get" ? request : creation,
+        ...(finish === null ? {} : { [`POST ${finish}`]: refusal(400, "auth_ceremony_invalid") }),
+      });
+    const authenticator = (impl: (o: CredentialCreationOptions) => Promise<unknown>) => {
+      const f = vi.fn(impl);
+      vi.spyOn(navigator.credentials, leg).mockImplementation(f as never);
+      return f;
+    };
+
+    it(`${name}: an aborted signal sends no begin and opens no prompt`, async () => {
+      bareplatform();
+      const ask = authenticator(attests);
+      const s = server();
+      expect(await prompt(s, { signal: AbortSignal.abort() })).toEqual({ kind: "cancelled" });
+      expect(s.sent).toEqual([]);
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it(`${name}: an abort during the prompt answers cancelled and sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      const ask = authenticator(
+        (o) =>
+          new Promise((_, reject) => {
+            o.signal?.addEventListener("abort", () => {
+              reject(new DOMException("aborted", "AbortError"));
+            });
+            abort.abort();
+          }),
+      );
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+      const arg = ask.mock.calls[0]?.[0] as CredentialCreationOptions;
+      expect(arg.signal).toBe(abort.signal);
+      expect(JSON.stringify(s.sent[0]?.body ?? null)).not.toContain("signal");
+    });
+
+    it(`${name}: a signal aborted as the prompt resolves sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(() => {
+        abort.abort();
+        return leg === "get" ? resolves() : attests();
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    it(`${name}: a signal aborted while the credential is read sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(async () => {
+        const cred = (await (leg === "get" ? resolves() : attests())) as object;
+        return new Proxy(cred, {
+          get(target, key, receiver) {
+            if (key === "response") {
+              abort.abort();
+            }
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    it(`${name}: a signal aborted as reading the credential throws sends no finish`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(async () => {
+        const cred = (await (leg === "get" ? resolves() : attests())) as object;
+        return new Proxy(cred, {
+          get(target, key, receiver) {
+            if (key === "response") {
+              abort.abort();
+              throw new DOMException("the credential is gone", "InvalidStateError");
+            }
+            return Reflect.get(target, key, receiver) as unknown;
+          },
+        });
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    // An AuthClient of the app's own may answer through accessors: here the begin's ceremony is
+    // a getter that aborts the signal.
+    it(`${name}: a signal aborted while the begin's ceremony is read sends no finish`, async () => {
+      bareplatform();
+      authenticator(leg === "get" ? resolves : attests);
+      const abort = new AbortController();
+      const s = server();
+      const client = new Proxy(s.client, {
+        get(target, key, receiver) {
+          const v: unknown = Reflect.get(target, key, receiver);
+          if (typeof v !== "function") {
+            return v;
+          }
+          return async (...args: unknown[]): Promise<unknown> => {
+            const r = (await (v as (...a: unknown[]) => Promise<unknown>).apply(
+              target,
+              args,
+            )) as AuthResult<unknown>;
+            if (!r.ok || !isObject(r.data) || typeof r.data["ceremony"] !== "string") {
+              return r;
+            }
+            const ceremony = r.data["ceremony"];
+            const data = Object.defineProperty({ ...r.data }, "ceremony", {
+              enumerable: true,
+              get() {
+                abort.abort();
+                return ceremony;
+              },
+            });
+            return { ...r, data };
+          };
+        },
+      }) satisfies AuthClient;
+      expect(await prompt({ ...s, client }, { signal: abort.signal })).toEqual({
+        kind: "cancelled",
+      });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    for (const [what, answer] of [
+      ["answers", leg === "get" ? request : creation],
+      ["is refused", refusal(503, "accounts_unavailable")],
+    ] as const) {
+      it(`${name}: a signal aborted while the begin ${what} answers cancelled with no prompt`, async () => {
+        bareplatform();
+        const abort = new AbortController();
+        const ask = authenticator(leg === "get" ? resolves : attests);
+        const s = fakeServer({ [`POST ${begin}`]: answer });
+        const out = prompt(s, { signal: abort.signal });
+        abort.abort();
+        expect(await out).toEqual({ kind: "cancelled" });
+        expect(ask).not.toHaveBeenCalled();
+        expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+      });
+    }
+
+    it(`${name}: a prompt rejected with the signal's own reason answers cancelled`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      authenticator(() => {
+        abort.abort(new Error("the view closed"));
+        return Promise.reject(abort.signal.reason as Error);
+      });
+      const s = server();
+      expect(await prompt(s, { signal: abort.signal })).toEqual({ kind: "cancelled" });
+      expect(s.sent.map((x) => x.route)).toEqual([`POST ${begin}`]);
+    });
+
+    it(`${name}: a live signal goes to the prompt and the ceremony finishes`, async () => {
+      bareplatform();
+      const abort = new AbortController();
+      const ask = authenticator(leg === "get" ? resolves : attests);
+      const s = server();
+      await prompt(s, { signal: abort.signal });
+      expect((ask.mock.calls[0]?.[0] as CredentialCreationOptions).signal).toBe(abort.signal);
+      expect(s.sent.map((x) => x.route)).toEqual(
+        finish === null ? [`POST ${begin}`] : [`POST ${begin}`, `POST ${finish}`],
+      );
+    });
+  }
+});
+
+// The prompt's signal governs a ceremony until its finish is handed to the client; the finish
+// is then awaited whatever the signal, since the server may already have signed the person in
+// or issued a recovery code (Fetch standard, aborting a fetch).
+describe("a finish handed to the client", () => {
+  it("answers the registration and its recovery code when the signal aborts before it is sent", async () => {
+    bareplatform();
+    credentialsCreate(attests);
+    const abort = new AbortController();
+    const s = fakeServer(
+      {
+        "POST /api/auth/passkeys/begin": creation,
+        "POST /api/auth/passkeys/finish": ok("PasskeyRegisteredResponse"),
+      },
+      undefined,
+      {
+        prepareHeaders: (h) => {
+          if (h.has("X-Auth-Ceremony")) {
+            abort.abort();
+          }
+          return Promise.resolve(h);
+        },
+      },
+    );
+    const answer = fixture("PasskeyRegisteredResponse") as {
+      passkey: unknown;
+      recovery_code: string;
+    };
+    expect(await registerPasskey(s.client, undefined, { signal: abort.signal })).toEqual({
+      kind: "registered",
+      passkey: answer.passkey,
+      recovery_code: answer.recovery_code,
+    });
+    expect(abort.signal.aborted).toBe(true);
+    expect(s.sent.map((x) => x.route)).toEqual([
+      "POST /api/auth/passkeys/begin",
+      "POST /api/auth/passkeys/finish",
+    ]);
+  });
+
+  it("answers the sign-in when the signal aborts while the finish's answer is pending", async () => {
+    bareplatform();
+    credentialsGet(resolves);
+    const abort = new AbortController();
+    let fetched!: () => void;
+    let release!: () => void;
+    const finishFetched = new Promise<void>((resolve) => {
+      fetched = resolve;
+    });
+    const answer = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const s = fakeServer(
+      {
+        "POST /api/auth/login/passkey/begin": request,
+        "POST /api/auth/login/passkey/finish": ok("SignedInResponse"),
+      },
+      undefined,
+      {
+        answer: (route) => {
+          if (route !== "POST /api/auth/login/passkey/finish") {
+            return undefined;
+          }
+          fetched();
+          return answer;
+        },
+      },
+    );
+    const out = signInWithPasskey(s.client, { signal: abort.signal });
+    await finishFetched;
+    abort.abort();
+    release();
+    expect(await out).toEqual({ kind: "signed-in", result: fixture("SignedInResponse") });
+  });
+
+  // WebAuthn Level 3's parseCreationOptionsFromJSON and parseRequestOptionsFromJSON throw an
+  // EncodingError on a value they cannot decode, before any prompt opens.
+  for (const [leg, parser, run] of [
+    ["get", "parseRequestOptionsFromJSON", (c: AuthClient) => signInWithPasskey(c)],
+    ["create", "parseCreationOptionsFromJSON", (c: AuthClient) => registerPasskey(c)],
+  ] as const) {
+    it(`answers ${leg} options the browser cannot read as failed, with no prompt and no finish`, async () => {
+      bareplatform({
+        [parser]: () => {
+          throw new DOMException("the options are malformed", "EncodingError");
+        },
+      });
+      const ask = leg === "get" ? credentialsGet(resolves) : credentialsCreate(attests);
+      const begin =
+        leg === "get" ? "POST /api/auth/login/passkey/begin" : "POST /api/auth/passkeys/begin";
+      const s = fakeServer({ [begin]: leg === "get" ? request : creation });
+      expect(await run(s.client)).toEqual({ kind: "failed", error: "EncodingError" });
+      expect(ask).not.toHaveBeenCalled();
+      expect(s.sent.map((x) => x.route)).toEqual([begin]);
+    });
+  }
+});
+
+// Chromium rejects a ceremony on a page with a certificate error with this NotAllowedError
+// (authentication_credentials_container.cc, CERTIFICATE_ERROR); WebAuthn names an origin
+// refusal SecurityError.
+describe("Chromium's certificate refusal", () => {
+  const certificate = (): Promise<unknown> =>
+    Promise.reject(
+      new DOMException(
+        "WebAuthn is not supported on sites with TLS certificate errors.",
+        "NotAllowedError",
+      ),
+    );
+
+  it("answers failed SecurityError on the get and create legs", async () => {
+    bareplatform();
+    credentialsGet(certificate);
+    credentialsCreate(certificate);
+    const s = fakeServer({
+      "POST /api/auth/login/passkey/begin": request,
+      "POST /api/auth/passkeys/begin": creation,
+    });
+    const want = { kind: "failed", error: "SecurityError" };
+    expect(await signInWithPasskey(s.client)).toEqual(want);
+    expect(await registerPasskey(s.client)).toEqual(want);
+  });
+
+  it("leaves every other NotAllowedError cancelled", async () => {
+    bareplatform();
+    const other = [
+      "The operation either timed out or was not allowed.",
+      "WebAuthn is not supported on sites with TLS certificate errors",
+      "webauthn is not supported on sites with tls certificate errors.",
+    ];
+    for (const message of other) {
+      credentialsGet(() => Promise.reject(new DOMException(message, "NotAllowedError")));
+      const s = fakeServer({ "POST /api/auth/login/passkey/begin": request });
+      expect(await signInWithPasskey(s.client)).toEqual({ kind: "cancelled" });
+    }
   });
 });

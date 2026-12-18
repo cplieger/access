@@ -10,10 +10,11 @@ import (
 )
 
 // TestCheckedLookupsEverywhere: account store contract rules 3 and 4, a
-// name, an identity and a session's token hash are unique keys compared
-// exactly, so a record a loose store answers for another key holds
-// nothing: a name or an identity it answers is still free, and a session
-// it answers for a token that session no longer holds is gone.
+// name, an identity, a WebAuthn handle and a session's token hash are
+// unique keys compared exactly, so a record a loose store answers for
+// another key holds nothing: a name or an identity it answers is still
+// free, a passkey of a handle it answers is unknown, and a session it
+// answers for a token that session no longer holds is gone.
 func TestCheckedLookupsEverywhere(t *testing.T) {
 	t.Parallel()
 	provisioning := rulesWith(func(r *account.Rules) { r.Provisioning.Enabled = true })
@@ -110,6 +111,26 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 			t.Errorf("alice's link = %+v, want %+v", got, id)
 		}
 	})
+	t.Run("passkey_login_handle_answered_with_another_user", func(t *testing.T) {
+		t.Parallel()
+		ls := newLooseStore()
+		p := newPK(t, pwOptions{edit: withLoose(ls)})
+		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		bob := passwordUser(t, p.mem, p.hasher, "bob", bobPassword)
+		dev := accesstest.NewPasskeyDevice(t)
+		p.enrol(t, alice, dev)
+		held := len(sessionsOf(t, p.mem, alice.ID))
+		ls.answerHandle(alice.WebAuthnHandle, bob.WebAuthnHandle)
+		// A read of bob's passkeys fails, so only discarding bob before it
+		// answers an unknown credential.
+		ls.refusePasskeysOf(bob.ID)
+		if _, err := p.signIn(t.Context(), t, localClient, dev); !errors.Is(err, access.ErrUnknownCredential) || errors.Is(err, access.ErrAuthBackend) {
+			t.Errorf("a passkey sign-in whose handle the store answers with bob = %v, want access.ErrUnknownCredential before any read of bob's passkeys", err)
+		}
+		if a, b := len(sessionsOf(t, p.mem, alice.ID)), len(sessionsOf(t, p.mem, bob.ID)); a != held || b != 0 {
+			t.Errorf("sessions after the refused sign-in: alice %d, bob %d; want %d and 0", a, b, held)
+		}
+	})
 	// A session rotated elsewhere after the request's was verified: the
 	// store answers the presented token's hash with the session's new one.
 	for _, op := range []struct {
@@ -118,14 +139,14 @@ func TestCheckedLookupsEverywhere(t *testing.T) {
 		kept func(t *testing.T, f *sfFixture, fu *factorUser) bool
 	}{
 		{name: "remove_totp", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof())
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			_, held := totpRecord(t, f.mem, fu.u.ID)
 			return held
 		}},
 		{name: "remove_passkey", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
 			other := addPasskey(t, f.mem, fu.u, rpID)
-			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, fu.proof())
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			return len(passkeysOf(t, f.mem, fu.u.ID)) == 2
 		}},

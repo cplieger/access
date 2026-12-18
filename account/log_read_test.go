@@ -248,6 +248,13 @@ func TestSecurityLog(t *testing.T) {
 				}
 			})
 		}
+		t.Run("kind_index", func(t *testing.T) {
+			kinds := []account.EventKind{account.EventSignedIn, "app.x", "signed_in,app.x", "App.y"}
+			_, err := f.svc.SecurityLog(t.Context(), p, account.LogFilter{Kinds: kinds})
+			if le, ok := errors.AsType[*account.LogFilterError](err); !ok || le.Reason != account.ReasonLogKind || le.Index != 2 {
+				t.Errorf("SecurityLog(Kinds %q) = %v, want ReasonLogKind at Index 2, the first refused kind", kinds, err)
+			}
+		})
 	})
 	t.Run("classes", func(t *testing.T) {
 		t.Parallel()

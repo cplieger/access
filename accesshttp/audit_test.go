@@ -151,6 +151,12 @@ func TestEveryRouteAudits(t *testing.T) {
 			do(rt, r)
 			events := c.audits.all()[before:]
 			want := routeFailureKinds[rt.Name]
+			if want == "" {
+				if len(events) != 0 {
+					t.Errorf("events %+v, want none", events)
+				}
+				return
+			}
 			if len(events) != 1 || events[0].Kind != want || events[0].IP != "192.0.2.1" {
 				t.Errorf("events %+v, want one %s from 192.0.2.1", events, want)
 			}
@@ -233,10 +239,14 @@ var routeFailureKinds = map[string]string{
 	"authAdminUserDelete":          "authAdminUserDelete.failure",
 	"authAdminOIDCUnlink":          "authAdminOIDCUnlink.failure",
 	"authAdminInvite":              "authAdminInvite.failure",
+	"authAdminInviteRevoke":        "authAdminInviteRevoke.failure",
 	"authAdminKeys":                "authAdminKeys.failure",
 	"authAdminKeyRevoke":           "authAdminKeyRevoke.failure",
 	"authAdminTokens":              "authAdminTokens.failure",
 	"authAdminSecurityLog":         "authAdminSecurityLog.failure",
+	// The standard's rule 10.5: a route reading no credential sends none.
+	"authWellKnownChangePassword":   "",
+	"authWellKnownPasskeyEndpoints": "",
 }
 
 // Every route Routes serves has a refusal kind in routeFailureKinds, and
@@ -303,7 +313,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 				cases = append(cases, refusal{"cross_origin", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site"); r.AddCookie(session) }, access.CodeCrossOrigin, false})
 			}
 			if hasBody && public {
-				cases = append(cases, refusal{"malformed", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, access.CodeBadRequest, false})
+				cases = append(cases, refusal{"malformed", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, access.CodeUnsupportedMediaType, false})
 			}
 			if !public {
 				cases = append(cases,
@@ -311,7 +321,7 @@ func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
 					refusal{"stale_session", func(r *http.Request) { r.AddCookie(stale) }, access.CodeSessionExpired, true})
 			}
 			if hasBody && !public {
-				cases = append(cases, refusal{"malformed_after_session", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain"); r.AddCookie(session) }, access.CodeBadRequest, true})
+				cases = append(cases, refusal{"malformed_after_session", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain"); r.AddCookie(session) }, access.CodeUnsupportedMediaType, true})
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {

@@ -19,6 +19,7 @@ func TestMount(t *testing.T) {
 		{Name: "items", Method: http.MethodGet, Path: "/api/items", Class: gate.Public},
 		{Name: "agent", Method: http.MethodGet, Path: "/api/agent", Class: gate.Key},
 		{Name: "metrics", Method: http.MethodGet, Path: "/metrics", Class: gate.Key},
+		{Name: "file", Method: http.MethodGet, Path: "/api/files/{name}", Class: gate.Public},
 	}
 	g := mustGate(t, gate.Config{Authenticator: f.authn}, routes, &served{})
 	outer := http.NewServeMux()
@@ -47,6 +48,20 @@ func TestMount(t *testing.T) {
 			t.Errorf("GET /api/ = %d %q, want the gate's 404 %s", a.status, a.code, access.CodeNotFound)
 		}
 	})
+	// ServeMux cleans the escaped path, so an encoded dot segment or
+	// separator passes the outer mux unchanged and only the gate refuses it.
+	t.Run("encoded_segments_reach_the_gate", func(t *testing.T) {
+		t.Parallel()
+		for _, target := range []string{"/api/files/%2e%2e", "/api/files/a%2Fb", "/api/files/a%5Cb"} {
+			a := do(t, f, outer, http.MethodGet, target)
+			if a.status != http.StatusNotFound || a.code != access.CodeNotFound || a.header.Get("Location") != "" {
+				t.Errorf("GET %s = %d %q Location %q, want the gate's 404 %s", target, a.status, a.code, a.header.Get("Location"), access.CodeNotFound)
+			}
+		}
+		if a := do(t, f, outer, http.MethodGet, "/api/files/a%2Eb"); a.status != http.StatusOK {
+			t.Errorf("GET /api/files/a%%2Eb = %d %q, want the row", a.status, a.code)
+		}
+	})
 	t.Run("exact_mount_method_not_allowed", func(t *testing.T) {
 		t.Parallel()
 		a := do(t, f, outer, http.MethodPost, "/metrics", keyReadCred)
@@ -63,8 +78,8 @@ func TestMount(t *testing.T) {
 	t.Run("cookie_and_key", func(t *testing.T) {
 		t.Parallel()
 		a := do(t, f, outer, http.MethodGet, "/api/agent", sessionCred, keyReadCred)
-		if a.status != http.StatusBadRequest || a.code != access.CodeBadRequest {
-			t.Errorf("GET /api/agent with a cookie and a key = %d %q, want 400 %s", a.status, a.code, access.CodeBadRequest)
+		if a.status != http.StatusBadRequest || a.code != access.CodeMixedCredentials {
+			t.Errorf("GET /api/agent with a cookie and a key = %d %q, want 400 %s", a.status, a.code, access.CodeMixedCredentials)
 		}
 	})
 }

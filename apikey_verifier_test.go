@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -39,7 +38,6 @@ func TestBearerHeader(t *testing.T) {
 		{name: "tab separator", headers: []string{"Bearer\t" + f.key}},
 		{name: "scheme glued to the key", headers: []string{"Bearer" + f.key}},
 		{name: "leading space", headers: []string{" Bearer " + f.key}},
-		{name: "two headers", headers: []string{"Bearer " + f.key, "Bearer " + f.key}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -59,6 +57,17 @@ func TestBearerHeader(t *testing.T) {
 			}
 		})
 	}
+	// RFC 9110 sec. 11.6.2: Authorization holds one credential, so two lines
+	// are refused as more than one credential, never read as no key sent.
+	t.Run("two headers", func(t *testing.T) {
+		t.Parallel()
+		r := httptest.NewRequest(http.MethodGet, "https://app.example/api", nil)
+		r.Header.Add("Authorization", "Bearer "+f.key)
+		r.Header.Add("Authorization", "Bearer "+f.key)
+		if p, err := a.Authenticate(r); !errors.Is(err, ErrMixedCredentials) || !isZeroPrincipal(p) {
+			t.Errorf("Authenticate = (%+v, %v), want ErrMixedCredentials", p, err)
+		}
+	})
 	t.Run("X-API-Key is not read", func(t *testing.T) {
 		t.Parallel()
 		r := httptest.NewRequest(http.MethodGet, "https://app.example/api", nil)
@@ -288,7 +297,7 @@ func TestRefusalCarriesNoPresentedBytes(t *testing.T) {
 		generated := rapid.Custom(func(rt *rapid.T) string {
 			return rapid.StringMatching(`[A-Za-z0-9_]{0,16}`).Draw(rt, "prefix") + rapid.StringMatching(`[0-9a-f]{64}`).Draw(rt, "random")
 		})
-		arbitrary := rapid.String().Filter(func(s string) bool { return strings.TrimLeft(s, " ") != "" })
+		arbitrary := rapid.StringMatching(`[A-Za-z0-9._~+/-]{1,90}=*`) // any token68: another value is no credential
 		value := rapid.OneOf(generated, arbitrary)
 		rapid.Check(t, func(rt *rapid.T) {
 			for _, v := range []string{value.Draw(rt, "first"), value.Draw(rt, "second")} {

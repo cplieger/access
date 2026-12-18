@@ -120,7 +120,7 @@ func TestTemporaryReplacementIssuesNoSession(t *testing.T) {
 			}
 			requireReplaced(t, f, set, account.SignedIn{}, alice.ID)
 			requireBy(t, f, account.EventPasskeyAdded, alice.ID, "")
-			pc, err := f.svc.PasskeyLoginBegin(t.Context(), clientAt(2), f.origin)
+			pc, err := f.svc.PasskeyLoginBegin(t.Context(), clientAt(2))
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin = %v", err)
 			}
@@ -203,7 +203,7 @@ func requirePasswordError(t *testing.T, err error, reason access.PasswordRejecti
 	t.Helper()
 	pe, ok := errors.AsType[*access.PasswordError](err)
 	if !ok || pe.Reason != reason {
-		t.Fatalf("SetCredentialPassword = %v, want PasswordError %s", err, reason)
+		t.Fatalf("error %v, want PasswordError %s", err, reason)
 	}
 }
 
@@ -348,10 +348,10 @@ func TestSetCredentialPassword(t *testing.T) {
 	// the chosen password and the temporary password fails afterwards.
 	t.Run("old_hasher_parameters", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
-		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
+		old, err := access.NewHasher(access.HasherConfig{Params: olderParams})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}
@@ -489,7 +489,7 @@ func TestSetCredentialPasswordUnderTheRule(t *testing.T) {
 // the finish.
 func setPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.CredentialSet, error) {
 	t.Helper()
-	pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), c, ticket, f.origin)
+	pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), c, ticket)
 	if err != nil {
 		t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 	}
@@ -537,7 +537,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), plain(localClient), ticket, f.origin); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), plain(localClient), ticket); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Errorf("SetCredentialPasskeyBegin over plain = %v, want access.ErrHTTPSRequired", err)
 		}
 	})
@@ -546,7 +546,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{MethodUsable: refusePasskeys}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword)
-		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("SetCredentialPasskeyBegin = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -556,7 +556,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{edit: func(c *account.Config) { c.Passkeys = webauthn.Method(rp.get) }})
 		rp.set(f.rp)
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
+		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket)
 		if err != nil {
 			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 		}
@@ -571,7 +571,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		alice, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
+		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket)
 		if err != nil {
 			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 		}
@@ -592,7 +592,7 @@ func TestSetCredentialPasskey(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, _, ticket := setCredentialTicket(t, f, localClient, access.MethodPassword, access.MethodPasskey)
-		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket, f.origin)
+		pc, err := f.svc.SetCredentialPasskeyBegin(t.Context(), localClient, ticket)
 		if err != nil {
 			t.Fatalf("SetCredentialPasskeyBegin = %v", err)
 		}

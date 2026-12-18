@@ -94,8 +94,8 @@ func (c *contract) cleanupExpired(t *testing.T) {
 	if n, err := s.CleanupExpiredOneTimeTokens(ctx, now); err != nil || n != 2 {
 		t.Errorf("CleanupExpiredOneTimeTokens = (%d, %v), want (2, nil)", n, err)
 	}
-	for i, tok := range tokens {
-		if _, found, err := s.OneTimeTokenByHash(ctx, tok.Hash); err != nil || found != (i == 2) {
+	for i := range tokens {
+		if _, found, err := s.OneTimeTokenByHash(ctx, tokens[i].Hash); err != nil || found != (i == 2) {
 			t.Errorf("token %d after the sweep found = (%t, %v), want %t", i, found, err, i == 2)
 		}
 	}

@@ -211,6 +211,8 @@ const (
 	opSessionByHash  = "SessionByHash"
 	opUserByUsername = "UserByUsername"
 	opListAllKeys    = "ListAPIKeys"
+	opKeyByHash      = "APIKeyByHash"
+	opKeyByID        = "APIKeyByID"
 	opListUserKeys   = "ListAPIKeysByUserID"
 	opDeleteKey      = "DeleteAPIKey"
 )
@@ -288,6 +290,7 @@ func newToken(purpose access.TokenPurpose, expires time.Time) access.OneTimeToke
 	return access.OneTimeToken{
 		CreatedAt: epoch,
 		ExpiresAt: expires,
+		ID:        fmt.Sprintf("%032x", fixtureSeq.Add(1)),
 		Hash:      access.NewHash(fresh("token")),
 		Purpose:   purpose,
 	}

@@ -76,7 +76,7 @@ func pendingEnrolTOTP(t *testing.T, f *sfFixture, c account.Client, ticket acces
 // answers its finish.
 func pendingEnrolPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
 	t.Helper()
-	pc, err := f.svc.PendingPasskeyBegin(t.Context(), c, ticket, f.origin)
+	pc, err := f.svc.PendingPasskeyBegin(t.Context(), c, ticket)
 	if err != nil {
 		t.Fatalf("PendingPasskeyBegin = %v", err)
 	}
@@ -647,7 +647,7 @@ func TestPendingEnrolment(t *testing.T) {
 		if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an enrolment on a second-factor ticket = %v, want access.ErrTokenInvalid", err)
 		}
-		if _, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a passkey enrolment on a second-factor ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -681,7 +681,7 @@ func TestPendingEnrolment(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, ticket := enrolTicket(t, f)
-		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("PendingPasskeyBegin = %v", err)
 		}

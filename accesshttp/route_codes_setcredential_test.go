@@ -15,7 +15,7 @@ import (
 // registration (a fresh device when nil), edited, after between runs.
 func (e *env) setPasskeyFinish(t testing.TB, ticket string, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket), testOriginOf(t))
+	pc, err := e.svc.SetCredentialPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 	if err != nil {
 		t.Fatalf("SetCredentialPasskeyBegin: %v", err)
 	}
@@ -66,7 +66,7 @@ func addSetPasswordScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(envOptions{}, own(chosenPassword))
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(envOptions{}, own(chosenPassword))
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.setPassword(t, testOrigin, "not-a-ticket", chosenPassword)
 	}}
@@ -91,7 +91,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(passkeys, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(passkeys, beginOwn)
 	out[scenarioKey{begin, access.CodeTokenInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		return beginOf(t, e, "not-a-ticket")
 	}}
@@ -101,7 +101,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-		return fromOrigin(beginOwn(t, e), evilOrigin)
+		return atPage(beginOwn(t, e), evilOrigin)
 	}}
 
 	finishOwn := func(newDev func(t *testing.T, e *env) *accesstest.PasskeyDevice, edit func([]byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {
@@ -119,7 +119,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	}
 	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(passkeys, trustLimits), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
 		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
 	})}
@@ -130,7 +130,7 @@ func addSetPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: passkeys, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 		r := finishOwn(nil, nil, nil)(t, e)
-		r.Header.Set(ceremonyHeader, "not-a-ceremony")
+		r.Header.Set(CeremonyHeader, "not-a-ceremony")
 		return r
 	}}
 	out[scenarioKey{finishRoute, access.CodeNotDiscoverable}] = scenario{opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {

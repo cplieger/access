@@ -19,7 +19,7 @@ var writeCalls = []string{
 	"CreatePasskey", "UpdatePasskeyAfterLogin", "RenamePasskey", "DeletePasskey", "DeleteUserPasskeys",
 	"CreateAPIKey", "DeleteAPIKey", "DeleteUserAPIKeys", "TouchAPIKey", "UpdateAPIKeySecret", "UpdateAPIKeyLabel",
 	"CreateOneTimeToken",
-	"ConsumeOneTimeToken", "DeleteOneTimeTokens", "DeleteOneTimeTokensIssuedBy", "CreateKeyAttribution",
+	"ConsumeOneTimeToken", "DeleteOneTimeToken", "DeleteOneTimeTokens", "DeleteOneTimeTokensIssuedBy", "CreateKeyAttribution",
 	"PutAuthFailure", "DeleteAuthFailures", "PruneAuthFailures", "Descope",
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -25,33 +26,39 @@ type faultStore struct {
 	mem *accesstest.MemStore
 	// faultTx serves the single calls outside Update, with update 0.
 	faultTx
-	beforeUpdate func(ctx context.Context, n int) // runs as an Update starts
-	open         *batch                           // the grouped commit still collecting
-	calls        []storeCall
-	commits      []commitRecord
-	descoped     map[int64][]string // scopes removed per key, from their Update's commit on
-	mu           sync.Mutex
-	omu          sync.RWMutex // guards descoped
-	gmu          sync.Mutex   // guards open
-	readDelay    atomic.Int64 // nanoseconds every single-call read sleeps
-	publishDelay atomic.Int64 // nanoseconds every publish, or a grouping window, takes
-	groupSize    atomic.Int64 // a grouped commit runs once this many Updates joined; 0: after the window
-	updates      atomic.Int64
-	writes       atomic.Int64           // writes inside Updates since the last arm
-	seq          atomic.Int64           // orders commits and a test's own marks
-	failAt       atomic.Int64           // the write, counted from the arm, that fails; 0 off
-	panicAt      atomic.Int64           // likewise, panicking instead
-	published    atomic.Int64           // durable commits; a grouped one counts once
-	updateNanos  atomic.Int64           // wall time spent inside Update calls
-	failNamed    atomic.Pointer[string] // the next write of this name inside an Update fails
-	namedSkip    atomic.Int64           // writes of failNamed's name that pass before it fails
-	refuseNamed  atomic.Pointer[namedRefusal]
-	failApplied  atomic.Bool // the next Update publishes, then returns errFault
-	honourCtx    atomic.Bool // an Update whose ctx has ended returns its error
-	grouping     atomic.Bool
-	msTimes      atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
-	reRuns       atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
-	locksFirst   atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
+	beforeUpdate  func(ctx context.Context, n int) // runs as an Update starts
+	onSingleRead  func(name string)                // runs on each single-call read
+	open          *batch                           // the grouped commit still collecting
+	calls         []storeCall
+	commits       []commitRecord
+	descoped      map[int64][]string // scopes removed per key, from their Update's commit on
+	mu            sync.Mutex
+	omu           sync.RWMutex // guards descoped
+	gmu           sync.Mutex   // guards open
+	readDelay     atomic.Int64 // nanoseconds every single-call read sleeps
+	publishDelay  atomic.Int64 // nanoseconds every publish, or a grouping window, takes
+	groupSize     atomic.Int64 // a grouped commit runs once this many Updates joined; 0: after the window
+	updates       atomic.Int64
+	writes        atomic.Int64           // writes inside Updates since the last arm
+	seq           atomic.Int64           // orders commits and a test's own marks
+	failAt        atomic.Int64           // the write, counted from the arm, that fails; 0 off
+	panicAt       atomic.Int64           // likewise, panicking instead
+	panicStaged   atomic.Bool            // the next Update panics once its callback returned nil, before it publishes
+	published     atomic.Int64           // durable commits; a grouped one counts once
+	updateNanos   atomic.Int64           // wall time spent inside Update calls
+	failNamed     atomic.Pointer[string] // the next write of this name inside an Update fails
+	namedSkip     atomic.Int64           // writes of failNamed's name that pass before it fails
+	refuseNamed   atomic.Pointer[namedRefusal]
+	failApplied   atomic.Bool            // the next Update publishes, then returns errFault
+	failAppliedOf atomic.Pointer[string] // the next Update writing this name publishes, then fails
+	failAppliedIn atomic.Int64           // that Update's ordinal, once it wrote the name
+	honourCtx     atomic.Bool            // an Update whose ctx has ended returns its error
+	grouping      atomic.Bool
+	msTimes       atomic.Bool            // PutAuthFailure keeps LockedAt to the millisecond, as rule 11 allows
+	dirtyMisses   atomic.Bool            // AuthFailure answers a miss beside a locked record, which rule 1 allows
+	skipUnchanged atomic.Bool            // a PutAuthFailure equal to the stored record inside an Update is no write, as bolttable/v2 skips an unchanged row
+	reRuns        atomic.Bool            // every Update runs fn once and rolls it back before the run it keeps
+	locksFirst    atomic.Pointer[string] // UnreportedLocks returns this name's records first; nil: the MemStore's order
 }
 
 var _ account.Store = (*faultStore)(nil)
@@ -116,9 +123,24 @@ func (s *faultStore) panicWrite(n int) {
 	s.panicAt.Store(int64(n))
 }
 
+// panicOnceStaged makes the next Update panic after its callback returned
+// nil, before anything is published.
+func (s *faultStore) panicOnceStaged() { s.panicStaged.Store(true) }
+
 // failAfterApply makes the next Update publish its writes and then return
 // errFault (rule 10).
 func (s *faultStore) failAfterApply() { s.failApplied.Store(true) }
+
+// failAfterApplyOf makes the next Update that writes name publish its
+// writes and then return errFault; an Update that fails anyway spends it.
+func (s *faultStore) failAfterApplyOf(name string) { s.failAppliedOf.Store(&name) }
+
+// appliedFault reports whether Update n, about to publish under the
+// MemStore's writer lock, answers errFault instead (failAfterApply,
+// failAfterApplyOf), grouped or not.
+func (s *faultStore) appliedFault(n int) bool {
+	return s.failApplied.Swap(false) || s.failAppliedIn.CompareAndSwap(int64(n), 0)
+}
 
 // group makes concurrent Updates share one commit, collected for delay.
 func (s *faultStore) group(delay time.Duration) {
@@ -145,6 +167,14 @@ func (s *faultStore) reRun(on bool) { s.reRuns.Store(on) }
 
 // errRolledBack ends a re-run's discarded first run.
 var errRolledBack = errors.New("faultstore: first run rolled back")
+
+// onRead sets the hook every single-call read runs once recorded, with its
+// name; nil removes it.
+func (s *faultStore) onRead(f func(name string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onSingleRead = f
+}
 
 // onUpdate sets the hook every Update runs as it starts, with its ordinal.
 func (s *faultStore) onUpdate(f func(ctx context.Context, n int)) {
@@ -186,6 +216,26 @@ func (s *faultStore) committed() []commitRecord {
 	return slices.Clone(s.commits)
 }
 
+// countUpdateCalls is the names of the calls inside the last Update that
+// read a user by name, a password attempt's count Update, without the
+// Update itself; nil when no Update read one.
+func countUpdateCalls(s *faultStore) []string {
+	calls := s.recorded()
+	n := 0
+	for _, c := range calls {
+		if c.name == "UserByUsername" && c.update != 0 {
+			n = c.update
+		}
+	}
+	var names []string
+	for _, c := range calls {
+		if n != 0 && c.update == n && c.name != "Update" {
+			names = append(names, c.name)
+		}
+	}
+	return names
+}
+
 // resetRecord drops the recorded calls and commits.
 func (s *faultStore) resetRecord() {
 	s.mu.Lock()
@@ -205,6 +255,12 @@ func (s *faultStore) read(ctx context.Context, update int, name, arg string) {
 
 func (s *faultStore) readCall(c storeCall) {
 	s.record(c)
+	s.mu.Lock()
+	hook := s.onSingleRead
+	s.mu.Unlock()
+	if hook != nil && c.update == 0 {
+		hook(c.name)
+	}
 	if d := time.Duration(s.readDelay.Load()); c.update == 0 && d > 0 {
 		time.Sleep(d) // the sleeping-single-call store: a check outside Update loses its race
 	}
@@ -225,6 +281,9 @@ func (s *faultStore) write(ctx context.Context, update int, name, arg string) er
 
 func (s *faultStore) writeCall(c storeCall) error {
 	s.record(c)
+	if of := s.failAppliedOf.Load(); c.update != 0 && of != nil && *of == c.name && s.failAppliedOf.CompareAndSwap(of, nil) {
+		s.failAppliedIn.Store(int64(c.update))
+	}
 	if r := s.refuseNamed.Load(); r != nil && r.name == c.name && s.refuseNamed.CompareAndSwap(r, nil) {
 		return r.err
 	}
@@ -282,7 +341,8 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 			return err
 		}
 	}
-	err := s.mem.Update(ctx, func(tx account.Tx) error { return s.run(fn, tx, n) })
+	var faulted bool
+	err := s.mem.Update(ctx, func(tx account.Tx) error { return s.run(fn, tx, n, &faulted) })
 	if err != nil {
 		return err
 	}
@@ -291,7 +351,7 @@ func (s *faultStore) Update(ctx context.Context, fn func(account.Tx) error) erro
 	if d := time.Duration(s.publishDelay.Load()); d > 0 {
 		time.Sleep(d) // a durable medium's publish
 	}
-	if s.failApplied.Swap(false) {
+	if faulted {
 		return errFault
 	}
 	return nil
@@ -305,10 +365,11 @@ type batch struct {
 }
 
 type groupedCall struct {
-	ctx context.Context
-	fn  func(account.Tx) error
-	err error
-	n   int
+	ctx     context.Context
+	fn      func(account.Tx) error
+	err     error
+	n       int
+	faulted bool // it takes the armed after-apply fault
 }
 
 // grouped joins the open batch, or opens one and, once groupSize calls
@@ -348,6 +409,9 @@ func (s *faultStore) grouped(ctx context.Context, n int, fn func(account.Tx) err
 	return c.err
 }
 
+// runBatch commits calls as one Update; when one fails, it runs that one
+// alone and the rest again. A committed call that took the after-apply
+// fault answers errFault.
 func (s *faultStore) runBatch(calls []*groupedCall) {
 	for len(calls) > 0 {
 		failed := -1
@@ -362,20 +426,29 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 				pending = append(pending, ft.descopes...)
 			}
 			s.applyDescopes(pending)
+			for _, c := range calls {
+				c.faulted = s.appliedFault(c.n)
+			}
 			return nil
 		})
 		if err == nil {
 			s.published.Add(1)
 			for _, c := range calls {
 				s.commit(c.ctx)
+				if c.faulted {
+					c.err = errFault
+				}
 			}
 			return
 		}
 		c := calls[failed]
-		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n) })
+		c.err = s.mem.Update(c.ctx, func(tx account.Tx) error { return s.run(c.fn, tx, c.n, &c.faulted) })
 		if c.err == nil {
 			s.published.Add(1)
 			s.commit(c.ctx)
+			if c.faulted {
+				c.err = errFault
+			}
 		}
 		calls = slices.Delete(slices.Clone(calls), failed, failed+1)
 	}
@@ -383,13 +456,19 @@ func (s *faultStore) runBatch(calls []*groupedCall) {
 
 // run is one Update callback on the MemStore's tx: fn, then the de-scopes
 // fn made, applied while the MemStore still holds its writer lock, so the
-// next Update reads them and a failed fn applies none.
-func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int) error {
+// next Update reads them and a failed fn applies none. Under the same lock
+// it sets faulted when this Update takes the armed after-apply fault, so
+// the fault goes to the first Update to publish.
+func (s *faultStore) run(fn func(account.Tx) error, tx account.Tx, n int, faulted *bool) error {
 	ft := &faultTx{inner: tx, s: s, update: n}
 	if err := fn(ft); err != nil {
 		return err
 	}
+	if s.panicStaged.CompareAndSwap(true, false) {
+		panic(errFault)
+	}
 	s.applyDescopes(ft.descopes)
+	*faulted = s.appliedFault(n)
 	return nil
 }
 
@@ -642,6 +721,17 @@ func (t *faultTx) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.K
 	return k, found, err
 }
 
+func (t *faultTx) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	if err := t.s.refusableRead(ctx, t.update, "APIKeyByID"); err != nil {
+		return nil, false, err
+	}
+	k, found, err := t.inner.APIKeyByID(ctx, id)
+	if found {
+		t.s.scrub(k)
+	}
+	return k, found, err
+}
+
 func (t *faultTx) ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error) {
 	if err := t.s.refusableRead(ctx, t.update, "ListAPIKeysByUserID"); err != nil {
 		return nil, err
@@ -724,6 +814,13 @@ func (t *faultTx) DeleteOneTimeTokens(ctx context.Context, purpose access.TokenP
 	return t.inner.DeleteOneTimeTokens(ctx, purpose)
 }
 
+func (t *faultTx) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
+	if err := t.s.write(ctx, t.update, "DeleteOneTimeToken", ""); err != nil {
+		return access.OneTimeToken{}, err
+	}
+	return t.inner.DeleteOneTimeToken(ctx, id, purpose)
+}
+
 func (t *faultTx) LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	t.s.read(ctx, t.update, "LiveOneTimeTokens", "")
 	return t.inner.LiveOneTimeTokens(ctx, purposes, now)
@@ -766,7 +863,9 @@ func (t *faultTx) ListTOTP(ctx context.Context, afterUserID int64, limit int) ([
 }
 
 func (t *faultTx) RecoveryCodeByUserID(ctx context.Context, userID int64) (access.RecoveryCode, bool, error) {
-	t.s.read(ctx, t.update, "RecoveryCodeByUserID", "")
+	if err := t.s.refusableRead(ctx, t.update, "RecoveryCodeByUserID"); err != nil {
+		return access.RecoveryCode{}, false, err
+	}
 	return t.inner.RecoveryCodeByUserID(ctx, userID)
 }
 
@@ -845,10 +944,19 @@ func (t *faultTx) ListKeyAttributions(ctx context.Context) ([]access.KeyAttribut
 
 func (t *faultTx) AuthFailure(ctx context.Context, ref account.FailureRef) (account.FailureCount, bool, error) {
 	t.s.readCall(storeCall{ctx: ctx, name: "AuthFailure", arg: ref.Name, ref: ref, update: t.update})
-	return t.inner.AuthFailure(ctx, ref)
+	rec, found, err := t.inner.AuthFailure(ctx, ref)
+	if err == nil && !found && t.s.dirtyMisses.Load() {
+		rec = account.FailureCount{FailureRef: ref, Count: account.FailureCap, Locked: true, LockedAt: time.Unix(1, 0), Unreported: true}
+	}
+	return rec, found, err
 }
 
 func (t *faultTx) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	if t.update != 0 && t.s.skipUnchanged.Load() {
+		if cur, found, err := t.inner.AuthFailure(ctx, f.FailureRef); err == nil && found && cur == f {
+			return nil
+		}
+	}
 	if err := t.s.writeCall(storeCall{ctx: ctx, name: "PutAuthFailure", arg: f.Name, ref: f.FailureRef, update: t.update}); err != nil {
 		return err
 	}
@@ -948,6 +1056,101 @@ func TestFaultStore(t *testing.T) {
 		})
 		if !errors.Is(err, errFault) || stored(s, "a") {
 			t.Errorf("Update failing its second write = %v, a stored %t; want errFault and nothing stored", err, stored(s, "a"))
+		}
+	})
+	t.Run("fail_after_apply_of", func(t *testing.T) {
+		t.Parallel()
+		s := newFaultStore()
+		s.failAfterApplyOf("PutAuthFailure")
+		if err := s.Update(t.Context(), func(account.Tx) error { return nil }); err != nil {
+			t.Errorf("an Update writing nothing = %v, want nil", err)
+		}
+		if err := s.Update(t.Context(), put("a")); !errors.Is(err, errFault) || !stored(s, "a") {
+			t.Errorf("Update = %v, a stored %t; want errFault with the write published", err, stored(s, "a"))
+		}
+		if err := s.Update(t.Context(), put("b")); err != nil {
+			t.Errorf("the next Update = %v, want nil", err)
+		}
+		refused := errors.New("refused")
+		s.failAfterApplyOf("PutAuthFailure")
+		s.refuseCall("PutAuthFailure", refused)
+		if err := s.Update(t.Context(), put("c")); !errors.Is(err, refused) || stored(s, "c") {
+			t.Errorf("an Update whose write is refused = %v, c stored %t; want the refusal, nothing stored", err, stored(s, "c"))
+		}
+		if err := s.Update(t.Context(), put("d")); err != nil {
+			t.Errorf("the Update after a refused one = %v, want nil: the refused one spent the fault", err)
+		}
+	})
+	type tag struct{}
+	// putsAll runs n grouped Updates at once, Update i writing "w<i>" with i
+	// on its context, and returns their answers.
+	putsAll := func(s *faultStore, n int) []error {
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() { errs[i] = s.Update(context.WithValue(t.Context(), tag{}, i), put("w"+strconv.Itoa(i))) })
+		}
+		wg.Wait()
+		return errs
+	}
+	// putBy is the index of the Update that made s's nth PutAuthFailure.
+	putBy := func(s *faultStore, nth int) int {
+		who, puts, update := map[int]int{}, 0, 0
+		for _, c := range s.recorded() {
+			switch c.name {
+			case "Update":
+				who[c.update], _ = c.ctx.Value(tag{}).(int)
+			case "PutAuthFailure":
+				if puts++; puts == nth {
+					update = c.update
+				}
+			}
+		}
+		return who[update]
+	}
+	// faultedOnly reports whether errs holds errFault at i alone, nil
+	// elsewhere.
+	faultedOnly := func(errs []error, i int) bool {
+		for j, err := range errs {
+			if (j == i) != errors.Is(err, errFault) || (j != i && err != nil) {
+				return false
+			}
+		}
+		return true
+	}
+	t.Run("fail_after_apply_after_solo_retry", func(t *testing.T) {
+		t.Parallel()
+		s := newFaultStore()
+		s.groupOf(3)
+		s.failCallNth("PutAuthFailure", 2)
+		s.failAfterApply()
+		errs := putsAll(s, 3)
+		if solo := putBy(s, 2); !faultedOnly(errs, solo) {
+			t.Errorf("answers %v; want errFault only for Update %d, retried alone, which committed first", errs, solo)
+		}
+		if s.published.Load() != 2 || !stored(s, "w0") || !stored(s, "w1") || !stored(s, "w2") {
+			t.Errorf("%d commits; want the solo retry and the rest, every write stored", s.published.Load())
+		}
+	})
+	t.Run("fail_after_apply_grouped", func(t *testing.T) {
+		t.Parallel()
+		for _, arm := range []struct {
+			name string
+			arm  func(*faultStore)
+		}{
+			{"any", (*faultStore).failAfterApply},
+			{"of", func(s *faultStore) { s.failAfterApplyOf("PutAuthFailure") }},
+		} {
+			s := newFaultStore()
+			s.groupOf(2)
+			arm.arm(s)
+			errs := putsAll(s, 2)
+			if first := putBy(s, 1); !faultedOnly(errs, first) {
+				t.Errorf("%s: grouped answers = %v; want errFault only for Update %d, whose write ran first", arm.name, errs, first)
+			}
+			if !stored(s, "w0") || !stored(s, "w1") || s.published.Load() != 1 {
+				t.Errorf("%s: w0 %t, w1 %t, %d commits; want both published in one commit", arm.name, stored(s, "w0"), stored(s, "w1"), s.published.Load())
+			}
 		}
 	})
 	t.Run("fail_after_apply", func(t *testing.T) {
@@ -1075,7 +1278,11 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err != nil || !found {
 			t.Fatalf("APIKeyByHash = %v, %v", found, err)
 		}
-		return [][]string{byUser[0].Scopes, all[0].Scopes, byHash.Scopes}
+		byID, found, err := tx.APIKeyByID(t.Context(), key.ID)
+		if err != nil || !found {
+			t.Fatalf("APIKeyByID = %v, %v", found, err)
+		}
+		return [][]string{byUser[0].Scopes, all[0].Scopes, byHash.Scopes, byID.Scopes}
 	}
 	has := func(views [][]string, scope string) []bool {
 		out := make([]bool, len(views))
@@ -1106,7 +1313,7 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatalf("descope = %v", err)
 		}
-		if !slices.Equal(got, []bool{true, true, true}) {
+		if !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the Update serialized before the de-scope read the scope as %v, want it in every view", got)
 		}
 		var after []bool
@@ -1116,10 +1323,10 @@ func TestFaultStoreDescope(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("Update = %v", err)
 		}
-		if !slices.Equal(after, []bool{false, false, false}) {
+		if !slices.Equal(after, []bool{false, false, false, false}) {
 			t.Errorf("the Update serialized after the de-scope read the scope as %v, want it in no view", after)
 		}
-		if got := has(scopesIn(t, s, key), "read"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s, key), "read"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the scope left in place reads as %v, want it in every view", got)
 		}
 	})
@@ -1130,23 +1337,23 @@ func TestFaultStoreDescope(t *testing.T) {
 		if err := s.descope(t.Context(), key.ID, "create_keys"); !errors.Is(err, errFault) {
 			t.Fatalf("failing descope = %v, want errFault", err)
 		}
-		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("after a failed de-scope the scope reads as %v, want it in every view", got)
 		}
 	})
 	t.Run("single_calls_follow_commit", func(t *testing.T) {
 		t.Parallel()
 		s, key := setup(t)
-		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Fatalf("before the de-scope the single calls read %v, want the scope in every view", got)
 		}
 		if err := s.descope(t.Context(), key.ID, "create_keys"); err != nil {
 			t.Fatalf("descope = %v", err)
 		}
-		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{false, false, false}) {
+		if got := has(scopesIn(t, s, key), "create_keys"); !slices.Equal(got, []bool{false, false, false, false}) {
 			t.Errorf("after the de-scope the single calls read %v, want the scope in no view", got)
 		}
-		if got := has(scopesIn(t, s.mem, key), "create_keys"); !slices.Equal(got, []bool{true, true, true}) {
+		if got := has(scopesIn(t, s.mem, key), "create_keys"); !slices.Equal(got, []bool{true, true, true, true}) {
 			t.Errorf("the MemStore row reads %v, want the overlay to leave it unchanged", got)
 		}
 	})

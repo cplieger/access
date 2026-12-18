@@ -111,9 +111,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	created := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 	user := &access.User{
 		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, Owner: true,
-		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created,
+		OIDC: access.OIDCIdentity{Issuer: testIssuer, Subject: "s"}, CreatedAt: created, UpdatedAt: created.Add(time.Minute), Email: "alice@example.com",
 	}
-	wantUser := UserView{ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true, CreatedAt: created}
+	wantUser := UserView{
+		ID: 7, Username: "alice", DisplayName: "Alice", Email: "alice@example.com", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
+		CreatedAt: created, UpdatedAt: created.Add(time.Minute),
+	}
 	// unsetByDesign is the admin list's extras, and the KeyView fields one key
 	// state cannot both set: a used key has no live previous secret.
 	unsetByDesign := []string{
@@ -126,7 +129,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{Method: access.MethodPasskey, Trusted: true},
 		},
 		PasskeyCount: 2, HasPassword: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
-		SecondFactorHeld: true, PasswordStepUp: true, RecoveryCode: true,
+		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: account.TOTPState{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
 	wantMethods := MethodsView{
@@ -135,7 +138,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{Method: access.MethodPasskey, Trusted: true},
 		},
 		PasskeyCount: 2, Password: true, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
-		SecondFactorHeld: true, PasswordStepUp: true, RecoveryCode: true,
+		SecondFactorHeld: true, RecoveryCode: true, StepUp: []access.Method{access.MethodPassword},
 		TOTP: TOTPView{Since: created, Enrolled: true, Usable: true, Removable: true},
 	}
 	at := func(h int) time.Time { return created.Add(time.Duration(h) * time.Hour) }
@@ -156,11 +159,12 @@ func TestViewsCarryEveryField(t *testing.T) {
 	wantListed.KeyLineage = []int64{3, 5}
 	passkey := account.Passkey{Credential: access.PasskeyCredential{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
-		BackupEligible: true, BackupState: true, CloneWarning: true,
+		BackupEligible: true, BackupState: true, CloneWarning: true, Transport: "usb,nfc", Attachment: access.AttachmentCrossPlatform,
 	}, Removable: true}
 	wantPasskey := PasskeyView{
 		ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: at(1), LastUsedAt: at(2),
 		BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
+		Transports: []string{"usb", "nfc"}, Attachment: access.AttachmentCrossPlatform,
 	}
 	session := access.Session{
 		ID: "sess", Label: "laptop", UserAgent: "Firefox", LastIP: "192.0.2.1", AuthMethod: access.MethodPasskey,
@@ -188,17 +192,17 @@ func TestViewsCarryEveryField(t *testing.T) {
 	}
 	wantKey := KeyView{
 		ID: 5, UserID: 7, Username: "alice", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
-		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3,
+		CreatedAt: at(1), ExpiresAt: at(4), LastUsedAt: at(2), ParentKeyID: 3, LineageIDs: []int64{3, 5},
 	}
 	rotated := key
 	rotated.LastUsedAt = time.Time{}
 	wantRotated := wantKey
 	wantRotated.LastUsedAt, wantRotated.PreviousUntil = time.Time{}, at(5)
 	token := account.ListedToken{IssuerLineage: []int64{3, 5}, Token: access.OneTimeToken{
-		Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, CreatedAt: at(1), ExpiresAt: at(5),
 	}}
 	wantToken := TokenView{
-		Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, IssuerLineage: []int64{3, 5},
+		ID: "0123456789abcdef0123456789abcdef", Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol", IssuedByKey: 5, IssuerLineage: []int64{3, 5},
 		CreatedAt: at(1), ExpiresAt: at(5),
 	}
 	logPage := account.LogPage{
@@ -231,7 +235,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 		{name: "StateResponse", got: stateResponse(&state), want: wantState},
 		{name: "Pending", got: *pendingView(&account.Pending{Ticket: access.NewSecret("ticket"), Next: account.NextEnrol, Methods: []access.Method{access.MethodTOTP}, Recovered: true}), want: Pending{Ticket: "ticket", Next: account.NextEnrol, Methods: []PendingMethod{PendingTOTP}, Recovered: true}},
 		{name: "UserView", got: userView(user), want: wantUser},
-		{name: "MethodsView", got: methodsView(methods), want: wantMethods},
+		{name: "MethodsView", got: methodsView(&methods), want: wantMethods},
 		{name: "MeResponse", got: meResponse(&me), want: wantMe},
 		{name: "SignedInResponse", got: signedInResponse(account.SignedIn{User: user, Session: access.Session{ID: "sess"}, RecoveryCode: access.NewSecret("ABCD-EFGH-JKMN-PQRS"), CloneWarning: true}), want: wantSignedIn},
 		{name: "ListedUserView", got: listedUserView(&listed), want: wantListed},
@@ -264,14 +268,17 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Methods{PasswordLogin: true}, MethodsView{PasswordLogin: true}, "password_login"},
 			{account.Methods{PasskeyCount: 3}, MethodsView{PasskeyCount: 3}, "passkey_count"},
 			{account.Methods{SecondFactorHeld: true}, MethodsView{SecondFactorHeld: true}, "second_factor_held"},
-			{account.Methods{PasswordStepUp: true}, MethodsView{PasswordStepUp: true}, "password_step_up"},
+			{account.Methods{StepUp: []access.Method{access.MethodPasskey}}, MethodsView{StepUp: []access.Method{access.MethodPasskey}}, "step_up"},
 			{account.Methods{RecoveryCode: true}, MethodsView{RecoveryCode: true}, "recovery_code"},
 			{account.Methods{TOTP: account.TOTPState{Enrolled: true}}, MethodsView{TOTP: TOTPView{Enrolled: true}}, "totp_enrolled"},
 			{account.Methods{TOTP: account.TOTPState{Usable: true}}, MethodsView{TOTP: TOTPView{Usable: true}}, "totp_usable"},
 			{account.Methods{TOTP: account.TOTPState{Removable: true}}, MethodsView{TOTP: TOTPView{Removable: true}}, "totp_removable"},
 		} {
 			tc.want.Locks = []MethodLockView{}
-			if got := methodsView(tc.in); !reflect.DeepEqual(got, tc.want) {
+			if tc.want.StepUp == nil {
+				tc.want.StepUp = []access.Method{}
+			}
+			if got := methodsView(&tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("%s: view %+v, want %+v", tc.name, got, tc.want)
 			}
 		}
@@ -287,7 +294,7 @@ func TestViewsCarryEveryField(t *testing.T) {
 			{account.Passkey{Credential: access.PasskeyCredential{CloneWarning: true}}, PasskeyView{CloneWarning: true}, "clone_warning"},
 			{account.Passkey{Removable: true}, PasskeyView{Removable: true}, "removable"},
 		} {
-			if got := passkeyView(&tc.in); got != tc.want {
+			if got := passkeyView(&tc.in); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("%s: view %+v, want %+v", tc.name, got, tc.want)
 			}
 		}

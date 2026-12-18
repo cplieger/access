@@ -433,6 +433,10 @@ func (f *faultStore) APIKeyByHash(ctx context.Context, h access.Hash) (*access.K
 	return f.view().APIKeyByHash(ctx, h)
 }
 
+func (f *faultStore) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	return f.view().APIKeyByID(ctx, id)
+}
+
 func (f *faultStore) ListAPIKeysByUserID(ctx context.Context, id int64) ([]access.Key, error) {
 	return f.view().ListAPIKeysByUserID(ctx, id)
 }
@@ -484,6 +488,12 @@ func (f *faultStore) DeleteOneTimeTokens(ctx context.Context, p access.TokenPurp
 	var n int
 	err := f.commit(func(tx *memTx) (err error) { n, err = tx.DeleteOneTimeTokens(ctx, p); return err })
 	return n, err
+}
+
+func (f *faultStore) DeleteOneTimeToken(ctx context.Context, id string, p access.TokenPurpose) (access.OneTimeToken, error) {
+	var tok access.OneTimeToken
+	err := f.commit(func(tx *memTx) (err error) { tok, err = tx.DeleteOneTimeToken(ctx, id, p); return err })
+	return tok, err
 }
 
 func (f *faultStore) LiveOneTimeTokens(ctx context.Context, ps []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {

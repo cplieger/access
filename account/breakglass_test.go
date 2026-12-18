@@ -93,16 +93,16 @@ func TestOwnerKeepsBreakGlass(t *testing.T) {
 			return err
 		}},
 		{name: "remove_totp_with_no_code", holds: all, refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		}},
 		{name: "remove_totp_keeping_a_code", holds: append([]access.Method{access.MethodRecoveryCode}, all...), remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		}},
 		{name: "host_second_factor_reset", holds: append([]access.Method{access.MethodRecoveryCode}, all...), refusedOn: true, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
 			return f.svc.ResetSecondFactor(t.Context(), socket, h.u.ID)
 		}},
 		{name: "remove_passkey", holds: all, remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
-			return f.svc.RemovePasskey(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), h.passkey, account.ProofCode(codeNow(h.secret)))
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), h.passkey, account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		}},
 		{name: "host_unlink", holds: append([]access.Method{access.MethodOIDC}, all...), remove: func(t *testing.T, f *sfFixture, h heldAccount) error {
 			return f.svc.AdminUnlinkOIDC(t.Context(), socket, h.u.ID)
@@ -241,7 +241,7 @@ func TestOwnerLackingPathMayAddCredentials(t *testing.T) {
 			t.Fatalf("RemovePassword of an owner already lacking the path = %v, want it removed", err)
 		}
 		pr = f.sessionPrincipal(t, h.u, time.Now())
-		err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.SecondFactorProof{})
+		err := f.svc.RemovePasskey(t.Context(), clientAt(1), pr, h.passkey, account.Removal{})
 		if !errors.Is(err, account.ErrLastMethod) || errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
 			t.Errorf("RemovePasskey of the last method = %v, want ErrLastMethod alone", err)
 		}
@@ -311,32 +311,32 @@ func TestCheckRulesKeepsBreakGlass(t *testing.T) {
 		}
 		return ""
 	}
-	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while the owner holds no second factor usable at an IP address = %v, want a RulesError on RequireSecondFactor", err)
 	}
 	off := secondFactorRule(false)
 	off.DisablePasswordLogin = true
-	if err := f.svc.CheckRules(t.Context(), off); field(err) != "DisablePasswordLogin" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, off); field(err) != "DisablePasswordLogin" {
 		t.Errorf("turning password sign-in off = %v, want a RulesError on DisablePasswordLogin", err)
 	}
 	sealTOTP(t, f.mem, f.sealer, root.u)
-	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); err != nil {
 		t.Errorf("turning the rule on once the owner holds TOTP = %v, want nil", err)
 	}
 	f.set(secondFactorRule(true))
 	noTOTP := secondFactorRule(true)
 	noTOTP.DisableTOTP = true
-	if err := f.svc.CheckRules(t.Context(), noTOTP); field(err) != "DisableTOTP" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, noTOTP); field(err) != "DisableTOTP" {
 		t.Errorf("turning TOTP off under the rule = %v, want a RulesError on DisableTOTP", err)
 	}
 	storeHolding(t, f, "pk", true, access.MethodPasskey)
 	other := secondFactorRule(true)
 	other.MaxSessionsPerUser = 3
-	if err := f.svc.CheckRules(t.Context(), other); err != nil {
+	if err := f.svc.CheckRules(t.Context(), f.mem, other); err != nil {
 		t.Errorf("an unrelated save while an owner already lacks the path = %v, want nil", err)
 	}
 	f.set(secondFactorRule(false))
-	if err := f.svc.CheckRules(t.Context(), secondFactorRule(true)); field(err) != "RequireSecondFactor" {
+	if err := f.svc.CheckRules(t.Context(), f.mem, secondFactorRule(true)); field(err) != "RequireSecondFactor" {
 		t.Errorf("turning the rule on while another owner is passkey-only = %v, want a RulesError on RequireSecondFactor", err)
 	}
 }
@@ -371,7 +371,7 @@ func TestBreakGlassDecidedInTheCommit(t *testing.T) {
 				t.Errorf("DeleteRecoveryCode: %v", err)
 			}
 		}
-		err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.ProofCode(codeNow(h.secret)))
+		err := f.svc.RemoveTOTP(t.Context(), clientAt(1), f.sessionPrincipal(t, h.u, time.Now()), account.Removal{Proof: account.ProofCode(codeNow(h.secret))})
 		if !errors.Is(err, account.ErrOwnerNeedsBreakGlass) {
 			t.Errorf("RemoveTOTP once the recovery code went during it = %v, want ErrOwnerNeedsBreakGlass", err)
 		}
@@ -399,7 +399,7 @@ func TestOwnerTOTPRemovableReadsBreakGlass(t *testing.T) {
 			t.Parallel()
 			f := newSF(t, secondFactorRule(true), pwOptions{})
 			h := storeHolding(t, f, "root", true, tc.holds...)
-			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, h.u, time.Now()))
+			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, h.u, time.Now()))
 			if err != nil || me.Methods.TOTP.Removable != tc.want {
 				t.Errorf("Me().Methods.TOTP.Removable = %t, %v; want %t", me.Methods.TOTP.Removable, err, tc.want)
 			}

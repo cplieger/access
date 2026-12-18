@@ -20,7 +20,7 @@ func (s *Service) ResetSecondFactor(ctx context.Context, a Actor, userID int64) 
 	if err != nil {
 		return err
 	}
-	if oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
+	if _, oobErr := outOfBandOnly(OpResetSecondFactor, a); oobErr != nil {
 		return oobErr
 	}
 	err = s.change(ctx, by(a), func(tx Tx, j *journal) error { return s.resetIn(ctx, tx, j, r, a, userID) })
@@ -71,7 +71,7 @@ func (s *Service) deleteSecondFactorIn(ctx context.Context, tx Tx, u *access.Use
 	if err := tx.DeleteRecoveryCode(ctx, u.ID); err != nil {
 		return err
 	}
-	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode})
+	return tx.DeleteAuthFailures(ctx, failureName(s.failureMAC(), u.ID, u.Username), []access.Method{access.MethodTOTP, access.MethodRecoveryCode})
 }
 
 // secondFactorStoredIn reports whether userID holds a TOTP record or a

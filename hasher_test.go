@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -181,7 +182,7 @@ func TestHasherNeedsRehash(t *testing.T) {
 			t.Parallel()
 			params := base
 			tc.change(&params)
-			other := mustHasher(t, HasherConfig{Params: params})
+			other := mustHasher(t, HasherConfig{Params: params, Previous: []Argon2Params{base}})
 			if !other.NeedsRehash(hash) {
 				t.Errorf("NeedsRehash under a different %s = false, want true", tc.name)
 			}
@@ -219,15 +220,39 @@ func TestNewHasher(t *testing.T) {
 			t.Errorf("err = %v, want ErrHashBudgetTooSmall", err)
 		}
 	})
-	t.Run("budget of exactly the cost runs one at a time", func(t *testing.T) {
+	t.Run("budget of one verification is too small", func(t *testing.T) {
 		t.Parallel()
-		h := mustHasher(t, HasherConfig{Budget: mustBudget(t, defaultCost), Wait: busyWait})
+		for _, bytes := range []int64{defaultCost, 2*defaultCost - 1} {
+			if _, err := NewHasher(HasherConfig{Budget: mustBudget(t, bytes)}); !errors.Is(err, ErrHashBudgetTooSmall) {
+				t.Errorf("budget of %d bytes: err = %v, want ErrHashBudgetTooSmall", bytes, err)
+			}
+		}
+	})
+	t.Run("a larger hasher refuses a shared budget it would leave without room", func(t *testing.T) {
+		t.Parallel()
+		budget := mustBudget(t, 4*defaultCost)
+		h := mustHasher(t, HasherConfig{Budget: budget, Wait: busyWait})
+		large := DefaultArgon2Params()
+		large.Memory *= 3
+		if _, err := NewHasher(HasherConfig{Params: large, Budget: budget}); !errors.Is(err, ErrHashBudgetTooSmall) {
+			t.Errorf("a hasher of three shares on a four-share budget: err = %v, want ErrHashBudgetTooSmall", err)
+		}
+		releaseAll(reserveAnonymousN(t, h, 3))
+	})
+	t.Run("budget of exactly two verifications runs one anonymous and one other", func(t *testing.T) {
+		t.Parallel()
+		h := mustHasher(t, HasherConfig{Budget: mustBudget(t, 2*defaultCost), Wait: busyWait})
+		anon := reserveAnonymousN(t, h, 1)
+		if _, err := h.ReserveAnonymous(t.Context()); !errors.Is(err, ErrHashBusy) {
+			t.Errorf("second anonymous permit: err = %v, want ErrHashBusy", err)
+		}
 		permits := reserveN(t, h, 1)
 		if _, err := h.Reserve(t.Context()); !errors.Is(err, ErrHashBusy) {
-			t.Errorf("second Reserve: err = %v, want ErrHashBusy", err)
+			t.Errorf("third permit: err = %v, want ErrHashBusy", err)
 		}
 		releaseAll(permits)
-		releaseAll(reserveN(t, h, 1))
+		releaseAll(anon)
+		releaseAll(reserveN(t, h, 2))
 		hash, err := h.Hash(t.Context(), "correct horse")
 		if err != nil {
 			t.Fatalf("Hash: %v", err)
@@ -273,6 +298,61 @@ func TestNewHasher(t *testing.T) {
 		t.Parallel()
 		if _, err := NewHasher(HasherConfig{Params: Argon2Params{Memory: 1024, Iterations: 38, Parallelism: 1, SaltLength: 16, KeyLength: 32}}); err == nil {
 			t.Error("NewHasher(m=1024) succeeded, want an error")
+		}
+	})
+	t.Run("previous sets", func(t *testing.T) {
+		t.Parallel()
+		older := Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+		oldest := Argon2Params{Memory: 9216, Iterations: 4, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+		for _, tc := range []struct {
+			name     string
+			previous []Argon2Params
+		}{
+			{"an invalid set", []Argon2Params{{Memory: 1024, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}}},
+			{"the current set", []Argon2Params{DefaultArgon2Params()}},
+			{"a repeated set", []Argon2Params{older, older}},
+			{"three sets", []Argon2Params{older, oldest, {Memory: 7168, Iterations: 5, Parallelism: 1, SaltLength: 16, KeyLength: 32}}},
+		} {
+			if _, err := NewHasher(HasherConfig{Previous: tc.previous}); err == nil {
+				t.Errorf("NewHasher(Previous: %s) succeeded, want an error", tc.name)
+			}
+		}
+		if _, err := NewHasher(HasherConfig{Previous: []Argon2Params{older, oldest}}); err != nil {
+			t.Errorf("NewHasher(two valid previous sets) = %v, want a hasher", err)
+		}
+	})
+	t.Run("budget one byte below a costlier previous set", func(t *testing.T) {
+		t.Parallel()
+		costly := DefaultArgon2Params()
+		costly.Memory *= 2
+		_, err := NewHasher(HasherConfig{Previous: []Argon2Params{costly}, Budget: mustBudget(t, HashCost(costly)-1)})
+		if !errors.Is(err, ErrHashBudgetTooSmall) {
+			t.Errorf("err = %v, want ErrHashBudgetTooSmall", err)
+		}
+	})
+	t.Run("a verification holds the largest share, a hash the current one", func(t *testing.T) {
+		t.Parallel()
+		costly := DefaultArgon2Params()
+		costly.Memory *= 2
+		h := mustHasher(t, HasherConfig{Previous: []Argon2Params{costly}, Budget: mustBudget(t, 2*HashCost(costly)+defaultCost), Wait: busyWait})
+		permits := reserveN(t, h, 2)
+		defer releaseAll(permits)
+		if _, err := h.Reserve(t.Context()); !errors.Is(err, ErrHashBusy) {
+			t.Errorf("third Reserve: err = %v, want ErrHashBusy", err)
+		}
+		if _, err := h.Hash(t.Context(), "pw"); err != nil {
+			t.Errorf("Hash beside a held verification = %v, want the current set's share free", err)
+		}
+	})
+	t.Run("default budget holds four of the largest share", func(t *testing.T) {
+		t.Parallel()
+		costly := DefaultArgon2Params()
+		costly.Memory *= 2
+		h := mustHasher(t, HasherConfig{Previous: []Argon2Params{costly}, Wait: busyWait})
+		permits := reserveN(t, h, 4)
+		defer releaseAll(permits)
+		if _, err := h.Reserve(t.Context()); !errors.Is(err, ErrHashBusy) {
+			t.Errorf("fifth Reserve on the default budget: err = %v, want ErrHashBusy", err)
 		}
 	})
 }
@@ -336,7 +416,7 @@ func TestHasherBurstNeverExceedsCapacity(t *testing.T) {
 func TestSharedBudgetAcrossHashers(t *testing.T) {
 	t.Parallel()
 	costly := Argon2Params{Memory: 38912, Iterations: 2, Parallelism: 1, SaltLength: 16, KeyLength: 32}
-	budget := mustBudget(t, 3*defaultCost)
+	budget := mustBudget(t, 4*defaultCost)
 	var c deriveCounter
 	h1 := mustHasher(t, HasherConfig{Budget: budget, Wait: time.Minute})
 	h2 := mustHasher(t, HasherConfig{Params: costly, Budget: budget, Wait: time.Minute})
@@ -404,14 +484,19 @@ func TestReservePermitLifecycle(t *testing.T) {
 	})
 }
 
-// TestPermitCostlierStoredHash: every verification derives under the one
-// share Reserve took (RFC 9106 §3.2 step 2: a derivation allocates its m KiB),
-// so a stored hash costlier than the hasher's parameters derives once at them
-// and is refused, whatever the rest of the budget holds.
-func TestPermitCostlierStoredHash(t *testing.T) {
+// TestPermitUnlistedStoredHash: a stored hash made with parameters the
+// hasher does not run, cheaper or costlier, derives once at the hasher's
+// parameters under the share Reserve took and is refused, even for the right
+// password, whatever the rest of the budget holds. At its own parameters its
+// time would tell it apart (RFC 9106 §3.1: a derivation's work follows m, t
+// and p; app security standard 1.7).
+func TestPermitUnlistedStoredHash(t *testing.T) {
 	t.Parallel()
 	costly := DefaultArgon2Params()
 	costly.Memory *= 2
+	cheaper := Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+	slower := DefaultArgon2Params()
+	slower.Iterations = 3
 	overCapacity := phcParams{
 		params: Argon2Params{Memory: 131072, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32},
 		salt:   make([]byte, 16),
@@ -421,6 +506,8 @@ func TestPermitCostlierStoredHash(t *testing.T) {
 		stored Hash
 		name   string
 	}{
+		{name: "less_memory", stored: mustHash(t, mustHasher(t, HasherConfig{Params: cheaper}), "pw")},
+		{name: "same_memory_more_iterations", stored: mustHash(t, mustHasher(t, HasherConfig{Params: slower}), "pw")},
 		{name: "twice_the_memory", stored: mustHash(t, mustHasher(t, HasherConfig{Params: costly}), "pw")},
 		{name: "above_the_whole_budget", stored: NewHash(overCapacity.format())},
 	} {
@@ -487,6 +574,55 @@ func TestPermitHoldsItsShare(t *testing.T) {
 				t.Errorf("while deriving, the rest of the budget was free = %v and more was free = %v, want true and false: the permit holds exactly HashCost(params)", free, more)
 			}
 			releaseAll(reserveN(t, h, 4))
+		})
+	}
+}
+
+// TestVerifyScheduleAcrossProfiles: a Hasher with Previous sets derives at
+// Params, then at each of them in order, on every Verify, whatever the
+// stored hash holds, and verifies only a hash of a set it runs. An account
+// whose hash predates a change of parameters, an unknown name and a refused
+// attempt then do the same work (RFC 9106 §3.1: a derivation's work follows
+// m, t and p; app security standard 1.7; OWASP Password Storage Cheat Sheet,
+// "Upgrading the Work Factor").
+func TestVerifyScheduleAcrossProfiles(t *testing.T) {
+	t.Parallel()
+	older := Argon2Params{Memory: 12288, Iterations: 3, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+	costlier := Argon2Params{Memory: 47104, Iterations: 1, Parallelism: 1, SaltLength: 32, KeyLength: 64}
+	unlisted := Argon2Params{Memory: 9216, Iterations: 4, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+	schedule := []Argon2Params{DefaultArgon2Params(), older, costlier}
+	budget := mustBudget(t, 4*HashCost(costlier))
+	at := func(p Argon2Params) Hash {
+		return mustHash(t, mustHasher(t, HasherConfig{Params: p}), "right password")
+	}
+	current, old, costly := at(schedule[0]), at(older), at(costlier)
+	for _, tc := range []struct {
+		err             error
+		stored          Hash
+		name, password  string
+		ok, needsRehash bool
+	}{
+		{name: "current_right", stored: current, password: "right password", ok: true},
+		{name: "current_wrong", stored: current, password: "wrong password"},
+		{name: "older_right", stored: old, password: "right password", ok: true, needsRehash: true},
+		{name: "older_wrong", stored: old, password: "wrong password", needsRehash: true},
+		{name: "costlier_right", stored: costly, password: "right password", ok: true, needsRehash: true},
+		{name: "zero", stored: Hash{}, password: "right password"},
+		{name: "malformed", stored: NewHash("not-a-hash"), password: "right password"},
+		{name: "unlisted_right", stored: at(unlisted), password: "right password", err: ErrHashInvalid},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := mustHasher(t, HasherConfig{Previous: schedule[1:], Budget: budget})
+			var c deriveCounter
+			c.install(h)
+			ok, needsRehash, err := h.Verify(t.Context(), tc.password, tc.stored)
+			if ok != tc.ok || needsRehash != tc.needsRehash || !errors.Is(err, tc.err) {
+				t.Errorf("Verify = (%v, %v, %v), want (%v, %v, %v)", ok, needsRehash, err, tc.ok, tc.needsRehash, tc.err)
+			}
+			if calls, _, _ := c.snapshot(); !slices.Equal(calls, schedule) {
+				t.Errorf("derivations = %+v, want %+v", calls, schedule)
+			}
 		})
 	}
 }

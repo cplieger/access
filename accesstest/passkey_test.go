@@ -101,9 +101,13 @@ func (r *relyingParty) mustRegister(dev *accesstest.PasskeyDevice) (*access.Pass
 // login runs a discoverable login on dev.
 func (r *relyingParty) login(dev *accesstest.PasskeyDevice) (wiring.PasskeyAssertion, assertionBody, error) {
 	r.t.Helper()
-	options, ceremony, err := r.set.BeginLogin(r.origin, time.Now())
+	options, state, err := r.set.BeginLogin(r.origin, time.Now())
 	if err != nil {
 		r.t.Fatalf("BeginLogin: %v", err)
+	}
+	ceremony, err := r.set.OpenLogin(state, r.origin)
+	if err != nil {
+		r.t.Fatalf("OpenLogin: %v", err)
 	}
 	raw := dev.Assert(options)
 	a, err := r.finish(ceremony, raw)

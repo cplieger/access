@@ -34,7 +34,7 @@ func (e *env) recoveryTicket(t testing.TB, name string) string {
 // matched.
 func (e *env) recoveredTicket(t testing.TB, name string) string {
 	t.Helper()
-	out, err := e.svc.SignInWithRecoveryCode(t.Context(), account.Client{Secure: true}, access.NewSecret(e.recoveryTicket(t, name)), knownRecoveryCode)
+	out, err := e.svc.SignInWithRecoveryCode(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(e.recoveryTicket(t, name)), knownRecoveryCode)
 	if err != nil || out.Pending == nil {
 		t.Fatalf("SignInWithRecoveryCode = %v, want a recovered enrolment", err)
 	}
@@ -46,7 +46,7 @@ func (e *env) recoveredTicket(t testing.TB, name string) string {
 // secret.
 func (e *env) pendingTOTPFinish(t *testing.T, ticket string) *http.Request {
 	t.Helper()
-	got, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket))
+	got, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 	if err != nil {
 		t.Fatalf("PendingTOTPBegin: %v", err)
 	}
@@ -62,7 +62,7 @@ func (e *env) pendingTOTPFinish(t *testing.T, ticket string) *http.Request {
 // registration (a fresh device when nil), edited, after between runs.
 func (e *env) pendingPasskeyFinish(t testing.TB, ticket string, dev *accesstest.PasskeyDevice, edit func([]byte) []byte, between func()) *http.Request {
 	t.Helper()
-	pc, err := e.svc.PendingPasskeyBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket), testOriginOf(t))
+	pc, err := e.svc.PendingPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 	if err != nil {
 		t.Fatalf("PendingPasskeyBegin: %v", err)
 	}
@@ -104,7 +104,7 @@ func (p laterPolicy) Authorize(ctx context.Context, d account.Decision) error {
 // setupDraftTicket is a password setup's draft ticket under the rule.
 func (e *env) setupDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.SetupWithPassword(t.Context(), account.Client{Secure: true}, account.SetupPassword{Username: "owner", Password: access.NewSecret(testPassword)})
+	out, err := e.svc.SetupWithPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.SetupPassword{Username: "owner", Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("SetupWithPassword = %v, want a draft", err)
 	}
@@ -115,7 +115,7 @@ func (e *env) setupDraftTicket(t testing.TB) string {
 // under the rule.
 func (e *env) inviteDraftTicket(t testing.TB) string {
 	t.Helper()
-	out, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true}, account.AcceptInvite{Token: e.storedInvite(t), Password: access.NewSecret(testPassword)})
+	out, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.AcceptInvite{Token: e.storedInvite(t), Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("AcceptInvitePassword = %v, want a draft", err)
 	}
@@ -187,8 +187,8 @@ func addRecoveryStepScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, right)
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, right)
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return post(t, e, e.recoveryTicket(t, "alice"), "7K3M")
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -210,7 +210,7 @@ func addPendingTOTPScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(totpOn, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(totpOn, beginOwn)
 	out[scenarioKey{begin, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return beginOf(t, e, "not-a-ticket")
 	}}
@@ -224,7 +224,7 @@ func addPendingTOTPScenarios(out map[scenarioKey]scenario) {
 	finishOwn := func(t *testing.T, e *env) *http.Request { return e.pendingTOTPFinish(t, e.recoveredTicket(t, "alice")) }
 	finishOf := func(t *testing.T, e *env, code string) *http.Request {
 		ticket := e.recoveredTicket(t, "alice")
-		if _, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket)); err != nil {
+		if _, err := e.svc.PendingTOTPBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket)); err != nil {
 			t.Fatalf("PendingTOTPBegin: %v", err)
 		}
 		return e.post(t, finishRoute, jsonBody(t, CodeRequest{Ticket: ticket, Code: code}))
@@ -239,8 +239,8 @@ func addPendingTOTPScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = closing(totpOn, finishOwn)
-	out[scenarioKey{finishRoute, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = closing(totpOn, finishOwn)
+	out[scenarioKey{finishRoute, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return finishOf(t, e, "12345")
 	}}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -271,7 +271,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(opts, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(opts, beginOwn)
 	out[scenarioKey{begin, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
 		return beginOf(t, e, "not-a-ticket")
 	}}
@@ -281,7 +281,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 		return r
 	}}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
-		return fromOrigin(beginOwn(t, e), evilOrigin)
+		return atPage(beginOwn(t, e), evilOrigin)
 	}}
 
 	// finishOwn is alice's recovered enrolment finish with dev's
@@ -307,7 +307,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 	}
 	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(opts, trustLimits), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
 	out[scenarioKey{finishRoute, access.CodeBusy}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.holdBudget(t) })}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
 		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
 	})}
@@ -318,7 +318,7 @@ func addPendingPasskeyScenarios(out map[scenarioKey]scenario) {
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: opts, arrange: finishOwn(nil, nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
 		r := finishOwn(nil, nil, nil)(t, e)
-		r.Header.Set(ceremonyHeader, "not-a-ceremony")
+		r.Header.Set(CeremonyHeader, "not-a-ceremony")
 		return r
 	}}
 	out[scenarioKey{finishRoute, access.CodeNotDiscoverable}] = scenario{opts: opts, arrange: finishOwn(nil, func(t *testing.T, b []byte) []byte { return notDiscoverable(t, b) }, nil)}

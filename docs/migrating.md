@@ -1,6 +1,273 @@
 # Upgrading between dev releases
 
+To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
+
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
+
+## The browser client owns its transport, and every route follows one contract
+
+This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
+
+### 1. Read the fleet's transport codes
+
+`auth_bad_request`, `auth_body_too_large`, `auth_not_found`, `auth_method_not_allowed` and `auth_rate_limited` are gone. Match the code each reason or refusal now answers:
+
+| Reason or refusal | Old code | New code |
+| --- | --- | --- |
+| `mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines | `auth_bad_request` | `auth_mixed_credentials`, with no reason |
+| `content_type` | `auth_bad_request` | `unsupported_media_type` (415) |
+| `body` (an unreadable body), `malformed_json`, `trailing_data` | `auth_bad_request` | `bad_body` |
+| `body` (a JSON value that is not an object), `unknown_field` | `auth_bad_request` | `invalid_body` |
+| a body member's name (missing, mistyped or empty), `redirect_too_long`, `ttl_too_long`, `ttl_negative`, `expiry_invalid`, `current_password_required`, `no_change`, `second_factor_proof_required`, `label_*` and `display_name_*` | `auth_bad_request` | `invalid_body` |
+| a malformed code (reason `code` or `current_code`), an unknown single sign-on mode on `authAdminSSOApply` | `auth_bad_request` | `invalid_body` |
+| `token_in_query`, a query key's name, `log_limit`, `log_kind`, `log_id`, `log_range`, an unknown mode on `authAdminSSOReadiness` | `auth_bad_request` | `bad_query` |
+| the path value (reason `id`) | `auth_bad_request` | `not_found`, with no reason |
+| a body past its cap | `auth_body_too_large` | `body_too_large` |
+| an unknown resource, a path no gate row has | `auth_not_found` | `not_found` |
+| a method the route does not serve | `auth_method_not_allowed` | `method_not_allowed` |
+| a limiter refusal | `auth_rate_limited` | `rate_limited` |
+
+- In Go, `access.CodeBadRequest` is gone: match `access.CodeMixedCredentials` for a request carrying more than one credential, and `access.CodeBadBody`, `access.CodeInvalidBody`, `access.CodeBadQuery` and `access.CodeUnsupportedMediaType` for the others. A request with two `Authorization` lines and no session cookie now answers `auth_mixed_credentials`, where it answered `auth_required`.
+- `access.CodeBodyTooLarge`, `access.CodeNotFound`, `access.CodeMethodNotAllowed` and `access.CodeRateLimited` keep their names and take the new values.
+- `access.CodeInternalError`, `internal_error` (500), joins the code table.
+
+### 2. Read `accounts_unavailable`
+
+Match `accounts_unavailable` where you matched `auth_unavailable`, and rename `access.CodeUnavailable` to `access.CodeAccountsUnavailable`. Its status, its `Retry-After` and its uncounted attempt are unchanged.
+
+### 3. Read one registration code
+
+Match `auth_registration_closed` where you matched `auth_registration_full`, and drop `access.CodeRegistrationFull`. Its reason `full` says sign-up is open but at its cap of waiting accounts; with no reason, sign-up is off.
+
+### 4. Expect a refused path value to answer `not_found`
+
+A path value outside its grammar, such as a key ID that is not a positive decimal, answers 404 `not_found` with no reason, where it answered 400 `auth_bad_request` with reason `id`.
+
+### 5. Write `fields` in your error body
+
+When `e.Fields` is not empty, write `"fields": access.FieldViews(e.Fields)` beside `code` and `reason` in your `ErrorWriter` ([HTTP handlers](configuration.md#http-handlers) has an example).
+
+### 6. Read a refused member from `fields`
+
+Read the refused member's name from `fields[].path` (`refusedFields(body)` in the browser), never from `reason`, which no longer carries a member or query key name. A mistyped, missing, unknown or `null` member answers `invalid_body` with a field for each, and a repeated query key `bad_query` with a `duplicate` field. A malformed code answers `invalid_body` with a `pattern` field at `code` or `current_code` and no reason.
+
+### 7. Send no `null` member
+
+Leave an optional member out instead of sending `null`, which answers `invalid_body` with a `malformed` field, as a `null` array element does. A key's `scopes` is required: send `[]` for none.
+
+One `invalid_body` answer names every refused member of a body: an empty password, token, ticket or attempt, a second-factor proof that sets both arms or half the passkey one, and a `setup_choice` that is not an object, is over 1 KiB or reaches a setup route with no first-owner hook, beside a mistyped member, where an answer named only one of them. A body that leaves out a member it always needs, such as `password` or an invite's `token`, answers the same `required` field before the operation runs, where the decoder passed it to the operation; the setup routes' `token`, needed only when the setup rule asks for one, is still checked by the setup. An empty `current_password` on `authPasswordRemove` answers a `required` field at `current_password` with no reason, as every empty member a request always needs does, so its `Descriptor.Codes` no longer list `current_password_required` there; `authPasswordSet` still answers it for an account that holds a password.
+
+### 8. Read a passkey finish's body type from its `Descriptor`
+
+A code generator or route census that reads `Descriptor.Request` gets `RegistrationResponseJSON` or `AuthenticationResponseJSON` on each passkey finish, where it got `nil`; generate the body from it, and drop any list of routes whose body you treated as opaque. Send each passkey finish with the headers in `Descriptor.RequestHeaders` (`X-Auth-Ceremony`, the ceremony its begin answered). Take each route's access level, codes with their reasons, path parameter types, resend class, success status and response headers from `Descriptor.Class`, `Scope`, `PersonOnly`, `Answers`, `Params`, `Resend`, `Status` and `ResponseHeaders` (or `web/testdata/wire/routes.json`) instead of a table of your own. In TypeScript, `PublicKeyCredentialJSON` is `AttestationJSON | AssertionJSON`.
+
+A passkey finish body that is not one JSON value (malformed, a repeated member, trailing data) now answers 400 `bad_body`, and one whose root is not an object 400 `invalid_body` with reason `body`, each leaving its ceremony usable, where both answered `auth_assertion_failed` or `auth_registration_failed`.
+
+### 9. Mount a named subset with `Select` or `Without`
+
+Replace a filter of `Routes()` by route name with `h.Select(names...)`, which mounts only the routes named and none a later version adds, or `h.Without(names...)`, which mounts every other route. Handle the error either returns, which names each unknown or repeated name, before you listen.
+
+Mount what either returns by path with `accesshttp.ByPath(routes)` (`mux.Handle(path, h)` for each entry) where you mounted each route at `Method+" "+Path`: your router then no longer answers a wrong method with its own 405, and access answers `method_not_allowed` with the path's `Allow`.
+
+Every route now refuses in one order, each check where the route makes it: a plain request first (on every route but `authState`, whose `Descriptor.PlainHTTP` is set), then a wrong method with 405 `method_not_allowed` and the path's `Allow`, then, on every route but a `GET`, a request from another origin with `auth_cross_origin`. Before, a wrong method from another origin answered `auth_cross_origin`.
+
+### 10. Refuse at admission with `Config.Admit`
+
+Move a wrapper that refuses requests before access's routes into `accesshttp.Config.Admit`: return an `*access.Error` with the code to answer, list every such code in `Config.AdmitCodes`, and give a code of your own a `Status` of 400 to 599 and a `Detail`. Pass the same codes as `DescriptorConfig.AdmitCodes` to `accesshttp.Descriptors`. A route census that lists each route's codes expects the declared codes and `internal_error` on every route. Keep `AdmitCodes` apart from your `account.Config.FirstOwner`'s `OwnerCodes`: `accesshttp.New` refuses a code both list. Drop `bad_request` from both lists: the fleet's request decoder answers it inside a handler that may have acted, so `accesshttp.New` refuses either declaration that lists it as a reserved code.
+
+### 11. Read an auth route's refused credential as a gate row's
+
+An `accesshttp.Config.Audit` sink that matched reason `invalid_credentials` for a credential your custom verifier refused matches `credential_invalid`, as on `gate.failure`. Expect no audit event for a 503 `accounts_unavailable` that `Authenticate` answered, an error of your verifier's that access does not map or a request whose client went away included, and alert on the ERROR and WARN lines `accesshttp.Config.Logger` now writes for them, as you do for the gate's.
+
+### 12. Answer `Direct` from your `ClientAddr` resolver
+
+`access.Via` and its constants are removed, and `access.ClientAddr` gains `Direct`. In your resolver, set `Direct: true` where you returned `Via: access.ViaDirect`, set `Forwarded` only to the client a proxy you trust sent, and delete every other `Via` value. `IP()` answers `Forwarded` whenever it is set. Code that read `c.Via == access.ViaDirect` reads `c.Direct`.
+
+### 13. Match audit kinds by their constants
+
+Replace a hand-written audit kind with the constant that names it: an `accesshttp.Config.Audit` sink matches the suffixes `accesshttp.AuditFailure`, `AuditRateLimited`, `AuditSuccess`, `AuditPending`, `AuditCredentialSet` and `AuditWaiting`, or the full kinds `accesshttp.AuditKinds()` lists, and a `gate.Config.Audit` sink matches `gate.KindFailure` and `gate.KindForbidden`. A security-log screen builds its kind filter from the client's `EVENT_KINDS`, offering an admin every kind and a user's own log the kinds whose `audience` is `own`.
+
+### 14. Send `kinds` as a repeated key
+
+Send the security log's kinds filter as one `kinds` key per kind, `?kinds=signed_in&kinds=myapp.x`, in place of one comma-separated value; a comma is now part of the kind and refused. In Go, `accesshttp.AdminSecurityLogQuery.Kinds` is a `[]string`. A sink reading the refused field reads `kinds[i]`, the index of the refused kind, in place of `kinds`.
+
+### 15. Show `auth_oidc_state_lost` on the sign-in page
+
+On the page `Config.SignInPath` names, show `auth_error=auth_oidc_state_lost` as a sign-in that expired or began in another browser, with a way to start again. A callback whose flow cookie is missing, expired or unreadable lands there in place of `auth_oidc_failed` with reason `flow_invalid`. In Go, match `access.ErrOIDCStateLost` where you matched `access.ErrOIDCFlowInvalid` for those cases.
+
+An app with its own callback route sets `access.OIDCCallback.Malformed` for a query that repeats a parameter the authorization response defines (`code`, `state`, `error`, `error_description`, `error_uri` and RFC 9207's `iss`), or holds a malformed one, and keeps only its `state`, and only when that was sent once and well formed. `OIDCFinish` then refuses the callback before any token call, and a state that is the flow cookie's still ends that flow and clears the cookie ([The callback](oidc.md#the-callback)).
+
+### 16. Pass a real ID to a path method of the client
+
+The client's `revokeSession` and `renameSession` answer `{ ok: false, status: 0, code: "invalid" }` and send nothing for an ID of `""`, `"."` or `".."`; pass the session's ID.
+
+### 17. Pass an `account.Removal` to a factor removal
+
+Call `RemovePasskey(ctx, c, p, id, account.Removal{Proof: proof})` and `RemoveTOTP(ctx, c, p, account.Removal{Proof: proof})` where you passed the proof. Set `Removal.EndOtherSessions` to remove and end all other sessions of the user in the same write; over HTTP send `end_other_sessions: true` in the body of `authTOTPRemove` or `authPasskeyRemove` (`accesshttp.FactorRemovalRequest`), and from the client pass `{ endOtherSessions: true }` as `removeTOTP`'s second argument or `removePasskey`'s third.
+
+### 18. Implement `APIKeyByID`
+
+`account.KeyStore` gains `APIKeyByID(ctx, id) (key, found, err)`, which `Service.KeyLive` and the key checks inside an operation's `Update` read ([Implementing the store](storage.md#key-secrets), rule 23).
+
+- Store: a store that implements `account.Store` adds `APIKeyByID`, answering the key whose `ID` is `id` as the same current record `APIKeyByHash` reads, a copy the caller owns, and nothing for an ID no key has, zero included. `accesstest.StoreContract` checks it under rules 1, 2, 18 and 23 (`rule_23_key_secrets/lookup_by_id`).
+
+### 19. Call `CheckRules` inside your rules save
+
+`Service.CheckRules(ctx, rules)` is `Service.CheckRules(ctx, tx, rules)`. Call it from inside the `Update` that writes the rules and pass that `Tx`; where no store write holds the rules (a reload from a file), pass the `Store`.
+
+### 20. Read method readiness
+
+Where your code combines `Rules` fields and your wiring to decide whether password, TOTP, passkey or single sign-on sign-in works, call `Service.MethodReadiness(ctx)` and show each method's `State`, `Cause` and `Since` instead.
+
+### 21. Route the `.well-known` routes
+
+`Handler.Routes()` holds `authWellKnownChangePassword` and `authWellKnownPasskeyEndpoints` at `/.well-known/change-password` and `/.well-known/passkey-endpoints`, outside both prefixes ([The `.well-known` routes](configuration.md#the-well-known-routes)). Set `accesshttp.Config.Pages` to your account pages' paths and send `/.well-known/` on your HTTPS listener to those two handlers. A mux that dispatches on `Descriptor.Path` already holds them; one that forwards only your prefixes adds `/.well-known/`. If you serve either path yourself, leave the route out with `Handler.Without`.
+
+### 22. Store a token's ID and delete by it
+
+`access.OneTimeToken` gains `ID`, which `access.NewOneTimeToken` draws, and `account.TokenStore` gains `DeleteOneTimeToken(ctx, id, purpose)`, which `Service.RevokeInvite` calls ([Implementing the store](storage.md#the-contract-rules), rules 4 and 6). A route list or mux that names every route adds `authAdminInviteRevoke`.
+
+- Store: a store that implements `account.Store` keeps `OneTimeToken.ID`, unique across tokens, and adds `DeleteOneTimeToken`, which deletes and returns the token whose `ID` is `id` and whose `Purpose` is `purpose`, expired or not, and answers `account.ErrNotFound` with nothing deleted when no such token exists or `id` is empty. `accesstest.StoreContract` checks it under rules 4 and 6 (`rule_04_uniqueness/token_id`, `rule_06_scoping/delete_by_id`).
+- Store: before the app serves this release, give every one-time token you already hold an `ID`, 32 random lowercase hex characters unique across tokens, as `access.NewOneTimeToken` draws it. A live invite stored with no ID is listed and can be redeemed, but no admin can withdraw it.
+
+### 23. Decide `OpRename` in your Policy
+
+`account.UserChange` gains `Username`, which `UpdateUser` decides under the new `account.OpRename` with the account as `Target`. A custom `account.Policy` answers `OpRename`; one that answers an unknown operation with a refusal refuses every rename. To rename an account over HTTP, send `username` in `UserUpdateRequest`.
+
+### 24. Drop the client's reactive peer
+
+`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`.
+
+- Send your app's own call that may need a step-up through `auth.request(method, path, options)`, as in `withStepUp(auth, () => auth.request("PATCH", "/api/items/7", { body }), options)`. `withStepUp` takes only a `Settled` result and reads it as it is; nothing settles a result after the fact.
+- Keep `Settled` in an action's annotation, `() => Promise<Settled<T>>`, where `AuthResult` would widen it.
+- Pass `withStepUp` an `AuthClient`, or any `StepUpClient`: the six calls it makes.
+- In an `AuthClient` you implement yourself, such as a test double, add `request` and answer a `Settled` result from every call, `stepUpPasskeyBegin` included.
+- Expect `Settled` from `startOIDC`, `pendingLink`, `confirmPendingLink`, `completePendingLink` and `withStepUp`'s `done` result.
+- Expect a passkey finish, once handed to the client, to be awaited whatever the prompt's signal: an abort after that answers the finish's result, not `cancelled`.
+- Expect `failed` where `signInWithPasskey`, `loginSecondPasskey`, `passkeyProof` or `stepUpWithPasskey` threw on request options the browser cannot read.
+
+### 25. Replace the removed client exports
+
+Use `shownOnce` from `@cplieger/ui/secret` in place of access's, and `client.sessions()` with your own state in place of `createSessionsModel`. The `parse*` validators of request types (`parseLoginRequest`, `parseSecondFactorProof`, `parseFactorRemovalRequest` and the rest) are gone from the root: requests are typed, and the client validates only answers.
+
+### 26. Give the client a transport with no `baseUrl`
+
+Build the transport you pass as `fetch` with no `baseUrl`, since the client now hands it an absolute URL. Mount the routes under a path through `prefix` and `oidcPrefix` only: every route path starts with `/`, so the client takes only the origin of `base` and drops any path in it. In a browser, serve the routes on the page's origin: the client sends a call only there, so a `base` on another origin answers `auth_cross_origin` with nothing sent. Where no page exists, as in Node, pass `base`, an absolute URL, to `createAuthClient`. Serve the page, or in Node the origin `base` names, over `https:`, or over `http:` only on `localhost`, an IPv4 literal in 127.0.0.0/8 or `[::1]`: any other URL answers `auth_https_required` with nothing sent, checked before the origin. Use the browser's native `fetch`, with no XMLHttpRequest polyfill and no service worker that rebuilds the client's requests; a custom `fetchFn` returns the original `Response` or its `clone()`.
+
+### 27. Read the client's local refusals
+
+Treat `code` `"auth_https_required"` and `"auth_cross_origin"` with `status` 0 as refusals for which nothing reached the server. `"redirect"` means the server answered with a redirect, which the client did not follow: the request reached the server once and the redirect's target never. Retry none of them. `state()` now follows the same destination rule as every call: it goes only to a secure origin, and to the page's own origin where a page exists, so pass a `base` on your own origin, over HTTPS. A page served over plain HTTP, other than a loopback one, no longer reads `state()`: it answers `sent: false`, with `auth_https_required` for a `base` on the page's own origin and `auth_cross_origin` for an HTTPS `base`, so a plain screen shows "This app needs HTTPS" without the `https_origin` link. A path method's `"invalid"` refusal now carries `sent: false`. Drop your own `redirect: "error"` on the client's calls.
+
+### 28. Keep escaped dots and separators out of gate row paths
+
+If a `gate.Route` `Path` has a segment that percent-decodes to `.` or `..`, one holding `%2F`, `%5C` or a raw `\`, or one with a malformed escape, such as `/files/a%2Fb`, change the row's path, or `gate.New` refuses the table.
+
+### 29. Call the moved routes at their new methods and paths
+
+Route names stay, and the client follows with no code change. Where you call a route by its path, or test one by its method and path, use the new ones:
+
+| Route | Old | New |
+| --- | --- | --- |
+| `authProfile` | `PUT {Prefix}/profile` | `POST {Prefix}/profile/set-display-name` |
+| `authPasswordSet` | `PUT {Prefix}/password` | `POST {Prefix}/password/set` |
+| `authPasswordRemove` | `DELETE {Prefix}/password` | `POST {Prefix}/password/remove` |
+| `authTOTPRemove` | `DELETE {Prefix}/totp` | `POST {Prefix}/totp/remove` |
+| `authPasskeyRename` | `PUT {Prefix}/passkeys/{id}` | `POST {Prefix}/passkeys/{id}/rename` |
+| `authPasskeyRemove` | `DELETE {Prefix}/passkeys/{id}` | `POST {Prefix}/passkeys/{id}/remove` |
+| `authSessionRename` | `PUT {Prefix}/sessions/{id}` | `POST {Prefix}/sessions/{id}/rename` |
+| `authKeyRename` | `PUT {Prefix}/apikeys/{id}` | `POST {Prefix}/apikeys/{id}/rename` |
+| `authAdminUserUpdate` | `PUT {Prefix}/users/{id}` | `POST {Prefix}/users/{id}/update` |
+| `authAdminOwner` | `PUT {Prefix}/users/{id}/owner` | `POST {Prefix}/users/{id}/set-owner` |
+| `authAdminSSOApply` | `PUT {Prefix}/sso` | `POST {Prefix}/sso/apply` |
+| `authOIDCCreatePending` | `POST {Prefix}/oidc/pending/create` | `POST {Prefix}/oidc/pending/create-account` |
+
+- Expect 200 from `authPasskeyRegisterFinish`, not 201.
+- Send `authAdminUsers`, `authAdminSecurityLog` and `authAdminSSOReadiness` only the query keys each takes: any other key answers 400 `bad_query` with an `unknown` field at it.
+- The client's own calls no longer send `"PUT"`. A custom transport still handles every `AuthMethod`, `"GET" | "POST" | "PUT" | "PATCH" | "DELETE"`, since `request` passes your app's method on.
+- `account.IssuedToken` gains `ID`, the invite's ID. `authKeyCreate`, `authAdminUserCreate` and `authAdminInvite` now set `Location` to the created item's path, and every GET route but `authOIDCCallback` answers HEAD.
+
+### 30. Key the limiter on the user, not the name
+
+A user's failures, locks and trusted browsers now follow its ID, so a rename keeps them and a new user given a freed name inherits none.
+
+- In `ratelimit`, `AccountKey` is gone. Key an attempt on a known user with `UserKey(user.ID)`, and on a typed name no user holds with `NameKey(name)`. `DeviceCookie` seals a cookie for a `UserKey` only.
+- Every device cookie issued before the upgrade is untrusted once: each browser counts as new until its next completed sign-in. A device cookie now seals the user ID it was issued for, the device ID, and a device generation and a granted flag, both 0, and only that form opens. Under `Rules.RequireSecondFactor`, a user who holds no second factor and no usable recovery code (one is asked on every browser) reaches the enrolment step only from a known browser, and no browser is known after the upgrade, so that user's password sign-in answers 403 `auth_second_factor_required` with reason `enrol_needs_known_device` whenever your rules allow the user an enrolment method; with none allowed it answers 403 with reason `no_usable_method` first, as before. Have those users bind a factor before you upgrade, or issue each a temporary password on your admin channel after it ([The admin's reset](totp.md#the-admins-reset)).
+- Failure counts and locks carry over. The first `account.New` after the upgrade moves every user's failure records, in both trust contexts, from the typed name to the user's ID, in one `Update` that also writes the marker record `moved:user-id-names`. Later starts read the marker alone. If your store does not confirm the move, `New` refuses ("could not confirm the move of the failure records to their user-ID names"), and a later start that succeeds completes it, or reads the marker if your store kept the move after reporting an error. The refusal matches `context.Canceled` or `context.DeadlineExceeded` when the context you passed `New` had ended, else `access.ErrAuthBackend`: fix the store and start again. A record of a name no user held is pruned by the next sweep, as before.
+- Password sign-in tries the request's device cookie first. `ratelimit.Limiter.KnownBrowser` counts one sign-in in the new `ratelimit.Config.Trusted` window of the user the cookie seals (10 a minute by default, over all that account's browsers, successes included), then `account` reads that user by ID; when the user holds the typed name and is enabled, the typed name is not looked up before the attempt is admitted. Past a full `Trusted` window the sign-in skips the cookie's read of its user by ID and goes on as a new device to its last step: the IP and account windows apply, its failures count as a new device's, and a user who must still enrol a second factor gets `enrol_needs_known_device` from that try, unless no method is usable, which answers `no_usable_method` first. A sign-in's later steps (a TOTP or recovery code, a passkey, the enrolment after a recovery) now trust a device cookie only when it seals the device step 1 trusted, for the same user (the first step's `ratelimit.Reservation.Binding`, passed as the later step's `ratelimit.Attempt.Binding`), a fresh seal of that device included; before, each trusted any valid cookie of the account its request carried, so a cookie of another device, added or swapped after step 1, now counts as a new device's. Any other request reads the typed name's user once before the limiter, after the IP check (`ratelimit.Limiter.CheckIP`), whether or not a user has the name. An app that starts its limits from `ratelimit.DefaultConfig()` gets `Trusted` and `Lookup` ([step 43](#43-expect-breach-lookups-charged-to-the-caller)); one that fills a `ratelimit.Config` itself sets both, or `ratelimit.New` refuses it with a `*ratelimit.ConfigError` for `Trusted.Limit` or `Lookup.Limit`.
+
+### 31. Read a mixed-credential refusal from your request log
+
+A request carrying the session cookie beside a Bearer credential, or two `Authorization` lines, is refused before either credential is read. `accesshttp`'s and the gate's `Config.Audit` no longer receive it, and the audit reason `mixed_credentials` is gone. Your request log records it with its status and code, as it does every refusal made before a credential is read.
+
+### 32. List every origin your passkeys are offered at
+
+`State.Passkeys` and a pending sign-in's `Methods` now offer a passkey only where the request's `https://` origin passes the relying party's origin check, the same check every ceremony start makes. Before, a name under the relying-party ID was enough, so a second name or port of the app showed a passkey button whose ceremony the relying party then refused. If your app answers at more than one HTTPS origin, list each one in `webauthn.RPConfig.Origins`, or set `AllowSubdomains` where every host under the ID is yours.
+
+### 33. Send a Bearer credential as a token68 value
+
+An `Authorization: Bearer` value outside the token68 grammar ([RFC 6750 section 2.1](https://www.rfc-editor.org/rfc/rfc6750#section-2.1)), such as one holding a space or a non-ASCII character, is now no credential, answered as a request without one, where it answered `auth_key_invalid` with an audit event. The mixed-credential and cross-origin checks still count the line. A key `GenerateAPIKey` returned is always token68.
+
+### 34. Give your fixtures and your own Client the new members
+
+A TypeScript fixture of `UserView` needs `updated_at`, and one of `KeyView` its `lineage_ids`: both are required. Go code that builds an `account.Client` itself sets `Host` to the request's Host, port included, and `Origin` to the origin of the page the request came from (`https://` and that Host, or `http://` for a loopback page served over plain HTTP): a passkey is offered only where the relying party accepts `Origin`, so the zero `Origin` offers none.
+
+### 35. Show `unchanged` on a password change
+
+`SetPassword` (`authPasswordSet`) now refuses a new password that NFC-normalises to the current password sent with it: `access.PasswordUnchanged`, `auth_password_rejected` with reason `unchanged`, before the attempt is counted or anything is written. Before, the change succeeded and rotated the session, so a client resending it got a second success where the route's `single_use` class promised a refusal. Tell the person to choose a password that differs from the current one.
+
+### 36. Pass the Client to the passkey begins, and keep the browser's Host at your proxy
+
+Every passkey begin binds its ceremony to the request's page origin, `account.Client.Origin`, the origin the passkey offers read, and no longer takes an origin of its own: `PasskeyLoginBegin(ctx, c)`, `PasskeyRegisterBegin(ctx, c, p, proof)`, `StepUpPasskeyBegin(ctx, c, p)`, `SecondFactorPasskeyBegin(ctx, c, ticket)`, `PendingPasskeyBegin(ctx, c, ticket)` and `SetCredentialPasskeyBegin(ctx, c, ticket)`, and `account.RegistrationPasskey` drops `Origin`. `StepUpPasskeyBegin` and `PasskeyRegisterBegin` refuse a plain `c` with `ErrHTTPSRequired`. Before, a begin read the request's `Origin` header while the offer read the Host, so behind a proxy that rewrites the Host a screen offered a passkey the begin refused, or the reverse, and a client that sent no `Origin` header could begin no ceremony. `accesshttp`'s passkey begins now need no `Origin` header, refuse one that names another page than the request's page origin with 403 `auth_cross_origin`, and answer `auth_origin_refused` only with the relying party's own reasons (`no_origin`, `insecure_scheme`, `ip_host`, `host_not_covered`, `not_allowlisted`): `malformed`, `trailing_dot`, `empty_label` and `non_ascii` are gone from the route contract and from `REASONS`. `Methods.PasskeysAvailable` (`passkeys_available`) is now true only where the request's page origin passes the relying party's check, as `State.Passkeys`, and `Service.RelyingParty` takes the request's `Client` and answers ok only there, so `/.well-known/passkey-endpoints` answers only where its pages work. Make your reverse proxy pass the browser's Host unchanged, its port included.
+
+### 37. Read `step_up` for the step-up methods
+
+`account.Methods.PasswordStepUp` (`password_step_up` on the wire) is replaced by `StepUp` (`step_up`): every method the request's client can step its session up with now, each listed by the same admission its step-up start asks. That is the password while password sign-in is on, it is held, no second factor is and its failure record is unlocked in the device's trust context; a passkey under the relying party's current ID from a page origin the relying party accepts; an identity linked at the current provider's issuer while single sign-on is on; and a usable code unlocked in the device's trust context; the local methods only while the SSO mode leaves them live. Before, a screen offered methods whose start then failed: a passkey under an old relying-party ID or from another name of the app, a locked password or code, an identity of a previous provider. So `Service.Me`, `UpdateProfile` and `LinkPendingOIDC` take the request's `account.Client` after the context and refuse a plain one with `ErrHTTPSRequired`. `OIDCStartStepUp` answers a user deleted since `ErrSessionGone` and a user not linked at the provider's issuer `ErrNotFound` (404 `not_found`), before it sets a cookie, and `StepUpPassword` and `StepUpCode` refuse a method locked in the device's trust context before the limiter, with the answer they gave after it. `ratelimit.Limiter.Trusted(acct, presented)` reports the trust context `Attempt` gives a device cookie. Read `slices.Contains(m.StepUp, access.MethodPassword)` where you read `PasswordStepUp`, and offer the methods `step_up` lists. `withStepUp` offers what `step_up` lists and reads nothing else, so it works on a mount without `authState`.
+
+### 38. Expect a wrong-password answer from a full account window
+
+A password sign-in that the account's window of attempts without a device cookie refuses now answers 401 `auth_invalid_credentials`, not 429 `rate_limited` with `Retry-After`. The old answer told any caller that others had failed on that name, and when. The attempt does the same work as a wrong password, even for the right one, takes its IP slot and adds nothing to the failure count. The IP window, a device cookie's bucket and the allowance still answer 429 `rate_limited`. If your sign-in page shows a wait for `rate_limited`, nothing changes there. If your audit handler counted `login.rate_limited` events to spot account attacks, also count `login.failure` events whose `Reason` is `account_limited`. In your own tests, expect `account.ErrInvalidCredentials` from `PasswordLogin` once that window is full. `ratelimit.DefaultConfig().Account` is now 20 per hour, where it was 100, below the lock at 100 consecutive failures (`account.FailureCap`), so within one retained window attempts without a device cookie add at most 20 an hour to the failure count; a restart or an evicted key starts the window over, and the stored count stays. The same rate also bounds a sign-in's later step without a cookie of the device its step 1 trusted, and, without a device cookie, a step-up or another signed-in code check, the current-password check of `SetPassword` and `RemovePassword`, and the OIDC admin link per identity, so 20 failures an hour now refuses each of them too. If you set `Account` yourself, keep it below 100, so a full window masks sign-ins before one window can reach the lock. A full `Trusted` window (step 30) answers nothing of its own: the sign-in goes on as a new device, under these limits.
+
+### 39. List the parameters your stored hashes were made with in `Previous`
+
+Every verification now derives at `HasherConfig.Params` and then at each set in the new `HasherConfig.Previous`, so every stored hash, an unknown username and a refused attempt cost the same work. A stored hash made with any other set no longer verifies. Before, a hash made before you changed the parameters verified at its own, so its time told it apart; its sign-in, admin link or recovery code now answers as a wrong secret, and `account` logs an ERROR naming `HasherConfig.Previous`. An app on `DefaultArgon2Params` needs no change: every release wrote that set. If you set `Params` yourself and changed them while hashes made with the old set are stored, list that set in `Previous`, at most two, until no stored hash was made with it: a password is rehashed at `Params` at its user's next sign-in, a recovery code goes when it is used or its user makes a new one, and a temporary password when it is used, expires or is replaced. Each set you list adds one derivation, at that set's own cost, to every verification. `Reserve` and `Verify` hold the largest `HashCost` of the sets, and a nil `Budget` holds four of those shares ([Password hasher](configuration.md#password-hasher)).
+
+### 40. Keep your store's failure-record write-backs serialisable
+
+`accesstest.StoreContract` has a new case, `rule_05_update/failure_write_back`. An `Update` that reads a failure record and writes it back must never undo a write or a delete that committed after its read, from another `Update` or a single call; the case checks both, each both ways. A masked sign-in writes its record back that way while a new password deletes it. [The transaction boundary](storage.md#the-transaction-boundary) already asked for this, and a store with one writer at a time, such as bbolt's `Update` or `Batch`, meets it. A store fails the case when it runs each `Update` on the state at its start and publishes over writes committed since, or when its single-call failure-record writes skip the writer lock.
+
+### 41. Keep the failure record's `Revision`
+
+`account.FailureCount` has a new field, `Revision`, which changes on every count `account` writes. A masked sign-in adds nothing to `Count`, so without it its write equals the stored record, and a store that skips an unchanged write, as bolttable/v2 does, would commit nothing: during a write outage that attempt would answer as a wrong password while every other one answers 503. A store that maps the record field by field keeps `Revision` like the others, across a close and a reopen; `rule_20_fidelity` in `accesstest.StoreContract` fails one that drops it. Read a record stored before the upgrade, which has no `Revision`, as `Revision` 0, and keep all 64 bits: the value wraps from the largest `uint64` to 0.
+
+### 42. Give a hash budget two verifications' shares, and expect `auth_busy` for new devices first
+
+Work no proof backs now hashes in the budget's anonymous share, which never waits and never takes the largest verification share on the budget. Before, it waited for the whole budget with every other hash, so a spray over many names made known browsers wait too.
+
+- Give a `HashBudget` you build yourself at least two shares of the largest `HashCost` of your `Params` and `Previous` sets: `NewHasher` refuses a smaller one with `ErrHashBudgetTooSmall`, where one share was enough. A nil `Budget` still holds four shares, three of them open to new devices.
+- Expect 503 `auth_busy` at once, for every name alike, when the anonymous share is full: a password sign-in from a new device takes its permit after the IP check and before it reads the typed name, and `RegisterPassword`, `SetupWithPassword` without a setup token, and a recovery code drawn for either's pending enrolment hash there, and so does a known browser's sign-in once its account's `Trusted` window is full. A sign-in from a browser admitted within its account's `Trusted` window, a step-up, an invite acceptance and every other check keep the rest of the budget.
+- In your own tests, hold every share to make a hasher busy, and size a budget for the new devices a test runs at once: they never wait.
+- `access.Hasher.ReserveAnonymous` takes an anonymous permit for a compare, and `access.Hasher.HashAnonymous` hashes in the anonymous share at `HashCost(Params)`, as `Hash` does in the rest; neither waits.
+
+### 43. Expect breach lookups charged to the caller
+
+With `Rules.Breach` on, every outbound breach lookup is now charged once, before the call, to the window of the caller that triggered it, and a refused charge answers 429 `rate_limited` with no call made. Before, setup, invite acceptance, `SetCredentialPassword` and `SetPassword` called the breach service on every submission, uncharged.
+
+- `SetupWithPassword` charges the IP key's `Request` window once per lookup, after its IP attempt; `RegisterPassword`'s begin charge still counts its lookup.
+- `SetPassword`, `SetCredentialPassword` and `AcceptInvitePassword` charge the new `ratelimit.Config.Lookup` window, 20 an hour by default, of the account the session or sign-in ticket proved, or of the name the invite reserves, whatever address each request comes from. `SetPassword` looks a changed password up only once the current one verified, so a wrong current password reaches neither the breach service nor the window.
+- A setup the Policy refuses (`OpCreateUser`, `ViaSetup`) now answers that refusal before the breach lookup and the hash.
+- Size `Lookup` for the password changes your users make in an hour; a lookup stays counted whatever it answers.
+
+### 44. Echo a passkey sign-in's ceremony as an opaque string, and expect `rate_limited` from its finish
+
+A passkey sign-in's ceremony is now sealed into its `ceremony` value, so the begin keeps nothing and no flood of begins can void a ceremony already handed out. Before, every sign-in begin took a place in a table that dropped its oldest entry when full.
+
+- Echo `CeremonyResponse.ceremony` (`PendingCeremony.ID`) in `X-Auth-Ceremony` as you received it. A sign-in's value is unpadded base64url and longer than the 64 hexadecimal characters every ceremony value was, and a restart voids it as before.
+- Expect 429 `rate_limited` from `authLoginPasskeyFinish` (`PasskeyLoginFinish`). The finish now counts against the IP key's `Request` window as its begin does, so a passkey sign-in takes two requests from one address: size `Request` for both. One user holds at most 100 verified uses at a time, and past that the finish answers 429 and leaves its ceremony open.
+- A sign-in finish whose assertion is refused leaves its ceremony open, so the same `ceremony` value finishes on a later try. Only the first verified finish uses it. A finish from another page origin than its begin's answers 401 `auth_ceremony_invalid`.
+
+### 45. Expect `rate_limited` from a registration while its table is full
+
+A full table of passkey registration ceremonies (`RegisterPasskeyBegin`) or of registration drafts (`RegisterPassword` under `Rules.RequireSecondFactor`) now refuses a newcomer with 429 `rate_limited`, retrying when its earliest entry expires. Before, it dropped its oldest entry, which voided a registration already under way. Show the refusal as a busy registration that can be retried.
 
 ## Upgrading to v1.0.0-dev.30
 

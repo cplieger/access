@@ -602,9 +602,9 @@ func TestAuthenticateSetsPrincipalIP(t *testing.T) {
 	behindProxy := func(r *http.Request) ClientAddr {
 		peer := netip.MustParseAddrPort(r.RemoteAddr).Addr()
 		if peer == proxy {
-			return ClientAddr{Peer: peer, Forwarded: netip.MustParseAddr(r.Header.Get("X-Forwarded-For")), Via: ViaProxy, Secure: r.TLS != nil}
+			return ClientAddr{Peer: peer, Forwarded: netip.MustParseAddr(r.Header.Get("X-Forwarded-For")), Secure: r.TLS != nil}
 		}
-		return ClientAddr{Peer: peer, Via: ViaDirect, Secure: r.TLS != nil}
+		return ClientAddr{Peer: peer, Direct: true, Secure: r.TLS != nil}
 	}
 	f := newChainFixture(t)
 	custom := Principal{User: &User{Username: "agent", Enabled: true}, Method: "agent_key"}
@@ -739,7 +739,7 @@ func TestAuthenticateResolvesOnce(t *testing.T) {
 		var calls atomic.Int32
 		flipping := func(r *http.Request) ClientAddr {
 			secure := first == (calls.Add(1) == 1)
-			return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Via: ViaDirect, Secure: secure}
+			return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Direct: true, Secure: secure}
 		}
 		s := &Session{ID: "s", CreatedAt: sessionT0, LastActivity: sessionT0}
 		a, _, _, token := clockedSession(t, s, Config{ClientAddr: flipping})
@@ -821,9 +821,10 @@ func TestRecheckEndsEveryLapse(t *testing.T) {
 }
 
 // TestAuthenticateRefusesCookieAndKey pins standard rule 3.7: a request
-// carrying the session cookie and a Bearer credential is refused with
+// carrying the session cookie and a Bearer credential, or two Authorization
+// lines, is refused with
 // ErrMixedCredentials before the bypass and every verifier, whatever either
-// value is, and answers 400 auth_bad_request with reason mixed_credentials
+// value is, and answers 400 auth_mixed_credentials with no reason
 // (RFC 6750 sec. 2: one method per request; sec. 3.1: invalid_request, 400).
 // Either credential alone still verifies.
 func TestAuthenticateRefusesCookieAndKey(t *testing.T) {
@@ -868,6 +869,22 @@ func TestAuthenticateRefusesCookieAndKey(t *testing.T) {
 			r.Header.Add("Authorization", "Basic YWxpY2U6eA==")
 			r.Header.Add("Authorization", "Bearer "+f.key)
 		}},
+		// RFC 9110 sec. 11.6.2 gives Authorization one value, so a second
+		// line is a second credential: refused before either line is read,
+		// with or without a session cookie, never answered as no key sent.
+		{name: "two_bearer_lines_live_session", edit: func(f chainFixture, r *http.Request) {
+			cookie(r, f.session)
+			r.Header.Add("Authorization", "Bearer "+f.key)
+			r.Header.Add("Authorization", "Bearer "+f.key)
+		}},
+		{name: "two_bearer_lines_alone", edit: func(f chainFixture, r *http.Request) {
+			r.Header.Add("Authorization", "Bearer "+f.key)
+			r.Header.Add("Authorization", "Bearer ak_unknown")
+		}},
+		{name: "two_lines_alone_one_bearer", edit: func(f chainFixture, r *http.Request) {
+			r.Header.Add("Authorization", "Basic YWxpY2U6eA==")
+			r.Header.Add("Authorization", "Bearer "+f.key)
+		}},
 		{name: "custom_verifier_bearer", edit: func(f chainFixture, r *http.Request) {
 			cookie(r, f.session)
 			r.Header.Set("Authorization", "Bearer "+agentToken)
@@ -902,8 +919,8 @@ func TestAuthenticateRefusesCookieAndKey(t *testing.T) {
 				t.Errorf("store session reads %d, key reads %d, writes %d; want none", s, k, w)
 			}
 			e, ok := ErrorFor(err)
-			if !ok || e.Status != http.StatusBadRequest || e.Code != CodeBadRequest || e.Reason != "mixed_credentials" {
-				t.Errorf("ErrorFor = %+v, %t; want 400 auth_bad_request reason mixed_credentials", e, ok)
+			if !ok || e.Status != http.StatusBadRequest || e.Code != "auth_mixed_credentials" || e.Reason != "" {
+				t.Errorf("ErrorFor = %+v, %t; want 400 auth_mixed_credentials with no reason", e, ok)
 			}
 		})
 	}

@@ -239,6 +239,11 @@ func TestServicePrinting(t *testing.T) {
 	if got := account.FailureName(f.svc, "alice"); len(got) != 64 {
 		t.Fatalf("FailureName = %q, want 64 hex characters", got)
 	}
+	// The sweep goroutine stores the Service's atomic fields, which fmt and
+	// reflect read without atomics, so it ends before the first read.
+	if err := f.svc.Shutdown(t.Context()); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
 	t.Run("routes", func(t *testing.T) {
 		t.Parallel()
 		// %p and the value form reach the fields by reflection, without any
@@ -273,14 +278,19 @@ func TestServicePrinting(t *testing.T) {
 			},
 			Fields: []string{
 				"account.Service.store", "account.Service.policy",
+				// The app's first-owner hook behind its interface.
+				"account.Service.firstOwner",
 				// Config.Hasher behind the hashing interface: Argon2
 				// parameters and a budget, no secret.
-				"account.Service.hasher",
+				"account.hashShares.h",
 				"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
 				// The 256-bit ceremony ID only names an entry, as the map key
 				// and on the entry; finishing a ceremony still needs the
 				// authenticator's signature.
 				"account.pendingEntry.id", "account.pendingCache.byID",
+				// The SHA-256 of a used sign-in ceremony's public state; a
+				// sign-in still needs the authenticator's signature.
+				"account.loginKey.used",
 				// A draft's or a setup ceremony's owner is the HashKey of the
 				// token it spends, which shows no more than the Hash.
 				"account.owner.token",
@@ -290,11 +300,19 @@ func TestServicePrinting(t *testing.T) {
 				// the digest and the matched recovery code's key are HashKeys,
 				// which show no more than the Hash.
 				"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+				// A ticket's binding names the device its first step
+				// trusted; trusting it again still needs a cookie the
+				// limiter sealed.
+				"ratelimit.Binding.device",
 				// A draft's creation path is a public route's name for it.
 				"account.draftOf.via",
+				// setup_choice names an export to import; it holds no credential.
+				"account.draftOf.choice",
 				// A session ID names a session, as Principal.SessionID does;
 				// only its token, which the store holds as a hash, signs in.
 				"account.pending.sessionID",
+				// A sign-in method's readiness names the method and a fixed cause.
+				"account.MethodReady.Method", "account.MethodReady.Cause",
 				// The name lock's keys: canonical usernames, as access.User
 				// holds them, each kept only while its verifier runs.
 				"keylock.Set[string].m",

@@ -6,10 +6,14 @@ import "sync/atomic"
 // slots taken; the high part is the generation.
 const allowanceUsedBits = 32
 
-// allowance is the process-wide bound on untrusted counted password attempts
-// between two failure-record prunes: MaxUntrustedCounts slots, refilled by
-// reset after each prune commits. It holds no count of a name, only how many
-// attempts were admitted.
+// allowance is one Service's bound on untrusted counted attempts, a
+// password's and a recovery code's, whose failures the store keeps, between
+// two failure-record prunes: MaxUntrustedCounts slots, refilled by reset
+// after each prune commits. It counts admitted attempts, not names; one
+// whose count the store holds none of gives its slot back
+// (countHold.refund). One taken before a reset and written after it counts
+// in neither interval: at most the verifications the hash budget runs at
+// once.
 type allowance struct {
 	// wake gets one value when the last slot is taken; the sweep goroutine
 	// runs the failure leg on it. One buffered value coalesces every wake

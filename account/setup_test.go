@@ -40,20 +40,27 @@ func setupToken(t testing.TB, svc *account.Service) access.Secret {
 	return tok
 }
 
+// onPage is c on a page at origin.
+func onPage(c account.Client, origin access.Origin) account.Client {
+	c.Origin = origin
+	return c
+}
+
 var localClient = account.Client{
 	Peer:      netip.MustParseAddr("192.168.1.20"),
-	Via:       access.ViaDirect,
-	Host:      "nas.lan:8374",
+	Direct:    true,
+	Host:      rpID,
+	Origin:    originOf("https://" + rpID),
 	UserAgent: "test-agent",
 	Secure:    true,
 }
 
-// busyHasher is a Hasher whose whole budget a held permit takes: every Hash
+// busyHasher is a Hasher whose whole budget held permits take: every Hash
 // it is asked for returns access.ErrHashBusy after a 1 ms wait, so an
 // operation that returns any other error hashed nothing.
 func busyHasher(t *testing.T) *access.Hasher {
 	t.Helper()
-	budget, err := access.NewHashBudget(access.HashCost(access.DefaultArgon2Params()))
+	budget, err := access.NewHashBudget(2 * access.HashCost(access.DefaultArgon2Params()))
 	if err != nil {
 		t.Fatalf("NewHashBudget: %v", err)
 	}
@@ -61,11 +68,13 @@ func busyHasher(t *testing.T) *access.Hasher {
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
-	permit, err := h.Reserve(t.Context())
-	if err != nil {
-		t.Fatalf("Reserve: %v", err)
+	for range 2 {
+		permit, err := h.Reserve(t.Context())
+		if err != nil {
+			t.Fatalf("Reserve: %v", err)
+		}
+		t.Cleanup(permit.Release)
 	}
-	t.Cleanup(permit.Release)
 	return h
 }
 
@@ -224,18 +233,18 @@ func TestSetupProvenance(t *testing.T) {
 	t.Parallel()
 	var seen []account.Client
 	var mu sync.Mutex
-	// The app's predicate: a token whenever the resolver ignored a
-	// forwarding header or the client is public.
+	// The app's predicate: a token whenever the request was not direct or
+	// the client is public.
 	predicate := func(_ context.Context, c account.Client) bool {
 		mu.Lock()
 		seen = append(seen, c)
 		mu.Unlock()
-		return c.Via == access.ViaUntrustedForwarding || !c.IP().IsPrivate()
+		return !c.Direct || !c.IP().IsPrivate()
 	}
 	f := newFixture(t, options{rules: rulesWith(func(r *account.Rules) { r.SetupTokenRequired = predicate }), edit: withBusyHasher(t)})
 	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
 	forwarded := localClient
-	forwarded.Via = access.ViaUntrustedForwarding
+	forwarded.Direct = false
 	if _, err := f.svc.SetupWithPassword(t.Context(), forwarded, in); !errors.Is(err, account.ErrSetupTokenRequired) {
 		t.Errorf("setup from a private peer with an ignored forwarding header = %v, want ErrSetupTokenRequired with no hash", err)
 	}
@@ -260,11 +269,16 @@ func sameClient(a, b account.Client) bool {
 	return a.ClientAddr == b.ClientAddr && a.Host == b.Host && a.UserAgent == b.UserAgent && a.Device.Reveal() == b.Device.Reveal()
 }
 
-// patientHasher waits out a full hash budget, so concurrent setups on a
-// loaded host race on the user count and the token, never on ErrHashBusy.
+// patientHasher waits out a full hash budget, and its anonymous share holds
+// TestConcurrentSetups' six, so concurrent setups on a loaded host race on
+// the user count and the token, never on ErrHashBusy.
 func patientHasher(t *testing.T) func(*account.Config) {
 	t.Helper()
-	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Wait: time.Minute})
+	budget, err := access.NewHashBudget(7 * access.HashCost(fastParams))
+	if err != nil {
+		t.Fatalf("NewHashBudget: %v", err)
+	}
+	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Budget: budget, Wait: time.Minute})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
@@ -548,8 +562,9 @@ func TestUsernameRuleEveryCreationPath(t *testing.T) {
 			if utf8.RuneCountInString(u.Username) != account.MaxUsernameLength {
 				t.Errorf("stored username %q, want %d runes", u.Username, account.MaxUsernameLength)
 			}
-			if _, found, _ := f.mem.AuthFailure(t.Context(), stale.FailureRef); found {
-				t.Error("the new name's failure record survives its creation")
+			ref := account.FailureRef{Name: account.FailureName(f.svc, canonical), Method: access.MethodPassword}
+			if _, found, _ := f.mem.AuthFailure(t.Context(), ref); ref.Name == stale.Name || found {
+				t.Error("the new user inherited the name's failure record")
 			}
 		})
 	}
@@ -933,7 +948,7 @@ func TestSessionCapsAtCreation(t *testing.T) {
 
 func TestSetupNilAlwaysAsks(t *testing.T) {
 	t.Parallel()
-	loopback := account.Client{Peer: netip.MustParseAddr("127.0.0.1"), Via: access.ViaDirect, Host: "localhost", Secure: true}
+	loopback := account.Client{Peer: netip.MustParseAddr("127.0.0.1"), Direct: true, Host: "localhost", Secure: true}
 	f := newFixture(t, options{edit: withBusyHasher(t)})
 	in := account.SetupPassword{Username: "owner", Password: access.NewSecret(goodPassword)}
 	if _, err := f.svc.SetupWithPassword(t.Context(), loopback, in); !errors.Is(err, account.ErrSetupTokenRequired) {

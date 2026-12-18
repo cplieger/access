@@ -24,16 +24,16 @@ func ssoScenarios() map[scenarioKey]scenario {
 			e.rootSession(t)
 			return e.at(t, name, "", b, e.sessionCookie(t, "alice"))
 		}}
-		out[scenarioKey{name, access.CodeUnavailable}] = closing(envOptions{}, byRoot(name, b))
+		out[scenarioKey{name, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(name, b))
 		out[scenarioKey{name, access.CodeOIDCUnavailable}] = scenario{opts: unwired, arrange: byRoot(name, b)}
 	}
 	// An unknown mode is account.ErrUnknownSSOMode, which carries no reason.
-	out[scenarioKey{readiness, access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{readiness, access.CodeBadQuery}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		r := byRoot(readiness, "")(t, e)
 		r.URL.RawQuery = "mode=nope"
 		return r
 	}}
-	out[scenarioKey{apply, access.CodeBadRequest}] = scenario{arrange: byRoot(apply, `{"mode":"nope"}`)}
+	out[scenarioKey{apply, access.CodeInvalidBody}] = scenario{arrange: byRoot(apply, `{"mode":"nope"}`)}
 	out[scenarioKey{apply, access.CodeRecentAuthRequired}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		e.rootSession(t)
 		return e.at(t, apply, "", body, e.codeSteppedUp(t, "root"))
@@ -89,7 +89,7 @@ func TestSSOReadinessRefusalIsApplysAnswer(t *testing.T) {
 	}
 }
 
-// An unknown mode is auth_bad_request before any account call.
+// An unknown mode is refused before any account call.
 func TestSSOUnknownMode(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, envOptions{})

@@ -12,12 +12,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/admission"
 	"github.com/cplieger/access/internal/crossorigin"
-	"github.com/cplieger/access/internal/errclass"
 	"github.com/cplieger/access/internal/refusal"
 )
 
@@ -36,7 +35,7 @@ const (
 type Route struct {
 	Name    string // unique; the app's name for the route
 	Method  string // GET, POST, PUT, PATCH or DELETE; a GET row also answers HEAD
-	Path    string // a ServeMux path: starts with "/", clean, no host, no trailing "/"; the root alone is "/{$}"
+	Path    string // a ServeMux path: starts with "/", clean, no host, no trailing "/", every segment percent-decoding to neither a dot segment nor text holding "/" or "\"; the root alone is "/{$}"
 	Scope   string // required on Scoped, optional on Key, refused on Public and Session; one RFC 6750 scope-token
 	Class   Class
 	Passive bool // authenticate under access.Passive; refused on Public
@@ -139,15 +138,11 @@ func (g *Gate) row(rt *Route, next http.Handler) *row {
 	return rw
 }
 
-// securedOnly serves next for a secure request and answers a plain one
-// with Authenticate's refusal before the origin check next runs, so the
-// transport is decided first (the standard's rule 5.1); Authenticate
-// refuses it before reading any credential and logs the unlisted-proxy
-// WARN.
+// securedOnly answers a plain request before the origin check next runs,
+// so the transport is decided first (the standard's rule 5.1).
 func (rw *row) securedOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !rw.g.cfg.Authenticator.ClientAddr(r).Secure {
-			_, err := rw.g.cfg.Authenticator.Authenticate(r)
+		if err := admission.Plain(rw.g.cfg.Authenticator, r); err != nil {
 			rw.g.unauthenticated(w, r, &rw.route, err)
 			return
 		}
@@ -168,14 +163,14 @@ func register(mux *http.ServeMux, rw *row) (err error) {
 }
 
 // ServeHTTP serves r on the row its method and path match, and answers
-// every other request through Config.Errors: 404 auth_not_found for a path
-// that is not canonical or that no row has, and 405 auth_method_not_allowed
-// with Allow for a path whose rows want another method. It resolves r's
-// client once ([access.Authenticator.ResolveClient]), so the row, the audit
-// event, Config.Errors and the row's handler read one answer.
+// every other request through Config.Errors: 404 not_found for a path
+// ServeMux would clean, one with a segment that percent-decodes to "." or
+// ".." or to text holding "/" or "\", or one no row has, and 405
+// method_not_allowed with Allow for a path whose rows want another method.
+// It resolves r's client once ([access.Authenticator.ResolveClient]), so the
+// row, the audit event, Config.Errors and the row's handler read one answer.
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r, _ = g.cfg.Authenticator.ResolveClient(r)
-	// ServeMux would answer a path it cleans with a redirect.
 	if !canonical(r.URL.EscapedPath()) {
 		g.refuse(w, r, "", access.NewError(access.CodeNotFound, "", errNotFound))
 		return
@@ -216,17 +211,14 @@ func (g *Gate) allowed(r *http.Request) string {
 
 // public serves a Public row, reading nothing.
 func (rw *row) public(w http.ResponseWriter, r *http.Request) {
-	rw.next.ServeHTTP(w, withAdmission(r, &admission{g: rw.g}))
+	rw.next.ServeHTTP(w, withServed(r, &servedRow{g: rw.g}))
 }
 
 // admit authenticates r for an authenticating row and serves it when the
 // row's class admits the principal, recording a key's use only then.
 func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 	g, rt := rw.g, &rw.route
-	if rt.Passive {
-		r = r.WithContext(access.Passive(r.Context()))
-	}
-	p, err := g.cfg.Authenticator.Authenticate(r)
+	r, p, err := admission.Authenticate(g.cfg.Authenticator, r, rt.Passive)
 	if err != nil {
 		g.unauthenticated(w, r, rt, err)
 		return
@@ -240,7 +232,7 @@ func (rw *row) admit(w http.ResponseWriter, r *http.Request) {
 		g.unauthenticated(w, r, rt, err)
 		return
 	}
-	rw.next.ServeHTTP(w, withAdmission(r, &admission{g: g, p: p, admitted: true}))
+	rw.next.ServeHTTP(w, withServed(r, &servedRow{g: g, p: p, admitted: true}))
 }
 
 // decide is the class table: the code that refuses p on rt, or "" to admit.
@@ -270,29 +262,14 @@ func (g *Gate) decide(rt *Route, p access.Principal) access.Code { //nolint:gocr
 	return ""
 }
 
-// unauthenticated answers an Authenticate error. An error ErrorFor does not
-// map to an authenticating code is the verifier's own and answers 503, so a
-// row never answers a code its Codes lack; only r.Context().Err() tells a
-// client walking away from a real failure.
+// unauthenticated answers an Authenticate or RecordUse error, auditing a
+// refused credential as gate.failure.
 func (g *Gate) unauthenticated(w http.ResponseWriter, r *http.Request, rt *Route, err error) {
-	e, mapped := access.ErrorFor(err)
-	mapped = mapped && slices.Contains(authenticatingCodes, e.Code)
-	ctx := r.Context()
-	switch ctxErr := ctx.Err(); {
-	case ctxErr != nil && errors.Is(err, ctxErr):
-		g.log().DebugContext(ctx, "gate: request ended", "route", rt.Name, "err_class", errclass.Of(err))
-	case !mapped:
-		g.log().ErrorContext(ctx, "gate: verifier error access does not map", "route", rt.Name, "err_class", errclass.Of(err))
-	case e.Code == access.CodeUnavailable:
-		g.log().WarnContext(ctx, "gate: authentication unavailable", "route", rt.Name, "err_class", errclass.Of(err))
-	default:
+	rf := admission.Answer(r, g.log(), "gate", rt.Name, err)
+	if rf.Audit {
+		g.audit(r, &access.AuditEvent{Kind: KindFailure, Reason: rf.Reason, Method: rf.Method, KeyID: rf.KeyID})
 	}
-	if !mapped {
-		e = access.NewError(access.CodeUnavailable, "", err)
-	} else {
-		g.auditUnauthenticated(r, err, e.Code)
-	}
-	g.refuse(w, r, rt.Scope, e)
+	g.refuse(w, r, rt.Scope, rf.Error)
 }
 
 // refuse answers e through Config.Errors; refusal.Write owns the headers
@@ -308,24 +285,24 @@ func (g *Gate) log() *slog.Logger {
 	return slog.Default()
 }
 
-// admission is what a row puts in its handler's context: the gate serving
+// servedRow is what a row puts in its handler's context: the gate serving
 // it and, off a Public row, the principal the row admitted.
-type admission struct {
+type servedRow struct {
 	g        *Gate
 	p        access.Principal
 	admitted bool
 }
 
-type admissionKey struct{}
+type servedKey struct{}
 
-func withAdmission(r *http.Request, a *admission) *http.Request {
-	return r.WithContext(context.WithValue(r.Context(), admissionKey{}, a))
+func withServed(r *http.Request, a *servedRow) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), servedKey{}, a))
 }
 
 // Principal is the principal the gate admitted r's route for; false on a
 // Public route.
 func Principal(ctx context.Context) (access.Principal, bool) {
-	a, ok := ctx.Value(admissionKey{}).(*admission)
+	a, ok := ctx.Value(servedKey{}).(*servedRow)
 	if !ok || !a.admitted {
 		return access.Principal{}, false
 	}
@@ -339,7 +316,7 @@ func Principal(ctx context.Context) (access.Principal, bool) {
 // every gate refusal sets, a scope_required challenge naming no scope. It
 // panics on a request no gate row served.
 func Refuse(w http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: the ErrorWriter takes the Error by value
-	a, ok := r.Context().Value(admissionKey{}).(*admission)
+	a, ok := r.Context().Value(servedKey{}).(*servedRow)
 	if !ok {
 		panic("gate: Refuse: the request was not served by a gate row")
 	}

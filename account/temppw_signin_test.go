@@ -139,10 +139,10 @@ func TestTemporaryPasswordSignIn(t *testing.T) {
 	// would copy it into PasswordHash as a permanent password.
 	t.Run("never_rehashed", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
-		old, err := access.NewHasher(access.HasherConfig{Params: access.Argon2Params{Memory: fastParams.Memory, Iterations: fastParams.Iterations + 1, Parallelism: 1, SaltLength: 16, KeyLength: 32}})
+		old, err := access.NewHasher(access.HasherConfig{Params: olderParams})
 		if err != nil {
 			t.Fatalf("NewHasher: %v", err)
 		}
@@ -287,8 +287,9 @@ func TestTemporaryPasswordUnderMode(t *testing.T) {
 }
 
 // TestTemporaryPasswordLock: one verifier of a name's temporary password
-// at a time. The lock sits after the limiter and
-// before the hash permit and is held through the success Update.
+// at a time. The lock sits after the limiter and before the verification's
+// hash permit, and is held through the success Update; a new device's
+// anonymous permit, taken before the name's read, is held through the wait.
 func TestTemporaryPasswordLock(t *testing.T) {
 	t.Parallel()
 	type mark struct{}
@@ -307,17 +308,19 @@ func TestTemporaryPasswordLock(t *testing.T) {
 		fs.mu.Unlock()
 		return entered, release
 	}
-	// With the hash budget at one share, two posts for one name and
-	// one for another, where the queued same-name post holds no permit and
-	// the other name runs once the holder finishes its verify.
+	// With the hash budget at three shares, two of them anonymous, two
+	// posts for one name and one for another, where the queued same-name
+	// post holds only its anonymous permit and the other name runs once the
+	// holder finishes its verify.
 	t.Run("other_name_runs", func(t *testing.T) {
 		t.Parallel()
-		budget, err := access.NewHashBudget(access.HashCost(fastParams))
+		budget, err := access.NewHashBudget(3 * access.HashCost(fastParams))
 		if err != nil {
 			t.Fatalf("NewHashBudget: %v", err)
 		}
 		fs, waits := newFaultStore(), newNameWaits()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs, budget: budget, hooks: waits.hooks()})
+		waits.keyedBy(f.svc)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		passwordUser(t, f.mem, f.hasher, "bob", goodPassword)
@@ -368,6 +371,7 @@ func TestTemporaryPasswordLock(t *testing.T) {
 		t.Parallel()
 		fs, waits := newFaultStore(), newNameWaits()
 		f := newSF(t, account.Rules{}, pwOptions{store: fs, limiter: ipLimit(2), hooks: waits.hooks()})
+		waits.keyedBy(f.svc)
 		mustOwner(t, f.mem, "root")
 		alice := passwordUser(t, f.mem, nil, "alice", "")
 		secret := issueTemp(t, f, account.OutOfBand("cli"), alice)

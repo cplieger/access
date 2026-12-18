@@ -43,7 +43,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 			t.Error("PendingOIDC reads a proof signed in after now as fresh")
 		}
 		rec := httptest.NewRecorder()
-		_, _, err := f.svc.LinkPendingOIDC(t.Context(), p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
+		_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 		if !errors.Is(err, account.ErrConfirmRequired) {
 			t.Errorf("LinkPendingOIDC with the clock behind the confirm = %v, want ErrConfirmRequired", err)
 		}
@@ -76,7 +76,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		cookie := linkCookie(t, f.svc, id, p)
 		rec := httptest.NewRecorder()
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, _, err := f.svc.LinkPendingOIDC(ctx, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(ctx, localClient, p, rec, pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		}, func() { clock.add(11 * time.Minute) })
 		if left := pendingCookieOf(f.svc, rec); !errors.Is(err, account.ErrNotFound) || left == nil || left.MaxAge >= 0 {
@@ -107,7 +107,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		p, _ := f.principalOf(t, &sess)
 		cookie := linkCookie(t, f.svc, id, p)
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, _, err := f.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(ctx, localClient, p, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		}, func() { clock.add(6 * time.Minute) })
 		if !errors.Is(err, access.ErrRecentAuthRequired) {
@@ -122,7 +122,7 @@ func TestPendingProofBothBounds(t *testing.T) {
 		p, _ := f.principalOf(t, &sess)
 		cookie := linkCookie(t, f.svc, id, p)
 		err := heldWrite(t, fs, func(ctx context.Context) error {
-			_, _, err := f.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(ctx, localClient, p, httptest.NewRecorder(), pendingRequest(ctx, cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		}, func() { clock.add(9 * time.Minute) })
 		if err != nil {

@@ -3,6 +3,7 @@ package account_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"sync/atomic"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/totp"
 )
@@ -66,9 +68,13 @@ func (f *sfFixture) nextStep() time.Time {
 	return next
 }
 
-// knownDevice is a device cookie for name sealed by a secure sign-in.
+// knownDevice is a device cookie for name's user sealed by a secure sign-in.
 func (f *sfFixture) knownDevice(name string) access.Secret {
-	return f.limiter.DeviceCookie(ratelimit.AccountKey(name), access.Secret{})
+	u, found, err := f.mem.UserByUsername(context.Background(), name)
+	if err != nil || !found {
+		panic(fmt.Sprintf("knownDevice(%q): found %v, %v", name, found, err))
+	}
+	return f.limiter.DeviceCookie(ratelimit.UserKey(u.ID), access.Secret{})
 }
 
 // storeTOTP gives u a TOTP record; nothing here opens it.
@@ -222,12 +228,12 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Authenticate: %v", err)
 	}
-	me, err := f.svc.Me(t.Context(), pr)
+	me, err := f.svc.Me(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("Me: %v", err)
 	}
-	if me.Methods.SecondFactorHeld || !me.Methods.PasswordStepUp {
-		t.Errorf("Me methods: second_factor_held %t, password_step_up %t, want false and true", me.Methods.SecondFactorHeld, me.Methods.PasswordStepUp)
+	if me.Methods.SecondFactorHeld || !slices.Contains(me.Methods.StepUp, access.MethodPassword) {
+		t.Errorf("Me methods: second_factor_held %t, step_up lists the password %t, want false and true", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword))
 	}
 	f.set(account.Rules{DisableTOTP: true, RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin})
 	c := clientAt(2)
@@ -236,8 +242,8 @@ func TestStepOneDisableTOTP(t *testing.T) {
 	pending(t, out, err, account.NextEnrol, access.MethodPasskey)
 }
 
-// TestMethodsSecondFactorHeld is MeResponse.methods.second_factor_held and
-// password_step_up.
+// TestMethodsSecondFactorHeld pins MeResponse.methods.second_factor_held and
+// whether step_up lists the password.
 func TestMethodsSecondFactorHeld(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -264,12 +270,12 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 			if tc.passkey {
 				addPasskey(t, f.mem, u, f.rp.ID())
 			}
-			me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now()))
+			me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now()))
 			if err != nil {
 				t.Fatalf("Me: %v", err)
 			}
-			if me.Methods.SecondFactorHeld != tc.held || me.Methods.PasswordStepUp != tc.passwordStep {
-				t.Errorf("second_factor_held %t, password_step_up %t, want %t and %t", me.Methods.SecondFactorHeld, me.Methods.PasswordStepUp, tc.held, tc.passwordStep)
+			if me.Methods.SecondFactorHeld != tc.held || slices.Contains(me.Methods.StepUp, access.MethodPassword) != tc.passwordStep {
+				t.Errorf("second_factor_held %t, step_up lists the password %t, want %t and %t", me.Methods.SecondFactorHeld, slices.Contains(me.Methods.StepUp, access.MethodPassword), tc.held, tc.passwordStep)
 			}
 		})
 	}
@@ -278,8 +284,8 @@ func TestMethodsSecondFactorHeld(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		addPasskey(t, f.mem, u, f.rp.ID())
-		if me, err := f.svc.Me(t.Context(), f.sessionPrincipal(t, u, time.Now())); err != nil || me.Methods.PasswordStepUp {
-			t.Errorf("Me = %v, password_step_up %t, want false for a user with no password", err, me.Methods.PasswordStepUp)
+		if me, err := f.svc.Me(t.Context(), localClient, f.sessionPrincipal(t, u, time.Now())); err != nil || slices.Contains(me.Methods.StepUp, access.MethodPassword) {
+			t.Errorf("Me = %v, step_up lists the password %t, want false for a user with no password", err, slices.Contains(me.Methods.StepUp, access.MethodPassword))
 		}
 	})
 }
@@ -377,9 +383,8 @@ func TestStepOneSettles(t *testing.T) {
 		out, err := f.step1(t.Context(), clientAt(2), "alice", goodPassword)
 		pending(t, out, err, account.NextSecondFactor, access.MethodTOTP)
 		f.failN(t, clientAt(3), "alice", 1)
-		var refused *ratelimit.RefusedError
-		if _, err := f.step1(t.Context(), clientAt(4), "alice", goodPassword); !errors.As(err, &refused) || refused.Dimension != "account" {
-			t.Errorf("after two failures, a pending step 1 and a third failure = %v, want the account bucket full", err)
+		if _, err := f.step1(t.Context(), clientAt(4), "alice", goodPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != failreason.AccountLimited {
+			t.Errorf("after two failures, a pending step 1 and a third failure = %v (reason %q), want the account bucket full, answered as a wrong password", err, failreason.Of(err))
 		}
 	})
 	t.Run("wrong_passwords_fill_the_ip_budget", func(t *testing.T) {
@@ -649,7 +654,7 @@ func TestTicketsEnd(t *testing.T) {
 		f, rig, u, p := dormant(t, account.SSOForLinked, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		pending := linkCookie(t, f.svc, rig.identity(), pr)
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
 			t.Fatalf("LinkPendingOIDC: %v", err)
 		}
 		gone(t, f, p)
@@ -659,7 +664,7 @@ func TestTicketsEnd(t *testing.T) {
 		f, rig, u, p := dormant(t, account.SSOAlongside, false)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		pending := linkCookie(t, f.svc, rig.identity(), pr)
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), pending), account.AttemptOf(f.svc, pending)); err != nil {
 			t.Fatalf("LinkPendingOIDC: %v", err)
 		}
 		if _, ok := account.TicketOf(f.svc, p.Ticket); !ok {
@@ -683,7 +688,7 @@ func TestRehashAtStepOne(t *testing.T) {
 	}
 	t.Run("pending_migrates_the_hash", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		u := seed(t, f)
 		storeTOTP(t, f.mem, u)
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
@@ -698,7 +703,7 @@ func TestRehashAtStepOne(t *testing.T) {
 	})
 	t.Run("mode_refused_derives_none", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		mustOwner(t, f.mem, "root")
 		u := seed(t, f)
 		if err := f.mem.Update(t.Context(), func(tx account.Tx) error { return tx.SetSSOMode(t.Context(), account.SSOOnly) }); err != nil {
@@ -717,7 +722,8 @@ func TestRehashAtStepOne(t *testing.T) {
 }
 
 // TestCountedMethods checks the census: every method with a failure record
-// is counted, so user creation and Me cover it.
+// is counted, so Me covers it. A user's records are its ID's, so failures
+// typed against a name before it was a user never reach the new user.
 func TestCountedMethods(t *testing.T) {
 	t.Parallel()
 	want := []access.Method{access.MethodPassword, access.MethodTOTP, access.MethodRecoveryCode}
@@ -734,9 +740,13 @@ func TestCountedMethods(t *testing.T) {
 	if _, err := f.svc.CreateUser(t.Context(), account.OutOfBand("test"), account.NewUser{Username: "alice", Role: access.RoleUser}); err != nil {
 		t.Fatalf("CreateUser: %v", err)
 	}
+	fresh := account.FailureName(f.svc, "alice")
+	if fresh == name {
+		t.Fatal("the new user's records share the name's record name")
+	}
 	for _, m := range want {
-		if _, found, _ := f.mem.AuthFailure(t.Context(), account.FailureRef{Name: name, Method: m}); found {
-			t.Errorf("the new user's %s failure record survived its creation", m)
+		if _, found, _ := f.mem.AuthFailure(t.Context(), account.FailureRef{Name: fresh, Method: m}); found {
+			t.Errorf("the new user inherited the name's %s failure record", m)
 		}
 	}
 }

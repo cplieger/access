@@ -1,19 +1,25 @@
-import type { ApiErr } from "@cplieger/reactive/fetch";
+import type { AuthErr } from "./transport.js";
 import { describe, expect, it, vi } from "vitest";
 import {
+  auditKinds,
   codes,
+  eventKinds,
   fixture,
   fixtures,
   index,
   isObject,
   reasons,
+  routes,
   types,
   validatorFor,
   validators,
 } from "./test-helpers/wire.js";
 import type { WireField } from "./test-helpers/wire.js";
 import {
+  ATTACHMENTS,
+  AUDIT_KINDS,
   CODES,
+  EVENT_KINDS,
   HTTPS_FEATURES,
   LOG_CLASSES,
   METHODS,
@@ -24,9 +30,11 @@ import {
   REGISTRATION_MODES,
   ROLES,
   TOKEN_PURPOSES,
+  MAX_FIELDS,
   authCode,
   authReason,
   errorReason,
+  refusedFields,
   parseCeremonyResponse,
   parseCreationCeremonyResponse,
   parseEnrolmentOutcome,
@@ -41,7 +49,19 @@ import {
   parseUserView,
 } from "./wire.js";
 
-const META = new Set(["index", "codes", "reasons", "queries", "types", "routes"]);
+// Files that are no wire type: the indexes, and the error bodies an ErrorWriter writes.
+const META = new Set([
+  "index",
+  "codes",
+  "reasons",
+  "auditkinds",
+  "eventkinds",
+  "instants",
+  "queries",
+  "types",
+  "routes",
+  "ErrorEnvelope",
+]);
 
 function typeOf(name: string): string {
   const dot = name.indexOf(".");
@@ -65,7 +85,8 @@ function without(v: unknown, key: string): Record<string, unknown> {
 }
 
 // Every path to a JSON object below v, except inside public_key, whose WebAuthn options are
-// the browser's shape and drop an unknown member rather than refuse it.
+// the browser's shape and drop an unknown member rather than refuse it, and setup_choice,
+// which the server passes on unread.
 function objectPaths(v: unknown, at: readonly (string | number)[] = []): (string | number)[][] {
   if (Array.isArray(v)) {
     return v.flatMap((x: unknown, i) => objectPaths(x, [...at, i]));
@@ -76,7 +97,7 @@ function objectPaths(v: unknown, at: readonly (string | number)[] = []): (string
   return [
     [...at],
     ...Object.entries(v).flatMap(([k, x]) =>
-      k === "public_key" ? [] : objectPaths(x, [...at, k]),
+      k === "public_key" || k === "setup_choice" ? [] : objectPaths(x, [...at, k]),
     ),
   ];
 }
@@ -130,13 +151,14 @@ function withoutAt(v: unknown, path: readonly (string | number)[]): unknown {
   return copy;
 }
 
-function err(status: number, code?: string, body?: unknown): ApiErr {
+// A failure as the client settles it: the code and reason its refusal hook read.
+function err(status: number, code?: string, reason?: string): AuthErr {
   return {
     ok: false,
     status,
     error: "x",
     ...(code === undefined ? {} : { code }),
-    ...(body === undefined ? {} : { body }),
+    ...(reason === undefined ? {} : { reason }),
   };
 }
 
@@ -153,7 +175,7 @@ describe("wire fixtures", () => {
     expect([...types.keys()].sort()).toEqual([...described].sort());
     expect(index.filter((t) => !types.has(t))).toEqual(["Signals"]);
     for (const name of fixtures.keys()) {
-      if (!META.has(name)) {
+      if (!META.has(typeOf(name))) {
         expect(index, `${name}.json`).toContain(typeOf(name));
       }
     }
@@ -172,8 +194,11 @@ describe("wire fixtures", () => {
     expect(isObject(f)).toBe(true);
     const rows = fieldsOf(type);
     const first = rows.find((x) => x.arm !== undefined)?.arm;
-    // A union's fixture sets its first arm's fields alone; each other arm has a variant.
-    const want = rows.filter((x) => first === undefined || x.arm === first).map((x) => x.name);
+    // A union's fixture sets its first arm's fields and those beside every arm; each other arm
+    // has a variant.
+    const want = rows
+      .filter((x) => first === undefined || x.arm === first || x.arm === undefined)
+      .map((x) => x.name);
     expect(Object.keys(f as object).sort()).toEqual(want.sort());
   });
 
@@ -197,10 +222,13 @@ describe("wire fixtures", () => {
           .filter((x) => x.arm !== undefined)
           .map((x) => x.name),
       );
+      const beside = fieldsOf(type).some((x) => x.arm === undefined);
       for (const { path, optional } of sites) {
         const out = validatorFor(type)(withoutAt(f, path));
-        // A union without the one arm it carries is no answer.
+        // A union without the one arm it carries is no answer, unless fields beside its arms
+        // make it one with no arm.
         const lastArm =
+          !beside &&
           path.length === 1 &&
           arms.has(path[0] as string) &&
           Object.hasOwn(f as object, path[0] as string);
@@ -213,13 +241,15 @@ describe("wire fixtures", () => {
     },
   );
 
-  const variants = [...fixtures.keys()].filter((n) => !META.has(n) && n.includes("."));
+  const variants = [...fixtures.keys()].filter((n) => !META.has(typeOf(n)) && n.includes("."));
 
   it("has the absent-optional variants and one variant per further union arm", () => {
     expect(variants.sort()).toEqual([
       "CeremonyResponse.creation",
       "EnrolmentOutcome.credentialSet",
       "EnrolmentOutcome.waiting",
+      "FactorRemovalRequest.passkey",
+      "PasskeyEndpointsResponse.noCapabilities",
       "PasskeyRegisteredResponse.none",
       "PasswordChangeRequest.noCurrent",
       "PendingLinkResponse.noCreate",
@@ -238,25 +268,33 @@ describe("wire fixtures", () => {
   it("these are the unions", () => {
     expect([...unions].sort()).toEqual([
       "EnrolmentOutcome",
+      "FactorRemovalRequest",
       "RegistrationOutcome",
       "SecondFactorProof",
       "SignInOutcome",
     ]);
   });
 
-  it.each(unions)("%s: every arm has a fixture, and two arms or none are refused", (type) => {
-    const arms = fieldsOf(type).map((x) => x.name);
-    const named = [...fixtures.keys()].filter((n) => typeOf(n) === type);
-    const bodies = named.map((n) => fixture(n) as Record<string, unknown>);
-    expect(
-      bodies
-        .map((b) => Object.keys(b))
-        .flat()
-        .sort(),
-    ).toEqual([...arms].sort());
-    expect(validatorFor(type)(Object.assign({}, ...bodies))).toBeUndefined();
-    expect(validatorFor(type)({})).toBeUndefined();
-  });
+  it.each(unions)(
+    "%s: every arm has a fixture, two arms are refused, and no arm is refused unless fields beside the arms are sent",
+    (type) => {
+      const rows = fieldsOf(type);
+      const named = [...fixtures.keys()].filter((n) => typeOf(n) === type);
+      const bodies = named.map((n) => fixture(n) as Record<string, unknown>);
+      expect([...new Set(bodies.map((b) => Object.keys(b)).flat())].sort()).toEqual(
+        rows.map((x) => x.name).sort(),
+      );
+      expect(validatorFor(type)(Object.assign({}, ...bodies))).toBeUndefined();
+      const beside = Object.fromEntries(
+        rows.filter((x) => x.arm === undefined).map((x) => [x.name, bodies[0]?.[x.name]]),
+      );
+      if (Object.keys(beside).length === 0) {
+        expect(validatorFor(type)({})).toBeUndefined();
+      } else {
+        expect(validatorFor(type)(beside)).toEqual(beside);
+      }
+    },
+  );
 
   it.each(variants)(
     "%s validates, omits only optional fields, and needs its required ones",
@@ -377,6 +415,7 @@ describe("value sets", () => {
     ROLES,
     METHODS,
     TOKEN_PURPOSES,
+    ATTACHMENTS,
     LOG_CLASSES,
     HTTPS_FEATURES,
     SSO_MODES,
@@ -841,44 +880,106 @@ describe("AuthCode", () => {
   });
 });
 
+// An error body's fields, as access.FieldViews writes them: errcode's Field with a message,
+// at most 100 items, range.of one of errcode's four RangeUnits.
+describe("refusedFields", () => {
+  it.each(["ErrorEnvelope", "ErrorEnvelope.invalid", "ErrorEnvelope.range", "ErrorEnvelope.query"])(
+    "reads the golden %s",
+    (name) => {
+      const body = fixture(name) as { fields: unknown };
+      expect(refusedFields(body)).toEqual(body.fields);
+    },
+  );
+
+  it("reads a range with one bound", () => {
+    expect(refusedFields(fixture("ErrorEnvelope.range"))[0]?.range).toEqual({
+      max: 128,
+      of: "characters",
+    });
+  });
+
+  const item = { path: "ticket", code: "required", message: "This value is required." };
+  it.each([
+    ["no body", undefined],
+    ["no fields member", { code: "bad_body" }],
+    ["fields that are not a list", { fields: item }],
+    ["an item missing path", { fields: [{ code: "required", message: "m" }] }],
+    ["an empty path", { fields: [{ ...item, path: "" }] }],
+    ["a code that is not a string", { fields: [{ ...item, code: 1 }] }],
+    ["an unknown member", { fields: [{ ...item, extra: true }] }],
+    [
+      "a range outside the four units",
+      { fields: [{ ...item, code: "range", range: { max: 1, of: "seconds" } }] },
+    ],
+    [
+      "a bound that is no safe integer",
+      { fields: [{ ...item, code: "range", range: { max: 2 ** 53, of: "value" } }] },
+    ],
+    ["a path that starts with a digit", { fields: [{ ...item, path: "1ticket" }] }],
+    ["a path with an empty segment", { fields: [{ ...item, path: "a..b" }] }],
+    ["a path with an empty element", { fields: [{ ...item, path: "scopes[]" }] }],
+    ["an element holding a slash", { fields: [{ ...item, path: "custom[a/b]" }] }],
+    ["an element holding a control character", { fields: [{ ...item, path: "custom[a\u0007]" }] }],
+    ["an element of 129 bytes", { fields: [{ ...item, path: `custom[${"é".repeat(64)}a]` }] }],
+    ["an element with a lone surrogate", { fields: [{ ...item, path: "custom[\ud800]" }] }],
+    ["a code outside a-z, 0-9 and _", { fields: [{ ...item, code: "Required" }] }],
+    [
+      "a range on another code",
+      { fields: [{ ...item, code: "too_long", range: { max: 1, of: "characters" } }] },
+    ],
+    [
+      "a range whose min is above its max",
+      { fields: [{ ...item, code: "range", range: { min: 2, max: 1, of: "value" } }] },
+    ],
+    ["one bad item among good ones", { fields: [item, { path: "x" }] }],
+    ["101 items", { fields: Array.from({ length: MAX_FIELDS + 1 }, () => item) }],
+  ])("answers none for %s", (_name, body) => {
+    expect(refusedFields(body)).toEqual([]);
+  });
+
+  it("reads every path shape errcode allows", () => {
+    const paths = ["expirationTime", "items[2].key", "custom[host.reenrol_required]", "a_1[x][y]"];
+    const body = { fields: paths.map((path) => ({ ...item, path })) };
+    expect(refusedFields(body).map((f) => f.path)).toEqual(paths);
+    const long = `custom[${"é".repeat(64)}]`; // 128 bytes
+    expect(refusedFields({ fields: [{ ...item, path: long }] })).toHaveLength(1);
+  });
+
+  it("reads 100 items", () => {
+    expect(refusedFields({ fields: Array.from({ length: MAX_FIELDS }, () => item) })).toHaveLength(
+      MAX_FIELDS,
+    );
+  });
+});
+
 describe("AuthReason", () => {
   it("is reasons.json, in accesshttp.Reasons() order", () => {
     expect([...REASONS]).toEqual(reasons);
   });
 
-  it.each([...reasons])("lifts %s from a server error body", (reason) => {
-    expect(authReason(err(400, "auth_bad_request", { code: "auth_bad_request", reason }))).toBe(
-      reason,
-    );
+  it.each([...reasons])("lifts %s from a server error", (reason) => {
+    expect(authReason(err(400, "invalid_body", reason))).toBe(reason);
   });
 
   it("reads an open reason as present but not known", () => {
-    const e = err(400, "auth_oidc_failed", { reason: "provider_error:access_denied" });
+    const e = err(400, "auth_oidc_failed", "provider_error:access_denied");
     expect(errorReason(e)).toBe("provider_error:access_denied");
     expect(authReason(e)).toBeUndefined();
   });
 
   it.each([
-    ["status 0", err(0, undefined, { reason: "session_gone" })],
-    ["a 2xx decode failure", err(200, "decode", { reason: "session_gone" })],
-    ["no body", err(401, "auth_session_expired")],
-    ["a body that is a list", err(401, "auth_session_expired", ["session_gone"])],
-    ["an empty reason", err(403, "auth_recent_auth_required", { reason: "" })],
-    ["a reason that is not a string", err(403, "auth_recent_auth_required", { reason: 1 })],
-    [
-      "an inherited reason",
-      err(403, "auth_recent_auth_required", Object.create({ reason: "session_gone" }) as object),
-    ],
+    ["status 0", err(0, undefined, "session_gone")],
+    ["a 2xx decode failure", err(200, "decode", "session_gone")],
+    ["no reason", err(401, "auth_session_expired")],
+    ["an empty reason", err(403, "auth_recent_auth_required", "")],
   ])("gives undefined for %s", (_name, e) => {
     expect(errorReason(e)).toBeUndefined();
     expect(authReason(e)).toBeUndefined();
   });
 
   it("gives undefined for an inherited name", () => {
-    expect(authReason(err(400, "auth_bad_request", { reason: "constructor" }))).toBeUndefined();
-    expect(errorReason(err(400, "auth_bad_request", { reason: "constructor" }))).toBe(
-      "constructor",
-    );
+    expect(authReason(err(400, "invalid_body", "constructor"))).toBeUndefined();
+    expect(errorReason(err(400, "invalid_body", "constructor"))).toBe("constructor");
   });
 });
 
@@ -912,5 +1013,95 @@ describe("WaitingApproval", () => {
   it("refuses credential_set on a registration", () => {
     expect(parseRegistrationOutcome({ credential_set: {} })).toBeUndefined();
     expect(parseSignInOutcome({ credential_set: {} })).toEqual({ credential_set: {} });
+  });
+});
+
+// routes.json states each route for a generator: its access level, its resend class, its path
+// parameters and every code and reason it answers (RFC 9110 §9.2.2: GET is safe, so only a write
+// states what a resend does).
+describe("routes.json", () => {
+  it.each(routes.map((r) => [r.name, r] as const))("%s: is described whole", (_, r) => {
+    expect(r.resend === "", "resend class").toBe(r.method === "GET");
+    const wildcards = [...r.path.matchAll(/\{(\w+)\}/g)]
+      .map((m) => m[1])
+      .filter((n) => n !== "prefix" && n !== "oidcPrefix");
+    expect(r.params.map((p) => p.name)).toEqual(wildcards);
+    expect(r.person_only).toBe(r.class === "session" || r.class === "recent_auth");
+    expect(r.scope === "").toBe(r.class !== "key_scope" && r.class !== "key_permission");
+    const known: readonly string[] = CODES;
+    for (const a of r.codes) {
+      expect(known, a.code).toContain(a.code);
+      expect(a.reasons.length > 0 || a.open, a.code).toBe(true);
+      for (const reason of a.reasons) {
+        if (reason !== "") {
+          expect(reasons, `${a.code} ${reason}`).toContain(reason);
+        }
+      }
+    }
+    const order = r.codes.map((a) => CODES.indexOf(a.code as (typeof CODES)[number]));
+    expect(order).toEqual([...order].sort((x, y) => x - y));
+    expect(r.markers.length > 0).toBe(r.kind === "redirect" && !r.well_known);
+    // RFC 8615 §3: a well-known URI's path is fixed at the origin's root.
+    expect(r.path.startsWith("/.well-known/")).toBe(r.well_known);
+    // RFC 9110 §15.3.2 and §15.4.3: a create and a redirect name their target in Location.
+    expect([200, 201, 204, 302]).toContain(r.status);
+    expect(r.status === 302).toBe(r.kind === "redirect");
+    expect(r.status === 204).toBe(r.response === null && r.kind === "json");
+    expect(r.response_headers).toEqual(r.status === 201 || r.status === 302 ? ["Location"] : []);
+  });
+
+  it("the callback's auth_error marker takes each code it answers", () => {
+    const cb = routes.find((r) => r.name === "authOIDCCallback");
+    expect(cb?.markers.find((m) => m.key === "auth_error")?.values).toEqual(
+      cb?.codes.map((a) => a.code),
+    );
+    expect(cb?.markers.find((m) => m.key === "oidc")?.values).toEqual([
+      "confirmed",
+      "linked",
+      "not_linked",
+      "stepped_up",
+    ]);
+  });
+
+  it("serves only the state read over plain HTTP", () => {
+    expect(routes.filter((r) => r.plain_http).map((r) => r.name)).toEqual(["authState"]);
+  });
+
+  // The standard's rule 5.1: a route refuses a plain request before it reads a credential unless
+  // it is served over plain HTTP.
+  it("marks plain exactly the routes that never answer auth_https_required", () => {
+    for (const r of routes) {
+      const refusesPlain = r.codes.some((c) => c.code === "auth_https_required");
+      expect([r.name, refusesPlain]).toEqual([r.name, !r.plain_http]);
+    }
+  });
+
+  // WebAuthn L3 §5.1.8 and §5.1.9: a finish's body is the browser's credential JSON as it came,
+  // so the ceremony its begin answered travels in X-Auth-Ceremony.
+  it("requires X-Auth-Ceremony exactly on the routes whose request is a credential JSON", () => {
+    const credentialJSON = ["RegistrationResponseJSON", "AuthenticationResponseJSON"];
+    const finishes = routes.filter((r) => credentialJSON.includes(r.request ?? ""));
+    expect(finishes).toHaveLength(7);
+    for (const r of routes) {
+      expect(r.request_headers, r.name).toEqual(finishes.includes(r) ? ["X-Auth-Ceremony"] : []);
+    }
+  });
+});
+
+describe("EVENT_KINDS and AUDIT_KINDS", () => {
+  it("EVENT_KINDS is eventkinds.json, in account.EventKinds() order with each kind's audience", () => {
+    expect(EVENT_KINDS.map((e) => ({ kind: e.kind, audience: e.audience }))).toEqual(eventKinds);
+  });
+
+  it("AUDIT_KINDS is auditkinds.json, in accesshttp.AuditKinds() order", () => {
+    expect([...AUDIT_KINDS]).toEqual(auditKinds);
+  });
+
+  it("every security-log fixture's kind is an EVENT_KINDS kind", () => {
+    const known = new Set<string>(EVENT_KINDS.map((e) => e.kind));
+    const view = fixture("SecurityLogView") as { entries: { kind: string }[] };
+    for (const entry of view.entries) {
+      expect(known.has(entry.kind), entry.kind).toBe(true);
+    }
   });
 });

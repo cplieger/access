@@ -253,7 +253,7 @@ func TestKeyIssuedTokens(t *testing.T) {
 			t.Fatalf("CreateInvite = %v", err)
 		}
 		svc := restart("")(t, ki)
-		ki.fs.refuseCall("ListAPIKeys", errFault)
+		ki.fs.refuseCall("APIKeyByID", errFault)
 		_, err = svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 		if !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("redeeming with no ManageUsersScope while key reads fail = %v, want access.ErrTokenInvalid with no key read", err)

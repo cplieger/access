@@ -22,8 +22,8 @@ const fuzzCodeHeader = "X-Test-Code"
 // specBodyCap is the JSON body cap, the oracle maxBodyBytes must meet.
 const specBodyCap = 4 << 10
 
-// proofBodyCap is a SecondFactorProof body's cap: it may carry a WebAuthn
-// assertion, whose cap is access.MaxPasskeyResponseBytes.
+// proofBodyCap is the cap of a body that may carry a WebAuthn assertion, a
+// SecondFactorProof or a FactorRemovalRequest: access.MaxPasskeyResponseBytes.
 const proofBodyCap = 64 << 10
 
 // jsonFuzz serves bodies on every route decodeJSON reads, as a principal
@@ -60,11 +60,11 @@ func newJSONFuzz(tb testing.TB) *jsonFuzz {
 	})
 	z.e.createUser(tb, "root", access.RoleAdmin)
 	for _, rt := range z.e.h.Routes() {
-		if rt.Request != nil {
+		if specNamed(tb, rt.Name).request != nil {
 			z.routes = append(z.routes, rt)
 			z.fixtures[rt.Name] = censusBody(tb, rt)
 			z.caps[rt.Name] = specBodyCap
-			if rt.Request == reflect.TypeFor[SecondFactorProof]() {
+			if rt.Request == reflect.TypeFor[SecondFactorProof]() || rt.Request == reflect.TypeFor[FactorRemovalRequest]() {
 				z.caps[rt.Name] = proofBodyCap
 			}
 		}
@@ -95,17 +95,21 @@ func (z *jsonFuzz) serve(t *testing.T, rt Route, body []byte) (status int, code 
 }
 
 // wantRefused fails t unless rt refuses body before its operation: 413
-// auth_body_too_large past its cap, 400 auth_bad_request otherwise.
+// body_too_large past its cap, a bodyRefusals code otherwise.
 func (z *jsonFuzz) wantRefused(t *testing.T, arm string, rt Route, body []byte) {
 	t.Helper()
-	want, wantCode := http.StatusBadRequest, access.CodeBadRequest
+	wantCodes := bodyRefusals
 	if len(body) > z.caps[rt.Name] {
-		want, wantCode = http.StatusRequestEntityTooLarge, access.CodeBodyTooLarge
+		wantCodes = []access.Code{access.CodeBodyTooLarge}
 	}
-	if status, code, reached := z.serve(t, rt, body); status != want || code != wantCode || reached {
-		t.Fatalf("%s on %s: %d %q, operation called %v; want %d %s before the operation; body %q", arm, rt.Name, status, code, reached, want, wantCode, body)
+	if status, code, reached := z.serve(t, rt, body); status != access.StatusOf(code) || !slices.Contains(wantCodes, code) || reached {
+		t.Fatalf("%s on %s: %d %q, operation called %v; want one of %v at its status before the operation; body %q", arm, rt.Name, status, code, reached, wantCodes, body)
 	}
 }
+
+// bodyRefusals are the codes a refused body within its cap answers; an
+// empty body is sent with no Content-Type.
+var bodyRefusals = []access.Code{access.CodeBadBody, access.CodeInvalidBody, access.CodeUnsupportedMediaType}
 
 // jsonNames are rt's request members' exact JSON names.
 func jsonNames(rt Route) []string {
@@ -130,10 +134,10 @@ func withMember(obj, name string, value []byte) []byte {
 }
 
 // FuzzAccesshttpJSON holds one property over every route decodeJSON reads:
-// any body either reaches the route's operation or is refused with 400
-// auth_bad_request, a body past its cap (4 KiB, or a proof's 64 KiB) is
+// any body either reaches the route's operation or is refused with
+// bad_body, invalid_body or, sent empty, unsupported_media_type, a body past its cap (4 KiB, or a proof's 64 KiB) is
 // refused with 413
-// auth_body_too_large, and the route's own fixture with an unknown member
+// body_too_large, and the route's own fixture with an unknown member
 // or trailing data is refused with 400, each before the operation runs and
 // never with a 5xx.
 func FuzzAccesshttpJSON(f *testing.F) {
@@ -153,8 +157,8 @@ func FuzzAccesshttpJSON(f *testing.F) {
 
 		padded, limit := body, z.caps[rt.Name]
 		if len(body) <= limit {
-			if status, code, reached := z.serve(t, rt, body); !reached && (status != http.StatusBadRequest || code != access.CodeBadRequest) {
-				t.Fatalf("on %s: %d %q with no operation called, want 400 %s; body %q", rt.Name, status, code, access.CodeBadRequest, body)
+			if status, code, reached := z.serve(t, rt, body); !reached && (status != access.StatusOf(code) || !slices.Contains(bodyRefusals, code)) {
+				t.Fatalf("on %s: %d %q with no operation called, want one of %v at its status; body %q", rt.Name, status, code, bodyRefusals, body)
 			}
 			padded = append(slices.Clone(body), strings.Repeat(" ", limit+1-len(body))...)
 		}

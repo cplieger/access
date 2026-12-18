@@ -108,7 +108,7 @@ func (s *Service) admitMinter(r opRules, a Actor, userID int64) (minter, error) 
 	if a.isOutOfBand() {
 		return minter{actor: a, op: OpCreateKeyFor}, nil
 	}
-	p, err := s.admitPermission(r, a, s.keysScope, s.recentFullAuth)
+	p, err := admitPermission(r, a, s.keysScope, s.recentFullAuth)
 	if err != nil {
 		return minter{}, err
 	}
@@ -241,7 +241,10 @@ func (s *Service) admitOwnKeys(p access.Principal) error { //nolint:gocritic // 
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := s.admitKey(p, s.keysScope, func() error { return requireSession(p) }); err != nil {
+	if err := admitKey(p, s.keysScope, func() error {
+		_, sessErr := requireSession(p)
+		return sessErr
+	}); err != nil {
 		return err
 	}
 	if p.User == nil {
@@ -427,15 +430,14 @@ func (s *Service) RevokeAnyAPIKey(ctx context.Context, a Actor, id int64) error 
 // RoleUser's pass, any other holder is a refused admin_target. An unknown
 // key is a refused ErrNotFound.
 func keyHolderIn(ctx context.Context, tx Tx, a Actor, id int64) (int64, error) { //nolint:gocritic // hugeParam: Actor is passed by value like the Principal it holds
-	keys, err := tx.ListAPIKeys(ctx)
+	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
 		return 0, err
 	}
-	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
-	if i < 0 {
+	if !found {
 		return 0, refuse(ErrNotFound)
 	}
-	holder := keys[i].UserID
+	holder := key.UserID
 	p, ok := a.Principal()
 	if !ok || !p.IsAPIKey() || holder == p.User.ID {
 		return holder, nil
@@ -465,7 +467,7 @@ func (s *Service) admitAllKeys(a Actor) error { //nolint:gocritic // hugeParam: 
 	if !ok {
 		return ErrSessionRequired
 	}
-	return s.admitKey(p, s.adminScope, func() error { return nil })
+	return admitKey(p, s.adminScope, func() error { return nil })
 }
 
 // revokeSubtree deletes userID's key id and every key of that user whose
@@ -530,7 +532,7 @@ func (s *Service) admitAdminScope(p access.Principal) error { //nolint:gocritic 
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	return s.admitKey(p, s.adminScope, func() error { return nil })
+	return admitKey(p, s.adminScope, func() error { return nil })
 }
 
 // byID sorts keys by ascending ID.

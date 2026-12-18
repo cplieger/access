@@ -97,7 +97,7 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 		}
 		e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", secret.Reveal(), true)), access.CodeInvalidCredentials)
 	})
-	// No pending cookie answers 404 auth_not_found with no hash.
+	// No pending cookie answers 404 not_found with no hash.
 	// The hash budget is held, so a hash would answer auth_busy.
 	t.Run("no_pending_state", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
@@ -118,9 +118,9 @@ func TestRouteAuthOIDCLinkByAdmin(t *testing.T) {
 	t.Run("empty_secret", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		e.issueForAdminLink(t, true)
-		got := e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", "", true)), access.CodeBadRequest)
-		if got.Reason != "temporary_password" {
-			t.Errorf("reason %q, want temporary_password", got.Reason)
+		got := e.requireRefused(t, do(e.route(t, "authOIDCLinkByAdmin"), e.adminLink(t, "alice", "", true)), access.CodeInvalidBody)
+		if fieldsText(got) != "temporary_password:required" {
+			t.Errorf("fields %q, want temporary_password required", fieldsText(got))
 		}
 	})
 }

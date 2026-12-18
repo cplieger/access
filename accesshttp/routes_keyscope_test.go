@@ -31,7 +31,7 @@ func TestKeyScopeRoutes(t *testing.T) {
 			t.Errorf("GET /apikeys by key = %d %s", w.Code, w.Body)
 		}
 		if w := do(e.route(t, "authKeyRename"), withBearer(e.at(t, "authKeyRename", id, jsonBody(t, NameRequest{Name: "deploy"})), k.Plaintext)); w.Code != http.StatusNoContent {
-			t.Errorf("PUT /apikeys/{id} by key = %d %s", w.Code, w.Body)
+			t.Errorf("POST /apikeys/{id}/rename by key = %d %s", w.Code, w.Body)
 		}
 		if w := do(e.route(t, "authKeyRevoke"), withBearer(e.at(t, "authKeyRevoke", id, ""), k.Plaintext)); w.Code != http.StatusNoContent {
 			t.Errorf("DELETE /apikeys/{id} by key = %d %s", w.Code, w.Body)
@@ -69,10 +69,10 @@ func TestKeyScopeRoutes(t *testing.T) {
 // TestMixedCredentialsMounted pins standard rule 3.7 on the mounted
 // handler: every route, the public ones included, since each reads the
 // session cookie, answers a request carrying the session cookie and a
-// Bearer key 400 auth_bad_request with reason mixed_credentials and the
+// Bearer key 400 auth_mixed_credentials with no reason and the
 // challenge error="invalid_request" (RFC 6750 sec. 2 and sec. 3.1), lists
 // the code, writes no session activity, ends no session, sets no cookie
-// and audits the refusal under that reason.
+// and audits nothing, since neither credential was read (rule 10.5).
 func TestMixedCredentialsMounted(t *testing.T) {
 	e := newEnv(t, allScopes)
 	e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -103,17 +103,17 @@ func TestMixedCredentialsMounted(t *testing.T) {
 			errs := len(e.errs.all())
 			w := do(rt, r)
 			got := e.errs.all()[errs:]
-			if w.Code != http.StatusBadRequest || len(got) != 1 || got[0].Code != access.CodeBadRequest || got[0].Reason != "mixed_credentials" {
-				t.Fatalf("status %d, refusals %+v; want one 400 auth_bad_request reason mixed_credentials", w.Code, got)
+			if w.Code != http.StatusBadRequest || len(got) != 1 || got[0].Code != "auth_mixed_credentials" || got[0].Reason != "" {
+				t.Fatalf("status %d, refusals %+v; want one 400 auth_mixed_credentials with no reason", w.Code, got)
 			}
 			if h, want := w.Header().Get("WWW-Authenticate"), `Bearer realm="access", error="invalid_request"`; h != want {
 				t.Errorf("WWW-Authenticate = %q, want %q", h, want)
 			}
-			if !slices.Contains(rt.Codes, access.CodeBadRequest) {
-				t.Errorf("Codes %v, want auth_bad_request listed", rt.Codes)
+			if !slices.Contains(rt.Codes, "auth_mixed_credentials") {
+				t.Errorf("Codes %v, want auth_mixed_credentials listed", rt.Codes)
 			}
-			if ev := e.audits.all()[audits:]; len(ev) != 1 || ev[0].Reason != "mixed_credentials" || !strings.HasSuffix(ev[0].Kind, ".failure") {
-				t.Errorf("audit %+v, want one failure event with reason mixed_credentials", ev)
+			if ev := e.audits.all()[audits:]; len(ev) != 0 {
+				t.Errorf("audit %+v, want none: neither credential was read (standard rule 10.5)", ev)
 			}
 			if got := activity(t); !got.Equal(before) {
 				t.Errorf("LastActivity %v, want unchanged %v", got, before)

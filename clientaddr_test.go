@@ -22,33 +22,33 @@ func TestDefaultClientAddr(t *testing.T) {
 		{
 			name: "forwarded-for from an untrusted peer", remoteAddr: "10.0.0.5:4711",
 			header: http.Header{"X-Forwarded-For": {"203.0.113.9"}},
-			want:   ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Via: ViaUntrustedForwarding},
+			want:   ClientAddr{Peer: netip.MustParseAddr("10.0.0.5")},
 		},
 		{
 			name: "Forwarded", remoteAddr: "10.0.0.5:4711", header: http.Header{"Forwarded": {"for=203.0.113.9"}},
-			want: ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Via: ViaUntrustedForwarding},
+			want: ClientAddr{Peer: netip.MustParseAddr("10.0.0.5")},
 		},
 		{
 			name: "X-Real-IP", remoteAddr: "10.0.0.5:4711", header: http.Header{"X-Real-Ip": {"203.0.113.9"}},
-			want: ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Via: ViaUntrustedForwarding},
+			want: ClientAddr{Peer: netip.MustParseAddr("10.0.0.5")},
 		},
 		{
 			name: "direct peer", remoteAddr: "192.0.2.1:80",
-			want: ClientAddr{Peer: netip.MustParseAddr("192.0.2.1"), Via: ViaDirect},
+			want: ClientAddr{Peer: netip.MustParseAddr("192.0.2.1"), Direct: true},
 		},
 		{
 			name: "4in6 is unmapped", remoteAddr: "[::ffff:10.0.0.5]:4711",
-			want: ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Via: ViaDirect},
+			want: ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Direct: true},
 		},
 		{
 			name: "IPv6", remoteAddr: "[2001:db8::1]:443",
-			want: ClientAddr{Peer: netip.MustParseAddr("2001:db8::1"), Via: ViaDirect},
+			want: ClientAddr{Peer: netip.MustParseAddr("2001:db8::1"), Direct: true},
 		},
 		{
 			name: "address without a port", remoteAddr: "192.0.2.1",
-			want: ClientAddr{Peer: netip.MustParseAddr("192.0.2.1"), Via: ViaDirect},
+			want: ClientAddr{Peer: netip.MustParseAddr("192.0.2.1"), Direct: true},
 		},
-		{name: "unparseable", remoteAddr: "@pipe", want: ClientAddr{Via: ViaDirect}},
+		{name: "unparseable", remoteAddr: "@pipe", want: ClientAddr{Direct: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -63,11 +63,6 @@ func TestDefaultClientAddr(t *testing.T) {
 	}
 }
 
-var (
-	testPeer      = netip.MustParseAddr("192.0.2.1")
-	testForwarded = netip.MustParseAddr("203.0.113.9")
-)
-
 // TestDefaultClientAddrSecure pins the default resolver's transport: TLS at
 // this server is secure, and an X-Forwarded-Proto from any peer is an
 // untrusted forwarding header that never makes a request secure.
@@ -80,10 +75,10 @@ func TestDefaultClientAddrSecure(t *testing.T) {
 		proto  string
 		want   ClientAddr
 	}{
-		{name: "tls", target: "https://app.example/", want: ClientAddr{Peer: peer, Via: ViaDirect, Secure: true}},
-		{name: "plain", target: "http://app.example/", want: ClientAddr{Peer: peer, Via: ViaDirect}},
-		{name: "plain claiming https", target: "http://app.example/", proto: "https", want: ClientAddr{Peer: peer, Via: ViaUntrustedForwarding}},
-		{name: "tls with a proto header", target: "https://app.example/", proto: "https", want: ClientAddr{Peer: peer, Via: ViaUntrustedForwarding, Secure: true}},
+		{name: "tls", target: "https://app.example/", want: ClientAddr{Peer: peer, Direct: true, Secure: true}},
+		{name: "plain", target: "http://app.example/", want: ClientAddr{Peer: peer, Direct: true}},
+		{name: "plain claiming https", target: "http://app.example/", proto: "https", want: ClientAddr{Peer: peer}},
+		{name: "tls with a proto header", target: "https://app.example/", proto: "https", want: ClientAddr{Peer: peer, Secure: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
@@ -100,74 +95,12 @@ func TestDefaultClientAddrSecure(t *testing.T) {
 	}
 }
 
-type clientAddrCase struct {
-	wantIP netip.Addr
-	name   string
-	c      ClientAddr
-}
-
-// clientAddrTable is every Via value × {valid, invalid} Peer × {Forwarded
-// set, unset}, with the IP its definition gives.
-var clientAddrTable = []clientAddrCase{
-	{name: "unknown peer forwarded", c: ClientAddr{Peer: testPeer, Forwarded: testForwarded, Via: ViaUnknown}, wantIP: testPeer},
-	{name: "unknown peer", c: ClientAddr{Peer: testPeer, Via: ViaUnknown}, wantIP: testPeer},
-	{name: "unknown forwarded", c: ClientAddr{Forwarded: testForwarded, Via: ViaUnknown}},
-	{name: "unknown empty", c: ClientAddr{Via: ViaUnknown}},
-	{name: "direct peer forwarded", c: ClientAddr{Peer: testPeer, Forwarded: testForwarded, Via: ViaDirect}, wantIP: testPeer},
-	{name: "direct peer", c: ClientAddr{Peer: testPeer, Via: ViaDirect}, wantIP: testPeer},
-	{name: "direct forwarded", c: ClientAddr{Forwarded: testForwarded, Via: ViaDirect}},
-	{name: "direct empty", c: ClientAddr{Via: ViaDirect}},
-	{name: "untrusted peer forwarded", c: ClientAddr{Peer: testPeer, Forwarded: testForwarded, Via: ViaUntrustedForwarding}, wantIP: testPeer},
-	{name: "untrusted peer", c: ClientAddr{Peer: testPeer, Via: ViaUntrustedForwarding}, wantIP: testPeer},
-	{name: "untrusted forwarded", c: ClientAddr{Forwarded: testForwarded, Via: ViaUntrustedForwarding}},
-	{name: "untrusted empty", c: ClientAddr{Via: ViaUntrustedForwarding}},
-	{name: "proxy peer forwarded", c: ClientAddr{Peer: testPeer, Forwarded: testForwarded, Via: ViaProxy}, wantIP: testForwarded},
-	{name: "proxy peer", c: ClientAddr{Peer: testPeer, Via: ViaProxy}},
-	{name: "proxy forwarded", c: ClientAddr{Forwarded: testForwarded, Via: ViaProxy}, wantIP: testForwarded},
-	{name: "proxy empty", c: ClientAddr{Via: ViaProxy}},
-	{name: "proxy no client peer forwarded", c: ClientAddr{Peer: testPeer, Forwarded: testForwarded, Via: ViaProxyNoClient}, wantIP: testPeer},
-	{name: "proxy no client peer", c: ClientAddr{Peer: testPeer, Via: ViaProxyNoClient}, wantIP: testPeer},
-	{name: "proxy no client forwarded", c: ClientAddr{Forwarded: testForwarded, Via: ViaProxyNoClient}},
-	{name: "proxy no client empty", c: ClientAddr{Via: ViaProxyNoClient}},
-}
-
-func TestClientAddrIP(t *testing.T) {
-	t.Parallel()
-	for _, tt := range clientAddrTable {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			if got := tt.c.IP(); got != tt.wantIP {
-				t.Errorf("%+v.IP() = %v, want %v", tt.c, got, tt.wantIP)
-			}
-		})
-	}
-}
-
-func TestViaString(t *testing.T) {
-	t.Parallel()
-	for _, tt := range []struct {
-		want string
-		via  Via
-	}{
-		{via: ViaUnknown, want: "ViaUnknown"},
-		{via: ViaDirect, want: "ViaDirect"},
-		{via: ViaUntrustedForwarding, want: "ViaUntrustedForwarding"},
-		{via: ViaProxy, want: "ViaProxy"},
-		{via: ViaProxyNoClient, want: "ViaProxyNoClient"},
-		{via: Via(5), want: "Via(5)"},
-	} {
-		if got := tt.via.String(); got != tt.want {
-			t.Errorf("Via(%d).String() = %q, want %q", uint8(tt.via), got, tt.want)
-		}
-	}
-}
-
 // TestConfigClientAddrServed pins the resolver as the one source of the
 // address: Authenticator.ClientAddr returns it, and the session activity
 // write records its IP as LastIP.
 func TestConfigClientAddrServed(t *testing.T) {
 	t.Parallel()
-	want := ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Forwarded: netip.MustParseAddr("203.0.113.9"), Via: ViaProxy, Secure: true}
+	want := ClientAddr{Peer: netip.MustParseAddr("10.0.0.5"), Forwarded: netip.MustParseAddr("203.0.113.9"), Secure: true}
 	f := newChainFixture(t)
 	a := mustAuthenticator(t, f.store, Config{ClientAddr: func(*http.Request) ClientAddr { return want }})
 
@@ -193,7 +126,7 @@ func TestConfigClientAddrServed(t *testing.T) {
 func countingResolver(calls *atomic.Int32) func(*http.Request) ClientAddr {
 	return func(*http.Request) ClientAddr {
 		n := calls.Add(1)
-		return ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Via: ViaProxy, Secure: true}
+		return ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Secure: true}
 	}
 }
 
@@ -268,7 +201,7 @@ func TestClientAddrResolvedOnce(t *testing.T) {
 		a := mustAuthenticator(t, f.store, Config{ClientAddr: countingResolver(&calls)})
 		b := mustAuthenticator(t, f.store, Config{ClientAddr: func(*http.Request) ClientAddr {
 			other.Add(1)
-			return ClientAddr{Peer: netip.MustParseAddr("192.0.2.9"), Via: ViaDirect}
+			return ClientAddr{Peer: netip.MustParseAddr("192.0.2.9"), Direct: true}
 		}})
 		r, _ := a.ResolveClient(httptest.NewRequest(http.MethodGet, "https://app.example/", nil))
 		if got := b.ClientAddr(r).IP(); got != netip.MustParseAddr("192.0.2.9") || other.Load() != 1 {

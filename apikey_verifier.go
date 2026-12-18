@@ -24,7 +24,8 @@ type apiKeyVerifier struct {
 }
 
 // Verify grants the key in r's one Authorization: Bearer header. Another
-// scheme, or no single Authorization header, is not its credential. A key it
+// scheme, a value outside token68, or no single Authorization header, is
+// not its credential. A key it
 // cannot use is [ErrInvalidCredential] with [MethodAPIKey]; a value
 // [GenerateAPIKey] cannot return is refused so with no store read. A store
 // error is [ErrAuthBackend]. It writes nothing. Keys are never read from a
@@ -47,8 +48,9 @@ func (v *apiKeyVerifier) Verify(ctx context.Context, r *http.Request) (Principal
 	return keyPrincipal(k, user, hash, previous), true, nil
 }
 
-// RecordUse records p's key use once a route admits p; Authenticate records
-// none, so a key a route refuses changes nothing. It writes LastUsedAt once
+// RecordUse records p's key use once the route's admission admits p, before
+// its handler runs: a key the admission refuses changes nothing, and a
+// handler's later refusal keeps the record. It writes LastUsedAt once
 // the stored one is [Config].ActivityThrottle old and ctx is not [Passive],
 // and a first use, which ends a rotation's overlap, always. A failed first
 // write while the previous secret still verifies is [ErrAuthBackend], which
@@ -176,8 +178,8 @@ func keyExpired(key *Key, now time.Time) bool {
 }
 
 // bearerToken returns the credential of r's one Authorization header when
-// its scheme is Bearer, compared case-insensitively (RFC 9110 §11.1,
-// RFC 6750 §2.1).
+// its scheme is Bearer, compared case-insensitively (RFC 9110 §11.1), and
+// its value a token68 (RFC 6750 §2.1).
 func bearerToken(r *http.Request) (string, bool) {
 	values := r.Header.Values("Authorization")
 	if len(values) != 1 {
@@ -185,8 +187,27 @@ func bearerToken(r *http.Request) (string, bool) {
 	}
 	scheme, token, ok := strings.Cut(values[0], " ")
 	token = strings.TrimLeft(token, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+	if !ok || !strings.EqualFold(scheme, "Bearer") || !token68(token) {
 		return "", false
 	}
 	return token, true
+}
+
+// token68 reports whether v is RFC 9110 sec. 11.2's token68, the value RFC
+// 6750 sec. 2.1 gives a Bearer credential: 1*( ALPHA / DIGIT / "-" / "." /
+// "_" / "~" / "+" / "/" ) *"=". Any other value is no credential.
+func token68(v string) bool {
+	body := strings.TrimRight(v, "=")
+	if body == "" {
+		return false
+	}
+	for _, c := range []byte(body) {
+		switch {
+		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9':
+		case c == '-', c == '.', c == '_', c == '~', c == '+', c == '/':
+		default:
+			return false
+		}
+	}
+	return true
 }

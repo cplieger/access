@@ -35,13 +35,11 @@ func clientAddr(r *http.Request, res clientResolution) access.ClientAddr {
 	c := access.ClientAddr{Peer: res.Peer, Secure: r.TLS != nil}
 	switch {
 	case res.Forwarded:
-		c.Via, c.Forwarded, c.Secure = access.ViaProxy, res.IP, res.ForwardedHTTPS
+		c.Forwarded, c.Secure = res.IP, res.ForwardedHTTPS
 	case res.PeerTrusted:
-		c.Via, c.Secure = access.ViaProxyNoClient, res.ForwardedHTTPS
-	case res.UntrustedForwarding:
-		c.Via = access.ViaUntrustedForwarding
-	default:
-		c.Via = access.ViaDirect
+		c.Secure = res.ForwardedHTTPS
+	case !res.UntrustedForwarding:
+		c.Direct = true
 	}
 	return c
 }

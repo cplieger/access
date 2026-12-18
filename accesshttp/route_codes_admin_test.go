@@ -3,6 +3,7 @@ package accesshttp
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/cplieger/access"
@@ -50,37 +51,39 @@ func adminScenarios() map[scenarioKey]scenario {
 
 	for _, name := range []string{"authAdminUsers", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"} {
 		out[scenarioKey{name, access.CodeForbidden}] = byAlice(name, "")
-		out[scenarioKey{name, access.CodeUnavailable}] = closing(envOptions{}, byRoot(name, missing, ""))
+		out[scenarioKey{name, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(name, missing, ""))
 	}
 
-	out[scenarioKey{"authAdminSecurityLog", access.CodeBadRequest}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{"authAdminSecurityLog", access.CodeBadQuery}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
 		return e.securityLog(t, "kinds=a.b,", e.rootSession(t))
 	}}
 
 	const create = "authAdminUserCreate"
 	out[scenarioKey{create, access.CodeForbidden}] = byAlice(create, newUser("carol"))
-	out[scenarioKey{create, access.CodeUnavailable}] = closing(envOptions{}, byRoot(create, missing, newUser("carol")))
+	out[scenarioKey{create, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(create, missing, newUser("carol")))
 	out[scenarioKey{create, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(create, missing, newUser(""))}
 	out[scenarioKey{create, access.CodeUsernameTaken}] = scenario{arrange: byRoot(create, missing, newUser("alice"))}
 
 	const update, del = "authAdminUserUpdate", "authAdminUserDelete"
 	out[scenarioKey{update, access.CodeForbidden}] = byAlice(update, enable)
-	out[scenarioKey{update, access.CodeUnavailable}] = closing(envOptions{}, byRoot(update, aliceID, enable))
-	out[scenarioKey{update, access.CodeBadRequest}] = scenario{arrange: byRoot(update, aliceID, `{}`)}
+	out[scenarioKey{update, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(update, aliceID, enable))
+	out[scenarioKey{update, access.CodeInvalidBody}] = scenario{arrange: byRoot(update, aliceID, `{}`)}
 	out[scenarioKey{update, access.CodeNotFound}] = scenario{arrange: byRoot(update, missing, enable)}
+	out[scenarioKey{update, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(update, aliceID, `{"username":""}`)}
+	out[scenarioKey{update, access.CodeUsernameTaken}] = scenario{arrange: byRoot(update, aliceID, `{"username":"root"}`)}
 	out[scenarioKey{del, access.CodeForbidden}] = byAlice(del, "")
-	out[scenarioKey{del, access.CodeUnavailable}] = closing(envOptions{}, byRoot(del, aliceID, ""))
+	out[scenarioKey{del, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(del, aliceID, ""))
 	out[scenarioKey{del, access.CodeNotFound}] = scenario{arrange: byRoot(del, missing, "")}
 
 	const owner = "authAdminOwner"
 	makeOwner := `{"owner":true}`
 	out[scenarioKey{owner, access.CodeForbidden}] = byAlice(owner, makeOwner)
-	out[scenarioKey{owner, access.CodeUnavailable}] = closing(envOptions{}, byRoot(owner, aliceID, makeOwner))
+	out[scenarioKey{owner, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(owner, aliceID, makeOwner))
 	out[scenarioKey{owner, access.CodeNotFound}] = scenario{arrange: byRoot(owner, missing, makeOwner)}
 
 	const unlinkOIDC = "authAdminOIDCUnlink"
 	out[scenarioKey{unlinkOIDC, access.CodeForbidden}] = byAlice(unlinkOIDC, "")
-	out[scenarioKey{unlinkOIDC, access.CodeUnavailable}] = closing(envOptions{}, byRoot(unlinkOIDC, aliceID, ""))
+	out[scenarioKey{unlinkOIDC, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(unlinkOIDC, aliceID, ""))
 	out[scenarioKey{unlinkOIDC, access.CodeNotFound}] = scenario{arrange: byRoot(unlinkOIDC, aliceID, "")}
 	// alice's link is her only way in once her password is gone.
 	out[scenarioKey{unlinkOIDC, access.CodeLastMethod}] = scenario{arrange: byRoot(unlinkOIDC, func(t *testing.T, e *env) string {
@@ -97,8 +100,8 @@ func adminScenarios() map[scenarioKey]scenario {
 		return `{"username":"` + name + `","role":"user","hours":` + strconv.Itoa(n) + `}`
 	}
 	out[scenarioKey{invite, access.CodeForbidden}] = byAlice(invite, inviteBody("invitee", 0))
-	out[scenarioKey{invite, access.CodeUnavailable}] = closing(envOptions{}, byRoot(invite, missing, inviteBody("invitee", 0)))
-	out[scenarioKey{invite, access.CodeBadRequest}] = scenario{arrange: byRoot(invite, missing, inviteBody("invitee", 7*7*24+1))}
+	out[scenarioKey{invite, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(invite, missing, inviteBody("invitee", 0)))
+	out[scenarioKey{invite, access.CodeInvalidBody}] = scenario{arrange: byRoot(invite, missing, inviteBody("invitee", 7*7*24+1))}
 	out[scenarioKey{invite, access.CodeUsernameInvalid}] = scenario{arrange: byRoot(invite, missing, inviteBody("", 0))}
 	out[scenarioKey{invite, access.CodeUsernameTaken}] = scenario{arrange: byRoot(invite, missing, inviteBody("alice", 0))}
 
@@ -111,7 +114,16 @@ func adminScenarios() map[scenarioKey]scenario {
 		return strconv.FormatInt(created.Key.ID, 10)
 	}
 	out[scenarioKey{revoke, access.CodeForbidden}] = byAlice(revoke, "")
-	out[scenarioKey{revoke, access.CodeUnavailable}] = closing(envOptions{}, byRoot(revoke, aliceKey, ""))
+	out[scenarioKey{revoke, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(revoke, aliceKey, ""))
 	out[scenarioKey{revoke, access.CodeNotFound}] = scenario{arrange: byRoot(revoke, missing, "")}
+
+	const withdraw = "authAdminInviteRevoke"
+	noInvite := func(*testing.T, *env) string { return strings.Repeat("ab", hexIDLen/2) }
+	out[scenarioKey{withdraw, access.CodeForbidden}] = scenario{arrange: func(t *testing.T, e *env) *http.Request {
+		e.rootSession(t)
+		return e.at(t, withdraw, noInvite(t, e), "", e.sessionCookie(t, "alice"))
+	}}
+	out[scenarioKey{withdraw, access.CodeAccountsUnavailable}] = closing(envOptions{}, byRoot(withdraw, noInvite, ""))
+	out[scenarioKey{withdraw, access.CodeNotFound}] = scenario{arrange: byRoot(withdraw, noInvite, "")}
 	return out
 }

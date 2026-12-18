@@ -61,7 +61,8 @@ func OriginRejections() []OriginRejection {
 
 // OriginError reports a string that is not a usable origin, or an origin a
 // relying party will not conduct a passkey ceremony at. Matchable with
-// errors.As as the pointer form. Error's message is diagnostic; a consumer
+// errors.As as the pointer form. Error's message is diagnostic and never
+// quotes Origin, which a request can fill with anything; a consumer
 // composes its own user-facing sentence from Reason, because only the
 // consumer knows what it calls the setting that holds the relying-party ID.
 type OriginError struct {
@@ -76,9 +77,9 @@ type OriginError struct {
 
 func (e *OriginError) Error() string {
 	if e.RPID == "" {
-		return fmt.Sprintf("access: %q is not a usable browser origin: %s", e.Origin, e.Reason.clause())
+		return "access: not a usable browser origin: " + e.Reason.clause()
 	}
-	return fmt.Sprintf("access: origin %q cannot conduct a ceremony for relying party %q: %s", e.Origin, e.RPID, e.Reason.clause())
+	return fmt.Sprintf("access: the origin cannot conduct a ceremony for relying party %q: %s", e.RPID, e.Reason.clause())
 }
 
 func (r OriginRejection) clause() string {

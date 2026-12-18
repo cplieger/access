@@ -22,7 +22,7 @@ func (e *env) temporaryTicket(t testing.TB, name string) (ticket string, issued 
 	if err != nil {
 		t.Fatalf("SetTemporaryPassword: %v", err)
 	}
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: got.Password})
+	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: got.Password})
 	if err != nil || out.Pending == nil || out.Pending.Next != account.NextSetCredential {
 		t.Fatalf("PasswordLogin with the temporary password = %+v, %v; want a set_credential ticket", out.Pending, err)
 	}

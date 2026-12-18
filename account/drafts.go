@@ -8,10 +8,24 @@ import (
 
 // draftOf is a draft's creation: the path its enrolment finish creates the
 // account by, and the hash of the token it spends there, zero for a
-// registration and for a setup that asked for none.
+// registration and for a setup that asked for none. A direct creation
+// derives its password by one too.
 type draftOf struct {
-	token access.Hash
-	via   CreateVia // ViaSetup, ViaInvite or ViaRegistration
+	token  access.Hash
+	via    CreateVia // ViaSetup, ViaInvite or ViaRegistration
+	choice []byte    // a setup's SetupPassword.Choice
+}
+
+func (d *draftOf) backs() bool { return d != nil && !d.token.IsZero() }
+
+// hash derives text for d's creation: in the protected share when a token
+// backs d, else in the anonymous share, since anyone may start a
+// registration or a setup no setup token guards.
+func (d *draftOf) hash(ctx context.Context, h hashShares, text string) (access.Hash, error) {
+	if d.backs() {
+		return h.derive(ctx, d, text)
+	}
+	return h.deriveAnonymous(ctx, text)
 }
 
 // newAccount is the enabled user a setup, an invite or a registration
@@ -21,16 +35,24 @@ func (s *Service) newAccount(username string, role access.Role) access.User {
 	return access.User{Username: username, Role: role, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 }
 
+// hash derives text for entry's later step: as its draft's creation
+// (draftOf.hash), else in the protected share its ticket backs.
+func (entry *pending) hash(ctx context.Context, h hashShares, text string) (access.Hash, error) {
+	if d := entry.ticket.draft; d != nil {
+		return d.hash(ctx, h, text)
+	}
+	return h.derive(ctx, &entry.ticket, text)
+}
+
 // passwordDraft is a password setup's, invite acceptance's or
-// registration's answer under
-// Rules.RequireSecondFactor: a new account holds no second factor, so
-// pendAt's rule pends it at NextEnrol. checks are the operation's own
-// refusals and answer the would-be user and its creation; then the ticket's
-// methods, read through the Store; then c's IP attempt and the hash. The
-// ticket holds the account, created only by its enrolment finish, so
-// nothing is written and no token spent. A draft replaces its token's
-// earlier one (pendingCache.put).
-func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
+// registration's answer under Rules.RequireSecondFactor: a ticket at
+// NextEnrol that holds the would-be account, which only its enrolment finish
+// creates, so nothing is written and no token spent. checks are the
+// operation's own refusals and answer the would-be user and its creation;
+// then the ticket's methods, read through the Store; then c's IP attempt,
+// the breach lookup charged by charge (checkBreach) and the hash. A draft
+// replaces its token's earlier one (pendingCache.put).
+func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, password access.Secret, charge func() error, checks func() (access.User, draftOf, error)) (LoginResult, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and Client
 	var (
 		u       access.User
 		d       draftOf
@@ -42,7 +64,7 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 			if u, d, err = checks(); err != nil {
 				return err
 			}
-			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, NextEnrol, false); err != nil {
+			if methods, refused, err = s.ticketMethods(ctx, s.store, r, &u, pageOrigin(c), NextEnrol, false); err != nil {
 				return storeErr(err)
 			}
 			return refused
@@ -53,13 +75,18 @@ func (s *Service) passwordDraft(ctx context.Context, r opRules, c Client, passwo
 	if err != nil {
 		return LoginResult{}, err
 	}
-	hash, err := s.hasher.Hash(ctx, password.Reveal())
-	res.Cancel()
+	defer res.Cancel() // a draft compares nothing, so every exit cancels, a panic included
+	var hash access.Hash
+	err = s.checkBreach(ctx, r, password, charge)
+	if err == nil {
+		hash, err = d.hash(ctx, s.hashes, password.Reveal())
+	}
 	if err != nil {
 		return LoginResult{}, err
 	}
+	res.Cancel()
 	u.PasswordHash = hash
-	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d}}
+	entry := pending{user: u, ticket: ticket{next: NextEnrol, methods: methods, digest: hash.Key(), draft: &d, binding: res.Binding()}}
 	minted, err := s.mintTicket(&entry)
 	if err != nil {
 		return LoginResult{}, err
@@ -93,12 +120,13 @@ func (s *Service) draftAccountIn(ctx context.Context, tx Tx, r opRules, entry *p
 		return &acc.user, s.createFirstUser(ctx, tx, d.token, &acc.user)
 	case ViaRegistration:
 		return &acc.user, s.admitRegistrantIn(ctx, tx, r, &acc.user)
+	default:
+		if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
+			return nil, err
+		}
+		if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {
+			return nil, err
+		}
+		return &acc.user, nil
 	}
-	if err := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); err != nil {
-		return nil, err
-	}
-	if err := s.acceptIn(ctx, tx, d.token, acc); err != nil || acc.spent {
-		return nil, err
-	}
-	return &acc.user, nil
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
@@ -259,6 +260,19 @@ func (c *loginCase) assert(t testing.TB, body []byte) (wiring.PasskeyAssertion, 
 	return c.rp.assert(t.Context(), c.st, body, c.finder.find, c.now)
 }
 
+// finishRefused finishes the case's assertion as account finishes one and
+// checks that it answers want with no login, marked as the response's
+// refusal exactly when refusal. It returns the finish's error.
+func (c *loginCase) finishRefused(t *testing.T, want error, refusal bool) error {
+	t.Helper()
+	a, err := c.rp.ops().FinishAssertion(t.Context(), wiring.SealCeremony(c.st, c.now), bytes.NewReader(c.body(t)), c.finder.find, c.now)
+	wantNoLogin(t, a, err, want)
+	if _, marked := errors.AsType[*ceremonyfail.Error](err); marked != refusal {
+		t.Errorf("FinishAssertion = %v, marked as the response's refusal: %t, want %t", err, marked, refusal)
+	}
+	return err
+}
+
 func wantNoLogin(t *testing.T, a wiring.PasskeyAssertion, err, want error) {
 	t.Helper()
 	if !errors.Is(err, want) {
@@ -381,37 +395,38 @@ func TestAssert_WebAuthn7_2_response(t *testing.T) {
 // TestAssert_WebAuthn7_2_identification checks §7.2's identification step
 // for a user not identified before the ceremony: userHandle is required, and
 // the account it names must hold a credential record whose id is rawId;
-// anything else is access.ErrUnknownCredential, and a finder failure is
-// access.ErrAuthBackend. The finder's answer is checked against the handle
-// and rawId it was asked for.
+// anything else is access.ErrUnknownCredential. A finder failure, and a
+// found answer for no account or for another account or record than the
+// handle and rawId it was asked for, are access.ErrAuthBackend, which a
+// finish does not mark as the response's refusal.
 func TestAssert_WebAuthn7_2_identification(t *testing.T) {
 	t.Parallel()
 	errStore := errors.New("store down")
 	for _, c := range []struct {
-		edit func(*loginCase)
-		want error
-		name string
+		edit    func(*loginCase)
+		want    error
+		name    string
+		refusal bool
 	}{
-		{name: "no userHandle", edit: func(c *loginCase) { c.userHandle = nil }, want: errNoUserHandle},
-		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: access.ErrUnknownCredential},
-		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: access.ErrUnknownCredential},
-		{name: "the account holds no such credential", edit: func(c *loginCase) { c.finder.passkeys[42] = nil }, want: access.ErrUnknownCredential},
+		{name: "no userHandle", edit: func(c *loginCase) { c.userHandle = nil }, want: errNoUserHandle, refusal: true},
+		{name: "a handle with no account", edit: func(c *loginCase) { c.userHandle = []byte("nobody") }, want: access.ErrUnknownCredential, refusal: true},
+		{name: "another user's handle", edit: func(c *loginCase) { c.userHandle = bob().WebAuthnHandle }, want: access.ErrUnknownCredential, refusal: true},
+		{name: "the account holds no such credential", edit: func(c *loginCase) { c.finder.passkeys[42] = nil }, want: access.ErrUnknownCredential, refusal: true},
 		{name: "another credential of the account", edit: func(c *loginCase) {
 			c.finder.passkeys[42] = []access.PasskeyCredential{registered(t, "16.3")}
-		}, want: access.ErrUnknownCredential},
+		}, want: access.ErrUnknownCredential, refusal: true},
 		{name: "the finder fails", edit: func(c *loginCase) { c.finder.err = errStore }, want: access.ErrAuthBackend},
-		{name: "not found beside an account", edit: func(c *loginCase) { c.finder.lookup = lookupNotFound }, want: access.ErrUnknownCredential},
-		{name: "found with no account", edit: func(c *loginCase) { c.finder.lookup = lookupNoAccount }, want: access.ErrUnknownCredential},
-		{name: "found as another account", edit: func(c *loginCase) { c.finder.lookup = lookupOtherAccount }, want: errAssertionUser},
-		{name: "found as another record", edit: func(c *loginCase) { c.finder.lookup = lookupOtherRecord }, want: access.ErrUnknownCredential},
+		{name: "not found beside an account", edit: func(c *loginCase) { c.finder.lookup = lookupNotFound }, want: access.ErrUnknownCredential, refusal: true},
+		{name: "found with no account", edit: func(c *loginCase) { c.finder.lookup = lookupNoAccount }, want: errFinderAnswer},
+		{name: "found as another account", edit: func(c *loginCase) { c.finder.lookup = lookupOtherAccount }, want: errFinderAnswer},
+		{name: "found as another record", edit: func(c *loginCase) { c.finder.lookup = lookupOtherRecord }, want: errFinderAnswer},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, ceremonyLogin, "16.2")
 			c.edit(lc)
-			a, err := lc.finish(t)
-			wantNoLogin(t, a, err, c.want)
-			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(err, errStore) {
+			err := lc.finishRefused(t, c.want, c.refusal)
+			if errors.Is(c.want, access.ErrAuthBackend) && !errors.Is(c.want, errFinderAnswer) && !errors.Is(err, errStore) {
 				t.Errorf("finish = %v, want it to wrap the finder's error", err)
 			}
 			if errors.Is(c.want, access.ErrUnknownCredential) && errors.Is(err, access.ErrAuthBackend) {
@@ -597,35 +612,41 @@ func TestAssert_WebAuthn7_2_signature(t *testing.T) {
 	t.Parallel()
 	for _, k := range bothKinds {
 		for _, c := range []struct {
-			edit func(*loginCase)
-			want error
-			name string
+			edit    func(*loginCase)
+			want    error
+			name    string
+			refusal bool
 		}{
-			{name: "a flipped signature byte", edit: func(c *loginCase) { c.sig[len(c.sig)-1] ^= 1 }, want: errAssertionSignature},
-			{name: "signed over authData alone", edit: func(c *loginCase) { c.sig = signM(t, c.signer, c.authData) }, want: errAssertionSignature},
+			{name: "a flipped signature byte", edit: func(c *loginCase) { c.sig[len(c.sig)-1] ^= 1 }, want: errAssertionSignature, refusal: true},
+			{name: "signed over authData alone", edit: func(c *loginCase) { c.sig = signM(t, c.signer, c.authData) }, want: errAssertionSignature, refusal: true},
 			{name: "signed over the cData parsed", edit: func(c *loginCase) {
 				c.sig = signM(t, c.signer, signedMessage(c.authData, c.clientData))
 				c.clientData = append(bytes.Clone(utf8BOM), c.clientData...)
-			}, want: errAssertionSignature},
+			}, want: errAssertionSignature, refusal: true},
 			{name: "signed by another credential", edit: func(c *loginCase) {
 				c.sig = signM(t, vectorSigner(t, "16.3"), signedMessage(c.authData, c.clientData))
-			}, want: errAssertionSignature},
+			}, want: errAssertionSignature, refusal: true},
 			{name: "a stored key of an algorithm not offered", edit: func(c *loginCase) {
 				v := s16Section(t, "16.8")
 				c.finder.passkeys[42][0].PublicKey = vectorAuthData(t, v)[55+len(v.Registration.bytes(t, "credential_id")):]
 			}, want: cose.ErrUnsupported},
-			{name: "a stored key that does not parse", edit: func(c *loginCase) {
-				c.finder.passkeys[42][0].PublicKey = c.finder.passkeys[42][0].PublicKey[:10]
-			}, want: errCredentialKey},
 		} {
 			t.Run(k.name+" "+c.name, func(t *testing.T) {
 				t.Parallel()
 				lc := resigned(t, k.kind, "16.2")
 				c.edit(lc)
-				a, err := lc.finish(t)
-				wantNoLogin(t, a, err, c.want)
+				lc.finishRefused(t, c.want, c.refusal)
 			})
 		}
+		t.Run(k.name+" a stored key that does not parse is a backend fault", func(t *testing.T) {
+			t.Parallel()
+			lc := resigned(t, k.kind, "16.2")
+			lc.finder.passkeys[42][0].PublicKey = lc.finder.passkeys[42][0].PublicKey[:10]
+			// The record is the store's, not the response's.
+			if err := lc.finishRefused(t, access.ErrAuthBackend, false); !errors.Is(err, errCredentialKey) {
+				t.Errorf("FinishAssertion = %v, want it to name the stored key's parse failure", err)
+			}
+		})
 		t.Run(k.name+" signed over the cData as received", func(t *testing.T) {
 			t.Parallel()
 			lc := resigned(t, k.kind, "16.2")

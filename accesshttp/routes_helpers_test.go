@@ -148,11 +148,7 @@ func (e *env) enrolFrom(t testing.TB, cookie *http.Cookie) *accesstest.PasskeyDe
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	p := e.principal(t, cookie)
-	origin, err := access.ParseOrigin(testOrigin)
-	if err != nil {
-		t.Fatalf("ParseOrigin: %v", err)
-	}
-	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true}, p, origin, account.SecondFactorProof{})
+	pc, err := e.svc.PasskeyRegisterBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, p, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -194,9 +190,14 @@ func (v vanishing) drop(ctx context.Context, p access.Principal) {
 	_ = v.mem.DeleteUser(ctx, p.User.ID)
 }
 
-func (v vanishing) LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
+func (v vanishing) LinkPendingOIDC(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.LinkPendingOIDC(ctx, p, w, r, attempt)
+	return v.accountAPI.LinkPendingOIDC(ctx, c, p, w, r, attempt)
+}
+
+func (v vanishing) OIDCStartStepUp(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error) {
+	v.drop(r.Context(), p)
+	return v.accountAPI.OIDCStartStepUp(c, p, w, r, redirect)
 }
 
 func (v vanishing) UnlinkOIDC(ctx context.Context, p access.Principal) error {
@@ -219,9 +220,9 @@ func (v vanishing) FinishTOTP(ctx context.Context, c account.Client, p access.Pr
 	return v.accountAPI.FinishTOTP(ctx, c, p, in)
 }
 
-func (v vanishing) RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) error {
+func (v vanishing) RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, rm account.Removal) error {
 	v.drop(ctx, p)
-	return v.accountAPI.RemoveTOTP(ctx, c, p, proof)
+	return v.accountAPI.RemoveTOTP(ctx, c, p, rm)
 }
 
 func (v vanishing) Passkeys(ctx context.Context, p access.Principal) ([]account.Passkey, error) {
@@ -229,14 +230,14 @@ func (v vanishing) Passkeys(ctx context.Context, p access.Principal) ([]account.
 	return v.accountAPI.Passkeys(ctx, p)
 }
 
-func (v vanishing) Me(ctx context.Context, p access.Principal) (account.Me, error) {
+func (v vanishing) Me(ctx context.Context, c account.Client, p access.Principal) (account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.Me(ctx, p)
+	return v.accountAPI.Me(ctx, c, p)
 }
 
-func (v vanishing) UpdateProfile(ctx context.Context, p access.Principal, displayName string) (account.Me, error) {
+func (v vanishing) UpdateProfile(ctx context.Context, c account.Client, p access.Principal, displayName string) (account.Me, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.UpdateProfile(ctx, p, displayName)
+	return v.accountAPI.UpdateProfile(ctx, c, p, displayName)
 }
 
 func (v vanishing) RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error) {
@@ -254,9 +255,9 @@ func (v vanishing) RemovePassword(ctx context.Context, c account.Client, p acces
 	return v.accountAPI.RemovePassword(ctx, c, p, current)
 }
 
-func (v vanishing) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error) {
+func (v vanishing) StepUpPasskeyBegin(ctx context.Context, c account.Client, p access.Principal) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.StepUpPasskeyBegin(ctx, p, origin)
+	return v.accountAPI.StepUpPasskeyBegin(ctx, c, p)
 }
 
 func (v vanishing) StepUpPasskeyFinish(ctx context.Context, c account.Client, p access.Principal, id string, body io.Reader) (account.Issued, error) {
@@ -264,9 +265,9 @@ func (v vanishing) StepUpPasskeyFinish(ctx context.Context, c account.Client, p 
 	return v.accountAPI.StepUpPasskeyFinish(ctx, c, p, id, body)
 }
 
-func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error) {
+func (v vanishing) PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (account.PendingCeremony, error) {
 	v.drop(ctx, p)
-	return v.accountAPI.PasskeyRegisterBegin(ctx, c, p, origin, proof)
+	return v.accountAPI.PasskeyRegisterBegin(ctx, c, p, proof)
 }
 
 func (v vanishing) PasskeyRegisterFinish(ctx context.Context, p access.Principal, id string, body io.Reader) (account.Registered, error) {
@@ -274,9 +275,9 @@ func (v vanishing) PasskeyRegisterFinish(ctx context.Context, p access.Principal
 	return v.accountAPI.PasskeyRegisterFinish(ctx, p, id, body)
 }
 
-func (v vanishing) RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, proof account.SecondFactorProof) error {
+func (v vanishing) RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, rm account.Removal) error {
 	v.drop(ctx, p)
-	return v.accountAPI.RemovePasskey(ctx, c, p, id, proof)
+	return v.accountAPI.RemovePasskey(ctx, c, p, id, rm)
 }
 
 func (v vanishing) WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error) {
@@ -345,7 +346,7 @@ func (e *env) begin(t testing.TB, name, rawQuery, body string, cookies ...*http.
 func finish(rt Route, ceremonyID string, credential []byte, cookies ...*http.Cookie) *http.Request {
 	r := request(rt, string(credential), cookies...)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set(ceremonyHeader, ceremonyID)
+	r.Header.Set(CeremonyHeader, ceremonyID)
 	return r
 }
 
@@ -413,10 +414,10 @@ func (e *env) checkSignedIn(t testing.TB, w *httptest.ResponseRecorder, resp *Si
 	u := e.user(t, name)
 	want := UserView{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, Enabled: u.Enabled, OIDCLinked: !u.OIDC.IsZero(), Owner: u.Owner}
 	got := resp.User
-	if !got.CreatedAt.Equal(u.CreatedAt) {
-		t.Errorf("user created_at %v, want the stored %v", got.CreatedAt, u.CreatedAt)
+	if !got.CreatedAt.Equal(u.CreatedAt) || !got.UpdatedAt.Equal(u.UpdatedAt) {
+		t.Errorf("user created_at %v, updated_at %v, want the stored %v, %v", got.CreatedAt, got.UpdatedAt, u.CreatedAt, u.UpdatedAt)
 	}
-	got.CreatedAt = time.Time{}
+	got.CreatedAt, got.UpdatedAt = time.Time{}, time.Time{}
 	if !reflect.DeepEqual(got, want) || resp.SessionID == "" || resp.CloneWarning {
 		t.Errorf("signed in %+v, want user %+v with a session ID and no clone warning", resp, want)
 	}
@@ -441,14 +442,16 @@ var trustLimits = envOptions{limits: func(c *ratelimit.Config) { c.Account = rat
 
 // requireTrustedDevice checks that device is a device cookie the limiter
 // trusts for name: once a failure without it spends name's untrusted
-// budget, a password sign-in without it is refused and one presenting it
-// is admitted. e is built with trustLimits.
+// budget, a password sign-in without it is refused as a wrong password,
+// its audit naming account_limited, and one presenting it is admitted. e
+// is built with trustLimits.
 func (e *env) requireTrustedDevice(t *testing.T, name string, device *http.Cookie) {
 	t.Helper()
 	rt := e.route(t, "authLoginPassword")
 	do(rt, e.post(t, "authLoginPassword", jsonBody(t, LoginRequest{Username: name, Password: "not-" + testPassword})))
-	if w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name))); w.Code != http.StatusTooManyRequests {
-		t.Fatalf("fixture: an untrusted sign-in after the failure answered %d, want 429", w.Code)
+	w := do(rt, e.post(t, "authLoginPassword", signInBody(t, name)))
+	if audits := e.audits.all(); w.Code != http.StatusUnauthorized || len(audits) == 0 || audits[len(audits)-1].Reason != "account_limited" {
+		t.Fatalf("fixture: an untrusted sign-in after the failure answered %d, audits %+v; want 401 from the full window (account_limited)", w.Code, audits)
 	}
 	trusted := do(rt, e.post(t, "authLoginPassword", signInBody(t, name), &http.Cookie{Name: device.Name, Value: device.Value}))
 	if trusted.Code != http.StatusOK {
@@ -494,3 +497,7 @@ func signInBody(t testing.TB, name string) string {
 
 // longBody is n bytes of JSON-looking filler.
 func longBody(n int) string { return `"` + strings.Repeat("a", n-2) + `"` }
+
+// longObject is a JSON object of exactly n bytes, for a passkey finish,
+// whose body must be an object.
+func longObject(n int) string { return `{"a":"` + strings.Repeat("a", n-8) + `"}` }

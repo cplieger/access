@@ -1,16 +1,11 @@
-// Package ratelimit admits authentication attempts against sliding windows
-// of failures per IP key, per account and per trusted device, and counts
-// requests on anonymous routes per IP key. What it guarantees is a bound
-// on failed attempts, and on those requests, per window, per
-// key, under the key rules of IPKey and AccountKey, for the
-// Config.MaxEntries keys each dimension used most recently; its windows
-// live in memory and reset on restart.
-//
-// Devices follow OWASP's device-cookie protocol
-// (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies):
-// a browser that signed in to an account carries a sealed cookie naming it,
-// and its failures count against its own bucket, so locking the account for
-// untrusted clients leaves that browser working.
+// Package ratelimit bounds, per sliding window and key, failed sign-in
+// attempts per IP key, account and trusted device, requests on anonymous
+// routes per IP key, and breach lookups per proven account, for the
+// Config.MaxEntries keys each dimension used most recently; its windows live
+// in memory and reset on restart. Devices follow OWASP's device-cookie
+// protocol (https://owasp.org/www-community/Slow_Down_Online_Guessing_Attacks_with_Device_Cookies):
+// a signed-in browser's sealed cookie gives it its own failure bucket, so
+// locking an account for untrusted clients leaves that browser working.
 package ratelimit
 
 import (
@@ -48,8 +43,17 @@ type Config struct {
 	Account Rate
 	// Device bounds failures per account and device cookie.
 	Device Rate
+	// Trusted bounds the sign-ins from the device cookies of one account,
+	// over all its devices, successes included, keyed on the user ID the
+	// cookie seals.
+	Trusted Rate
 	// Request bounds the requests on anonymous routes per IP key.
 	Request Rate
+	// Lookup bounds the outbound breach lookups of the password sets of an
+	// account a session, a sign-in ticket or an invite proved, keyed on its
+	// user ID or the name the invite reserves; each counts and is never
+	// refunded.
+	Lookup Rate
 	// IPv6Prefix is the IPv6 prefix length one IP key covers, 48 to 128.
 	IPv6Prefix int
 	// MaxEntries bounds the keys each dimension tracks, and so its memory.
@@ -66,15 +70,21 @@ type Config struct {
 }
 
 // DefaultConfig returns the default rates and bounds: 10 per 15m per IP,
-// 100 per hour per account, 10 per hour per device, 60 requests per minute
-// per IP, an IPv6 /64 (RFC 6177), 10000 keys per dimension and a 5m prune.
+// 20 per hour per account, 10 per hour per device, 10 sign-ins a minute
+// per account from its device cookies, 60 requests per minute per IP, 20
+// breach lookups per hour per proven account, an IPv6 /64 (RFC 6177),
+// 10000 keys per dimension and a 5m prune.
+// The account rate sits below account.FailureCap, so within one retained
+// window untrusted clients add at most 20 an hour toward that lock.
 // Devices is left nil for the caller to set.
 func DefaultConfig() Config {
 	return Config{
 		IP:         Rate{Limit: 10, Window: 15 * time.Minute},
-		Account:    Rate{Limit: 100, Window: time.Hour},
+		Account:    Rate{Limit: 20, Window: time.Hour},
 		Device:     Rate{Limit: 10, Window: time.Hour},
+		Trusted:    Rate{Limit: 10, Window: time.Minute},
 		Request:    Rate{Limit: 60, Window: time.Minute},
+		Lookup:     Rate{Limit: 20, Window: time.Hour},
 		IPv6Prefix: 64,
 		MaxEntries: 10000,
 		Prune:      5 * time.Minute,
@@ -88,11 +98,11 @@ var (
 	ErrConfigInvalid = errors.New("ratelimit: invalid config")
 )
 
-// RefusedError is a refused Attempt or Request. Dimension is "ip",
-// "account", "device" or "request", whichever waits longest, and RetryAfter
-// is exactly how long until that key's oldest live entry ages out. Another
-// package may refuse with a dimension of its own and the same RetryAfter
-// rule, as account does for a full table of in-flight entries.
+// RefusedError is a refused Attempt, Request or Lookup. Dimension is "ip",
+// "account", "device", "request" or "lookup", whichever waits longest, and
+// RetryAfter is exactly how long until that key's oldest live entry ages
+// out. Another package may refuse with a dimension of its own and the same
+// RetryAfter rule, as account does for a full table of in-flight entries.
 type RefusedError struct {
 	Dimension  string
 	RetryAfter time.Duration
@@ -117,7 +127,7 @@ func (c *Config) validate() error {
 	rates := []struct {
 		name string
 		rate Rate
-	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Request", c.Request}}
+	}{{"IP", c.IP}, {"Account", c.Account}, {"Device", c.Device}, {"Trusted", c.Trusted}, {"Request", c.Request}, {"Lookup", c.Lookup}}
 	for _, r := range rates {
 		if r.rate.Limit <= 0 {
 			return &ConfigError{Field: r.name + ".Limit"}
@@ -150,14 +160,16 @@ type Limiter struct {
 	ip      *dimension[netip.Addr]
 	account *dimension[Account]
 	device  *dimension[deviceKey]
+	trusted *dimension[int64]
 	request *dimension[netip.Addr]
+	lookup  *dimension[Account]
 	// unknownWarn limits the WARN that the shared unknown IP key was used.
 	unknownWarn warnlimit.Limiter
 	prune       time.Duration
 	ipv6Prefix  int
 	maxEntries  int
 	lastID      uint64
-	mu          sync.Mutex // guards ip, account, device, lastID and each Reservation's settled
+	mu          sync.Mutex // guards ip, account, device, trusted, lookup, lastID and each Reservation's settled
 	// requestMu guards request alone, so a flood of Request calls
 	// never queues sign-in admission behind its evictions.
 	requestMu sync.Mutex
@@ -190,7 +202,9 @@ func newLimiter(ctx context.Context, cfg *Config, now func() time.Time) (*Limite
 	l.ip = newDimension[netip.Addr]("ip", cfg.IP, cfg.MaxEntries)
 	l.account = newDimension[Account]("account", cfg.Account, cfg.MaxEntries)
 	l.device = newDimension[deviceKey]("device", cfg.Device, cfg.MaxEntries)
+	l.trusted = newDimension[int64]("trusted", cfg.Trusted, cfg.MaxEntries)
 	l.request = newDimension[netip.Addr]("request", cfg.Request, cfg.MaxEntries)
+	l.lookup = newDimension[Account]("lookup", cfg.Lookup, cfg.MaxEntries)
 	go l.pruneLoop(ctx)
 	return l, nil
 }
@@ -214,38 +228,55 @@ type Attempt struct {
 	// step-up, a current-password check), and needs an Account. A zero IP
 	// without OmitIP is still the shared "unknown" key.
 	OmitIP bool
+	// MaskAccountLimit admits an attempt whose account window for untrusted
+	// clients is full as a masked Reservation that charges the IP dimension
+	// alone, so the answer never tells that others failed on the account.
+	// It needs an Account and the IP dimension.
+	MaskAccountLimit bool
+	// Binding is the first step's Reservation.Binding for a later step of
+	// its sign-in, so the step trusts Device only as a cookie of the user
+	// and device that step trusted, and none after an untrusted one.
+	Binding Binding
 }
 
-var errNoDimension = errors.New("ratelimit: an Attempt with OmitIP needs an Account")
+var (
+	errNoDimension    = errors.New("ratelimit: an Attempt with OmitIP needs an Account")
+	errMaskDimensions = errors.New("ratelimit: an Attempt with MaskAccountLimit needs an Account and the IP dimension")
+)
 
 // Attempt reserves one failure slot in every applicable dimension under the
 // lock and refuses with *RefusedError when any is full: the IP dimension
 // unless OmitIP, then the device bucket for a valid device cookie of the
-// attempt's account, else the account's untrusted bucket. An OmitIP attempt
-// with no Account is an error that is not a *RefusedError. A reservation is
-// a recorded failure until Succeed or Cancel, so an abandoned one never
-// leaks a free attempt.
-func (l *Limiter) Attempt(a Attempt) (*Reservation, error) {
-	if a.OmitIP && a.Account.isZero() {
+// attempt's account that its Binding admits, else the account's untrusted
+// bucket, which admits a MaskAccountLimit attempt masked when full. An
+// Attempt missing a dimension its flags need fails with another error. A
+// reservation is a recorded failure until Succeed or Cancel, so an abandoned
+// one never leaks a free attempt.
+func (l *Limiter) Attempt(a Attempt) (*Reservation, error) { //nolint:gocritic // hugeParam: by-value Attempt is the public signature, built once per attempt
+	switch {
+	case a.OmitIP && a.Account.isZero():
 		return nil, errNoDimension
+	case a.MaskAccountLimit && (a.OmitIP || a.Account.isZero()):
+		return nil, errMaskDimensions
 	}
 	if !a.OmitIP {
 		l.warnUnknown(a.IP)
 	}
-	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP}
-	if !a.Account.isZero() {
-		r.device.acct = a.Account
-		r.device.id, r.trusted = l.openDevice(a.Account, a.Device, l.now())
+	r := &Reservation{l: l, ip: a.IP.bucket(l.ipv6Prefix), account: a.Account, ipOmitted: a.OmitIP, binding: Binding{state: boundUntrusted}}
+	if id, ok := l.openDevice(a.Account, a.Device, l.now()); ok && a.Binding.admits(a.Account, id) {
+		r.binding = Binding{state: boundTrusted, userID: a.Account.id, device: id}
 	}
-	if err := l.reserve(r); err != nil {
+	if err := l.reserve(r, a.MaskAccountLimit); err != nil {
 		return nil, err
 	}
 	return r, nil
 }
 
 // reserve checks every dimension that applies to r under l.mu and, when
-// none refuses, adds r's entry to each.
-func (l *Limiter) reserve(r *Reservation) error {
+// none refuses, adds r's entry to each. With mask, a full untrusted account
+// window refuses nothing: r becomes masked and keeps no account, so it
+// charges the IP alone and a refusal never carries the account's wait.
+func (l *Limiter) reserve(r *Reservation, mask bool) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -259,25 +290,64 @@ func (l *Limiter) reserve(r *Reservation) error {
 		refuse(l.ip.name, l.ip.check(r.ip, now))
 	}
 	switch {
-	case r.trusted:
-		refuse(l.device.name, l.device.check(r.device, now))
+	case r.Trusted():
+		refuse(l.device.name, l.device.check(r.deviceKey(), now))
 	case !r.account.isZero():
-		refuse(l.account.name, l.account.check(r.account, now))
+		if wait := l.account.check(r.account, now); wait > 0 && mask {
+			r.masked, r.account = true, Account{}
+		} else {
+			refuse(l.account.name, wait)
+		}
 	}
 	if ref.RetryAfter > 0 {
 		return &ref
 	}
 	l.lastID++
 	r.id = l.lastID
-	e := entry{at: now, id: r.id}
+	e := entry{at: now, id: r.id, pending: true}
 	if !r.ipOmitted {
 		l.ip.add(r.ip, e)
 	}
 	switch {
-	case r.trusted:
-		l.device.add(r.device, e)
+	case r.Trusted():
+		l.device.add(r.deviceKey(), e)
 	case !r.account.isZero():
 		l.account.add(r.account, e)
+	}
+	return nil
+}
+
+// KnownBrowser opens presented, a device cookie, and counts one sign-in in
+// the Trusted window of the user it seals, before any store read, so a
+// cookie's own lookup is bounded by its account's window. It answers that
+// user ID. ok is false, counting nothing, for a cookie that does not open
+// now and past a full window: the caller then takes the request as a new
+// device's, so a cookie that fills the window refuses no other browser.
+func (l *Limiter) KnownBrowser(presented access.Secret) (userID int64, ok bool) {
+	userID, _, ok = l.openCookie(presented, l.now())
+	if !ok {
+		return 0, false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now() // read under the lock, as reserve does, so a window's entries stay in time order
+	if l.trusted.check(userID, now) > 0 {
+		return 0, false
+	}
+	l.trusted.add(userID, entry{at: now})
+	return userID, true
+}
+
+// CheckIP refuses with *RefusedError when ip's failure window is full, and
+// reserves nothing: a sign-in calls it before it reads the store for the
+// typed name, so a client the IP dimension refuses costs no store read.
+// The Attempt that follows checks the window again.
+func (l *Limiter) CheckIP(ip IP) error {
+	l.warnUnknown(ip)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if wait := l.ip.check(ip.bucket(l.ipv6Prefix), l.now()); wait > 0 {
+		return &RefusedError{Dimension: l.ip.name, RetryAfter: wait}
 	}
 	return nil
 }
@@ -295,6 +365,21 @@ func (l *Limiter) Request(ip IP) error {
 		return &RefusedError{Dimension: l.request.name, RetryAfter: wait}
 	}
 	l.request.add(key, entry{at: now})
+	return nil
+}
+
+// Lookup counts one outbound breach lookup for acct, the UserKey of the
+// account a session or a sign-in ticket proved or the NameKey an invite
+// reserves, refusing with *RefusedError when acct's lookup window is full.
+// A refused lookup is not counted, and a counted one is never refunded.
+func (l *Limiter) Lookup(acct Account) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	if wait := l.lookup.check(acct, now); wait > 0 {
+		return &RefusedError{Dimension: l.lookup.name, RetryAfter: wait}
+	}
+	l.lookup.add(acct, entry{at: now})
 	return nil
 }
 
@@ -354,6 +439,8 @@ func (l *Limiter) pruneAll() {
 	l.ip.prune(now)
 	l.account.prune(now)
 	l.device.prune(now)
+	l.trusted.prune(now)
+	l.lookup.prune(now)
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	defer l.requestMu.Unlock()
@@ -368,9 +455,9 @@ func (l *Limiter) reportEvictions() {
 		dim string
 		n   int
 	}
-	counts := make([]evicted, 0, 4)
+	counts := make([]evicted, 0, 6)
 	l.mu.Lock()
-	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()})
+	counts = append(counts, evicted{l.ip.name, l.ip.drain()}, evicted{l.account.name, l.account.drain()}, evicted{l.device.name, l.device.drain()}, evicted{l.trusted.name, l.trusted.drain()}, evicted{l.lookup.name, l.lookup.drain()})
 	l.mu.Unlock()
 	l.requestMu.Lock()
 	counts = append(counts, evicted{l.request.name, l.request.drain()})

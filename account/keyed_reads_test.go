@@ -11,20 +11,25 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // looseStore answers a read by key with the record stored under another
 // key, as a store doing a prefix or collated lookup that matched another
 // row: a read by hash outside an Update for the hashes in reads, inside one
-// for those in tx, and a user read by name or identity, in or out of one,
-// for those in names and links.
+// for those in tx, a user read by name or identity, in or out of one, for
+// those in names and links, and a user read by WebAuthn handle for those in
+// handles. A passkey read of a user in refusePasskeys fails.
 type looseStore struct {
 	account.Store
-	reads, tx map[access.HashKey]access.Hash
-	names     map[string]string
-	links     map[access.OIDCIdentity]access.OIDCIdentity
-	updates   atomic.Int32
-	mu        sync.Mutex
+	reads, tx      map[access.HashKey]access.Hash
+	names          map[string]string
+	handles        map[string][]byte
+	refusePasskeys map[int64]bool
+	links          map[access.OIDCIdentity]access.OIDCIdentity
+	updates        atomic.Int32
+	mu             sync.Mutex
 }
 
 // withLoose puts ls in front of the Config's store.
@@ -38,7 +43,7 @@ func withLoose(ls *looseStore) func(*account.Config) {
 func newLooseStore() *looseStore {
 	return &looseStore{
 		reads: map[access.HashKey]access.Hash{}, tx: map[access.HashKey]access.Hash{},
-		names: map[string]string{}, links: map[access.OIDCIdentity]access.OIDCIdentity{},
+		names: map[string]string{}, handles: map[string][]byte{}, refusePasskeys: map[int64]bool{}, links: map[access.OIDCIdentity]access.OIDCIdentity{},
 	}
 }
 
@@ -65,6 +70,23 @@ func (s *looseStore) name(n string) string {
 	return n
 }
 
+// answerHandle makes the store answer a user read of the handle from with
+// the user stored under the handle to.
+func (s *looseStore) answerHandle(from, to []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.handles[string(from)] = to
+}
+
+func (s *looseStore) handle(h []byte) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if to, ok := s.handles[string(h)]; ok {
+		return to
+	}
+	return h
+}
+
 func (s *looseStore) link(id access.OIDCIdentity) access.OIDCIdentity {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -80,6 +102,30 @@ func (s *looseStore) UserByUsername(ctx context.Context, name string) (*access.U
 
 func (s *looseStore) UserByOIDC(ctx context.Context, id access.OIDCIdentity) (*access.User, bool, error) {
 	return s.Store.UserByOIDC(ctx, s.link(id))
+}
+
+func (s *looseStore) UserByWebAuthnHandle(ctx context.Context, h []byte) (*access.User, bool, error) {
+	return s.Store.UserByWebAuthnHandle(ctx, s.handle(h))
+}
+
+// errPasskeyRead is a passkey read the loose store refuses.
+var errPasskeyRead = errors.New("loose store: the passkey read failed")
+
+// refusePasskeysOf makes a passkey read of userID fail.
+func (s *looseStore) refusePasskeysOf(userID int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refusePasskeys[userID] = true
+}
+
+func (s *looseStore) PasskeysByUserID(ctx context.Context, userID int64) ([]access.PasskeyCredential, error) {
+	s.mu.Lock()
+	refused := s.refusePasskeys[userID]
+	s.mu.Unlock()
+	if refused {
+		return nil, errPasskeyRead
+	}
+	return s.Store.PasskeysByUserID(ctx, userID)
 }
 
 // answerRead and answerInTx make the store answer a read of from with the
@@ -149,7 +195,7 @@ func putToken(t *testing.T, s account.Store, plain access.Secret, purpose access
 	t.Helper()
 	now := time.Now()
 	h := tokenHashOf(plain)
-	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := s.CreateOneTimeToken(t.Context(), access.OneTimeToken{ID: h.Reveal()[:32], Hash: h, Purpose: purpose, Role: role, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("CreateOneTimeToken: %v", err)
 	}
 	return h
@@ -358,5 +404,51 @@ func TestKeyedReadsRecheckKey(t *testing.T) {
 				t.Errorf("the refusal journalled %+v against bob", ev)
 			}
 		}
+	})
+}
+
+// TestFailureMissReadsAsZero: a failure-record read that answers found
+// false is a zero record, whatever value the store puts beside it (rule 1
+// pins only found). A counted password attempt on a name with no record
+// writes count 1 unlocked, a masked one a zero-count row, and a TOTP code
+// is checked rather than refused as method_locked.
+func TestFailureMissReadsAsZero(t *testing.T) {
+	t.Parallel()
+	unlocked := func(t *testing.T, s account.Store, svc *account.Service, m access.Method, count int) {
+		t.Helper()
+		if rec, found := failureOf(t, s, svc, "alice", m, false); !found || rec.Count != count || rec.Locked || rec.Unreported {
+			t.Errorf("alice's %s record after an attempt on a miss = (%+v, %t), want count %d, unlocked", m, rec, found, count)
+		}
+	}
+	t.Run("password", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		p := newPW(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
+			c.Account = ratelimit.Rate{Limit: 1, Window: time.Hour}
+		}})
+		passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		fs.dirtyMisses.Store(true)
+		if _, err := p.login(t.Context(), clientAt(1), "alice", wrongPassword); !errors.Is(err, account.ErrInvalidCredentials) || failreason.Of(err) != "" {
+			t.Fatalf("a counted wrong password on a miss = %v, want the bare ErrInvalidCredentials", err)
+		}
+		unlocked(t, p.mem, p.svc, access.MethodPassword, 1)
+		if err := p.mem.DeleteAuthFailures(t.Context(), account.FailureName(p.svc, "alice"), []access.Method{access.MethodPassword}); err != nil {
+			t.Fatalf("DeleteAuthFailures: %v", err)
+		}
+		if _, err := p.login(t.Context(), clientAt(2), "alice", wrongPassword); failreason.Of(err) != failreason.AccountLimited {
+			t.Fatalf("an attempt past the full window = %v, want a masked one", err)
+		}
+		unlocked(t, p.mem, p.svc, access.MethodPassword, 0)
+	})
+	t.Run("totp_code", func(t *testing.T) {
+		t.Parallel()
+		fs := newFaultStore()
+		f := newSF(t, account.Rules{}, pwOptions{store: fs})
+		_, ticket, _ := codeTicket(t, f, clientAt(1))
+		fs.dirtyMisses.Store(true)
+		if _, err := f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, "000000"); codeReason(err) != account.ReasonCodeInvalid {
+			t.Fatalf("a wrong code on a miss = %v, want a CodeError of ReasonCodeInvalid", err)
+		}
+		unlocked(t, f.mem, f.svc, access.MethodTOTP, 1)
 	})
 }

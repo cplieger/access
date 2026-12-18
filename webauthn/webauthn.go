@@ -6,6 +6,7 @@
 package webauthn
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"uuid"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/webauthn/internal/cose"
 )
 
@@ -385,15 +387,28 @@ func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind
 	}, st, nil
 }
 
+// errResponseRead is a finish whose response reader failed. A reader's own
+// text can quote what it refused (a request body's malformed chunk or
+// trailer), so the refusal carries none of it.
+var errResponseRead = errors.New("access/webauthn: the authenticator response could not be read")
+
 // readResponse reads one authenticator response under the
-// access.MaxPasskeyResponseBytes cap.
+// access.MaxPasskeyResponseBytes cap. A response over it is the finish's
+// refusal (ceremonyfail); a failed read is errResponseRead, a fault of the
+// caller's reader rather than the response, joined only with
+// context.Canceled or context.DeadlineExceeded when the read ended on one.
 func readResponse(response io.Reader) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(response, access.MaxPasskeyResponseBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("access/webauthn: read the authenticator response: %w", err)
+		for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+			if errors.Is(err, cause) {
+				return nil, fmt.Errorf("%w: %w", errResponseRead, cause)
+			}
+		}
+		return nil, errResponseRead
 	}
 	if len(body) > access.MaxPasskeyResponseBytes {
-		return nil, access.ErrPasskeyResponseTooLarge
+		return nil, ceremonyfail.Wrap(access.ErrPasskeyResponseTooLarge)
 	}
 	return body, nil
 }

@@ -73,7 +73,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 			f.set(account.Rules{RecentAuth: challengeWindow})
 			pr, _ := f.signedInVia(t, u, access.MethodPassword)
 			issued := pinned(f)
-			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin: %v", err)
 			}
@@ -131,7 +131,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
 		f.enrol(t, u, dev)
 		issued := pinned(f)
-		pc, err := f.svc.PasskeyLoginBegin(t.Context(), localClient, f.origin)
+		pc, err := f.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin: %v", err)
 		}
@@ -147,7 +147,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		t.Parallel()
 		f := newRegSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		issued := pinned(f)
-		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer", Origin: f.origin})
+		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer"})
 		if err != nil {
 			t.Fatalf("RegisterPasskeyBegin: %v", err)
 		}
@@ -168,7 +168,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		issued := pinned(f)
 		step, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		ticket := pending(t, step, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 		}
@@ -187,7 +187,7 @@ func TestPasskeyChallengeTime(t *testing.T) {
 		step, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		next := recovered(t, step, err, access.MethodTOTP, access.MethodPasskey).Ticket
 		issued := pinned(f)
-		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), next, f.origin)
+		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), next)
 		if err != nil {
 			t.Fatalf("PendingPasskeyBegin: %v", err)
 		}

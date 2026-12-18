@@ -146,7 +146,7 @@ func secretsFixture(t *testing.T, errs func(access.Error)) (*accesshttp.Handler,
 		t.Fatal(err)
 	}
 	cfg := authn.Cookie()
-	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(secretsPassword)})
+	out, err := svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: "app.example.com"}, account.Credentials{Username: "alice", Password: access.NewSecret(secretsPassword)})
 	if err != nil || out.Pending != nil {
 		t.Fatalf("PasswordLogin = %+v, %v, want a session", out.Pending, err)
 	}
@@ -258,8 +258,8 @@ func TestRequiredSecretMissing(t *testing.T) {
 					mu.Lock()
 					got := slices.Clone(refused[before:])
 					mu.Unlock()
-					if len(got) != 1 || got[0].Code != access.CodeBadRequest || got[0].Status != http.StatusBadRequest || got[0].Reason != field {
-						t.Errorf("refusals %+v, want one 400 auth_bad_request naming %s", got, field)
+					if len(got) != 1 || got[0].Code != access.CodeInvalidBody || got[0].Status != http.StatusBadRequest || got[0].Reason != "" || len(got[0].Fields) != 1 || got[0].Fields[0].Path != field || got[0].Fields[0].Code != "required" {
+						t.Errorf("refusals %+v, want one 400 invalid_body naming %s", got, field)
 					}
 					if calls := fake.received(rt.Name); len(calls) != 0 {
 						t.Errorf("account received %q, want no call", calls)

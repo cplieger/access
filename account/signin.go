@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // Next is the step a pending sign-in needs before it completes, by its wire
@@ -21,22 +22,23 @@ const (
 	NextEnrol Next = "enrol"
 )
 
-// Pending is a sign-in whose first factor verified and that needs Next. Its
-// Ticket lasts ten minutes, held by the client in memory and sent in a body
-// only. A restart, the user's next password sign-in, SetPassword,
-// RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
-// deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC link,
-// ApplySSO, MigrateSSO and SetOwner when they leave the user's local methods
-// dormant. Rules.DisablePasswordLogin ends a password's ticket at its next
-// step, and a role, owner or enabled-state change ends a temporary
-// password's. Methods are what Next accepts on this request's transport, the
-// only one it finishes on. Recovered marks a NextEnrol that completes a
-// recovery.
+// Pending is a sign-in whose first factor verified and that needs Next.
 type Pending struct {
-	Ticket    access.Secret
-	Next      Next
+	// Ticket lasts ten minutes, held by the client in memory and sent in a
+	// body only. A restart, the user's next password sign-in, SetPassword,
+	// RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
+	// deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC
+	// link, ApplySSO, MigrateSSO and SetOwner leaving the user's local
+	// methods dormant. Rules.DisablePasswordLogin ends a password's ticket
+	// at its next step, a role, owner or enabled-state change a temporary
+	// password's.
+	Ticket access.Secret
+	Next   Next
+	// Methods are what Next accepts on this request's transport, the only
+	// one it finishes on, passkey only at an origin the relying party
+	// accepts.
 	Methods   []access.Method
-	Recovered bool
+	Recovered bool // a NextEnrol that completes a recovery
 }
 
 // LoginResult is a password sign-in's answer: Pending when the sign-in
@@ -62,6 +64,9 @@ type ticket struct {
 	staged  access.Hash
 	next    Next
 	methods []access.Method
+	// binding is step 1's device trust, its reservation's: the sign-in's
+	// one trust decision, which every later step's Attempt passes.
+	binding ratelimit.Binding
 	// digest is the PasswordHash step 1 left stored; the next step goes on
 	// only while the stored hash still matches it.
 	digest access.HashKey
@@ -73,6 +78,10 @@ type ticket struct {
 	generation uint64
 	failed     bool // a second step on it was refused and journalled
 }
+
+// backs reports whether t is an existing user's ticket: a next step and no
+// draft. A draft's ticket backs nothing; its draft backs its creation.
+func (t *ticket) backs() bool { return t != nil && t.next != "" && t.draft == nil }
 
 // secondFactorHeld is the one predicate of whether u, read through tx under
 // r, holds a second factor: a usable TOTP record, or under
@@ -107,18 +116,36 @@ func usablePasskeys(ctx context.Context, tx Tx, r Rules, rpID string, u *access.
 	return passkeysLeft(ctx, tx, u.ID, rpID, gone)
 }
 
+// pageOrigin is the origin of the page c's request came from, c.Origin;
+// the zero Origin for a plain c, since the standard offers a passkey over
+// a secure transport only (rule 1.9).
+func pageOrigin(c Client) access.Origin { //nolint:gocritic // hugeParam: the request's Client, read once
+	if !c.Secure {
+		return access.Origin{}
+	}
+	return c.Origin
+}
+
+// passkeyOffered reports whether a ceremony begun from page would pass the
+// relying party's origin check, the one every ceremony start applies, so an
+// offer never names a ceremony the start refuses
+// (WebAuthn Level 3 §5.1.3, §5.1.4).
+func (r *opRules) passkeyOffered(page access.Origin) bool {
+	return r.passkeysOn && r.passkeys.CheckOrigin(page) == nil
+}
+
 // methodUsable is Rules.MethodUsable, nil allowing every method.
 func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.Method) bool { //nolint:gocritic // hugeParam: the operation's one Rules value
 	return r.MethodUsable == nil || r.MethodUsable(ctx, tx, u, m)
 }
 
 // ticketMethods decides a ticket's Methods at every mint, reading through
-// tx: the app's set for next, then ErrNoUsableMethod for an empty set, then
-// ErrEnrolNeedsKnownDevice for a NextEnrol of an existing account from a
-// device that is not known (unknownDevice). refused is the mint's answer;
-// err a store error.
-func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	set, err := s.appMethods(ctx, tx, r, u, next)
+// tx: the app's set for next at page (the request's pageOrigin), then
+// ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
+// NextEnrol of an existing account from a device that is not known
+// (unknownDevice). refused is the mint's answer; err a store error.
+func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next, unknownDevice bool) (methods []access.Method, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	set, err := s.appMethods(ctx, tx, r, u, page, next)
 	switch {
 	case err != nil:
 		return nil, nil, err
@@ -132,13 +159,14 @@ func (s *Service) ticketMethods(ctx context.Context, tx Tx, r opRules, u *access
 
 // appMethods is next's methods under the app's switches, one per method:
 // totp by totpOn, password by Rules.DisablePasswordLogin, passkey by
-// passkeysAllowed (and, as a second factor, a usable passkey held; as an
-// owner's set credential never, which would take the break-glass path), and
-// recovery_code when held and the enrolment it leads to is not empty. Under
-// the rule a set password must still enrol, so it needs that enrolment too.
-func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// passkeysAllowed at a page passkeyOffered admits (and, as a second factor, a
+// usable passkey held; as an owner's set credential never, which would take
+// the break-glass path), and recovery_code when held and the enrolment it
+// leads to is not empty. Under the rule a set password must still enrol, so
+// it needs that enrolment too.
+func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, next Next) ([]access.Method, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	rpID := r.rpID()
-	passkeys := passkeysAllowed(ctx, tx, r.Rules, rpID, u)
+	passkeys := r.passkeyOffered(page) && passkeysAllowed(ctx, tx, r.Rules, rpID, u)
 	var enrol []access.Method
 	if s.totpOn(r) {
 		enrol = append(enrol, access.MethodTOTP)
@@ -158,8 +186,9 @@ func (s *Service) appMethods(ctx context.Context, tx Tx, r opRules, u *access.Us
 			set = append(set, access.MethodPasskey)
 		}
 		return set, nil
+	default:
+		return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
 	}
-	return s.secondFactors(ctx, tx, r, u, rpID, passkeys, len(enrol) > 0)
 }
 
 // secondFactors is appMethods' NextSecondFactor set: a usable TOTP, a usable
@@ -197,11 +226,12 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 
 // pendAt is step 1's decision, in its change, for u whose password
 // verified: nil and nil sign in; else the pending sign-in to
-// mint, or the refusal that answers instead. known is whether step 1
-// presented a known device. Under Rules.RequireSecondFactor a held recovery
-// code is a second factor (NIST SP 800-63B-4, saved recovery codes), so it
-// is asked before any enrolment, on every device.
-func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, known bool) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// mint, or the refusal that answers instead. binding is step 1's
+// reservation's (ratelimit.Reservation.Binding). Under
+// Rules.RequireSecondFactor a held recovery code is a second factor (NIST
+// SP 800-63B-4, saved recovery codes), so it is asked before any enrolment,
+// on every device.
+func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil {
 		return nil, nil, err
@@ -210,7 +240,7 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	switch {
 	case held:
 	case r.RequireSecondFactor:
-		codes, codesErr := s.appMethods(ctx, tx, r, u, NextSecondFactor)
+		codes, codesErr := s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
 		if codesErr != nil {
 			return nil, nil, codesErr
 		}
@@ -220,11 +250,11 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	default:
 		return nil, nil, nil
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, next, !known)
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !binding.Trusted())
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
-	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key()}}, nil, nil
+	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding}}, nil, nil
 }
 
 // mintTicket puts entry, a pending sign-in, in the cache and answers it, or

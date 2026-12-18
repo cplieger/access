@@ -211,8 +211,8 @@ func TestCallbackRedirects(t *testing.T) {
 		b := newBrowser(t)
 		cb := authorize(t, idp, e.startSignIn(t, b, ""))
 		b.jar.SetCookies(b.app, []*http.Cookie{{Name: e.flowCookieName(), Value: "forged"}})
-		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_oidc_failed" {
-			t.Errorf("Location %q, want /signin?auth_error=auth_oidc_failed", loc)
+		if loc := location(t, e.callback(t, b, cb)); loc != "/signin?auth_error=auth_oidc_state_lost" {
+			t.Errorf("Location %q, want /signin?auth_error=auth_oidc_state_lost", loc)
 		}
 	})
 	t.Run("sign_in_path_refused", func(t *testing.T) {
@@ -222,8 +222,8 @@ func TestCallbackRedirects(t *testing.T) {
 			b := newBrowser(t)
 			cb := authorize(t, idp, e.startSignIn(t, b, ""))
 			b.jar.SetCookies(b.app, []*http.Cookie{{Name: e.flowCookieName(), Value: "forged"}})
-			if loc := location(t, e.callback(t, b, cb)); loc != "/?auth_error=auth_oidc_failed" {
-				t.Errorf("SignInPath %q: failure Location %q, want /?auth_error=auth_oidc_failed", signIn, loc)
+			if loc := location(t, e.callback(t, b, cb)); loc != "/?auth_error=auth_oidc_state_lost" {
+				t.Errorf("SignInPath %q: failure Location %q, want /?auth_error=auth_oidc_state_lost", signIn, loc)
 			}
 			e = newEnv(t, handler)
 			idp = e.useIdP(t, accesstest.IdPOptions{}, nil)
@@ -234,10 +234,11 @@ func TestCallbackRedirects(t *testing.T) {
 	})
 	t.Run("provider_changed", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
-		idp := e.useIdP(t, accesstest.IdPOptions{}, nil)
+		sealer := access.NewEphemeralSealer()
+		idp := e.useIdP(t, accesstest.IdPOptions{}, sealer)
 		b := e.signedInBrowser(t, "alice")
 		w := e.sessionFlow(t, b, idp, "authOIDCStartLink", "/settings", func() {
-			e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, nil)
+			e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, sealer)
 		})
 		if loc := location(t, w); loc != "/signin?auth_error=auth_oidc_failed" {
 			t.Errorf("Location %q, want /signin?auth_error=auth_oidc_failed: the flow never opened", loc)
@@ -248,11 +249,12 @@ func TestCallbackRedirects(t *testing.T) {
 			e := newEnv(t, envOptions{})
 			e.useIdP(t, accesstest.IdPOptions{}, nil)
 			b := e.signedInBrowser(t, "alice")
+			e.linkUser(t, "alice", idpIdentity(testIssuer))
 			rt := e.route(t, route)
 			w := b.send(rt, request(rt, jsonBody(t, RedirectRequest{Redirect: "/" + strings.Repeat("a", 512)})))
 			errs := e.errs.all()
-			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeBadRequest || errs[0].Reason != "redirect_too_long" {
-				t.Errorf("%s: status %d errors %+v, want 400 auth_bad_request redirect_too_long", route, w.Code, errs)
+			if w.Code != http.StatusBadRequest || len(errs) != 1 || errs[0].Code != access.CodeInvalidBody || errs[0].Reason != "redirect_too_long" {
+				t.Errorf("%s: status %d errors %+v, want 400 invalid_body redirect_too_long", route, w.Code, errs)
 			}
 			if fc := cookieNamed(w, e.flowCookieName()); fc != nil {
 				t.Errorf("%s set the flow cookie %v", route, fc)
@@ -414,8 +416,8 @@ func TestOIDCProviderSwap(t *testing.T) {
 	authURL := e.startSignIn(t, b, "")
 	cbReq := authorize(t, first, authURL)
 	e.useIdP(t, accesstest.IdPOptions{URL: "https://idp2.example.com"}, nil)
-	if loc := location(t, e.callback(t, b, cbReq)); loc != "/signin?auth_error=auth_oidc_failed" {
-		t.Errorf("flow begun under the first provider, finished under the second: Location %q, want auth_oidc_failed", loc)
+	if loc := location(t, e.callback(t, b, cbReq)); loc != "/signin?auth_error=auth_oidc_state_lost" {
+		t.Errorf("flow begun under the first provider, finished under the second with its own sealer: Location %q, want auth_oidc_state_lost", loc)
 	}
 }
 
@@ -431,7 +433,7 @@ func TestFlowSealerAcrossRebuild(t *testing.T) {
 		want   string
 	}{
 		{"same_sealer", sealer, "/home"},
-		{"nil_sealer", nil, "/signin?auth_error=auth_oidc_failed"},
+		{"nil_sealer", nil, "/signin?auth_error=auth_oidc_state_lost"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			b := newBrowser(t)
@@ -472,7 +474,7 @@ func TestOIDCStartFloodNoState(t *testing.T) {
 	}
 	errs := e.errs.all()
 	if len(errs) != refused || slices.ContainsFunc(errs, func(er access.Error) bool { return er.Code != access.CodeRateLimited }) {
-		t.Errorf("%d refusals not all auth_rate_limited: %+v", len(errs), errs[:min(3, len(errs))])
+		t.Errorf("%d refusals not all rate_limited: %+v", len(errs), errs[:min(3, len(errs))])
 	}
 }
 
@@ -701,7 +703,7 @@ func TestOIDCPendingRoutes(t *testing.T) {
 			w := do(rt, r)
 			errs := e.errs.all()
 			if w.Code != http.StatusNotFound || len(errs) == 0 || errs[len(errs)-1].Code != access.CodeNotFound {
-				t.Errorf("%s: status %d errors %+v, want 404 auth_not_found", name, w.Code, errs)
+				t.Errorf("%s: status %d errors %+v, want 404 not_found", name, w.Code, errs)
 			}
 			if len(w.Result().Cookies()) != 0 {
 				t.Errorf("%s: Set-Cookie %v, want the cookie left as it is", name, w.Result().Cookies())
@@ -724,8 +726,8 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		inUpdate.Store(true)
 		w := b.send(rt, request(rt, body))
 		inUpdate.Store(false)
-		if errs := e.errs.all(); w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeUnavailable {
-			t.Errorf("status %d errors %+v, want 503 auth_unavailable", w.Code, errs)
+		if errs := e.errs.all(); w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeAccountsUnavailable {
+			t.Errorf("status %d errors %+v, want 503 accounts_unavailable", w.Code, errs)
 		}
 		if len(w.Result().Cookies()) != 0 {
 			t.Errorf("Set-Cookie %v on a link that rolled back", w.Result().Cookies())
@@ -807,17 +809,17 @@ func TestOIDCPendingRoutes(t *testing.T) {
 		two := newEnv(t, envOptions{limits: func(c *ratelimit.Config) { c.Request = ratelimit.Rate{Limit: 2, Window: c.Request.Window} }})
 		two.useIdP(t, accesstest.IdPOptions{}, nil)
 		if got := read(t, two); got != access.CodeNotFound {
-			t.Fatalf("first read answered %q, want auth_not_found", got)
+			t.Fatalf("first read answered %q, want not_found", got)
 		}
 		two.spendRequest(t)
 		if got := read(t, two); got != access.CodeRateLimited {
-			t.Errorf("a read after the window's second request answered %q, want auth_rate_limited: one read is one request", got)
+			t.Errorf("a read after the window's second request answered %q, want rate_limited: one read is one request", got)
 		}
 		one := newEnv(t, limited)
 		one.useIdP(t, accesstest.IdPOptions{}, nil)
 		read(t, one)
 		if got := read(t, one); got != access.CodeRateLimited {
-			t.Errorf("the second read under a window of one answered %q, want auth_rate_limited", got)
+			t.Errorf("the second read under a window of one answered %q, want rate_limited", got)
 		}
 	})
 }

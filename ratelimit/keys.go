@@ -9,7 +9,7 @@ import (
 )
 
 // maxRawAccountKey caps the raw bytes of a refused username that its key's
-// digest covers, and nothing more: AccountKey still passes the whole input to
+// digest covers, and nothing more: NameKey still passes the whole input to
 // access.NormalizeUsername first.
 const maxRawAccountKey = 256
 
@@ -35,21 +35,36 @@ func (ip IP) bucket(bits int) netip.Addr {
 	return p.Addr()
 }
 
-// Account is the account dimension's key. Build it with AccountKey; the
-// zero value means no account, an IP-only Attempt.
+// Account is the account dimension's key. Build it with UserKey, NameKey
+// or IdentityKey; the zero value means no account, an IP-only Attempt.
 type Account struct {
 	// digest is the SHA-256 of a flag byte naming the key's kind and the
-	// key bytes, so every key, and the device cookie naming it, has one
-	// size whatever the name's length, and keys of two kinds never meet.
+	// key bytes, so every key has one size whatever the name's length, and
+	// keys of two kinds never meet.
 	digest [sha256.Size]byte
+	// id is a UserKey's user ID, which its device cookies seal.
+	id int64
+	// user marks UserKey's keys, the only ones a device cookie is sealed
+	// for and trusted on.
+	user bool
 }
 
-// AccountKey returns username's key: its access.NormalizeUsername form, so
-// every spelling of one account shares one key. A refused input keys as its
-// raw bytes capped at 256, apart from every canonical name, so a refusal
-// never escapes the account dimension. Every key has the same fixed size,
-// however long the username.
-func AccountKey(username string) Account {
+// UserKey returns the key of the user whose ID is id, for every attempt on
+// a known user. A user's ID never changes and is never reused, so a rename
+// keeps the user's failures and trusted devices, and a new user given a
+// freed name inherits neither.
+func UserKey(id int64) Account {
+	key := binary.BigEndian.AppendUint64([]byte{flagUser}, uint64(id)) //nolint:gosec // G115: the ID's bits, not its value
+	return Account{digest: sha256.Sum256(key), id: id, user: true}
+}
+
+// NameKey returns the key of username when no user holds it: its
+// access.NormalizeUsername form, so every spelling of one name shares one
+// key. A refused input keys as its raw bytes capped at 256, apart from
+// every canonical name, so a refusal never escapes the account dimension.
+// Every key has the same fixed size, however long the username. No device
+// cookie is ever sealed for, or trusted on, a NameKey.
+func NameKey(username string) Account {
 	if canonical, err := access.NormalizeUsername(username); err == nil {
 		return accountOf(false, canonical)
 	}
@@ -57,8 +72,8 @@ func AccountKey(username string) Account {
 }
 
 // IdentityKey returns id's key, for an attempt counted on an OIDC identity
-// rather than on a username: the pair's, length-prefixed, apart from every
-// AccountKey.
+// rather than on a user: the pair's, length-prefixed, apart from every
+// other key.
 func IdentityKey(id access.OIDCIdentity) Account {
 	key := binary.AppendUvarint(nil, uint64(len(id.Issuer)))
 	key = append(append(key, id.Issuer...), id.Subject...)
@@ -71,6 +86,7 @@ const (
 	flagCanonical byte = iota
 	flagRaw
 	flagIdentity
+	flagUser
 )
 
 func accountOf(raw bool, key string) Account {

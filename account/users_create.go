@@ -78,7 +78,7 @@ func (s *Service) createUserIn(ctx context.Context, tx Tx, j *journal, a Actor, 
 	if ruleErr := ua.target(OpCreateUser, user.Role); ruleErr != nil {
 		return ruleErr
 	}
-	if err := s.createUser(ctx, tx, user, tx.CreateUser, ErrUsernameTaken); err != nil {
+	if err := refusedBy(tx.CreateUser(ctx, user), ErrUsernameTaken); err != nil {
 		return err
 	}
 	if ua.key == nil {

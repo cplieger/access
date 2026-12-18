@@ -83,7 +83,7 @@ func TestAudit(t *testing.T) {
 		{name: "forbidden_bypass", path: "/scoped", bypass: true, want: forbidden("forbidden", access.MethodBypass, 0, 0)},
 		{name: "none_cross_origin", method: http.MethodPost, path: "/sess", creds: []cred{sessionCred, crossSite}},
 		{name: "none_cross_origin_neither_header", method: http.MethodPost, path: "/scoped", creds: []cred{sessionCred, nonBrowser}},
-		{name: "mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}, want: failure("mixed_credentials", "", 0)},
+		{name: "none_mixed_credentials", path: "/key", creds: []cred{sessionCred, keyReadCred}},
 		{name: "none_no_credential", path: "/sess", creds: []cred{noCred}},
 		{name: "none_store_down", path: "/sess", creds: []cred{withAgent("down")}},
 		{name: "none_unmapped", path: "/sess", creds: []cred{withAgent("boom")}},
@@ -189,7 +189,7 @@ func TestKeyRefusalsIdentical(t *testing.T) {
 func countingClient(calls *atomic.Int32) func(*http.Request) access.ClientAddr {
 	return func(*http.Request) access.ClientAddr {
 		n := calls.Add(1)
-		return access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Via: access.ViaProxy, Secure: true}
+		return access.ClientAddr{Peer: netip.MustParseAddr("10.0.0.1"), Forwarded: netip.AddrFrom4([4]byte{203, 0, 113, byte(n)}), Secure: true}
 	}
 }
 
@@ -324,8 +324,14 @@ func TestGateLogsNoErrorText(t *testing.T) {
 				t.Errorf("status %d, want 503", a.status)
 			}
 			out := logs.String()
-			if !strings.Contains(out, tc.level) || !strings.Contains(out, tc.class) || strings.Contains(out, "hunter2") {
-				t.Errorf("logs = %q, want a %s line with %s and no driver text", out, tc.level, tc.class)
+			var line string
+			for l := range strings.Lines(out) {
+				if strings.Contains(l, "route=sess") {
+					line = l
+				}
+			}
+			if !strings.Contains(line, tc.level) || !strings.Contains(line, tc.class) || strings.Contains(out, "hunter2") {
+				t.Errorf("logs = %q, want the route's line at %s with %s and no driver text", out, tc.level, tc.class)
 			}
 		})
 	}

@@ -61,7 +61,7 @@ func TestInviteAcceptOIDC(t *testing.T) {
 		rt := e.route(t, "authOIDCCreatePending")
 		w := do(rt, request(rt, jsonBody(t, PendingCreateRequest{Attempt: noAttempt, Username: "x"})))
 		if errs := e.errs.all(); w.Code != http.StatusNotFound || len(errs) != 1 || errs[0].Code != access.CodeNotFound {
-			t.Errorf("status %d errors %+v, want 404 auth_not_found", w.Code, errs)
+			t.Errorf("status %d errors %+v, want 404 not_found", w.Code, errs)
 		}
 	})
 }

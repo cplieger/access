@@ -107,8 +107,8 @@ var syntheticAdminUser = User{
 // Scopes; else the first [ErrUnauthenticated] a verifier returned, or bare
 // ErrUnauthenticated, and any other verifier error at once. A nil or disabled
 // User, or an empty Method, is an [*InvalidCredentialError]. A plain request
-// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then a mixed
-// one [ErrMixedCredentials], before the bypass. It writes a session's
+// gets [ErrHTTPSRequired] (logging a WARN when it claims https), then one
+// carrying more than one credential [ErrMixedCredentials], before the bypass. It writes a session's
 // activity but no key use, which the caller records with [Authenticator.RecordUse].
 func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 	ca := a.ClientAddr(r)
@@ -117,7 +117,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (Principal, error) {
 		return Principal{}, ErrHTTPSRequired
 	}
 	if bearer.Mixed(r, a.cfg.Cookie.CookieName()) {
-		return Principal{}, failreason.Wrap(ErrMixedCredentials, failreason.MixedCredentials)
+		return Principal{}, ErrMixedCredentials
 	}
 	if a.bypassed() {
 		// A deep copy per request, so no consumer can mutate the principal

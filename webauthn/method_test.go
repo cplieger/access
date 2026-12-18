@@ -51,6 +51,21 @@ func newMethodRig(t *testing.T) *methodRig {
 	}
 }
 
+// beginLogin is r's BeginLogin with its state opened, as account opens it
+// at the finish.
+func (r *methodRig) beginLogin(t *testing.T) (json.RawMessage, wiring.Ceremony) {
+	t.Helper()
+	options, state, err := r.set.BeginLogin(r.origin, r.begun)
+	if err != nil {
+		t.Fatalf("BeginLogin: %v", err)
+	}
+	c, err := r.set.OpenLogin(state, r.origin)
+	if err != nil {
+		t.Fatalf("OpenLogin: %v", err)
+	}
+	return options, c
+}
+
 // enrol registers dev for u through the set and answers the record.
 func (r *methodRig) enrol(t *testing.T, u *access.User, dev *accesstest.PasskeyDevice) access.PasskeyCredential {
 	t.Helper()
@@ -220,10 +235,7 @@ func TestMethod_WebAuthn7_2_assertion(t *testing.T) {
 			dev := accesstest.NewPasskeyDevice(t)
 			cred := r.enrol(t, r.alice, dev)
 			cred.SignCount = c.stored
-			options, cer, err := r.set.BeginLogin(r.origin, r.begun)
-			if err != nil {
-				t.Fatalf("BeginLogin: %v", err)
-			}
+			options, cer := r.beginLogin(t)
 			f := &records{users: []*access.User{r.alice, r.bob}, creds: map[int64][]access.PasskeyCredential{r.alice.ID: {cred}}}
 			at := r.begun.Add(time.Minute)
 			a, err := r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), f.find, at)
@@ -284,11 +296,8 @@ func TestMethod_WebAuthn7_ceremonyArms(t *testing.T) {
 			return err
 		}},
 		{name: "a login ceremony to FinishRegistration", run: func(t *testing.T, r *methodRig) error {
-			_, cer, err := r.set.BeginLogin(r.origin, r.begun)
-			if err != nil {
-				t.Fatalf("BeginLogin: %v", err)
-			}
-			_, err = r.set.FinishRegistration(r.alice, cer, strings.NewReader("{}"), r.begun)
+			_, cer := r.beginLogin(t)
+			_, err := r.set.FinishRegistration(r.alice, cer, strings.NewReader("{}"), r.begun)
 			return err
 		}},
 		{name: "a registration begun for another user", run: func(t *testing.T, r *methodRig) error {
@@ -323,11 +332,8 @@ func TestMethod_WebAuthn7_ceremonyArms(t *testing.T) {
 		{name: "a login at its expiry", run: func(t *testing.T, r *methodRig) error {
 			dev := accesstest.NewPasskeyDevice(t)
 			r.enrol(t, r.alice, dev)
-			options, cer, err := r.set.BeginLogin(r.origin, r.begun)
-			if err != nil {
-				t.Fatalf("BeginLogin: %v", err)
-			}
-			_, err = r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), failFinder(t), r.begun.Add(expired))
+			options, cer := r.beginLogin(t)
+			_, err := r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), failFinder(t), r.begun.Add(expired))
 			return err
 		}},
 		{name: "the zero Ceremony to FinishRegistration", run: func(t *testing.T, r *methodRig) error {
@@ -359,10 +365,7 @@ func TestMethod_WebAuthn7_ceremonyArms(t *testing.T) {
 		r := newMethodRig(t)
 		dev := accesstest.NewPasskeyDevice(t)
 		cred := r.enrol(t, r.alice, dev)
-		options, cer, err := r.set.BeginLogin(r.origin, r.begun)
-		if err != nil {
-			t.Fatalf("BeginLogin: %v", err)
-		}
+		options, cer := r.beginLogin(t)
 		f := &records{users: []*access.User{r.alice}, creds: map[int64][]access.PasskeyCredential{r.alice.ID: {cred}}}
 		if _, err := r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), f.find, r.begun.Add(expired-time.Nanosecond)); err != nil {
 			t.Errorf("FinishAssertion = %v, want a login", err)
@@ -402,10 +405,7 @@ func TestMethod_WebAuthn7_2_identification(t *testing.T) {
 			r := newMethodRig(t)
 			dev := accesstest.NewPasskeyDevice(t)
 			r.enrol(t, r.alice, dev)
-			options, cer, err := r.set.BeginLogin(r.origin, r.begun)
-			if err != nil {
-				t.Fatalf("BeginLogin: %v", err)
-			}
+			options, cer := r.beginLogin(t)
 			a, err := r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), c.find, r.begun)
 			if !errors.Is(err, c.want) || a.User != nil {
 				t.Errorf("FinishAssertion = %+v, %v; want %v", a, err, c.want)
@@ -435,7 +435,13 @@ func TestMethod_WebAuthn13_4_9_beginOrigin(t *testing.T) {
 		"BeginReauthentication": func() (json.RawMessage, wiring.Ceremony, error) {
 			return r.set.BeginReauthentication(r.alice, held, evil, r.begun)
 		},
-		"BeginLogin": func() (json.RawMessage, wiring.Ceremony, error) { return r.set.BeginLogin(evil, r.begun) },
+		"BeginLogin": func() (json.RawMessage, wiring.Ceremony, error) {
+			options, state, err := r.set.BeginLogin(evil, r.begun)
+			if state != nil {
+				t.Errorf("BeginLogin(%v) answered a state beside %v", evil, err)
+			}
+			return options, wiring.Ceremony{}, err
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -485,10 +491,7 @@ func TestMethod_WebAuthn7_responseBound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
-	_, login, err := r.set.BeginLogin(r.origin, r.begun)
-	if err != nil {
-		t.Fatalf("BeginLogin: %v", err)
-	}
+	_, login := r.beginLogin(t)
 	for name, finish := range map[string]func(io.Reader) error{
 		"FinishRegistration": func(b io.Reader) error {
 			_, err := r.set.FinishRegistration(r.alice, reg, b, r.begun)

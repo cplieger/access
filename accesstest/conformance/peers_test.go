@@ -1,0 +1,246 @@
+package conformance
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"reflect"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesshttp"
+	"github.com/cplieger/access/account"
+)
+
+// peerRow is a per-person write: bob makes it on his own object, alice
+// repeats the same request with her own credential.
+type peerRow struct {
+	// target is bob's object's path value, made fresh for the row.
+	target func(t testing.TB, w *world, bob cred) string
+	// call is the Go call for principal p on id.
+	call  func(ctx context.Context, w *world, p access.Principal, id string) error
+	route string
+	body  string
+}
+
+func int64Of(t testing.TB, id string) int64 {
+	t.Helper()
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		t.Fatalf("ParseInt(%q): %v", id, err)
+	}
+	return n
+}
+
+func bobsSession(t testing.TB, w *world, _ cred) string {
+	t.Helper()
+	sessions, err := w.mem.SessionsByUserID(t.Context(), w.user(t, "bob").ID)
+	if err != nil || len(sessions) == 0 {
+		t.Fatalf("SessionsByUserID(bob) = %d, %v", len(sessions), err)
+	}
+	return sessions[0].ID
+}
+
+func bobsPasskey(t testing.TB, w *world, _ cred) string {
+	t.Helper()
+	w.enrolPasskey(t, "bob")
+	pks, err := w.mem.PasskeysByUserID(t.Context(), w.user(t, "bob").ID)
+	if err != nil || len(pks) == 0 {
+		t.Fatalf("PasskeysByUserID(bob) = %d, %v", len(pks), err)
+	}
+	return strconv.FormatInt(pks[len(pks)-1].ID, 10)
+}
+
+func bobsKey(t testing.TB, w *world, _ cred) string {
+	t.Helper()
+	return strconv.FormatInt(w.key(t, "bob", account.NewKey{Label: randomHex(t)}).Key.ID, 10)
+}
+
+func peerRows(t testing.TB) []peerRow {
+	name := jsonOf(t, accesshttp.NameRequest{Name: "renamed"})
+	return []peerRow{
+		{route: "authSessionRename", body: name, target: bobsSession, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.RenameSession(ctx, p, account.SessionLabel{ID: id, Label: "renamed"})
+		}},
+		{route: "authSessionRevoke", target: bobsSession, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.RevokeSession(ctx, p, id)
+		}},
+		{route: "authPasskeyRename", body: name, target: bobsPasskey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.RenamePasskey(ctx, p, int64Of(t, id), "renamed")
+		}},
+		{route: "authPasskeyRemove", body: "{}", target: bobsPasskey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.RemovePasskey(ctx, client(), p, int64Of(t, id), account.Removal{})
+		}},
+		{route: "authKeyRename", body: name, target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.RenameAPIKey(ctx, p, int64Of(t, id), "renamed")
+		}},
+		{route: "authKeyRotate", target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			_, err := w.svc.RotateAPIKey(ctx, account.As(p), int64Of(t, id))
+			return err
+		}},
+		{route: "authKeyRevoke", target: bobsKey, call: func(ctx context.Context, w *world, p access.Principal, id string) error {
+			return w.svc.RevokeAPIKey(ctx, p, int64Of(t, id))
+		}},
+	}
+}
+
+// holdings is everything bob holds, as stored.
+type holdings struct {
+	sessions []access.Session
+	passkeys []access.PasskeyCredential
+	keys     []access.Key
+}
+
+func (w *world) holdings(t testing.TB, name string) holdings {
+	t.Helper()
+	id := w.user(t, name).ID
+	s, err1 := w.mem.SessionsByUserID(t.Context(), id)
+	p, err2 := w.mem.PasskeysByUserID(t.Context(), id)
+	k, err3 := w.mem.ListAPIKeysByUserID(t.Context(), id)
+	if err1 != nil || err2 != nil || err3 != nil {
+		t.Fatalf("read %s's holdings: %v, %v, %v", name, err1, err2, err3)
+	}
+	return holdings{sessions: s, passkeys: p, keys: k}
+}
+
+// peers is a multi-user world holding users alice and bob, each with a
+// session signed in now.
+func peers(t testing.TB) (w *world, alice, bob cred) {
+	t.Helper()
+	w = newWorld(t, policies[1], options{owner: true})
+	w.createUser(t, "alice", access.RoleUser, false)
+	w.createUser(t, "bob", access.RoleUser, false)
+	return w, sessionCred(w.session(t, "alice", 0)), sessionCred(w.session(t, "bob", 0))
+}
+
+// TestPeerObjects holds every per-person write to the rule that a person
+// reaches only their own sessions, passkeys and keys (OWASP ASVS 5.0
+// V8.2.2, the standard's rule 4.1): alice sending the request bob's
+// write succeeds with, on bob's object, through the Go call and through
+// the mounted handler, is refused not_found with nothing of bob's changed,
+// and bob's own send then succeeds. The single-owner policy holds no
+// second person, so this runs under the multi-user policy only.
+func TestPeerObjects(t *testing.T) {
+	t.Parallel()
+	for _, row := range peerRows(t) {
+		for _, via := range []string{"go", "http"} {
+			t.Run(row.route+"/"+via, func(t *testing.T) {
+				t.Parallel()
+				w, alice, bob := peers(t)
+				id := row.target(t, w, bob)
+				before := w.holdings(t, "bob")
+				var aliceRefused, bobOK bool
+				if via == "go" {
+					aliceRefused = errors.Is(row.call(t.Context(), w, w.principal(t, alice), id), account.ErrNotFound)
+					if !reflect.DeepEqual(w.holdings(t, "bob"), before) {
+						t.Errorf("alice's call changed bob's holdings")
+					}
+					bobOK = row.call(t.Context(), w, w.principal(t, bob), id) == nil
+				} else {
+					aliceRefused = w.call(t, row.route, id, row.body, alice).code() == access.CodeNotFound
+					after := w.holdings(t, "bob")
+					if !reflect.DeepEqual(after, before) {
+						t.Errorf("alice's request changed bob's holdings")
+					}
+					a := w.call(t, row.route, id, row.body, bob)
+					bobOK = a.status < 300
+				}
+				if !aliceRefused {
+					t.Errorf("alice's repeat was not refused not_found")
+				}
+				if !bobOK {
+					t.Errorf("bob's own request was refused")
+				}
+			})
+		}
+	}
+	t.Run("reads", func(t *testing.T) {
+		t.Parallel()
+		w, alice, bob := peers(t)
+		bobsPasskey(t, w, bob)
+		bobsKey(t, w, bob)
+		bobs := w.holdings(t, "bob")
+		for _, rt := range []string{"authSessions", "authPasskeys", "authKeys"} {
+			var views []struct {
+				ID any `json:"id"`
+			}
+			w.call(t, rt, "", "", alice).decode(t, &views)
+			for _, v := range views {
+				for _, s := range bobs.sessions {
+					if v.ID == s.ID {
+						t.Errorf("%s lists bob's session %s to alice", rt, s.ID)
+					}
+				}
+				for _, p := range bobs.passkeys {
+					if v.ID == float64(p.ID) && rt == "authPasskeys" {
+						t.Errorf("%s lists bob's passkey %d to alice", rt, p.ID)
+					}
+				}
+				for _, k := range bobs.keys {
+					if v.ID == float64(k.ID) && rt == "authKeys" {
+						t.Errorf("%s lists bob's key %d to alice", rt, k.ID)
+					}
+				}
+			}
+		}
+	})
+}
+
+// TestPeerObjectsAdminKey holds the admin rows to the standard's rule
+// 3.12: an admin's key revoking another admin's key answers admin_target
+// and an admin's key revoking an invite another lineage issued answers
+// not_found, each with nothing changed, while an admin's session does both.
+func TestPeerObjectsAdminKey(t *testing.T) {
+	t.Parallel()
+	setup := func(t *testing.T) (w *world, aliceKey, bobKey account.CreatedKey) {
+		t.Helper()
+		w = newWorld(t, policies[1], options{owner: true})
+		w.createUser(t, "alice", access.RoleAdmin, false)
+		w.createUser(t, "bob", access.RoleAdmin, false)
+		aliceKey = w.key(t, "alice", account.NewKey{Label: "ops", Scopes: allScopes})
+		bobKey = w.key(t, "bob", account.NewKey{Label: "ops", Scopes: allScopes})
+		return w, aliceKey, bobKey
+	}
+	t.Run("key_revoke", func(t *testing.T) {
+		t.Parallel()
+		w, aliceKey, bobKey := setup(t)
+		id := strconv.FormatInt(bobKey.Key.ID, 10)
+		before := w.holdings(t, "bob")
+		a := w.call(t, "authAdminKeyRevoke", id, "", keyCred(aliceKey.Plaintext))
+		var r refusal
+		a.decode(t, &r)
+		if r.Reason != account.ReasonAdminTarget {
+			t.Errorf("alice's key answered %d %s, want reason admin_target", a.status, a.body)
+		}
+		if !reflect.DeepEqual(w.holdings(t, "bob"), before) {
+			t.Error("the refused revoke changed bob's keys")
+		}
+		if a := w.call(t, "authAdminKeyRevoke", id, "", sessionCred(w.session(t, "alice", 0))); a.status != http.StatusNoContent {
+			t.Errorf("alice's session answered %d %s, want 204", a.status, a.body)
+		}
+	})
+	t.Run("invite_revoke", func(t *testing.T) {
+		t.Parallel()
+		w, aliceKey, bobKey := setup(t)
+		if _, err := w.svc.CreateInvite(t.Context(), w.principal(t, keyCred(bobKey.Plaintext)), account.NewUser{Username: "carol"}, time.Hour); err != nil {
+			t.Fatalf("CreateInvite: %v", err)
+		}
+		invites := func() []access.OneTimeToken {
+			toks, err := w.mem.LiveOneTimeTokens(t.Context(), []access.TokenPurpose{access.PurposeInvite}, time.Now())
+			if err != nil {
+				t.Fatalf("LiveOneTimeTokens: %v", err)
+			}
+			return toks
+		}
+		live := func() int { return len(invites()) }
+		inv := invites()[0]
+		if got := w.call(t, "authAdminInviteRevoke", inv.ID, "", keyCred(aliceKey.Plaintext)).code(); got != access.CodeNotFound || live() != 1 {
+			t.Errorf("alice's key answered %q with %d invites live, want not_found and the invite kept", got, live())
+		}
+		if a := w.call(t, "authAdminInviteRevoke", inv.ID, "", sessionCred(w.session(t, "alice", 0))); a.status != http.StatusNoContent || live() != 0 {
+			t.Errorf("alice's session answered %d %s with %d live, want 204 and none", a.status, a.body, live())
+		}
+	})
+}

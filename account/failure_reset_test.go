@@ -140,7 +140,7 @@ func TestOwnContextReset(t *testing.T) {
 		pr := f.sessionPrincipal(t, u, time.Now())
 		storeFailure(t, f.mem, f.svc, account.FailureCount{Method: access.MethodTOTP, Count: account.FailureCap - 1}, "alice")
 		sweepOnce(t, &hk, f.svc)
-		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(codeNow(secret))); err != nil {
+		if _, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeNow(secret))); err != nil {
 			t.Fatalf("PasskeyRegisterBegin with the right proof code at FailureCap-1 = %v", err)
 		}
 		requireReenabled(t, f, u, access.MethodTOTP, account.EventActor{UserID: u.ID, SessionID: pr.SessionID})

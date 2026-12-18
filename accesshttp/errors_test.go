@@ -13,8 +13,10 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/ratelimit"
+	"github.com/cplieger/go/errcode"
 )
 
 // TestErrorCodeTable is classify over every error an account call or the
@@ -41,30 +43,34 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "scope_required", err: account.ErrScopeRequired, code: "auth_scope_required"},
 		{name: "policy", err: &account.PolicyError{Op: account.OpCreateUser, Reason: "admin_target"}, code: "auth_forbidden", reason: "admin_target"},
 		{name: "wrapped_policy", err: wrapped(&account.PolicyError{Reason: "other_user"}), code: "auth_forbidden", reason: "other_user"},
-		{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: "auth_rate_limited"},
+		{name: "rate_limited", err: &ratelimit.RefusedError{Dimension: "ip", RetryAfter: time.Second}, code: "rate_limited"},
 		{name: "hash_busy", err: access.ErrHashBusy, code: "auth_busy"},
-		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "auth_unavailable"},
-		{name: "service_closed", err: account.ErrServiceClosed, code: "auth_unavailable"},
-		{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: "auth_unavailable"},
-		{name: "decode", err: badRequest("password"), code: "auth_bad_request", reason: "password"},
-		{name: "ttl_too_long", err: account.ErrTTLTooLong, code: "auth_bad_request", reason: "ttl_too_long"},
-		{name: "ttl_negative", err: account.ErrTTLNegative, code: "auth_bad_request", reason: "ttl_negative"},
-		{name: "no_change", err: account.ErrNoChange, code: "auth_bad_request", reason: "no_change"},
-		{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: "auth_bad_request", reason: "expiry_invalid"},
-		{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: "auth_bad_request", reason: "redirect_too_long"},
-		{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: "auth_bad_request", reason: "current_password_required"},
-		{name: "text_label_too_long", err: &account.TextError{Field: "label", Reason: "too_long"}, code: "auth_bad_request", reason: "label_too_long"},
-		{name: "text_display_name_character", err: wrapped(&account.TextError{Field: "display_name", Reason: "disallowed_character"}), code: "auth_bad_request", reason: "display_name_disallowed_character"},
-		{name: "log_filter_limit", err: &account.LogFilterError{Reason: "log_limit"}, code: "auth_bad_request", reason: "log_limit"},
-		{name: "log_filter_range", err: wrapped(&account.LogFilterError{Reason: "log_range"}), code: "auth_bad_request", reason: "log_range"},
-		{name: "log_filter_kind", err: &account.LogFilterError{Reason: "log_kind"}, code: "auth_bad_request", reason: "log_kind"},
-		{name: "log_filter_id", err: &account.LogFilterError{Reason: "log_id"}, code: "auth_bad_request", reason: "log_id"},
-		{name: "max_bytes", err: &http.MaxBytesError{Limit: 4096}, code: "auth_body_too_large"},
-		{name: "response_too_large", err: access.ErrPasskeyResponseTooLarge, code: "auth_body_too_large"},
+		{name: "backend", err: fmt.Errorf("%w: %w", access.ErrAuthBackend, errors.New("disk")), code: "accounts_unavailable"},
+		{name: "service_closed", err: account.ErrServiceClosed, code: "accounts_unavailable"},
+		{name: "rules_invalid", err: &account.RulesError{Field: "Breach", Reason: "no client"}, code: "accounts_unavailable"},
+		{name: "mixed_credentials", err: access.ErrMixedCredentials, code: "auth_mixed_credentials"},
+		{name: "decode", err: refusedField(access.CodeInvalidBody, "password", errcode.FieldRequired), code: "invalid_body"},
+		{name: "bad_body", err: refused(access.CodeBadBody, ReasonMalformedJSON), code: "bad_body", reason: "malformed_json"},
+		{name: "media_type", err: refused(access.CodeUnsupportedMediaType, ReasonContentType), code: "unsupported_media_type", reason: "content_type"},
+		{name: "path_value", err: refused(access.CodeNotFound, ""), code: "not_found"},
+		{name: "ttl_too_long", err: account.ErrTTLTooLong, code: "invalid_body", reason: "ttl_too_long"},
+		{name: "ttl_negative", err: account.ErrTTLNegative, code: "invalid_body", reason: "ttl_negative"},
+		{name: "no_change", err: account.ErrNoChange, code: "invalid_body", reason: "no_change"},
+		{name: "expiry_invalid", err: account.ErrKeyExpiryInvalid, code: "invalid_body", reason: "expiry_invalid"},
+		{name: "redirect_too_long", err: access.ErrOIDCRedirectTooLong, code: "invalid_body", reason: "redirect_too_long"},
+		{name: "current_password_required", err: account.ErrCurrentPasswordRequired, code: "invalid_body", reason: "current_password_required"},
+		{name: "text_label_too_long", err: &account.TextError{Field: "label", Reason: "too_long"}, code: "invalid_body", reason: "label_too_long"},
+		{name: "text_display_name_character", err: wrapped(&account.TextError{Field: "display_name", Reason: "disallowed_character"}), code: "invalid_body", reason: "display_name_disallowed_character"},
+		{name: "log_filter_limit", err: &account.LogFilterError{Reason: "log_limit"}, code: "bad_query", reason: "log_limit"},
+		{name: "log_filter_range", err: wrapped(&account.LogFilterError{Reason: "log_range"}), code: "bad_query", reason: "log_range"},
+		{name: "log_filter_kind", err: &account.LogFilterError{Reason: "log_kind"}, code: "bad_query", reason: "log_kind"},
+		{name: "log_filter_id", err: &account.LogFilterError{Reason: "log_id"}, code: "bad_query", reason: "log_id"},
+		{name: "max_bytes", err: &http.MaxBytesError{Limit: 4096}, code: "body_too_large"},
+		{name: "response_too_large", err: access.ErrPasskeyResponseTooLarge, code: "body_too_large"},
 		{name: "username_invalid", err: &account.UsernameError{Reason: "too_long"}, code: "auth_username_invalid", reason: "too_long"},
 		{name: "username_taken", err: account.ErrUsernameTaken, code: "auth_username_taken"},
 		{name: "key_label_taken", err: account.ErrKeyLabelTaken, code: "auth_key_label_taken"},
-		{name: "label_empty", err: &account.TextError{Field: "label", Reason: "empty"}, code: "auth_bad_request", reason: "label_empty"},
+		{name: "label_empty", err: &account.TextError{Field: "label", Reason: "empty"}, code: "invalid_body", reason: "label_empty"},
 		{name: "password_rejected", err: &access.PasswordError{Reason: "common"}, code: "auth_password_rejected", reason: "common"},
 		{name: "breach_unavailable", err: account.ErrBreachCheckUnavailable, code: "auth_breach_check_unavailable"},
 		{name: "password_login_disabled", err: account.ErrPasswordLoginDisabled, code: "auth_password_login_disabled"},
@@ -82,8 +88,9 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "ceremony_invalid", err: access.ErrCeremonyInvalid, code: "auth_ceremony_invalid"},
 		{name: "not_discoverable", err: access.ErrNotDiscoverable, code: "auth_not_discoverable"},
 		{name: "unknown_credential", err: access.ErrUnknownCredential, code: "auth_unknown_credential"},
-		{name: "assertion_failed", err: errors.New("signature"), cer: ceremonyAssertion, code: "auth_assertion_failed"},
-		{name: "registration_failed", err: errors.New("attestation"), cer: ceremonyRegistration, code: "auth_registration_failed"},
+		{name: "assertion_failed", err: ceremonyfail.Wrap(errors.New("signature")), cer: ceremonyAssertion, code: "auth_assertion_failed"},
+		{name: "registration_failed", err: ceremonyfail.Wrap(errors.New("attestation")), cer: ceremonyRegistration, code: "auth_registration_failed"},
+		{name: "ceremony_refusal_keeps_its_sentinel", err: ceremonyfail.Wrap(wrapped(access.ErrCeremonyInvalid)), cer: ceremonyRegistration, code: "auth_ceremony_invalid"},
 		{name: "oidc_unavailable", err: account.ErrOIDCUnavailable, code: "auth_oidc_unavailable"},
 		{name: "oidc_exchange", err: access.ErrOIDCExchange, code: "auth_oidc_failed", reason: "exchange_failed"},
 		{name: "oidc_exchange_error", err: &access.OIDCExchangeError{Code: "invalid_grant", Status: 400}, code: "auth_oidc_failed", reason: "exchange_failed"},
@@ -92,8 +99,9 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "pending_too_large", err: account.ErrPendingTooLarge, code: "auth_oidc_failed", reason: "pending_too_large"},
 		{name: "confirm_required", err: account.ErrConfirmRequired, code: "auth_oidc_failed", reason: "confirm_required"},
 		{name: "oidc_stale", err: access.ErrOIDCStaleAuthentication, code: "auth_oidc_failed", reason: "stale_authentication"},
-		{name: "not_found", err: account.ErrNotFound, code: "auth_not_found"},
-		{name: "method_not_allowed", err: errMethodNotAllowed, code: "auth_method_not_allowed"},
+		{name: "oidc_state_lost", err: access.ErrOIDCStateLost, code: "auth_oidc_state_lost"},
+		{name: "not_found", err: account.ErrNotFound, code: "not_found"},
+		{name: "method_not_allowed", err: errMethodNotAllowed, code: "method_not_allowed"},
 		{name: "code_invalid", err: account.ErrCodeInvalid, code: "auth_code_invalid"},
 		{name: "second_factor_required", err: account.ErrSecondFactorRequired, code: "auth_second_factor_required"},
 		{name: "enrol_needs_known_device", err: account.ErrEnrolNeedsKnownDevice, code: "auth_second_factor_required", reason: "enrol_needs_known_device"},
@@ -101,9 +109,9 @@ func TestErrorCodeTable(t *testing.T) {
 		{name: "second_factor_unavailable", err: account.ErrSecondFactorUnavailable, code: "auth_second_factor_unavailable"},
 		{name: "totp_disabled", err: account.ErrTOTPDisabled, code: "auth_totp_disabled"},
 		{name: "registration_closed", err: account.ErrRegistrationClosed, code: "auth_registration_closed"},
-		{name: "registration_full", err: account.ErrRegistrationFull, code: "auth_registration_full"},
+		{name: "registration_full", err: account.ErrRegistrationFull, code: "auth_registration_closed", reason: "full"},
 		{name: "sso_only", err: account.ErrSSOOnly, code: "auth_sso_only"},
-		{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: "auth_bad_request"},
+		{name: "unknown_sso_mode", err: account.ErrUnknownSSOMode, code: "invalid_body"},
 	}
 	reached := map[access.Code]bool{}
 	for _, row := range rows {
@@ -122,15 +130,23 @@ func TestErrorCodeTable(t *testing.T) {
 		})
 	}
 	// auth_key_required is the gate's Key class refusal; no auth route is
-	// key-only, so no error classify sees answers it.
+	// key-only, so no error classify sees answers it. internal_error answers
+	// an app hook's refusal, which never reaches classify.
 	for _, c := range access.Codes() {
-		if !reached[c] && c != access.CodeKeyRequired {
+		if !reached[c] && c != access.CodeKeyRequired && c != access.CodeInternalError {
 			t.Errorf("no row maps to %s", c)
 		}
 	}
 	t.Run("unmapped_error", func(t *testing.T) {
-		if _, ok := classify(errors.New("foreign"), ceremonyNone); ok {
-			t.Error("a foreign error on a non-ceremony route is mapped, want a contract break")
+		for _, cer := range []ceremony{ceremonyNone, ceremonyAssertion, ceremonyRegistration} {
+			if _, ok := classify(errors.New("foreign"), cer); ok {
+				t.Errorf("a foreign error on a route of ceremony %d is mapped, want a contract break", cer)
+			}
+		}
+		// An invariant that fails after a registration verified is no refusal
+		// of the response: the route answers the contract break's 503.
+		if e, broken := routeError(errors.New("invariant"), ceremonyRegistration, []access.Code{access.CodeRegistrationFailed, access.CodeAccountsUnavailable}); !broken {
+			t.Errorf("routeError(an invariant failure on a registration finish) = %s, want a contract break", e.Code)
 		}
 	})
 	t.Run("retry_after_and_no_body", func(t *testing.T) {
@@ -190,8 +206,8 @@ func TestCodeFilter(t *testing.T) {
 	}
 	t.Run("unlisted_sentinel", func(t *testing.T) {
 		got := run(t, []access.Code{access.CodeMethodNotAllowed, access.CodeCrossOrigin}, account.ErrLastMethod)
-		if got.Code != access.CodeUnavailable || logged != 1 || !errors.Is(got.Err, account.ErrLastMethod) {
-			t.Errorf("got %s with %d ERROR logs, want auth_unavailable and one", got.Code, logged)
+		if got.Code != access.CodeAccountsUnavailable || logged != 1 || !errors.Is(got.Err, account.ErrLastMethod) {
+			t.Errorf("got %s with %d ERROR logs, want accounts_unavailable and one", got.Code, logged)
 		}
 	})
 	t.Run("listed_sentinel", func(t *testing.T) {
@@ -202,8 +218,8 @@ func TestCodeFilter(t *testing.T) {
 	})
 	t.Run("foreign_error", func(t *testing.T) {
 		got := run(t, access.Codes(), errors.New("foreign"))
-		if got.Code != access.CodeUnavailable || logged != 1 {
-			t.Errorf("got %s with %d ERROR logs, want auth_unavailable and one", got.Code, logged)
+		if got.Code != access.CodeAccountsUnavailable || logged != 1 {
+			t.Errorf("got %s with %d ERROR logs, want accounts_unavailable and one", got.Code, logged)
 		}
 	})
 }
@@ -290,8 +306,8 @@ func TestClientGoneIsNotContractBreak(t *testing.T) {
 			rt := Route{Descriptor: *d, Handler: e.h.mount(s, d)}
 			w := do(rt, tc.ctx(request(rt, "")))
 			errs := e.errs.all()
-			if w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeUnavailable {
-				t.Errorf("status %d errors %+v, want 503 auth_unavailable", w.Code, errs)
+			if w.Code != http.StatusServiceUnavailable || len(errs) != 1 || errs[0].Code != access.CodeAccountsUnavailable {
+				t.Errorf("status %d errors %+v, want 503 accounts_unavailable", w.Code, errs)
 			}
 			if n := e.logs.CountMsg("contract break"); n != tc.breaks {
 				t.Errorf("%d contract-break logs, want %d", n, tc.breaks)

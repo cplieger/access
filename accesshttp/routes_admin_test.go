@@ -56,9 +56,8 @@ func (e *env) keyPrincipal(t testing.TB, key access.Secret) access.Principal {
 	return p
 }
 
-// keyUsed authenticates key as a route that admitted it would: its use
-// recorded.
-func (e *env) keyUsed(t testing.TB, key access.Secret) {
+// useKey records key's use as a route that admitted it does.
+func (e *env) useKey(t testing.TB, key access.Secret) {
 	t.Helper()
 	if err := e.authn.RecordUse(t.Context(), e.keyPrincipal(t, key)); err != nil {
 		t.Fatalf("RecordUse: %v", err)
@@ -155,14 +154,14 @@ func TestRouteAuthAdminUserCreate(t *testing.T) {
 // TestCreateUserRefusesPassword pins the security standard's rule 6.4 and
 // ASVS 5.0 V6.4.6 (an administrator never chooses a user's password): a
 // password member in authAdminUserCreate's body is refused 400
-// auth_bad_request, reason unknown_field, and no account is made.
+// invalid_body, reason unknown_field, and no account is made.
 func TestCreateUserRefusesPassword(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	cookie := e.rootSession(t)
 	rt := e.route(t, "authAdminUserCreate")
 	got, _, _ := e.refusalOf(t, rt, e.post(t, "authAdminUserCreate", `{"username":"carol","password":"`+testPassword+`","role":"user"}`, cookie))
-	if got.Code != access.CodeBadRequest || got.Reason != ReasonUnknownField {
-		t.Errorf("a create naming a password = %s %q, want auth_bad_request unknown_field", got.Code, got.Reason)
+	if got.Code != access.CodeInvalidBody || got.Reason != ReasonUnknownField {
+		t.Errorf("a create naming a password = %s %q, want invalid_body unknown_field", got.Code, got.Reason)
 	}
 	if _, found, err := e.mem.UserByUsername(t.Context(), "carol"); err != nil || found {
 		t.Errorf("UserByUsername(carol) = %t, %v; want no account made", found, err)
@@ -221,7 +220,7 @@ func TestRouteAuthAdminInvite(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.rootSession(t)
 		w := do(e.route(t, "authAdminInvite"), e.post(t, "authAdminInvite", `{"username":"invitee","role":"user","hours":-1}`, cookie))
-		if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != ReasonTTLNegative || len(e.liveTokens(t)) != 0 {
+		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != ReasonTTLNegative || len(e.liveTokens(t)) != 0 {
 			t.Errorf("reason %q, %d live tokens; want %s and none", got.Reason, len(e.liveTokens(t)), ReasonTTLNegative)
 		}
 	})
@@ -292,8 +291,8 @@ func TestAdminTokensListsLiveTokens(t *testing.T) {
 	setupPlain, setupHash := access.GenerateOpaqueToken()
 	expiredPlain, expiredHash := access.GenerateOpaqueToken()
 	for _, tok := range []access.OneTimeToken{
-		{Hash: setupHash, Purpose: access.PurposeSetup, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
-		{Hash: expiredHash, Purpose: access.PurposeInvite, Role: access.RoleUser, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
+		{ID: "5e7a0000000000000000000000000001", Hash: setupHash, Purpose: access.PurposeSetup, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
+		{ID: "e8a10000000000000000000000000002", Hash: expiredHash, Purpose: access.PurposeInvite, Role: access.RoleUser, CreatedAt: now.Add(-2 * time.Hour), ExpiresAt: now.Add(-time.Hour)},
 	} {
 		if err := e.mem.CreateOneTimeToken(t.Context(), tok); err != nil {
 			t.Fatalf("CreateOneTimeToken(%s): %v", tok.Purpose, err)
@@ -519,8 +518,12 @@ func TestKeyAdminTargetRoutes(t *testing.T) {
 	})
 	t.Run("bad_key_query", func(t *testing.T) {
 		for _, q := range []string{"key=0", "key=-1", "key=x", "key=1&key=2"} {
-			if got := e.requireRefused(t, users(q), access.CodeBadRequest); got.Reason != "key" {
-				t.Errorf("%s: reason %q, want key", q, got.Reason)
+			want := "key:malformed"
+			if strings.Contains(q, "&") {
+				want = "key:duplicate"
+			}
+			if got := e.requireRefused(t, users(q), access.CodeBadQuery); got.Reason != "" || fieldsText(got) != want {
+				t.Errorf("%s: reason %q fields %q, want %s", q, got.Reason, fieldsText(got), want)
 			}
 		}
 	})
@@ -614,7 +617,7 @@ func TestShownOnceRoutes(t *testing.T) {
 		resp := decoded[TokenResponse](t, e, w, http.StatusCreated)
 		once(t, w.Body.String(), resp.Token)
 		in := account.AcceptInvite{Token: access.NewSecret(resp.Token), Password: access.NewSecret(testPassword)}
-		if _, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true}, in); err != nil {
+		if _, err := e.svc.AcceptInvitePassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, in); err != nil {
 			t.Errorf("AcceptInvitePassword: %v", err)
 		}
 	})
@@ -634,7 +637,7 @@ func TestRulesReloadInvalidHTTP(t *testing.T) {
 	errorsBefore := countLevel(e, slog.LevelError)
 	failOpen.Store(true)
 	w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, testPassword, newPassword), cookie))
-	e.requireRefused(t, w, access.CodeUnavailable)
+	e.requireRefused(t, w, access.CodeAccountsUnavailable)
 	if n := countLevel(e, slog.LevelError) - errorsBefore; n != 1 {
 		t.Errorf("%d ERROR logs, want one", n)
 	}
@@ -716,7 +719,7 @@ func TestAdminSecurityLog(t *testing.T) {
 		if err := e.svc.RenameSession(t.Context(), rootP, account.SessionLabel{ID: rootP.SessionID, Label: "laptop"}); err != nil {
 			t.Fatalf("RenameSession: %v", err)
 		}
-		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, UserAgent: "Firefox"}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)})); err != nil {
+		if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), UserAgent: "Firefox"}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)})); err != nil {
 			t.Fatalf("PasswordLogin: %v", err)
 		}
 		if _, err := e.svc.CreateInvite(t.Context(), rootP, account.NewUser{Username: "invitee", Role: access.RoleAdmin}, 0); err != nil {
@@ -745,13 +748,11 @@ func TestAdminSecurityLog(t *testing.T) {
 			t.Errorf("classes %+v, want %+v", page.Classes, want)
 		}
 
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=", root)), http.StatusOK)
-		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&after=6&before=9&limit=7&kinds=a.b,signed_in", root)), http.StatusOK)
+		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "user=3&actor=4&actor_key=5&after=6&before=9&limit=7&kinds=a.b&kinds=signed_in", root)), http.StatusOK)
 		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "oldest_first=true", root)), http.StatusOK)
 		decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "after=6&oldest_first=true", root)), http.StatusOK)
 		got := spy.all()
 		wantFilters := []account.LogFilter{
-			{},
 			{},
 			{UserID: 3, ActorUserID: 4, ActorKeyID: 5, AfterSeq: 6, BeforeSeq: 9, Limit: 7, Kinds: []account.EventKind{"a.b", account.EventSignedIn}},
 			{OldestFirst: true},
@@ -778,24 +779,31 @@ func TestAdminSecurityLog(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		root := e.rootSession(t)
+		// Each refusal as "reason fields": a domain refusal keeps its reason.
 		refusals := map[string]string{
-			"kinds=a.b,": account.ReasonLogKind,
-			"limit=501":  account.ReasonLogLimit,
+			"kinds=a.b,":                 account.ReasonLogKind + " kinds[0]:enum",
+			"kinds=signed_in&kinds=a.b,": account.ReasonLogKind + " kinds[1]:enum",
+			"kinds=":                     " kinds[0]:malformed",
+			"kinds=signed_in&kinds=":     " kinds[1]:malformed",
+			"kinds=%ZZ":                  " kinds:malformed",
+			"limit=501":                  account.ReasonLogLimit + " limit:range",
 			// 2^32 and 2^32+50, which a 32-bit int would wrap to 0 and 50.
-			"limit=4294967296": account.ReasonLogLimit,
-			"limit=4294967346": account.ReasonLogLimit,
+			"limit=4294967296": account.ReasonLogLimit + " limit:range",
+			"limit=4294967346": account.ReasonLogLimit + " limit:range",
 		}
 		for _, key := range []string{"user", "actor", "actor_key", "after", "before", "limit"} {
-			for _, raw := range []string{key + "=0", key + "=-1", key + "=x", key + "=1&" + key + "=2"} {
-				refusals[raw] = key
+			for _, raw := range []string{key + "=0", key + "=-1", key + "=x"} {
+				refusals[raw] = " " + key + ":malformed"
 			}
+			refusals[key+"=1&"+key+"=2"] = " " + key + ":duplicate"
 		}
-		for _, raw := range []string{"oldest_first=false", "oldest_first=1", "oldest_first=", "oldest_first=true&oldest_first=true"} {
-			refusals[raw] = "oldest_first"
+		for _, raw := range []string{"oldest_first=false", "oldest_first=1", "oldest_first="} {
+			refusals[raw] = " oldest_first:malformed"
 		}
-		for raw, reason := range refusals {
-			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadRequest); got.Reason != reason {
-				t.Errorf("%s: reason %q, want %q", raw, got.Reason, reason)
+		refusals["oldest_first=true&oldest_first=true"] = " oldest_first:duplicate"
+		for raw, want := range refusals {
+			if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
+				t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
 			}
 		}
 		e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "", e.sessionCookie(t, "alice"))), access.CodeForbidden)
@@ -830,4 +838,33 @@ func TestAdminSecurityLog(t *testing.T) {
 		k := open.mintKey(t, "root", account.NewKey{Label: "ci"})
 		open.requireRefused(t, do(open.route(t, "authAdminSecurityLog"), withBearer(open.securityLog(t, ""), k.Plaintext)), access.CodePersonRequired)
 	})
+}
+
+// WHATWG URL "application/x-www-form-urlencoded": a list travels as one
+// name-value pair per element, so the security log's kinds filter is a
+// repeated key, each element refused at its own index; every other key
+// still refuses a repeat as duplicate.
+func TestSecurityLogKindsRepeated(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	root := e.rootSession(t)
+	rootP := e.principal(t, root)
+	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.one"})
+	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.two"})
+	e.appendApp(t, account.As(rootP), account.AppEntry{Kind: "app.three"})
+	page := decoded[SecurityLogView](t, e, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, "kinds=app.one&kinds=app.three", root)), http.StatusOK)
+	var kinds []string
+	for _, v := range page.Entries {
+		kinds = append(kinds, v.Kind)
+	}
+	if !slices.Equal(kinds, []string{"app.three", "app.one"}) {
+		t.Errorf("kinds=app.one&kinds=app.three answered %v, want [app.three app.one]", kinds)
+	}
+	for raw, want := range map[string]string{
+		"kinds=app.one,app.three": account.ReasonLogKind + " kinds[0]:enum",
+		"limit=1&limit=2":         " limit:duplicate",
+	} {
+		if got := e.requireRefused(t, do(e.route(t, "authAdminSecurityLog"), e.securityLog(t, raw, root)), access.CodeBadQuery); got.Reason+" "+fieldsText(got) != want {
+			t.Errorf("%s: %q, want %q", raw, got.Reason+" "+fieldsText(got), want)
+		}
+	}
 }

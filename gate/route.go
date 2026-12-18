@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -72,7 +73,7 @@ func checkRoute(rt *Route) []error {
 		bad("method %q is not GET, POST, PUT, PATCH or DELETE", rt.Method)
 	}
 	if !validPath(rt.Path) {
-		bad("path %q does not start with \"/\", is not clean, ends in \"/\" or holds {$} below the root", rt.Path)
+		bad("path %q does not start with \"/\", is not clean, ends in \"/\", holds {$} below the root, or has a segment that does not percent-decode or decodes to \".\", \"..\" or text holding \"/\" or \"\\\"", rt.Path)
 	}
 	switch rt.Class {
 	case Public, Session:
@@ -100,11 +101,15 @@ func validPath(p string) bool {
 	if p == rootPath {
 		return true
 	}
-	return strings.HasPrefix(p, "/") && !strings.HasSuffix(p, "/") && path.Clean(p) == p && !strings.Contains(p, "{$}")
+	return !strings.HasSuffix(p, "/") && canonical(p) && !strings.Contains(p, "{$}")
 }
 
-// canonical reports whether ServeMux serves path p as it is, rather than
-// redirecting to its cleaned form.
+// canonical reports whether ServeMux serves escaped path p as it is, rather
+// than redirecting to its cleaned form, and every segment of p percent-decodes
+// to neither "." nor ".." (RFC 3986 section 5.2.4 removes them) nor text
+// holding "/" or "\": ServeMux matches the escaped segment and hands a
+// wildcard its decoded value, so /files/%2e%2e and /files/a%2Fb would reach
+// /files/{name}.
 func canonical(p string) bool {
 	if !strings.HasPrefix(p, "/") {
 		return false
@@ -113,7 +118,16 @@ func canonical(p string) bool {
 	if c != "/" && strings.HasSuffix(p, "/") {
 		c += "/"
 	}
-	return c == p
+	if c != p {
+		return false
+	}
+	for seg := range strings.SplitSeq(p, "/") {
+		d, err := url.PathUnescape(seg)
+		if err != nil || d == "." || d == ".." || strings.ContainsAny(d, `/\`) {
+			return false
+		}
+	}
+	return true
 }
 
 // crossChecked reports whether rt runs the cross-origin check: an unsafe

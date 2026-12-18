@@ -10,6 +10,11 @@ const (
 	// MethodLocked is a password attempt on a record already locked by the
 	// failure cap; the client still sees ErrInvalidCredentials.
 	MethodLocked = "method_locked"
+	// AccountLimited is a password sign-in the account's window of attempts
+	// without a valid device cookie refused. The client sees
+	// ErrInvalidCredentials after the same work, so the answer never tells
+	// an anonymous caller that others failed on the name.
+	AccountLimited = "account_limited"
 	// FullSignIn is a recent-sign-in refusal that a step-up by a code alone
 	// cannot cure; it is also the refusal's public Reason.
 	FullSignIn = "full_sign_in"
@@ -33,9 +38,6 @@ const (
 	SecondFactorRule = "second_factor_rule"
 	// CredentialInvalid is a custom verifier's refusal.
 	CredentialInvalid = "credential_invalid" //nolint:gosec // G101: a refusal reason, not a credential
-	// MixedCredentials is a request carrying both a session cookie and a
-	// Bearer credential; it is also the refusal's public Reason.
-	MixedCredentials = "mixed_credentials" //nolint:gosec // G101: a refusal reason, not a credential
 )
 
 type reasoned struct {

@@ -39,6 +39,15 @@ func TestNewRefuses(t *testing.T) {
 		{name: "path_not_clean_dot", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/./b", Class: gate.Session}), want: "path"},
 		{name: "path_not_clean_double_slash", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a//b", Class: gate.Session}), want: "path"},
 		{name: "path_not_clean_dot_dot", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/../b", Class: gate.Session}), want: "path"},
+		// RFC 3986 section 5.2.4 and ServeMux's decoded wildcard values: a
+		// segment escaping a dot segment or a separator matches only paths
+		// the gate refuses, and a malformed escape matches none.
+		{name: "path_escaped_dot_dot", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/%2e%2e", Class: gate.Session}), want: "path"},
+		{name: "path_escaped_dot", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/%2E/b", Class: gate.Session}), want: "path"},
+		{name: "path_escaped_slash", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a%2Fb", Class: gate.Session}), want: "path"},
+		{name: "path_escaped_backslash", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/b%5cc", Class: gate.Session}), want: "path"},
+		{name: "path_raw_backslash", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: `/a\b`, Class: gate.Session}), want: "path"},
+		{name: "path_bad_escape", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/%zz", Class: gate.Session}), want: "path"},
 		{name: "path_bad_wildcard", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/a/{b", Class: gate.Session}), want: "/a/{b"},
 		{name: "same_method_and_path", routes: row(gate.Route{Name: "x", Method: http.MethodGet, Path: "/ok", Class: gate.Session}), want: "GET /ok"},
 		// The two patterns both match /a/a and neither is more specific, so
@@ -112,6 +121,7 @@ func TestNewAccepts(t *testing.T) {
 		{Name: "delete", Method: http.MethodDelete, Path: "/files/{name}", Class: gate.Scoped, Scope: "admin"},
 		{Name: "post", Method: http.MethodPost, Path: "/files/upload", Class: gate.Session},
 		{Name: "mint", Method: http.MethodPost, Path: "/tokens", Class: gate.Scoped, Scope: "admin"},
+		{Name: "escaped", Method: http.MethodGet, Path: "/users/a%40b", Class: gate.Session},
 	}
 	if _, err := gate.New(gate.Config{Authenticator: f.authn, Errors: writeError}, routes, handlersFor(&served{}, routes)); err != nil {
 		t.Errorf("New: %v", err)

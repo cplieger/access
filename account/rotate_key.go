@@ -2,7 +2,6 @@ package account
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -81,7 +80,7 @@ func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //
 		return r, access.Principal{}, nil
 	}
 	p, _ := a.Principal()
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return opRules{}, access.Principal{}, sessErr
 	}
 	if authErr := s.recentFullAuth(r, p); authErr != nil {
@@ -95,23 +94,13 @@ func (s *Service) admitRotation(a Actor) (opRules, access.Principal, error) { //
 // or whose user tx lacks, is a refused ErrNotFound; then the Policy
 // decides on the key's user, and an expired key is a refused key_expired.
 func (s *Service) keyToRotate(ctx context.Context, tx Tx, a Actor, session access.Principal, id int64, now time.Time) (access.Key, error) { //nolint:gocritic // hugeParam: the operation's Actor and Principal
-	var (
-		keys []access.Key
-		err  error
-	)
-	if session.IsSession() {
-		keys, err = tx.ListAPIKeysByUserID(ctx, session.User.ID)
-	} else {
-		keys, err = tx.ListAPIKeys(ctx)
-	}
+	key, found, err := tx.APIKeyByID(ctx, id)
 	if err != nil {
 		return access.Key{}, err
 	}
-	i := slices.IndexFunc(keys, func(k access.Key) bool { return k.ID == id })
-	if i < 0 {
+	if !found || (session.IsSession() && key.UserID != session.User.ID) {
 		return access.Key{}, refuse(ErrNotFound)
 	}
-	key := keys[i]
 	holder, found, err := tx.UserByID(ctx, key.UserID)
 	switch {
 	case err != nil:
@@ -122,8 +111,8 @@ func (s *Service) keyToRotate(ctx context.Context, tx Tx, a Actor, session acces
 	if polErr := s.authorize(ctx, Decision{Op: OpRotateKey, Actor: a, Target: holder}); polErr != nil {
 		return access.Key{}, refuse(polErr)
 	}
-	if keyExpired(&key, now) {
+	if keyExpired(key, now) {
 		return access.Key{}, refuse(&PolicyError{Op: OpRotateKey, Reason: ReasonKeyExpired})
 	}
-	return key, nil
+	return *key, nil
 }

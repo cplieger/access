@@ -1,5 +1,4 @@
-import type { ApiResult } from "@cplieger/reactive/fetch";
-import type { AuthClient } from "./client.js";
+import type { AuthClient, Settled } from "./client.js";
 import { knownCode } from "./wire.js";
 import type { AuthCode, MeResponse, OIDCStartResponse, PendingLinkResponse } from "./wire.js";
 
@@ -12,7 +11,7 @@ export function startOIDC(
   c: AuthClient,
   intent: "signin" | "link" | "stepup",
   redirect?: string,
-): Promise<ApiResult<OIDCStartResponse>> {
+): Promise<Settled<OIDCStartResponse>> {
   const r = redirect === undefined ? {} : { redirect };
   switch (intent) {
     case "signin":
@@ -67,9 +66,9 @@ export function readOIDCReturn(search: string): OIDCReturn {
 /**
  * The IdP identity a not-linked OIDC sign-in left in its pending-link cookie. The read is
  * admitted like the sign-in start: `auth_https_required` over plain HTTP,
- * `auth_oidc_unavailable` with OIDC off, and `auth_rate_limited` past the per-IP request limit.
+ * `auth_oidc_unavailable` with OIDC off, and `rate_limited` past the per-IP request limit.
  */
-export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkResponse>> {
+export function pendingLink(c: AuthClient): Promise<Settled<PendingLinkResponse>> {
   return c.oidcPending();
 }
 
@@ -78,22 +77,19 @@ export function pendingLink(c: AuthClient): Promise<ApiResult<PendingLinkRespons
  * answer's URL, which returns to the sign-in page with oidc=confirmed and the renewed pending
  * state, under the same attempt. Run it when pendingLink answers fresh false, or a submit answers
  * confirm_required. attempt is pendingLink's answer for the identity the page shows; another
- * attempt's answers auth_not_found.
+ * attempt's answers not_found.
  */
 export function confirmPendingLink(
   c: AuthClient,
   attempt: string,
-): Promise<ApiResult<OIDCStartResponse>> {
+): Promise<Settled<OIDCStartResponse>> {
   return c.oidcStartConfirm({ attempt });
 }
 
 /**
  * Links the pending IdP identity named by attempt, pendingLink's answer, to the signed-in user and
- * returns the updated user; another attempt's answers auth_not_found.
+ * returns the updated user; another attempt's answers not_found.
  */
-export function completePendingLink(
-  c: AuthClient,
-  attempt: string,
-): Promise<ApiResult<MeResponse>> {
+export function completePendingLink(c: AuthClient, attempt: string): Promise<Settled<MeResponse>> {
   return c.oidcLinkPending({ attempt });
 }

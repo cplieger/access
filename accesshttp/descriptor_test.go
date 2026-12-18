@@ -43,24 +43,26 @@ var wantClasses = map[string]struct {
 	"authPasskeyRegisterFinish": {open: ClassRecentAuth}, "authPasskeyRename": {open: ClassSession}, "authPasskeyRemove": {open: ClassRecentAuth},
 	"authWebAuthnSignals": {open: ClassSession}, "authSessions": {open: ClassSession}, "authSessionRename": {open: ClassSession},
 	"authSessionRevoke": {open: ClassSession}, "authSessionsRevokeOthers": {open: ClassRecentAuth},
-	"authKeys":              {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
-	"authKeyRename":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authKeyRotate":         {open: ClassRecentAuth},
-	"authKeyRevoke":         {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
-	"authAdminUsers":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminUserCreate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserUpdate":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminUserDelete":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOIDCUnlink":   {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminOwner":        {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminSSOReadiness": {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSSOApply":     {open: ClassRecentAuth, scoped: ClassRecentAuth},
-	"authAdminInvite":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
-	"authAdminKeys":         {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminKeyRevoke":    {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminTokens":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
-	"authAdminSecurityLog":  {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authKeys":                    {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyCreate":               {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "keys"},
+	"authKeyRename":               {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authKeyRotate":               {open: ClassRecentAuth},
+	"authKeyRevoke":               {open: ClassSession, scoped: ClassKeyScope, scope: "keys"},
+	"authAdminUsers":              {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminUserCreate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserUpdate":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminUserDelete":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOIDCUnlink":         {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminOwner":              {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminSSOReadiness":       {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSSOApply":           {open: ClassRecentAuth, scoped: ClassRecentAuth},
+	"authAdminInvite":             {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminInviteRevoke":       {open: ClassRecentAuth, scoped: ClassKeyPermission, scope: "users"},
+	"authAdminKeys":               {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminKeyRevoke":          {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminTokens":             {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authAdminSecurityLog":        {open: ClassSession, scoped: ClassKeyScope, scope: "admin"},
+	"authWellKnownChangePassword": {open: ClassPublic}, "authWellKnownPasskeyEndpoints": {open: ClassPublic},
 }
 
 // scopeSets is each of the three scopes empty and set.
@@ -126,7 +128,7 @@ func TestDescriptorQueryTable(t *testing.T) {
 }
 
 func TestCodesOrder(t *testing.T) {
-	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeUnavailable}
+	authCodes := []access.Code{access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid, access.CodeAccountsUnavailable}
 	refusals := map[Class][]access.Code{
 		ClassSession:       {access.CodePersonRequired},
 		ClassRecentAuth:    {access.CodePersonRequired, access.CodeRecentAuthRequired},
@@ -151,16 +153,22 @@ func TestCodesOrder(t *testing.T) {
 			if d.Class != ClassPublic {
 				want = append(slices.Clone(authCodes), refusals[d.Class]...)
 			}
-			want = append(want, access.CodeMethodNotAllowed, access.CodeBadRequest)
+			want = append(want, access.CodeMethodNotAllowed, access.CodeMixedCredentials)
 			if d.Method != http.MethodGet {
 				want = append(want, access.CodeCrossOrigin)
 			}
 			body := d.Request != nil || s.cer != ceremonyNone
 			if body {
-				want = append(want, access.CodeBodyTooLarge, access.CodeBadRequest)
+				want = append(want, access.CodeBodyTooLarge, access.CodeUnsupportedMediaType, access.CodeBadBody)
 			}
-			if s.pathID != pathNone || (d.Query != nil && d.Kind == KindJSON) {
-				want = append(want, access.CodeBadRequest)
+			if s.request != nil {
+				want = append(want, access.CodeInvalidBody)
+			}
+			if s.pathID != pathNone {
+				want = append(want, access.CodeNotFound)
+			}
+			if d.Query != nil && d.Kind == KindJSON {
+				want = append(want, access.CodeBadQuery)
 			}
 			for _, c := range want {
 				if !slices.Contains(d.Codes, c) {
@@ -169,17 +177,17 @@ func TestCodesOrder(t *testing.T) {
 			}
 		}
 	}
-	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authOIDCCallback"}
+	noBody := []string{"authAdminUsers", "authLoginPasskeyBegin", "authSessionRevoke", "authKeyRevoke", "authAdminUserDelete", "authAdminOIDCUnlink", "authAdminKeyRevoke", "authAdminInviteRevoke", "authOIDCCallback"}
 	for _, name := range noBody {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if slices.Contains(d.Codes, access.CodeBodyTooLarge) {
-			t.Errorf("%s lists auth_body_too_large with no body", name)
+			t.Errorf("%s lists body_too_large with no body", name)
 		}
 	}
 	for _, name := range []string{"authOIDCStartSignIn", "authOIDCCallback"} {
 		d := specNamed(t, name).descriptor(&DescriptorConfig{Prefix: "/p", OIDCPrefix: "/o"})
 		if !slices.Contains(d.Codes, access.CodeRateLimited) {
-			t.Errorf("%s Codes %v: want auth_rate_limited", name, d.Codes)
+			t.Errorf("%s Codes %v: want rate_limited", name, d.Codes)
 		}
 	}
 }
@@ -248,12 +256,12 @@ func TestDescriptorsEqualsNewRoutes(t *testing.T) {
 }
 
 // TestRouteSuccess holds each route's success status: present on every route,
-// 302 Found on a redirect (RFC 9110 §15.4.3), 201 Created where the answer
-// describes the resource the request created (RFC 9110 §15.3.2: a user, an
-// invite, an API key, a passkey added from Account), 204 No Content where no
-// body is sent (RFC 9110 §15.3.5), else 200 OK (§15.3.1).
+// 302 Found on a redirect (RFC 9110 §15.4.3), 201 Created where the request
+// made a resource its Location names (RFC 9110 §15.3.2: a user, an invite, an
+// API key), 204 No Content where no body is sent (RFC 9110 §15.3.5), else
+// 200 OK (RFC 9110 §15.3.1), a ceremony's finish included.
 func TestRouteSuccess(t *testing.T) {
-	created := []string{"authAdminUserCreate", "authAdminInvite", "authKeyCreate", "authPasskeyRegisterFinish"}
+	created := []string{"authAdminUserCreate", "authAdminInvite", "authKeyCreate"}
 	for i := range specs {
 		s := &specs[i]
 		want := http.StatusOK
@@ -364,7 +372,7 @@ func TestRoutePathParams(t *testing.T) {
 	}
 	byCollection := map[string]reflect.Type{
 		"users": idType(UserView{}), "passkeys": idType(PasskeyView{}), "apikeys": idType(KeyView{}),
-		"sessions": idType(SessionView{}),
+		"sessions": idType(SessionView{}), "invites": idType(TokenView{}),
 	}
 	for i := range specs {
 		s := &specs[i]
@@ -394,6 +402,19 @@ func TestRoutePathParams(t *testing.T) {
 	}
 }
 
+// typ is the type the path value decodes to, the type of the call field
+// pathValues sets from it.
+func (p pathID) typ() reflect.Type {
+	switch p {
+	case pathInt:
+		return reflect.TypeFor[int64]()
+	case pathSession, pathInvite:
+		return reflect.TypeFor[string]()
+	default:
+		return nil
+	}
+}
+
 // reasons merges as by code: the union of the listed reasons, sorted, and
 // open when any part marks the code open.
 func (as answers) reasons() map[access.Code]reasonSet {
@@ -415,9 +436,8 @@ func (as answers) reasons() map[access.Code]reasonSet {
 // TestRouteReasons: under both key-scope settings, every
 // code a route answers carries a listed Reason ("" for none) or an open
 // mark, every listed one is a Reason access fixes (Reasons), and only the
-// three families a route cannot fix are open: auth_bad_request on a route
-// that names a refused field, path value or query key, auth_oidc_failed on
-// the callback, and auth_forbidden.
+// families a route cannot fix are open: auth_oidc_failed on the callback,
+// and auth_forbidden. A refused member is named in fields, never a reason.
 func TestRouteReasons(t *testing.T) {
 	for _, dc := range scopeConfigs {
 		for i := range specs {
@@ -439,9 +459,7 @@ func TestRouteReasons(t *testing.T) {
 					}
 				}
 			}
-			namesField := s.request != nil || s.pathID != pathNone || s.query != nil && !s.redirect
 			want := map[access.Code]bool{
-				access.CodeBadRequest: namesField,
 				access.CodeOIDCFailed: s.name == "authOIDCCallback",
 			}
 			for code, rs := range reasons {

@@ -48,7 +48,7 @@ func TestDeps(t *testing.T) {
 func TestExported(t *testing.T) {
 	t.Parallel()
 	got := golist.Exported(t, "github.com/cplieger/access/internal/golist")
-	if want := []string{"Deps", "Exported", "Importer", "Package", "Types", "Within"}; !slices.Equal(got, want) {
+	if want := []string{"Deps", "Exported", "Importer", "Package", "RootModules", "Types", "Within"}; !slices.Equal(got, want) {
 		t.Errorf("Exported = %v, want %v", got, want)
 	}
 }

@@ -31,11 +31,12 @@ var (
 	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
 	// error, so it stops the chain.
 	ErrHTTPSRequired = errors.New("access: HTTPS required")
-	// ErrMixedCredentials refuses a request carrying both a session cookie
-	// and a Bearer credential, whose principal would be ambiguous:
+	// ErrMixedCredentials refuses a request carrying more than one
+	// credential, a session cookie beside a Bearer credential or two
+	// Authorization lines, whose principal would be ambiguous:
 	// [Authenticator.Authenticate]'s answer to every one. It wraps no other
 	// error, so it stops the chain.
-	ErrMixedCredentials = errors.New("access: a session cookie and a Bearer credential on one request")
+	ErrMixedCredentials = errors.New("access: more than one credential on one request")
 )
 
 // InvalidCredentialError is the detail of [ErrInvalidCredential]; the error

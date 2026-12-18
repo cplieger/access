@@ -3,6 +3,7 @@ package account
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -10,6 +11,9 @@ import (
 )
 
 const defaultInviteTTL = 7 * 24 * time.Hour
+
+// MaxInviteTTL is the longest lifetime CreateInvite takes.
+const MaxInviteTTL = maxTTLFactor * defaultInviteTTL
 
 // AcceptInvite is the input of AcceptInvitePassword.
 type AcceptInvite struct {
@@ -24,7 +28,7 @@ type AcceptInvite struct {
 // decides, both inside the Update. A key's authority is re-read there
 // (key_not_current) and needs its current secret (key_retiring); its invite
 // carries RoleUser only (admin_target) and expires no later than the key. A
-// ttl of 0 means 7 days; one above 7 × 7 days is ErrTTLTooLong.
+// ttl of 0 means 7 days; one above MaxInviteTTL is ErrTTLTooLong.
 func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUser, ttl time.Duration) (IssuedToken, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -54,7 +58,7 @@ func (s *Service) CreateInvite(ctx context.Context, p access.Principal, in NewUs
 	if err != nil {
 		return IssuedToken{}, err
 	}
-	return IssuedToken{Plaintext: plaintext, ExpiresAt: rec.ExpiresAt}, nil
+	return IssuedToken{Plaintext: plaintext, ExpiresAt: rec.ExpiresAt, ID: rec.ID}, nil
 }
 
 // inviteIn is CreateInvite's Update: p's authority, the Policy on rec's
@@ -84,6 +88,67 @@ func (s *Service) inviteIn(ctx context.Context, tx Tx, j *journal, p access.Prin
 	return nil
 }
 
+// RevokeInvite deletes the live invite whose ID is id, for the principals
+// CreateInvite admits (plain: access.ErrHTTPSRequired), and journals an
+// EventInviteRevoked. Inside the Update a key's authority is re-read
+// (key_not_current), then Policy (OpInvite) decides on the actor alone,
+// before any write and before existence, so a refusal says nothing of the
+// ID. A key reaches only an invite it or a key it minted issued. An absent,
+// expired or other-purpose token, and an invite the key cannot reach, is
+// ErrNotFound and deletes nothing.
+func (s *Service) RevokeInvite(ctx context.Context, p access.Principal, id string) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	r, err := s.beginOver(p.Secure)
+	if err != nil {
+		return err
+	}
+	if admitErr := s.admitUserAdmin(r, As(p)); admitErr != nil {
+		return admitErr
+	}
+	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
+		ua, err := s.userAdminIn(ctx, tx, j, OpInvite, As(p))
+		if err != nil {
+			return err
+		}
+		if polErr := s.authorize(ctx, Decision{Op: OpInvite, Actor: ua.actor}); polErr != nil {
+			return refuse(polErr)
+		}
+		tok, err := tx.DeleteOneTimeToken(ctx, id, access.PurposeInvite)
+		switch {
+		case errors.Is(err, ErrNotFound):
+			return refuse(ErrNotFound)
+		case err != nil:
+			return err
+		case !tok.ExpiresAt.After(s.now()):
+			return refuse(ErrNotFound)
+		}
+		if reachErr := ua.reaches(ctx, tx, &tok); reachErr != nil {
+			return reachErr
+		}
+		j.add(Event{Kind: EventInviteRevoked, At: s.now(), Role: tok.Role, Actor: eventActor(As(p))})
+		return nil
+	})
+}
+
+// reaches refuses, as ErrNotFound, a token a key actor's lineage did not
+// issue: one IssuedByKey names no stored key whose LineageIDs hold ua.key.
+// Any other actor reaches every token.
+func (ua *userAdmin) reaches(ctx context.Context, tx Tx, tok *access.OneTimeToken) error {
+	if ua.key == nil {
+		return nil
+	}
+	if tok.IssuedByKey == 0 {
+		return refuse(ErrNotFound)
+	}
+	issuer, found, err := tx.APIKeyByID(ctx, tok.IssuedByKey)
+	switch {
+	case err != nil:
+		return err
+	case !found || !slices.Contains(issuer.LineageIDs, ua.key.ID):
+		return refuse(ErrNotFound)
+	}
+	return nil
+}
+
 // nameFreeIn refuses, inside tx, a canonical name a user holds:
 // ErrUsernameTaken.
 func nameFreeIn(ctx context.Context, tx Tx, name string) error {
@@ -97,46 +162,50 @@ func nameFreeIn(ctx context.Context, tx Tx, name string) error {
 	return nil
 }
 
-// AcceptInvitePassword creates the account the invite names with a password
-// and signs it in, or under Rules.RequireSecondFactor answers a Pending
-// NextEnrol whose finish consumes the invite; a plain c is
-// access.ErrHTTPSRequired. The invite (liveInvite), password and Policy
-// (ViaInvite) checks and the IP limiter run before the hash; a refusal or a
-// backend error leaves the invite usable. One Update consumes the invite and
-// creates the user and session; a key-issued invite's refused issuer deletes
-// it and answers access.ErrTokenInvalid, an accepted one appends a record.
+// AcceptInvitePassword creates the invited account with a password and signs it
+// in, or under Rules.RequireSecondFactor answers a Pending NextEnrol whose
+// finish consumes the invite; a plain c is access.ErrHTTPSRequired. The invite
+// (liveInvite), password and Policy (ViaInvite) checks, the IP limiter and the
+// breach lookup run before the hash; a refusal or a backend error leaves the
+// invite usable. One Update consumes it and creates the user and session; a
+// key-issued invite's refused issuer deletes it and answers
+// access.ErrTokenInvalid, an accepted one appends a record.
 func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptInvite) (LoginResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return LoginResult{}, err
 	}
 	if r.RequireSecondFactor {
-		return s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
-			username, role, checkErr := s.inviteChecks(ctx, r, in)
-			if checkErr != nil {
-				return access.User{}, draftOf{}, checkErr
-			}
-			return s.newAccount(username, role), draftOf{token: tokenHash(in.Token), via: ViaInvite}, nil
+		invite, d, checkErr := s.inviteChecks(ctx, r, in)
+		if checkErr != nil {
+			return LoginResult{}, checkErr
+		}
+		return s.passwordDraft(ctx, r, c, in.Password, s.accountLookup(ratelimit.NameKey(invite.Username)), func() (access.User, draftOf, error) {
+			return s.newAccount(invite.Username, invite.Role), d, nil
 		})
 	}
 	var (
-		username string
-		base     access.User
-		acc      accepted
+		invite access.OneTimeToken
+		d      draftOf
+		base   access.User
+		acc    accepted
 	)
 	out, err := s.signIn(ctx, r, c, &sessionOp{
 		method: access.MethodPassword,
 		gate: admission{
 			refusals: func() error {
 				var checkErr error
-				username, _, checkErr = s.inviteChecks(ctx, r, in)
+				invite, d, checkErr = s.inviteChecks(ctx, r, in)
 				return checkErr
 			},
 			limit: s.ipAttempt(c),
 		},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := s.hasher.Hash(ctx, in.Password.Reveal())
-			base = s.newAccount(username, "")
+			if breachErr := s.checkBreach(ctx, r, in.Password, s.accountLookup(ratelimit.NameKey(invite.Username))); breachErr != nil {
+				return breachErr
+			}
+			hash, hashErr := d.hash(ctx, s.hashes, in.Password.Reveal())
+			base = s.newAccount(invite.Username, "")
 			base.PasswordHash = hash
 			return hashErr
 		},
@@ -145,7 +214,7 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 			if modeErr := requireLocal(ctx, tx, &acc.user, ErrSSOOnly); modeErr != nil {
 				return nil, modeErr
 			}
-			if acceptErr := s.acceptIn(ctx, tx, tokenHash(in.Token), &acc); acceptErr != nil || acc.spent {
+			if acceptErr := s.acceptIn(ctx, tx, d.token, &acc); acceptErr != nil || acc.spent {
 				return nil, acceptErr
 			}
 			return &acc.user, nil
@@ -158,24 +227,24 @@ func (s *Service) AcceptInvitePassword(ctx context.Context, c Client, in AcceptI
 	return out, err
 }
 
-// inviteChecks is the acceptance's refusals before the limiter and the
-// hash: liveInvite, the password rule, then the Policy (OpCreateUser,
-// ViaInvite). It returns the invite's username and role.
-func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (string, access.Role, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
+// inviteChecks is the acceptance's refusals before the limiter: liveInvite,
+// the password rules, the Policy (OpCreateUser, ViaInvite), the stored SSO
+// mode. It returns the live invite and the draftOf that creates its account.
+func (s *Service) inviteChecks(ctx context.Context, r opRules, in AcceptInvite) (access.OneTimeToken, draftOf, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its input
 	invite, err := s.liveInvite(ctx, tokenHash(in.Token))
 	if err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
-	if err := s.checkPassword(ctx, r, invite.Username, in.Password); err != nil {
-		return "", "", err
+	if err := checkPassword(r, invite.Username, in.Password); err != nil {
+		return access.OneTimeToken{}, draftOf{}, err
 	}
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaInvite, Role: invite.Role}); err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
 	if err := s.localAllowed(ctx, &access.User{Role: invite.Role, Enabled: true}); err != nil {
-		return "", "", err
+		return access.OneTimeToken{}, draftOf{}, err
 	}
-	return invite.Username, invite.Role, nil
+	return invite, draftOf{token: invite.Hash, via: ViaInvite}, nil
 }
 
 // liveInvite is the invite stored under hash while it can still create its
@@ -249,7 +318,7 @@ func (s *Service) acceptIn(ctx context.Context, tx Tx, hash access.Hash, acc *ac
 		}
 	}
 	acc.user.Username, acc.user.Role = tok.Username, tok.Role
-	if createErr := s.createUser(ctx, tx, &acc.user, tx.CreateUser, ErrUsernameTaken); createErr != nil {
+	if createErr := refusedBy(tx.CreateUser(ctx, &acc.user), ErrUsernameTaken); createErr != nil {
 		if _, taken := errors.AsType[*refusal](createErr); taken {
 			return refuse(access.ErrTokenInvalid)
 		}

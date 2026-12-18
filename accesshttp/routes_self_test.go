@@ -132,7 +132,7 @@ func TestProfileViewReadFails(t *testing.T) {
 	e := newEnv(t, envOptions{edit: func(c *account.Config) { c.Store = passkeyReadFails{c.Store} }})
 	cookie := e.aliceSession(t)
 	w := do(e.route(t, "authProfile"), e.post(t, "authProfile", jsonBody(t, ProfileRequest{DisplayName: "Alice A."}), cookie))
-	e.requireRefused(t, w, access.CodeUnavailable)
+	e.requireRefused(t, w, access.CodeAccountsUnavailable)
 	if got := e.user(t, "alice").DisplayName; got != "" {
 		t.Errorf("stored display name %q after the failed update, want it unchanged", got)
 	}
@@ -262,7 +262,7 @@ func TestStepUpCeremonyBoundMounted(t *testing.T) {
 // signsIn reports whether name signs in with password.
 func (e *env) signsIn(t testing.TB, name, password string) bool {
 	t.Helper()
-	_, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: access.NewSecret(password)}))
+	_, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(password)}))
 	return err == nil
 }
 
@@ -290,7 +290,7 @@ func TestPasswordSetCurrentHTTP(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		before := e.user(t, "alice").PasswordHash
-		if got := e.requireRefused(t, send(e, cookie, ""), access.CodeBadRequest); got.Reason != ReasonCurrentPasswordRequired {
+		if got := e.requireRefused(t, send(e, cookie, ""), access.CodeInvalidBody); got.Reason != ReasonCurrentPasswordRequired {
 			t.Errorf("reason %q, want %s", got.Reason, ReasonCurrentPasswordRequired)
 		}
 		if !e.user(t, "alice").PasswordHash.Equal(before) {
@@ -355,14 +355,14 @@ func TestPasswordRemoveCurrentHTTP(t *testing.T) {
 	}
 	t.Run("missing", func(t *testing.T) {
 		e, cookie := setup(t)
-		if got := e.requireRefused(t, remove(t, e, cookie, ""), access.CodeBadRequest); got.Reason != ReasonCurrentPasswordRequired {
-			t.Errorf("reason %q, want %s", got.Reason, ReasonCurrentPasswordRequired)
+		if got := e.requireRefused(t, remove(t, e, cookie, ""), access.CodeInvalidBody); fieldsText(got) != "current_password:required" {
+			t.Errorf("fields %q, want current_password:required", fieldsText(got))
 		}
 		if e.user(t, "alice").PasswordHash.IsZero() {
 			t.Fatal("the password was removed")
 		}
 		w := do(e.route(t, "authPasswordSet"), e.post(t, "authPasswordSet", passwordSetBody(t, "", newPassword), cookie))
-		if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != ReasonCurrentPasswordRequired {
+		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != ReasonCurrentPasswordRequired {
 			t.Errorf("set after the refused removal: reason %q, want %s", got.Reason, ReasonCurrentPasswordRequired)
 		}
 	})
@@ -445,7 +445,7 @@ func TestRouteAuthPasskeyRegisterFinish(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, passkeys)
 		cookie := e.aliceSession(t)
-		got := decoded[PasskeyRegisteredResponse](t, e, do(e.route(t, "authPasskeyRegisterFinish"), e.registerFinish(t, cookie, nil, nil, nil)), http.StatusCreated)
+		got := decoded[PasskeyRegisteredResponse](t, e, do(e.route(t, "authPasskeyRegisterFinish"), e.registerFinish(t, cookie, nil, nil, nil)), http.StatusOK)
 		view := got.Passkey
 		if got.RecoveryCode != "" {
 			t.Errorf("recovery_code %q, want none: alice holds no second factor", got.RecoveryCode)
@@ -668,7 +668,7 @@ func TestRouteAuthKeyCreate(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
-		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", ExpiresInDays: 2}), cookie)), http.StatusCreated)
+		created := decoded[KeyCreatedResponse](t, e, do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", jsonBody(t, NewKeyRequest{Label: "ci", Scopes: []string{}, ExpiresInDays: 2}), cookie)), http.StatusCreated)
 		keys, err := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID)
 		if err != nil || len(keys) != 1 {
 			t.Fatalf("stored keys %d, %v; want one", len(keys), err)
@@ -690,7 +690,7 @@ func TestRouteAuthKeyCreateLabel(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		w := do(e.route(t, "authKeyCreate"), e.post(t, "authKeyCreate", keyBody(t, ""), cookie))
-		if got := e.requireRefused(t, w, access.CodeBadRequest); got.Reason != "label_empty" {
+		if got := e.requireRefused(t, w, access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
 		if keys, _ := e.mem.ListAPIKeysByUserID(t.Context(), e.user(t, "alice").ID); len(keys) != 0 {
@@ -730,7 +730,7 @@ func TestRouteAuthKeyRename(t *testing.T) {
 		e := newEnv(t, envOptions{})
 		cookie := e.aliceSession(t)
 		key := e.mintKey(t, "alice", account.NewKey{Label: "ci"})
-		if got := e.requireRefused(t, rename(t, e, key.Key.ID, "", cookie), access.CodeBadRequest); got.Reason != "label_empty" {
+		if got := e.requireRefused(t, rename(t, e, key.Key.ID, "", cookie), access.CodeInvalidBody); got.Reason != "label_empty" {
 			t.Errorf("reason %q, want label_empty", got.Reason)
 		}
 	})
@@ -774,7 +774,7 @@ func TestRouteAuthKeyRotate(t *testing.T) {
 		if p := e.keyPrincipal(t, old.Plaintext); p.KeyID != old.Key.ID {
 			t.Errorf("the old secret authenticates key %d, want %d through the overlap", p.KeyID, old.Key.ID)
 		}
-		e.keyUsed(t, access.NewSecret(rotated.Key))
+		e.useKey(t, access.NewSecret(rotated.Key))
 		sessionName, _ := e.names()
 		views := decoded[[]KeyView](t, e, do(e.route(t, "authKeys"), e.post(t, "authKeys", "", cookieNamed(w, sessionName))), http.StatusOK)
 		if len(views) != 1 || !views[0].PreviousUntil.IsZero() || views[0].LastUsedAt.IsZero() {

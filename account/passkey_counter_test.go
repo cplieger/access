@@ -65,7 +65,7 @@ func TestCounterWarningMerges(t *testing.T) {
 		warnStored(t, f.mem, f.enrol(t, u, dev))
 		step, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		ticket := pending(t, step, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 		}

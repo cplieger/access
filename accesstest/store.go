@@ -1,6 +1,10 @@
 // Package accesstest supports tests of access and its stores: [MemStore] is an
 // in-memory [account.Store] for consumer tests, not for production, and
-// [StoreContract] runs account's store contract against any store.
+// [StoreContract] runs account's store contract against any store. Its
+// conformance directory holds access's own conformance suite, run through
+// the Go call and the mounted handler under both policies; the browser
+// client runs its cases, testdata/conformance/cases.json, against the same
+// handler.
 package accesstest
 
 import (
@@ -26,6 +30,8 @@ var (
 	errHandleTaken      = errors.New("accesstest: WebAuthn handle already stored")
 	errNoHash           = errors.New("accesstest: record has no hash")
 	errNoSessionID      = errors.New("accesstest: session has no ID")
+	errNoTokenID        = errors.New("accesstest: token has no ID")
+	errTokenIDTaken     = errors.New("accesstest: token ID already stored")
 	errNoCredentialID   = errors.New("accesstest: passkey has no credential ID")
 	errRotationIdentity = errors.New("accesstest: rotation changes the session's ID or user")
 	errIDsExhausted     = errors.New("accesstest: IDs exhausted")
@@ -632,6 +638,14 @@ func (t *memTx) APIKeyByHash(_ context.Context, hash access.Hash) (*access.Key, 
 	return new(t.s.keys[id]).Clone(), true, nil
 }
 
+func (t *memTx) APIKeyByID(_ context.Context, id int64) (*access.Key, bool, error) {
+	k, ok := t.s.keys[id]
+	if !ok {
+		return nil, false, nil
+	}
+	return k.Clone(), true, nil
+}
+
 func (t *memTx) listKeys(match func(access.Key) bool) []access.Key {
 	out := []access.Key{}
 	for _, id := range slices.Sorted(maps.Keys(t.s.keys)) {
@@ -728,15 +742,39 @@ func (t *memTx) UpdateAPIKeyLabel(_ context.Context, ref access.KeyRef, label st
 // --- One-time tokens ---
 
 func (t *memTx) CreateOneTimeToken(_ context.Context, tok access.OneTimeToken) error { //nolint:gocritic // hugeParam: account.TokenStore's signature
-	if tok.Hash.IsZero() {
+	switch {
+	case tok.Hash.IsZero():
 		return errNoHash
+	case tok.ID == "":
+		return errNoTokenID
 	}
 	key := tok.Hash.Key()
 	if _, ok := t.s.tokens[key]; ok {
 		return errHashTaken
 	}
+	if _, _, ok := t.tokenByID(tok.ID); ok {
+		return errTokenIDTaken
+	}
 	t.s.tokens[key] = tok
 	return nil
+}
+
+func (t *memTx) tokenByID(id string) (access.HashKey, access.OneTimeToken, bool) {
+	for key := range t.s.tokens {
+		if tok := t.s.tokens[key]; tok.ID == id {
+			return key, tok, true
+		}
+	}
+	return access.HashKey{}, access.OneTimeToken{}, false
+}
+
+func (t *memTx) DeleteOneTimeToken(_ context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
+	key, tok, ok := t.tokenByID(id)
+	if !ok || tok.Purpose != purpose {
+		return access.OneTimeToken{}, account.ErrNotFound
+	}
+	delete(t.s.tokens, key)
+	return tok, nil
 }
 
 func (t *memTx) OneTimeTokenByHash(_ context.Context, hash access.Hash) (access.OneTimeToken, bool, error) {
@@ -766,8 +804,8 @@ func (t *memTx) ConsumeOneTimeToken(_ context.Context, hash access.Hash, now tim
 
 func (t *memTx) deleteTokens(match func(access.OneTimeToken) bool) int {
 	n := 0
-	for key, tok := range t.s.tokens {
-		if match(tok) {
+	for key := range t.s.tokens {
+		if match(t.s.tokens[key]) {
 			delete(t.s.tokens, key)
 			n++
 		}
@@ -781,8 +819,8 @@ func (t *memTx) DeleteOneTimeTokens(_ context.Context, purpose access.TokenPurpo
 
 func (t *memTx) LiveOneTimeTokens(_ context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error) {
 	out := []access.OneTimeToken{}
-	for _, tok := range t.s.tokens {
-		if slices.Contains(purposes, tok.Purpose) && tok.ExpiresAt.After(now) {
+	for key := range t.s.tokens {
+		if tok := t.s.tokens[key]; slices.Contains(purposes, tok.Purpose) && tok.ExpiresAt.After(now) {
 			out = append(out, tok)
 		}
 	}
@@ -1346,6 +1384,11 @@ func (m *MemStore) APIKeyByHash(ctx context.Context, hash access.Hash) (*access.
 	return m.view().APIKeyByHash(ctx, hash)
 }
 
+// APIKeyByID implements [account.KeyStore].
+func (m *MemStore) APIKeyByID(ctx context.Context, id int64) (*access.Key, bool, error) {
+	return m.view().APIKeyByID(ctx, id)
+}
+
 // ListAPIKeysByUserID implements [account.KeyStore].
 func (m *MemStore) ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error) {
 	return m.view().ListAPIKeysByUserID(ctx, userID)
@@ -1419,6 +1462,17 @@ func (m *MemStore) DeleteOneTimeTokens(_ context.Context, purpose access.TokenPu
 		return n > 0, nil
 	})
 	return n, err
+}
+
+// DeleteOneTimeToken implements [account.TokenStore].
+func (m *MemStore) DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error) {
+	var tok access.OneTimeToken
+	err := m.write(func(tx *memTx) (bool, error) {
+		var delErr error
+		tok, delErr = tx.DeleteOneTimeToken(ctx, id, purpose)
+		return delErr == nil, delErr
+	})
+	return tok, err
 }
 
 // LiveOneTimeTokens implements [account.TokenStore].

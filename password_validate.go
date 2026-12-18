@@ -47,10 +47,11 @@ const contextMinUsernameRunes = 4
 type PasswordRejection string
 
 // The rejections, in PasswordRejections order. This package's validators
-// return the first five. account produces the last two: PasswordBreached
-// for a password [CheckBreachedPassword] reports breached, and
+// return the first five. account produces the last three: PasswordBreached
+// for a password [CheckBreachedPassword] reports breached,
 // PasswordIsTemporary for a chosen password equal to the temporary password
-// it replaces.
+// it replaces, and PasswordUnchanged for a new password equal to the
+// current password given with it.
 const (
 	PasswordTooShort              PasswordRejection = "too_short"
 	PasswordTooLong               PasswordRejection = "too_long"
@@ -59,11 +60,12 @@ const (
 	PasswordCommon                PasswordRejection = "common"
 	PasswordBreached              PasswordRejection = "breached"
 	PasswordIsTemporary           PasswordRejection = "is_temporary_password"
+	PasswordUnchanged             PasswordRejection = "unchanged"
 )
 
 // PasswordRejections returns every PasswordRejection, in a stable order.
 func PasswordRejections() []PasswordRejection {
-	return []PasswordRejection{PasswordTooShort, PasswordTooLong, PasswordContainsUsername, PasswordContainsForbiddenWord, PasswordCommon, PasswordBreached, PasswordIsTemporary}
+	return []PasswordRejection{PasswordTooShort, PasswordTooLong, PasswordContainsUsername, PasswordContainsForbiddenWord, PasswordCommon, PasswordBreached, PasswordIsTemporary, PasswordUnchanged}
 }
 
 // PasswordError reports a policy refusal. Min and Max carry the length
@@ -80,8 +82,9 @@ func (e *PasswordError) Error() string {
 		return fmt.Sprintf("access: password must be at least %d characters", e.Min)
 	case PasswordTooLong:
 		return fmt.Sprintf("access: password must be at most %d characters", e.Max)
+	default:
+		return "access: password refused: " + string(e.Reason)
 	}
-	return "access: password refused: " + string(e.Reason)
 }
 
 // ErrBreachCheckUnavailable reports that [CheckBreachedPassword] got no

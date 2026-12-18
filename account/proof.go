@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"time"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/ratelimit"
 )
 
 // SecondFactorProof is a current second factor sent with a change that
@@ -16,6 +16,14 @@ type SecondFactorProof struct {
 	code      string
 	ceremony  string
 	assertion []byte
+}
+
+// Removal is a factor removal's input: the proof RemovePasskey or
+// RemoveTOTP takes, and whether the removal's write also ends every other
+// session of the user.
+type Removal struct {
+	Proof            SecondFactorProof
+	EndOtherSessions bool
 }
 
 // ProofCode is a proof by TOTP code.
@@ -61,7 +69,7 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	if staleErr := freshCeremony(r, entry.ceremony, now); staleErr != nil {
 		return proven{}, staleErr
 	}
-	a, err := s.assertFor(ctx, set, u, entry.ceremony, bytes.NewReader(proof.assertion), now)
+	a, err := s.assertFor(ctx, &set, u, entry.ceremony, bytes.NewReader(proof.assertion), now)
 	if err != nil {
 		return proven{}, err
 	}
@@ -72,18 +80,56 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 // session of u from c, limited on the account and device as a step-up is.
 // invalid is the CodeError Reason of a code that matches no step.
 func (s *Service) verifyCode(ctx context.Context, c Client, u *access.User, raw, field, invalid string) (proven, error) { //nolint:gocritic // hugeParam: the request's Client
-	res, err := s.limiter.Attempt(ratelimit.Attempt{OmitIP: true, Account: ratelimit.AccountKey(u.Username), Device: c.Device})
+	ch := s.newCodeCheck(u, raw)
+	ch.field, ch.invalid = field, invalid
+	ch.missing = &CodeError{Reason: invalid}
+	res, err := s.ownCheck(c, u.ID)
 	if err != nil {
 		return proven{}, err
 	}
-	ch := s.newCodeCheck(res, u, raw)
-	ch.field, ch.invalid = field, invalid
-	ch.missing = &CodeError{Reason: invalid}
 	m, err := s.countCode(ctx, res, &ch)
 	if err != nil {
 		return proven{}, err
 	}
 	return proven{res: res, check: &ch, match: m}, nil
+}
+
+// settleWait bounds the change that settles a verified proof or password
+// whose work failed first: the hash wait may have ended with ctx.
+const settleWait = 5 * time.Second
+
+// settling is ctx's values without its end, bounded by settleWait.
+func settling(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), settleWait)
+}
+
+// commitProof commits pr alone, in its own change by o on p's live
+// session, and settles it by that change's result.
+func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal, pr *proven) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+	err := s.change(ctx, o, func(tx Tx, j *journal) error {
+		if _, _, liveErr := s.ownSessionIn(ctx, tx, p); liveErr != nil {
+			return liveErr
+		}
+		return pr.commit(ctx, s, tx, j, p)
+	})
+	pr.settle(err)
+	return err
+}
+
+// settleProof settles pr, verified for p's change, when the work it backs
+// failed with workErr before that change ran, a busy hasher: pr's own
+// effects commit alone (commitProof), a code's step and failure reset or an
+// assertion's custody update, past ctx's end within settleWait, so a
+// one-use proof is spent and a retry needs a fresh one. workErr is then the
+// answer; a commit that fails is the answer instead and fails pr's
+// reservation.
+func (s *Service) settleProof(ctx context.Context, o origin, p access.Principal, pr *proven, workErr error) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
+	sctx, cancel := settling(ctx)
+	defer cancel()
+	if err := s.commitProof(sctx, o, p, pr); err != nil {
+		return err
+	}
+	return workErr
 }
 
 // heldWithout is secondFactorHeld once gone is gone: a TOTP that is no

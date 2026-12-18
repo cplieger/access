@@ -11,7 +11,7 @@ import (
 // ends through addCleared, by actor: a locked authenticator is usable again
 // only once it is bound again (NIST SP 800-63B-4 sec. 3.2.2).
 func (s *Service) rebindIn(ctx context.Context, tx Tx, j *journal, u *access.User, method access.Method, actor EventActor) error {
-	name := failureName(s.failureMAC(), u.Username)
+	name := failureName(s.failureMAC(), u.ID, u.Username)
 	locks, err := lockedRecords(ctx, tx, name, method)
 	if err != nil {
 		return err

@@ -206,9 +206,9 @@ const (
 	// FailureCap is the consecutive-failure count, per (name, method) and
 	// trust context, at which the method locks for that context.
 	FailureCap = 100
-	// MaxUntrustedCounts is how many untrusted attempts the whole process
-	// counts between two failure-record prunes; spending it wakes a prune,
-	// and untrusted counted attempts are refused until it commits.
+	// MaxUntrustedCounts is how many untrusted attempts one Service counts
+	// between two failure-record prunes; spending it wakes a prune, and
+	// untrusted counted attempts are refused until it commits.
 	MaxUntrustedCounts = 10000
 	// MaxKeyLineage is the most IDs a Key.LineageIDs holds: a root and seven
 	// generations of keys minted by keys. Minting below a key whose path is

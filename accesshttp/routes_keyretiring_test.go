@@ -37,10 +37,11 @@ var (
 		"authAdminOIDCUnlink": {target: "alice", body: literal("")},
 	}
 	keyGrantsNothing = map[string]string{
-		"authAdminUserDelete": "deleting an account leaves no way in",
-		"authAdminKeyRevoke":  "revoking any key is no new power and issues nothing",
-		"authKeyRevoke":       "revoking the caller's own key removes access",
-		"authKeyRename":       "a label is no authentication state",
+		"authAdminUserDelete":   "deleting an account leaves no way in",
+		"authAdminKeyRevoke":    "revoking any key is no new power and issues nothing",
+		"authAdminInviteRevoke": "withdrawing an invite removes a way in",
+		"authKeyRevoke":         "revoking the caller's own key removes access",
+		"authKeyRename":         "a label is no authentication state",
 	}
 	keyReads = []string{"authKeys", "authAdminUsers", "authAdminSSOReadiness", "authAdminKeys", "authAdminTokens", "authAdminSecurityLog"}
 )

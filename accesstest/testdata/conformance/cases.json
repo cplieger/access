@@ -1,0 +1,4601 @@
+{
+  "admission": [
+    {
+      "policy": "single_owner",
+      "route": "authState",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authState",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authState",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authState",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authState",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSetupPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSetupPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSetupPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSetupPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSetupPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginCode",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginCode",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginCode",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginCode",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginRecoveryCode",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginRecoveryCode",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginRecoveryCode",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginRecoveryCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginRecoveryCode",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingTOTPFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPendingPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLoginPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLogout",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLogout",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLogout",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLogout",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authLogout",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartSignIn",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartSignIn",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartSignIn",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartSignIn",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartSignIn",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartLink",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartLink",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartLink",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartLink",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartLink",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartStepUp",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartStepUp",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartStepUp",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartStepUp",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartStepUp",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartConfirm",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartConfirm",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartConfirm",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartConfirm",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartConfirm",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartRecover",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartRecover",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartRecover",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartRecover",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCStartRecover",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptOIDC",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptOIDC",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptOIDC",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptOIDC",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptOIDC",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCallback",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCallback",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCallback",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCallback",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCallback",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCPending",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCPending",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCPending",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCPending",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCPending",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCreatePending",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCreatePending",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCreatePending",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCreatePending",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCCreatePending",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkPending",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkPending",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkPending",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkPending",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCLinkPending",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCUnlink",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCUnlink",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCUnlink",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCUnlink",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authOIDCUnlink",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authInviteAcceptPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authMe",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authMe",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authMe",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authMe",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authMe",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authProfile",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authProfile",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authProfile",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authProfile",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authProfile",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPassword",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPassword",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPassword",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPassword",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpCode",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpCode",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpCode",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authStepUpCode",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordSet",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordSet",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordSet",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordSet",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordSet",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordRemove",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordRemove",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordRemove",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasswordRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPBegin",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPBegin",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPFinish",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPFinish",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPRemove",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPRemove",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPRemove",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authTOTPRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeys",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeys",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeys",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeys",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeys",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRename",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRename",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRename",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRename",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRename",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRemove",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRemove",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRemove",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authPasskeyRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWebAuthnSignals",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWebAuthnSignals",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWebAuthnSignals",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWebAuthnSignals",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWebAuthnSignals",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessions",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessions",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessions",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessions",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessions",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRename",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRename",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRename",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRename",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRename",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRevoke",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRevoke",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRevoke",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionRevoke",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionsRevokeOthers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionsRevokeOthers",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionsRevokeOthers",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionsRevokeOthers",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authSessionsRevokeOthers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeys",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeys",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeys",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeys",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeys",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyCreate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyCreate",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyCreate",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyCreate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyCreate",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRename",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRename",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRename",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRename",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRename",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRotate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRotate",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRotate",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRotate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRotate",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRevoke",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRevoke",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRevoke",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authKeyRevoke",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUsers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUsers",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUsers",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUsers",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUsers",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserCreate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserCreate",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserCreate",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserCreate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserCreate",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserUpdate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserUpdate",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserUpdate",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserUpdate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserUpdate",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOwner",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOwner",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOwner",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOwner",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOwner",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOReadiness",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOReadiness",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOReadiness",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOReadiness",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOReadiness",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOApply",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOApply",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOApply",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOApply",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSSOApply",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserDelete",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserDelete",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserDelete",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserDelete",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminUserDelete",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOIDCUnlink",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOIDCUnlink",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOIDCUnlink",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOIDCUnlink",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminOIDCUnlink",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInvite",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInvite",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInvite",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInvite",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInvite",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeys",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeys",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeys",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeys",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeys",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeyRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeyRevoke",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeyRevoke",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeyRevoke",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminKeyRevoke",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInviteRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInviteRevoke",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInviteRevoke",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInviteRevoke",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminInviteRevoke",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTokens",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTokens",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTokens",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTokens",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminTokens",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSecurityLog",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSecurityLog",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSecurityLog",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSecurityLog",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authAdminSecurityLog",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownChangePassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownChangePassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownChangePassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownChangePassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownChangePassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "single_owner",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authState",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authState",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authState",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authState",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authState",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSetupPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSetupPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSetupPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSetupPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSetupPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginCode",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginCode",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginCode",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginCode",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSecondPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginRecoveryCode",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginRecoveryCode",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginRecoveryCode",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginRecoveryCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginRecoveryCode",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginSetPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingTOTPFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPendingPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLoginPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLogout",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLogout",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLogout",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLogout",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authLogout",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartSignIn",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartSignIn",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartSignIn",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartSignIn",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartSignIn",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartLink",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartLink",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartLink",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartLink",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartLink",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartStepUp",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartStepUp",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartStepUp",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartStepUp",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartStepUp",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartConfirm",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartConfirm",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartConfirm",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartConfirm",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartConfirm",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartRecover",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartRecover",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartRecover",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartRecover",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCStartRecover",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptOIDC",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptOIDC",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptOIDC",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptOIDC",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptOIDC",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCallback",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCallback",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCallback",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCallback",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCallback",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCPending",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCPending",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCPending",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCPending",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCPending",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCreatePending",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCreatePending",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCreatePending",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCreatePending",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCCreatePending",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkByAdmin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkPending",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkPending",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkPending",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkPending",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCLinkPending",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCUnlink",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCUnlink",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCUnlink",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCUnlink",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authOIDCUnlink",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authInviteAcceptPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyBegin",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRegisterPasskeyFinish",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authMe",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authMe",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authMe",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authMe",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authMe",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authProfile",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authProfile",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authProfile",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authProfile",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authProfile",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPassword",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPassword",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPassword",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPassword",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpPasskeyFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpCode",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpCode",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpCode",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpCode",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authStepUpCode",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordSet",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordSet",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordSet",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordSet",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordSet",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordRemove",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordRemove",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordRemove",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasswordRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPBegin",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPBegin",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPFinish",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPFinish",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authRecoveryCodeRegenerate",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPRemove",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPRemove",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPRemove",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authTOTPRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeys",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeys",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeys",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeys",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeys",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterBegin",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRegisterFinish",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRename",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRename",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRename",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRename",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRename",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRemove",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRemove",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRemove",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRemove",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRemove",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWebAuthnSignals",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWebAuthnSignals",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWebAuthnSignals",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWebAuthnSignals",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWebAuthnSignals",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessions",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessions",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessions",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessions",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessions",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRename",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRename",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRename",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRename",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRename",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRevoke",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRevoke",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRevoke",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRevoke",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionsRevokeOthers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionsRevokeOthers",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionsRevokeOthers",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionsRevokeOthers",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionsRevokeOthers",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeys",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeys",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeys",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeys",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeys",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyCreate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyCreate",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyCreate",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyCreate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyCreate",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRename",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRename",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRename",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRename",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRename",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRotate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRotate",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRotate",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRotate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRotate",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRevoke",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRevoke",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRevoke",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRevoke",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUsers",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUsers",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUsers",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUsers",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUsers",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserCreate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserCreate",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserCreate",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserCreate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserCreate",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserUpdate",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserUpdate",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserUpdate",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserUpdate",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserUpdate",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOwner",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOwner",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOwner",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOwner",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOwner",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOReadiness",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOReadiness",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOReadiness",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOReadiness",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOReadiness",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOApply",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOApply",
+      "presented": "all_scopes_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOApply",
+      "presented": "wrong_scope_key",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOApply",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSSOApply",
+      "presented": "bypass",
+      "code": "person_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserDelete",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserDelete",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserDelete",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserDelete",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminUserDelete",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOIDCUnlink",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOIDCUnlink",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOIDCUnlink",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOIDCUnlink",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminOIDCUnlink",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInvite",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInvite",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInvite",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInvite",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInvite",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeys",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeys",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeys",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeys",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeys",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeyRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeyRevoke",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeyRevoke",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeyRevoke",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminKeyRevoke",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteRevoke",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteRevoke",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteRevoke",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteRevoke",
+      "presented": "stale_session",
+      "code": "auth_recent_auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminInviteRevoke",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTokens",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTokens",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTokens",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTokens",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminTokens",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSecurityLog",
+      "presented": "anonymous",
+      "code": "auth_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSecurityLog",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSecurityLog",
+      "presented": "wrong_scope_key",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSecurityLog",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authAdminSecurityLog",
+      "presented": "bypass",
+      "code": "auth_scope_required"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownChangePassword",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownChangePassword",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownChangePassword",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownChangePassword",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownChangePassword",
+      "presented": "bypass",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "anonymous",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "all_scopes_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "wrong_scope_key",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "stale_session",
+      "code": ""
+    },
+    {
+      "policy": "multi_user",
+      "route": "authWellKnownPasskeyEndpoints",
+      "presented": "bypass",
+      "code": ""
+    }
+  ],
+  "peers": [
+    {
+      "policy": "multi_user",
+      "route": "authSessionRename",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authSessionRevoke",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRename",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authPasskeyRemove",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRename",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRotate",
+      "code": "not_found"
+    },
+    {
+      "policy": "multi_user",
+      "route": "authKeyRevoke",
+      "code": "not_found"
+    }
+  ]
+}
