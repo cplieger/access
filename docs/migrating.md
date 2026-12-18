@@ -257,6 +257,10 @@ A passkey sign-in's ceremony is now sealed into its `ceremony` value, so the beg
 - Expect 429 `rate_limited` from `authLoginPasskeyFinish` (`PasskeyLoginFinish`): the finish now counts against the IP key's `Request` window as its begin does, and `account` keeps each verified use until its ceremony can no longer open, up to `MaxPending` uses at a time and 100 for one user. Past either bound the finish leaves its ceremony open.
 - A sign-in finish whose assertion is refused leaves its ceremony open, so the same `ceremony` value finishes on a later try. Only the first verified finish uses it. A finish from another page origin than its begin's answers 401 `auth_ceremony_invalid`.
 
+### 45. Expect `rate_limited` from a registration while its table is full
+
+A full table of passkey registration ceremonies (`RegisterPasskeyBegin`) or of registration drafts (`RegisterPassword` under `Rules.RequireSecondFactor`) now refuses a newcomer with 429 `rate_limited`, retrying when its earliest entry expires. Before, it dropped its oldest entry, which voided a registration already under way. Show the refusal as a busy registration that can be retried.
+
 ## Upgrading to v1.0.0-dev.30
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.

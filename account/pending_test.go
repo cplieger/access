@@ -2,6 +2,7 @@ package account_test
 
 import (
 	"encoding/hex"
+	"errors"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // mustPut is c.Put, failing t on a refusal.
@@ -89,39 +91,44 @@ func TestPendingCache(t *testing.T) {
 			t.Errorf("entries after a prune = %d, want 1", n)
 		}
 	})
-	t.Run("evicts_oldest_at_max", func(t *testing.T) {
+	t.Run("refuses_at_max", func(t *testing.T) {
 		t.Parallel()
 		c := account.NewPendingCache(3)
-		ids := make([]string, 5)
+		ids := make([]string, 3)
 		for i := range ids {
 			ids[i] = mustPut(t, c, account.PurposeRegistration, user(int64(i)), t0.Add(time.Duration(i)*time.Second))
-			if n := c.Len(); n > 3 {
-				t.Fatalf("entries = %d, above the bound 3", n)
-			}
 		}
+		_, err := c.Put(account.PurposeRegistration, user(3), t0.Add(3*time.Second))
+		requireFull(t, err, t0, t0.Add(3*time.Second), access.PasskeyCeremonyTimeout)
 		for i, id := range ids {
-			_, ok := c.Take(id, account.PurposeRegistration, t0.Add(5*time.Second))
-			if want := i >= 2; ok != want {
-				t.Errorf("entry %d present = %t, want %t: the oldest go first", i, ok, want)
+			if _, ok := c.Take(id, account.PurposeRegistration, t0.Add(5*time.Second)); !ok {
+				t.Errorf("entry %d is gone: a refused newcomer evicted it", i)
 			}
 		}
 	})
 	t.Run("service_bound", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, options{edit: func(c *account.Config) { c.MaxPending = 2 }})
-		c := account.PendingOf(f.svc)
-		for i := range 4 {
-			mustPut(t, c, account.PurposeRegistration, user(int64(i)), time.Now())
-		}
-		if n := c.Len(); n != 2 {
-			t.Errorf("a Service with MaxPending 2 holds %d entries", n)
-		}
-		d := account.PendingOf(newFixture(t, options{}).svc)
-		for i := range 10001 {
-			mustPut(t, d, account.PurposeRegistration, user(int64(i)), t0)
-		}
-		if n := d.Len(); n != 10000 {
-			t.Errorf("the default MaxPending holds %d entries, want 10000", n)
+		for _, tc := range []struct {
+			edit func(*account.Config)
+			name string
+			max  int
+		}{
+			{name: "max_pending_2", edit: func(c *account.Config) { c.MaxPending = 2 }, max: 2},
+			{name: "default", max: 10000},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				c := account.PendingOf(newFixture(t, options{edit: tc.edit}).svc)
+				for i := range tc.max {
+					mustPut(t, c, account.PurposeRegistration, user(int64(i)), t0)
+				}
+				if _, err := c.Put(account.PurposeRegistration, user(int64(tc.max)), t0); !errors.Is(err, ratelimit.ErrRefused) {
+					t.Errorf("entry %d past the bound = %v, want a *ratelimit.RefusedError", tc.max+1, err)
+				}
+				if n := c.Len(); n != tc.max {
+					t.Errorf("entries = %d, want %d", n, tc.max)
+				}
+			})
 		}
 	})
 }
@@ -191,7 +198,7 @@ func TestPendingCacheLists(t *testing.T) {
 		c := account.NewPendingCache(2)
 		signIn := mustPut(t, c, account.PurposeSignIn, user(1), t0)
 		for i := range 5 {
-			mustPut(t, c, account.PurposeRegistration, user(0), t0.Add(time.Duration(i)*time.Second))
+			_, _ = c.Put(account.PurposeRegistration, user(0), t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 		}
 		if _, ok := c.Take(signIn, account.PurposeSignIn, t0.Add(time.Minute)); !ok {
 			t.Error("a flood of ceremonies evicted a pending sign-in")

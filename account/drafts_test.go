@@ -438,7 +438,7 @@ func TestDraftList(t *testing.T) {
 	signIn := mustPut(t, c, account.PurposeSignIn, access.User{ID: 1}, t0)
 	draft := mustPutToken(t, c, account.PurposeDraft, tokenHash(1), t0)
 	for i := range 5 {
-		mustPut(t, c, account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second))
+		_, _ = c.Put(account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 	}
 	if _, ok := c.Take(draft, account.PurposeDraft, t0.Add(time.Minute)); !ok {
 		t.Error("a flood of ceremonies evicted a draft")

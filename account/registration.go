@@ -27,7 +27,8 @@ type RegistrationPasskey struct {
 // access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed, before
 // owner setup too; the username and password rules; the Policy
 // (ViaRegistration); ErrSSOOnly; ErrRegistrationFull at the waiting cap; c's IP
-// attempt; the breach lookup; a taken name ErrUsernameTaken.
+// attempt; the breach lookup; a taken name ErrUsernameTaken; a full table of
+// registration drafts *ratelimit.RefusedError.
 func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)
 	if err != nil {
@@ -81,7 +82,8 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 // RegisterPasskeyBegin starts registering a regular account with a passkey
 // at c's page origin under Rules.Registration: after the transport refusal and c's IP request
 // limit, passkeys off is ErrPasskeysUnavailable, then RegisterPassword's
-// refusals before its IP attempt but the password rule. A passkey meets
+// refusals before its IP attempt but the password rule, then a full table
+// of registration ceremonies *ratelimit.RefusedError. A passkey meets
 // Rules.RequireSecondFactor, so no draft is kept.
 func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in RegistrationPasskey) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)

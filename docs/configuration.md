@@ -284,16 +284,16 @@ Begun ceremonies, pending sign-ins, enrolments and drafts live in memory, never 
 
 | Entries | Begun by | Lifetime | Bound | When full |
 | --- | --- | --- | --- | --- |
-| Passkey registration ceremonies (`RegisterPasskeyBegin`) | anyone | 5 minutes | `MaxPending` | evicts the oldest |
+| Passkey registration ceremonies (`RegisterPasskeyBegin`) | anyone | 5 minutes | `MaxPending` | refuses a newcomer |
 | Used passkey sign-in ceremonies (`PasskeyLoginFinish`) | a verified assertion, 100 for one user | 5 minutes after the use, or until the ceremony expires if later | `MaxPending` | refuses a newcomer |
-| Registration drafts | anyone | 10 minutes | 1,000 | evicts the oldest |
+| Registration drafts | anyone | 10 minutes | 1,000 | refuses a newcomer |
 | Passkey add and step-up ceremonies (`PasskeyRegisterBegin`, `StepUpPasskeyBegin`) | a user, one of each kind per user | 5 minutes | `MaxPending` | refuses a newcomer |
 | Pending sign-ins of existing users | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
 | TOTP enrolments from a session (`BeginTOTP`) | a user, one per user | 10 minutes | 10,000 | refuses a newcomer |
 | Setup and invite drafts | one per setup or invite token, or one for a setup that asks for none | 10 minutes | 1,000 | refuses a newcomer |
 | A pending sign-in's passkey ceremony (`SecondFactorPasskeyBegin`, `PendingPasskeyBegin`, `SetCredentialPasskeyBegin`) | the ticket, one per ticket | 5 minutes, ending with its ticket | the ticket tables | never full |
 
-An anonymous table evicts its oldest entry, and the IP `Request` limit bounds how fast one address fills it. A table whose entries belong to a user or a token holds one entry per owner: a new begin replaces the owner's earlier entry, whose ticket or ceremony then answers as unknown (`access.ErrTokenInvalid`, `access.ErrCeremonyInvalid`). While such a table is full it refuses a newcomer with a `*ratelimit.RefusedError` (`rate_limited`, 429), whose `RetryAfter` is the time until the table's earliest entry expires, and it never evicts anyone's entry, so one user's begins never void another's work.
+A full table refuses a newcomer with a `*ratelimit.RefusedError` (`rate_limited`, 429), whose `RetryAfter` is the time until the table's earliest entry expires. It never evicts anyone's entry, so no one's begins void another's work. The IP `Request` limit bounds how fast one address fills a table anyone can fill, and a bound across many addresses is the app's, in front of the routes. A table whose entries belong to a user or a token holds one entry per owner: a new begin replaces the owner's earlier entry, whose ticket or ceremony then answers as unknown (`access.ErrTokenInvalid`, `access.ErrCeremonyInvalid`).
 
 A step that spends something single-use and then needs a place holds that place first: step 1 with a temporary password holds its ticket's place, and `PasskeyRegisterBegin` holds its ceremony's place and checks the origin before it reads the proof. So a refusal spends nothing: the temporary password stays live, and the same code or step-up ceremony proves again once a place frees. A step that replaces its own ticket (the recovery code's step, and `SetCredentialPassword` under `RequireSecondFactor`) takes that ticket's place, so a full table never refuses it, and a ticket that ended meanwhile answers `access.ErrTokenInvalid`.
 

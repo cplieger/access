@@ -140,28 +140,37 @@ func TestPendingOwnedTables(t *testing.T) {
 	}
 }
 
-// TestPendingAnonymousTables checks the lists anyone can fill, which keep
-// their oldest-first bound and never refuse: registration ceremonies and
-// registration drafts.
+// TestPendingAnonymousTables checks the lists anyone can fill, registration
+// ceremonies and registration drafts: while full, each refuses a newcomer
+// and keeps every entry, so no flood of begins voids a registration under
+// way.
 func TestPendingAnonymousTables(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for name, purpose := range map[string]account.PendingPurpose{
-		"registration":       account.PurposeRegistration,
-		"registration_draft": account.PurposeRegistrationDraft,
+	for name, tc := range map[string]struct {
+		purpose  account.PendingPurpose
+		lifetime time.Duration
+	}{
+		"registration":       {purpose: account.PurposeRegistration, lifetime: access.PasskeyCeremonyTimeout},
+		"registration_draft": {purpose: account.PurposeRegistrationDraft, lifetime: 10 * time.Minute},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			c := account.NewPendingCache(10000)
-			c.SetMax(purpose, 2)
-			ids := make([]string, 3)
+			c.SetMax(tc.purpose, 2)
+			ids := make([]string, 2)
 			for i := range ids {
-				ids[i] = mustPut(t, c, purpose, access.User{}, t0.Add(time.Duration(i)*time.Second))
+				ids[i] = mustPut(t, c, tc.purpose, access.User{}, t0.Add(time.Duration(i)*time.Second))
 			}
+			_, err := c.Put(tc.purpose, access.User{}, t0.Add(time.Minute))
+			requireFull(t, err, t0, t0.Add(time.Minute), tc.lifetime)
 			for i, id := range ids {
-				if want := i > 0; c.Peek(id, purpose, t0.Add(time.Minute)) != want {
-					t.Errorf("entry %d live = %t, want %t: the oldest goes first", i, !want, want)
+				if !c.Peek(id, tc.purpose, t0.Add(time.Minute)) {
+					t.Errorf("entry %d is gone: a refused newcomer evicted it", i)
 				}
+			}
+			if _, err := c.Put(tc.purpose, access.User{}, t0.Add(tc.lifetime)); err != nil {
+				t.Errorf("a newcomer once the earliest entry expired = %v, want admitted", err)
 			}
 		})
 	}
@@ -173,7 +182,7 @@ func TestPendingAnonymousTables(t *testing.T) {
 			owned[purpose] = mustPut(t, c, purpose, access.User{ID: 1}, t0)
 		}
 		for i := range 5 {
-			mustPut(t, c, account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second))
+			_, _ = c.Put(account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 		}
 		for purpose, id := range owned {
 			if !c.Peek(id, purpose, t0.Add(time.Minute)) {
@@ -252,7 +261,7 @@ func TestPendingTicketCeremonies(t *testing.T) {
 				ticket := mustPut(t, c, account.PurposeSignIn, alice, t0)
 				ceremony, _ := c.PutOnTicket(ticket, purpose, alice, t0)
 				for i := range 5 {
-					mustPut(t, c, account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second))
+					_, _ = c.Put(account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 				}
 				if _, ok := c.Take(ceremony, purpose, t0.Add(time.Minute)); !ok {
 					t.Error("a flood of registration begins evicted a ticket's ceremony")

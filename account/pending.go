@@ -23,7 +23,7 @@ const (
 	// only a token holder creates.
 	maxDrafts = 1000
 	// maxRegistrationDrafts bounds the drafts of registration, which anyone
-	// creates, in a list of their own so they evict no token holder's.
+	// creates, in a list of their own so they fill no token holder's.
 	maxRegistrationDrafts = 1000
 	// ticketLifetime is a pending sign-in's and an enrolment's life; it
 	// covers installing an authenticator app.
@@ -51,15 +51,14 @@ const (
 )
 
 // pendingList is one of the cache's lists. Each has one lifetime, so its
-// oldest entry is at its head, and its own cap. An owned list holds one
-// entry per owner and purpose and refuses a newcomer while full, so no
-// one's entry is lost to another's begins; an anonymous list evicts its
-// oldest entry.
+// oldest entry is at its head, and its own cap, and refuses a newcomer
+// while full, so no one's entry is lost to another's begins. An owned list
+// holds one entry per owner and purpose.
 type pendingList int
 
 const (
-	// listRegistration is anonymous (passkey registration begins), so it
-	// evicts its oldest; the per-IP Request limit bounds its rate.
+	// listRegistration is anonymous (passkey registration begins); the
+	// per-IP Request limit bounds how fast one address fills it.
 	listRegistration pendingList = iota
 	listOwnedCeremony
 	listSignIn
@@ -168,8 +167,8 @@ type entryList struct {
 
 func (l *entryList) full() bool { return l.n+l.reserved >= l.max }
 
-// refusal is a full owned list's answer at now: retry when its earliest
-// entry expires, or soon when only held places fill it.
+// refusal is a full list's answer at now: retry when its earliest entry
+// expires, or soon when only held places fill it.
 func (l *entryList) refusal(now time.Time) error {
 	retry := reservedRetry
 	if l.head != nil {
@@ -212,10 +211,9 @@ func newPendingID() string {
 
 // put stores v under a new ID for its list's lifetime from now, after
 // that list's expired entries go. In an owned list v replaces its owner's
-// earlier entry of purpose or takes the place its owner's slot holds, and
-// a newcomer to a full list is refused with a
-// *ratelimit.RefusedError retrying when the earliest entry expires; an
-// anonymous list evicts its oldest entry and never refuses.
+// earlier entry of purpose or takes the place its owner's slot holds. A
+// newcomer to a full list is refused with a *ratelimit.RefusedError
+// retrying when the earliest entry expires.
 func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (string, error) { //nolint:gocritic // hugeParam: the entry keeps its own copy
 	l := purpose.list()
 	e := newEntry(purpose, v, now, c.lists[l].lifetime)
@@ -224,13 +222,9 @@ func (c *pendingCache) put(purpose pendingPurpose, v pending, now time.Time) (st
 	c.pruneListLocked(l, now)
 	list := &c.lists[l]
 	switch earlier, mine := c.byOwner[e.owner]; {
-	case !e.owned:
-		for list.n >= list.max {
-			c.unlinkLocked(list.head)
-		}
-	case mine:
+	case e.owned && mine:
 		c.unlinkLocked(earlier)
-	case c.holds[e.owner] != nil: // e takes the place its owner's slot holds
+	case e.owned && c.holds[e.owner] != nil: // e takes the place its owner's slot holds
 	case list.full():
 		return "", list.refusal(now)
 	}
