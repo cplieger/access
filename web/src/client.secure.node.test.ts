@@ -125,6 +125,28 @@ describe("a credential call off a secure origin", () => {
     }
   });
 
+  // WHATWG URL: a path that begins "//", or "/\\" under a special scheme, names another host.
+  // With no page, only the origin of base keeps an app's own call from leaving it.
+  it.each(["//other.example/api/items", "/\\other.example/api/items"])(
+    "sends nothing for an app call to %s",
+    async (path) => {
+      const { client, urls } = recorded("https://app.example");
+      expect(await client.request("GET", path as `/${string}`)).toMatchObject({
+        ok: false,
+        status: 0,
+        sent: false,
+        code: "auth_cross_origin",
+      });
+      expect(urls).toEqual([]);
+    },
+  );
+
+  it("sends an app call to the origin of base, with no prefix", async () => {
+    const { client, urls } = recorded("https://app.example/some/page");
+    expect((await client.request("PATCH", "/api/items/7", { body: { n: 2 } })).ok).toBe(true);
+    expect(urls).toEqual(["https://app.example/api/items/7"]);
+  });
+
   it("needs a base where no page exists", () => {
     expect(() => recorded()).toThrow(TypeError);
   });

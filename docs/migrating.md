@@ -136,7 +136,7 @@ Where your code combines `Rules` fields and your wiring to decide whether passwo
 
 ### 24. Drop the client's reactive peer
 
-`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`. An `AuthClient` you implement yourself, such as a test double, adds `settle(result)`, and its calls answer `Settled` results. Pass your app's own call to `withStepUp` through `settle`, as in `withStepUp(auth, async () => auth.settle(await yourCall()), options)`: it takes only a `Settled` result and reads it as it is.
+`@cplieger/access` no longer requires `@cplieger/reactive`: keep it only for your own imports. `@cplieger/httpwire` stays a peer. Pass `createAuthClient` reactive's `createFetch(...)` instance as `fetch`, or any object whose `requestRaw` resolves an `AuthResult`. Replace `ApiResult` and `ApiErr` in your annotations of the client's answers with `AuthResult` and `AuthErr`, and read a refusal's reason from `AuthErr.reason`, never from its `body`. An `AuthClient` you implement yourself, such as a test double, adds `request(method, path, options)`, and every call of it answers a `Settled` result. Send your app's own call that may need a step-up through `auth.request`, as in `withStepUp(auth, () => auth.request("PATCH", "/api/items/7", { body }), options)`, and keep `Settled` in the action's annotation: `withStepUp` takes only a `Settled` result, reads it as it is, and has no way to settle another. Its first argument is a `StepUpClient`, the six calls it makes. `stepUpPasskeyBegin`, `startOIDC`, `pendingLink`, `confirmPendingLink`, `completePendingLink` and `withStepUp`'s `done` result answer `Settled` too.
 
 ### 25. Replace the removed client exports
 
@@ -175,7 +175,7 @@ Route names stay, and the client follows with no code change. Where you call a r
 
 - Expect 200 from `authPasskeyRegisterFinish`, not 201.
 - Send `authAdminUsers`, `authAdminSecurityLog` and `authAdminSSOReadiness` only the query keys each takes: any other key answers 400 `bad_query` with an `unknown` field at it.
-- In a custom transport, drop the `"PUT"` case: `AuthMethod` is `"GET" | "POST" | "DELETE"`.
+- The client's own calls no longer send `"PUT"`. A custom transport still handles every `AuthMethod`, `"GET" | "POST" | "PUT" | "PATCH" | "DELETE"`, since `request` passes your app's method on.
 - `account.IssuedToken` gains `ID`, the invite's ID. `authKeyCreate`, `authAdminUserCreate` and `authAdminInvite` now set `Location` to the created item's path, and every GET route but `authOIDCCallback` answers HEAD.
 
 ### 30. Key the limiter on the user, not the name

@@ -3,7 +3,15 @@ import { describe, expect, expectTypeOf, it } from "vitest";
 import { createAuthClient } from "./client.js";
 import type { AuthCode, AuthReason } from "./wire.js";
 import { authCode, authReason, parseTokenView } from "./wire.js";
-import type { AuthClient, PublicKeyCredentialJSON, Refusal, RemovalOptions } from "./client.js";
+import type {
+  AuthClient,
+  PublicKeyCredentialJSON,
+  Refusal,
+  RemovalOptions,
+  Settled,
+} from "./client.js";
+import type { completePendingLink, confirmPendingLink, pendingLink, startOIDC } from "./oidc.js";
+import type { StepUpResult } from "./stepup.js";
 import type { AuthErr, AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
 import { fakeServer } from "./test-helpers/server.js";
 import { binding, bindings, CEREMONY, CREATION, credential } from "./test-helpers/bindings.js";
@@ -169,9 +177,9 @@ describe("app-defined methods, roles and purposes", () => {
 describe("the route table", () => {
   it("binds every JSON route to exactly one client method, and every method to one route", () => {
     const { client } = stub(204);
-    // settle reads an app's own result and sends nothing.
+    // request is an app's own call, on no route of the table.
     const methods = Object.keys(client).filter(
-      (k) => k !== "settle" && typeof client[k as keyof AuthClient] === "function",
+      (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
     expect(methods).toHaveLength(73);
     expect(jsonRoutes).toHaveLength(73);
@@ -592,6 +600,123 @@ describe("the error-body contract", () => {
       refusal: () => ({ code: "never" }),
     }).me();
     expect(r.ok ? undefined : [r.status, r.code]).toEqual([0, "network"]);
+  });
+});
+
+// Every answer is read through refusal once, where it arrives, so every result a client call
+// or a helper answers is Settled, withStepUp's done result included, and none is read again.
+type Answer<F> = F extends (...args: never[]) => Promise<infer R> ? R : never;
+type Unsettled = {
+  [K in keyof AuthClient]: Answer<AuthClient[K]> extends Settled<unknown> ? never : K;
+}[keyof AuthClient];
+expectTypeOf<Unsettled>().toEqualTypeOf<never>();
+expectTypeOf<Answer<typeof startOIDC>>().toExtend<Settled<unknown>>();
+expectTypeOf<Answer<typeof pendingLink>>().toExtend<Settled<unknown>>();
+expectTypeOf<Answer<typeof confirmPendingLink>>().toExtend<Settled<unknown>>();
+expectTypeOf<Answer<typeof completePendingLink>>().toExtend<Settled<unknown>>();
+expectTypeOf<Extract<StepUpResult<number>, { kind: "done" }>["result"]>().toEqualTypeOf<
+  Settled<number>
+>();
+expectTypeOf<AuthResult<number>>().not.toExtend<Settled<number>>();
+
+// An app's own call goes through the client's transport and destination rule, and its error
+// answer is read as the client reads its own.
+describe("request", () => {
+  const decodeCount = (v: unknown): number => {
+    if (typeof v !== "object" || v === null || typeof (v as { n?: unknown }).n !== "number") {
+      throw new TypeError("not a count");
+    }
+    return (v as { n: number }).n;
+  };
+
+  it("sends the app's method, path and body once, with no prefix, and decodes the answer", async () => {
+    const { client, sent } = stub(200, { n: 3 });
+    const r = await client.request("PATCH", "/app/items/7", {
+      body: { n: 2 },
+      decoder: decodeCount,
+    });
+    expectTypeOf(r).toEqualTypeOf<Settled<number | undefined>>();
+    expect(r).toMatchObject({ ok: true, status: 200, data: 3 });
+    expect(sent.map((x) => [x.method, x.url.origin, x.url.pathname, x.body])).toEqual([
+      ["PATCH", location.origin, "/app/items/7", { n: 2 }],
+    ]);
+  });
+
+  it("answers an empty 2xx as undefined data, and a body with no decoder as unknown", async () => {
+    const empty = await stub(204).client.request("PUT", "/app/items/7", { decoder: decodeCount });
+    expect(empty).toMatchObject({ ok: true, status: 204, data: undefined });
+    const raw = await stub(200, { any: "thing" }).client.request("GET", "/app/items/7");
+    expectTypeOf(raw).toEqualTypeOf<Settled<unknown>>();
+    expect(raw).toMatchObject({ ok: true, data: { any: "thing" } });
+  });
+
+  it("decodes a 2xx body that is not the app's type as a decode failure", async () => {
+    const r = await stub(200, { n: "3" }).client.request("GET", "/app/items/7", {
+      decoder: decodeCount,
+    });
+    expect(r).toMatchObject({ ok: false, status: 200, code: "decode" });
+  });
+
+  // WHATWG Fetch §4.4, HTTP-redirect fetch: a followed 307 or 308 resends the body to the
+  // redirect's target.
+  it('hands the transport the absolute URL with redirect "error", whatever it is given', async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    // @ts-expect-error: an app's call takes no redirect choice
+    await client.request("POST", "/app/items", { redirect: "follow" });
+    expect(handed).toEqual([
+      { path: new URL("/app/items", location.href).href, redirect: "error" },
+    ]);
+  });
+
+  it.each([
+    [
+      "a protocol-relative path to another loopback origin",
+      undefined,
+      `//127.0.0.1:${location.port}/app/items` as `/${string}`,
+      "auth_cross_origin",
+    ],
+    ["a base on another origin", "https://other.test", "/app/items", "auth_cross_origin"],
+    ["a plain base", "http://app.test", "/app/items", "auth_https_required"],
+  ] as const)("sends nothing for %s", async (_, base, path, code) => {
+    const { client, handed } = recording(NO_CONTENT, base);
+    expect(await client.request("GET", path)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code,
+    });
+    expect(handed).toEqual([]);
+  });
+
+  it("reads its error answer through refusal once", async () => {
+    let reads = 0;
+    const fetchFn = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ error: { code: "auth_recent_auth_required", reason: "full_sign_in" } }),
+          {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+    const client = createAuthClient({
+      fetch: createFetch({ fetchFn: fetchFn as typeof fetch }),
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      refusal: (b) => {
+        reads++;
+        const e = (b as { error?: Refusal }).error;
+        return { ...e };
+      },
+    });
+    const r = await client.request("DELETE", "/app/items/7");
+    expect(r.ok ? undefined : [r.status, authCode(r), authReason(r)]).toEqual([
+      403,
+      "auth_recent_auth_required",
+      "full_sign_in",
+    ]);
+    expect(reads).toBe(1);
   });
 });
 

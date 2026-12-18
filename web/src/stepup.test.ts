@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assign } from "./navigate.js";
 import { withStepUp } from "./stepup.js";
-import type { AuthClient, Settled } from "./client.js";
-import type { StepUpOptions, StepUpPrompt } from "./stepup.js";
+import type { AuthClient, Refusal, Settled } from "./client.js";
+import type { StepUpClient, StepUpOptions, StepUpPrompt } from "./stepup.js";
+import type { AuthResult } from "./transport.js";
 import { fakeServer, refusal } from "./test-helpers/server.js";
 import type { Answer, FakeServer } from "./test-helpers/server.js";
 import { forbidStorage } from "./test-helpers/storage.js";
@@ -433,25 +434,21 @@ describe("withStepUp: the passkey signal", () => {
   });
 });
 
-// An app's own action reads its refusal through the client's refusal hook, as the
-// client's own calls do, so a code and reason only in the body still decide the step-up.
-describe("withStepUp: an app's own action", () => {
-  const own =
-    (c: AuthClient, reason: string): (() => Promise<Settled<void>>) =>
-    () =>
-      Promise.resolve(
-        c.settle({
-          ok: false,
-          status: 403,
-          error: "Forbidden",
-          body: { code: "auth_recent_auth_required", reason },
-        }),
-      );
+// An app's own action goes through request, which reads its refusal through the client's
+// refusal hook, as the client's own calls do, so a code and reason only in the body still
+// decide the step-up.
+const APP = "PATCH /app/items/7";
+const appCall = (c: AuthClient) => (): Promise<Settled<unknown>> =>
+  c.request("PATCH", "/app/items/7", { body: { n: 2 } });
 
+describe("withStepUp: an app's own action", () => {
   it("offers no code for a full_sign_in reason its body carries", async () => {
     const prompt = choose("cancel");
-    const s = fakeServer({ [ME]: me });
-    await withStepUp(s.client, own(s.client, "full_sign_in"), {
+    const s = fakeServer({
+      [APP]: refusal(403, "auth_recent_auth_required", "full_sign_in"),
+      [ME]: me,
+    });
+    await withStepUp(s.client, appCall(s.client), {
       prompt,
       password: () => Promise.resolve(null),
       code: () => Promise.resolve(null),
@@ -465,28 +462,61 @@ describe("withStepUp: an app's own action", () => {
 
   it("returns a reason its body carries and withStepUp does not know as done", async () => {
     const prompt = choose("password");
-    const s = fakeServer({});
-    const out = await withStepUp(s.client, own(s.client, "not_a_step_up_reason"), {
+    const s = fakeServer({
+      [APP]: refusal(403, "auth_recent_auth_required", "not_a_step_up_reason"),
+    });
+    const out = await withStepUp(s.client, appCall(s.client), {
       prompt,
       password: () => Promise.resolve(null),
       code: () => Promise.resolve(null),
     });
     expect(out).toMatchObject({ kind: "done", result: { reason: "not_a_step_up_reason" } });
     expect(prompt).not.toHaveBeenCalled();
-    expect(routes(s)).toEqual([]);
+    expect(routes(s)).toEqual([APP]);
+  });
+
+  it("needs only the calls StepUpClient names, and retries the action once", async () => {
+    const s = fakeServer({
+      [APP]: [recent, noContent],
+      [ME]: me,
+      "POST /api/auth/stepup/password": noContent,
+    });
+    const c = s.client;
+    const narrow: StepUpClient = {
+      me: c.me,
+      stepUpPassword: c.stepUpPassword,
+      stepUpCode: c.stepUpCode,
+      stepUpPasskeyBegin: c.stepUpPasskeyBegin,
+      stepUpPasskeyFinish: c.stepUpPasskeyFinish,
+      oidcStartStepUp: c.oidcStartStepUp,
+    };
+    const out = await withStepUp(narrow, appCall(c), {
+      prompt: choose("password"),
+      password: () => Promise.resolve("hunter22"),
+      code: () => Promise.resolve(null),
+    });
+    expect(out).toMatchObject({ kind: "done", result: { ok: true, status: 204 } });
+    expect(routes(s)).toEqual([APP, ME, "POST /api/auth/stepup/password", APP]);
   });
 });
 
-// One answer's error body is read through the refusal hook once: by the client for its own
-// calls, by settle for an app's own call, and never again by withStepUp.
+// One answer's error body is read through the refusal hook once, where it arrives: by the
+// client for its own calls and for an app's through request, and never again by withStepUp.
 describe("withStepUp: one refusal read per answer", () => {
-  const nested = (body: unknown): { code?: string; reason?: string } => {
+  const nested = (body: unknown): Refusal => {
     const e = isObject(body) && isObject(body["error"]) ? body["error"] : {};
-    return typeof e["code"] === "string" ? { code: e["code"] } : {};
+    return {
+      ...(typeof e["code"] === "string" ? { code: e["code"] } : {}),
+      ...(typeof e["reason"] === "string" ? { reason: e["reason"] } : {}),
+    };
   };
   const recentNested: Answer = {
     status: 403,
     body: { error: { code: "auth_recent_auth_required" } },
+  };
+  const fullNested: Answer = {
+    status: 403,
+    body: { error: { code: "auth_recent_auth_required", reason: "full_sign_in" } },
   };
   const cancelling = (prompt: StepUpPrompt): StepUpOptions => ({
     prompt,
@@ -504,27 +534,45 @@ describe("withStepUp: one refusal read per answer", () => {
     expect(read).toHaveBeenCalledOnce();
   });
 
-  it("reads an app's own nested refusal once, through settle, and steps up on it", async () => {
-    const read = vi.fn(nested);
-    const prompt = choose("cancel");
-    const s = fakeServer({ [ME]: me }, read);
-    const out = await withStepUp(
-      s.client,
-      () =>
-        Promise.resolve(
-          s.client.settle({
-            ok: false,
-            status: 403,
-            error: "Forbidden",
-            body: { error: { code: "auth_recent_auth_required" } },
-          }),
-        ),
-      cancelling(prompt),
-    );
-    expect(out).toEqual({ kind: "cancelled" });
-    expect(prompt).toHaveBeenCalledOnce();
-    expect(read).toHaveBeenCalledOnce();
-  });
+  const actions: readonly (readonly [
+    string,
+    string,
+    (c: AuthClient) => () => Promise<Settled<unknown>>,
+  ])[] = [
+    ["a client call", ACTION, (c) => () => c.revokeOtherSessions()],
+    ["an app's own PATCH", APP, appCall],
+  ];
+  for (const [what, route, action] of actions) {
+    it(`reads ${what}'s nested full_sign_in refusal once per answer, offers no code and retries once`, async () => {
+      const read = vi.fn(nested);
+      const prompt = choose("password");
+      const s = fakeServer(
+        { [route]: fullNested, [ME]: me, "POST /api/auth/stepup/password": noContent },
+        read,
+      );
+      const out = await withStepUp(s.client, action(s.client), {
+        prompt,
+        password: () => Promise.resolve("hunter22"),
+        code: () => Promise.resolve(null),
+      });
+      expect(out).toMatchObject({
+        kind: "done",
+        result: {
+          ok: false,
+          status: 403,
+          code: "auth_recent_auth_required",
+          reason: "full_sign_in",
+        },
+      });
+      expect(prompt).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
+        "password",
+        "passkey",
+        "oidc",
+      ]);
+      expect(routes(s)).toEqual([route, ME, "POST /api/auth/stepup/password", route]);
+      expect(read).toHaveBeenCalledTimes(2);
+    });
+  }
 
   it("reads a copy of a client call's refusal no second time", async () => {
     const read = vi.fn(nested);
@@ -556,27 +604,6 @@ describe("withStepUp: one refusal read per answer", () => {
     expect(other).not.toHaveBeenCalled();
   });
 
-  it("reads the retry's fresh refusal once more", async () => {
-    const read = vi.fn(nested);
-    const s = fakeServer(
-      {
-        [ACTION]: [recentNested, recentNested],
-        [ME]: me,
-        "POST /api/auth/stepup/password": noContent,
-      },
-      read,
-    );
-    const out = await run(s, {
-      prompt: choose("password"),
-      password: () => Promise.resolve("hunter22"),
-    });
-    expect(out).toMatchObject({
-      kind: "done",
-      result: { ok: false, status: 403, code: "auth_recent_auth_required" },
-    });
-    expect(read).toHaveBeenCalledTimes(2);
-  });
-
   it("calls no reader for a success or an answer with no error body", async () => {
     const read = vi.fn(nested);
     const s = fakeServer({ [ACTION]: [noContent, { status: 403 }] }, read);
@@ -585,14 +612,12 @@ describe("withStepUp: one refusal read per answer", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("takes only a settled result, and settle no client result", async () => {
-    const s = fakeServer({ [ACTION]: noContent, [ME]: me });
-    const raw = { ok: false, status: 403, error: "Forbidden" } as const;
-    // @ts-expect-error: an app's own result passes through settle first
+  it("takes only a settled result", async () => {
+    const s = fakeServer({ [ME]: me });
+    const raw: AuthResult<void> = { ok: false, status: 403, error: "Forbidden" };
+    // @ts-expect-error: an app's own call goes through request, which answers a Settled result
     await withStepUp(s.client, () => Promise.resolve(raw), cancelling(choose("cancel")));
-    // @ts-expect-error: a client call's result is settled already
-    s.client.settle(await s.client.revokeOtherSessions());
-    expect(s.client.settle(raw)).toEqual(raw);
+    expect(routes(s)).toEqual([]);
   });
 });
 

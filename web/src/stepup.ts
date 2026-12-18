@@ -1,7 +1,6 @@
-import type { AuthErr, AuthResult } from "./transport.js";
+import type { AuthErr } from "./transport.js";
 import type { AuthClient, Settled } from "./client.js";
 import { assign } from "./navigate.js";
-import { startOIDC } from "./oidc.js";
 import { stepUpWithPasskey } from "./webauthn.js";
 import type { StepUpOutcome } from "./webauthn.js";
 import { authCode, errorReason } from "./wire.js";
@@ -40,13 +39,24 @@ export interface StepUpOptions {
   readonly redirect?: string;
   /** Default location.assign. */
   readonly navigate?: (url: string) => void;
-  /** Ends a passkey step-up's prompt, as stepUpWithPasskey's does. */
+  /** Ends a passkey step-up's prompt until its finish is sent, as `PromptOptions` says. */
   readonly signal?: AbortSignal;
 }
 
+/** The client calls withStepUp makes, all an app's own client needs to give it. */
+export type StepUpClient = Pick<
+  AuthClient,
+  | "me"
+  | "stepUpPassword"
+  | "stepUpCode"
+  | "stepUpPasskeyBegin"
+  | "stepUpPasskeyFinish"
+  | "oidcStartStepUp"
+>;
+
 export type StepUpResult<T> =
   /** The action's own result, after at most one retry. */
-  | { readonly kind: "done"; readonly result: AuthResult<T> }
+  | { readonly kind: "done"; readonly result: Settled<T> }
   | { readonly kind: "cancelled" }
   | {
       readonly kind: "step-up-failed";
@@ -70,13 +80,13 @@ function defaultRedirect(): string {
 }
 
 /**
- * Runs action, one of c's calls or an app's own call passed through c.settle; on an
+ * Runs action, one of the client's calls or an app's own through its `request`; on an
  * auth_recent_auth_required refusal with no reason or the reason full_sign_in, asks prompt for a
  * method, re-authenticates and retries action once. Any other reason is returned as done. The
  * OIDC branch navigates away and never re-runs action. Keeps nothing in browser storage.
  */
 export async function withStepUp<T>(
-  c: AuthClient,
+  c: StepUpClient,
   action: () => Promise<Settled<T>>,
   o: StepUpOptions,
 ): Promise<StepUpResult<T>> {
@@ -135,7 +145,7 @@ export async function withStepUp<T>(
       }
     }
     case "oidc": {
-      const res = await startOIDC(c, "stepup", o.redirect ?? defaultRedirect());
+      const res = await c.oidcStartStepUp({ redirect: o.redirect ?? defaultRedirect() });
       if (!res.ok) {
         return { kind: "step-up-failed", error: res };
       }

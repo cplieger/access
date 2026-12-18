@@ -127,8 +127,8 @@ declare const settledMark: unique symbol;
 
 /**
  * A result whose error answer the client read through `refusal`, once: what each of its calls
- * returns, and what `settle` answers for an app's own call. The mark is in the type alone, so a
- * copy stays settled, `settle` refuses one, and `withStepUp` takes only a settled result.
+ * returns, `request` included. The mark is in the type alone, so a copy stays settled, and
+ * `withStepUp` takes only a settled result.
  */
 export type Settled<T> = AuthResult<T> & { readonly [settledMark]: true };
 
@@ -142,11 +142,21 @@ export interface AuthClient {
   readonly prefix: string;
   readonly oidcPrefix: string;
   /**
-   * The result of an app's own call through the same transport, read as the client reads its own
-   * calls: an error answer's code and reason come from `refusal`, so `authCode`, `authReason` and
-   * `withStepUp` read it as they read the client's. It takes no result the client returned.
+   * An app's own call: path resolves against the origin of `base`, with no prefix, through the
+   * transport and destination rule of every call, a redirect refused. Its error answer's code and
+   * reason come from `refusal`, so `authCode`, `authReason` and `withStepUp` read it as they read
+   * the client's. With a decoder, an empty 2xx answer's data is undefined.
    */
-  settle<T>(r: AuthResult<T> & { readonly [settledMark]?: never }): Settled<T>;
+  request<T>(
+    method: AuthMethod,
+    path: `/${string}`,
+    options: Omit<AuthRequestOptions<T>, "redirect"> & { readonly decoder: (body: unknown) => T },
+  ): Promise<Settled<T | undefined>>;
+  request(
+    method: AuthMethod,
+    path: `/${string}`,
+    options?: Omit<AuthRequestOptions<unknown>, "redirect">,
+  ): Promise<Settled<unknown>>;
   state(): Promise<Settled<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
   setupPassword(r: SetupPasswordRequest): Promise<Settled<SignInOutcome>>;
@@ -244,9 +254,7 @@ export interface AuthClient {
   removeTOTP(proof?: SecondFactorProof, o?: RemovalOptions): Promise<Settled<void>>;
   /** Under recent sign-in and HTTPS, with a current code or passkey: the new code, shown once. */
   regenerateRecoveryCode(proof: SecondFactorProof): Promise<Settled<RecoveryCodeResponse>>;
-  stepUpPasskeyBegin(): Promise<
-    AuthResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>
-  >;
+  stepUpPasskeyBegin(): Promise<Settled<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   stepUpPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
@@ -386,10 +394,10 @@ function secureOrigin(u: URL): boolean {
   );
 }
 
-// One destination rule for every call, state() included: to a secure origin, and to the page's
-// own origin where a page exists. The transport may add a credential to any call, so nothing is
-// sent elsewhere.
-function localRefusal(u: URL): AuthErr | undefined {
+// One destination rule for every call, state() and request included: to a secure origin, to the
+// origin of base, and to the page's own origin where a page exists. The transport may add a
+// credential to any call, so nothing is sent elsewhere.
+function localRefusal(u: URL, root: URL): AuthErr | undefined {
   if (!secureOrigin(u)) {
     return {
       ok: false,
@@ -400,7 +408,7 @@ function localRefusal(u: URL): AuthErr | undefined {
     };
   }
   const page = (globalThis as { readonly location?: Location }).location;
-  if (page !== undefined && u.origin !== page.origin) {
+  if (u.origin !== root.origin || (page !== undefined && u.origin !== page.origin)) {
     return {
       ok: false,
       status: 0,
@@ -449,7 +457,7 @@ const num = (n: number | undefined): string | undefined =>
 export function createAuthClient(opts: AuthClientOptions): AuthClient {
   const { fetch: transport, prefix, oidcPrefix } = opts;
   const read = opts.refusal ?? topLevel;
-  const settleOwn = <T>(r: AuthResult<T>): Settled<T> => (r.ok ? r : settle(r, read)) as Settled<T>;
+  const settled = <T>(r: AuthResult<T>): Settled<T> => (r.ok ? r : settle(r, read)) as Settled<T>;
   const page = (globalThis as { readonly location?: Location }).location;
   const base = opts.base ?? page?.href;
   if (base === undefined) {
@@ -465,11 +473,28 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     o: AuthRequestOptions<T>,
   ): Promise<Settled<T>> {
     const url = new URL(path, root);
-    const refused = localRefusal(url);
+    const refused = localRefusal(url, root);
     if (refused !== undefined) {
       return unsent(refused);
     }
-    return settleOwn(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
+    return settled(await transport.requestRaw<T>(method, url.href, { ...o, redirect: "error" }));
+  }
+  function request<T>(
+    method: AuthMethod,
+    path: `/${string}`,
+    o: Omit<AuthRequestOptions<T>, "redirect"> & { readonly decoder: (body: unknown) => T },
+  ): Promise<Settled<T | undefined>>;
+  function request(
+    method: AuthMethod,
+    path: `/${string}`,
+    o?: Omit<AuthRequestOptions<unknown>, "redirect">,
+  ): Promise<Settled<unknown>>;
+  function request(
+    method: AuthMethod,
+    path: `/${string}`,
+    o: Omit<AuthRequestOptions<unknown>, "redirect"> = {},
+  ): Promise<Settled<unknown>> {
+    return send(method, path, o);
   }
   function json<T>(
     method: AuthMethod,
@@ -508,7 +533,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   return {
     prefix,
     oidcPrefix,
-    settle: settleOwn,
+    request,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),

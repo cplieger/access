@@ -290,16 +290,21 @@ function rkOf(results: AuthenticationExtensionsClientOutputs): boolean | undefin
 /** Why create sent no finish. */
 type Unmade = Exclude<RegisterOutcome, { kind: "registered" | "not-discoverable" }>;
 
-/** What every function that opens a passkey prompt takes: signal ends the prompt. */
+/**
+ * What every function that opens a passkey prompt takes. An aborted signal ends the prompt and
+ * answers cancelled with no finish sent, up to the moment the finish is handed to the client.
+ * Once sent, the finish's answer is awaited whatever the signal, since the server may already
+ * have signed the person in or issued a recovery code.
+ */
 export interface PromptOptions {
   readonly signal?: AbortSignal;
 }
 
-// An aborted signal sends no begin and no finish: create and get check it before the begin, once
-// the begin answers, when the prompt rejects, and right before the finish, after its last argument
-// is read, since a prompt aborted meanwhile may not have rejected, may reject with the signal's
-// own reason, or may abort while its credential or the begin's answer is read. A function, so a
-// later read is not narrowed to an earlier answer.
+// create and get read the signal before the begin, once the begin answers, when the prompt
+// rejects, and right before the finish, after its last argument is read, since a prompt aborted
+// meanwhile may not have rejected, may reject with the signal's own reason, or may abort while
+// its credential or the begin's answer is read. A function, so a later read is not narrowed to an
+// earlier answer.
 function aborted(o?: PromptOptions): boolean {
   return o?.signal?.aborted === true;
 }
@@ -368,15 +373,14 @@ async function get<R>(
     return { kind: "failed", error: res };
   }
   const json = res.data.public_key;
-  const request: CredentialRequestOptions = {
-    publicKey: toRequestOptions(json),
-    ...(o?.mediation === undefined ? {} : { mediation: o.mediation }),
-    ...(o?.signal === undefined ? {} : { signal: o.signal }),
-  };
   let body: AssertionJSON;
   let id: string;
   try {
-    const cred = await credentials()?.get(request);
+    const cred = await credentials()?.get({
+      publicKey: toRequestOptions(json),
+      ...(o?.mediation === undefined ? {} : { mediation: o.mediation }),
+      ...(o?.signal === undefined ? {} : { signal: o.signal }),
+    });
     if (cred === null || cred === undefined) {
       return { kind: "cancelled" };
     }
@@ -573,7 +577,10 @@ export async function signUpWithPasskey(
 }
 
 /** Re-authenticates the signed-in user with a passkey for a recent-sign-in check. */
-export async function stepUpWithPasskey(c: AuthClient, o?: PromptOptions): Promise<StepUpOutcome> {
+export async function stepUpWithPasskey(
+  c: Pick<AuthClient, "stepUpPasskeyBegin" | "stepUpPasskeyFinish">,
+  o?: PromptOptions,
+): Promise<StepUpOutcome> {
   const got = await get(
     () => c.stepUpPasskeyBegin(),
     (id, json) => c.stepUpPasskeyFinish(id, json),

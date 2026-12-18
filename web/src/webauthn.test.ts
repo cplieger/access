@@ -974,6 +974,95 @@ describe("every passkey prompt takes a signal", () => {
   }
 });
 
+// The prompt's signal governs a ceremony until its finish is handed to the client; the finish
+// is then awaited whatever the signal, since the server may already have signed the person in
+// or issued a recovery code (Fetch standard, aborting a fetch).
+describe("a finish handed to the client", () => {
+  it("answers the registration and its recovery code when the signal aborts before it is sent", async () => {
+    bareplatform();
+    credentialsCreate(attests);
+    const abort = new AbortController();
+    const s = fakeServer(
+      {
+        "POST /api/auth/passkeys/begin": creation,
+        "POST /api/auth/passkeys/finish": ok("PasskeyRegisteredResponse"),
+      },
+      undefined,
+      {
+        prepareHeaders: (h) => {
+          if (h.has("X-Auth-Ceremony")) {
+            abort.abort();
+          }
+          return Promise.resolve(h);
+        },
+      },
+    );
+    const answer = fixture("PasskeyRegisteredResponse") as {
+      passkey: unknown;
+      recovery_code: string;
+    };
+    expect(await registerPasskey(s.client, undefined, { signal: abort.signal })).toEqual({
+      kind: "registered",
+      passkey: answer.passkey,
+      recovery_code: answer.recovery_code,
+    });
+    expect(abort.signal.aborted).toBe(true);
+    expect(s.sent.map((x) => x.route)).toEqual([
+      "POST /api/auth/passkeys/begin",
+      "POST /api/auth/passkeys/finish",
+    ]);
+  });
+
+  it("answers the sign-in when the signal aborts while the finish's answer is pending", async () => {
+    bareplatform();
+    credentialsGet(resolves);
+    const abort = new AbortController();
+    const s = fakeServer(
+      {
+        "POST /api/auth/login/passkey/begin": request,
+        "POST /api/auth/login/passkey/finish": ok("SignedInResponse"),
+      },
+      undefined,
+      {
+        answer: (route) =>
+          route === "POST /api/auth/login/passkey/finish"
+            ? new Promise((resolve) => {
+                abort.abort();
+                setTimeout(resolve, 0);
+              })
+            : undefined,
+      },
+    );
+    expect(await signInWithPasskey(s.client, { signal: abort.signal })).toEqual({
+      kind: "signed-in",
+      result: fixture("SignedInResponse"),
+    });
+    expect(abort.signal.aborted).toBe(true);
+  });
+
+  // WebAuthn Level 3's parseCreationOptionsFromJSON and parseRequestOptionsFromJSON throw an
+  // EncodingError on a value they cannot decode, before any prompt opens.
+  for (const [leg, parser, run] of [
+    ["get", "parseRequestOptionsFromJSON", (c: AuthClient) => signInWithPasskey(c)],
+    ["create", "parseCreationOptionsFromJSON", (c: AuthClient) => registerPasskey(c)],
+  ] as const) {
+    it(`answers ${leg} options the browser cannot read as failed, with no prompt and no finish`, async () => {
+      bareplatform({
+        [parser]: () => {
+          throw new DOMException("the options are malformed", "EncodingError");
+        },
+      });
+      const ask = leg === "get" ? credentialsGet(resolves) : credentialsCreate(attests);
+      const begin =
+        leg === "get" ? "POST /api/auth/login/passkey/begin" : "POST /api/auth/passkeys/begin";
+      const s = fakeServer({ [begin]: leg === "get" ? request : creation });
+      expect(await run(s.client)).toEqual({ kind: "failed", error: "EncodingError" });
+      expect(ask).not.toHaveBeenCalled();
+      expect(s.sent.map((x) => x.route)).toEqual([begin]);
+    });
+  }
+});
+
 // Chromium rejects a ceremony on a page with a certificate error with this NotAllowedError
 // (authentication_credentials_container.cc, CERTIFICATE_ERROR); WebAuthn names an origin
 // refusal SecurityError.

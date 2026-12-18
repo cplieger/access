@@ -19,7 +19,13 @@ export type { OIDCReturn } from "./oidc.js";
 export { storePasswordCredential } from "./password-credential.js";
 export { withStepUp } from "./stepup.js";
 export { looksLikeTemporaryPassword } from "./temporary-password.js";
-export type { StepUpMethod, StepUpOptions, StepUpPrompt, StepUpResult } from "./stepup.js";
+export type {
+  StepUpClient,
+  StepUpMethod,
+  StepUpOptions,
+  StepUpPrompt,
+  StepUpResult,
+} from "./stepup.js";
 export {
   loginSecondPasskey,
   loginSetPasskey,
