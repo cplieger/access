@@ -64,6 +64,40 @@ func (s *Service) ceremonyTicket(ctx context.Context, r *opRules, ceremonyID str
 	return cer, entry, found, release, nil
 }
 
+// passkeyBegin is the shared head of the pending passkey begins, after their
+// ticket check. A relying party unwired, or rules that no longer allow the
+// ticket's user passkeys (read through the Store), is ErrPasskeysUnavailable.
+func (s *Service) passkeyBegin(ctx context.Context, r *opRules, c Client, ticket access.Secret, entry *pending) (wiring.PasskeyOps, *access.User, []access.PasskeyCredential, error) { //nolint:gocritic // hugeParam: the request's Client
+	set, on := r.passkeyOps()
+	if !on {
+		return set, nil, nil, ErrPasskeysUnavailable
+	}
+	if _, err := s.requestLimit(c)(); err != nil {
+		return set, nil, nil, err
+	}
+	u, err := s.beginUser(ctx, ticket, entry)
+	if err != nil {
+		return set, nil, nil, err
+	}
+	if !passkeysAllowed(ctx, s.store, r.Rules, set.ID, u) {
+		return set, nil, nil, ErrPasskeysUnavailable
+	}
+	creds, err := s.storedPasskeys(ctx, u)
+	return set, u, creds, err
+}
+
+// passkeyHolderIn is u, the account a pending passkey finish's deciding
+// Update read or created, once the rules allow it passkeys through tx;
+// otherwise ErrPasskeysUnavailable, refused so the Update writes nothing.
+// err, or the nil u of a spent invite, which creates no account, comes back
+// as it is.
+func passkeyHolderIn(ctx context.Context, tx Tx, r Rules, rpID string, u *access.User, err error) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	if err != nil || u == nil || passkeysAllowed(ctx, tx, r, rpID, u) {
+		return u, err
+	}
+	return nil, refuse(ErrPasskeysUnavailable)
+}
+
 // byPassword reports whether v is an existing user's ticket a password
 // minted: neither a draft's nor a temporary password's, whose recovery
 // Rules.DisablePasswordLogin leaves open.
@@ -244,18 +278,7 @@ func (s *Service) SecondFactorPasskeyBegin(ctx context.Context, c Client, ticket
 	if !awaits(&entry, found, NextSecondFactor, access.MethodPasskey) {
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	set, on := r.passkeyOps()
-	if !on {
-		return PendingCeremony{}, ErrPasskeysUnavailable
-	}
-	if _, limitErr := s.requestLimit(c)(); limitErr != nil {
-		return PendingCeremony{}, limitErr
-	}
-	u, err := s.beginUser(ctx, ticket, &entry)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	creds, err := s.storedPasskeys(ctx, u)
+	set, u, creds, err := s.passkeyBegin(ctx, &r, c, ticket, &entry)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -312,7 +335,7 @@ func (s *Service) SecondFactorPasskeyFinish(ctx context.Context, c Client, cerem
 		},
 		in: func(tx Tx) (*access.User, error) {
 			u, userErr := s.ticketUserIn(ctx, tx, &entry)
-			if userErr != nil {
+			if u, userErr = passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr); userErr != nil {
 				return nil, userErr
 			}
 			if _, credErr := assertedIn(ctx, tx, &asserted, set.ID); credErr != nil {

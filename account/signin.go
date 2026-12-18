@@ -25,18 +25,14 @@ const (
 // Pending is a sign-in whose first factor verified and that needs Next.
 type Pending struct {
 	// Ticket lasts ten minutes, held by the client in memory and sent in a
-	// body only. A restart, the user's next password sign-in, SetPassword,
-	// RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
-	// deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC
-	// link, ApplySSO, MigrateSSO and SetOwner leaving the user's local
-	// methods dormant. Rules.DisablePasswordLogin ends a password's ticket
-	// at its next step, a role, owner or enabled-state change a temporary
-	// password's.
+	// body only. docs/configuration.md "Pending sign-ins" says what drops
+	// it and what each later step checks again in its own write.
 	Ticket access.Secret
 	Next   Next
-	// Methods are what Next accepts on this request's transport, the only
-	// one it finishes on, passkey only at an origin the relying party
-	// accepts.
+	// Methods are the offer for Next on this request's transport, the only
+	// one it finishes on: passkey only at an origin the relying party
+	// accepts. No later step accepts another method, and each passkey step
+	// also needs Rules.MethodUsable's yes as it stands then.
 	Methods   []access.Method
 	Recovered bool // a NextEnrol that completes a recovery
 }
@@ -232,29 +228,35 @@ func (s *Service) secondFactors(ctx context.Context, tx Tx, r opRules, u *access
 // SP 800-63B-4, saved recovery codes), so it is asked before any enrolment,
 // on every device.
 func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin, binding ratelimit.Binding) (entry *pending, refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
-	held, err := s.secondFactorHeld(ctx, tx, r, u)
-	if err != nil {
+	asks, err := s.asksSecondFactor(ctx, tx, r, u, page)
+	switch {
+	case err != nil:
 		return nil, nil, err
+	case !asks && !r.RequireSecondFactor:
+		return nil, nil, nil
 	}
 	next := NextSecondFactor
-	switch {
-	case held:
-	case r.RequireSecondFactor:
-		codes, codesErr := s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
-		if codesErr != nil {
-			return nil, nil, codesErr
-		}
-		if len(codes) == 0 {
-			next = NextEnrol
-		}
-	default:
-		return nil, nil, nil
+	if !asks {
+		next = NextEnrol
 	}
 	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, next, !binding.Trusted())
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
 	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding}}, nil, nil
+}
+
+// asksSecondFactor reports whether a password sign-in of u at page asks
+// for a second factor u holds, pendAt's NextSecondFactor: a held one
+// (secondFactorHeld), or under Rules.RequireSecondFactor any method the
+// app's set offers there, a saved recovery code included.
+func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+	held, err := s.secondFactorHeld(ctx, tx, r, u)
+	if err != nil || held || !r.RequireSecondFactor {
+		return held, err
+	}
+	codes, err := s.appMethods(ctx, tx, r, u, page, NextSecondFactor)
+	return len(codes) > 0, err
 }
 
 // mintTicket puts entry, a pending sign-in, in the cache and answers it, or

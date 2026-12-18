@@ -42,8 +42,8 @@ func (p SecondFactorProof) IsZero() bool { return p.code == "" && p.ceremony == 
 // ErrSecondFactorProofRequired before any count. A code is counted and
 // matched once, as StepUpCode's; under a TOTP that is not usable it is
 // ErrTOTPDisabled. An assertion needs a secure c and p and a challenge
-// freshCeremony accepts, and spends its ceremony. The caller's Update commits the result, an assertion's custody
-// update included, and settles it.
+// freshCeremony accepts, and spends its ceremony. The caller's Update
+// commits the result (proven.commit), and the caller settles it.
 func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	switch {
 	case proof.IsZero():
@@ -73,7 +73,10 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	if err != nil {
 		return proven{}, err
 	}
-	return proven{asserted: &a, rpID: set.ID}, nil
+	allowed := func(ctx context.Context, tx Tx, u *access.User) bool {
+		return passkeysAllowed(ctx, tx, r.Rules, set.ID, u)
+	}
+	return proven{asserted: &a, allowed: allowed, rpID: set.ID}, nil
 }
 
 // verifyCode counts and matches raw, input field, against u's record for a
@@ -107,10 +110,11 @@ func settling(ctx context.Context) (context.Context, context.CancelFunc) {
 // session, and settles it by that change's result.
 func (s *Service) commitProof(ctx context.Context, o origin, p access.Principal, pr *proven) error { //nolint:gocritic // hugeParam: the change's one origin and the Principal Authenticate returned
 	err := s.change(ctx, o, func(tx Tx, j *journal) error {
-		if _, _, liveErr := s.ownSessionIn(ctx, tx, p); liveErr != nil {
+		u, _, liveErr := s.ownSessionIn(ctx, tx, p)
+		if liveErr != nil {
 			return liveErr
 		}
-		return pr.commit(ctx, s, tx, j, p)
+		return pr.commit(ctx, s, tx, j, p, u)
 	})
 	pr.settle(err)
 	return err

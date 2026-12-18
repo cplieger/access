@@ -172,18 +172,7 @@ func (s *Service) SetCredentialPasskeyBegin(ctx context.Context, c Client, ticke
 	case !slices.Contains(entry.ticket.methods, access.MethodPasskey):
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	set, on := r.passkeyOps()
-	if !on {
-		return PendingCeremony{}, ErrPasskeysUnavailable
-	}
-	if _, limitErr := s.requestLimit(c)(); limitErr != nil {
-		return PendingCeremony{}, limitErr
-	}
-	u, err := s.beginUser(ctx, ticket, &entry)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	creds, err := s.storedPasskeys(ctx, u)
+	set, u, creds, err := s.passkeyBegin(ctx, &r, c, ticket, &entry)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -233,7 +222,10 @@ func (s *Service) SetCredentialPasskeyFinish(ctx context.Context, c Client, cere
 			cred, regErr = set.FinishRegistration(&cer.user, cer.ceremony, body, s.now())
 			return regErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.ticketUserIn(ctx, tx, &entry) },
+		in: func(tx Tx) (*access.User, error) {
+			u, userErr := s.ticketUserIn(ctx, tx, &entry)
+			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, userErr)
+		},
 		bind: func(tx Tx, j *journal, u *access.User, _ *access.Session) error {
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
 				return spendErr

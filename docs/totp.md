@@ -73,7 +73,7 @@ A passkey-only user gets no recovery code, since no step accepts one without a p
 
 ## The admin's reset
 
-`ResetSecondFactor` is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions and pending sign-ins, clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
+`ResetSecondFactor` is for a lost phone whose passkeys are still the user's. It deletes the user's TOTP record and recovery code, ends their sessions, drops their pending sign-ins ([Pending sign-ins](configuration.md#pending-sign-ins) says what a drop leaves), clears both locks and appends `second_factor_reset`. The password, passkeys and API keys stay.
 
 - It runs only for an `account.OutOfBand` caller, such as your admin socket. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`, because erasing a factor over HTTP removes its holder's protection without their proof. No HTTP route serves it.
 - Your `Policy` still decides `OpResetSecondFactor` for the out-of-band caller, and the user that caller names may be an owner.
@@ -92,7 +92,7 @@ The secret is 16 characters of Crockford's base32, shown as `XXXX-XXXX-XXXX-XXXX
 
 - It runs only for an `account.OutOfBand` caller, such as your admin socket, which crosses no network. Any other actor, an admin session or a key with `ManageUsersScope` included, is refused with a `*PolicyError` whose reason is `out_of_band_only` before anything is read, whatever your `Policy`: an admin over HTTP never chooses, issues or receives another user's credential. No HTTP route serves it.
 - Your `Policy` still decides `OpSetTemporaryPassword` for the out-of-band caller, and the user that caller names may be an owner.
-- Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, and ends their sessions, pending sign-ins and the locks of what it clears. `KeepKeys` keeps the keys, and `RevokePasskeys` also deletes the passkeys.
+- Issuing replaces any earlier temporary password, clears the user's password, TOTP and recovery code, deletes their API keys and the links those keys issued, ends their sessions and the locks of what it clears, and drops their pending sign-ins. `KeepKeys` keeps the keys, and `RevokePasskeys` also deletes the passkeys.
 - Under `account.SSOOnly`, an unlinked account other than an owner's keeps its password, TOTP and recovery code, which are dormant, with any lock they hold. So does a disabled owner, which the mode does not count as an owner. Such a temporary password is marked dormant, and its one use is the admin link ([Identity and single sign-on](identity.md#linking-with-an-admins-consent)): password sign-in answers it as a wrong password. A change that brings the account's local methods back withdraws it in the same transaction and logs `temporary_password_withdrawn`: re-enabling the account, `SetOwner` making it an owner, and `ApplySSO` or `MigrateSSO` loosening the mode.
 - Under `SSOForLinked` and `SSOOnly`, a linked account other than an owner's is refused with `account.ErrSSOLinked`, which matches `ErrSSOOnly`, because it signs in only by single sign-on. For an identity that changed hands, use `AdminRelinkOIDC` ([Unlinking](identity.md#unlinking)).
 

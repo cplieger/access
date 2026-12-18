@@ -520,7 +520,7 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if heldNow, heldErr := s.secondFactorHeld(ctx, tx, r, cur); heldErr != nil || heldNow && !held {
 		return cmp.Or(heldErr, refuse(ErrSecondFactorProofRequired))
 	}
-	if commitErr := pr.commit(ctx, s, tx, j, p); commitErr != nil {
+	if commitErr := pr.commit(ctx, s, tx, j, p, cur); commitErr != nil {
 		return commitErr
 	}
 	if delErr := tx.DeletePasskey(ctx, access.PasskeyRef{ID: gone.passkeyID, UserID: cur.ID}); delErr != nil {
