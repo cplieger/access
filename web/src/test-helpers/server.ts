@@ -15,6 +15,8 @@ interface Sent {
   readonly route: string;
   readonly headers: Headers;
   readonly body: unknown;
+  /** The signal the transport handed fetch, which aborts only what that request's caller ended. */
+  readonly signal: AbortSignal | undefined;
 }
 
 /** Ways a test holds a request inside the transport. */
@@ -58,6 +60,7 @@ export function fakeServer(
       route: `${method} ${url.pathname}${url.search}`,
       headers: new Headers(init?.headers),
       body: typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw,
+      signal: init?.signal ?? undefined,
     });
     const key = `${method} ${url.pathname}`;
     await holds?.answer?.(key);
