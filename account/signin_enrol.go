@@ -226,7 +226,7 @@ func (s *Service) PendingTOTPBegin(ctx context.Context, c Client, ticket access.
 // it, its step spent, completing ticket's sign-in as a MethodPassword session,
 // a registration draft under RegistrationApproval as Waiting, or a temporary
 // password's replacement as CredentialSet. The result includes a recovery
-// code when one is issued, and a malformed or wrong code is counted nowhere.
+// code when one is issued.
 // docs/configuration.md "Pending sign-ins" says what each answer leaves of
 // the ticket.
 func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access.Secret, code string) (EnrolmentResult, error) { //nolint:gocritic // hugeParam: the request's Client, read once
