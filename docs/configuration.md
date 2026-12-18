@@ -285,7 +285,7 @@ Each step's answer decides what is left of its ticket, of the ticket's passkey c
 
 | Step | Condition and answer | Ticket after | Passkey ceremony after | TOTP enrolment after |
 | --- | --- | --- | --- | --- |
-| Every step | A plain request (`access.ErrHTTPSRequired`), a closed service (`ErrServiceClosed`), or a request that ends while another step of the ticket runs (the context's error) | kept | kept | kept |
+| Every step | A plain request (`access.ErrHTTPSRequired`), or a request that ends while another step of the ticket runs (the context's error) | kept | kept | kept |
 | Every step | `DisablePasswordLogin` is on and a password minted the ticket: `access.ErrTokenInvalid`. A temporary password's ticket and a draft go on | ended | ended | ended |
 | Every step that names its ticket | No live ticket, a ticket at another step, or a method the ticket does not list: `access.ErrTokenInvalid`. TOTP off: `ErrTOTPDisabled` for `SignInWithCode` and the TOTP enrolment. Password sign-in off or not listed: `ErrPasswordLoginDisabled` for `SetCredentialPassword` | kept | kept | kept |
 | The three passkey finishes | The ceremony is unknown, spent, expired, ended with its ticket, begun for another step, or replaced by a new begin while the finish waited: `access.ErrCeremonyInvalid`, with the body unread | kept | kept | kept |
@@ -293,12 +293,12 @@ Each step's answer decides what is left of its ticket, of the ticket's passkey c
 | The four begins | Passkeys are off (`ErrPasskeysUnavailable`), the IP request limit (`rate_limited`), a store error, a page origin the relying party refuses, or for `SecondFactorPasskeyBegin` no passkey under the current relying party ID (`access.ErrTokenInvalid`) | kept | kept | kept |
 | The four begins | The ticket's user no longer signs in as step 1 verified: deleted, disabled, another password, local methods dormant, or a temporary password's recovery ended (`access.ErrTokenInvalid`). A draft skips this check | ended | ended | ended |
 | The four begins | Success | kept | replaced by a passkey begin, kept by `PendingTOTPBegin` | replaced by `PendingTOTPBegin`, kept by a passkey begin |
-| `SignInWithCode`, `SecondFactorPasskeyFinish`, `SignInWithRecoveryCode` | The user changed as for the begins, or the TOTP or recovery code the step checks was replaced or removed since step 1: `access.ErrTokenInvalid` | ended | ended | ended |
-| `SignInWithCode`, `SecondFactorPasskeyFinish`, `SignInWithRecoveryCode` | A malformed, wrong, reused or locked code, a refused assertion, `rate_limited`, a hash or store error, or a recovery code that matches while no method is left to enrol (`ErrNoUsableMethod`) | kept | kept, spent by `SecondFactorPasskeyFinish` | kept |
-| `SignInWithCode`, `SecondFactorPasskeyFinish`, `SignInWithRecoveryCode` | The ticket's first refused code or assertion journals `second_factor_failed`. When that entry fails to write, the step answers the store's error and the next refusal journals it | kept | kept, spent by `SecondFactorPasskeyFinish` | kept |
-| `SignInWithCode`, `SecondFactorPasskeyFinish` | Success | ended, as is any newer ticket of the user | ended | ended |
-| `SignInWithRecoveryCode` | The code matches and a method is left to enrol: a recovered `NextEnrol` ticket | replaced | ended | ended |
-| `SignInWithRecoveryCode`, `SetCredentialPassword` under `RequireSecondFactor` | The ticket ended while the step ran, so no replacement takes its place: `access.ErrTokenInvalid` | ended, a newer ticket kept | ended | ended |
+| `SignInWithCode`, `SecondFactorPasskeyFinish`, `SignInWithRecoveryCode` | The user changed as for the begins, the TOTP or recovery code the step checks was removed since step 1, or the TOTP was replaced while the step ran: `access.ErrTokenInvalid` | ended | ended | none |
+| `SignInWithCode`, `SecondFactorPasskeyFinish`, `SignInWithRecoveryCode` | A malformed, wrong, reused or locked code, a refused assertion, `rate_limited`, a hash or store error, or a recovery code that matches while no method is left to enrol (`ErrNoUsableMethod`) | kept | kept, spent by `SecondFactorPasskeyFinish` | none |
+| `SignInWithCode`, `SecondFactorPasskeyFinish`, `SignInWithRecoveryCode` | The ticket's first refused code or assertion journals `second_factor_failed`. When that entry fails to write, the step answers the store's error and the next refusal journals it | kept | kept, spent by `SecondFactorPasskeyFinish` | none |
+| `SignInWithCode`, `SecondFactorPasskeyFinish` | Success | ended, as is any newer ticket of the user | ended | none |
+| `SignInWithRecoveryCode` | The code matches and a method is left to enrol: a recovered `NextEnrol` ticket | replaced | ended | none |
+| `SignInWithRecoveryCode`, `SetCredentialPassword` under `RequireSecondFactor` | The ticket ended while the step ran, so no replacement takes its place: `access.ErrTokenInvalid` | ended, a newer ticket kept | ended | none |
 | `PendingTOTPFinish` | No `PendingTOTPBegin` drew a secret: `access.ErrTokenInvalid` | kept | kept | none |
 | `PendingTOTPFinish` | The IP request limit (`rate_limited`), or a malformed or wrong code | kept | kept | kept |
 | `PendingTOTPFinish`, `PendingPasskeyFinish` | The account the ticket signs in or creates can no longer be: the user changed as for the begins, a TOTP bound since, a spent invite or one whose name an account took (`access.ErrTokenInvalid`), a setup completed since (`ErrSetupComplete`), a registration's name taken (`ErrUsernameTaken`), or registration turned off (`ErrRegistrationClosed`) | ended | ended | ended |
