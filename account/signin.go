@@ -251,10 +251,11 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding, page: page}}, nil, nil
 }
 
-// asksSecondFactor reports whether a password sign-in of u at page asks
-// for a second factor u holds, pendAt's NextSecondFactor: a held one
-// (secondFactorHeld), or under Rules.RequireSecondFactor any method the
-// app's set offers there, a saved recovery code included.
+// asksSecondFactor reports whether a password sign-in of u at page takes
+// pendAt's NextSecondFactor branch: u holds a second factor
+// (secondFactorHeld), or, under Rules.RequireSecondFactor, the app's set
+// offers a second step there, a saved recovery code included. It decides
+// the branch only: ticketMethods can still refuse the offer.
 func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil || held || !r.RequireSecondFactor {
