@@ -8,8 +8,8 @@ import (
 )
 
 // ResetSecondFactor deletes userID's TOTP record and recovery code, with
-// their failure records, sessions and pending sign-ins, for an out-of-band
-// actor only (out_of_band_only before any store call), under
+// their failure records and sessions, and drops the pending sign-ins, for
+// an out-of-band actor only (out_of_band_only before any store call), under
 // OpResetSecondFactor; the password, passkeys and keys stay. A Policy
 // refusal answers before existence, a missing user or one holding neither
 // record is ErrNotFound, and an owner it would leave without the

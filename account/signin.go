@@ -25,13 +25,8 @@ const (
 // Pending is a sign-in whose first factor verified and that needs Next.
 type Pending struct {
 	// Ticket lasts ten minutes, held by the client in memory and sent in a
-	// body only. A restart, the user's next password sign-in, SetPassword,
-	// RemovePassword, ResetSecondFactor, SetTemporaryPassword, disabling,
-	// deleting, AdminUnlinkOIDC and AdminRelinkOIDC drop it, as do an OIDC
-	// link, ApplySSO, MigrateSSO and SetOwner leaving the user's local
-	// methods dormant. Rules.DisablePasswordLogin ends a password's ticket
-	// at its next step, a role, owner or enabled-state change a temporary
-	// password's.
+	// body only. docs/configuration.md "Pending sign-ins" says what drops
+	// it and what each later step checks again in its own write.
 	Ticket access.Secret
 	Next   Next
 	// Methods are the offer for Next on this request's transport, the only

@@ -257,6 +257,26 @@ func TestTicketFate(t *testing.T) {
 			out, err := w.f.svc.SignInWithRecoveryCode(t.Context(), w.c, w.ticket, knownRecoveryShown)
 			return stepped{err: err, ticket: recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket}
 		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
+		{"user_disabled_between_the_recovery_count_and_clear", secondFactor, func(t *testing.T, w *fateWorld) stepped {
+			disable := func() { w.disable(t) }
+			w.counted.Store(&disable)
+			_, err := w.f.svc.SignInWithRecoveryCode(t.Context(), w.c, w.ticket, knownRecoveryShown)
+			ref := account.FailureRef{Name: account.FailureName(w.f.svc, "alice"), Method: access.MethodRecoveryCode}
+			if rec, found, readErr := w.f.mem.AuthFailure(t.Context(), ref); readErr != nil || !found || rec.Count != 1 {
+				t.Errorf("the recovery code's failure record = %+v, %t, %v; want the count's one failure kept", rec, found, readErr)
+			}
+			return stepped{err: err}
+		}, plainly(access.ErrTokenInvalid), fate{ticket: "ended", ceremony: "ended", totp: "none"}},
+		{"passkeys_refused_between_the_recovery_count_and_clear", secondFactor, func(t *testing.T, w *fateWorld) stepped {
+			var withdrawn atomic.Bool
+			defer w.refusing(func(_ context.Context, _ account.Tx, _ *access.User, m access.Method) bool {
+				return m != access.MethodPasskey || !withdrawn.Load()
+			})()
+			withdraw := func() { withdrawn.Store(true) }
+			w.counted.Store(&withdraw)
+			out, err := w.f.svc.SignInWithRecoveryCode(t.Context(), w.c, w.ticket, knownRecoveryShown)
+			return stepped{err: err, ticket: recovered(t, out, err, access.MethodTOTP).Ticket}
+		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
 		{"ticket_ended_while_the_recovery_ran", secondFactor, func(t *testing.T, w *fateWorld) stepped {
 			w.signInMeanwhile(t)
 			_, err := w.f.svc.SignInWithRecoveryCode(t.Context(), w.c, w.ticket, knownRecoveryShown)
@@ -274,6 +294,16 @@ func TestTicketFate(t *testing.T) {
 			storeTOTP(t, w.f.mem, w.alice)
 			return w.totpFinish(t, w.c, w.secret)
 		}, is(access.ErrTokenInvalid), end},
+		{"second_factor_bound_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			storeTOTP(t, w.f.mem, w.alice)
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			w.requirePasskeys(t, 0)
+			return stepped{err: err}
+		}, plainly(access.ErrTokenInvalid), end},
+		{"passkey_bound_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			w.f.enrol(t, w.alice, accesstest.NewPasskeyDevice(t))
+			return w.totpFinish(t, w.c, w.secret)
+		}, plainly(access.ErrTokenInvalid), end},
 		{"passkey_already_registered", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			w.heldByAnother(t)
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
