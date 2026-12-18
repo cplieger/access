@@ -67,15 +67,42 @@ func TestPendingCache(t *testing.T) {
 	})
 	t.Run("a_ticket_is_never_taken", func(t *testing.T) {
 		t.Parallel()
-		c := account.NewPendingCache(10)
-		ticket := mustPut(t, c, account.PurposeSignIn, user(1), t0)
-		for _, purpose := range []account.PendingPurpose{account.PurposeSignIn, account.PurposeSecondFactor} {
-			if _, ok := c.Take(ticket, purpose, t0); ok {
-				t.Errorf("Take of a pending sign-in as purpose %d succeeded", purpose)
-			}
+		tickets := map[string]struct {
+			kind, ceremony account.PendingPurpose
+			put            func(c account.PendingCache) string
+		}{
+			"sign_in": {account.PurposeSignIn, account.PurposeSecondFactor, func(c account.PendingCache) string {
+				return mustPut(t, c, account.PurposeSignIn, user(1), t0)
+			}},
+			"draft": {account.PurposeDraft, account.PurposeEnrolPasskey, func(c account.PendingCache) string {
+				id, err := c.PutToken(account.PurposeDraft, access.NewHash("invite"), t0)
+				if err != nil {
+					t.Fatalf("PutToken = %v", err)
+				}
+				return id
+			}},
+			"registration_draft": {account.PurposeRegistrationDraft, account.PurposeEnrolPasskey, func(c account.PendingCache) string {
+				return mustPut(t, c, account.PurposeRegistrationDraft, user(1), t0)
+			}},
 		}
-		if !c.Peek(ticket, account.PurposeSignIn, t0) {
-			t.Error("a refused Take removed the pending sign-in")
+		for name, tc := range tickets {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				c := account.NewPendingCache(10)
+				ticket := tc.put(c)
+				ceremony, ok := c.PutOnTicket(ticket, tc.ceremony, user(1), t0)
+				if !ok {
+					t.Fatal("PutOnTicket refused a live ticket")
+				}
+				for _, purpose := range []account.PendingPurpose{tc.kind, tc.ceremony} {
+					if _, ok := c.Take(ticket, purpose, t0); ok {
+						t.Errorf("Take of the ticket as purpose %d succeeded", purpose)
+					}
+				}
+				if !c.Peek(ticket, tc.kind, t0) || !c.Peek(ceremony, tc.ceremony, t0) {
+					t.Error("a refused Take of the ticket removed it or its ceremony")
+				}
+			})
 		}
 	})
 	t.Run("expiry_at_take", func(t *testing.T) {

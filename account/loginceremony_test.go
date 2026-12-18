@@ -332,6 +332,39 @@ func TestSealedLoginCeremony(t *testing.T) {
 			t.Errorf("the refused ceremony finished again when alice's key went = %+v, %v; want alice signed in", out.User, err)
 		}
 	})
+	t.Run("a_share_split_across_both_keys_frees_with_the_older", func(t *testing.T) {
+		t.Parallel()
+		p, at := frozenPK(t, nil)
+		alice, dev := passkeyHolder(t, p, "alice")
+		t0 := *at.Load()
+		if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
+			t.Fatalf("alice's sign-in under the first key = %v", err)
+		}
+		changed := t0.Add(access.PasskeyCeremonyTimeout + time.Second)
+		at.Store(&changed)
+		for i := range share - 1 {
+			if _, err := p.signIn(t.Context(), t, localClient, dev); err != nil {
+				t.Fatalf("alice's sign-in %d under the second key = %v", i+1, err)
+			}
+		}
+		begun := changed.Add(10 * time.Second)
+		at.Store(&begun)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
+		if err != nil {
+			t.Fatalf("PasskeyLoginBegin = %v", err)
+		}
+		retry := refusedFinish(t, p, pc, dev, t0.Add(keyLife).Sub(begun))
+		early := begun.Add(retry - time.Nanosecond)
+		at.Store(&early)
+		if _, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); !errors.Is(err, ratelimit.ErrRefused) {
+			t.Fatalf("the refused ceremony finished again just before the first key went = %v, want a *ratelimit.RefusedError", err)
+		}
+		retried := begun.Add(retry)
+		at.Store(&retried)
+		if out, err := p.svc.PasskeyLoginFinish(t.Context(), localClient, pc.ID, bytes.NewReader(dev.Assert(pc.Options))); err != nil || out.User == nil || out.User.ID != alice.ID {
+			t.Errorf("the refused ceremony finished again when the first key went with alice's one use = %+v, %v; want alice signed in", out.User, err)
+		}
+	})
 	t.Run("a_clock_step_back_cannot_revive_it", func(t *testing.T) {
 		t.Parallel()
 		p, at := frozenPK(t, nil)
@@ -406,7 +439,7 @@ func refusedFinish(t *testing.T, p *pkFixture, pc account.PendingCeremony, dev *
 type unreadBody struct{ t *testing.T }
 
 func (u unreadBody) Read([]byte) (int, error) {
-	u.t.Error("the finish read the body of a used ceremony")
+	u.t.Error("the finish read the body of a ceremony it must refuse")
 	return 0, io.EOF
 }
 

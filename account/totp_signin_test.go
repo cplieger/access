@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -447,67 +448,65 @@ func TestSignInWithCode(t *testing.T) {
 	}
 	// Gitea GHSA-gx3v-q759-g323: two parallel submissions of one code. The
 	// steps of one ticket run one at a time, so the two meet through two
-	// tickets: the first step already holds the ticket a second step 1
-	// replaces, and both have counted before either commits.
+	// tickets: the first step holds the ticket a second step 1 replaces.
+	// Both counts commit while the code's step is unspent, and the replay
+	// check then signs in exactly one (RFC 6238 section 5.2).
 	t.Run("parallel_steps_pass_once", func(t *testing.T) {
 		t.Parallel()
-		var (
-			mu           sync.Mutex
-			counted      int
-			firstCounted = make(chan struct{})
-			bothCounted  = make(chan struct{})
-			firstDone    = make(chan struct{})
-			secondDone   = make(chan struct{})
-		)
-		f := newSF(t, account.Rules{}, pwOptions{hooks: account.Hooks{CodeCounted: func(context.Context) {
-			mu.Lock()
-			counted++
-			n := counted
-			mu.Unlock()
-			switch n {
-			case 1:
-				close(firstCounted)
+		synctest.Test(t, func(t *testing.T) {
+			counted, release := make(chan struct{}, 2), make(chan struct{})
+			free := sync.OnceFunc(func() { close(release) })
+			defer free()
+			f := newSF(t, account.Rules{}, pwOptions{hooks: account.Hooks{CodeCounted: func(context.Context) {
+				counted <- struct{}{}
+				<-release
+			}}})
+			at := time.Now()
+			f.at.Store(&at)
+			u, first, secret := codeTicket(t, f, clientAt(1))
+			before, _, err := f.mem.TOTPByUserID(t.Context(), u.ID)
+			if err != nil {
+				t.Fatalf("TOTPByUserID = %v", err)
+			}
+			code := codeAt(secret, at)
+			errs := make([]error, 2)
+			var wg sync.WaitGroup
+			step := func(i int, ticket access.Secret) {
+				done := make(chan struct{})
+				wg.Go(func() {
+					defer close(done)
+					_, errs[i] = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
+				})
 				select {
-				case <-bothCounted:
-				case <-secondDone:
+				case <-counted:
+				case <-done:
+					t.Fatalf("step %d = %v before it counted the code", i+1, errs[i])
+				case <-time.After(time.Minute):
+					t.Fatalf("step %d never counted the code while the other step held its count", i+1)
 				}
-			case 2:
-				close(bothCounted)
 			}
-		}}})
-		_, first, secret := codeTicket(t, f, clientAt(1))
-		code := codeNow(secret)
-		errs := make([]error, 2)
-		var wg sync.WaitGroup
-		wg.Go(func() {
-			defer close(firstDone)
-			_, errs[0] = f.svc.SignInWithCode(t.Context(), clientAt(1), first, code)
-		})
-		select {
-		case <-firstCounted:
-		case <-firstDone:
-			t.Fatalf("the first step = %v before it counted the code", errs[0])
-		}
-		second := again(t, f, clientAt(1))
-		wg.Go(func() {
-			defer close(secondDone)
-			_, errs[1] = f.svc.SignInWithCode(t.Context(), clientAt(1), second, code)
-		})
-		wg.Wait()
-		if counted != 2 {
-			t.Fatalf("steps that counted the code before either committed = %d, want 2 (errors %v)", counted, errs)
-		}
-		ok := 0
-		for _, err := range errs {
-			if err == nil {
-				ok++
-			} else if codeReason(err) != account.ReasonCodeReused {
-				t.Errorf("the losing step = %v, want code_reused", err)
+			step(0, first)
+			step(1, again(t, f, clientAt(1)))
+			if rec, _ := totpFailures(t, f.mem, f.svc, "alice", false); rec.Count != 2 {
+				t.Errorf("TOTP failure count with both steps counted = %d, want 2 committed", rec.Count)
 			}
-		}
-		if ok != 1 {
-			t.Errorf("parallel code steps that signed in = %d, want exactly 1 (errors %v)", ok, errs)
-		}
+			if rec, _, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || rec.LastStep != before.LastStep {
+				t.Errorf("TOTP LastStep with both steps counted = %d, %v; want %d, unspent", rec.LastStep, err, before.LastStep)
+			}
+			free()
+			wg.Wait()
+			ok := 0
+			for _, err := range errs {
+				if err == nil {
+					ok++
+				} else if codeReason(err) != account.ReasonCodeReused {
+					t.Errorf("the losing step = %v, want code_reused", err)
+				}
+			}
+			if ok != 1 {
+				t.Errorf("parallel code steps that signed in = %d, want exactly 1 (errors %v)", ok, errs)
+			}
+		})
 	})
 	// Vikunja GHSA-fgfv-pv97-6cmj: the count commits before the match, so a
 	// success Update that rolls back leaves it.
