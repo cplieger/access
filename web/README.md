@@ -41,7 +41,7 @@ Each route path, `prefix` or `oidcPrefix` followed by the route's own path, reso
 
 Before sending any call, the client checks it in this order. Each refusal sends nothing and answers `{ ok: false, status: 0, sent: false }` with its code:
 
-1. A path that does not resolve against `base` answers `invalid`.
+1. A path that does not start with `/`, such as every route's under a `prefix` or `oidcPrefix` with no leading `/`, or one that does not resolve against `base`, answers `invalid`.
 2. The resolved URL must be `https:`, or `http:` on a loopback origin the browser treats as secure: the host `localhost`, an IPv4 literal in 127.0.0.0/8, or `[::1]`, in Node as in a browser. Any other URL answers `auth_https_required`, whatever its origin, a `file:` page's included.
 3. The URL's origin must be the origin of `base` and, where a page exists, the page's. Any other origin answers `auth_cross_origin`.
 4. A URL that carries a user name or password answers `invalid`.

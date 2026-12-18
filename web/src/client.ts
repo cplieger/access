@@ -457,8 +457,7 @@ function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
 }
 
 // The options a call hands the transport, each read by name, so one held on a prototype, such as
-// a class's decoder, is kept, and redirect "error" on every call. A body is sent as JSON.stringify
-// writes it, own fields only.
+// a class's decoder, is kept, and redirect "error" on every call.
 function byName<T>(o: Omit<AuthRequestOptions<T>, "redirect">): AuthRequestOptions<T> {
   const { body, headers, signal, decoder, ignoreBody } = o;
   return {
@@ -495,6 +494,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     path: string,
     o: Omit<AuthRequestOptions<T>, "redirect"> | null | undefined,
   ): Promise<Settled<T>> {
+    if (!path.startsWith("/")) {
+      return invalid("the path does not start with /");
+    }
     let url: URL;
     try {
       url = new URL(path, root);

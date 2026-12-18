@@ -770,6 +770,30 @@ describe("request", () => {
     expect(handed).toEqual([]);
   });
 
+  // A path without a leading / would resolve under base's own path.
+  it("sends nothing for a path that does not start with /", async () => {
+    const { client, handed } = recording(NO_CONTENT, "https://app.test/area/page");
+    expect(await client.request("GET", "app/items" as `/${string}`)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    const unrooted = createAuthClient({
+      fetch: { requestRaw: () => Promise.reject(new Error("sent")) },
+      base: "https://app.test/area/page",
+      prefix: "api/auth",
+      oidcPrefix: "api/auth/oidc",
+    });
+    expect(await unrooted.me()).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    expect(handed).toEqual([]);
+  });
+
   it("reads its error answer through refusal once", async () => {
     let reads = 0;
     const fetchFn = (): Promise<Response> =>

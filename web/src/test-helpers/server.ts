@@ -15,7 +15,7 @@ interface Sent {
   readonly route: string;
   readonly headers: Headers;
   readonly body: unknown;
-  /** The signal the transport handed fetch, which aborts only what that request's caller ended. */
+  /** The signal the transport handed fetch. */
   readonly signal: AbortSignal | undefined;
 }
 
