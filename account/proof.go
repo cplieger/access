@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/wiring"
 )
 
 // SecondFactorProof is a current second factor sent with a change that
@@ -73,10 +74,26 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	if err != nil {
 		return proven{}, err
 	}
-	allowed := func(ctx context.Context, tx Tx, u *access.User) bool {
-		return passkeysAllowed(ctx, tx, r.Rules, set.ID, u)
+	return proven{asserted: &a, rules: r.Rules, rpID: set.ID}, nil
+}
+
+// heldProof is what a verified proof proved, for a later write that must
+// find it still standing (proofStandsIn): the passkey assertion and the
+// relying party's ID it was verified under, or, for a code, the CreatedAt
+// of the TOTP record it matched, which a re-enrolment replaces and a rekey
+// keeps.
+type heldProof struct {
+	asserted *wiring.PasskeyAssertion
+	rpID     string
+	totp     time.Time
+}
+
+// held is what pr proved.
+func (pr *proven) held() *heldProof {
+	if pr.asserted != nil {
+		return &heldProof{asserted: pr.asserted, rpID: pr.rpID}
 	}
-	return proven{asserted: &a, allowed: allowed, rpID: set.ID}, nil
+	return &heldProof{totp: pr.match.record}
 }
 
 // verifyCode counts and matches raw, input field, against u's record for a
