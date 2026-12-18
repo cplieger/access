@@ -425,6 +425,10 @@ type refutedReason struct {
 	code                     access.Code
 }
 
+// totpFinishProofRefuted is why proven.commit's assertion arm never runs
+// for FinishTOTP.
+const totpFinishProofRefuted = "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm, with its rules check and its assertedIn refusal, cannot run there"
+
 // oidcConfigRefuted is why no validated configuration reaches Begin's
 // oidc.ErrConfigInvalid arm.
 const oidcConfigRefuted = "Begin's seal arm is ruled out by NewProvider's checkFlowFits, which seals the largest flow under a cookie Name of at most access.MaxCookieNameBytes, the cap CookieConfig.Validate enforces at access.New"
@@ -452,7 +456,8 @@ var refuted = []struct {
 	{route: "authLoginPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
-	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm and its assertedIn refusal cannot run there"},
+	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: totpFinishProofRefuted},
+	{route: "authTOTPFinish", code: access.CodePasskeysUnavailable, invariant: totpFinishProofRefuted},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
 	{route: "authSetupPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authInviteAcceptPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},

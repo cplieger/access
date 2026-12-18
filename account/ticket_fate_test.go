@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
@@ -29,15 +30,15 @@ type fateWorld struct {
 	ticket  access.Secret
 	pc      account.PendingCeremony
 	purpose account.PendingPurpose
+	dev     *accesstest.PasskeyDevice // the device respond answers with
 	respond func(account.PendingCeremony) []byte
-	secret  []byte        // the drawn TOTP secret; nil for none
-	stored  []byte        // alice's stored TOTP secret on the second-factor route
-	control access.Secret // bob's ticket; zero on a setup draft, beside which no account exists
-	rp      atomicRP      // Config.Passkeys' relying party; nil turns passkeys off
-	// meanwhile set makes the next counted code sign alice in again from
-	// another client, whose ticket newer holds.
-	meanwhile atomic.Bool
-	newer     atomic.Pointer[access.Secret]
+	secret  []byte                        // the drawn TOTP secret; nil for none
+	stored  []byte                        // alice's stored TOTP secret on the second-factor route
+	control access.Secret                 // bob's ticket; zero on a setup draft, beside which no account exists
+	invite  access.Hash                   // an invite draft's invite
+	rp      atomicRP                      // Config.Passkeys' relying party; nil turns passkeys off
+	newer   atomic.Pointer[access.Secret] // alice's ticket of signInMeanwhile
+	counted atomic.Pointer[func()]        // runs once, after the next code's count
 }
 
 // stepped is a step's answer, with the ticket, ceremony or secret it
@@ -110,11 +111,99 @@ func TestTicketFate(t *testing.T) {
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
 			return stepped{err: err}
 		}, is(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
+		{"passkeys_refused_since_the_begin", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeysInUpdate)()
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			w.requirePasskeys(t, 0)
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
+		{"passkeys_refused_for_the_user_as_the_finish_reads_it", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			u := storedUser(t, w.f.mem, w.alice.ID)
+			u.Role = access.RoleAdmin
+			if err := w.f.mem.UpdateUser(t.Context(), u); err != nil {
+				t.Fatalf("UpdateUser: %v", err)
+			}
+			defer w.refusing(refuseAdminPasskeys)()
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			w.requirePasskeys(t, 0)
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
+		{"passkeys_refused_since_the_second_factor_begin", secondFactor, func(t *testing.T, w *fateWorld) stepped {
+			before, sessions := w.signCount(t), len(sessionsOf(t, w.f.mem, w.alice.ID))
+			defer w.refusing(refusePasskeysInUpdate)()
+			_, err := w.f.svc.SecondFactorPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			if n := len(eventsOf(w.f.events, account.EventSecondFactorFailed)); n != 0 {
+				t.Errorf("second_factor_failed entries = %d, want none for a rules refusal", n)
+			}
+			if n := len(sessionsOf(t, w.f.mem, w.alice.ID)); n != sessions {
+				t.Errorf("alice's sessions = %d after %d, want no new one", n, sessions)
+			}
+			// WebAuthn L3 §7.2: a verified assertion's sign count is recorded.
+			if after := w.signCount(t); after <= before {
+				t.Errorf("the passkey's sign count = %d after %d, want the verified assertion's recorded", after, before)
+			}
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "none"}},
+		{"passkeys_refused_since_the_set_credential_begin", settingCredential, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeysInUpdate)()
+			_, err := w.f.svc.SetCredentialPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			w.requirePasskeys(t, 0)
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "none"}},
+		{"passkeys_refused_for_the_created_owner", func(t *testing.T) *fateWorld {
+			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes})
+		}, func(t *testing.T, w *fateWorld) stepped {
+			var asked atomic.Int64
+			defer w.refusing(func(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
+				if refusePasskeysInUpdate(ctx, tx, u, m) {
+					return true
+				}
+				asked.Store(u.ID)
+				return false
+			})()
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			if asked.Load() == 0 {
+				t.Error("the finish's write asked MethodUsable about no created account")
+			}
+			requireUsers(t, w, 0)
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
+		{"passkeys_refused_for_the_invited_account", invitingAdmin, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refuseAdminPasskeys)()
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			requireUsers(t, w, 1)
+			if !tokenLive(t, w.f.mem, w.invite) {
+				t.Error("the refused finish spent the invite")
+			}
+			return stepped{err: err}
+		}, plainly(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
 		{"passkeys_off_at_a_begin", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			defer w.passkeysOff()()
 			_, err := w.f.svc.PendingPasskeyBegin(t.Context(), w.c, w.ticket)
 			return stepped{err: err}
 		}, is(account.ErrPasskeysUnavailable), keep},
+		{"passkeys_refused_at_a_begin", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeys)()
+			_, err := w.f.svc.PendingPasskeyBegin(t.Context(), w.c, w.ticket)
+			return stepped{err: err}
+		}, is(account.ErrPasskeysUnavailable), keep},
+		{"passkeys_refused_at_the_second_factor_begin", secondFactor, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeys)()
+			_, err := w.f.svc.SecondFactorPasskeyBegin(t.Context(), w.c, w.ticket)
+			return stepped{err: err}
+		}, is(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
+		{"passkeys_refused_at_a_draft_begin", func(t *testing.T) *fateWorld {
+			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes})
+		}, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeys)()
+			_, err := w.f.svc.PendingPasskeyBegin(t.Context(), w.c, w.ticket)
+			return stepped{err: err}
+		}, is(account.ErrPasskeysUnavailable), keep},
+		{"passkeys_refused_at_the_set_credential_begin", settingCredential, func(t *testing.T, w *fateWorld) stepped {
+			defer w.refusing(refusePasskeys)()
+			_, err := w.f.svc.SetCredentialPasskeyBegin(t.Context(), w.c, w.ticket)
+			return stepped{err: err}
+		}, is(account.ErrPasskeysUnavailable), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"user_changed_before_a_begin", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			w.disable(t)
 			_, err := w.f.svc.PendingTOTPBegin(t.Context(), w.c, w.ticket)
@@ -159,7 +248,7 @@ func TestTicketFate(t *testing.T) {
 			}}
 		}, is(errFault), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
 		{"second_factor_signs_in", secondFactor, func(t *testing.T, w *fateWorld) stepped {
-			w.meanwhile.Store(true)
+			w.signInMeanwhile(t)
 			out, err := w.f.svc.SignInWithCode(t.Context(), w.c, w.ticket, codeAt(w.stored, w.f.now()))
 			w.signedIn(t, out.SignedIn, err)
 			return stepped{err: err}
@@ -169,7 +258,7 @@ func TestTicketFate(t *testing.T) {
 			return stepped{err: err, ticket: recovered(t, out, err, access.MethodTOTP, access.MethodPasskey).Ticket}
 		}, is(nil), fate{ticket: "replaced", ceremony: "ended", totp: "none"}},
 		{"ticket_ended_while_the_recovery_ran", secondFactor, func(t *testing.T, w *fateWorld) stepped {
-			w.meanwhile.Store(true)
+			w.signInMeanwhile(t)
 			_, err := w.f.svc.SignInWithRecoveryCode(t.Context(), w.c, w.ticket, knownRecoveryShown)
 			return stepped{err: err}
 		}, is(access.ErrTokenInvalid), fate{ticket: "ended", ceremony: "ended", totp: "none", newer: "kept"}},
@@ -185,6 +274,11 @@ func TestTicketFate(t *testing.T) {
 			storeTOTP(t, w.f.mem, w.alice)
 			return w.totpFinish(t, w.c, w.secret)
 		}, is(access.ErrTokenInvalid), end},
+		{"passkey_already_registered", enrolling, func(t *testing.T, w *fateWorld) stepped {
+			w.heldByAnother(t)
+			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			return stepped{err: err}
+		}, is(account.ErrDuplicateCredential), fate{ticket: "kept", ceremony: "spent", totp: "kept"}},
 		{"hook_refuses_before_its_commit", func(t *testing.T) *fateWorld {
 			return ownerDraft(t, &fakeOwner{codes: lifecycleCodes, refuse: busy})
 		}, func(t *testing.T, w *fateWorld) stepped {
@@ -237,6 +331,11 @@ func TestTicketFate(t *testing.T) {
 			_, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, access.NewSecret(chosenPassword))
 			return stepped{err: err}
 		}, is(account.ErrNoUsableMethod), fate{ticket: "kept", ceremony: "kept", totp: "none"}},
+		{"passkey_already_registered_at_the_set_credential", settingCredential, func(t *testing.T, w *fateWorld) stepped {
+			w.heldByAnother(t)
+			_, err := w.f.svc.SetCredentialPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
+			return stepped{err: err}
+		}, is(account.ErrDuplicateCredential), fate{ticket: "kept", ceremony: "spent", totp: "none"}},
 		{"password_held_for_the_enrolment", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			out, err := w.f.svc.SetCredentialPassword(t.Context(), w.c, w.ticket, access.NewSecret(chosenPassword))
 			return stepped{err: err, ticket: pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey).Ticket}
@@ -346,6 +445,59 @@ func (w *fateWorld) passkeysOff() func() {
 	return func() { w.rp.set(rp) }
 }
 
+// refusing is while with mu as Rules.MethodUsable.
+func (w *fateWorld) refusing(mu func(context.Context, account.Tx, *access.User, access.Method) bool) func() {
+	r := *w.f.rules.Load()
+	r.MethodUsable = mu
+	return w.while(r)
+}
+
+// refusePasskeysInUpdate is a Rules.MethodUsable that refuses passkeys
+// inside an Update only, so a step refused by it checked the rules in its
+// own write, not before.
+func refusePasskeysInUpdate(_ context.Context, tx account.Tx, _ *access.User, m access.Method) bool {
+	_, store := tx.(account.Store)
+	return store || m != access.MethodPasskey
+}
+
+// heldByAnother registers w's device for carol, so alice's registration
+// of it is a passkey already registered.
+func (w *fateWorld) heldByAnother(t *testing.T) {
+	t.Helper()
+	w.f.enrol(t, passwordUser(t, w.f.mem, w.f.hasher, "carol", goodPassword), w.dev)
+}
+
+func (w *fateWorld) requirePasskeys(t *testing.T, n int) {
+	t.Helper()
+	if held, err := w.f.mem.PasskeysByUserID(t.Context(), w.alice.ID); err != nil || len(held) != n {
+		t.Errorf("alice's passkeys = %d, %v; want %d", len(held), err, n)
+	}
+}
+
+// refuseAdminPasskeys refuses passkeys to an admin inside an Update, so
+// only the account the finish's own write holds can meet it.
+func refuseAdminPasskeys(ctx context.Context, tx account.Tx, u *access.User, m access.Method) bool {
+	return refusePasskeysInUpdate(ctx, tx, u, m) || u.Role != access.RoleAdmin
+}
+
+// signCount is the stored sign count of alice's one passkey.
+func (w *fateWorld) signCount(t *testing.T) uint32 {
+	t.Helper()
+	held, err := w.f.mem.PasskeysByUserID(t.Context(), w.alice.ID)
+	if err != nil || len(held) != 1 {
+		t.Fatalf("alice's passkeys = %d, %v; want one", len(held), err)
+	}
+	return held[0].SignCount
+}
+
+// plainly is is(target) for a step's own refusal: neither a store error
+// nor a first-owner hook's answer that wraps it.
+func plainly(target error) func(error) bool {
+	return func(err error) bool {
+		return errors.Is(err, target) && !errors.Is(err, access.ErrAuthBackend) && !ownerError(err)
+	}
+}
+
 // disable stores alice disabled, as an admin's change would leave her.
 func (w *fateWorld) disable(t *testing.T) {
 	t.Helper()
@@ -359,9 +511,8 @@ func (w *fateWorld) disable(t *testing.T) {
 // fateRule is Rules.RequireSecondFactor over HTTPS.
 var fateRule = account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin}
 
-// newFateWorld is a Service under r whose relying party w.rp holds, and on
-// which a counted code signs alice in again from another client while
-// w.meanwhile is set.
+// newFateWorld is a Service under r whose relying party w.rp holds, and
+// whose next counted code runs w.counted.
 func newFateWorld(t *testing.T, r account.Rules, o pwOptions) *fateWorld {
 	t.Helper()
 	w := &fateWorld{}
@@ -372,20 +523,28 @@ func newFateWorld(t *testing.T, r account.Rules, o pwOptions) *fateWorld {
 			edit(c)
 		}
 	}
-	o.hooks.CodeCounted = func(ctx context.Context) {
-		if !w.meanwhile.CompareAndSwap(true, false) {
-			return
+	o.hooks.CodeCounted = func(context.Context) {
+		if run := w.counted.Swap(nil); run != nil {
+			(*run)()
 		}
-		out, err := w.f.step1(ctx, clientAt(3), "alice", goodPassword)
+	}
+	w.f = newSF(t, r, o)
+	w.rp.set(w.f.rp)
+	return w
+}
+
+// signInMeanwhile has alice sign in again from another client once the
+// next code is counted, as a newer ticket that newer holds.
+func (w *fateWorld) signInMeanwhile(t *testing.T) {
+	run := func() {
+		out, err := w.f.step1(t.Context(), clientAt(3), "alice", goodPassword)
 		if err != nil || out.Pending == nil {
 			t.Errorf("alice's sign-in while the step ran = %+v, %v; want a pending sign-in", out, err)
 			return
 		}
 		w.newer.Store(&out.Pending.Ticket)
 	}
-	w.f = newSF(t, r, o)
-	w.rp.set(w.f.rp)
-	return w
+	w.counted.Store(&run)
 }
 
 // bobTicket is bob's pending TOTP sign-in, the control.
@@ -442,7 +601,7 @@ func secondFactorWith(t *testing.T, o pwOptions) *fateWorld {
 	w.ticket = pending(t, out, err, account.NextSecondFactor, access.MethodTOTP, access.MethodPasskey, access.MethodRecoveryCode).Ticket
 	w.control = w.bobTicket(t)
 	w.pc = mustBegin(t, w.f.svc.SecondFactorPasskeyBegin, w.c, w.ticket)
-	w.purpose = account.PurposeSecondFactor
+	w.purpose, w.dev = account.PurposeSecondFactor, dev
 	w.respond = func(pc account.PendingCeremony) []byte { return dev.Assert(pc.Options) }
 	return w
 }
@@ -466,6 +625,20 @@ func drafting(t *testing.T, hook account.FirstOwner, fs *faultStore) *fateWorld 
 	w := newFateWorld(t, ruleOn, o)
 	w.c = localClient
 	w.ticket = setupDraft(t, w.f, w.c, setupIn("owner"), access.MethodTOTP, access.MethodPasskey)
+	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
+	w.drawSecret(t)
+	return w
+}
+
+// invitingAdmin is an invite draft of an admin under ruleOn, with a passkey
+// ceremony begun and a TOTP secret drawn.
+func invitingAdmin(t *testing.T) *fateWorld {
+	w := newFateWorld(t, ruleOn, pwOptions{})
+	w.c = localClient
+	root := mustOwner(t, w.f.mem, "root")
+	inv := w.f.invite(t, w.f.sessionPrincipal(t, root, time.Now()), access.RoleAdmin)
+	w.invite = hashOf(inv)
+	w.ticket = inviteDraft(t, w.f, inv)
 	w.beginPasskey(t, account.PurposeEnrolPasskey, w.f.svc.PendingPasskeyBegin, (*accesstest.PasskeyDevice).Register)
 	w.drawSecret(t)
 	return w
@@ -499,7 +672,7 @@ func (w *fateWorld) beginPasskey(t *testing.T, purpose account.PendingPurpose, b
 	t.Helper()
 	dev := accesstest.NewPasskeyDevice(t)
 	w.pc = mustBegin(t, begin, w.c, w.ticket)
-	w.purpose = purpose
+	w.purpose, w.dev = purpose, dev
 	w.respond = func(pc account.PendingCeremony) []byte { return respond(dev, pc.Options) }
 }
 

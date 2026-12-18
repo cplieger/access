@@ -42,8 +42,8 @@ func (p SecondFactorProof) IsZero() bool { return p.code == "" && p.ceremony == 
 // ErrSecondFactorProofRequired before any count. A code is counted and
 // matched once, as StepUpCode's; under a TOTP that is not usable it is
 // ErrTOTPDisabled. An assertion needs a secure c and p and a challenge
-// freshCeremony accepts, and spends its ceremony. The caller's Update commits the result, an assertion's custody
-// update included, and settles it.
+// freshCeremony accepts, and spends its ceremony. The caller's Update
+// commits the result (proven.commit), and the caller settles it.
 func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (proven, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	switch {
 	case proof.IsZero():
@@ -73,7 +73,8 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 	if err != nil {
 		return proven{}, err
 	}
-	return proven{asserted: &a, rpID: set.ID}, nil
+	allowed := func(ctx context.Context, tx Tx) bool { return passkeysAllowed(ctx, tx, r.Rules, set.ID, u) }
+	return proven{asserted: &a, allowed: allowed, rpID: set.ID}, nil
 }
 
 // verifyCode counts and matches raw, input field, against u's record for a

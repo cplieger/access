@@ -34,9 +34,10 @@ type Pending struct {
 	// password's.
 	Ticket access.Secret
 	Next   Next
-	// Methods are what Next accepts on this request's transport, the only
-	// one it finishes on, passkey only at an origin the relying party
-	// accepts.
+	// Methods are the offer for Next on this request's transport, the only
+	// one it finishes on: passkey only at an origin the relying party
+	// accepts. No later step accepts another method, and each passkey step
+	// also needs Rules.MethodUsable's yes as it stands then.
 	Methods   []access.Method
 	Recovered bool // a NextEnrol that completes a recovery
 }

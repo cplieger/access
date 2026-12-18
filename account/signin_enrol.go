@@ -428,18 +428,7 @@ func (s *Service) PendingPasskeyBegin(ctx context.Context, c Client, ticket acce
 	case !awaits(&entry, found, NextEnrol, access.MethodPasskey):
 		return PendingCeremony{}, access.ErrTokenInvalid
 	}
-	set, on := r.passkeyOps()
-	if !on {
-		return PendingCeremony{}, ErrPasskeysUnavailable
-	}
-	if _, limitErr := s.requestLimit(c)(); limitErr != nil {
-		return PendingCeremony{}, limitErr
-	}
-	u, err := s.beginUser(ctx, ticket, &entry)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	creds, err := s.storedPasskeys(ctx, u)
+	set, u, creds, err := s.passkeyBegin(ctx, &r, c, ticket, &entry)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -501,7 +490,10 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			drawn, prepErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return entry.hash(ctx, s.hashes, code) })
 			return prepErr
 		},
-		in:   func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
+		in: func(tx Tx) (*access.User, error) {
+			u, inErr := s.enrolAccountIn(ctx, tx, r, &entry, &acc)
+			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, inErr)
+		},
 		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			actor := boundBy(u, sess)

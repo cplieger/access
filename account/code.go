@@ -225,8 +225,11 @@ type proven struct {
 	res      *ratelimit.Reservation
 	check    *codeCheck
 	asserted *wiring.PasskeyAssertion
-	rpID     string // the relying party's ID asserted was verified under
-	match    codeMatch
+	// allowed is the rules' passkey check for asserted's user, read
+	// through the change's own tx.
+	allowed func(ctx context.Context, tx Tx) bool
+	rpID    string // the relying party's ID asserted was verified under
+	match   codeMatch
 }
 
 // backs reports whether pr is a verified proof: a code's match or an
@@ -234,10 +237,14 @@ type proven struct {
 func (pr *proven) backs() bool { return pr != nil && (pr.check != nil || pr.asserted != nil) }
 
 // commit is commitCode for a code, journalling a cleared reported lock by
-// p; for an assertion, its custody update over the credential it verified
-// against (assertedIn), so the update commits only with the change.
+// p; for an assertion, the rules' passkey check through tx
+// (ErrPasskeysUnavailable), then its custody update over the credential it
+// verified against (assertedIn), so the update commits only with the change.
 func (pr *proven) commit(ctx context.Context, s *Service, tx Tx, j *journal, p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	if pr.asserted != nil {
+		if !pr.allowed(ctx, tx) {
+			return refuse(ErrPasskeysUnavailable)
+		}
 		rec, err := assertedIn(ctx, tx, pr.asserted, pr.rpID)
 		if err != nil {
 			return err
