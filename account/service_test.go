@@ -233,6 +233,7 @@ func TestNewRefuses(t *testing.T) {
 
 func TestServicePrinting(t *testing.T) {
 	t.Parallel()
+	// accesshttp's TestPrintingInventory walks the Service's type graph.
 	f := newFixture(t, options{edit: func(c *account.Config) {
 		c.OIDC = oidc.Method(func() *oidc.Provider { return nil })
 	}})
@@ -262,72 +263,6 @@ func TestServicePrinting(t *testing.T) {
 			if printcheck.Leak(got, string(testFailureKey)) {
 				t.Errorf("%s printed the failure key in a KeyForms form: %s", route, got)
 			}
-		}
-	})
-	t.Run("type_graph", func(t *testing.T) {
-		t.Parallel()
-		allow := printcheck.Allow{
-			Masked: []reflect.Type{reflect.TypeFor[access.Secret](), reflect.TypeFor[access.Hash]()},
-			// Each has its own printing test, or holds no secret: the app's
-			// store and policy, the shared collaborators, and the pending
-			// ceremonies' public challenge state and user records.
-			Types: []string{
-				"access.Authenticator", "ratelimit.Limiter", "http.Client",
-				"slog.Logger", "wiring.Ceremony", "access.User", "time.Time",
-				"access.Sealer",
-			},
-			Fields: []string{
-				"account.Service.store", "account.Service.policy",
-				// The app's first-owner hook behind its interface.
-				"account.Service.firstOwner",
-				// Config.Hasher behind the hashing interface: Argon2
-				// parameters and a budget, no secret.
-				"account.hashShares.h",
-				"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
-				// The 256-bit ceremony ID only names an entry, as the map key
-				// and on the entry; finishing a ceremony still needs the
-				// authenticator's signature.
-				"account.pendingEntry.id", "account.pendingCache.byID",
-				// The SHA-256 of a used sign-in ceremony's public state; a
-				// sign-in still needs the authenticator's signature.
-				"account.loginKey.used",
-				// A draft's or a setup ceremony's owner is the HashKey of the
-				// token it spends, which shows no more than the Hash.
-				"account.owner.token",
-				// The app's name in an authenticator, shown in every otpauth URI.
-				"account.TOTPConfig.Issuer",
-				// A pending sign-in's step and methods are its public answer;
-				// the digest and the matched recovery code's key are HashKeys,
-				// which show no more than the Hash.
-				"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
-				// Step 1's page is the request origin the browser sent, a
-				// public URL.
-				"account.ticket.page",
-				// A passkey add's held proof keeps the asserted passkey's
-				// credential ID and public key and the relying party ID it was
-				// verified for. None is secret: signing needs the private key,
-				// which never leaves the authenticator.
-				"wiring.PasskeyAssertion.CredentialID", "wiring.PasskeyAssertion.PublicKey", "account.heldProof.rpID",
-				// A ticket's binding names the device its first step
-				// trusted; trusting it again still needs a cookie the
-				// limiter sealed.
-				"ratelimit.Binding.device",
-				// A draft's creation path is a public route's name for it.
-				"account.draftOf.via",
-				// setup_choice names an export to import; it holds no credential.
-				"account.draftOf.choice",
-				// A session ID names a session, as Principal.SessionID does;
-				// only its token, which the store holds as a hash, signs in.
-				"account.pending.sessionID",
-				// A sign-in method's readiness names the method and a fixed cause.
-				"account.MethodReady.Method", "account.MethodReady.Cause",
-				// The name lock's keys: canonical usernames, as access.User
-				// holds them, each kept only while its verifier runs.
-				"keylock.Set[string].m",
-			},
-		}
-		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*account.Service]()) {
-			t.Error(line)
 		}
 	})
 }
