@@ -206,16 +206,45 @@ func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw stri
 	t.Helper()
 	u := &access.User{Username: name, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if h != nil {
-		hash, err := h.Hash(t.Context(), pw)
-		if err != nil {
-			t.Fatalf("Hash: %v", err)
-		}
-		u.PasswordHash = hash
+		u.PasswordHash = seedHash(t, h, pw)
 	}
 	if err := s.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
 	return u
+}
+
+// seeded holds every seed hash made so far, per text, so a fixture reuses
+// one instead of deriving it again: one derivation at fastParams is
+// most of a census world's set-up under -race.
+var seeded struct {
+	texts map[string][]string
+	mu    sync.Mutex
+}
+
+// seedHash is text hashed as h hashes it: an earlier seed of text that h
+// would not rehash, else a fresh derivation.
+func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
+	t.Helper()
+	seeded.mu.Lock()
+	for _, s := range seeded.texts[text] {
+		if hash := access.NewHash(s); !h.NeedsRehash(hash) {
+			seeded.mu.Unlock()
+			return hash
+		}
+	}
+	seeded.mu.Unlock()
+	hash, err := h.Hash(t.Context(), text)
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	seeded.mu.Lock()
+	defer seeded.mu.Unlock()
+	if seeded.texts == nil {
+		seeded.texts = map[string][]string{}
+	}
+	seeded.texts[text] = append(seeded.texts[text], hash.Reveal())
+	return hash
 }
 
 // passwordHasher is the Hash half of access.Hasher and the model's hasher.

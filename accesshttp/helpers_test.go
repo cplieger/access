@@ -100,10 +100,50 @@ func (r *recorded[T]) add(v T) {
 	r.items = append(r.items, v)
 }
 
+// all is every item recorded so far, oldest first. It shares the record's
+// array, so a census env that reads it per request copies nothing: read it,
+// never write through it.
 func (r *recorded[T]) all() []T {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.items)
+	return slices.Clip(r.items)
+}
+
+// auditKinds is AuditKinds, built once: an env's audit hook asks it of
+// every event.
+var auditKinds = sync.OnceValue(AuditKinds)
+
+// seeded holds every seed hash made so far, per text, so a fixture reuses
+// one instead of deriving it again: one derivation at fastParams is
+// most of a census env's set-up under -race.
+var seeded struct {
+	texts map[string][]string
+	mu    sync.Mutex
+}
+
+// seedHash is text hashed as h hashes it: an earlier seed of text that h
+// would not rehash, else a fresh derivation.
+func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
+	t.Helper()
+	seeded.mu.Lock()
+	for _, s := range seeded.texts[text] {
+		if hash := access.NewHash(s); !h.NeedsRehash(hash) {
+			seeded.mu.Unlock()
+			return hash
+		}
+	}
+	seeded.mu.Unlock()
+	hash, err := h.Hash(t.Context(), text)
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	seeded.mu.Lock()
+	defer seeded.mu.Unlock()
+	if seeded.texts == nil {
+		seeded.texts = map[string][]string{}
+	}
+	seeded.texts[text] = append(seeded.texts[text], hash.Reveal())
+	return hash
 }
 
 func newEnv(t testing.TB, o envOptions) *env {
@@ -198,7 +238,7 @@ func newEnv(t testing.TB, o envOptions) *env {
 	hcfg := Config{
 		Errors: writer,
 		Audit: func(_ *http.Request, ev access.AuditEvent) {
-			if served(ev.Kind) && !slices.Contains(AuditKinds(), ev.Kind) {
+			if served(ev.Kind) && !slices.Contains(auditKinds(), ev.Kind) {
 				t.Errorf("audit kind %q is not one AuditKinds lists", ev.Kind)
 			}
 			e.audits.add(ev)
@@ -312,10 +352,7 @@ func jsonBody(t testing.TB, v any) string {
 // no Rules (a breach check that is down) refuse the fixture.
 func (e *env) createUser(t testing.TB, name string, role access.Role) {
 	t.Helper()
-	hash, err := e.hasher.Hash(t.Context(), testPassword)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
+	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
 	// root stands for the owner account.New marks at start.
 	owner := name == "root" && role == access.RoleAdmin

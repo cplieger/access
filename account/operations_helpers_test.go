@@ -223,11 +223,7 @@ func (w *opWorld) recoveryTicket(t *testing.T) (access.Secret, string) {
 	t.Helper()
 	sealTOTP(t, w.mem, w.sealer, w.alice)
 	const code = "7K3M9QW2XZ8R4T6V"
-	h, err := w.hasher.Hash(t.Context(), code)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
-	if err := w.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: w.alice.ID, Hash: h}); err != nil {
+	if err := w.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: w.alice.ID, Hash: seedHash(t, w.hasher, code)}); err != nil {
 		t.Fatalf("SetRecoveryCode: %v", err)
 	}
 	out, err := w.step1(t.Context(), localClient, "alice", goodPassword)

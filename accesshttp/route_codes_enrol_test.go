@@ -20,11 +20,7 @@ func (e *env) recoveryTicket(t testing.TB, name string) string {
 	t.Helper()
 	e.createUser(t, name, access.RoleUser)
 	e.giveTOTP(t, name, e.sealer)
-	h, err := e.hasher.Hash(t.Context(), knownRecoveryCode)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
-	if err := e.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: e.user(t, name).ID, Hash: h}); err != nil {
+	if err := e.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: e.user(t, name).ID, Hash: seedHash(t, e.hasher, knownRecoveryCode)}); err != nil {
 		t.Fatalf("SetRecoveryCode: %v", err)
 	}
 	return e.pendingTicket(t, name)
