@@ -372,6 +372,9 @@ func TestTicketFate(t *testing.T) {
 					t.Error("the finish staged the TOTP before its refused recovery-code read")
 				}
 			}
+			if _, held := totpRecord(t, w.f.mem, w.alice.ID); held {
+				t.Error("the refused finish stored alice's TOTP")
+			}
 			return out
 		}, is(access.ErrAuthBackend), keep},
 		{"password_set_from_another_page", settingCredential, func(t *testing.T, w *fateWorld) stepped {
