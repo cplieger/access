@@ -98,9 +98,9 @@ func pending(t testing.TB, out account.LoginResult, err error, next account.Next
 	t.Helper()
 	switch {
 	case err != nil:
-		t.Fatalf("PasswordLogin = %v, want a pending %s", err, next)
+		t.Fatalf("the step answered %v, want a pending %s", err, next)
 	case out.Pending == nil:
-		t.Fatalf("PasswordLogin signed in, want a pending %s", next)
+		t.Fatalf("the step signed in, want a pending %s", next)
 	}
 	p := out.Pending
 	if p.Next != next || !slices.Equal(p.Methods, methods) {

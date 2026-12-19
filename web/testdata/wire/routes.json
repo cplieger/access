@@ -6748,7 +6748,8 @@
       {
         "code": "invalid_body",
         "reasons": [
-          "body"
+          "body",
+          "second_factor_proof_required"
         ],
         "open": false
       },

@@ -448,6 +448,11 @@ func addEnrolmentScenarios(out map[scenarioKey]scenario) {
 		rule.Store(true)
 		e.holdBudget(t)
 	})}
+	// A factor bound since a begin that took no proof leaves the add
+	// without the second factor's proof it now needs.
+	out[scenarioKey{finishRoute, access.CodeInvalidBody}] = scenario{opts: with(passkeys, totpOn), arrange: finishOwn(nil, nil, func(t *testing.T, e *env) {
+		e.giveTOTP(t, "alice", e.sealer)
+	})}
 	out[scenarioKey{finishRoute, access.CodeDuplicateCredential}] = scenario{opts: passkeys, arrange: finishOwn(func(t *testing.T, e *env) *accesstest.PasskeyDevice {
 		e.createUser(t, "root", access.RoleAdmin)
 		return e.enrol(t, "root")

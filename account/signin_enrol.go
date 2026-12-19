@@ -114,7 +114,7 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 	var refused error
 	clearErr := s.change(ctx, byClient(Actor{}, c), func(tx Tx, j *journal) error {
 		var clearErr error
-		refused, clearErr = s.clearRecoveryIn(ctx, tx, j, r, pageOrigin(c), entry, &m, ref)
+		refused, clearErr = s.clearRecoveryIn(ctx, tx, j, r, entry, &m, ref)
 		return clearErr
 	})
 	if clearErr != nil {
@@ -132,9 +132,9 @@ func (s *Service) matchRecoveryCode(ctx context.Context, r opRules, c Client, en
 // resetFailures on ref with m's LockedAt once the user's recovery code still
 // has m's hash (one replaced or deleted since the count is
 // access.ErrTokenInvalid, so a stale code clears no newer code's count),
-// then m's NextEnrol methods for the user this write read at page; refused
-// is an empty set's answer, which still commits the reset.
-func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, entry *pending, m *recoveryMatch, ref FailureRef) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// then m's NextEnrol methods for the user this write read at step 1's page;
+// refused is an empty set's answer, which still commits the reset.
+func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRules, entry *pending, m *recoveryMatch, ref FailureRef) (refused, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	u, err := s.ticketUserIn(ctx, tx, entry)
 	if err != nil {
 		return nil, err
@@ -152,7 +152,7 @@ func (s *Service) clearRecoveryIn(ctx context.Context, tx Tx, j *journal, r opRu
 	}
 	at, actor := s.signInActor(u, nil)
 	j.addReenabled(reenabled, ref, at, actor)
-	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, page, NextEnrol, false)
+	m.methods, refused, err = s.ticketMethods(ctx, tx, r, u, entry.ticket.page, NextEnrol, false)
 	return refused, err
 }
 
@@ -278,7 +278,7 @@ func (s *Service) PendingTOTPFinish(ctx context.Context, c Client, ticket access
 			drawn, drawErr = prepareRecoveryCode(func(code string) (access.Hash, error) { return entry.hash(ctx, s.hashes, code) })
 			return drawErr
 		},
-		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, pageOrigin(c), &entry, &acc) },
+		in: func(tx Tx) (*access.User, error) { return s.enrolAccountIn(ctx, tx, r, &entry, &acc) },
 		bind: func(tx Tx, j *journal, u *access.User, sess *access.Session) error {
 			actor := boundBy(u, sess)
 			if spendErr := s.spendTicketIn(ctx, tx, &entry, u); spendErr != nil {
@@ -500,7 +500,7 @@ func (s *Service) PendingPasskeyFinish(ctx context.Context, c Client, ceremonyID
 			return prepErr
 		},
 		in: func(tx Tx) (*access.User, error) {
-			u, inErr := s.enrolAccountIn(ctx, tx, r, pageOrigin(c), &entry, &acc)
+			u, inErr := s.enrolAccountIn(ctx, tx, r, &entry, &acc)
 			return passkeyHolderIn(ctx, tx, r.Rules, set.ID, u, inErr)
 		},
 		fill: func(sess *access.Session) { sess.AuthTime = proofTime(cer.ceremony.Issued(), sess.CreatedAt) },

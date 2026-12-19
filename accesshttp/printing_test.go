@@ -127,6 +127,12 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// the digest and the matched recovery code's key are HashKeys,
 			// which show no more than the Hash.
 			"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+			// Step 1's page: a scheme, a host and an optional port.
+			"account.ticket.page",
+			// A passkey add's held proof keeps the asserted passkey's
+			// credential ID and public key and the relying party ID it was
+			// verified for, which the relying party sees in every ceremony.
+			"wiring.PasskeyAssertion.CredentialID", "wiring.PasskeyAssertion.PublicKey", "account.heldProof.rpID",
 			// A draft's creation path is a public route's name for it.
 			"account.draftOf.via",
 			// setup_choice names an export to import (its name, digest and

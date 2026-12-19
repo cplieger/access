@@ -119,19 +119,19 @@ func (p pendingPurpose) isTicket() bool {
 
 // pending is what a begin call or a step leaves for the next.
 type pending struct {
-	enrol    enrolment
 	ceremony wiring.Ceremony
+	enrol    enrolment
 	// ticketID is the pending sign-in a second-factor ceremony was begun
 	// for.
 	ticketID access.Secret
-	user     access.User // the ceremony's user, or the ticket's user (a draft's has ID zero)
+	// proof is what an add-passkey ceremony's begin proved, nil when it
+	// took no proof.
+	proof *heldProof
 	// sessionID is the session a session's own entry was begun on: a TOTP
 	// enrolment, adding a passkey or a passkey step-up.
 	sessionID string
+	user      access.User // the ceremony's user, or the ticket's user (a draft's has ID zero)
 	ticket    ticket
-	// proved is an add-passkey ceremony's begin having taken a second-factor
-	// proof.
-	proved bool
 }
 
 // ownedBy reports whether v is p's own session's entry, which alone

@@ -57,22 +57,26 @@ type ticket struct {
 	temporary access.Hash
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
-	staged  access.Hash
+	staged access.Hash
+	// page is step 1's page origin, kept for every later method decision
+	// that revisits step 1's offer, under the current rules; a ceremony begin
+	// still checks its own page against the relying party.
+	page    access.Origin
 	next    Next
 	methods []access.Method
 	// binding is step 1's device trust, its reservation's: the sign-in's
 	// one trust decision, which every later step's Attempt passes.
 	binding ratelimit.Binding
+	// generation is the user's RecoveryGeneration a temporary password's
+	// ticket was minted under; the ticket goes on only while it is stored.
+	generation uint64
 	// digest is the PasswordHash step 1 left stored; the next step goes on
 	// only while the stored hash still matches it.
 	digest access.HashKey
 	// recovered is the key of the recovery code hash that matched; the
 	// enrolment finish spends that code. Zero when none matched.
 	recovered access.HashKey
-	// generation is the user's RecoveryGeneration a temporary password's
-	// ticket was minted under; the ticket goes on only while it is stored.
-	generation uint64
-	failed     bool // a second step on it was refused and journalled
+	failed    bool // a second step on it was refused and journalled
 }
 
 // backs reports whether t is an existing user's ticket: a next step and no
@@ -136,7 +140,7 @@ func methodUsable(ctx context.Context, tx Tx, r Rules, u *access.User, m access.
 }
 
 // ticketMethods decides a ticket's Methods at every mint, reading through
-// tx: the app's set for next at page (the request's pageOrigin), then
+// tx: the app's set for next at page (step 1's page, ticket.page), then
 // ErrNoUsableMethod for an empty set, then ErrEnrolNeedsKnownDevice for a
 // NextEnrol of an existing account from a device that is not known
 // (unknownDevice). refused is the mint's answer; err a store error.
@@ -243,13 +247,14 @@ func (s *Service) pendAt(ctx context.Context, tx Tx, r opRules, u *access.User, 
 	if err != nil || refused != nil {
 		return nil, refused, err
 	}
-	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding}}, nil, nil
+	return &pending{user: *u, ticket: ticket{next: next, methods: methods, digest: u.PasswordHash.Key(), binding: binding, page: page}}, nil, nil
 }
 
-// asksSecondFactor reports whether a password sign-in of u at page asks
-// for a second factor u holds, pendAt's NextSecondFactor: a held one
-// (secondFactorHeld), or under Rules.RequireSecondFactor any method the
-// app's set offers there, a saved recovery code included.
+// asksSecondFactor reports whether a password sign-in of u at page takes
+// pendAt's NextSecondFactor branch: u holds a second factor
+// (secondFactorHeld), or, under Rules.RequireSecondFactor, the app's set
+// offers a second step there, a saved recovery code included. It decides
+// the branch only: ticketMethods can still refuse the offer.
 func (s *Service) asksSecondFactor(ctx context.Context, tx Tx, r opRules, u *access.User, page access.Origin) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	held, err := s.secondFactorHeld(ctx, tx, r, u)
 	if err != nil || held || !r.RequireSecondFactor {

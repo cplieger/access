@@ -567,7 +567,8 @@ var opAnswers = map[string]answers{
 		with(access.CodeInvalidBody, "", ReasonSecondFactorProofRequired).
 		with(access.CodeCodeInvalid, account.ReasonCodeInvalid, account.ReasonCodeReused, account.ReasonMethodLocked),
 	"PasskeyRegisterFinish": none(access.CodeHTTPSRequired, access.CodeSSOOnly, access.CodeBusy, access.CodeAccountsUnavailable, access.CodeDuplicateCredential, access.CodePasskeysUnavailable, access.CodeCeremonyInvalid, access.CodeNotDiscoverable, access.CodeRegistrationFailed).
-		with(access.CodeSessionExpired, ReasonSessionGone),
+		with(access.CodeSessionExpired, ReasonSessionGone).
+		with(access.CodeInvalidBody, ReasonSecondFactorProofRequired),
 	"RenamePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound).
 		with(access.CodeInvalidBody, textReason(account.TextFieldLabel, account.ReasonDisallowedCharacter), textReason(account.TextFieldLabel, account.ReasonTooLong)),
 	"RemovePasskey": none(access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeNotFound, access.CodeRateLimited, access.CodeCeremonyInvalid, access.CodeAssertionFailed, access.CodeUnknownCredential, access.CodePasskeysUnavailable, access.CodeSecondFactorUnavailable, access.CodeTOTPDisabled).

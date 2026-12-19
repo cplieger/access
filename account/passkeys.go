@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -181,31 +182,33 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	proved, proofErr := s.proveIfHeld(ctx, r, c, p, u, proof)
+	held, proofErr := s.proveIfHeld(ctx, r, c, p, u, proof)
 	if proofErr != nil {
 		return PendingCeremony{}, proofErr
 	}
-	return PendingCeremony{ID: slot.fill(pending{user: *u, sessionID: p.SessionID, ceremony: ceremony, proved: proved}, now), Options: options}, nil
+	return PendingCeremony{ID: slot.fill(pending{user: *u, sessionID: p.SessionID, ceremony: ceremony, proof: held}, now), Options: options}, nil
 }
 
 // proveIfHeld verifies and commits proof, in its own change on p's live
-// session, while u holds a second factor, reporting it proved; it is false
-// and nil otherwise, any proof sent unread.
-func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+// session, while u holds a second factor, and answers what it proved for the
+// finish to check again; it is nil and nil otherwise, any proof sent unread.
+func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (*heldProof, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	held, err := s.secondFactorHeld(ctx, s.store, r, u)
 	if err != nil {
-		return false, storeErr(err)
+		return nil, storeErr(err)
 	}
 	if !held {
-		return false, nil
+		return nil, nil
 	}
 	pr, err := s.verifyProof(ctx, r, c, p, u, proof)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer pr.cancel()
-	err = s.commitProof(ctx, byClient(As(p), c), p, &pr)
-	return err == nil, err
+	if commitErr := s.commitProof(ctx, byClient(As(p), c), p, &pr); commitErr != nil {
+		return nil, commitErr
+	}
+	return pr.held(), nil
 }
 
 // PasskeyRegisterFinish stores the passkey ceremonyID enrols for p's own user,
@@ -213,9 +216,10 @@ func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access
 // Issued and runs issueRecoveryIn, in one Update. A plain p is
 // access.ErrHTTPSRequired, a ceremony another session began
 // access.ErrCeremonyInvalid, a credential registered to any user
-// ErrDuplicateCredential, a second factor bound since a begin that took no
-// proof ErrSecondFactorProofRequired, and a session no longer live
-// (ownSessionIn) ErrSessionGone, each storing nothing.
+// ErrDuplicateCredential, a second factor held while the begin's proof no
+// longer stands (addAuthorityIn) ErrSecondFactorProofRequired or
+// ErrPasskeysUnavailable, and a session no longer live (ownSessionIn)
+// ErrSessionGone, each storing nothing.
 func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (Registered, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, sess, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
@@ -240,7 +244,7 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 		shown access.Secret
 	)
 	err = s.issuingChange(ctx, by(As(p)), sess, false, func(tx Tx, j *journal, code *issuable) error {
-		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proved)
+		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proof)
 		if userErr != nil {
 			return userErr
 		}
@@ -267,9 +271,9 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 }
 
 // addAuthorityIn is p's user as tx reads it when a passkey add may commit:
-// p's session live (ownSessionIn), local methods allowed, and no second
-// factor held unless proved, the add's begin having taken its proof.
-func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access.Principal, proved bool) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+// p's session live (ownSessionIn), local methods allowed, and, while a
+// second factor is held, the begin's proof still standing (proofStandsIn).
+func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access.Principal, proof *heldProof) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	u, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return nil, err
@@ -277,10 +281,47 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 		return nil, modeErr
 	}
-	if heldNow, heldErr := s.secondFactorHeld(ctx, tx, r, u); heldErr != nil || heldNow && !proved {
-		return nil, cmp.Or(heldErr, refuse(ErrSecondFactorProofRequired))
+	heldNow, err := s.secondFactorHeld(ctx, tx, r, u)
+	if err != nil || !heldNow {
+		return u, err
+	}
+	if standErr := s.proofStandsIn(ctx, tx, r, u, proof); standErr != nil {
+		return nil, standErr
 	}
 	return u, nil
+}
+
+// proofStandsIn is whether proof, an add's begin proof, still proves u's
+// second factor as tx reads it under r: the asserted passkey still u's
+// record under its relying party's ID (assertedIn) while the rules allow
+// passkeys (else ErrPasskeysUnavailable, as proven.commit answers), or the
+// TOTP record the code matched, by its CreatedAt, still u's while TOTP is
+// on. A nil proof, or one that no longer stands, is
+// ErrSecondFactorProofRequired.
+func (s *Service) proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access.User, proof *heldProof) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	switch {
+	case proof == nil:
+		return refuse(ErrSecondFactorProofRequired)
+	case proof.asserted != nil:
+		if !passkeysAllowed(ctx, tx, r.Rules, proof.rpID, u) {
+			return refuse(ErrPasskeysUnavailable)
+		}
+		_, err := assertedIn(ctx, tx, proof.asserted, proof.rpID)
+		if errors.Is(err, access.ErrUnknownCredential) {
+			return refuse(ErrSecondFactorProofRequired)
+		}
+		return err
+	case !s.totpOn(r):
+		return refuse(ErrSecondFactorProofRequired)
+	}
+	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
+	switch {
+	case err != nil:
+		return err
+	case !found || !rec.CreatedAt.Equal(proof.totp):
+		return refuse(ErrSecondFactorProofRequired)
+	}
+	return nil
 }
 
 // StepUpPasskeyBegin starts re-proving p's user at c's page origin with one
