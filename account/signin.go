@@ -58,9 +58,9 @@ type ticket struct {
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
 	staged access.Hash
-	// page is step 1's page origin, at which every later step decides again
-	// what step 1 decided, under the current rules; a ceremony begin still
-	// checks its own page against the relying party.
+	// page is step 1's page origin, kept for every later method decision
+	// that revisits step 1's offer, under the current rules; a ceremony begin
+	// still checks its own page against the relying party.
 	page    access.Origin
 	next    Next
 	methods []access.Method
