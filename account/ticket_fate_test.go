@@ -324,14 +324,19 @@ func TestTicketFate(t *testing.T) {
 			storeTOTP(t, w.f.mem, w.alice)
 			return w.totpFinish(t, w.c, w.secret)
 		}, is(access.ErrTokenInvalid), end},
+		// NIST SP 800-63B-4 §4.2.1.1 defines the saved recovery code these
+		// rows store. That a code saved since step 1 ends a password's
+		// enrolment, decided in the finish's write, is access's own rule.
 		{"recovery_code_saved_since_step_1", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			storeKnownRecoveryCode(t, w.f, w.alice)
 			_, err := w.f.svc.PendingPasskeyFinish(t.Context(), w.c, w.pc.ID, bytes.NewReader(w.respond(w.pc)))
 			w.requirePasskeys(t, 0)
 			return stepped{err: err}
 		}, plainly(access.ErrTokenInvalid), end},
-		// A pending sign-in decides its methods at step 1's page, so a later
-		// step from a page the relying party refuses gets step 1's decision.
+		// Later steps decide at step 1's page and the current state, access's
+		// own rule, so a step from a page the relying party refuses decides
+		// as one from step 1's page would. A registration's own origin is
+		// still checked (WebAuthn L3 §7.1).
 		{"recovery_code_saved_since_step_1_from_another_page", enrolling, func(t *testing.T, w *fateWorld) stepped {
 			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
 			storeKnownRecoveryCode(t, w.f, w.alice)
@@ -348,17 +353,26 @@ func TestTicketFate(t *testing.T) {
 			storeKnownRecoveryCode(t, w.f, w.alice)
 			return w.totpFinish(t, w.c, w.secret)
 		}, plainly(access.ErrTokenInvalid), end},
+		// A store fault in the finish's admission read, before the TOTP is
+		// staged, writes nothing and keeps the ticket (access's own rule).
 		{"recovery_code_read_fails_in_the_finish", func(t *testing.T) *fateWorld {
 			fs := newFaultStore()
 			w := enrollingBareWith(t, pwOptions{store: fs})
 			w.drawSecret(t)
 			fs.onUpdate(func(context.Context, int) {
 				fs.onUpdate(nil)
+				fs.resetRecord()
 				fs.refuseCall("RecoveryCodeByUserID", errFault)
 			})
 			return w
 		}, func(t *testing.T, w *fateWorld) stepped {
-			return w.totpFinish(t, w.c, w.secret)
+			out := w.totpFinish(t, w.c, w.secret)
+			for _, c := range w.f.cfg.Store.(*faultStore).recorded() {
+				if c.name == "SetTOTP" {
+					t.Error("the finish staged the TOTP before its refused recovery-code read")
+				}
+			}
+			return out
 		}, is(access.ErrAuthBackend), keep},
 		{"password_set_from_another_page", settingCredential, func(t *testing.T, w *fateWorld) stepped {
 			defer w.while(account.Rules{RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, DisableTOTP: true})()
@@ -664,7 +678,6 @@ func (w *fateWorld) bobTicket(t *testing.T) access.Secret {
 // fateRule, with a passkey ceremony begun.
 func enrollingBare(t *testing.T) *fateWorld { return enrollingBareWith(t, pwOptions{}) }
 
-// enrollingBareWith is enrollingBare over o.
 func enrollingBareWith(t *testing.T, o pwOptions) *fateWorld {
 	w := newFateWorld(t, fateRule, o)
 	w.alice = passwordUser(t, w.f.mem, w.f.hasher, "alice", goodPassword)

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -14,14 +16,17 @@ import (
 
 // TestPasskeyAddFinishRechecksTheProof checks that a passkey add commits
 // only while the second factor its begin proved still proves the user: the
-// proof's passkey removed, or refused by the rules, or the proof's TOTP
-// record replaced, or removed while a passkey is a second factor, between
-// the begin and the finish, refuses the finish while the user still holds a
-// second factor, and stores nothing.
+// proof's passkey removed, or refused by the rules for the user the
+// finish's write reads, or the proof's TOTP record replaced, or removed
+// while a passkey is a second factor, between the begin and the finish,
+// refuses the finish while the user still holds a second factor, and stores
+// nothing. A finish that stores the passkey leaves the others as it found
+// them.
 func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 	// NIST SP 800-63B-4 §4.1.2.1: binding an additional authenticator needs
-	// authentication at the highest level the account holds, here by an
-	// authenticator the account still holds when the binding commits.
+	// authentication at the lower of the account's highest level and the
+	// level the new authenticator serves, here by an authenticator the
+	// account still holds when the binding commits.
 	// WebAuthn Level 3 §7.2: the credential record the assertion verified
 	// against.
 	t.Parallel()
@@ -71,18 +76,51 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 				t.Fatalf("PasskeyRegisterBegin with the held factor's proof: %v", err)
 			}
 			tc.after(t, f, fu)
-			before := len(passkeysOf(t, f.mem, fu.u.ID))
+			before := passkeysOf(t, f.mem, fu.u.ID)
 			dev := accesstest.NewPasskeyDevice(t)
 			_, err = f.svc.PasskeyRegisterFinish(t.Context(), fu.pr, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
-			stored := len(passkeysOf(t, f.mem, fu.u.ID)) - before
+			after := passkeysOf(t, f.mem, fu.u.ID)
+			stored := len(after) - len(before)
 			switch {
 			case tc.want == nil && (err != nil || stored != 1):
 				t.Errorf("finish = %v with %d passkeys stored, want the add stored", err, stored)
 			case tc.want != nil && (!errors.Is(err, tc.want) || stored != 0):
 				t.Errorf("finish = %v with %d passkeys stored, want %v and none stored", err, stored, tc.want)
 			}
+			for _, was := range before {
+				i := slices.IndexFunc(after, func(pk access.PasskeyCredential) bool { return pk.ID == was.ID })
+				if tc.want == nil && (i < 0 || !reflect.DeepEqual(after[i], was)) {
+					t.Errorf("the finish changed passkey %d, want it as the begin left it", was.ID)
+				}
+			}
 		})
 	}
+	t.Run("passkey_proof_refused_for_the_user_the_finish_reads", func(t *testing.T) {
+		// The proof's passkey rule is asked in the finish's write, for the
+		// user that write reads: the user becomes an admin as it starts.
+		t.Parallel()
+		fs := newFaultStore()
+		f, fu := factorFixture(t, fs)
+		f.set(account.Rules{MethodUsable: refuseAdminPasskeys})
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, fu.proof())
+		if err != nil {
+			t.Fatalf("PasskeyRegisterBegin with the passkey's proof: %v", err)
+		}
+		fs.onUpdate(func(ctx context.Context, _ int) {
+			fs.onUpdate(nil)
+			admin := storedUser(t, fs.mem, fu.u.ID)
+			admin.Role = access.RoleAdmin
+			if err := fs.mem.UpdateUser(ctx, admin); err != nil {
+				t.Errorf("UpdateUser: %v", err)
+			}
+		})
+		before := len(passkeysOf(t, f.mem, fu.u.ID))
+		dev := accesstest.NewPasskeyDevice(t)
+		_, err = f.svc.PasskeyRegisterFinish(t.Context(), fu.pr, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
+		if stored := len(passkeysOf(t, f.mem, fu.u.ID)) - before; !errors.Is(err, account.ErrPasskeysUnavailable) || stored != 0 {
+			t.Errorf("finish with the user made an admin as its write starts = %v with %d passkeys stored, want ErrPasskeysUnavailable and none stored", err, stored)
+		}
+	})
 	t.Run("no_factor_left", func(t *testing.T) {
 		// A user whose every factor is gone needs no proof: whoever holds the
 		// live session is the user, and Removal.EndOtherSessions is the
@@ -100,8 +138,9 @@ func TestPasskeyAddFinishRechecksTheProof(t *testing.T) {
 			t.Fatalf("DeleteTOTP: %v", err)
 		}
 		dev := accesstest.NewPasskeyDevice(t)
-		if _, err := f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(dev.Register(pc.Options))); err != nil {
-			t.Errorf("an add whose user holds no factor any more = %v, want it stored", err)
+		_, err = f.svc.PasskeyRegisterFinish(t.Context(), pr, pc.ID, bytes.NewReader(dev.Register(pc.Options)))
+		if stored := len(passkeysOf(t, f.mem, u.ID)); err != nil || stored != 1 {
+			t.Errorf("an add whose user holds no factor any more = %v with %d passkeys stored, want it stored", err, stored)
 		}
 	})
 }

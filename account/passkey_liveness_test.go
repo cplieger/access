@@ -233,7 +233,8 @@ func (fu *factorUser) signCount(t *testing.T, s account.Store) uint32 {
 // counter update committing with it.
 func TestFactorWritesRecheckAuthority(t *testing.T) {
 	// NIST SP 800-63B-4 §4.1.2.1: binding an additional authenticator needs
-	// authentication at the highest level the account holds.
+	// authentication at the lower of the account's highest level and the
+	// level the new authenticator serves.
 	// WebAuthn Level 3 §7.2: the assertion updates its credential record.
 	t.Parallel()
 	t.Run("add_after_a_new_factor", func(t *testing.T) {
