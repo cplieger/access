@@ -57,27 +57,26 @@ type ticket struct {
 	temporary access.Hash
 	// staged is the password SetCredentialPassword hashed under
 	// Rules.RequireSecondFactor, which the enrolment finish writes.
-	staged  access.Hash
+	staged access.Hash
+	// page is step 1's page origin, at which every later step decides again
+	// what step 1 decided, under the current rules; a ceremony begin still
+	// checks its own page against the relying party.
+	page    access.Origin
 	next    Next
 	methods []access.Method
 	// binding is step 1's device trust, its reservation's: the sign-in's
 	// one trust decision, which every later step's Attempt passes.
 	binding ratelimit.Binding
+	// generation is the user's RecoveryGeneration a temporary password's
+	// ticket was minted under; the ticket goes on only while it is stored.
+	generation uint64
 	// digest is the PasswordHash step 1 left stored; the next step goes on
 	// only while the stored hash still matches it.
 	digest access.HashKey
 	// recovered is the key of the recovery code hash that matched; the
 	// enrolment finish spends that code. Zero when none matched.
 	recovered access.HashKey
-	// generation is the user's RecoveryGeneration a temporary password's
-	// ticket was minted under; the ticket goes on only while it is stored.
-	generation uint64
-	// page is step 1's page origin, at which every later step decides the
-	// methods step 1 decided, so a step from another page reads the same
-	// rules; a ceremony begin still checks its own page against the relying
-	// party.
-	page   access.Origin
-	failed bool // a second step on it was refused and journalled
+	failed    bool // a second step on it was refused and journalled
 }
 
 // backs reports whether t is an existing user's ticket: a next step and no

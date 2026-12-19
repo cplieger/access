@@ -83,12 +83,11 @@ func (s *Service) verifyProof(ctx context.Context, r opRules, c Client, p access
 // of the TOTP record it matched, which a re-enrolment replaces and a rekey
 // keeps.
 type heldProof struct {
+	totp     time.Time
 	asserted *wiring.PasskeyAssertion
 	rpID     string
-	totp     time.Time
 }
 
-// held is what pr proved.
 func (pr *proven) held() *heldProof {
 	if pr.asserted != nil {
 		return &heldProof{asserted: pr.asserted, rpID: pr.rpID}

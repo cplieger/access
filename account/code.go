@@ -225,9 +225,9 @@ type proven struct {
 	res      *ratelimit.Reservation
 	check    *codeCheck
 	asserted *wiring.PasskeyAssertion
-	rules    Rules  // the operation's Rules, whose passkey rule commit reads
-	rpID     string // the relying party's ID asserted was verified under
 	match    codeMatch
+	rpID     string // the relying party's ID asserted was verified under
+	rules    Rules  // the operation's Rules, whose passkey rule commit reads
 }
 
 // backs reports whether pr is a verified proof: a code's match or an
