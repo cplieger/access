@@ -214,16 +214,14 @@ func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw stri
 	return u
 }
 
-// seeded holds every seed hash made so far, per text, so a fixture reuses
-// one instead of deriving it again: one derivation at fastParams is
-// most of a census world's set-up under -race.
 var seeded struct {
 	texts map[string][]string
 	mu    sync.Mutex
 }
 
-// seedHash is text hashed as h hashes it: an earlier seed of text that h
-// would not rehash, else a fresh derivation.
+// seedHash is text hashed at h's parameters, often a seed another fixture
+// made, so it may share that seed's salt and take no budget share:
+// derivations are most of a fixture's set-up under -race.
 func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
 	t.Helper()
 	seeded.mu.Lock()
