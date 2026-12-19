@@ -130,8 +130,8 @@ type pending struct {
 	// sessionID is the session a session's own entry was begun on: a TOTP
 	// enrolment, adding a passkey or a passkey step-up.
 	sessionID string
-	ticket    ticket
 	user      access.User // the ceremony's user, or the ticket's user (a draft's has ID zero)
+	ticket    ticket
 }
 
 // ownedBy reports whether v is p's own session's entry, which alone
@@ -148,13 +148,13 @@ type enrolment struct {
 }
 
 type pendingEntry struct {
-	value      pending
 	expires    time.Time
 	prev, next *pendingEntry
 	// ceremony is a pending sign-in's one passkey ceremony, and parent that
 	// ceremony's ticket: it is in no list, and it ends with its ticket.
 	ceremony, parent *pendingEntry
 	id               string
+	value            pending
 	owner            owner
 	purpose          pendingPurpose
 	owned            bool
