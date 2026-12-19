@@ -6,7 +6,7 @@ require (
 	github.com/cplieger/access v1.0.0-dev.31
 	github.com/cplieger/go/errcode v1.0.0-dev.8
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.55
-	github.com/cplieger/go/httpwire v1.0.0-dev.57
+	github.com/cplieger/go/httpwire v1.0.0-dev.76
 )
 
 require (
