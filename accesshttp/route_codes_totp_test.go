@@ -41,13 +41,10 @@ func (e *env) giveTOTP(t testing.TB, name string, sealer *access.Sealer) []byte 
 // password hash.
 func (e *env) fillEnrolments(t testing.TB) {
 	t.Helper()
-	hash, err := e.hasher.Hash(t.Context(), testPassword)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
+	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
 	tokens := make([]access.Secret, 10000)
-	err = e.mem.Update(t.Context(), func(tx account.Tx) error {
+	err := e.mem.Update(t.Context(), func(tx account.Tx) error {
 		for i := range tokens {
 			u := &access.User{Username: "filler" + strconv.Itoa(i), PasswordHash: hash, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 			if err := tx.CreateUser(t.Context(), u); err != nil {

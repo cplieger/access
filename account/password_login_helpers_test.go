@@ -206,16 +206,43 @@ func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw stri
 	t.Helper()
 	u := &access.User{Username: name, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if h != nil {
-		hash, err := h.Hash(t.Context(), pw)
-		if err != nil {
-			t.Fatalf("Hash: %v", err)
-		}
-		u.PasswordHash = hash
+		u.PasswordHash = seedHash(t, h, pw)
 	}
 	if err := s.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
 	return u
+}
+
+var seeded struct {
+	texts map[string][]string
+	mu    sync.Mutex
+}
+
+// seedHash is text hashed at h's parameters, often a seed another fixture
+// made, so it may share that seed's salt and take no budget share:
+// derivations are most of a fixture's set-up under -race.
+func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
+	t.Helper()
+	seeded.mu.Lock()
+	for _, s := range seeded.texts[text] {
+		if hash := access.NewHash(s); !h.NeedsRehash(hash) {
+			seeded.mu.Unlock()
+			return hash
+		}
+	}
+	seeded.mu.Unlock()
+	hash, err := h.Hash(t.Context(), text)
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	seeded.mu.Lock()
+	defer seeded.mu.Unlock()
+	if seeded.texts == nil {
+		seeded.texts = map[string][]string{}
+	}
+	seeded.texts[text] = append(seeded.texts[text], hash.Reveal())
+	return hash
 }
 
 // passwordHasher is the Hash half of access.Hasher and the model's hasher.

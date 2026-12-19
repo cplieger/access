@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -174,13 +175,41 @@ func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	}{e.Code, e.Detail, e.Reason, access.FieldViews(e.Fields)})
 }
 
-// createUser stores a user with password straight into the store.
-func (w *world) createUser(t testing.TB, name string, role access.Role, owner bool) {
+var seeded struct {
+	texts map[string][]string
+	mu    sync.Mutex
+}
+
+// seedHash is text hashed at h's parameters, often a seed another fixture
+// made, so it may share that seed's salt and take no budget share:
+// derivations are most of a fixture's set-up under -race.
+func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
 	t.Helper()
-	hash, err := w.hasher.Hash(t.Context(), password)
+	seeded.mu.Lock()
+	for _, s := range seeded.texts[text] {
+		if hash := access.NewHash(s); !h.NeedsRehash(hash) {
+			seeded.mu.Unlock()
+			return hash
+		}
+	}
+	seeded.mu.Unlock()
+	hash, err := h.Hash(t.Context(), text)
 	if err != nil {
 		t.Fatalf("Hash: %v", err)
 	}
+	seeded.mu.Lock()
+	defer seeded.mu.Unlock()
+	if seeded.texts == nil {
+		seeded.texts = map[string][]string{}
+	}
+	seeded.texts[text] = append(seeded.texts[text], hash.Reveal())
+	return hash
+}
+
+// createUser stores a user with password straight into the store.
+func (w *world) createUser(t testing.TB, name string, role access.Role, owner bool) {
+	t.Helper()
+	hash := seedHash(t, w.hasher, password)
 	now := time.Now()
 	u := &access.User{Username: name, PasswordHash: hash, Role: role, Enabled: true, Owner: owner, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 	if err := w.mem.CreateUser(t.Context(), u); err != nil {

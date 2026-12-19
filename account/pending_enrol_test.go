@@ -27,11 +27,7 @@ const (
 // hash the way the Service stores one (NIST SP 800-63B-4 §3.1.2).
 func storeKnownRecoveryCode(t testing.TB, f *sfFixture, u *access.User) {
 	t.Helper()
-	h, err := f.hasher.Hash(t.Context(), knownRecoveryCode)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
-	if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: h}); err != nil {
+	if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: seedHash(t, f.hasher, knownRecoveryCode)}); err != nil {
 		t.Fatalf("SetRecoveryCode: %v", err)
 	}
 }
