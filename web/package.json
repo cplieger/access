@@ -43,7 +43,7 @@
     "@cplieger/reactive": "3.0.0-dev.14",
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
-    "@typescript/native": "npm:typescript@7.0.2",
+    "@typescript/native": "npm:typescript@7.1.2",
     "@vitest/browser-playwright": "5.1.2",
     "eslint": "10.17.0",
     "fast-check": "4.11.1",
