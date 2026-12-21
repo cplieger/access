@@ -59,8 +59,9 @@ func serve(t *testing.T, fx fixture) *httptest.Server {
 	return srv
 }
 
-// testFetcher reads from srv, over srv's own transport, with the production
-// body cap.
+// testFetcher sends over srv's own transport: a call through
+// http.DefaultTransport can fail when another test's server closes
+// (golang/go#69002).
 func testFetcher(srv *httptest.Server) fetcher {
 	return fetcher{
 		client:  &http.Client{Transport: srv.Client().Transport, Timeout: 30 * time.Second},

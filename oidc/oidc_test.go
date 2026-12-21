@@ -276,7 +276,7 @@ func TestProviderError(t *testing.T) {
 func TestNewProviderRefusesAFlowThatCannotFit(t *testing.T) {
 	t.Parallel()
 	newWith := func(clientID string) error {
-		_, err := NewProvider(t.Context(), Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia"})
+		_, err := NewProvider(t.Context(), Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia", HTTPClient: &http.Client{Transport: &http.Transport{}}})
 		return err
 	}
 	if err := newWith("client"); !errors.Is(err, access.ErrOIDCDiscovery) || errors.Is(err, access.ErrOIDCProviderInvalid) {
@@ -342,7 +342,7 @@ func TestValidateSizesTheFlow(t *testing.T) {
 	}
 	clock := func() time.Time { return time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC) }
 	configWith := func(clientID string, own bool) Config {
-		c := Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia"}
+		c := Config{IssuerURL: "http://127.0.0.1:1", ClientID: clientID, RedirectURL: "http://127.0.0.1:1/cb", Name: "Authelia", HTTPClient: &http.Client{Transport: &http.Transport{}}}
 		if own {
 			c.FlowSealer, c.Now = appSealer, clock
 		}

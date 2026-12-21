@@ -740,10 +740,7 @@ func flowBeginGuard(t *testing.T) {
 
 // clients are the two shapes every outbound case runs on: the default
 // client, and an injected one with a zero Timeout over a recording
-// transport on idp's own. A case on the default client runs with no
-// parallel test alive: it sends through http.DefaultTransport, whose idle
-// connections every httptest.Server.Close closes, which can fail a call in
-// flight (golang/go#69002).
+// transport on idp's own.
 func clients() map[string]func(idp *accesstest.IdP) (*http.Client, *recordingTransport) {
 	return map[string]func(*accesstest.IdP) (*http.Client, *recordingTransport){
 		"default": func(*accesstest.IdP) (*http.Client, *recordingTransport) { return nil, nil },
@@ -754,6 +751,10 @@ func clients() map[string]func(idp *accesstest.IdP) (*http.Client, *recordingTra
 	}
 }
 
+// flowOutbound's default-client cases (hung_jwks, jwks_refused, body_cap and
+// redirect) run serially: they send through http.DefaultTransport, whose idle
+// connections every httptest.Server.Close closes, which can fail a call in
+// flight (golang/go#69002).
 func flowOutbound(t *testing.T) {
 	t.Run("hung_jwks", func(t *testing.T) {
 		oidc.SetDefaultHTTPTimeout(t, 500*time.Millisecond)
@@ -775,7 +776,6 @@ func flowOutbound(t *testing.T) {
 		}
 	})
 	t.Run("jwks_refused", func(t *testing.T) {
-		t.Parallel()
 		outboundJWKS(t)
 	})
 	t.Run("body_cap", func(t *testing.T) {
@@ -894,11 +894,12 @@ func outboundBodyCap(t *testing.T, mk func(*accesstest.IdP) (*http.Client, *reco
 // PyJWT CVE-2026-102267).
 func outboundRedirect(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-	var moved atomic.Int32
+	var moved, redirected atomic.Int32
 	var front *httptest.Server
 	front = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
+			redirected.Add(1)
 			http.Redirect(w, r, "/moved", http.StatusFound)
 		case "/moved":
 			moved.Add(1)
@@ -925,10 +926,13 @@ func outboundRedirect(t *testing.T) {
 	} {
 		cfg.HTTPClient = nil
 		if check != nil {
-			cfg.HTTPClient = &http.Client{Transport: idp.Client().Transport, CheckRedirect: check}
+			cfg.HTTPClient = &http.Client{CheckRedirect: check}
 		}
 		_, err := oidc.NewProvider(t.Context(), cfg)
 		unreached(t, name+": a redirect", err)
+	}
+	if got := redirected.Load(); got != 3 {
+		t.Errorf("the well-known URL answered %d redirects, want 3, one per client", got)
 	}
 	if asked.Load() != 0 || moved.Load() != 0 {
 		t.Errorf("CheckRedirect asked %d times and the target served %d times, want 0 and 0", asked.Load(), moved.Load())
@@ -977,7 +981,7 @@ func outboundJWKS(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read the IdP's JWKS: %v", err)
 	}
-	var moved atomic.Int32
+	var moved, redirected atomic.Int32
 	answers := map[string]func(http.ResponseWriter, *http.Request){
 		"/ok": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(set) },
 		"/status_500": func(w http.ResponseWriter, _ *http.Request) {
@@ -988,7 +992,10 @@ func outboundJWKS(t *testing.T) {
 			w.WriteHeader(http.StatusNonAuthoritativeInfo)
 			_, _ = w.Write(set)
 		},
-		"/redirect":  func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/moved", http.StatusFound) },
+		"/redirect": func(w http.ResponseWriter, r *http.Request) {
+			redirected.Add(1)
+			http.Redirect(w, r, "/moved", http.StatusFound)
+		},
 		"/moved":     func(w http.ResponseWriter, _ *http.Request) { moved.Add(1); _, _ = w.Write(set) },
 		"/not_a_set": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"keys":{}}`)) },
 		"/empty":     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"keys":[]}`)) },
@@ -1005,7 +1012,9 @@ func outboundJWKS(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	newCfg := func(path string) oidc.Config {
-		return configFor(accesstest.NewIdP(t, accesstest.IdPOptions{JWKSURI: srv.URL + path}))
+		cfg := configFor(accesstest.NewIdP(t, accesstest.IdPOptions{JWKSURI: srv.URL + path}))
+		cfg.HTTPClient = nil
+		return cfg
 	}
 	if _, err := oidc.NewProvider(t.Context(), newCfg("/ok")); err != nil {
 		t.Fatalf("NewProvider over the IdP's own set from the test server = %v, want nil", err)
@@ -1020,12 +1029,15 @@ func outboundJWKS(t *testing.T) {
 	}
 	var asked atomic.Int32
 	cfg := newCfg("/redirect")
-	cfg.HTTPClient = &http.Client{Transport: cfg.HTTPClient.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+	cfg.HTTPClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		asked.Add(1)
 		return nil
 	}}
 	_, err = oidc.NewProvider(t.Context(), cfg)
 	unreached(t, "a redirecting JWKS under an allowing CheckRedirect", err)
+	if got := redirected.Load(); got != 2 {
+		t.Errorf("the JWKS URL answered %d redirects, want 2, one per NewProvider", got)
+	}
 	if asked.Load() != 0 || moved.Load() != 0 {
 		t.Errorf("CheckRedirect asked %d times and the target served %d times, want 0 and 0", asked.Load(), moved.Load())
 	}
@@ -1341,7 +1353,7 @@ func TestProviderPrinting(t *testing.T) {
 	})
 }
 
-func TestProviderConfigDefaults(t *testing.T) { //nolint:paralleltest // its default client sends through http.DefaultTransport (see clients)
+func TestProviderConfigDefaults(t *testing.T) { //nolint:paralleltest // its default client sends through http.DefaultTransport (see flowOutbound)
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	big := accesstest.NewIdP(t, accesstest.IdPOptions{JWKS: accesstest.IdPEndpoint{BodyBytes: 2 << 20}})
 	cfg := configFor(idp)

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // moduleRoot is the access module, whose committed outputs record the
@@ -122,7 +123,7 @@ func (f *fakeGitHub) serve() github {
 		http.NotFound(w, r)
 	}))
 	f.t.Cleanup(srv.Close)
-	return github{client: srv.Client(), base: srv.URL, token: "test-token"}
+	return github{client: &http.Client{Transport: srv.Client().Transport, Timeout: time.Minute}, base: srv.URL, token: "test-token"}
 }
 
 // fakeGo stands in for go run of each generator. A generator in same writes
