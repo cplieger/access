@@ -32,11 +32,11 @@ func ExampleNew() {
 		Prefix: "/api", Catalog: must(httpwire.NewCatalog(fleet.Specs())), Schemes: guard.Schemes(),
 		Areas: []httpwire.Area{{Name: "me", Description: "The signed-in account."}, {Name: "notify", Description: "Notifications."}},
 		Endpoints: []httpwire.Endpoint{{
-			Name: "me.read", Method: http.MethodGet, Path: "/me",
+			Name: "me.get", Method: http.MethodGet, Path: "/me",
 			Summary: "Read the account", Description: "Reads the signed-in account.",
 			Access: httpwire.Access{Class: httpwire.Session, Schemes: []string{fleet.SchemeSession}},
 		}, {
-			Name: "notify.send", Method: http.MethodPost, Path: "/notify",
+			Name: "notify.send", Method: http.MethodPost, Path: "/notify/send",
 			Summary: "Send a notification", Description: "Sends one notification.",
 			Access: httpwire.Access{Class: httpwire.Key, Schemes: []string{fleet.SchemeKey}, Scope: "notify"},
 		}},
@@ -44,7 +44,7 @@ func ExampleNew() {
 	ok := func(context.Context, httpwire.Call[httpwire.None, httpwire.None, httpwire.None, httpwire.None]) (httpwire.None, error) {
 		return httpwire.None{}, nil
 	}
-	api := must(httpwire.New(table, []httpwire.Binding{httpwire.Bind("me.read", ok), httpwire.Bind("notify.send", ok)},
+	api := must(httpwire.New(table, []httpwire.Binding{httpwire.Bind("me.get", ok), httpwire.Bind("notify.send", ok)},
 		httpwire.WithGuard(guard), httpwire.WithSchema(openapiJSON),
 		httpwire.WithKeyRate(must(httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{}))),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) })))

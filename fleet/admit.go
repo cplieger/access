@@ -23,14 +23,14 @@ const bypassCredential = "bypass:admin"
 // read (docs/gate.md, "The audit").
 const gateForbidden = "gate.forbidden"
 
-// Admit decides r on a row with Access a: Anonymous on a Public row, with
-// no credential read; else access's gate, whose class follows the kinds the
-// row takes, then auth_key_required for a session the row does not take,
-// Allow on a session-only row's Scope, and the recent sign-in the row's
-// RecentAuth asks of all but a key. It admits session:<ID>, key:<ID> and
-// bypass:admin, refuses a custom verifier's principal with the gate's code
-// or else auth_forbidden, and names a refused session's Account-Hint. A
-// later httpwire refusal leaves an admitted key's use recorded.
+// Admit decides r on a row with Access a: Anonymous on a Public row, with no
+// credential read; else access's gate, whose class follows the kinds the row
+// takes, then auth_key_required for a session the row does not take, Allow on
+// a session-only row's Scope, and the recent sign-in the row's RecentAuth asks
+// of all but a key. It admits session:<ID>, key:<ID> and bypass:admin, refuses
+// a custom verifier's principal with the gate's code or else auth_forbidden,
+// and names a refused session's Account-Hint but on accounts_unavailable
+// (Unknown). A later httpwire refusal leaves an admitted key's use recorded.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -39,7 +39,11 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 	ad := &admission{r: r, row: row, recent: a.RecentAuth}
 	h := http.Header{}
 	g.gateFor(&ad.row.Gate).ServeHTTP(headerWriter(h), ad.request())
-	if e := ad.refusal; e != nil {
+	switch e := ad.refusal; {
+	case e == nil:
+	case e.Code == access.CodeAccountsUnavailable:
+		return httpwire.Unknown()
+	default:
 		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
 	}
 	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
@@ -137,7 +141,7 @@ func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 // event. An outage is answered with no event, as the gate answers a 503
 // of its own (docs/gate.md, "The audit").
 func refuse(w http.ResponseWriter, r *http.Request, e access.Error) { //nolint:gocritic // hugeParam: as gate.Refuse
-	if e.Code == access.CodeUnavailable {
+	if e.Code == access.CodeAccountsUnavailable {
 		recordRefusal(w, r, e)
 		return
 	}
@@ -175,8 +179,8 @@ func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (acc
 	switch {
 	case !mapped:
 		g.log().ErrorContext(ctx, "fleet: the recent sign-in check failed", "err_class", fmt.Sprintf("%T", err))
-		e = access.NewError(access.CodeUnavailable, "", err)
-	case e.Code == access.CodeUnavailable:
+		e = access.NewError(access.CodeAccountsUnavailable, "", err)
+	case e.Code == access.CodeAccountsUnavailable:
 		g.log().WarnContext(ctx, "fleet: the recent sign-in check is unavailable", "err_class", fmt.Sprintf("%T", err))
 	}
 	return e, true

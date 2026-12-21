@@ -83,7 +83,7 @@ func checkPerson(t *testing.T, err error, want errcode.Code, reason string) {
 }
 
 // TestPersonRulesInvalid holds a Person check that cannot read the Rules
-// to auth_unavailable, which records no audit event.
+// to accounts_unavailable, which records no audit event.
 func TestPersonRulesInvalid(t *testing.T) {
 	var rs rulesSwitch
 	f := newFixture(t, setup{rules: rs.rules})
@@ -170,7 +170,7 @@ func TestPersonOnlyRow(t *testing.T) {
 // passed, naming a session's own account in Account-Expect.
 func (f *fixture) postPerson(t *testing.T, api *httpwire.API, path, cred string) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequestWithContext(gated(t), http.MethodPost, "https://example.com/api"+path, http.NoBody)
+	r := httptest.NewRequestWithContext(gated(t, api), http.MethodPost, "https://example.com/api"+path, http.NoBody)
 	cookieOrKey(cred).apply(f, r)
 	if _, isKey := f.keys[cred]; !isKey {
 		r.Header.Set("Account-Expect", strconv.Quote(f.hintOf(t, "/me", cookie(cred))))

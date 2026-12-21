@@ -88,11 +88,11 @@ func catalog(t *testing.T) *httpwire.Catalog {
 	return c
 }
 
-// do serves ep as c over HTTPS, on a request httpserver's gate passed,
-// with the Account-Expect hint on a write.
+// do serves ep as c over HTTPS, on a request a gate covering the table's
+// credential names passed, with the Account-Expect hint on a write.
 func (k *kit) do(t *testing.T, ep *httpwire.Endpoint, c httpwiretest.Credential, hint string) *httptest.ResponseRecorder {
 	t.Helper()
-	ctx := httpserver.WithTestAuthority(t.Context(), "example.com")
+	ctx := httpserver.WithTestAuthorityCovering(t.Context(), "example.com", k.api.Table().CredentialNames())
 	r := c.Apply(httptest.NewRequestWithContext(ctx, ep.Method, "https://example.com/api"+ep.Path, http.NoBody))
 	if ep.Method != http.MethodGet && hint != "" {
 		r.Header.Set("Account-Expect", strconv.Quote(hint))

@@ -4,6 +4,18 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access/fleet answers access's codes and runs on the newer httpwire
+
+This release of access/fleet requires access v1.0.0-dev.36 and httpwire v1.0.0-dev.83. An app that does not use access/fleet needs nothing here.
+
+### 1. Take httpwire's steps
+
+Your module's httpwire pin moves with access/fleet's. Work through [httpwire's migrating page](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) from the version you pinned. Two of its steps concern every table a fleet guard serves: build each port's `GateConfig.CredentialNames` from `table.CredentialNames()` of every table it serves, merged with your own names, and in a test mark a write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())` in place of `httpserver.WithTestAuthority`. A row whose verb is not reserved has a path ending in its verb, such as `notify.send` at `/notify/send`.
+
+### 2. Read a fleet row's refusals by access's codes
+
+On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable`, and `auth_mixed_credentials` where you matched `auth_bad_request`, as steps 1 and 2 of the section below name them. A 503 `accounts_unavailable` now carries no `Account-Hint`, since httpwire answers it without looking the principal up, and a request carrying both a session cookie and a key records no audit event, as access's gate records none for it.
+
 ## The browser client owns its transport, and every route follows one contract
 
 This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.

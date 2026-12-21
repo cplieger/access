@@ -22,9 +22,9 @@ Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It ho
 
 ## Cross-origin writes
 
-The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port, with a `GateConfig.CredentialNames` that answers `api.CredentialNames()` merged with your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
+The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port, with a `GateConfig.CredentialNames` built from `table.CredentialNames()`, the `*httpwire.Table` you pass to `httpwire.New`, merged with your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
 
-The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate passed, httpwire answers `internal_not_run`.
+The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate covering those names passed, httpwire answers `internal_not_run`. A test marks its write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())`; `httpwiretest.AccessMatrix` marks its own requests that way.
 
 Two kinds of write carry no session cookie, so the gate does not check them, where access's own gate checks every write on a row that takes a session:
 
@@ -43,7 +43,7 @@ A `Public` row admits every request as anonymous and reads no credential. Every 
 
 So a `Scoped` row whose `Schemes` lists one scheme admits only that kind of caller. A `Session` or `Key` row whose `Schemes` leaves out its class's scheme takes no one. It runs the gate's `Session` class, which refuses every caller but a session with `person_required`, and the guard then refuses a session with `auth_key_required`. A key's use is recorded only once a row admits it ([The classes](gate.md#the-classes)), so a key refused there leaves a rotated key's overlap open. A later httpwire refusal with `account_mismatch`, `rate_limited` or `held_limit` leaves an admitted key's use recorded, as with access's own handlers.
 
-Every row but a `Public` one also answers the refusals of a credential the `Authenticator` refuses, listed in [The classes](gate.md#the-classes): `auth_required`, `auth_session_expired`, `auth_key_invalid`, `auth_invalid_credentials`, `auth_https_required`, `auth_bad_request` and `auth_unavailable`. A row with `Passive` set reads the session without counting the request as activity.
+Every row but a `Public` one also answers the refusals of a credential the `Authenticator` refuses, listed in [The classes](gate.md#the-classes): `auth_required`, `auth_session_expired`, `auth_key_invalid`, `auth_invalid_credentials`, `auth_https_required`, `auth_mixed_credentials` and `accounts_unavailable`. A row with `Passive` set reads the session without counting the request as activity.
 
 On a row whose `RecentAuth` is `httpwire.RecentStepUp`, a session that has neither signed in nor stepped up within the recent sign-in window of [`account.Rules`](configuration.md#rules) is refused with 403 `auth_recent_auth_required`. On a `httpwire.RecentFullSignIn` row only a full sign-in counts, and the refusal carries the reason `full_sign_in`. A key is never asked for a recent sign-in.
 
@@ -59,7 +59,7 @@ An admitted request runs as one httpwire principal:
 - An API key is the credential `key:<key ID>`.
 - The bypass is the session credential `bypass:admin`, by the session scheme.
 
-A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
+A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint, but a 503 `accounts_unavailable`, which httpwire answers with no hint since the principal could not be looked up. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
 
 An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/fleet carries a hold's context, the row's handler calls `Authenticator.Recheck` on the principal `fleet.Principal` answers at the stream's keepalive interval, and ends the stream when it answers an error, as rule 2.10 of the [security standard](app-security-standard.md) says.
 
@@ -75,7 +75,7 @@ The guard records its refusals the way access's gate records its own, through `C
 
 - A refused credential is a `gate.failure` event.
 - A refused principal is one `gate.forbidden` event, which names it. On a refusal by `Person`, its `Reason` is `person_required`, `recent_auth_required` or `full_sign_in`.
-- A request with no credential, a plain request and a 503 record no event. So a recent sign-in check that fails answers `auth_unavailable` with no event, and the guard logs it.
+- A request with no credential, a plain request and a 503 record no event. So a recent sign-in check that fails answers `accounts_unavailable` with no event and no `Account-Hint`, and the guard logs it.
 
 httpwire answers some refusals itself, without asking the guard, and your app records those. One is the `person_required` that `httpwire.RequirePerson` answers an API key with.
 

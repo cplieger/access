@@ -63,7 +63,7 @@ func name(a httpwire.Access) string {
 // access.ErrorFor's codes for an Authenticate error.
 var authenticating = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeUnavailable, access.CodeBadRequest,
+	access.CodeHTTPSRequired, access.CodeAccountsUnavailable, access.CodeMixedCredentials,
 }
 
 // wantCodes is the code set each Access answers, as access's classes give

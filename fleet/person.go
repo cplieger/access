@@ -17,7 +17,7 @@ var _ httpwire.PersonGuard = (*Guard)(nil)
 // else auth_recent_auth_required, with the reason full_sign_in for those
 // four; any other principal, the bypass included, gets person_required.
 // Config.Audit gets each refusal of a principal the Guard admitted as
-// gate.Refuse records it, and none for auth_unavailable. Another action
+// gate.Refuse records it, and none for accounts_unavailable. Another action
 // that needs a full sign-in calls account.Service.RequireRecentFullAuth.
 func (g *Guard) Person(ctx context.Context, action string) error {
 	x, ok := httpwire.PrincipalOf(ctx).Ext().(ext)
