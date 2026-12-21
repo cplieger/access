@@ -484,7 +484,8 @@ func TestAdmitPassive(t *testing.T) {
 
 // TestAdmitWirePassive holds a read whose client marked it with
 // Wire-Passive: ?1 to verifying the session without writing its activity,
-// as a Passive row does, and a read carrying any other value to writing it.
+// as a Passive row does, and a read marked ?0, or marked ?1 twice, to
+// writing it.
 func TestAdmitWirePassive(t *testing.T) {
 	f := newFixture(t, setup{})
 	marked := func(name, v string) credential {
@@ -506,6 +507,17 @@ func TestAdmitWirePassive(t *testing.T) {
 	}
 	if f.lastActivity(t, "user") == before {
 		t.Errorf("a read marked %s: ?0 wrote no activity", httpwire.HeaderPassive)
+	}
+	twice := credential{name: "admin ?1 twice", apply: func(f *fixture, r *http.Request) {
+		marked("admin", "?1").apply(f, r)
+		r.Header.Add(httpwire.HeaderPassive, "?1")
+	}}
+	before = f.lastActivity(t, "admin")
+	if rec := f.do(t, "/me", twice); f.ran == nil {
+		t.Fatalf("a read marked ?1 twice answered %d", rec.Code)
+	}
+	if f.lastActivity(t, "admin") == before {
+		t.Errorf("a read marked %s: ?1 twice wrote no activity", httpwire.HeaderPassive)
 	}
 }
 

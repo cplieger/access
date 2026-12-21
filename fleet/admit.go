@@ -53,10 +53,12 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 }
 
 // passiveRead reports whether r is a read its client marked as one it
-// started on its own, with httpwire's HeaderPassive at ?1, which the gate
-// verifies without writing the session's activity, as on a Passive row.
+// started on its own, with httpwire's HeaderPassive as the one value ?1,
+// which the gate verifies without writing the session's activity, as on a
+// Passive row; any other value or a repeated field counts as activity.
 func passiveRead(r *http.Request) bool {
-	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get(httpwire.HeaderPassive) == "?1"
+	v := r.Header.Values(httpwire.HeaderPassive)
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && len(v) == 1 && v[0] == "?1"
 }
 
 func wireError(e *access.Error) *httpwire.Error {

@@ -75,7 +75,7 @@ The guard records its refusals the way access's gate records its own, through `C
 
 - A credential presented and refused with a 401 is a `gate.failure` event.
 - A refused principal is one `gate.forbidden` event, which names it. On a refusal by `Person`, its `Reason` is `person_required`, `recent_auth_required` or `full_sign_in`.
-- A request with no credential, a plain request, a request carrying more than one credential (`auth_mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines) and a 503 record no event; your request log records each. So a recent sign-in check that fails answers `accounts_unavailable` with no event and no `Account-Hint`, and the guard logs it.
+- A request with no credential, a plain request, a request carrying more than one credential (`auth_mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines) and a 503 record no event; your request log records each. So a recent sign-in check that fails in the guard's admission answers `accounts_unavailable` with no event and no `Account-Hint`, and the guard logs it; one that fails in `Person` keeps the admitted session's hint.
 
 httpwire answers some refusals itself, without asking the guard, and your app records those. One is the `person_required` that `httpwire.RequirePerson` answers an API key with.
 
