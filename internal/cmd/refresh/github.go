@@ -7,19 +7,17 @@ import (
 	"io"
 	"net/http"
 	"regexp"
-	"time"
 )
 
 var commitShape = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 type github struct {
+	client      *http.Client
 	base, token string
 }
 
 // maxRefBytes bounds a git/ref answer, about 300 bytes.
 const maxRefBytes = 1 << 20
-
-var client = &http.Client{Timeout: 60 * time.Second}
 
 // head returns the commit branch of repo points at. git/ref/ answers one
 // exact ref, where git/refs/ also lists the refs it prefixes:
@@ -35,7 +33,7 @@ func (g github) head(ctx context.Context, repo, branch string) (string, error) {
 	if g.token != "" {
 		req.Header.Set("Authorization", "Bearer "+g.token)
 	}
-	resp, err := client.Do(req)
+	resp, err := g.client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("read %s's %s head: %w", repo, branch, err)
 	}

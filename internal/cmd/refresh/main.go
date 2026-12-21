@@ -24,11 +24,13 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/cplieger/access/internal/aaguidgen"
 	"github.com/cplieger/access/internal/blocklist"
@@ -41,7 +43,7 @@ func main() {
 		flag.Usage()
 		os.Exit(2)
 	}
-	api := github{base: "https://api.github.com", token: os.Getenv("GITHUB_TOKEN")}
+	api := github{client: &http.Client{Timeout: 60 * time.Second}, base: "https://api.github.com", token: os.Getenv("GITHUB_TOKEN")}
 	if err := run(context.Background(), os.Stdout, ".", *out, api, goCommand); err != nil {
 		fmt.Fprintln(os.Stderr, "refresh:", err)
 		os.Exit(1)
