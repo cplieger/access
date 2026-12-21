@@ -10,11 +10,15 @@ This release of access/fleet requires access v1.0.0-dev.36 and httpwire v1.0.0-d
 
 ### 1. Take httpwire's steps
 
-Your module's httpwire pin moves with access/fleet's. Work through [httpwire's migrating page](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) from the version you pinned. Two of its steps concern every table a fleet guard serves: build each port's `GateConfig.CredentialNames` from `table.CredentialNames()` of every table it serves, merged with your own names, and in a test mark a write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())` in place of `httpserver.WithTestAuthority`. A row whose verb is not reserved has a path ending in its verb, such as `notify.send` at `/notify/send`.
+Your module's httpwire pin moves with access/fleet's. Work through [httpwire's migrating page](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) from the version you pinned. These of its steps concern every table a fleet guard serves:
+
+- Build each port's `GateConfig.CredentialNames` from `table.CredentialNames()` of every table it serves, merged with your own names. A table holding `fleet.SchemeSession` names the session cookie, so each of its writes needs a gate whose cross-origin check covers that cookie, or httpwire answers it `internal_not_run`.
+- In a test, mark a write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())` in place of `httpserver.WithTestAuthority`.
+- Give a row whose verb is not reserved a path ending in its verb, such as `notify.send` at `/notify/send`, or rename a read of one resource to `get`. Bind a renamed row under its new name, and regenerate the API document, its reference and its clients together. For a renamed `Keyed` row, let the writes in flight settle before the deploy, as httpwire's page says.
 
 ### 2. Read a fleet row's refusals by access's codes
 
-On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable`, and `auth_mixed_credentials` where you matched `auth_bad_request`, as steps 1 and 2 of the section below name them. A 503 `accounts_unavailable` now carries no `Account-Hint`, since httpwire answers it without looking the principal up, and a request carrying both a session cookie and a key records no audit event, as access's gate records none for it.
+On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable`, and `auth_mixed_credentials` where you matched `auth_bad_request`, as steps 1 and 2 of the section below name them. A 503 `accounts_unavailable` from the guard's admission now carries no `Account-Hint`, since httpwire answers it without looking the principal up, and a request carrying more than one credential records no audit event, as access's gate records none for it. A read whose client marks it `Wire-Passive: ?1` no longer counts as the session's activity, as on a `Passive` row.
 
 ## The browser client owns its transport, and every route follows one contract
 

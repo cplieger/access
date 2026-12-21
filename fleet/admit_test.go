@@ -469,25 +469,55 @@ func (f *fixture) names(e *access.AuditEvent, cred string, bypass bool) bool {
 // writing its activity, which any other row writes.
 func TestAdmitPassive(t *testing.T) {
 	f := newFixture(t, setup{})
-	last := func(t *testing.T) int64 {
-		t.Helper()
-		s, found, err := f.store.SessionByHash(t.Context(), access.SessionHash(f.tokens["admin"]))
-		if err != nil || !found {
-			t.Fatalf("SessionByHash = %v, %v", found, err)
-		}
-		return s.LastActivity.UnixNano()
-	}
-	before := last(t)
+	before := f.lastActivity(t, "admin")
 	if rec := f.do(t, "/me/passive", credentialNamed("admin")); f.ran == nil {
 		t.Fatalf("the Passive row answered %d", rec.Code)
 	}
-	if after := last(t); after != before {
+	if f.lastActivity(t, "admin") != before {
 		t.Errorf("a Passive row wrote the session's activity")
 	}
 	f.do(t, "/me", credentialNamed("admin"))
-	if after := last(t); after == before {
+	if f.lastActivity(t, "admin") == before {
 		t.Errorf("a row that is not Passive wrote no activity")
 	}
+}
+
+// TestAdmitWirePassive holds a read whose client marked it with
+// Wire-Passive: ?1 to verifying the session without writing its activity,
+// as a Passive row does, and a read carrying any other value to writing it.
+func TestAdmitWirePassive(t *testing.T) {
+	f := newFixture(t, setup{})
+	marked := func(name, v string) credential {
+		return credential{name: name + " " + v, apply: func(f *fixture, r *http.Request) {
+			cookie(name).apply(f, r)
+			r.Header.Set(httpwire.HeaderPassive, v)
+		}}
+	}
+	before := f.lastActivity(t, "admin")
+	if rec := f.do(t, "/me", marked("admin", "?1")); f.ran == nil {
+		t.Fatalf("a read marked ?1 answered %d", rec.Code)
+	}
+	if f.lastActivity(t, "admin") != before {
+		t.Errorf("a read marked %s: ?1 wrote the session's activity", httpwire.HeaderPassive)
+	}
+	before = f.lastActivity(t, "user")
+	if rec := f.do(t, "/me", marked("user", "?0")); f.ran == nil {
+		t.Fatalf("a read marked ?0 answered %d", rec.Code)
+	}
+	if f.lastActivity(t, "user") == before {
+		t.Errorf("a read marked %s: ?0 wrote no activity", httpwire.HeaderPassive)
+	}
+}
+
+// lastActivity is the stored LastActivity of the named credential's
+// session.
+func (f *fixture) lastActivity(t *testing.T, name string) int64 {
+	t.Helper()
+	s, found, err := f.store.SessionByHash(t.Context(), access.SessionHash(f.tokens[name]))
+	if err != nil || !found {
+		t.Fatalf("SessionByHash = %v, %v", found, err)
+	}
+	return s.LastActivity.UnixNano()
 }
 
 // TestAdmitRecency holds each RecentAuth form to access's check of it: a
@@ -533,6 +563,9 @@ func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	checkRefused(t, f, rec, un)
 	if got := rec.Header().Get("Account-Hint"); got != "" {
 		t.Errorf("Account-Hint %s, want none: httpwire answers accounts_unavailable only through Unknown", got)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "5" {
+		t.Errorf("Retry-After %q, want the catalog's 5 for accounts_unavailable", got)
 	}
 	if !f.logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
 		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())

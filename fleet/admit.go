@@ -37,6 +37,9 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
 	}
 	ad := &admission{r: r, row: row, recent: a.RecentAuth}
+	if passiveRead(r) {
+		ad.row.Gate.Passive = true
+	}
 	h := http.Header{}
 	g.gateFor(&ad.row.Gate).ServeHTTP(headerWriter(h), ad.request())
 	switch e := ad.refusal; {
@@ -47,6 +50,13 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 		return httpwire.Refuse(ad.refused, wireError(e), h.Get("WWW-Authenticate"))
 	}
 	return httpwire.Admitted(r.Context(), ad.admitted, ad.scheme)
+}
+
+// passiveRead reports whether r is a read its client marked as one it
+// started on its own, with httpwire's HeaderPassive at ?1, which the gate
+// verifies without writing the session's activity, as on a Passive row.
+func passiveRead(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.Header.Get(httpwire.HeaderPassive) == "?1"
 }
 
 func wireError(e *access.Error) *httpwire.Error {

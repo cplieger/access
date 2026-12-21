@@ -44,7 +44,7 @@ api, err := httpwire.New(table, bindings,
 	httpwire.WithCursorOwner(func(p httpwire.Principal) string { return cmp.Or(p.Hint(), p.Credential()) }))
 ```
 
-`ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `fleet.Specs()`. Serve `api` behind httpserver's `HTTPSGate`, whose `GateConfig.CredentialNames` answers `api.CredentialNames()` merged with your own names.
+`ExampleNew` in `example_test.go` runs this over a test account service, and `go test` keeps it true. Pass your own catalog entries to `httpwire.NewCatalog` after `fleet.Specs()`. Serve `api` behind httpserver's `HTTPSGate`, whose `GateConfig.CredentialNames` is built from `table.CredentialNames()` merged with your own names.
 
 In a test, `fleettest.Guard(t, "notify")` is a guard over fixture accounts, `fleettest.Credentials(t, "notify")` presents each of them, and `fleettest.Expect` is the code the guard answers each one on a row. httpwire's access matrix serves every row of your table as each credential and holds each answer to `Expect`:
 
