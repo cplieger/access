@@ -521,6 +521,85 @@ func TestAdmitWirePassive(t *testing.T) {
 	}
 }
 
+// TestAdmitWirePassiveMethods holds the Wire-Passive mark to the reads:
+// a HEAD marked ?1 writes no activity, a Passive row marked ?0 stays
+// passive, and a mark that reaches a row after an unmarked read of it is
+// still read.
+func TestAdmitWirePassiveMethods(t *testing.T) {
+	f := newFixture(t, setup{})
+	send := func(method, path, name, v string) {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), method, "https://example.com/api"+path, http.NoBody)
+		cookie(name).apply(f, r)
+		if v != "" {
+			r.Header.Set(httpwire.HeaderPassive, v)
+		}
+		f.ran = nil
+		rec := httptest.NewRecorder()
+		f.api.ServeHTTP(rec, r)
+		if f.ran == nil {
+			t.Fatalf("%s %s as %s marked %q answered %d", method, path, name, v, rec.Code)
+		}
+	}
+	f.do(t, "/me", credentialNamed("admin"))
+	for _, c := range []struct{ method, path, name, v string }{
+		{http.MethodGet, "/me", "user", "?1"},
+		{http.MethodHead, "/me", "admin stale", "?1"},
+		{http.MethodGet, "/me/passive", "user stale", "?0"},
+	} {
+		before := f.lastActivity(t, c.name)
+		send(c.method, c.path, c.name, c.v)
+		if f.lastActivity(t, c.name) != before {
+			t.Errorf("%s %s marked %s: %s wrote the session's activity", c.method, c.path, httpwire.HeaderPassive, c.v)
+		}
+	}
+}
+
+// TestAdmitWirePassiveWrite holds a write marked Wire-Passive: ?1 to
+// writing the session's activity: the mark is a read's alone.
+func TestAdmitWirePassiveWrite(t *testing.T) {
+	f := newFixture(t, setup{})
+	hint := f.hintOf(t, "/me", credentialNamed("user stale"))
+	catalog, err := httpwire.NewCatalog(fleet.Specs())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := false
+	mark := func(context.Context, call) (httpwire.None, error) {
+		ran = true
+		return httpwire.None{}, nil
+	}
+	schemes := slices.DeleteFunc(f.guard.Schemes(), func(s httpwire.Scheme) bool { return s.Name != fleet.SchemeSession })
+	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: schemes, Endpoints: []httpwire.Endpoint{{
+		Name: "me.mark", Method: http.MethodPost, Path: "/me/mark", Summary: "Mark the account", Description: "Marks the account.",
+		Access: httpwire.Access{Class: httpwire.Session, Schemes: sessionOnly},
+	}}}
+	table.Areas = areas(table.Endpoints)
+	keyRate, err := httpserver.NewKeyedRateLimiter(httpserver.KeyedRate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := httpwire.New(table, []httpwire.Binding{httpwire.Bind("me.mark", mark)},
+		httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(`{"openapi":"3.1.0"}`)), httpwire.WithKeyRate(keyRate),
+		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.lastActivity(t, "user")
+	r := httptest.NewRequestWithContext(gated(t, api), http.MethodPost, "https://example.com/api/me/mark", http.NoBody)
+	cookie("user").apply(f, r)
+	r.Header.Set(httpwire.HeaderPassive, "?1")
+	r.Header.Set("Account-Expect", strconv.Quote(hint))
+	rec := httptest.NewRecorder()
+	api.ServeHTTP(rec, r)
+	if !ran {
+		t.Fatalf("the write answered %d %s", rec.Code, rec.Body.String())
+	}
+	if f.lastActivity(t, "user") == before {
+		t.Errorf("a write marked %s: ?1 wrote no activity", httpwire.HeaderPassive)
+	}
+}
+
 // lastActivity is the stored LastActivity of the named credential's
 // session.
 func (f *fixture) lastActivity(t *testing.T, name string) int64 {

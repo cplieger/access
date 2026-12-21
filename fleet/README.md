@@ -14,7 +14,7 @@ access/fleet is built for an app that declares its API in httpwire and keeps its
 - The guard lists the codes each row can answer, and `Specs` gives each one's catalog entry from access's own code table.
 - Each admitted request names its principal: `session:<id>`, `key:<id>` or `bypass:admin`.
 - A person-only action asks for a recent sign-in, and four actions ask for a recent full sign-in.
-- The guard records the refusals of `Admit` and `Person` through `Config.Audit` the way access's gate records its own. The refusals httpwire answers itself are your app's to record.
+- The guard records the refusals of `Admit` and `Person`, and each 403 after admission that httpwire hands its `Refused`, through `Config.Audit` the way access's gate records its own.
 - `fleettest` gives an app's tests a guard over fixture accounts and the code each credential gets on each row.
 
 Consider `access/gate` alone if your app routes its API without httpwire.
@@ -56,7 +56,7 @@ httpwiretest.AccessMatrix(t, table, fleettest.Guard(t, "notify"), fleettest.Cred
 
 ## API
 
-- `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard` and `PersonGuard`, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
+- `New` builds a `Guard` from a `Config`. A `Guard` is an `httpwire.Guard`, `ShapeGuard`, `PersonGuard` and `RefusalAuditor`, and `Schemes` answers the table schemes `SchemeSession` and `SchemeKey`.
 - `Specs` is the catalog entry of every code a `Guard` answers, and `Principal` reads the access principal of an admitted request.
 - `fleettest` holds `Guard`, `Credentials` and `Expect`.
 

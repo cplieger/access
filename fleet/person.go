@@ -31,9 +31,15 @@ func (g *Guard) Person(ctx context.Context, action string) error {
 	if !refused {
 		return nil
 	}
-	// A new admission for each call, since a handler may ask about its
-	// actions at once and the audit writes into the admission.
+	refuseAdmitted(x, e)
+	return wireError(&e)
+}
+
+// refuseAdmitted records e, a refusal of the principal x names after its
+// admission, as gate.Refuse records a handler's. Each call gets a new
+// admission, since a handler may refuse at once and the audit writes into
+// the admission.
+func refuseAdmitted(x ext, e access.Error) { //nolint:gocritic // hugeParam: as gate.Refuse
 	ad := &admission{r: admissionOf(x.gate).r}
 	refuse(headerWriter(http.Header{}), x.gate.WithContext(context.WithValue(x.gate.Context(), admissionKey{}, ad)), e)
-	return wireError(&e)
 }
