@@ -51,15 +51,23 @@ func (s *Service) LinkPendingOIDCByAdmin(ctx context.Context, c Client, w http.R
 			return s.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(c.IP()), Account: ratelimit.IdentityKey(id)})
 		}},
 		prepare: func(res *ratelimit.Reservation) error {
-			var nameErr error
+			var (
+				nameErr error
+				locked  int64 // the user ID whose name lock this attempt holds
+			)
 			canonical, nameErr = canonicalUsername(username)
 			if nameErr == nil {
+				u, found, readErr := userByName(ctx, s.store, canonical)
+				if readErr != nil {
+					return storeErr(readErr)
+				}
+				locked = idOf(u, found)
 				var lockErr error
-				if unlock, lockErr = s.lockName(ctx, canonical); lockErr != nil {
+				if unlock, lockErr = s.lockAccount(ctx, failureName(s.failureMAC(), locked, canonical)); lockErr != nil {
 					return busy(lockErr)
 				}
 			}
-			return s.verifyAdminLink(ctx, res, &v, canonical, secret)
+			return s.verifyAdminLink(ctx, res, &link, &v, canonical, locked, secret)
 		},
 		in: func(tx Tx) (*access.User, error) { return s.adminLinkUserIn(ctx, tx, &v) },
 		pend: func(tx Tx, j *journal, u *access.User, _ error) (*pending, error, error) {
@@ -91,18 +99,28 @@ type adminLinkVerify struct {
 }
 
 // verifyAdminLink compares secret in its normalised form with adminLinkHash's
-// hash under a hash permit. nil means it verified a live record, recorded in
-// v; every other answer has settled res.
-func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, v *adminLinkVerify, canonical string, secret access.Secret) error {
-	permit, err := s.admitCount(ctx, res, !res.Trusted())
+// hash under a hash permit link backs, for locked, the user whose name lock
+// the attempt holds. nil means it verified a live record, recorded in v;
+// every other answer has settled res. A name that resolves to another user
+// since the lock, a rename meanwhile, is a wrong secret after the same
+// compare, as at a password sign-in. It takes no allowance slot: an admin
+// link writes no failure record.
+func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservation, link *pendingLink, v *adminLinkVerify, canonical string, locked int64, secret access.Secret) error {
+	held, err := s.protectedFor(ctx, res, link)
 	if err != nil {
 		return err
 	}
-	defer permit.Release()
-	hash, err := s.adminLinkHash(ctx, canonical, v)
+	permit, err := s.admitCount(ctx, res, false, held)
 	if err != nil {
-		res.Fail()
 		return err
+	}
+	defer permit.end()
+	hash, err := s.adminLinkHash(ctx, canonical, locked, v)
+	if err != nil {
+		if !errors.Is(err, errRebound) {
+			res.Cancel()
+			return err
+		}
 	}
 	ok, _, err := permit.Verify(crockford.Normalize(secret.Reveal()), hash)
 	switch {
@@ -110,7 +128,7 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 		res.Fail()
 		return err
 	case err != nil:
-		s.logger().Error("account: a stored temporary password hash costs more than the hasher's parameters and cannot verify; restore the parameters it was made with, or issue a new temporary password", "user_id", v.userID, "err", err)
+		s.reportUnverifiable("account: a stored temporary password hash was made with parameters the hasher does not run and cannot verify; list them in HasherConfig.Previous, or issue a new temporary password", v.userID, err)
 		res.Fail()
 		return ErrInvalidCredentials
 	case !ok:
@@ -118,26 +136,32 @@ func (s *Service) verifyAdminLink(ctx context.Context, res *ratelimit.Reservatio
 		return ErrInvalidCredentials
 	}
 	v.verified = hash
+	permit.handOff()
 	return nil
 }
+
+// errRebound is adminLinkHash's answer when the name no longer resolves to
+// the user whose name lock the attempt holds, a rename meanwhile: a wrong
+// secret after the same reads and compare.
+var errRebound = errors.New("account: the name resolves to another user since the attempt began")
 
 // adminLinkHash reads canonical's user and its temporary password, the
 // same two reads whether or not a user has the name, and answers the hash
 // to compare: the live record of an enabled non-owner, else the zero hash,
-// which fails at full cost. The account's PasswordHash is never one.
-func (s *Service) adminLinkHash(ctx context.Context, canonical string, v *adminLinkVerify) (access.Hash, error) {
+// which fails at full cost. The account's PasswordHash is never one. A
+// name whose user is no longer locked's makes the same reads and is
+// errRebound.
+func (s *Service) adminLinkHash(ctx context.Context, canonical string, locked int64, v *adminLinkVerify) (access.Hash, error) {
 	u, found, err := userByName(ctx, s.store, canonical)
 	if err != nil {
 		return access.Hash{}, storeErr(err)
 	}
-	var id int64
-	if found {
-		id = u.ID
-	}
-	rec, held, err := s.store.TemporaryPasswordByUserID(ctx, id)
+	rec, held, err := s.store.TemporaryPasswordByUserID(ctx, idOf(u, found))
 	switch {
 	case err != nil:
 		return access.Hash{}, storeErr(err)
+	case idOf(u, found) != locked:
+		return access.Hash{}, errRebound
 	case !found || !u.Enabled || isOwner(u) || !held || !rec.ExpiresAt.After(s.now()):
 		return access.Hash{}, nil
 	}

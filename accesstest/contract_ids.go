@@ -498,7 +498,8 @@ func credentialCalls(tx account.Tx, sd *seeded) []namedCall {
 		}, "UpdatePasskeyAfterLogin"},
 		{func(ctx context.Context) error { return tx.RenamePasskey(ctx, pref, "ctx") }, "RenamePasskey"},
 		{func(ctx context.Context) error { return tx.CreateAPIKey(ctx, newKey(sd.user.ID)) }, "CreateAPIKey"},
-		{func(ctx context.Context) error { _, _, err := tx.APIKeyByHash(ctx, sd.key.KeyHash); return err }, "APIKeyByHash"},
+		{func(ctx context.Context) error { _, _, err := tx.APIKeyByHash(ctx, sd.key.KeyHash); return err }, opKeyByHash},
+		{func(ctx context.Context) error { _, _, err := tx.APIKeyByID(ctx, sd.key.ID); return err }, opKeyByID},
 		{func(ctx context.Context) error { _, err := tx.ListAPIKeysByUserID(ctx, sd.user.ID); return err }, opListUserKeys},
 		{func(ctx context.Context) error { _, err := tx.ListAPIKeys(ctx); return err }, opListAllKeys},
 		{func(ctx context.Context) error {
@@ -542,6 +543,10 @@ func deleteCalls(tx account.Tx, sd *seeded) []namedCall {
 			_, err := tx.DeleteOneTimeTokens(ctx, sd.token.Purpose)
 			return err
 		}, "DeleteOneTimeTokens"},
+		{func(ctx context.Context) error {
+			_, err := tx.DeleteOneTimeToken(ctx, sd.token.ID, sd.token.Purpose)
+			return err
+		}, "DeleteOneTimeToken"},
 		{func(ctx context.Context) error { _, err := tx.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); return err }, "DeleteOneTimeTokensIssuedBy"},
 		{func(ctx context.Context) error {
 			return tx.DeleteAuthFailure(ctx, account.FailureRef{Name: "ctx", Method: access.MethodPassword})

@@ -21,7 +21,8 @@ func askedLater(r account.Rules, asked *atomic.Bool) account.Rules {
 // setup rule as it stands at the finish, as Keycloak's welcome page checks
 // its local-access rule again at the POST that creates the first admin. A
 // setup begun with no token whose finish the rule now asks one of creates
-// nothing and ends, so setup starts again with the token.
+// nothing and keeps its draft, which a later finish the rule asks no token
+// of completes.
 func TestDeferredSetupRechecksToken(t *testing.T) {
 	t.Parallel()
 	finishes := map[string]func(t *testing.T, f *sfFixture, ticket access.Secret) error{
@@ -44,14 +45,12 @@ func TestDeferredSetupRechecksToken(t *testing.T) {
 				t.Errorf("the draft's finish = %v, want ErrSetupTokenRequired", err)
 			}
 			requireNoUsers(t, f.mem)
-			if live(f, ticket) {
-				t.Error("a finish refused for its token kept the draft's ticket")
+			if !live(f, ticket) {
+				t.Fatal("a finish refused for its token ended the draft's ticket")
 			}
-			in := setupIn("owner")
-			in.Token = setupToken(t, f.svc)
-			again := setupDraft(t, f, localClient, in, access.MethodTOTP, access.MethodPasskey)
-			if err := finish(t, f, again); err != nil {
-				t.Errorf("a setup begun again with the token = %v, want the owner", err)
+			asked.Store(false)
+			if err := finish(t, f, ticket); err != nil {
+				t.Errorf("the draft's finish once the rule asks no token = %v, want the owner", err)
 			}
 		})
 	}

@@ -27,11 +27,7 @@ const (
 // hash the way the Service stores one (NIST SP 800-63B-4 §3.1.2).
 func storeKnownRecoveryCode(t testing.TB, f *sfFixture, u *access.User) {
 	t.Helper()
-	h, err := f.hasher.Hash(t.Context(), knownRecoveryCode)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
-	if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: h}); err != nil {
+	if err := f.mem.SetRecoveryCode(t.Context(), access.RecoveryCode{UserID: u.ID, Hash: seedHash(t, f.hasher, knownRecoveryCode)}); err != nil {
 		t.Fatalf("SetRecoveryCode: %v", err)
 	}
 }
@@ -76,7 +72,7 @@ func pendingEnrolTOTP(t *testing.T, f *sfFixture, c account.Client, ticket acces
 // answers its finish.
 func pendingEnrolPasskey(t *testing.T, f *sfFixture, c account.Client, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.SignedIn, error) {
 	t.Helper()
-	pc, err := f.svc.PendingPasskeyBegin(t.Context(), c, ticket, f.origin)
+	pc, err := f.svc.PendingPasskeyBegin(t.Context(), c, ticket)
 	if err != nil {
 		t.Fatalf("PendingPasskeyBegin = %v", err)
 	}
@@ -360,8 +356,8 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
 		recovered(t, out, err, access.MethodTOTP)
 	})
-	// An empty enrolment set at the replacement is
-	// no_usable_method, and the replaced ticket ends.
+	// An empty enrolment set at the replacement is no_usable_method and
+	// keeps the ticket, so the same code recovers once a method is back.
 	t.Run("no_usable_method", func(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{edit: allowOnly(access.MethodPassword)})
@@ -370,9 +366,12 @@ func TestSignInWithRecoveryCode(t *testing.T) {
 		if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrNoUsableMethod) {
 			t.Fatalf("a recovery whose enrolment set is empty = %v, want ErrNoUsableMethod", err)
 		}
-		if live(f, ticket) {
-			t.Error("the replaced ticket outlived no_usable_method")
+		if !live(f, ticket) {
+			t.Fatal("no_usable_method ended the ticket")
 		}
+		f.set(account.Rules{})
+		out, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown)
+		recovered(t, out, err, access.MethodTOTP)
 	})
 }
 
@@ -647,7 +646,7 @@ func TestPendingEnrolment(t *testing.T) {
 		if _, err := f.svc.PendingTOTPBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("an enrolment on a second-factor ticket = %v, want access.ErrTokenInvalid", err)
 		}
-		if _, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a passkey enrolment on a second-factor ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -681,7 +680,7 @@ func TestPendingEnrolment(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, rule, pwOptions{})
 		_, ticket := enrolTicket(t, f)
-		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.PendingPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("PendingPasskeyBegin = %v", err)
 		}

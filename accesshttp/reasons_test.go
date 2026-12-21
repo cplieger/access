@@ -28,11 +28,10 @@ var wantOwnReasons = []string{
 	"flow_invalid", "exchange_failed", "token_invalid", "nonce_mismatch",
 	"provisioning_disabled", "not_admitted", "confirm_required",
 	"trailing_data", "malformed_json", "content_type", "body",
-	"unknown_field", "token_in_query", "enrol_needs_known_device", "no_usable_method",
+	"unknown_field", "token_in_query", "full", "enrol_needs_known_device", "no_usable_method",
 	// Proofs and second factors.
 	"second_factor_proof_required", "last_second_factor", "second_factor_held", "totp_needs_password",
 	"enable_without_second_factor",
-	"mixed_credentials",
 	"full_sign_in",
 	"oidc_assurance", "oidc_multi_factor_unset",
 }
@@ -68,8 +67,8 @@ func wireReasons(t *testing.T) []string {
 	for _, r := range account.LogFilterReasons() {
 		errs = append(errs, &account.LogFilterError{Reason: r})
 	}
-	for _, r := range access.OriginRejections() {
-		errs = append(errs, &access.OriginError{Reason: r})
+	for _, r := range originReasons {
+		errs = append(errs, &access.OriginError{Reason: access.OriginRejection(r)})
 	}
 	var out []string
 	for _, err := range errs {
@@ -138,9 +137,7 @@ func TestReasonTable(t *testing.T) {
 		want = append(want, account.UsernameReasons()...)
 		want = append(want, "label_empty", "label_disallowed_character", "label_too_long", "display_name_disallowed_character", "display_name_too_long")
 		want = append(want, "log_limit", "log_range", "log_kind", "log_id")
-		for _, r := range access.OriginRejections() {
-			want = append(want, string(r))
-		}
+		want = append(want, "no_origin", "insecure_scheme", "ip_host", "host_not_covered", "not_allowlisted")
 		var dedup []string
 		for _, r := range want {
 			if !slices.Contains(dedup, r) {

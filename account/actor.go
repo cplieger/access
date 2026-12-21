@@ -7,9 +7,14 @@ import (
 // Client is what the transport knows about the caller, as data.
 type Client struct {
 	// Host is the request's Host header (r.Host) as the transport received
-	// it, port included; only the setup rule reads it. Empty when the
-	// transport has none.
-	Host      string
+	// it, port included, for the setup rule. Empty when the transport has
+	// none.
+	Host string
+	// Origin is the origin of the page the request came from, as its
+	// browser names it in a ceremony: a passkey is offered only where the
+	// relying party accepts it, the check every ceremony start makes. The
+	// zero Origin offers none.
+	Origin    access.Origin
 	UserAgent string        // sanitised and capped before storage
 	Device    access.Secret // the device cookie as presented; zero when absent
 	// Presented is the hash of the session cookie the request carried
@@ -65,13 +70,19 @@ func (a Actor) isZero() bool      { return a.kind == actorAnonymous } //nolint:g
 func (a Actor) isOutOfBand() bool { return a.kind == actorOutOfBand } //nolint:gocritic // hugeParam: as Principal
 
 // outOfBandOnly is the head of an admin-channel verb, before any store
-// call: any actor but an out-of-band one is refused for op.
-func outOfBandOnly(op Operation, a Actor) error { //nolint:gocritic // hugeParam: as Principal
+// call: any actor but an out-of-band one is refused for op. Its success is
+// the operator that backs the verb's protected hash work.
+func outOfBandOnly(op Operation, a Actor) (operator, error) { //nolint:gocritic // hugeParam: as Principal
 	if a.isOutOfBand() {
-		return nil
+		return operator{outOfBand: true}, nil
 	}
-	return &PolicyError{Op: op, Reason: ReasonOutOfBandOnly}
+	return operator{}, &PolicyError{Op: op, Reason: ReasonOutOfBandOnly}
 }
+
+// operator is outOfBandOnly's success: an out-of-band actor admitted.
+type operator struct{ outOfBand bool }
+
+func (o operator) backs() bool { return o.outOfBand }
 
 // user returns a principal actor's user, never nil when ok.
 func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam: as Principal
@@ -83,14 +94,21 @@ func (a Actor) user() (u *access.User, ok bool) { //nolint:gocritic // hugeParam
 
 // requireSession is the session-actor precondition every operation whose
 // actor is a session runs before any read: only a session the built-in
-// session verifier produced passes. A key, a custom verifier's principal and
-// a bypass principal get ErrSessionRequired.
-func requireSession(p access.Principal) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	if !p.IsSession() || p.User == nil {
-		return ErrSessionRequired
+// session verifier produced passes, answered as the liveSession that backs
+// the operation's protected hash work. A key, a custom verifier's principal,
+// a bypass principal and a session with no ID (a store breaking storage
+// rule 17) get ErrSessionRequired, so every liveSession it answers backs.
+func requireSession(p access.Principal) (liveSession, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
+	if !p.IsSession() || p.User == nil || p.SessionID == "" {
+		return liveSession{}, ErrSessionRequired
 	}
-	return nil
+	return liveSession{id: p.SessionID}, nil
 }
+
+// liveSession is requireSession's success: the session it admitted.
+type liveSession struct{ id string }
+
+func (l liveSession) backs() bool { return l.id != "" }
 
 // eventActor is a's identity as events carry it.
 func eventActor(a Actor) EventActor { //nolint:gocritic // hugeParam: as Principal

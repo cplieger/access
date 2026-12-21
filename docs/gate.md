@@ -14,7 +14,7 @@ g, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError}, []gate
 - a nil `Authenticator` or `Errors`;
 - an empty or repeated `Name`;
 - a `Method` other than GET, POST, PUT, PATCH or DELETE;
-- a `Path` that does not start with `/`, is not clean, names a host, ends in `/`, or holds `{$}` anywhere but the root row `/{$}`;
+- a `Path` that does not start with `/`, is not clean, names a host, ends in `/`, holds `{$}` anywhere but the root row `/{$}`, or has a segment that does not percent-decode or decodes to `.`, `..` or text holding `/` or `\`, since such a row could match only paths the gate refuses ([Matching](#matching));
 - two rows with one method and path, or patterns `http.ServeMux` refuses to register together;
 - a `Scope` on a `Public` or `Session` row, none on a `Scoped` row, or one that is not a single [RFC 6750](https://www.rfc-editor.org/rfc/rfc6750#section-3) scope-token (printable ASCII other than space, `"` and `\`);
 - `Passive` on a `Public` row;
@@ -24,7 +24,7 @@ The gate serves its rows and nothing else. A route with no row cannot be reached
 
 ## The classes
 
-Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passive` when the row sets `Passive`, so a polling route verifies a session without counting as activity. No principal passes a class implicitly: the bypass principal and a custom verifier's principal pass only where `Allow` admits them. Only once the row's class admits an API key does the gate record the key's use (`Authenticator.RecordUse`), so a key a row refuses changes nothing, a rotated key's overlap included; a failed first-use write while the previous secret still verifies is answered 503 `auth_unavailable`.
+Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passive` when the row sets `Passive`, so a polling route verifies a session without counting as activity. No principal passes a class implicitly: the bypass principal and a custom verifier's principal pass only where `Allow` admits them. Only once the row's class admits an API key does the gate record the key's use (`Authenticator.RecordUse`), so a key a row refuses changes nothing, a rotated key's overlap included, and a refusal by the route's own handler after that keeps the record; a failed first-use write while the previous secret still verifies is answered 503 `accounts_unavailable`.
 
 | Class | Admits | Refuses |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Every class but `Public` runs `Authenticator.Authenticate`, under `access.Passiv
 
 `Config.Allow` decides a `Scoped` row and a `Key` row with a `Scope`, for sessions and keys alike, so a scope lattice or a role cap is yours to write. Left nil, it admits a full session, and an API key holding the row's scope. The gate never compares scopes itself.
 
-Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, 403 `auth_https_required` for any plain request, before the origin check and before a credential is read ([HTTPS only](plain-http.md)), and 400 `auth_bad_request` with reason `mixed_credentials` for a request carrying both the session cookie and a Bearer credential ([A cookie and a key on one request](#a-cookie-and-a-key-on-one-request)). A store failure is 503 `auth_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `auth_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. Each line names the route and the error's Go type as `err_class`, never the error's text, which a store driver fills with connection strings. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request.
+Every authenticating row also answers a credential `Authenticate` refuses, mapped by `access.ErrorFor`: 401 `auth_required` with no credential, `auth_session_expired` for a session cookie whose session is gone, `auth_key_invalid` for a refused API key, `auth_invalid_credentials` for any other refused credential, 403 `auth_https_required` for any plain request, before the origin check and before a credential is read ([HTTPS only](plain-http.md)), and 400 `auth_mixed_credentials` for a request carrying both the session cookie and a Bearer credential, or two `Authorization` lines ([A cookie and a key on one request](#a-cookie-and-a-key-on-one-request)). A store failure is 503 `accounts_unavailable` with `Retry-After: 5`, logged at WARN. An error `ErrorFor` does not map to one of these codes, which only a custom verifier returns, is 503 `accounts_unavailable` too, logged at ERROR, and when it carries the request's own ended context it is the client walking away, logged at DEBUG. Each line names the route and the error's Go type as `err_class`, never the error's text, which a store driver fills with connection strings. The gate writes these lines to `Config.Logger`, which is `slog.Default()` when nil. It does not use the `Authenticator`'s `Logger`, so pass the same logger to both. The handler never runs for a refused request. The auth routes admit through the same code: the plain refusal, `Authenticate` under `Passive`, this mapping, its log lines and the refusals it audits are one implementation, so a gate row and an `accesshttp` route answer each principal alike.
 
 API keys are read from the `Authorization: Bearer` header only.
 
@@ -47,16 +47,16 @@ A handler that refuses the request itself, such as a person asking for another p
 
 ## A cookie and a key on one request
 
-A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is refused on every authenticating row with 400 `auth_bad_request`, reason `mixed_credentials`, and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, as [RFC 6750 section 2](https://www.rfc-editor.org/rfc/rfc6750#section-2) allows one way of sending a token per request. `Authenticate` refuses it with `access.ErrMixedCredentials` after the plain-request check and before the bypass and every verifier, whatever either value is: an unknown or empty cookie, a second cookie of the same name, a key no store holds and a Bearer value for your custom verifier are all refused, so neither credential is read and neither can choose the principal. A browser tool that tests a key with `fetch` sets `credentials: "omit"`, or the page's cookie goes along and the request is refused. A `Public` row reads neither credential and serves the request. Every `accesshttp` route reads the session cookie, its public ones included, so each refuses the pair the same way before it reads either: `authLogout` ends no session, and the single sign-on callback, `authOIDCCallback`, signs no one in.
+A request carrying both a cookie of the session's name and an `Authorization` header of the Bearer scheme is refused on every authenticating row with 400 `auth_mixed_credentials` and `WWW-Authenticate: Bearer realm="R", error="invalid_request"`, as [RFC 6750 section 2](https://www.rfc-editor.org/rfc/rfc6750#section-2) allows one way of sending a token per request. So is a request carrying two `Authorization` lines, of any scheme, with or without the cookie, since the field holds one credential ([RFC 9110 section 11.6.2](https://www.rfc-editor.org/rfc/rfc9110#section-11.6.2)): it is never read as a request that sent no key. `Authenticate` refuses it with `access.ErrMixedCredentials` after the plain-request check and before the bypass and every verifier, whatever either value is: an unknown or empty cookie, a second cookie of the same name, a key no store holds and a Bearer value for your custom verifier are all refused, so neither credential is read and neither can choose the principal. A browser tool that tests a key with `fetch` sets `credentials: "omit"`, or the page's cookie goes along and the request is refused. A `Public` row reads neither credential and serves the request. Every `accesshttp` route reads the session cookie, its public ones included, so each refuses the pair the same way before it reads either: `authLogout` ends no session, and the single sign-on callback, `authOIDCCallback`, signs no one in.
 
 ## Matching
 
 The gate registers each row on its own `http.ServeMux` as `METHOD PATH`, so the precedence between rows is ServeMux's: `GET /files/upload` wins over `GET /files/{name}`, and `POST /files/upload` is its own row. A GET row also answers HEAD. The gate then answers, in order:
 
-1. A path that is not canonical, such as `//x` or `/a/./b`, gets 404 `auth_not_found` with no `Location`, so ServeMux's redirect never runs.
+1. A path that is not canonical, such as `//x` or `/a/./b`, gets 404 `not_found` with no `Location`, so ServeMux's redirect never runs. So does a path with a segment that percent-decodes to `.` or `..`, such as `/a/%2e%2e/b`, or to text holding `/` or `\`, such as `/files/a%2Fb` or `/files/a%5Cb`: ServeMux matches the segment as written and would hand a `{name}` wildcard `..` or `a/b`. An escape of any other character, such as `/files/%74ools`, only spells the same path ([RFC 3986 section 6.2.2.2](https://www.rfc-editor.org/rfc/rfc3986#section-6.2.2.2)) and reaches the row decoded.
 2. A request a row matches is served by that row.
-3. A path some row has under another method gets 405 `auth_method_not_allowed`, with `Allow` listing those methods, and `HEAD` beside `GET`.
-4. Anything else gets 404 `auth_not_found`.
+3. A path some row has under another method gets 405 `method_not_allowed`, with `Allow` listing those methods, and `HEAD` beside `GET`.
+4. Anything else gets 404 `not_found`.
 
 Every refusal goes through your `ErrorWriter`, with `Cache-Control: no-store`. The gate never answers with ServeMux's own 307, 405 or text body.
 
@@ -69,18 +69,18 @@ mux.Handle("/api/", g)
 mux.Handle("/metrics", g)
 ```
 
-Mount the gate on patterns with no method. Under a method-qualified pattern such as `GET /metrics`, your mux answers a POST with its own text 405 before the gate runs, where the gate would answer `auth_method_not_allowed` through your `ErrorWriter`.
+Mount the gate on patterns with no method. Under a method-qualified pattern such as `GET /metrics`, your mux answers a POST with its own text 405 before the gate runs, where the gate would answer `method_not_allowed` through your `ErrorWriter`.
 
-Your mux cleans a path before the gate sees it. A non-canonical path under the mount, such as `/api//items`, and the bare prefix `/api` for an `/api/` mount, get your mux's 307 to the cleaned path. The target is canonical and goes through the gate again, and a redirect grants nothing. The gate's own 404 for a non-canonical path applies when it is mounted where nothing cleans the path first, such as behind `http.StripPrefix` under another router.
+Your mux cleans a path before the gate sees it. A non-canonical path under the mount, such as `/api//items`, and the bare prefix `/api` for an `/api/` mount, get your mux's 307 to the cleaned path. The target is canonical and goes through the gate again, and a redirect grants nothing. The gate's own 404 for a non-canonical path applies when it is mounted where nothing cleans the path first, such as behind `http.StripPrefix` under another router. Your mux leaves a percent-encoded segment as it is, so a segment that decodes to a dot segment or holds a separator reaches the gate under any mount and gets the gate's 404.
 
 The gate never serves the auth routes, so nothing authenticates an auth route twice, and it does not touch first-user setup.
 
 ## The codes
 
-`gate.Codes(route)` lists every code a row can answer, in `access.Codes()` order, and `gate.MountCodes()` what the gate answers outside any row, which is `auth_not_found`. Your app's error union is every row's `Codes` and `MountCodes()`.
+`gate.Codes(route)` lists every code a row can answer, in `access.Codes()` order, and `gate.MountCodes()` what the gate answers outside any row, which is `not_found`. Your app's error union is every row's `Codes` and `MountCodes()`.
 
-- Every row: `auth_method_not_allowed`.
-- Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_https_required`, `auth_unavailable` and `auth_bad_request`.
+- Every row: `method_not_allowed`.
+- Every row but `Public`: `auth_required`, `auth_session_expired`, `auth_invalid_credentials`, `auth_key_invalid`, `auth_https_required`, `accounts_unavailable` and `auth_mixed_credentials`.
 - `Session`: `person_required`, and `auth_cross_origin` when its method is not GET.
 - `Key`: `auth_key_required`, and `auth_scope_required` with a `Scope`.
 - `Scoped`: `auth_scope_required` and `auth_forbidden`, and `auth_cross_origin` when its method is not GET.
@@ -91,7 +91,7 @@ Before your `ErrorWriter` runs, the gate calls `Authenticator.Challenge` with th
 
 - `auth_key_invalid`: `Bearer realm="R", error="invalid_token"`, the only answer that tells a client to discard its token;
 - `auth_scope_required`: `Bearer realm="R", error="insufficient_scope", scope="S"`, naming the row's scope;
-- `auth_bad_request` with reason `mixed_credentials`: `Bearer realm="R", error="invalid_request"`, [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)'s code for a request that sends its token more than one way;
+- `auth_mixed_credentials`: `Bearer realm="R", error="invalid_request"`, [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1)'s code for a request that sends its token more than one way;
 - every other 401, and `auth_key_required`: `Bearer realm="R"`, as [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) gives a request that carries no Bearer token.
 
 Your `ErrorWriter` adds any header of its own, such as a `Link` to your API description.
@@ -100,7 +100,7 @@ Your `ErrorWriter` adds any header of its own, such as a `Link` to your API desc
 
 Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a presented credential and for each refusal your handlers make through `gate.Refuse`. It is called synchronously, before your `ErrorWriter` runs, so a limiter of failed attempts by client can count from it. The gate itself does not rate-limit: a 256-bit key cannot be guessed.
 
-`gate.failure` is a 401 for a credential that was presented, or the 400 of a cookie and a key on one request. Its `Reason` is one of:
+`gate.failure` (`gate.KindFailure`) is a 401 for a credential that was presented. Its `Reason` is one of:
 
 | Reason | The credential |
 | --- | --- |
@@ -111,14 +111,13 @@ Set `Config.Audit` to receive one `access.AuditEvent` for each refusal of a pres
 | `session_expired` | a session cookie past its idle or absolute limit |
 | `session_unknown` | a session cookie no stored session has |
 | `credential_invalid` | a credential your custom verifier refused |
-| `mixed_credentials` | a session cookie and a Bearer credential on one request, neither of them read |
 
 `key_retired` lasts until the store clears the previous secret, which the account sweep does once it can no longer verify, or until the key is rotated again. After that the old secret is `key_unknown`. `key_expired` is also the reason `account` refuses to rotate an expired key with, since both name the same fact.
 
-`gate.forbidden` is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses. A refusal your handler makes through `gate.Refuse` is a `gate.forbidden` event too, whatever its status, a 404 that hides another person's record included; its `Reason` is the one you give, or your code without the `auth_` prefix when you give none, and on a `Public` row it names no principal.
+`gate.forbidden` (`gate.KindForbidden`) is a 403. Its `Reason` is `person_required`, `key_required`, `scope_required` or `forbidden` for a principal the row's class refuses. A refusal your handler makes through `gate.Refuse` is a `gate.forbidden` event too, whatever its status, a 404 that hides another person's record included; its `Reason` is the one you give, or your code without the `auth_` prefix when you give none, and on a `Public` row it names no principal.
 
 On both kinds, `Method` is `access.MethodAPIKey` for a Bearer key, your custom verifier's own method for its principal, the bypass method for the bypass principal, and empty for a session cookie. `KeyID` and `UserID` are set when the gate knows them, a `gate.forbidden` event for a session names it by `SessionID`, and `IP` is the client address `Authenticator.ClientAddr` resolves.
 
-A request with no credential (`auth_required`), a plain request refused with `auth_https_required`, a cross-origin request refused with `auth_cross_origin`, a path no row has (404) or a method its rows do not serve (405), and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies counts as failed sign-ins. Each of these but the 503 is refused before any credential is read, and your request log records it with its status and code.
+A request with no credential (`auth_required`), a plain request refused with `auth_https_required`, a request carrying more than one credential (`auth_mixed_credentials`), a cross-origin request refused with `auth_cross_origin`, a path no row has (404) or a method its rows do not serve (405), and a 503 send no event, so neither a store outage nor a TLS proxy missing from your trusted proxies shows in your audit as refused credentials. Each of these but the 503 is refused before any credential is read, and your request log records it with its status and code.
 
 A 401's reason is for your records only. A client sees `auth_key_invalid` or `auth_session_expired` with an empty `Reason`, and an unknown key, an expired key and a retired previous secret get byte-identical answers, so a refusal never tells a key holder which keys exist.

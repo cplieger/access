@@ -27,24 +27,22 @@ func isHexName(s string) bool {
 	return len(s) == 64 && err == nil
 }
 
-// oneShare is a budget that admits one derivation at fastParams.
-func oneShare(t *testing.T) *access.HashBudget {
+// twoShares is the smallest budget a Hasher at fastParams takes: two
+// verifications' shares.
+func twoShares(t *testing.T) *access.HashBudget {
 	t.Helper()
-	b, err := access.NewHashBudget(access.HashCost(fastParams))
+	b, err := access.NewHashBudget(2 * access.HashCost(fastParams))
 	if err != nil {
 		t.Fatalf("NewHashBudget: %v", err)
 	}
 	return b
 }
 
-// olderProfileHash is pw hashed at fastParams with one more iteration, a
-// profile of the same HashCost, which the fixture's hasher verifies and then
-// rehashes.
+// olderProfileHash is pw hashed at olderParams, which a fixture with
+// pwOptions.previous verifies and then rehashes.
 func olderProfileHash(t *testing.T, pw string) access.Hash {
 	t.Helper()
-	params := fastParams
-	params.Iterations++
-	h, err := access.NewHasher(access.HasherConfig{Params: params})
+	h, err := access.NewHasher(access.HasherConfig{Params: olderParams})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
@@ -95,6 +93,19 @@ func TestEqualWorkArms(t *testing.T) {
 			t.Fatalf("PutAuthFailure: %v", err)
 		}
 	}
+	const accountWindow = 3
+	// fullWindow fills alice's window of attempts without a device cookie
+	// from other addresses, as others' failures would.
+	fullWindow := func(t *testing.T, p *pwFixture) {
+		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
+		for i := range accountWindow {
+			res, err := p.limiter.Attempt(ratelimit.Attempt{IP: ratelimit.IPKey(clientAt(100 + i).IP()), Account: ratelimit.UserKey(u.ID)})
+			if err != nil {
+				t.Fatalf("Attempt: %v", err)
+			}
+			res.Fail()
+		}
+	}
 	arms := []struct {
 		seed     func(*testing.T, *pwFixture)
 		name     string
@@ -116,12 +127,15 @@ func TestEqualWorkArms(t *testing.T) {
 			}
 		}},
 		{name: "locked", password: goodPassword, seed: locked, reason: failreason.MethodLocked},
+		{name: "account_window_full", password: goodPassword, seed: fullWindow, reason: failreason.AccountLimited},
 	}
 	shapes := map[string][]string{}
 	for _, arm := range arms {
 		t.Run(arm.name, func(t *testing.T) {
 			fs := newFaultStore()
-			p := newPW(t, pwOptions{store: fs})
+			p := newPW(t, pwOptions{store: fs, limiter: func(c *ratelimit.Config) {
+				c.Account = ratelimit.Rate{Limit: accountWindow, Window: time.Hour}
+			}})
 			username := "alice"
 			if arm.seed == nil {
 				username = "nobody"
@@ -142,14 +156,15 @@ func TestEqualWorkArms(t *testing.T) {
 			for _, c := range calls {
 				shape = append(shape, fmt.Sprintf("%s@%d", c.name, c.update))
 			}
-			// Every arm reads the name's temporary password, user
-			// ID 0 for an unknown name, so a record's absence costs the same.
-			want := []string{"Update" + count, "UserByUsername" + count, "TemporaryPasswordByUserID" + count, "SSOMode" + count, "AuthFailure" + count, "PutAuthFailure" + count}
+			// Every arm reads the name's user once before the limiter,
+			// then its temporary password, user ID 0 for an unknown name,
+			// so a record's absence costs the same.
+			want := []string{"UserByUsername@0", "Update" + count, "UserByUsername" + count, "TemporaryPasswordByUserID" + count, "SSOMode" + count, "AuthFailure" + count, "PutAuthFailure" + count}
 			if !slices.Equal(shape, want) {
 				t.Fatalf("store calls = %v, want %v and nothing after", shape, want)
 			}
-			if name := calls[4].arg; !isHexName(name) || calls[5].arg != name {
-				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[4].arg)
+			if name := calls[5].arg; !isHexName(name) || calls[6].arg != name {
+				t.Errorf("record names = %q read, %q written; want one 64-hex name", name, calls[6].arg)
 			}
 			if got := p.events.all(); len(got) != 0 {
 				t.Errorf("events = %v, want none", got)
@@ -392,15 +407,23 @@ func TestCorrectHundredth(t *testing.T) {
 func TestBusyAndCancelledWriteNothing(t *testing.T) {
 	t.Parallel()
 	hold := func(t *testing.T, p *pwFixture) func() {
-		permit, err := p.hasher.Reserve(t.Context())
-		if err != nil {
-			t.Fatalf("Reserve: %v", err)
+		var held []*access.HashPermit
+		for range 2 {
+			permit, err := p.hasher.Reserve(t.Context())
+			if err != nil {
+				t.Fatalf("Reserve: %v", err)
+			}
+			held = append(held, permit)
 		}
-		return permit.Release
+		return func() {
+			for _, permit := range held {
+				permit.Release()
+			}
+		}
 	}
 	t.Run("one_ip_one_name", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{budget: oneShare(t), wait: time.Millisecond, limiter: func(c *ratelimit.Config) {
+		p := newPW(t, pwOptions{budget: twoShares(t), wait: time.Millisecond, limiter: func(c *ratelimit.Config) {
 			d := ratelimit.DefaultConfig()
 			c.IP, c.Account, c.Device = d.IP, d.Account, d.Device
 		}})
@@ -429,7 +452,7 @@ func TestBusyAndCancelledWriteNothing(t *testing.T) {
 	})
 	t.Run("allowance_stays_full", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{budget: oneShare(t), wait: time.Millisecond})
+		p := newPW(t, pwOptions{budget: twoShares(t), wait: time.Millisecond})
 		release := hold(t, p)
 		cancelled, cancel := context.WithCancel(t.Context())
 		cancel()
@@ -540,7 +563,7 @@ func TestCountUpdateFails(t *testing.T) {
 		t.Run(fmt.Sprintf("user_found_%t", found), func(t *testing.T) {
 			t.Parallel()
 			fs := newFaultStore()
-			p := newPW(t, pwOptions{store: fs, budget: oneShare(t), wait: time.Millisecond, limiter: ipLimit(1)})
+			p := newPW(t, pwOptions{store: fs, budget: twoShares(t), wait: time.Millisecond, limiter: ipLimit(1)})
 			name := "nobody"
 			if found {
 				name = "alice"
@@ -561,14 +584,25 @@ func TestCountUpdateFails(t *testing.T) {
 			if rec, _ := record(t, p.mem, p.svc, name, false); rec.Count != 5 {
 				t.Errorf("record count = %d, want 5, unchanged", rec.Count)
 			}
-			permit, err := p.hasher.Reserve(t.Context())
-			if err != nil {
-				t.Fatalf("Reserve after the failed attempt = %v: its permit was not released", err)
+			var held []*access.HashPermit
+			for range 2 {
+				permit, err := p.hasher.Reserve(t.Context())
+				if err != nil {
+					t.Fatalf("Reserve after the failed attempt = %v: its permit was not released", err)
+				}
+				held = append(held, permit)
 			}
-			permit.Release()
-			_, err = p.login(t.Context(), localClient, name, wrongPassword)
-			if _, ok := errors.AsType[*ratelimit.RefusedError](err); !ok {
-				t.Errorf("next attempt past the IP limit = %v, want *ratelimit.RefusedError: the failed attempt kept its reservation", err)
+			for _, permit := range held {
+				permit.Release()
+			}
+			if got := account.AllowanceUsed(p.svc); got != 0 {
+				t.Errorf("untrusted slots taken = %d, want 0: an attempt the store could not count spends none", got)
+			}
+			// The standard's rule 12.2: an attempt the store could not count
+			// is no failed sign-in, so the IP limit's one attempt is still free.
+			_, err := p.login(t.Context(), localClient, name, wrongPassword)
+			if !errors.Is(err, account.ErrInvalidCredentials) {
+				t.Errorf("next attempt = %v, want ErrInvalidCredentials: the uncounted attempt released its reservation", err)
 			}
 		})
 	}
@@ -600,7 +634,7 @@ func TestSuccessUpdateFails(t *testing.T) {
 func TestCredentialChangeBetweenCountAndSuccess(t *testing.T) {
 	t.Parallel()
 	var hk armed
-	p := newPW(t, pwOptions{hooks: account.Hooks{BeforeVerify: hk.hook}})
+	p := newPW(t, pwOptions{previous: true, hooks: account.Hooks{BeforeVerify: hk.hook}})
 	u := passwordUser(t, p.mem, nil, "alice", "")
 	u.PasswordHash = olderProfileHash(t, goodPassword)
 	if err := p.mem.UpdateUser(t.Context(), u); err != nil {
@@ -682,7 +716,7 @@ func TestRehashOnSignIn(t *testing.T) {
 	}
 	t.Run("upgraded", func(t *testing.T) {
 		t.Parallel()
-		p := newPW(t, pwOptions{})
+		p := newPW(t, pwOptions{previous: true})
 		u, _ := seed(t, p)
 		in, err := p.login(t.Context(), localClient, "alice", goodPassword)
 		if err != nil {
@@ -702,11 +736,11 @@ func TestRehashOnSignIn(t *testing.T) {
 	t.Run("budget_held", func(t *testing.T) {
 		t.Parallel()
 		var hk armed
-		p := newPW(t, pwOptions{hooks: account.Hooks{AfterVerify: hk.hook}, wait: 20 * time.Millisecond})
+		p := newPW(t, pwOptions{previous: true, hooks: account.Hooks{AfterVerify: hk.hook}, wait: 20 * time.Millisecond})
 		u, old := seed(t, p)
 		var held []*access.HashPermit
 		hk.arm(func(ctx context.Context) {
-			for range 4 {
+			for range fixtureShares {
 				permit, err := p.hasher.Reserve(ctx)
 				if err != nil {
 					t.Errorf("Reserve: %v", err)
@@ -727,7 +761,7 @@ func TestRehashOnSignIn(t *testing.T) {
 	t.Run("cancelled", func(t *testing.T) {
 		t.Parallel()
 		var hk armed
-		p := newPW(t, pwOptions{hooks: account.Hooks{AfterVerify: hk.hook}})
+		p := newPW(t, pwOptions{previous: true, hooks: account.Hooks{AfterVerify: hk.hook}})
 		u, old := seed(t, p)
 		ctx, cancel := context.WithCancel(t.Context())
 		hk.arm(func(context.Context) { cancel() })
@@ -741,7 +775,7 @@ func TestRehashOnSignIn(t *testing.T) {
 		fs := newFaultStore()
 		fs.honourCtx.Store(true)
 		var hk armed
-		p := newPW(t, pwOptions{store: fs, hooks: account.Hooks{AfterVerify: hk.hook}})
+		p := newPW(t, pwOptions{previous: true, store: fs, hooks: account.Hooks{AfterVerify: hk.hook}})
 		u, old := seed(t, p)
 		ctx, cancel := context.WithCancel(context.WithValue(t.Context(), ctxMarker{}, "request"))
 		hk.arm(func(context.Context) { cancel() })
@@ -824,10 +858,11 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 			if grouped {
 				fs.group(10 * time.Millisecond)
 			}
-			p := newPW(t, pwOptions{store: fs, wait: 10 * time.Minute})
+			p := newPW(t, pwOptions{store: fs})
 			passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 			published := fs.published.Load()
 			answered := make([]int64, attempts)
+			gate := make(chan struct{}, fixtureShares-1) // the anonymous share, which never waits
 			var wg sync.WaitGroup
 			for i := range attempts {
 				name := "alice"
@@ -835,6 +870,8 @@ func TestConcurrentFailedSignIns(t *testing.T) {
 					name = fmt.Sprintf("ghost%d", i%(2*ghosts)/2)
 				}
 				wg.Go(func() {
+					gate <- struct{}{}
+					defer func() { <-gate }()
 					ctx := context.WithValue(t.Context(), attemptKey{}, i)
 					_, err := p.login(ctx, clientAt(i), name, wrongPassword)
 					answered[i] = fs.mark()

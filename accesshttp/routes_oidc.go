@@ -76,10 +76,7 @@ func serveInviteAcceptOIDC(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	token, err := requireSecret("token", req.Token)
-	if err != nil {
-		return err
-	}
+	token := access.NewSecret(req.Token)
 	authURL, err := h.acct.AcceptInviteOIDCBegin(c.r.Context(), c.client, c.w, c.r, token)
 	if err != nil {
 		return err
@@ -98,7 +95,7 @@ func serveOIDCCallback(h *Handler, c *call) error {
 		failure string
 	)
 	if err == nil {
-		out, failure, err = h.acct.OIDCFinish(c.r.Context(), c.client, p, c.w, c.r, access.OIDCCallback(queryOf[OIDCCallbackQuery](c)))
+		out, failure, err = h.acct.OIDCFinish(c.r.Context(), c.client, p, c.w, c.r, oidcCallback(c))
 	}
 	if err == nil {
 		err = h.land(c, &out)
@@ -172,11 +169,7 @@ func serveOIDCCreatePending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	attempt, err := requireAttempt(req.Attempt)
-	if err != nil {
-		return err
-	}
-	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, attempt, req.Username)
+	out, err := h.acct.CreatePendingOIDC(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username)
 	if err != nil {
 		return err
 	}
@@ -189,16 +182,9 @@ func serveOIDCLinkByAdmin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	attempt, err := requireAttempt(req.Attempt)
-	if err != nil {
-		return err
-	}
-	secret, err := requireSecret("temporary_password", req.TemporaryPassword)
-	if err != nil {
-		return err
-	}
+	secret := access.NewSecret(req.TemporaryPassword)
 	c.username = canonical(req.Username)
-	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, attempt, req.Username, secret)
+	out, err := h.acct.LinkPendingOIDCByAdmin(c.r.Context(), c.client, c.w, c.r, account.PendingAttempt(req.Attempt), req.Username, secret)
 	if err != nil {
 		return err
 	}
@@ -213,7 +199,7 @@ func serveOIDCLinkPending(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.p, c.w, c.r, attempt)
+	is, me, err := h.acct.LinkPendingOIDC(c.r.Context(), c.client, c.p, c.w, c.r, attempt)
 	if err != nil {
 		return err
 	}
@@ -228,16 +214,7 @@ func decodeAttempt(c *call) (account.PendingAttempt, error) {
 	if err != nil {
 		return "", err
 	}
-	return requireAttempt(req.Attempt)
-}
-
-// requireAttempt is a decoded attempt member; an empty one is refused by
-// its name, as a missing one is.
-func requireAttempt(attempt string) (account.PendingAttempt, error) {
-	if attempt == "" {
-		return "", fieldRefused("attempt")
-	}
-	return account.PendingAttempt(attempt), nil
+	return account.PendingAttempt(req.Attempt), nil
 }
 
 func serveOIDCUnlink(h *Handler, c *call) error {

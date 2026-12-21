@@ -19,6 +19,11 @@ import (
 	"testing"
 )
 
+// RootModules are the modules root access links, which every package of
+// the module may link: the one list every closure test reads, so a new
+// dependency of the root is added once.
+var RootModules = []string{"github.com/cplieger/go/errcode", "github.com/cplieger/go/jsonx", "golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
+
 // Within reports whether path is root or a package below it.
 func Within(path, root string) bool {
 	return path == root || strings.HasPrefix(path, root+"/")

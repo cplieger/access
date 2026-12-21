@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"hash"
 	"time"
 
@@ -182,8 +185,8 @@ func (s *Service) sweepRetiredKeySecrets(ctx context.Context, now time.Time) int
 // a timeout lowered during a long drain applies from the next call, and emits
 // each call's EventSessionsExpired before the next call. It calls again
 // while a call returns a full batch; a failed call or an ended ctx ends the
-// leg, earlier calls' events standing. It returns how many sessions it
-// deleted; a failed call is logged here and the next tick retries.
+// leg, earlier calls' events standing, and a failed call is logged for the
+// next tick to retry. It returns how many sessions it deleted.
 func (s *Service) sweepSessions(ctx context.Context, now time.Time) int {
 	deleted := 0
 	for {
@@ -223,12 +226,12 @@ func (s *Service) sweepFailuresLogged(ctx context.Context) bool {
 
 // sweepFailures runs the failure-record leg in one Update: it names every
 // user's records, reports each unreported lock of a user (clearing its
-// Unreported), and prunes every record whose name is no user's. Reading the
-// users and pruning in one transaction keeps a user created meanwhile from
-// losing a count. Each reported lock's EventMethodLocked is appended in the
-// same Update that clears its mark, so a failed append leaves it to the
-// next sweep. After the commit it refills the untrusted allowance, so a
-// failed prune leaves it spent.
+// Unreported), and prunes every record whose name is no user's, the marker
+// failureKeysMoved kept. Reading the users and pruning in one transaction
+// keeps a user created meanwhile from losing a count. Each reported lock's
+// EventMethodLocked is appended in the same Update that clears its mark, so
+// a failed append leaves it to the next sweep. After the commit it refills
+// the untrusted allowance, so a failed prune leaves it spent.
 func (s *Service) sweepFailures(ctx context.Context) error {
 	if s.hooks.failureSweep != nil {
 		s.hooks.failureSweep(ctx)
@@ -239,10 +242,11 @@ func (s *Service) sweepFailures(ctx context.Context) error {
 			return err
 		}
 		mac := s.failureMAC()
-		keep := make([]string, 0, len(users))
+		keep := make([]string, 0, len(users)+1)
+		keep = append(keep, failureKeysMoved.Name)
 		userOf := make(map[string]int64, len(users))
 		for i := range users {
-			name := failureName(mac, users[i].Username)
+			name := failureName(mac, users[i].ID, "")
 			keep = append(keep, name)
 			userOf[name] = users[i].ID
 		}
@@ -343,10 +347,103 @@ func (s *Service) failureMAC() hash.Hash {
 	return hmac.New(sha256.New, []byte(s.failureKey.Reveal()))
 }
 
-// failureName is the record name of a canonical username: the hex of its
-// HMAC under mac's key, so the name itself is never stored.
-func failureName(mac hash.Hash, canonical string) string {
+// failureKeysMoved is the record that marks the store's failure records
+// as moved to their user-ID names (moveFailureKeys). No record name equals
+// it, since a name is hex; every prune keeps it.
+var failureKeysMoved = FailureRef{Name: "moved:user-id-names", Method: access.MethodPassword}
+
+// errFailureMoveUnconfirmed refuses a start whose store did not confirm
+// the move of the failure records to their user-ID names: it may have kept
+// it (storage rule 10), and a later successful start reads the marker. It names
+// no user and quotes no store text.
+var errFailureMoveUnconfirmed = errors.New("account: could not confirm the move of the failure records to their user-ID names; New refuses to start rather than lose a lock")
+
+// moveFailureKeys moves, once per store, every user's failure records from
+// the legacyFailureName of its username to its ID name, keeping each count,
+// lock and trust context, in one Update with the marker failureKeysMoved:
+// a store holds every old record or every moved one, and a later start
+// reads the marker alone. An unconfirmed move is errFailureMoveUnconfirmed,
+// since a lock never expires: joined with ctx's error once ctx has ended, whatever the
+// store answered, else with access.ErrAuthBackend. The sweep prunes a
+// record whose old name is no user's.
+func (s *Service) moveFailureKeys(ctx context.Context) error {
+	err := s.change(ctx, origin{}, func(tx Tx, _ *journal) error {
+		if _, moved, err := tx.AuthFailure(ctx, failureKeysMoved); err != nil || moved {
+			return err
+		}
+		users, err := tx.ListUsers(ctx)
+		if err != nil {
+			return err
+		}
+		mac := s.failureMAC()
+		for i := range users {
+			if err := moveUserFailures(ctx, tx, legacyFailureName(mac, users[i].Username), failureName(mac, users[i].ID, "")); err != nil {
+				return err
+			}
+		}
+		return tx.PutAuthFailure(ctx, FailureCount{FailureRef: failureKeysMoved})
+	})
+	switch {
+	case err == nil:
+		return nil
+	case ctx.Err() != nil:
+		return fmt.Errorf("%w: %w", errFailureMoveUnconfirmed, ctx.Err())
+	}
+	return backend(errFailureMoveUnconfirmed)
+}
+
+// moveUserFailures moves one user's records from the name from to the name
+// to, for every counted method in both trust contexts.
+func moveUserFailures(ctx context.Context, tx Tx, from, to string) error {
+	for _, m := range countedMethods {
+		for _, trusted := range []bool{false, true} {
+			if err := moveFailure(ctx, tx, FailureRef{Name: from, Method: m, Trusted: trusted}, to); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// moveFailure moves ref's record, if any, to the name to, keeping the
+// stronger of it and a record already there: a lock, else the higher
+// count.
+func moveFailure(ctx context.Context, tx Tx, ref FailureRef, to string) error {
+	rec, found, err := tx.AuthFailure(ctx, ref)
+	if err != nil || !found {
+		return err
+	}
+	dst := FailureRef{Name: to, Method: ref.Method, Trusted: ref.Trusted}
+	if cur, has, err := tx.AuthFailure(ctx, dst); err != nil {
+		return err
+	} else if has && (cur.Locked && !rec.Locked || cur.Locked == rec.Locked && cur.Count >= rec.Count) {
+		rec = cur
+	}
+	rec.FailureRef = dst
+	if err := tx.PutAuthFailure(ctx, rec); err != nil {
+		return err
+	}
+	return tx.DeleteAuthFailure(ctx, ref)
+}
+
+// legacyFailureName is the record name a release before user-ID names
+// gave the user whose canonical username is canonical.
+func legacyFailureName(mac hash.Hash, canonical string) string {
 	mac.Reset()
 	mac.Write([]byte(canonical))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// failureName is the record name of the user whose ID is userID, or, for
+// userID 0, of canonical, a name no user holds: the hex of an HMAC under
+// mac's key, so no name is ever stored. A user's records follow its ID, so
+// a rename keeps them and a new user given a freed name inherits none.
+func failureName(mac hash.Hash, userID int64, canonical string) string {
+	mac.Reset()
+	if userID != 0 {
+		mac.Write(binary.BigEndian.AppendUint64([]byte{'u'}, uint64(userID))) //nolint:gosec // G115: the ID's bits, not its value
+	} else {
+		mac.Write(append([]byte{'n'}, canonical...))
+	}
 	return hex.EncodeToString(mac.Sum(nil))
 }

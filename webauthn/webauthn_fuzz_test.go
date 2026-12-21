@@ -85,7 +85,7 @@ func FuzzWebAuthnFinishBody(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
-	_, login, err := ops.BeginLogin(origin, now)
+	_, login, err := beginLogin(f, ops, origin, now)
 	if err != nil {
 		f.Fatal(err)
 	}

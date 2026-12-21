@@ -45,19 +45,19 @@ func FuzzAccountKey(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		k := AccountKey(s)
+		k := NameKey(s)
 		canonical, err := access.NormalizeUsername(s)
 		if err != nil {
 			if k != accountOf(true, s[:min(len(s), maxRawAccountKey)]) {
-				t.Fatalf("AccountKey(refused %q) = %+v, want its raw bytes capped at 256", s, k)
+				t.Fatalf("NameKey(refused %q) = %+v, want its raw bytes capped at 256", s, k)
 			}
 			return
 		}
 		if k != accountOf(false, canonical) {
-			t.Fatalf("AccountKey(%q) = %+v, want canonical %q", s, k, canonical)
+			t.Fatalf("NameKey(%q) = %+v, want canonical %q", s, k, canonical)
 		}
 		for _, v := range []string{canonical, strings.ToUpper(s), strings.ToLower(s)} {
-			if c, err := access.NormalizeUsername(v); err == nil && c == canonical && AccountKey(v) != k {
+			if c, err := access.NormalizeUsername(v); err == nil && c == canonical && NameKey(v) != k {
 				t.Errorf("%q and %q normalise equal but key apart", s, v)
 			}
 		}
@@ -79,7 +79,7 @@ func FuzzDeviceCookie(f *testing.F) {
 			f.Error(err)
 		}
 	})
-	alice := AccountKey("alice")
+	alice := UserKey(1)
 	f.Fuzz(func(t *testing.T, s string) {
 		presented := access.NewSecret(s)
 		r, err := l.Attempt(Attempt{IP: ipOf("192.0.2.1"), Account: alice, Device: presented})

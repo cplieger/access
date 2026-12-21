@@ -21,6 +21,7 @@ type storeState struct {
 	users        []access.User
 	sessions     []access.Session
 	passkeys     []access.PasskeyCredential
+	totps        []access.TOTP
 	keys         []access.Key
 	tokens       []access.OneTimeToken
 	attributions []access.KeyAttribution
@@ -58,6 +59,9 @@ func snapshot(t *testing.T, w *opWorld, names []string) storeState {
 			st.sessions = append(st.sessions, s)
 		}
 		st.passkeys = append(st.passkeys, passkeysOf(t, w.mem, u.ID)...)
+		if rec, found := totpRecord(t, w.mem, u.ID); found {
+			st.totps = append(st.totps, rec)
+		}
 		st.hashes = append(st.hashes, revealed(u.PasswordHash))
 		u.PasswordHash = access.Hash{}
 		st.users = append(st.users, u)
@@ -123,6 +127,7 @@ func stateDiff(a, b storeState) []string {
 	add("users", a.users, b.users)
 	add("sessions", a.sessions, b.sessions)
 	add("passkeys", a.passkeys, b.passkeys)
+	add("totps", a.totps, b.totps)
 	add("keys", a.keys, b.keys)
 	add("tokens", a.tokens, b.tokens)
 	add("attributions", a.attributions, b.attributions)
@@ -263,7 +268,7 @@ func txScenarios() []txScenario {
 			p := w.recent(t, w.alice)
 			pending := linkCookie(t, w.svc, w.rig.identity(), p)
 			return func(ctx context.Context) error {
-				_, _, err := w.svc.LinkPendingOIDC(ctx, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
+				_, _, err := w.svc.LinkPendingOIDC(ctx, localClient, p, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(w.svc, pending))
 				return err
 			}, dormantLinkCheck(w, p.SessionID)
 		}},
@@ -271,7 +276,7 @@ func txScenarios() []txScenario {
 			p := w.recent(t, w.alice)
 			id := passkeysOf(t, w.mem, w.alice.ID)[0].ID
 			return func(ctx context.Context) error {
-					return w.svc.RemovePasskey(ctx, w.client, p, id, account.SecondFactorProof{})
+					return w.svc.RemovePasskey(ctx, w.client, p, id, account.Removal{})
 				},
 				func(t *testing.T) {
 					if n := len(passkeysOf(t, w.mem, w.alice.ID)); n != 0 {
@@ -279,6 +284,8 @@ func txScenarios() []txScenario {
 					}
 				}
 		}},
+		{name: "remove_passkey_ending_other_sessions", prep: removalEndingOthers(removals()[0])},
+		{name: "remove_totp_ending_other_sessions", prep: removalEndingOthers(removals()[1])},
 		{name: "update_user_role_and_enabled", prep: func(t *testing.T, w *opWorld) (func(context.Context) error, func(*testing.T)) {
 			p := w.recent(t, w.root)
 			putSession(t, w.mem, liveSession(t, w.alice))

@@ -1,44 +1,21 @@
 package gate
 
 import (
-	"cmp"
-	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/cplieger/access"
-	"github.com/cplieger/access/internal/failreason"
 )
 
-// The audit kinds.
+// The audit kinds Config.Audit receives.
 const (
-	kindFailure   = "gate.failure"
-	kindForbidden = "gate.forbidden"
+	KindFailure   = "gate.failure"   // a presented credential refused
+	KindForbidden = "gate.forbidden" // a principal the row's class or the handler refused
 )
-
-// auditUnauthenticated reports the Authenticate error err the gate answers
-// with code: a refused credential is gate.failure with the verifier's
-// reason. No credential, a 503
-// and auth_https_required report nothing, so neither a store outage nor an
-// unlisted TLS proxy counts as failed sign-ins.
-func (g *Gate) auditUnauthenticated(r *http.Request, err error, code access.Code) {
-	e := access.AuditEvent{Kind: kindFailure}
-	switch code {
-	case access.CodeAuthRequired, access.CodeUnavailable, access.CodeHTTPSRequired:
-		return
-	default:
-		// Only a custom verifier's refusal carries no reason.
-		e.Reason = cmp.Or(failreason.Of(err), failreason.CredentialInvalid)
-		if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok {
-			e.Method, e.KeyID = ice.Method, ice.KeyID
-		}
-	}
-	g.audit(r, &e)
-}
 
 // auditForbidden reports the refusal of the principal p for reason.
 func (g *Gate) auditForbidden(r *http.Request, reason string, p *access.Principal) {
-	e := access.AuditEvent{Kind: kindForbidden, Reason: reason, KeyID: p.KeyID, SessionID: p.SessionID}
+	e := access.AuditEvent{Kind: KindForbidden, Reason: reason, KeyID: p.KeyID, SessionID: p.SessionID}
 	if p.User != nil {
 		e.UserID = p.User.ID
 	}

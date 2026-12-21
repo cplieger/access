@@ -96,6 +96,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &issuedByAllStore{m} }),
 		fails: []string{"rule_06_scoping/issued_by"},
 	},
+	"delete-by-id-ignores-purpose": {
+		make:  memVariant(func(m *MemStore) account.Store { return &anyPurposeStore{m} }),
+		fails: []string{"rule_06_scoping/delete_by_id"},
+	},
 	"id-highest-live-plus-one": {
 		make:  memVariant(func(m *MemStore) account.Store { return &highestPlusOneStore{m} }),
 		fails: []string{"rule_17_ids_and_lineage/never_reused_users", "rule_17_ids_and_lineage/never_reused_keys"},
@@ -131,6 +135,10 @@ var variants = map[string]variant{
 	"drops-token-username": {
 		make:  memVariant(func(m *MemStore) account.Store { return &dropTokenUsernameStore{m} }),
 		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"OneTimeToken.Username"},
+	},
+	"narrows-failure-revision": {
+		make:  memVariant(func(m *MemStore) account.Store { return &narrowFailureRevisionStore{m} }),
+		fails: []string{"rule_20_fidelity/write_read"}, mention: []string{"FailureCount.Revision"},
 	},
 	"rotation-drops-multi-factor": {
 		make:  memVariant(func(m *MemStore) account.Store { return &rotationDropsMultiFactorStore{m} }),
@@ -234,6 +242,10 @@ var variants = map[string]variant{
 		make:  memVariant(func(m *MemStore) account.Store { return &deleteKeepsPreviousStore{m} }),
 		fails: []string{"rule_23_key_secrets/revoke_during_overlap"}, only: true,
 	},
+	"by-id-answers-lowest": {
+		make:  memVariant(func(m *MemStore) account.Store { return &lowestIDStore{m} }),
+		fails: []string{"rule_23_key_secrets/lookup_by_id"}, only: true,
+	},
 	"clear-ignores-use": {
 		make:  memVariant(func(m *MemStore) account.Store { return &clearIgnoresUseStore{m} }),
 		fails: []string{"rule_23_key_secrets/clear_retired"}, only: true,
@@ -265,6 +277,18 @@ var variants = map[string]variant{
 	"failure-tx-delete-absent-errors": {
 		make:  memVariant(func(m *MemStore) account.Store { return &txFailureDeleteAbsentStore{m} }),
 		fails: []string{"via_tx/rule_15_failure_records/delete_one"}, only: true,
+	},
+	"failure-delete-unordered": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unorderedFailureDeleteStore{m} }),
+		fails: []string{"rule_05_update/failure_write_back"}, only: true,
+	},
+	"failure-put-unordered": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unorderedFailurePutStore{m} }),
+		fails: []string{"rule_05_update/failure_write_back"}, only: true,
+	},
+	"update-unisolated": {
+		make:  memVariant(func(m *MemStore) account.Store { return &unisolatedUpdateStore{m} }),
+		fails: []string{"rule_05_update/failure_write_back"},
 	},
 	"rotation-refuses-stored-hash": {
 		make:  memVariant(func(m *MemStore) account.Store { return &storedHashRotationStore{m} }),
@@ -452,6 +476,18 @@ func recomputeIDs(committed *state) *state {
 
 func highestLive[V any](m map[int64]V) int64 {
 	return slices.Max(append(slices.Collect(maps.Keys(m)), 0))
+}
+
+// anyPurposeStore deletes a token by its ID whatever its purpose.
+type anyPurposeStore struct{ *MemStore }
+
+func (s *anyPurposeStore) DeleteOneTimeToken(ctx context.Context, id string, _ access.TokenPurpose) (access.OneTimeToken, error) {
+	for _, p := range []access.TokenPurpose{access.PurposeSetup, access.PurposeInvite, purposeApp} {
+		if tok, err := s.MemStore.DeleteOneTimeToken(ctx, id, p); err == nil {
+			return tok, nil
+		}
+	}
+	return access.OneTimeToken{}, account.ErrNotFound
 }
 
 // issuedByAllStore deletes every key-issued token, whatever the list.
@@ -675,6 +711,16 @@ type dropTokenUsernameStore struct{ *MemStore }
 func (s *dropTokenUsernameStore) CreateOneTimeToken(ctx context.Context, tok access.OneTimeToken) error {
 	tok.Username = ""
 	return s.MemStore.CreateOneTimeToken(ctx, tok)
+}
+
+// narrowFailureRevisionStore keeps only the low 32 bits of every failure
+// record's Revision, as a store mapping a record field by field into a
+// narrower column may; one that drops the field fails the same way.
+type narrowFailureRevisionStore struct{ *MemStore }
+
+func (s *narrowFailureRevisionStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	f.Revision &= math.MaxUint32
+	return s.MemStore.PutAuthFailure(ctx, f)
 }
 
 // dropIdleCaps is a medium that never wrote Session.IdleCap to disk.
@@ -913,6 +959,18 @@ func (s *currentOnlyLookupStore) APIKeyByHash(ctx context.Context, h access.Hash
 		return nil, false, err
 	}
 	return k, true, nil
+}
+
+// lowestIDStore answers APIKeyByID with the stored key of the lowest ID,
+// whichever ID it is asked for.
+type lowestIDStore struct{ *MemStore }
+
+func (s *lowestIDStore) APIKeyByID(ctx context.Context, _ int64) (*access.Key, bool, error) {
+	keys, err := s.ListAPIKeys(ctx)
+	if err != nil || len(keys) == 0 {
+		return nil, false, err
+	}
+	return &keys[0], true, nil
 }
 
 // restoreKey runs write on s and then puts back what keep copies from the
@@ -1222,4 +1280,51 @@ func (t txFailureDeleteAbsentTx) DeleteAuthFailure(ctx context.Context, ref acco
 		return cmp.Or(err, errors.New("no such failure record"))
 	}
 	return t.memTx.DeleteAuthFailure(ctx, ref)
+}
+
+// unorderedFailureDeleteStore's single-call DeleteAuthFailures publishes
+// without the writer lock, so it is not ordered against an Update.
+type unorderedFailureDeleteStore struct{ *MemStore }
+
+func (s *unorderedFailureDeleteStore) DeleteAuthFailures(ctx context.Context, name string, methods []access.Method) error {
+	for {
+		old := s.snap.Load()
+		tx := &memTx{s: old.clone()}
+		if err := tx.DeleteAuthFailures(ctx, name, methods); err != nil {
+			return err
+		}
+		if s.snap.CompareAndSwap(old, tx.s) {
+			return nil
+		}
+	}
+}
+
+// unorderedFailurePutStore's single-call PutAuthFailure publishes without
+// the writer lock, so it is not ordered against an Update.
+type unorderedFailurePutStore struct{ *MemStore }
+
+func (s *unorderedFailurePutStore) PutAuthFailure(ctx context.Context, f account.FailureCount) error {
+	for {
+		old := s.snap.Load()
+		tx := &memTx{s: old.clone()}
+		if err := tx.PutAuthFailure(ctx, f); err != nil {
+			return err
+		}
+		if s.snap.CompareAndSwap(old, tx.s) {
+			return nil
+		}
+	}
+}
+
+// unisolatedUpdateStore runs each Update on the state of its start, without
+// the writer lock, and publishes it over whatever committed since.
+type unisolatedUpdateStore struct{ *MemStore }
+
+func (s *unisolatedUpdateStore) Update(_ context.Context, fn func(account.Tx) error) error {
+	tx := &memTx{s: s.snap.Load().clone()}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	s.snap.Store(tx.s)
+	return nil
 }

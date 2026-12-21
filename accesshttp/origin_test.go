@@ -35,7 +35,7 @@ func TestExactOriginMounted(t *testing.T) {
 	profile := target{route: "authProfile", body: jsonBody(t, ProfileRequest{DisplayName: "Alice"}), creds: func(r *http.Request) { r.AddCookie(cookie) }}
 	login := target{route: "authLoginPassword", body: jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), creds: func(*http.Request) {}}
 	keyRename := target{
-		route: "authKeyRename", path: "/api/auth/apikeys/" + strconv.FormatInt(key.Key.ID, 10),
+		route: "authKeyRename", path: "/api/auth/apikeys/" + strconv.FormatInt(key.Key.ID, 10) + "/rename",
 		body: jsonBody(t, NameRequest{Name: "renamed"}), creds: func(r *http.Request) { withBearer(r, key.Plaintext) },
 	}
 	loginWithKey := login

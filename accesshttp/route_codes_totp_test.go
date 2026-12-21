@@ -41,13 +41,10 @@ func (e *env) giveTOTP(t testing.TB, name string, sealer *access.Sealer) []byte 
 // password hash.
 func (e *env) fillEnrolments(t testing.TB) {
 	t.Helper()
-	hash, err := e.hasher.Hash(t.Context(), testPassword)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
+	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
 	tokens := make([]access.Secret, 10000)
-	err = e.mem.Update(t.Context(), func(tx account.Tx) error {
+	err := e.mem.Update(t.Context(), func(tx account.Tx) error {
 		for i := range tokens {
 			u := &access.User{Username: "filler" + strconv.Itoa(i), PasswordHash: hash, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: now, UpdatedAt: now}
 			if err := tx.CreateUser(t.Context(), u); err != nil {
@@ -106,7 +103,7 @@ func wrongCode(secret []byte) string {
 // a TOTP record or the rule makes pend.
 func (e *env) pendingTicket(t testing.TB, name string) string {
 	t.Helper()
-	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)})
+	out, err := e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)})
 	if err != nil || out.Pending == nil {
 		t.Fatalf("PasswordLogin(%s) = %v, want a pending sign-in", name, err)
 	}
@@ -133,7 +130,7 @@ func proofBody(t testing.TB, p SecondFactorProof) string {
 // the proof body dev's assertion makes for it.
 func (e *env) assertionProof(t testing.TB, cookie *http.Cookie, dev *accesstest.PasskeyDevice) string {
 	t.Helper()
-	pc, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, cookie), testOriginOf(t))
+	pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, cookie))
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
@@ -196,11 +193,11 @@ func addCodeStepScenarios(out map[scenarioKey]scenario) {
 		e.spendAccount(t, "alice")
 		return post(t, e, m.ticket, codeNow(m.secret))
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, func(t *testing.T, e *env) *http.Request {
 		m := ready(t, e)
 		return post(t, e, m.ticket, codeNow(m.secret))
 	})
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return post(t, e, ready(t, e).ticket, "12 34")
 	}}
 	out[scenarioKey{route, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -241,7 +238,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		e.spendRequest(t)
 		return beginOf(t, e, ticket)
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(opts, func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(opts, func(t *testing.T, e *env) *http.Request {
 		ticket, _ := ready(t, e)
 		return beginOf(t, e, ticket)
 	})
@@ -255,7 +252,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	}}
 	out[scenarioKey{begin, access.CodeOriginRefused}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
 		ticket, _ := ready(t, e)
-		return fromOrigin(beginOf(t, e, ticket), evilOrigin)
+		return atPage(beginOf(t, e, ticket), evilOrigin)
 	}}
 
 	// finishWith begins alice's second step through the Service, then runs
@@ -263,7 +260,7 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 	finishWith := func(edit func([]byte) []byte, between func(t *testing.T, e *env)) func(t *testing.T, e *env) *http.Request {
 		return func(t *testing.T, e *env) *http.Request {
 			ticket, dev := ready(t, e)
-			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true}, access.NewSecret(ticket), testOriginOf(t))
+			pc, err := e.svc.SecondFactorPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, access.NewSecret(ticket))
 			if err != nil {
 				t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 			}
@@ -278,14 +275,14 @@ func addSecondPasskeyScenarios(out map[scenarioKey]scenario) {
 		}
 	}
 	out[scenarioKey{finishRoute, access.CodeRateLimited}] = scenario{opts: with(opts, trustLimits), arrange: finishWith(nil, func(t *testing.T, e *env) { e.spendAccount(t, "alice") })}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) { e.shutdown(t) })}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) {
 		e.setUser(t, "alice", func(u *access.User) { u.Enabled = false })
 	})}
 	out[scenarioKey{finishRoute, access.CodePasskeysUnavailable}] = scenario{opts: opts, arrange: finishWith(nil, func(_ *testing.T, e *env) { e.rp.Store(nil) })}
 	out[scenarioKey{finishRoute, access.CodeCeremonyInvalid}] = scenario{opts: opts, arrange: func(t *testing.T, e *env) *http.Request {
 		r := finishWith(nil, nil)(t, e)
-		r.Header.Set(ceremonyHeader, "not-a-ceremony")
+		r.Header.Set(CeremonyHeader, "not-a-ceremony")
 		return r
 	}}
 	out[scenarioKey{finishRoute, access.CodeUnknownCredential}] = scenario{opts: opts, arrange: finishWith(nil, func(t *testing.T, e *env) {
@@ -319,8 +316,8 @@ func addStepUpCodeScenarios(out map[scenarioKey]scenario) {
 		e.spendAccount(t, "alice")
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, right)
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, right)
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		cookie, _ := ready(t, e, nil)
 		return post(t, e, cookie, "1234567")
 	}}
@@ -354,7 +351,7 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		noPassword(t, e)
 		return r
 	}}
-	out[scenarioKey{begin, access.CodeUnavailable}] = closing(totpOn, beginOwn)
+	out[scenarioKey{begin, access.CodeAccountsUnavailable}] = closing(totpOn, beginOwn)
 	out[scenarioKey{begin, access.CodeRateLimited}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		r := beginOwn(t, e)
 		e.fillEnrolments(t)
@@ -418,8 +415,8 @@ func addTOTPEnrolScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{finishRoute, access.CodeUnavailable}] = closing(totpOn, right)
-	out[scenarioKey{finishRoute, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{finishRoute, access.CodeAccountsUnavailable}] = closing(totpOn, right)
+	out[scenarioKey{finishRoute, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return post(t, e, enrolOf(t, e, nil), TOTPFinishRequest{Code: "abc"})
 	}}
 	out[scenarioKey{finishRoute, access.CodeTokenInvalid}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
@@ -464,12 +461,12 @@ func addTOTPRemoveScenarios(out map[scenarioKey]scenario) {
 		e.giveTOTP(t, "alice", e.sealer)
 		return e.post(t, route, "", e.staleSession(t, "alice"))
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeLastMethod}] = scenario{opts: with(totpOn, envOptions{rules: func(r *account.Rules) { r.RequireSecondFactor, r.HTTPSOrigin = true, testOrigin }}), arrange: byCode}
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return e.post(t, route, proofBody(t, SecondFactorProof{Code: "123456"}), e.aliceSession(t))
 	}}
-	out[scenarioKey{route, access.CodeBadRequest}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
+	out[scenarioKey{route, access.CodeInvalidBody}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		return removeWith(t, e, "{}")
 	}}
 }
@@ -495,7 +492,7 @@ func addRecoveryCodeScenarios(out map[scenarioKey]scenario) {
 		e.holdBudget(t)
 		return r
 	}}
-	out[scenarioKey{route, access.CodeUnavailable}] = closing(totpOn, byCode)
+	out[scenarioKey{route, access.CodeAccountsUnavailable}] = closing(totpOn, byCode)
 	out[scenarioKey{route, access.CodeNotFound}] = scenario{opts: totpOn, arrange: func(t *testing.T, e *env) *http.Request {
 		cookie := e.recentSession(t, "alice")
 		secret := e.giveTOTP(t, "alice", e.sealer)
@@ -565,7 +562,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			},
 			after: func(t *testing.T, e *env) { e.spendAccount(t, "alice") },
 		},
-		{code: access.CodeBadRequest, build: func(*testing.T, *env, held) string { return "{}" }},
+		{code: access.CodeInvalidBody, build: func(*testing.T, *env, held) string { return "{}" }},
 		{code: access.CodeCodeInvalid, build: func(t *testing.T, _ *env, h held) string {
 			return proofBody(t, SecondFactorProof{Code: wrongCode(h.secret)})
 		}},
@@ -585,7 +582,7 @@ func addProofScenarios(out map[scenarioKey]scenario) {
 			return proofBody(t, SecondFactorProof{Ceremony: "not-a-ceremony", Assertion: json.RawMessage(`{}`)})
 		}},
 		{code: access.CodeAssertionFailed, build: func(t *testing.T, e *env, h held) string {
-			pc, err := e.svc.StepUpPasskeyBegin(t.Context(), e.principal(t, h.cookie), testOriginOf(t))
+			pc, err := e.svc.StepUpPasskeyBegin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, e.principal(t, h.cookie))
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin: %v", err)
 			}

@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
@@ -9,10 +10,7 @@ func serveRegisterPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	c.username = canonical(req.Username)
 	out, err := h.acct.RegisterPassword(c.r.Context(), c.client, account.Registration{Username: req.Username, Password: password})
 	if err != nil {
@@ -34,11 +32,7 @@ func serveRegisterPasskeyBegin(h *Handler, c *call) error {
 		return err
 	}
 	c.username = canonical(req.Username)
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.RegisterPasskeyBegin(c.r.Context(), c.client, account.RegistrationPasskey{Username: req.Username, Origin: origin})
+	pc, err := h.acct.RegisterPasskeyBegin(c.r.Context(), c.client, account.RegistrationPasskey{Username: req.Username})
 	if err != nil {
 		return err
 	}
@@ -51,7 +45,7 @@ func serveRegisterPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	out, err := h.acct.RegisterPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(ceremonyHeader), body)
+	out, err := h.acct.RegisterPasskeyFinish(c.r.Context(), c.client, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}

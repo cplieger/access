@@ -116,8 +116,9 @@ func censusAnswer(op *operation, scoped bool, who string) error {
 		return keyAnswer("keys_key", session)
 	case classOutOfBand:
 		return account.ErrPolicyRefused
+	default:
+		return nil
 	}
-	return nil
 }
 
 // scopedName names a census world.
@@ -218,7 +219,7 @@ func censusUserNaming(t *testing.T) {
 
 func TestKeyAuthorityEveryWrite(t *testing.T) {
 	t.Parallel()
-	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "UpdateUser"}
+	want := []string{"AdminUnlinkOIDC", "CreateAPIKey", "CreateInvite", "CreateUser", "DeleteUser", "RenameAPIKey", "RevokeAPIKey", "RevokeAnyAPIKey", "RevokeInvite", "UpdateUser"}
 	var (
 		mu      sync.Mutex
 		reached []string
@@ -251,8 +252,8 @@ func TestKeyAuthorityEveryWrite(t *testing.T) {
 						first = append(first, c.name)
 					}
 				}
-				if !slices.Equal(first, []string{"ListAPIKeysByUserID", "UserByID"}) {
-					t.Errorf("%s's writing Update %d first read %v, want the key's ListAPIKeysByUserID and its user's UserByID", op.name, n, first)
+				if !slices.Equal(first, []string{"APIKeyByID", "UserByID"}) {
+					t.Errorf("%s's writing Update %d first read %v, want the key's APIKeyByID and its user's UserByID", op.name, n, first)
 				}
 			}
 		})

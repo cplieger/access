@@ -88,7 +88,7 @@ func (o *attestationObject) verifyStatement(key *cose.Key, clientDataHash [sha25
 	case formatPacked:
 		return o.verifySelf(key, clientDataHash)
 	default:
-		return fmt.Errorf("%w: %.32q", errAttestationFormat, o.format)
+		return errAttestationFormat
 	}
 }
 

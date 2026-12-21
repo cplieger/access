@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/access"
@@ -445,59 +446,67 @@ func TestSignInWithCode(t *testing.T) {
 			}
 		})
 	}
-	// Gitea GHSA-gx3v-q759-g323: two parallel submissions of one code.
+	// Gitea GHSA-gx3v-q759-g323: two parallel submissions of one code. The
+	// steps of one ticket run one at a time, so the two meet through two
+	// tickets: the first step holds the ticket a second step 1 replaces.
+	// Both counts commit while the code's step is unspent, and the replay
+	// check then signs in exactly one (RFC 6238 section 5.2).
 	t.Run("parallel_steps_pass_once", func(t *testing.T) {
 		t.Parallel()
-		fs := newFaultStore()
-		f := newSF(t, account.Rules{}, pwOptions{store: fs})
-		_, ticket, secret := codeTicket(t, f, clientAt(1))
-		code := codeNow(secret)
-		type key struct{}
-		var mu sync.Mutex
-		seen := map[any]int{}
-		bothCounted := make(chan struct{})
-		counted := 0
-		fs.onUpdate(func(ctx context.Context, _ int) {
-			id := ctx.Value(key{})
-			if id == nil {
-				return
+		synctest.Test(t, func(t *testing.T) {
+			counted, release := make(chan struct{}, 2), make(chan struct{})
+			free := sync.OnceFunc(func() { close(release) })
+			defer free()
+			f := newSF(t, account.Rules{}, pwOptions{hooks: account.Hooks{CodeCounted: func(context.Context) {
+				counted <- struct{}{}
+				<-release
+			}}})
+			at := time.Now()
+			f.at.Store(&at)
+			u, first, secret := codeTicket(t, f, clientAt(1))
+			before, found, err := f.mem.TOTPByUserID(t.Context(), u.ID)
+			if err != nil || !found {
+				t.Fatalf("TOTPByUserID = %t, %v; want alice's record", found, err)
 			}
-			mu.Lock()
-			seen[id]++
-			second := seen[id] == 2
-			if second {
-				if counted++; counted == 2 {
-					close(bothCounted)
-				}
-			}
-			mu.Unlock()
-			if second {
+			code := codeAt(secret, at)
+			errs := make([]error, 2)
+			var wg sync.WaitGroup
+			step := func(i int, ticket access.Secret) {
+				done := make(chan struct{})
+				wg.Go(func() {
+					defer close(done)
+					_, errs[i] = f.svc.SignInWithCode(t.Context(), clientAt(1), ticket, code)
+				})
 				select {
-				case <-bothCounted:
-				case <-time.After(10 * time.Second):
+				case <-counted:
+				case <-done:
+					t.Fatalf("step %d = %v before it counted the code", i+1, errs[i])
+				case <-time.After(time.Minute):
+					t.Fatalf("step %d never counted the code while the other step held its count", i+1)
 				}
+			}
+			step(0, first)
+			step(1, again(t, f, clientAt(1)))
+			if rec, found := totpFailures(t, f.mem, f.svc, "alice", false); !found || rec.Count != 2 {
+				t.Errorf("TOTP failure count with both steps counted = %d, %t; want 2 committed", rec.Count, found)
+			}
+			if rec, found, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || !found || rec.LastStep != before.LastStep {
+				t.Errorf("TOTP LastStep with both steps counted = %d, %t, %v; want %d, unspent", rec.LastStep, found, err, before.LastStep)
+			}
+			free()
+			wg.Wait()
+			ok := 0
+			for _, err := range errs {
+				if err == nil {
+					ok++
+				} else if codeReason(err) != account.ReasonCodeReused {
+					t.Errorf("the losing step = %v, want code_reused", err)
+				}
+			}
+			if ok != 1 {
+				t.Errorf("parallel code steps that signed in = %d, want exactly 1 (errors %v)", ok, errs)
 			}
 		})
-		errs := make([]error, 2)
-		var wg sync.WaitGroup
-		for i := range 2 {
-			wg.Go(func() {
-				ctx := context.WithValue(t.Context(), key{}, i)
-				_, errs[i] = f.svc.SignInWithCode(ctx, clientAt(1), ticket, code)
-			})
-		}
-		wg.Wait()
-		ok := 0
-		for _, err := range errs {
-			if err == nil {
-				ok++
-			} else if codeReason(err) != account.ReasonCodeReused {
-				t.Errorf("the losing step = %v, want code_reused", err)
-			}
-		}
-		if ok != 1 {
-			t.Errorf("parallel code steps that signed in = %d, want exactly 1 (errors %v)", ok, errs)
-		}
 	})
 	// Vikunja GHSA-fgfv-pv97-6cmj: the count commits before the match, so a
 	// success Update that rolls back leaves it.
@@ -517,7 +526,7 @@ func TestSignInWithCode(t *testing.T) {
 	// Step 1 of a two-step sign-in rewrites an old-parameter password hash.
 	t.Run("rehashed_at_step_one", func(t *testing.T) {
 		t.Parallel()
-		f := newSF(t, account.Rules{}, pwOptions{})
+		f := newSF(t, account.Rules{}, pwOptions{previous: true})
 		u := passwordUser(t, f.mem, nil, "alice", "")
 		u.PasswordHash = olderProfileHash(t, goodPassword)
 		if err := f.mem.UpdateUser(t.Context(), u); err != nil {
@@ -592,7 +601,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	}
 	finish := func(t *testing.T, f *sfFixture, ticket access.Secret, dev *accesstest.PasskeyDevice) (account.LoginResult, error) {
 		t.Helper()
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
@@ -628,7 +637,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 	t.Run("ceremony_once", func(t *testing.T) {
 		t.Parallel()
 		f, _, dev, ticket := setup(t)
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin = %v", err)
 		}
@@ -663,7 +672,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		f, _, _, ticket := setup(t)
 		plain := clientAt(1)
 		plain.Secure = false
-		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), plain, ticket, f.origin); !errors.Is(err, access.ErrHTTPSRequired) {
+		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), plain, ticket); !errors.Is(err, access.ErrHTTPSRequired) {
 			t.Fatalf("a plain passkey step = %v, want access.ErrHTTPSRequired", err)
 		}
 		if !live(f, ticket) {
@@ -674,7 +683,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, account.Rules{}, pwOptions{})
 		_, ticket, _ := codeTicket(t, f, clientAt(1))
-		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+		if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 			t.Errorf("a passkey step on a totp-only ticket = %v, want access.ErrTokenInvalid", err)
 		}
 	})
@@ -701,7 +710,7 @@ func TestSecondFactorPasskey(t *testing.T) {
 			t.Parallel()
 			f, u, _, ticket := setup(t)
 			tc.change(t, f, storedUser(t, f.mem, u.ID))
-			if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin); !errors.Is(err, access.ErrTokenInvalid) {
+			if _, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("SecondFactorPasskeyBegin on the stale ticket = %v, want access.ErrTokenInvalid", err)
 			}
 			if live(f, ticket) {

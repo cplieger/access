@@ -19,6 +19,10 @@ var (
 	errAssertionUser      = errors.New("access/webauthn: the assertion's userHandle is not the user's")
 	errBackupEligibility  = errors.New("access/webauthn: backup eligibility differs from the stored credential's")
 	errAssertionSignature = errors.New("access/webauthn: the assertion signature does not verify")
+	// errFinderAnswer is a finder's found answer for another account or
+	// record than it was asked, or for none: a broken store, not the
+	// assertion's refusal.
+	errFinderAnswer = fmt.Errorf("%w: access/webauthn: the passkey lookup found another record than it was asked", access.ErrAuthBackend)
 )
 
 // assert runs WebAuthn §7.2's ceremony at now on body, an
@@ -87,21 +91,24 @@ func (st *ceremonyState) assertedHandle(r *assertionResponse) ([]byte, error) {
 // and its credential record whose id is rawID. find's answer is checked
 // against both, as go-webauthn's ValidatePasskeyLogin re-checks its
 // handler's, so a finder that answers another account or record signs nobody
-// in. A reauthentication's handle is the ceremony's, so there an answer for
+// in; that answer breaks the finder's contract, so it is a backend fault. A
+// reauthentication's handle is the ceremony's, so there an answer for
 // another account is a ceremony begun for another user.
 func (st *ceremonyState) identify(ctx context.Context, find wiring.PasskeyFinder, handle, rawID []byte) (*access.User, access.PasskeyCredential, error) {
 	user, cred, found, err := find(ctx, handle, rawID)
 	switch {
 	case err != nil:
 		return nil, access.PasskeyCredential{}, fmt.Errorf("%w: access/webauthn: passkey lookup: %w", access.ErrAuthBackend, err)
-	case !found || user == nil || !bytes.Equal(cred.CredentialID, rawID):
+	case !found:
 		return nil, access.PasskeyCredential{}, access.ErrUnknownCredential
+	case user == nil || !bytes.Equal(cred.CredentialID, rawID):
+		return nil, access.PasskeyCredential{}, errFinderAnswer
 	case bytes.Equal(user.WebAuthnHandle, handle):
 		return user, cred, nil
 	case st.kind == ceremonyReauthentication:
 		return nil, access.PasskeyCredential{}, errCeremonyUser
 	}
-	return nil, access.PasskeyCredential{}, errAssertionUser
+	return nil, access.PasskeyCredential{}, errFinderAnswer
 }
 
 // verifyAssertion runs WebAuthn §7.2's steps from the client data to the
@@ -128,7 +135,9 @@ func verifyAssertion(rp *RelyingParty, st *ceremonyState, cred *access.PasskeyCr
 	}
 	key, err := cose.ParseKey(cred.PublicKey)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", errCredentialKey, err)
+		// The record is the store's, verified at registration: a key that no
+		// longer parses is a backend fault, not the response's.
+		return nil, fmt.Errorf("%w: %w: %w", access.ErrAuthBackend, errCredentialKey, err)
 	}
 	if err := key.Verify(r.authenticatorData, hash, r.signature); err != nil {
 		return nil, fmt.Errorf("%w: %w", errAssertionSignature, err)

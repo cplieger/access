@@ -15,6 +15,7 @@ const (
 	OpDeleteUser    Operation = "delete_user"
 	OpSetRole       Operation = "set_role"
 	OpSetEnabled    Operation = "set_enabled"
+	OpRename        Operation = "rename" // Target's username
 	OpInvite        Operation = "invite"
 	OpListUsers     Operation = "list_users"      // the admin user list, the live invite tokens and the security log
 	OpManageAllKeys Operation = "manage_all_keys" // list and revoke every user's keys
@@ -111,7 +112,8 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 	case OpRotateKey:
 		return p.rotateKey(d, actor, isPrincipal)
 	case OpSetTemporaryPassword, OpResetSecondFactor:
-		return outOfBandOnly(d.Op, d.Actor)
+		_, err := outOfBandOnly(d.Op, d.Actor)
+		return err
 	case OpManageAllKeys, OpUnlinkOIDC:
 		if d.Actor.isOutOfBand() {
 			return nil
@@ -122,7 +124,7 @@ func (p RolePolicy) Authorize(_ context.Context, d Decision) error { //nolint:go
 			return nil
 		}
 		return &PolicyError{Op: d.Op, Reason: ReasonNotOwner}
-	case OpDeleteUser, OpSetRole, OpSetEnabled:
+	case OpDeleteUser, OpSetRole, OpSetEnabled, OpRename:
 		return changeUser(d, actor, isPrincipal)
 	case OpInvite, OpListUsers:
 		return requireAdmin(d, actor, isPrincipal)
@@ -176,7 +178,7 @@ func (p RolePolicy) rotateKey(d Decision, actor *access.User, isPrincipal bool) 
 // SingleUser reports false: RolePolicy admits many accounts.
 func (RolePolicy) SingleUser() bool { return false }
 
-// changeUser decides a delete, role change or enable change: an admin
+// changeUser decides a delete, role change, enable change or rename: an admin
 // actor and no self-delete. The owner rules keep an enabled admin.
 func changeUser(d Decision, actor *access.User, isPrincipal bool) error { //nolint:gocritic // hugeParam: the Decision Authorize received
 	if err := requireAdmin(d, actor, isPrincipal); err != nil {

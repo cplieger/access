@@ -26,6 +26,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/ceremonyfail"
 	"github.com/cplieger/access/internal/failreason"
 	"github.com/cplieger/access/oidc"
 	"github.com/cplieger/access/ratelimit"
@@ -137,6 +138,26 @@ func TestOpCodesFromProducers(t *testing.T) {
 	for name := range p.unregistered {
 		t.Errorf("%s is a producer error with no producerErrors row", name)
 	}
+	p.wantModelled(t)
+}
+
+// wantModelled fails t for each form the census met and does not model.
+func (p *producers) wantModelled(t *testing.T) {
+	t.Helper()
+	for _, form := range p.forms() {
+		t.Errorf("%s, which the census does not model: write the source with explicit arguments and named sentinels", form)
+	}
+}
+
+// forms is each form the census met and does not model, as
+// "file:line:column: what", sorted.
+func (p *producers) forms() []string {
+	var out []string
+	for pos, what := range p.unmodelled {
+		out = append(out, p.fset.Position(pos).String()+": "+what)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // TestFrontAnswersFromProducers holds the guard's and the transport's
@@ -197,6 +218,7 @@ func TestFrontAnswersFromProducers(t *testing.T) {
 			}
 		}
 	}
+	p.wantModelled(t)
 }
 
 // scopeConfigs is the two key-scope settings every route's class takes.
@@ -228,10 +250,14 @@ func (p *producers) produced(t *testing.T, fn *ast.FuncDecl, cer ceremony, unnam
 	out := map[access.Code]map[string]string{}
 	for _, c := range p.routeErrors(fn) {
 		vals, ok := p.values(c)
-		if !ok || len(vals) == 0 && cer == ceremonyNone {
+		if !ok || len(vals) == 0 {
 			continue
 		}
-		e, ok := classify(p.joined(c, vals), cer)
+		joined := p.joined(c, vals)
+		if _, hooked := errors.AsType[*account.OwnerError](joined); hooked {
+			continue // refusal answers it by hookRefusal, against the codes ownerAnswers lists
+		}
+		e, ok := classify(joined, cer)
 		if !ok {
 			unnamed(c)
 			continue
@@ -271,8 +297,8 @@ var fixedReasons = func() map[string]bool {
 
 // producedReason is how a Reason classify gave code stands against the
 // route's answers: itself when access fixes it, else the open family that
-// leaves it to the request, the IdP or the Policy; false for
-// a reason in none.
+// leaves it to the IdP or the Policy; false for a reason in none, which a
+// refused member's name never is: that goes in the answer's fields.
 func producedReason(code access.Code, r string) (string, bool) {
 	switch {
 	case r == policyReason:
@@ -280,30 +306,30 @@ func producedReason(code access.Code, r string) (string, bool) {
 	case code == access.CodeOIDCFailed && strings.HasPrefix(r, providerErrorPrefix):
 		return familyProvider, true
 	case strings.Contains(r, unresolved) || !fixedReasons[r]:
-		return familyField, code == access.CodeBadRequest
+		return r, false
 	}
 	return r, true
 }
 
-// familyCode is the one code each open family reaches.
-var familyCode = map[string]access.Code{
-	familyField:    access.CodeBadRequest,
-	familyProvider: access.CodeOIDCFailed,
-	familyPolicy:   access.CodeForbidden,
+// familyCode is the codes each open family reaches.
+var familyCode = map[string][]access.Code{
+	familyProvider: {access.CodeOIDCFailed},
+	familyPolicy:   {access.CodeForbidden},
 }
 
 // admitsProduced reports whether rs holds r, producedReason's key for
 // code: the reason listed, or its family's code marked open.
 func (rs reasonSet) admitsProduced(code access.Code, r string) bool {
 	if fc, isFamily := familyCode[r]; isFamily {
-		return rs.open && fc == code
+		return rs.open && slices.Contains(fc, code)
 	}
 	return slices.Contains(rs.listed, r)
 }
 
 // admits reports whether code may carry r at run time on a route with
-// rs: r listed, or, with rs open, r in its code's family: a field's name
-// on auth_bad_request, an IdP's error code on auth_oidc_failed, and any
+// rs: r listed, or, with rs open, r in its code's family: a member's name
+// on invalid_body or a key's on bad_query, an IdP's error code on
+// auth_oidc_failed, and any
 // Policy's reason on auth_forbidden.
 func (rs reasonSet) admits(code access.Code, r string) bool {
 	if slices.Contains(rs.listed, r) {
@@ -317,7 +343,7 @@ func (rs reasonSet) admits(code access.Code, r string) bool {
 		return true
 	case access.CodeOIDCFailed:
 		return strings.HasPrefix(r, providerErrorPrefix)
-	case access.CodeBadRequest:
+	case access.CodeInvalidBody, access.CodeBadQuery:
 		return !fixedReasons[r]
 	default:
 		return false
@@ -335,8 +361,6 @@ func hasFamily(reasons map[string]string) bool {
 
 func reasonLabel(r string) string {
 	switch r {
-	case familyField:
-		return "naming a field"
 	case familyProvider:
 		return "carrying an IdP's error code"
 	case familyPolicy:
@@ -387,12 +411,12 @@ var refutedReasons = func() []refutedReason {
 		"authAdminUserDelete", "authAdminOwner", "authAdminOIDCUnlink")
 	add(access.CodeForbidden, "last_owner", lastOwnerRefuted,
 		"authAdminOIDCUnlink")
-	add(access.CodeBadRequest, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+	add(access.CodeInvalidBody, "redirect_too_long", "AcceptInviteOIDCBegin begins with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authInviteAcceptOIDC")
-	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
+	add(access.CodeInvalidBody, "redirect_too_long", "OIDCStartConfirm begins the confirm intent with no Redirect, so the begin's ErrOIDCRedirectTooLong arm cannot fire there",
 		"authOIDCStartConfirm")
-	add(access.CodeBadRequest, "redirect_too_long", "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong",
-		"authOIDCStartRecover")
+	add(access.CodeInvalidBody, "current_password_required", "PasswordRemoveRequest's current_password is wire:\"nonempty\", so decoding refuses it empty by its field before RemovePassword's zero-secret arm (TestPasswordRemoveCurrentHTTP)",
+		"authPasswordRemove")
 	return out
 }()
 
@@ -400,6 +424,10 @@ type refutedReason struct {
 	route, reason, invariant string
 	code                     access.Code
 }
+
+// totpFinishProofRefuted is why proven.commit's assertion arm never runs
+// for FinishTOTP.
+const totpFinishProofRefuted = "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm, with its rules check and its assertedIn refusal, cannot run there"
 
 // oidcConfigRefuted is why no validated configuration reaches Begin's
 // oidc.ErrConfigInvalid arm.
@@ -418,6 +446,8 @@ var refuted = []struct {
 	{route: "authOIDCStartStepUp", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and startSession passes the guard's session ID, 32 hex characters under maxSessionIDBytes, and user ID, which checkBegin's session-bound arms accept"},
 	{route: "authOIDCStartConfirm", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartConfirm's subject is the pending identity's, sealed only from an ID token whose sub checkIDToken bounded as checkBegin's confirm arm does"},
 	{route: "authOIDCStartRecover", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and OIDCStartRecover's request is the recovery intent with no session, user, invite or subject, which checkBegin accepts"},
+	{route: "authOIDCStartRecover", code: access.CodeInvalidBody, invariant: "OIDCStartRecover begins the recovery intent with no redirect, so the engine's begin cannot answer access.ErrOIDCRedirectTooLong"},
+	{route: "authAdminSSOReadiness", code: access.CodeInvalidBody, invariant: "serveAdminSSOReadiness refuses a mode account.ParseSSOMode rejects before it calls SSOReadiness, so SSOReadiness's ErrUnknownSSOMode arm cannot fire there"},
 	{route: "authLoginCode", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authLoginSecondPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authLoginSetPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
@@ -426,14 +456,15 @@ var refuted = []struct {
 	{route: "authLoginPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeSecondFactorRequired, invariant: multiFactorRefuted},
 	{route: "authInviteAcceptOIDC", code: access.CodeOIDCFailed, invariant: "the route's cross-origin guard admits a sent Sec-Fetch-Site only as same-origin, which the engine's begin accepts, and AcceptInviteOIDCBegin's request is the invite intent with a 64-byte hex SHA-256 and no redirect, which checkBegin's invite arm accepts"},
-	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: "FinishTOTP's proof is verifyCode's, a code check that sets no asserted, so proven.commit's assertion arm and its assertedIn refusal cannot run there"},
+	{route: "authTOTPFinish", code: access.CodeUnknownCredential, invariant: totpFinishProofRefuted},
+	{route: "authTOTPFinish", code: access.CodePasskeysUnavailable, invariant: totpFinishProofRefuted},
+	{route: "authPasskeyRegisterFinish", code: access.CodeUnknownCredential, invariant: "the finish's only assertedIn call is proofStandsIn's, which answers its access.ErrUnknownCredential as ErrSecondFactorProofRequired, so a proof that no longer stands cannot reach the route as auth_unknown_credential"},
 	{route: "authTOTPRemove", code: access.CodeTOTPDisabled, invariant: "RemoveTOTP enters verifyProof only while totpOn holds for the Rules value it began with, the one verifyProof's code arm reads, so that arm's ErrTOTPDisabled cannot fire there"},
 	{route: "authSetupPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authInviteAcceptPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authRegisterPassword", code: access.CodeSecondFactorRequired, invariant: "passwordDraft mints a new account's NextEnrol with unknownDevice false, since only an existing account's enrolment needs a known device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
-	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "countRecoveryIn mints its NextEnrol with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
+	{route: "authLoginRecoveryCode", code: access.CodeSecondFactorRequired, invariant: "clearRecoveryIn decides its NextEnrol's methods with unknownDevice false, since step 1 settled the device before minting the ticket the recovery code replaces, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
 	{route: "authLoginSetPassword", code: access.CodeSecondFactorRequired, invariant: "stagePassword mints its NextEnrol with unknownDevice false, since a temporary password is the issuer's trust and its step 1 reads no device, so ticketMethods' ErrEnrolNeedsKnownDevice arm cannot fire there"},
-	{route: "authLoginPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authRegisterPasskeyFinish", code: access.CodeRateLimited, invariant: noPendRefuted},
 	{route: "authLoginPassword", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
 	{route: "authLoginPasskeyFinish", code: access.CodeTokenInvalid, invariant: noReplaceRefuted},
@@ -466,9 +497,11 @@ const noPendRefuted = "the finish's sessionOp sets no pend, and only op.pend giv
 const noReplaceRefuted = "the operation's sessionOp sets no replaces, and only op.replaces sends heldBack to replaceTicket, so its ended-ticket refusal cannot fire there"
 
 var producerErrors = map[string]error{
+	modulePath + "/internal/ceremonyfail.Error":          &ceremonyfail.Error{Err: errors.New("the passkey engine refused the response")},
 	modulePath + "/accesshttp.errMethodNotAllowed":       errMethodNotAllowed,
 	modulePath + "/accesshttp.errCrossOrigin":            errCrossOrigin,
-	modulePath + "/accesshttp.requestError":              &requestError{reason: "x"},
+	modulePath + "/accesshttp.errNoDocument":             errNoDocument,
+	requestErrorType:                                     &requestError{code: access.CodeBadBody, reason: "x"},
 	modulePath + ".ErrRecentAuthRequired":                access.ErrRecentAuthRequired,
 	modulePath + ".ErrUnauthenticated":                   access.ErrUnauthenticated,
 	modulePath + ".ErrAccountDisabled":                   access.ErrAccountDisabled,
@@ -484,6 +517,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrTokenInvalid":                      access.ErrTokenInvalid,
 	modulePath + ".PasswordError":                        &access.PasswordError{Reason: access.PasswordCommon},
 	modulePath + "/account.ErrSessionRequired":           account.ErrSessionRequired,
+	modulePath + "/account.OwnerError":                   &account.OwnerError{Err: errors.New("hook refused")},
 	modulePath + "/account.ErrScopeRequired":             account.ErrScopeRequired,
 	modulePath + "/account.ErrSSOOnly":                   account.ErrSSOOnly,
 	modulePath + "/account.ErrSSOLinked":                 account.ErrSSOLinked,
@@ -546,6 +580,7 @@ var producerErrors = map[string]error{
 	modulePath + ".ErrOIDCRedirectTooLong":               access.ErrOIDCRedirectTooLong,
 	modulePath + ".ErrOIDCStaleAuthentication":           access.ErrOIDCStaleAuthentication,
 	modulePath + ".ErrOIDCFlowInvalid":                   access.ErrOIDCFlowInvalid,
+	modulePath + ".ErrOIDCStateLost":                     access.ErrOIDCStateLost,
 	modulePath + ".ErrOIDCExchange":                      access.ErrOIDCExchange,
 	modulePath + ".OIDCExchangeError":                    &access.OIDCExchangeError{Code: "invalid_grant", Status: 400},
 	modulePath + ".ErrOIDCTokenInvalid":                  access.ErrOIDCTokenInvalid,
@@ -573,11 +608,16 @@ const (
 	termParamField                 // the error parameter obj's field at path holds, bound at the call
 	termWrapper                    // an unregistered wrapper type obj, for errors.AsType
 	termDeclared                   // refused when it matches a sentinel bound to the slice parameter obj
+	termRefusal                    // refused when, bound, it matches one of sentinels
 )
 
 type term struct {
 	obj    types.Object
 	guards *guardList // the filters a parameter's value passes, applied at its binding
+	// call is a termParamCall's own call, whose arguments bind the function
+	// the parameter is bound to.
+	call      *ast.CallExpr
+	sentinels *sentinelList
 	// fields is the reason-bearing string fields a leaf's or wrapper's
 	// literal sets; nil for a leaf no literal built.
 	fields *fieldList
@@ -593,6 +633,12 @@ func (t term) key() string {
 	}
 	if t.fields != nil {
 		k += ":f" + t.fields.key
+	}
+	if t.call != nil {
+		k += fmt.Sprintf(":c%p", t.call)
+	}
+	if t.sentinels != nil {
+		k += ":s" + t.sentinels.key
 	}
 	return k
 }
@@ -645,7 +691,6 @@ const (
 // The families of reasons a route does not fix, as a
 // produced reason's key.
 const (
-	familyField    = "\x00field"    // auth_bad_request naming a field, path value or query key
 	familyProvider = "\x00provider" // auth_oidc_failed carrying an IdP's error code
 	familyPolicy   = "\x00policy"   // auth_forbidden carrying the Policy's reason
 )
@@ -662,6 +707,13 @@ type guardStep struct {
 type guardList struct {
 	key   string
 	steps []guardStep
+}
+
+// sentinelList is an interned list of refusal sentinels, for the same
+// reason.
+type sentinelList struct {
+	key  string
+	objs []types.Object
 }
 
 // chain is the errors one returned value matches: what errors.Is and
@@ -769,8 +821,10 @@ type producers struct {
 	stack        map[summaryKey]bool
 	parent       map[ast.Node]ast.Node
 	guardLists   map[string]*guardList
+	sentinelSets map[string]*sentinelList
 	evaluating   map[evalKey]bool
 	resolving    map[funcPath]bool
+	rebinding    map[string]bool
 	impls        map[*types.Func][]*types.Func
 	unregistered map[string]bool
 	fieldDefs    map[*types.Var]map[string][]varDef // each assignment to a variable's field, by its path
@@ -786,8 +840,11 @@ type producers struct {
 	module      string
 	root        string
 	concrete    []types.Type
-	iter        int
-	changed     bool
+	// unmodelled is each form the census refuses to guess at (modelled), by
+	// source position.
+	unmodelled map[token.Pos]string
+	iter       int
+	changed    bool
 }
 
 var errorType = types.Universe.Lookup("error").Type()
@@ -837,38 +894,7 @@ func loadProducers(t *testing.T) *producers {
 		path, file, _ := strings.Cut(sc.Text(), "\t")
 		exports[path] = file
 	}
-	p := &producers{
-		fset: token.NewFileSet(),
-		info: &types.Info{
-			Types:      map[ast.Expr]types.TypeAndValue{},
-			Defs:       map[*ast.Ident]types.Object{},
-			Uses:       map[*ast.Ident]types.Object{},
-			Implicits:  map[ast.Node]types.Object{},
-			Selections: map[*ast.SelectorExpr]*types.Selection{},
-			Instances:  map[*ast.Ident]types.Instance{},
-		},
-		pkgs:         map[string]*types.Package{},
-		decls:        map[*types.Func]*ast.FuncDecl{},
-		defs:         map[*types.Var][]varDef{},
-		inits:        map[*types.Var]ast.Expr{},
-		sums:         map[summaryKey]errValue{},
-		round:        map[summaryKey]int{},
-		stack:        map[summaryKey]bool{},
-		parent:       map[ast.Node]ast.Node{},
-		guardLists:   map[string]*guardList{},
-		evaluating:   map[evalKey]bool{},
-		resolving:    map[funcPath]bool{},
-		impls:        map[*types.Func][]*types.Func{},
-		unregistered: map[string]bool{},
-		fieldDefs:    map[*types.Var]map[string][]varDef{},
-		fieldAssigns: map[types.Object][]varDef{},
-		fieldLists:   map[string]*fieldList{},
-		setFields:    map[*types.Var][]ast.Expr{},
-		strBusy:      map[strKey]bool{},
-		bearing:      map[string]bool{},
-		module:       module,
-		root:         root,
-	}
+	p := newProducers(module, root)
 	gc := importer.ForCompiler(p.fset, "gc", func(path string) (io.ReadCloser, error) {
 		file := exports[path]
 		if file == "" {
@@ -900,12 +926,59 @@ func loadProducers(t *testing.T) *producers {
 	if p.policy == nil || p.policyError == nil {
 		t.Fatal("no account.Policy or account.PolicyError")
 	}
-	h, _ := p.accesshttp().Scope().Lookup("Handler").(*types.TypeName)
-	m, _, _ := types.LookupFieldOrMethod(types.NewPointer(h.Type()), false, p.accesshttp(), "refusal")
-	if p.refusal, _ = m.(*types.Func); p.refusal == nil {
+	if p.refusal = handlerRefusal(p.accesshttp()); p.refusal == nil {
 		t.Fatal("no (*Handler).refusal")
 	}
 	return p
+}
+
+func newProducers(module, root string) *producers {
+	return &producers{
+		fset: token.NewFileSet(),
+		info: &types.Info{
+			Types:      map[ast.Expr]types.TypeAndValue{},
+			Defs:       map[*ast.Ident]types.Object{},
+			Uses:       map[*ast.Ident]types.Object{},
+			Implicits:  map[ast.Node]types.Object{},
+			Selections: map[*ast.SelectorExpr]*types.Selection{},
+			Instances:  map[*ast.Ident]types.Instance{},
+		},
+		pkgs:         map[string]*types.Package{},
+		decls:        map[*types.Func]*ast.FuncDecl{},
+		defs:         map[*types.Var][]varDef{},
+		inits:        map[*types.Var]ast.Expr{},
+		sums:         map[summaryKey]errValue{},
+		round:        map[summaryKey]int{},
+		stack:        map[summaryKey]bool{},
+		parent:       map[ast.Node]ast.Node{},
+		guardLists:   map[string]*guardList{},
+		sentinelSets: map[string]*sentinelList{},
+		evaluating:   map[evalKey]bool{},
+		resolving:    map[funcPath]bool{},
+		rebinding:    map[string]bool{},
+		impls:        map[*types.Func][]*types.Func{},
+		unregistered: map[string]bool{},
+		unmodelled:   map[token.Pos]string{},
+		fieldDefs:    map[*types.Var]map[string][]varDef{},
+		fieldAssigns: map[types.Object][]varDef{},
+		fieldLists:   map[string]*fieldList{},
+		setFields:    map[*types.Var][]ast.Expr{},
+		strBusy:      map[strKey]bool{},
+		bearing:      map[string]bool{},
+		module:       module,
+		root:         root,
+	}
+}
+
+// handlerRefusal is pkg's (*Handler).refusal, or nil.
+func handlerRefusal(pkg *types.Package) *types.Func {
+	h, ok := pkg.Scope().Lookup("Handler").(*types.TypeName)
+	if !ok {
+		return nil
+	}
+	m, _, _ := types.LookupFieldOrMethod(types.NewPointer(h.Type()), false, pkg, "refusal")
+	fn, _ := m.(*types.Func)
+	return fn
 }
 
 type moduleImporter struct {
@@ -1084,7 +1157,7 @@ func (p *producers) setCall(call *ast.CallExpr, res int) (errValue, bool) {
 			out = out.add(p.bind(p.summary(lit, chReturned, res), lit, call))
 			continue
 		}
-		out = out.add(p.callValue(v, "", res))
+		out = out.add(p.callValue(v, "", res, call))
 	}
 	return out, true
 }
@@ -1218,7 +1291,7 @@ func (p *producers) answered(n ast.Node) errValue {
 			return true
 		}
 		fn, ok := p.callee(call.Fun).(*types.Func)
-		if !ok || fn.Pkg() != p.accesshttp() {
+		if !ok || fn.Pkg() != p.accesshttp() || !p.modelled(call) {
 			return true
 		}
 		if fn == p.refusal {
@@ -1233,8 +1306,13 @@ func (p *producers) answered(n ast.Node) errValue {
 
 func (p *producers) eval(e ast.Expr) errValue {
 	e = ast.Unparen(e)
-	if tv, ok := p.info.Types[e]; ok && (tv.IsNil() || !isError(tv.Type)) {
-		return nil
+	if tv, ok := p.info.Types[e]; ok {
+		if results, multi := tv.Type.(*types.Tuple); multi {
+			return p.evalCall(e, errIndex(results))
+		}
+		if tv.IsNil() || !isError(tv.Type) {
+			return nil
+		}
 	}
 	switch e := e.(type) {
 	case *ast.Ident:
@@ -1358,7 +1436,7 @@ func (p *producers) calledField(x ast.Expr, index int, path string) errValue {
 		return opaqueValue
 	}
 	fn, ok := p.callee(call.Fun).(*types.Func)
-	if !ok || p.decls[fn.Origin()] == nil {
+	if !ok || p.decls[fn.Origin()] == nil || !p.modelled(call) {
 		return opaqueValue
 	}
 	results := fn.Signature().Results().Len()
@@ -1659,12 +1737,19 @@ func (p *producers) fieldList(vals []fieldVal) *fieldList {
 // auth_recent_auth_required and auth_https_required.
 const reasonedType = modulePath + "/internal/failreason.reasoned"
 
+// requestErrorType is accesshttp's transport refusal, whose code and reason
+// fields both reach classify's answer.
+const requestErrorType = modulePath + "/accesshttp.requestError"
+
 // bearingField reports whether obj's string field name reaches classify's
 // Reason: the wrapper's reason, or a leaf's field whose placeholder the
 // Reason carries.
 func (p *producers) bearingField(obj types.Object, name string) bool {
-	if qualified(obj) == reasonedType {
+	switch qualified(obj) {
+	case reasonedType:
 		return name == "reason"
+	case requestErrorType:
+		return name == "reason" || name == "code"
 	}
 	k := qualified(obj) + "." + name
 	if b, ok := p.bearing[k]; ok {
@@ -1706,8 +1791,12 @@ func buildLeaf(obj types.Object, fields map[string]string) (error, bool) {
 	if !ok || len(fields) == 0 {
 		return tmpl, ok
 	}
-	if qualified(obj) == modulePath+"/accesshttp.requestError" {
-		return &requestError{reason: fields["reason"]}, true
+	if qualified(obj) == requestErrorType {
+		re := &requestError{code: access.CodeBadBody, reason: fields["reason"]}
+		if code := access.Code(fields["code"]); access.StatusOf(code) != 0 {
+			re.code = code
+		}
+		return re, true
 	}
 	v := reflect.ValueOf(tmpl)
 	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
@@ -1786,6 +1875,9 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 	if !ok || index >= sig.Results().Len() || !isError(sig.Results().At(index).Type()) {
 		return nil
 	}
+	if !p.modelled(call) {
+		return opaqueValue
+	}
 	fn, ok := p.callee(call.Fun).(*types.Func)
 	if !ok {
 		if out, isSet := p.setCall(call, index); isSet {
@@ -1798,7 +1890,7 @@ func (p *producers) evalCall(e ast.Expr, index int) errValue {
 			}
 			return out
 		}
-		return p.callValue(call.Fun, "", index)
+		return p.callValue(call.Fun, "", index, call)
 	}
 	switch qualified(fn.Origin()) {
 	case "errors.New":
@@ -1839,43 +1931,140 @@ func (p *producers) closures(fun ast.Expr) []*ast.FuncLit {
 	return lits
 }
 
-// declare is account.refusedBy(val, sentinels...): each chain of val that
-// matches a sentinel among args gains the refusal wrapper. A forwarded
-// parameter slice leaves the decision to its binding.
-func (p *producers) declare(val errValue, args []ast.Expr, ellipsis bool) errValue {
-	if ellipsis && len(args) == 1 {
-		if id, ok := ast.Unparen(args[0]).(*ast.Ident); ok {
-			if v, ok := p.info.Uses[id].(*types.Var); ok && v.Kind() == types.ParamVar {
-				return cross(val, valueOf(chain{{kind: termDeclared, obj: v}}))
+// modelled reports whether the census models call, recording the form it
+// does not by position: a spread tuple, whose results it cannot tell apart
+// by return (the Go specification, "Calls"); a method expression, whose
+// receiver is an argument; a slice spread into a parameter that can hold an
+// error, unless it forwards an unassigned variadic parameter into a module
+// sentinel list; and a sentinel in such a list that no chain names as itself.
+func (p *producers) modelled(call *ast.CallExpr) bool {
+	at, what := p.unmodelledForm(call)
+	if what != "" {
+		p.unmodelled[at] = what
+	}
+	return what == ""
+}
+
+func (p *producers) unmodelledForm(call *ast.CallExpr) (token.Pos, string) {
+	if len(call.Args) == 1 {
+		if _, tuple := p.info.TypeOf(call.Args[0]).(*types.Tuple); tuple {
+			return call.Pos(), "a call spreads a tuple"
+		}
+	}
+	if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok {
+		if s := p.info.Selections[sel]; s != nil && s.Kind() == types.MethodExpr {
+			return call.Pos(), "a method expression's call"
+		}
+	}
+	sig, ok := p.info.TypeOf(call.Fun).Underlying().(*types.Signature)
+	if p.info.Types[call.Fun].IsType() || !ok || !sig.Variadic() {
+		return token.NoPos, ""
+	}
+	n := sig.Params().Len()
+	elem := sig.Params().At(n - 1).Type().(*types.Slice).Elem()
+	fn, _ := p.callee(call.Fun).(*types.Func)
+	list := types.Identical(elem, errorType) && fn != nil && p.inModule(fn.Pkg())
+	for _, e := range call.Args[n-1:] {
+		switch {
+		case !call.Ellipsis.IsValid():
+			if list && !p.sentinel(e) {
+				return e.Pos(), "a sentinel that is not a module error variable"
+			}
+		case !list || !p.forwarded(e):
+			if isError(elem) || types.AssignableTo(errorType, elem) {
+				return e.Pos(), "a slice spread into a parameter that can hold an error"
 			}
 		}
-		return val
 	}
-	var sentinels []types.Object
-	for _, a := range args {
-		if obj := p.callee(a); obj != nil {
-			sentinels = append(sentinels, obj)
+	return token.NoPos, ""
+}
+
+// sentinel reports whether e names a module error variable a chain holds
+// as itself (evalObj's leaf), so a match is by identity.
+func (p *producers) sentinel(e ast.Expr) bool {
+	var id *ast.Ident
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		id = e
+	case *ast.SelectorExpr:
+		if p.info.Selections[e] == nil {
+			id = e.Sel
 		}
+	}
+	v, ok := p.info.Uses[id].(*types.Var)
+	return ok && v.Kind() == types.PackageVar && p.inModule(v.Pkg()) && (registered(v) || v.Exported())
+}
+
+// forwarded reports whether e names the variadic parameter of a function
+// enclosing it that nothing assigns: the slice its caller's call built.
+func (p *producers) forwarded(e ast.Expr) bool {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v, ok := p.info.Uses[id].(*types.Var)
+	if !ok || v.Kind() != types.ParamVar || len(p.defs[v]) > 0 {
+		return false
+	}
+	for n := p.parent[id]; n != nil; n = p.parent[n] {
+		switch n.(type) {
+		case *ast.FuncDecl, *ast.FuncLit:
+			if _, sig := p.signature(n); sig.Variadic() && sig.Params().At(sig.Params().Len()-1) == v {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// declare is account.refusedBy(val, sentinels...): each chain of val that
+// matches a sentinel among args gains the refusal wrapper. A forwarded
+// variadic parameter, the one slice modelled spreads, leaves the decision
+// to its binding.
+func (p *producers) declare(val errValue, args []ast.Expr, ellipsis bool) errValue {
+	if ellipsis {
+		v := p.info.Uses[ast.Unparen(args[0]).(*ast.Ident)]
+		return cross(val, valueOf(chain{{kind: termDeclared, obj: v}}))
+	}
+	sentinels := make([]types.Object, len(args))
+	for i, e := range args {
+		sentinels[i] = p.callee(e)
 	}
 	return p.refuseMatching(val, sentinels)
 }
 
+// refuseMatching wraps each chain of val that matches one of sentinels in
+// the account refusal; a chain whose match waits on a parameter defers it
+// to the binding (termRefusal).
 func (p *producers) refuseMatching(val errValue, sentinels []types.Object) errValue {
 	refusal := p.pkgs[p.module+"/account"].Scope().Lookup("refusal")
 	out := errValue{}
 	for _, c := range val {
-		matched := false
+		matched, open := false, false
 		for _, s := range sentinels {
-			if m, _ := p.matches(c, errTest{sentinel: s}); m {
-				matched = true
-			}
+			m, known := p.matches(c, errTest{sentinel: s})
+			matched, open = matched || m, open || !known
 		}
-		if matched {
+		switch {
+		case matched:
 			c = append(slices.Clone(c), term{kind: termWrapper, obj: refusal})
+		case open && slices.ContainsFunc(c, isParamTerm):
+			c = append(slices.Clone(c), term{kind: termRefusal, sentinels: p.sentinelList(sentinels)})
 		}
 		out.add(valueOf(c))
 	}
 	return out
+}
+
+func (p *producers) sentinelList(objs []types.Object) *sentinelList {
+	key := ""
+	for _, s := range objs {
+		key += fmt.Sprintf("%p;", s)
+	}
+	if p.sentinelSets[key] == nil {
+		p.sentinelSets[key] = &sentinelList{key: key, objs: objs}
+	}
+	return p.sentinelSets[key]
 }
 
 // wrap is fmt.Errorf's or errors.Join's error over args: every error
@@ -1948,9 +2137,9 @@ func (p *producers) implementations(fn *types.Func) []*types.Func {
 	return impls
 }
 
-// callValue is what calling the function value x, or its field at path,
-// returns in result res, the function's own parameters unbound.
-func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
+// callValue is what call, a call of the function value x or of its field
+// at path, returns in result res.
+func (p *producers) callValue(x ast.Expr, path string, res int, call *ast.CallExpr) errValue {
 	x = ast.Unparen(x)
 	k := funcPath{x: x, path: path, res: res}
 	if p.resolving[k] {
@@ -1961,24 +2150,26 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 	switch x := x.(type) {
 	case *ast.FuncLit:
 		if path == "" {
-			return p.bind(p.summary(x, chReturned, res), x, nil)
+			return p.bind(p.summary(x, chReturned, res), x, call)
 		}
 	case *ast.UnaryExpr:
-		return p.callValue(x.X, path, res)
+		return p.callValue(x.X, path, res, call)
 	case *ast.CompositeLit:
 		field, rest, _ := strings.Cut(path, ".")
 		for _, elt := range x.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok && isIdentNamed(kv.Key, field) {
-				return p.callValue(kv.Value, rest, res)
+				return p.callValue(kv.Value, rest, res, call)
 			}
 		}
 		return nil
 	case *ast.SelectorExpr:
 		if sel, ok := p.info.Selections[x]; ok && sel.Kind() == types.FieldVal {
-			return p.callValue(x.X, strings.TrimSuffix(x.Sel.Name+"."+path, "."), res)
+			return p.callValue(x.X, strings.TrimSuffix(x.Sel.Name+"."+path, "."), res, call)
 		}
+		// A method value binds its receiver as x's own call would.
+		call = &ast.CallExpr{Fun: x, Lparen: call.Lparen, Args: call.Args, Ellipsis: call.Ellipsis, Rparen: call.Rparen}
 	case *ast.CallExpr:
-		return p.returnedFuncs(x, path, res)
+		return p.returnedFuncs(x, path, res, call)
 	}
 	switch obj := p.callee(x).(type) {
 	case *types.Func:
@@ -1986,11 +2177,11 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 			break
 		}
 		if decl := p.decls[obj.Origin()]; decl != nil {
-			return p.bind(p.summary(decl, chReturned, res), decl, nil)
+			return p.bind(p.summary(decl, chReturned, res), decl, call)
 		}
 		var out errValue
 		for _, m := range p.implementations(obj.Origin()) {
-			out = out.add(p.bind(p.summary(p.decls[m], chReturned, res), p.decls[m], nil))
+			out = out.add(p.bind(p.summary(p.decls[m], chReturned, res), p.decls[m], call))
 		}
 		if out != nil {
 			return out
@@ -1998,10 +2189,10 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 	case *types.Var:
 		switch obj.Kind() {
 		case types.ParamVar, types.RecvVar:
-			return valueOf(chain{{kind: termParamCall, obj: obj, path: path, res: res}})
+			return valueOf(chain{{kind: termParamCall, obj: obj, path: path, res: res, call: call}})
 		case types.PackageVar:
 			if init := p.inits[obj]; init != nil {
-				return p.callValue(init, path, res)
+				return p.callValue(init, path, res, call)
 			}
 		default:
 			var out errValue
@@ -2013,10 +2204,10 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 						out = out.add(opaqueValue)
 					}
 					for _, elt := range elts {
-						out = out.add(p.callValue(elt, path, res))
+						out = out.add(p.callValue(elt, path, res, call))
 					}
 				case d.index < 0:
-					out = out.add(p.callValue(d.rhs, path, res))
+					out = out.add(p.callValue(d.rhs, path, res, call))
 				}
 			}
 			return out
@@ -2025,10 +2216,11 @@ func (p *producers) callValue(x ast.Expr, path string, res int) errValue {
 	return opaqueValue
 }
 
-// returnedFuncs is what calling the function value call returns in result
-// res, or its field at path: the values its callee's return statements give.
-func (p *producers) returnedFuncs(call *ast.CallExpr, path string, res int) errValue {
-	fn, ok := p.callee(call.Fun).(*types.Func)
+// returnedFuncs is what call, a call of the function value producer returns
+// or of its field at path, returns in result res: the values producer's
+// callee's return statements give.
+func (p *producers) returnedFuncs(producer *ast.CallExpr, path string, res int, call *ast.CallExpr) errValue {
+	fn, ok := p.callee(producer.Fun).(*types.Func)
 	if !ok || p.decls[fn.Origin()] == nil {
 		return opaqueValue
 	}
@@ -2039,7 +2231,7 @@ func (p *producers) returnedFuncs(call *ast.CallExpr, path string, res int) errV
 			return false
 		case *ast.ReturnStmt:
 			if len(x.Results) == 1 {
-				out = out.add(p.callValue(x.Results[0], path, res))
+				out = out.add(p.callValue(x.Results[0], path, res, call))
 			}
 		}
 		return true
@@ -2047,8 +2239,8 @@ func (p *producers) returnedFuncs(call *ast.CallExpr, path string, res int) errV
 	return out
 }
 
-// bind replaces fn's parameter terms in sum with call's arguments; with no
-// call, it drops them.
+// bind replaces fn's parameter terms in sum with call's arguments, then
+// settles each refusal a chain left to its binding.
 func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue {
 	args := p.argsOf(fn, call)
 	var out errValue
@@ -2056,9 +2248,14 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 		var fixed chain
 		var parts []errValue
 		var markers [][]ast.Expr
+		var refusals [][]types.Object
 		for _, tm := range c {
 			if bound, ok := p.bindFields(tm, args); ok {
 				parts = append(parts, bound)
+				continue
+			}
+			if tm.kind == termRefusal {
+				refusals = append(refusals, tm.sentinels.objs)
 				continue
 			}
 			v, _ := tm.obj.(*types.Var)
@@ -2072,14 +2269,14 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 				continue
 			}
 			part := errValue{}
-			for _, a := range bound {
+			for _, e := range bound {
 				switch tm.kind {
 				case termParam:
-					part.add(p.eval(a))
+					part.add(p.eval(e))
 				case termParamField:
-					part.add(p.exprField(a, tm.path))
+					part.add(p.exprField(e, tm.path))
 				default:
-					part.add(p.callValue(a, tm.path, tm.res))
+					part.add(p.rebind(p.callValue(e, tm.path, tm.res, tm.call), fn, call, tm))
 				}
 			}
 			if tm.guards != nil {
@@ -2099,7 +2296,10 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 		}
 		joinedAll := cross(append(parts, valueOf(fixed))...)
 		for _, bound := range markers {
-			joinedAll = p.declare(joinedAll, bound, call != nil && call.Ellipsis.IsValid())
+			joinedAll = p.declare(joinedAll, bound, call.Ellipsis.IsValid())
+		}
+		for _, sentinels := range refusals {
+			joinedAll = p.refuseMatching(joinedAll, sentinels)
 		}
 		for _, joined := range joinedAll {
 			if len(joined) > 0 {
@@ -2110,8 +2310,22 @@ func (p *producers) bind(sum errValue, fn ast.Node, call *ast.CallExpr) errValue
 	return out
 }
 
+// rebind binds fn's parameters in v, what fn's parameter call tm returns
+// once its function is bound, since tm's arguments are fn's own
+// expressions; a value that comes back to tm, as when fn passes its own
+// parameter on, keeps it.
+func (p *producers) rebind(v errValue, fn ast.Node, call *ast.CallExpr, tm term) errValue {
+	k := tm.key()
+	if p.rebinding[k] {
+		return v
+	}
+	p.rebinding[k] = true
+	defer delete(p.rebinding, k)
+	return p.bind(v, fn, call)
+}
+
 // argsOf is the arguments call binds to each of fn's parameters and its
-// receiver; with no call, each is bound to nothing.
+// receiver. A variadic parameter takes every argument past the others.
 func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast.Expr {
 	_, sig := p.signature(fn)
 	args := map[*types.Var][]ast.Expr{}
@@ -2121,19 +2335,26 @@ func (p *producers) argsOf(fn ast.Node, call *ast.CallExpr) map[*types.Var][]ast
 	}
 	if recv := sig.Recv(); recv != nil {
 		args[recv] = nil
-		if call != nil {
-			if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && p.info.Selections[sel] != nil {
-				args[recv] = []ast.Expr{sel.X}
-			}
+		if sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr); ok && p.info.Selections[sel] != nil {
+			args[recv] = []ast.Expr{sel.X}
 		}
 	}
-	if call != nil && params.Len() > 0 {
-		for i, a := range call.Args {
-			v := params.At(min(i, params.Len()-1))
-			args[v] = append(args[v], a)
-		}
+	for i, a := range call.Args {
+		v := params.At(min(i, params.Len()-1))
+		args[v] = append(args[v], a)
 	}
 	return args
+}
+
+// errIndex is the index of the last error among results, or the results'
+// length when none is one, which evalCall answers with nothing.
+func errIndex(results *types.Tuple) int {
+	for i := results.Len() - 1; i >= 0; i-- {
+		if errResult(results.At(i).Type()) {
+			return i
+		}
+	}
+	return results.Len()
 }
 
 // bindFields is tm with each string field naming a parameter in args
@@ -2169,11 +2390,11 @@ func (p *producers) bindStrs(vals []strVal, args map[*types.Var][]ast.Expr) []st
 		case len(bound) == 0:
 			out = append(out, openStr...)
 		default:
-			for _, a := range bound {
+			for _, e := range bound {
 				if v.path == "" {
-					out = append(out, p.strs(a)...)
+					out = append(out, p.strs(e)...)
 				} else {
-					out = append(out, p.fieldStrs(a, v.path)...)
+					out = append(out, p.fieldStrs(e, v.path)...)
 				}
 			}
 		}
@@ -2447,6 +2668,8 @@ func chainString(c chain) string {
 			parts[i] = "wrapper " + tm.obj.Name()
 		case termDeclared:
 			parts[i] = "declared " + tm.obj.Name()
+		case termRefusal:
+			parts[i] = "refusal pending"
 		default:
 			parts[i] = "param " + tm.obj.Name() + " " + tm.path
 		}
@@ -2668,4 +2891,242 @@ func terminates(b *ast.BlockStmt) bool {
 		return ok && isIdentNamed(call.Fun, "panic")
 	}
 	return false
+}
+
+// syntheticProducers is a producers analysis of src alone, type-checked as
+// package path in module x, and its function declarations by name.
+func syntheticProducers(t *testing.T, path, src string) (*producers, map[string]*ast.FuncDecl) {
+	t.Helper()
+	p := newProducers("x", "")
+	p.iter = 1
+	f, err := parser.ParseFile(p.fset, "x.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := (&types.Config{Importer: importer.Default()}).Check(path, p.fset, []*ast.File{f}, p.info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.pkgs[path] = pkg
+	p.refusal = handlerRefusal(pkg)
+	p.index(f)
+	decls := map[string]*ast.FuncDecl{}
+	for _, d := range p.decls {
+		decls[d.Name.Name] = d
+	}
+	return p, decls
+}
+
+// TestCensusRefusesUnmodelledForms: each form the census does not model
+// is reported at its own position and answers opaque, since what it holds
+// is lost (a spread tuple's results by return, the Go specification
+// "Calls"; a slice's elements; a method expression's receiver; a sentinel
+// no chain names as itself). Explicit arguments stay modelled: a value is
+// a refusal exactly when it is one of its named sentinels, wherever the
+// call that binds it is.
+func TestCensusRefusesUnmodelledForms(t *testing.T) {
+	t.Parallel()
+	const src = `package account
+
+import (
+	"errors"
+	"fmt"
+)
+
+type sentinel string
+
+func (s sentinel) Error() string { return string(s) }
+
+type refusal struct{ err error }
+
+func (r *refusal) Error() string { return r.err.Error() }
+
+var (
+	ErrA error = sentinel("a")
+	ErrB error = sentinel("b")
+	errAlias   = ErrA
+	list       = []error{ErrA}
+)
+
+func refuse(err error) error { return &refusal{err: err} }
+
+func refusedBy(err error, sentinels ...error) error {
+	for _, s := range sentinels {
+		if err == s {
+			return refuse(err)
+		}
+	}
+	return err
+}
+
+var flip bool
+
+func swapped() (error, error) {
+	if flip {
+		return ErrA, ErrB
+	}
+	return ErrB, ErrA
+}
+
+func pair() (string, error) { return "%w", ErrA }
+
+func use(err, other error) error { return err }
+
+func forward(err error, sentinels ...error) error { return refusedBy(err, sentinels...) }
+
+func reassigned(err error, rest ...error) error {
+	rest = rest[1:]
+	return refusedBy(err, rest...)
+}
+
+func fixedSlice(err error, fixed []error) error { return refusedBy(err, fixed...) }
+
+func helper(err error) error { return refusedBy(err, ErrA) }
+
+func apply(fn func(error) error) error { return fn(ErrA) }
+
+type checker struct{}
+
+func (checker) check(err error) error { return refusedBy(err, ErrA) }
+
+func direct() error    { return refusedBy(swapped()) }
+func forwarded() error { return forward(swapped()) }
+func spread() error    { return use(swapped()) }
+func wrapped() error   { return fmt.Errorf(pair()) }
+func joined() error {
+	errs := []error{ErrA}
+	return errors.Join(errs...)
+}
+func errorfSlice() error {
+	args := []any{ErrA}
+	return fmt.Errorf("%w", args...)
+}
+func sliceSentinels() error    { return refusedBy(ErrA, list...) }
+func literalSentinels() error  { return refusedBy(ErrA, []error{ErrB}...) }
+func reassignedForward() error { return reassigned(ErrA, ErrB, ErrA) }
+func fixedForward() error      { return fixedSlice(ErrA, nil) }
+func destructured() error {
+	first, second := swapped()
+	return refusedBy(first, second)
+}
+func indexed() error    { return refusedBy(ErrA, list[0]) }
+func aliased() error    { return refusedBy(ErrA, errAlias) }
+func methodExpr() error { return checker.check(checker{}, ErrA) }
+
+func apart() error            { return refusedBy(ErrA, ErrB) }
+func matched() error          { return refusedBy(ErrA, ErrA, ErrB) }
+func matchedLater() error     { return refusedBy(ErrB, ErrA, ErrB) }
+func forwardedApart() error   { return forward(ErrA, ErrB) }
+func forwardedMatched() error { return forward(ErrA, ErrB, ErrA) }
+func viaHelper() error        { return helper(ErrA) }
+func viaHelperApart() error   { return helper(ErrB) }
+func viaValue() error {
+	f := helper
+	return f(ErrA)
+}
+func viaMethodValue() error {
+	f := checker{}.check
+	return f(ErrA)
+}
+func viaParam() error { return apply(helper) }
+`
+	const (
+		spreadTuple  = "a call spreads a tuple"
+		spreadSlice  = "a slice spread into a parameter that can hold an error"
+		notSentinel  = "a sentinel that is not a module error variable"
+		methodCall   = "a method expression's call"
+		errA, errB   = "{x/account.ErrA}", "{x/account.ErrB}"
+		refusedA     = "{x/account.ErrA, wrapper refusal}"
+		refusedB     = "{x/account.ErrB, wrapper refusal}"
+		opaqueChains = "{opaque}"
+	)
+	for _, tc := range []struct {
+		fn, at, form, want string
+	}{
+		{fn: "direct", at: "refusedBy(swapped())", form: spreadTuple},
+		{fn: "forwarded", at: "forward(swapped())", form: spreadTuple},
+		{fn: "spread", at: "use(swapped())", form: spreadTuple},
+		{fn: "wrapped", at: "fmt.Errorf(pair())", form: spreadTuple},
+		{fn: "joined", at: "errs...", form: spreadSlice},
+		{fn: "errorfSlice", at: "args...", form: spreadSlice},
+		{fn: "sliceSentinels", at: "list...", form: spreadSlice},
+		{fn: "literalSentinels", at: "[]error{ErrB}...", form: spreadSlice},
+		{fn: "reassignedForward", at: "rest...", form: spreadSlice},
+		{fn: "fixedForward", at: "fixed...", form: spreadSlice},
+		{fn: "destructured", at: "second)", form: notSentinel},
+		{fn: "indexed", at: "list[0]", form: notSentinel},
+		{fn: "aliased", at: "errAlias)", form: notSentinel},
+		{fn: "methodExpr", at: "checker.check(", form: methodCall},
+		{fn: "apart", want: errA},
+		{fn: "matched", want: refusedA},
+		{fn: "matchedLater", want: refusedB},
+		{fn: "forwardedApart", want: errA},
+		{fn: "forwardedMatched", want: refusedA},
+		{fn: "viaHelper", want: refusedA},
+		{fn: "viaHelperApart", want: errB},
+		{fn: "viaValue", want: refusedA},
+		{fn: "viaMethodValue", want: refusedA},
+		{fn: "viaParam", want: refusedA},
+	} {
+		t.Run(tc.fn, func(t *testing.T) {
+			t.Parallel()
+			p, decls := syntheticProducers(t, "x/account", src)
+			body := decls[tc.fn].Body.List
+			got := p.eval(body[len(body)-1].(*ast.ReturnStmt).Results[0])
+			var forms []string
+			want := tc.want
+			if tc.form != "" {
+				forms, want = []string{fixtureAt(t, src, tc.at) + ": " + tc.form}, opaqueChains
+			}
+			if reported := p.forms(); !slices.Equal(reported, forms) {
+				t.Errorf("reported %q, want %q", reported, forms)
+			}
+			if chains := chainStrings(got); !slices.Equal(chains, []string{want}) {
+				t.Errorf("= %v, want %s", chains, want)
+			}
+		})
+	}
+	t.Run("a handler refusal over a spread tuple", func(t *testing.T) {
+		t.Parallel()
+		const src = `package accesshttp
+
+type Handler struct{}
+
+type call struct{}
+
+func (h *Handler) refusal(c *call, err error) {}
+
+func answer() (*call, error) { return nil, nil }
+
+func (h *Handler) serve() { h.refusal(answer()) }
+`
+		p, decls := syntheticProducers(t, "x/accesshttp", src)
+		got := p.answered(decls["serve"])
+		if want := []string{fixtureAt(t, src, "h.refusal(answer())") + ": " + spreadTuple}; !slices.Equal(p.forms(), want) {
+			t.Errorf("reported %q, want %q", p.forms(), want)
+		}
+		if len(got) > 0 {
+			t.Errorf("answered %v, want nothing from an unmodelled call", chainStrings(got))
+		}
+	})
+}
+
+// fixtureAt is fragment's position in src, the one place it occurs, as
+// token.Position prints it for x.go.
+func fixtureAt(t *testing.T, src, fragment string) string {
+	t.Helper()
+	if strings.Count(src, fragment) != 1 {
+		t.Fatalf("%q is not in the fixture exactly once", fragment)
+	}
+	i := strings.Index(src, fragment)
+	return fmt.Sprintf("x.go:%d:%d", strings.Count(src[:i], "\n")+1, i-strings.LastIndex(src[:i], "\n"))
+}
+
+func chainStrings(v errValue) []string {
+	var out []string
+	for _, c := range v {
+		out = append(out, chainString(c))
+	}
+	slices.Sort(out)
+	return out
 }

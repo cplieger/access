@@ -25,7 +25,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 				if _, err := f.svc.RegisterPassword(t.Context(), localClient, newcomer("newcomer")); !errors.Is(err, account.ErrRegistrationClosed) {
 					t.Errorf("RegisterPassword before setup = %v, want ErrRegistrationClosed", err)
 				}
-				if _, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer", Origin: f.origin}); !errors.Is(err, account.ErrRegistrationClosed) {
+				if _, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer"}); !errors.Is(err, account.ErrRegistrationClosed) {
 					t.Errorf("RegisterPasskeyBegin before setup = %v, want ErrRegistrationClosed", err)
 				}
 				requireNoUsers(t, f.mem)
@@ -45,7 +45,7 @@ func TestRegistrationNeedsOwnerSetup(t *testing.T) {
 		t.Parallel()
 		f := newSF(t, regRules(account.RegistrationOpen, false), pwOptions{})
 		root := mustOwner(t, f.mem, "root")
-		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer", Origin: f.origin})
+		pc, err := f.svc.RegisterPasskeyBegin(t.Context(), localClient, account.RegistrationPasskey{Username: "newcomer"})
 		if err != nil {
 			t.Fatalf("RegisterPasskeyBegin beside an owner = %v", err)
 		}

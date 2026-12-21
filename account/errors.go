@@ -289,6 +289,7 @@ func LogFilterReasons() []string {
 // read. Reason is one of LogFilterReasons. It matches ErrLogFilterInvalid.
 type LogFilterError struct {
 	Reason string
+	Index  int // ReasonLogKind only: the first refused kind's index in Kinds
 }
 
 func (e *LogFilterError) Error() string { return "account: invalid log filter: " + e.Reason }
@@ -385,9 +386,12 @@ func (e *UsernameError) Error() string { return "account: invalid username: " + 
 // is one of TextErrorFields, Reason one of TextErrorReasons, and the pair
 // one of TextErrors: disallowed_character is a name
 // [access.NormalizeDisplayName] refuses as access.ErrDisplayNameInvalid.
+// MaxRunes is the bound a too_long text broke, in code points, and zero
+// for any other Reason.
 type TextError struct {
-	Field  string
-	Reason string
+	Field    string
+	Reason   string
+	MaxRunes int
 }
 
 func (e *TextError) Error() string { return "account: invalid " + e.Field + ": " + e.Reason }

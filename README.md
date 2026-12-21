@@ -4,7 +4,7 @@
 
 access gives your Go web service its sign-in: Argon2id passwords, passkeys, authenticator-app codes, OIDC sign-in, sessions, API keys and invites, served as JSON routes you mount on your own mux, with a typed browser client. You write the storage and the pages.
 
-It reads no environment variables, and every setting lives on the value you construct. It is licensed under Apache-2.0. It has five direct dependencies at run time: `github.com/cplieger/go/keylock`, `golang.org/x/crypto`, `golang.org/x/oauth2`, `golang.org/x/sync` and `golang.org/x/text`.
+It reads no environment variables, and every setting lives on the value you construct. It is licensed under Apache-2.0. It has six direct dependencies at run time: `github.com/cplieger/go/errcode`, `github.com/cplieger/go/keylock`, `golang.org/x/crypto`, `golang.org/x/oauth2`, `golang.org/x/sync` and `golang.org/x/text`.
 
 ## Why use it
 
@@ -19,7 +19,7 @@ access is built for a Go service that owns its login pages and its database.
 - OIDC sign-in sends a PKCE S256 challenge, checks the ID token's nonce and keeps the flow in a sealed cookie, with nothing stored on the server.
 - API keys can carry scopes, and two permissions you grant explicitly let a key manage regular users or mint narrower keys, each act attributed to the key's whole lineage. A key rotates to a new secret in place, and its old secret keeps working through a short overlap.
 - Every credential is an `access.Secret` or an `access.Hash`, which print as redacted wherever they are logged.
-- Sign-ins and credential, key, role and account changes append a security-log entry in the same transaction that makes the change, so the change and its record commit together, and the next failure-record sweep records each lock. The [security log](docs/security-log.md) lists what it leaves out, such as renames and failed attempts.
+- Sign-ins and credential, key, role and account changes append a security-log entry in the same transaction that makes the change, so the change and its record commit together, and the next failure-record sweep records each lock. The [security log](docs/security-log.md) lists what it leaves out, such as a passkey or key rename and failed attempts.
 
 Consider [Authboss](https://github.com/aarondl/authboss) if you want ready-made registration and recovery flows with HTML views. Consider [Ory Kratos](https://github.com/ory/kratos) if you want identity as a separate server.
 
@@ -48,7 +48,7 @@ go get github.com/cplieger/access@latest
 For the browser client:
 
 ```sh
-npm install @cplieger/access @cplieger/reactive@dev @cplieger/httpwire@dev
+npm install @cplieger/access @cplieger/httpwire@dev
 ```
 
 ## Usage
@@ -125,8 +125,8 @@ func main() {
 		log.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	for _, rt := range routes.Routes() {
-		mux.Handle(rt.Method+" "+rt.Path, rt.Handler)
+	for path, h := range accesshttp.ByPath(routes.Routes()) {
+		mux.Handle(path, h) // by path: access answers a wrong method itself
 	}
 	app, err := gate.New(gate.Config{Authenticator: authn, Errors: writeError, Origins: svc.Origins},
 		[]gate.Route{{Name: "me", Method: http.MethodGet, Path: "/api/me", Class: gate.Session}},
@@ -145,7 +145,12 @@ func main() {
 func writeError(w http.ResponseWriter, _ *http.Request, e access.Error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.Status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"code": string(e.Code), "reason": e.Reason, "detail": e.Detail})
+	_ = json.NewEncoder(w).Encode(struct {
+		Code   access.Code        `json:"code"`
+		Detail string             `json:"detail"`
+		Reason string             `json:"reason,omitempty"`
+		Fields []access.FieldView `json:"fields,omitempty"`
+	}{e.Code, e.Detail, e.Reason, access.FieldViews(e.Fields)})
 }
 
 // loadKey reads a 32-byte key the app generated once with access.GenerateSealerKey.
@@ -209,7 +214,7 @@ These are left out on purpose. [Non-goals](docs/non-goals.md) gives the reason f
 - Page rendering. The browser client renders nothing.
 - A CSRF token, because every unsafe route refuses a request that does not prove it came from your app's own origin, without needing one.
 - OIDC token refresh, a registry of several providers, back-channel logout and the userinfo endpoint.
-- WebAuthn metadata-service verification, attestation conveyance, filtering authenticators by AAGUID, and the passkey well-known endpoints.
+- WebAuthn metadata-service verification, attestation conveyance and filtering authenticators by AAGUID.
 - Role hierarchies and permission sets. Each user has one role, and `HasRole` passes when it matches the role a route needs or when the user is an admin.
 - Encrypting or signing the session cookie, because it holds only a random token.
 - SMS and email codes, and recovery by an emailed link. The library stores no phone number or address.

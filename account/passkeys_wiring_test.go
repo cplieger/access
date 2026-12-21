@@ -12,6 +12,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/ratelimit"
 	"github.com/cplieger/access/webauthn"
 )
 
@@ -85,7 +86,7 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Authenticate: %v", err)
 			}
-			me, err := p.svc.Me(t.Context(), pr)
+			me, err := p.svc.Me(t.Context(), localClient, pr)
 			if err != nil {
 				t.Fatalf("Me = %v", err)
 			}
@@ -116,7 +117,9 @@ func TestPasskeyRowsReadOnlyWhenWired(t *testing.T) {
 }
 
 // TestPasskeyResolvedOncePerOperation: every operation reads Config.Passkeys
-// once, so none mixes two relying parties, whatever guards and views it runs.
+// once, so none mixes two relying parties, whatever guards and views it runs;
+// a pending sign-in's passkey finish reads it before its take and never
+// again.
 func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	t.Parallel()
 	var (
@@ -135,8 +138,27 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	dev := accesstest.NewPasskeyDevice(t)
 	p.enrol(t, alice, dev)
+	bob := passwordUser(t, p.mem, p.hasher, "bob", goodPassword)
+	bobClient := localClient // a known device, which a first enrolment needs
+	bobClient.Device = p.limiter.DeviceCookie(ratelimit.UserKey(bob.ID), access.Secret{})
+	carol := passwordUser(t, p.mem, p.hasher, "carol", goodPassword)
+	temp, err := p.svc.SetTemporaryPassword(t.Context(), socket, carol.ID, account.TemporaryPasswordOptions{})
+	if err != nil {
+		t.Fatalf("SetTemporaryPassword: %v", err)
+	}
 	strict.Store(true)
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
+	var sfTicket, enrolTicket, setTicket access.Secret
+	ticketOf := func(to *access.Secret, out account.LoginResult, err error) error {
+		if err == nil && out.Pending == nil {
+			return errors.New("no pending sign-in")
+		}
+		if err == nil {
+			*to = out.Pending.Ticket
+		}
+		return err
+	}
+	var sf, enrol, set account.PendingCeremony
 	once := func(t *testing.T, op string, run func() error) {
 		t.Helper()
 		calls.Store(0)
@@ -152,12 +174,47 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 		run  func() error
 		name string
 	}{
-		{name: "password_sign_in", run: func() error { _, err := p.step1(t.Context(), localClient, "alice", goodPassword); return err }},
-		{name: "me", run: func() error { _, err := p.svc.Me(t.Context(), pr); return err }},
+		{name: "password_sign_in", run: func() error {
+			out, err := p.step1(t.Context(), localClient, "alice", goodPassword)
+			return ticketOf(&sfTicket, out, err)
+		}},
+		{name: "second_factor_begin", run: func() (err error) {
+			sf, err = p.svc.SecondFactorPasskeyBegin(t.Context(), localClient, sfTicket)
+			return err
+		}},
+		{name: "second_factor_finish", run: func() error {
+			_, err := p.svc.SecondFactorPasskeyFinish(t.Context(), localClient, sf.ID, bytes.NewReader(dev.Assert(sf.Options)))
+			return err
+		}},
+		{name: "enrolling_sign_in", run: func() error {
+			out, err := p.step1(t.Context(), bobClient, "bob", goodPassword)
+			return ticketOf(&enrolTicket, out, err)
+		}},
+		{name: "pending_passkey_begin", run: func() (err error) {
+			enrol, err = p.svc.PendingPasskeyBegin(t.Context(), bobClient, enrolTicket)
+			return err
+		}},
+		{name: "pending_passkey_finish", run: func() error {
+			_, err := p.svc.PendingPasskeyFinish(t.Context(), bobClient, enrol.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(enrol.Options)))
+			return err
+		}},
+		{name: "temporary_password_sign_in", run: func() error {
+			out, err := p.step1(t.Context(), localClient, "carol", temp.Password.Reveal())
+			return ticketOf(&setTicket, out, err)
+		}},
+		{name: "set_credential_passkey_begin", run: func() (err error) {
+			set, err = p.svc.SetCredentialPasskeyBegin(t.Context(), localClient, setTicket)
+			return err
+		}},
+		{name: "set_credential_passkey_finish", run: func() error {
+			_, err := p.svc.SetCredentialPasskeyFinish(t.Context(), localClient, set.ID, bytes.NewReader(accesstest.NewPasskeyDevice(t).Register(set.Options)))
+			return err
+		}},
+		{name: "me", run: func() error { _, err := p.svc.Me(t.Context(), localClient, pr); return err }},
 		{name: "state", run: func() error { _, err := p.svc.State(t.Context(), localClient); return err }},
 		{name: "signals", run: func() error { _, err := p.svc.WebAuthnSignals(t.Context(), pr); return err }},
 		{name: "passkey_sign_in_begin", run: func() (err error) {
-			login, err = p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+			login, err = p.svc.PasskeyLoginBegin(t.Context(), localClient)
 			return err
 		}},
 		{name: "passkey_sign_in_finish", run: func() error {
@@ -165,7 +222,7 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "step_up_begin", run: func() (err error) {
-			stepUp, err = p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+			stepUp, err = p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 			return err
 		}},
 		{name: "step_up_finish", run: func() error {
@@ -176,11 +233,11 @@ func TestPasskeyResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "proof_begin", run: func() (err error) {
-			proof, err = p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+			proof, err = p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 			return err
 		}},
 		{name: "register_begin_with_proof", run: func() (err error) {
-			add, err = p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, p.origin, account.ProofPasskey(proof.ID, dev.Assert(proof.Options)))
+			add, err = p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.ProofPasskey(proof.ID, dev.Assert(proof.Options)))
 			return err
 		}},
 		{name: "register_finish", run: func() error {
@@ -249,7 +306,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 				}
 			}
 			dev := accesstest.NewPasskeyDevice(t)
-			add, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, origin, account.SecondFactorProof{})
+			add, err := p.svc.PasskeyRegisterBegin(t.Context(), onPage(localClient, origin), pr, account.SecondFactorProof{})
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin: %v", err)
 			}
@@ -261,7 +318,7 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 			current.Store(build(t, base))
 			if !tc.ok {
 				enrolled := accesstest.NewPasskeyDevice(t)
-				reg, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, origin, account.SecondFactorProof{})
+				reg, err := p.svc.PasskeyRegisterBegin(t.Context(), onPage(localClient, origin), pr, account.SecondFactorProof{})
 				if err != nil {
 					t.Fatalf("PasskeyRegisterBegin: %v", err)
 				}
@@ -270,13 +327,13 @@ func TestPasskeyBinding_WebAuthn7(t *testing.T) {
 				}
 				dev = enrolled
 			}
-			login, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, origin)
+			login, err := p.svc.PasskeyLoginBegin(t.Context(), onPage(localClient, origin))
 			if err != nil {
 				t.Fatalf("PasskeyLoginBegin: %v", err)
 			}
 			assertion := dev.Assert(login.Options)
 			current.Store(build(t, tc.cfg))
-			_, err = p.svc.PasskeyLoginFinish(t.Context(), localClient, login.ID, bytes.NewReader(assertion))
+			_, err = p.svc.PasskeyLoginFinish(t.Context(), onPage(localClient, origin), login.ID, bytes.NewReader(assertion))
 			check(t, "assertion", err)
 		})
 	}
@@ -291,7 +348,7 @@ func TestPasskeySignalsAfterTheLastPasskey(t *testing.T) {
 	alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 	pk := p.enrol(t, alice, accesstest.NewPasskeyDevice(t))
 	pr, _ := p.signedInVia(t, alice, access.MethodPassword)
-	if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.SecondFactorProof{}); err != nil {
+	if err := p.svc.RemovePasskey(t.Context(), localClient, pr, pk.ID, account.Removal{}); err != nil {
 		t.Fatalf("RemovePasskey = %v", err)
 	}
 	raw, err := p.svc.WebAuthnSignals(t.Context(), pr)
@@ -314,7 +371,7 @@ func TestPasskeyCeremonyReadsConfigNow_WebAuthn13_4_3(t *testing.T) {
 		alice := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		p.enrol(t, alice, dev)
-		login, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+		login, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin: %v", err)
 		}

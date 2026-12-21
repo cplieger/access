@@ -68,8 +68,8 @@
 //     ([ErrOIDCIdentityTaken]); WebAuthnHandle; credential ID across all
 //     users ([ErrDuplicateCredential]); key hash, a KeyHash and a non-zero
 //     PreviousHash sharing one index (rule 23); session hash and session
-//     ID; token hash. Two hashes are the same key exactly when Hash.Equal
-//     holds, and a hash read back is Equal to the one written.
+//     ID; token hash and token ID. Two hashes are the same key exactly when
+//     Hash.Equal holds, and a hash read back is Equal to the one written.
 //  5. Atomicity. RotateSession, ConsumeOneTimeToken and CreateInitialUser
 //     are each linearisable: concurrent calls on the same key give exactly
 //     one success. CreatePasskey's uniqueness holds under concurrent
@@ -77,7 +77,9 @@
 //     key attributions, TOTP, recovery code and temporary password) is one
 //     transaction. A failed single-call write leaves no partial state. In
 //     Update, a callback returning an error, or panicking, leaves no write
-//     visible; a nil return makes every write visible at once and durably;
+//     visible; a nil return only stages its writes, and Update's nil return
+//     makes them all visible at once and durably (an error after the final
+//     run returned nil may come once they are published, rule 10);
 //     concurrent Updates are serialisable, also when the store groups them
 //     into one commit; a read inside the callback sees the callback's own
 //     earlier writes. A callback the store re-runs leaves only its last
@@ -93,6 +95,8 @@
 //     ref ([access.PasskeyRef], [access.KeyRef], [access.SessionRef]) matches
 //     nothing. DeleteOneTimeTokensIssuedBy removes exactly the tokens whose
 //     IssuedByKey it lists, and an empty list or a 0 matches nothing.
+//     DeleteOneTimeToken matches a token by its ID and its purpose both,
+//     and an empty ID matches nothing.
 //  7. Expiry at consume. ConsumeOneTimeToken refuses an expired token at
 //     the call, not only in a sweep, and LiveOneTimeTokens never lists a
 //     token whose ExpiresAt is not after now.
@@ -102,10 +106,13 @@
 //  9. Handle probing. UserByWebAuthnHandle answers an unknown handle and a
 //     malformed one the same way.
 //  10. Durability. A write or an Update returns nil only when its new state
-//     is durable in the store's medium. On an error account treats the
-//     operation as not done: it answers [access.ErrAuthBackend] and fires no
-//     event, and it holds no state that could diverge, because every record
-//     it decides on lives in the store. A medium that can publish before it
+//     is durable in the store's medium. On an error account answers
+//     [access.ErrAuthBackend], fires no event and treats the operation as not
+//     done, except a failed attempt's count, whose Update may have published
+//     before it erred once the callback's final run returned nil: that
+//     attempt stays counted, keeping its rate-limit and allowance charges.
+//     account holds no state that could diverge, because every record it
+//     decides on lives in the store. A medium that can publish before it
 //     confirms durability (a file store whose directory sync fails after its
 //     rename) therefore returns an error there; how that store then stays
 //     consistent, for example by fencing writes until a durable rewrite, is
@@ -146,14 +153,20 @@
 //     absent ones. A Name is opaque: the store indexes it and derives
 //     nothing from it. PruneAuthFailures(keep) leaves exactly the records
 //     whose Name is in keep and reports how many it removed.
-//     UnreportedLocks returns exactly the records with Unreported set. The
-//     bound, which the store's prune and account's admission make together:
-//     at any time the store holds at most 6 × len(users) records of user
-//     names (three counted methods, two trust contexts), plus
+//     UnreportedLocks returns exactly the records with Unreported set. A
+//     record's Revision changes on every count account writes, so no count
+//     write equals the stored record; the store keeps it like every other
+//     field (rule 20). The bound, which the store's prune and account's
+//     admission make together: at any time the store holds at most
+//     6 × len(users) records of user names (three counted methods, two
+//     trust contexts), plus
 //     2 × MaxUntrustedCounts (20,000) records of other names, plus the
 //     records of users deleted since the last sweep, plus at most one
 //     trusted record per counted method for each user deleted within the
-//     device-cookie lifetime (180 days), whose old cookie can recreate it.
+//     device-cookie lifetime (180 days), whose old cookie can recreate it,
+//     plus the attempts admitted before a sweep and written after it, at
+//     most the verifications the hash budget runs at once. The bound is per
+//     Service: two over one store each admit their own.
 //  16. Reads never wait across a write's fsync or rename. A read sees the
 //     last committed state and never blocks on an in-progress Update or
 //     single-call write. bbolt's read transactions give this, except that a
@@ -182,16 +195,17 @@
 //     the lowest free one, breaks it, and such a store keeps a high-water
 //     mark instead, which a delete never lowers and which commits with the
 //     row. Session.ID is the 128-bit hex string account mints.
-//  18. Context. A store call receives the context of the caller it serves,
-//     unchanged except for added values. Every call made while an account
-//     operation or a request runs receives that caller's context: every
-//     read, every Update and every Tx call inside it, CreateSession,
-//     RotateSession and the counted attempt's failure write included, and
-//     the Authenticator's SessionByHash, UpdateSessionActivity, UserByID,
-//     APIKeyByHash and TouchAPIKey. The background sweep serves no
-//     caller and runs on the service context. A store never detaches or
-//     replaces the context it receives, so in any call made for a request
-//     it may read a value the app put on that request's context.
+//  18. Context. Every store call, every read, Update and Tx call and the
+//     Authenticator's included, receives the context of the caller it
+//     serves, unchanged except for added values, and a store never detaches
+//     or replaces it, so it may read a value the app put on a request's
+//     context. A verified proof whose work failed first is settled alone,
+//     in its own Update (a password's failure reset, a code's step and
+//     failure reset, an assertion's custody update, its ceremony spent at
+//     verification), on that context's values without its cancellation
+//     and under a 5 s deadline; a settlement that fails counts the attempt
+//     as a failure. The background sweep serves no caller and runs on the
+//     service context.
 //  19. Writes to an absent row. UpdateSessionActivity, TouchAPIKey and
 //     UpdatePasskeyAfterLogin never create a row. For a hash or ID that
 //     names nothing, UpdateSessionActivity and TouchAPIKey write nothing and
@@ -264,7 +278,8 @@
 //  23. Key secrets. APIKeyByHash finds a key by its KeyHash or by its
 //     non-zero PreviousHash, and a zero hash finds nothing. Either hash
 //     reads the one current record, so a touch or a label write shows
-//     through both.
+//     through both, and so does APIKeyByID, which finds a key by its ID; an
+//     ID no key has, zero included, finds nothing.
 //     UpdateAPIKeySecret writes KeyHash, KeyPrefix, KeySuffix, PreviousHash
 //     and PreviousUntil and zeroes LastUsedAt in one atomic write (rule
 //     21); a stored hash the write keeps as neither KeyHash nor

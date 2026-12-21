@@ -43,7 +43,7 @@ func unconfirmedIn(t *testing.T, o pwOptions, idp accesstest.IdPOptions) (*oidcF
 func linkFrom(t *testing.T, f *oidcFixture, pr access.Principal, cookie *http.Cookie) (*http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
+	_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 	return pendingCookieOf(f.svc, rec), err
 }
 
@@ -266,7 +266,7 @@ func TestOIDCConfirm(t *testing.T) {
 		clock.set(later)
 		requireStale(t, f, pr, renewed)
 		rec := httptest.NewRecorder()
-		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, rec, pendingRequest(t.Context(), renewed), account.AttemptOf(f.svc, renewed)); !errors.Is(err, account.ErrConfirmRequired) {
+		if _, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, rec, pendingRequest(t.Context(), renewed), account.AttemptOf(f.svc, renewed)); !errors.Is(err, account.ErrConfirmRequired) {
 			t.Fatalf("LinkPendingOIDC once RecentAuth passed since the callback = %v, want ErrConfirmRequired", err)
 		}
 		requireUnlinked(t, f, u)

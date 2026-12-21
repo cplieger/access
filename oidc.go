@@ -37,10 +37,15 @@ var (
 	ErrOIDCTokenInvalid = errors.New("access: OIDC ID token verification failed")
 	// ErrOIDCNonceMismatch reports an ID token whose nonce is not the flow's.
 	ErrOIDCNonceMismatch = errors.New("access: OIDC nonce mismatch")
-	// ErrOIDCFlowInvalid reports a flow cookie that is missing, forged,
-	// expired, sealed by another provider or answered with another state, and
-	// a malformed or cross-site begin.
+	// ErrOIDCFlowInvalid reports a flow cookie sealed for another provider
+	// configuration or answered with another state, a callback carrying a
+	// code beside an error, and a malformed or cross-site begin.
 	ErrOIDCFlowInvalid = errors.New("access: OIDC sign-in flow invalid")
+	// ErrOIDCStateLost reports a callback whose flow cookie is missing, not
+	// one cookie, or cannot be opened or read (expired, forged or sealed
+	// under another key): the browser has no flow to finish, so the user
+	// starts again.
+	ErrOIDCStateLost = errors.New("access: OIDC sign-in flow state lost")
 	// ErrOIDCStaleAuthentication reports a flow of any intent but sign-in
 	// whose ID token's auth_time is absent or before the second the flow
 	// began.
@@ -122,8 +127,14 @@ func (e *OIDCDiscoveryError) Unwrap() []error {
 
 // OIDCCallback is what the provider sent on its redirect to the callback
 // (RFC 6749 sections 4.1.2 and 4.1.2.1), decoded once by the caller.
+// Malformed is a callback that repeats a response parameter (code, state,
+// error, error_description, error_uri and RFC 9207's iss; RFC 6749 section
+// 3.1) or holds a malformed one: its State is kept only when it was sent
+// once and well formed, so a callback of this flow still ends it, and Code
+// and Error are empty. Finish refuses it before any token call.
 type OIDCCallback struct {
-	State string
-	Code  string
-	Error string
+	State     string
+	Code      string
+	Error     string
+	Malformed bool
 }

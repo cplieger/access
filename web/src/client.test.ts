@@ -1,25 +1,26 @@
 import { createFetch } from "@cplieger/reactive/fetch";
-import type { ApiResult } from "@cplieger/reactive/fetch";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { createAuthClient } from "./client.js";
-import type { AuthReason, CodeRequest, SetPasswordRequest, StepUpCodeRequest } from "./wire.js";
-import { authReason } from "./wire.js";
-import type { AuthClient, PublicKeyCredentialJSON } from "./client.js";
+import type { AuthCode, AuthReason } from "./wire.js";
+import { authCode, authReason, parseTokenView } from "./wire.js";
+import type {
+  AuthClient,
+  PublicKeyCredentialJSON,
+  Refusal,
+  RemovalOptions,
+  Settled,
+} from "./client.js";
+import { completePendingLink, confirmPendingLink, pendingLink, startOIDC } from "./oidc.js";
+import type { StepUpResult } from "./stepup.js";
+import type { AuthErr, AuthRequestOptions, AuthResult, AuthTransport } from "./transport.js";
 import { fakeServer } from "./test-helpers/server.js";
+import { binding, bindings, CEREMONY, CREATION, credential } from "./test-helpers/bindings.js";
+import type { Binding } from "./test-helpers/bindings.js";
 import { fixture, queries, routes } from "./test-helpers/wire.js";
 import type { WireRoute } from "./test-helpers/wire.js";
 
 const PREFIX = "/api/auth";
 const OIDC_PREFIX = "/api/auth/oidc";
-const CEREMONY = "cer-1";
-const credential = {
-  id: "Y3JlZA",
-  rawId: "Y3JlZA",
-  type: "public-key",
-  response: { clientDataJSON: "e30", authenticatorData: "AA", signature: "AA" },
-  clientExtensionResults: {},
-} as unknown as PublicKeyCredentialJSON;
-
 interface Sent {
   readonly method: string;
   readonly url: URL;
@@ -61,189 +62,43 @@ function stub(status: number, body?: unknown): Stub {
   return { client, sent };
 }
 
-type Call = (c: AuthClient, body: never) => Promise<ApiResult<unknown>>;
-
-interface Binding {
-  readonly method: keyof AuthClient;
-  readonly call: Call;
-  // A WebAuthn finish route: the body is the browser's credential JSON, not a wire type.
-  readonly credential?: true;
-  // The query a route requires, which the call sends.
-  readonly search?: string;
-  // The fixture the route answers when it is not its response type's own: a registration
-  // begin answers creation options (WebAuthn L3 §5.1.8).
-  readonly answer?: string;
+interface Handed {
+  readonly path: string;
+  readonly redirect: AuthRequestOptions<unknown>["redirect"];
 }
 
-const CREATION = "CeremonyResponse.creation";
+interface Recording {
+  readonly client: AuthClient;
+  readonly handed: Handed[];
+}
 
-// The one hand-written part: which client method serves which accesshttp route. Path
-// parameters are 7 and "password"; a body argument is the route's request fixture.
-const bindings: Readonly<Record<string, Binding>> = {
-  authState: { method: "state", call: (c) => c.state() },
-  authSetupPassword: { method: "setupPassword", call: (c, b) => c.setupPassword(b) },
-  authLoginPassword: { method: "loginPassword", call: (c, b) => c.loginPassword(b) },
-  authLoginCode: {
-    method: "loginCode",
-    call: (c, b: CodeRequest) => c.loginCode(b.ticket, b.code),
-  },
-  authLoginSecondPasskeyBegin: {
-    method: "loginSecondPasskeyBegin",
-    call: (c, b) => c.loginSecondPasskeyBegin(b),
-  },
-  authLoginSecondPasskeyFinish: {
-    method: "loginSecondPasskeyFinish",
-    call: (c) => c.loginSecondPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authLoginRecoveryCode: {
-    method: "loginRecoveryCode",
-    call: (c, b: CodeRequest) => c.loginRecoveryCode(b.ticket, b.code),
-  },
-  authLoginSetPassword: {
-    method: "loginSetPassword",
-    call: (c, b: SetPasswordRequest) => c.loginSetPassword(b.ticket, b.password),
-  },
-  authLoginSetPasskeyBegin: {
-    method: "loginSetPasskeyBegin",
-    call: (c, b) => c.loginSetPasskeyBegin(b),
-    answer: CREATION,
-  },
-  authLoginSetPasskeyFinish: {
-    method: "loginSetPasskeyFinish",
-    call: (c) => c.loginSetPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authPendingTOTPBegin: { method: "pendingTOTPBegin", call: (c, b) => c.pendingTOTPBegin(b) },
-  authPendingTOTPFinish: {
-    method: "pendingTOTPFinish",
-    call: (c, b: CodeRequest) => c.pendingTOTPFinish(b.ticket, b.code),
-  },
-  authPendingPasskeyBegin: {
-    method: "pendingPasskeyBegin",
-    call: (c, b) => c.pendingPasskeyBegin(b),
-    answer: CREATION,
-  },
-  authPendingPasskeyFinish: {
-    method: "pendingPasskeyFinish",
-    call: (c) => c.pendingPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authLoginPasskeyBegin: { method: "loginPasskeyBegin", call: (c) => c.loginPasskeyBegin() },
-  authLoginPasskeyFinish: {
-    method: "loginPasskeyFinish",
-    call: (c) => c.loginPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authLogout: { method: "logout", call: (c) => c.logout() },
-  authOIDCStartSignIn: { method: "oidcStartSignIn", call: (c, b) => c.oidcStartSignIn(b) },
-  authOIDCStartLink: { method: "oidcStartLink", call: (c, b) => c.oidcStartLink(b) },
-  authOIDCStartStepUp: { method: "oidcStartStepUp", call: (c, b) => c.oidcStartStepUp(b) },
-  authOIDCStartConfirm: { method: "oidcStartConfirm", call: (c, b) => c.oidcStartConfirm(b) },
-  authOIDCStartRecover: { method: "oidcStartRecover", call: (c) => c.oidcStartRecover() },
-  authInviteAcceptOIDC: { method: "inviteAcceptOIDC", call: (c, b) => c.inviteAcceptOIDC(b) },
-  authOIDCPending: { method: "oidcPending", call: (c) => c.oidcPending() },
-  authOIDCCreatePending: {
-    method: "oidcCreatePending",
-    call: (c, b) => c.oidcCreatePending(b),
-  },
-  authOIDCLinkByAdmin: { method: "oidcLinkByAdmin", call: (c, b) => c.oidcLinkByAdmin(b) },
-  authOIDCLinkPending: { method: "oidcLinkPending", call: (c, b) => c.oidcLinkPending(b) },
-  authOIDCUnlink: { method: "oidcUnlink", call: (c) => c.oidcUnlink() },
-  authInviteAcceptPassword: {
-    method: "inviteAcceptPassword",
-    call: (c, b) => c.inviteAcceptPassword(b),
-  },
-  authRegisterPassword: { method: "registerPassword", call: (c, b) => c.registerPassword(b) },
-  authRegisterPasskeyBegin: {
-    method: "registerPasskeyBegin",
-    call: (c, b) => c.registerPasskeyBegin(b),
-    answer: CREATION,
-  },
-  authRegisterPasskeyFinish: {
-    method: "registerPasskeyFinish",
-    call: (c) => c.registerPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authMe: { method: "me", call: (c) => c.me() },
-  authProfile: { method: "updateProfile", call: (c, b) => c.updateProfile(b) },
-  authStepUpPassword: { method: "stepUpPassword", call: (c, b) => c.stepUpPassword(b) },
-  authStepUpCode: {
-    method: "stepUpCode",
-    call: (c, b: StepUpCodeRequest) => c.stepUpCode(b.code),
-  },
-  authTOTPBegin: { method: "beginTOTP", call: (c) => c.beginTOTP() },
-  authTOTPFinish: { method: "finishTOTP", call: (c, b) => c.finishTOTP(b) },
-  authTOTPRemove: { method: "removeTOTP", call: (c, b) => c.removeTOTP(b) },
-  authRecoveryCodeRegenerate: {
-    method: "regenerateRecoveryCode",
-    call: (c, b) => c.regenerateRecoveryCode(b),
-  },
-  authStepUpPasskeyBegin: { method: "stepUpPasskeyBegin", call: (c) => c.stepUpPasskeyBegin() },
-  authStepUpPasskeyFinish: {
-    method: "stepUpPasskeyFinish",
-    call: (c) => c.stepUpPasskeyFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authPasswordSet: { method: "setPassword", call: (c, b) => c.setPassword(b) },
-  authPasswordRemove: { method: "removePassword", call: (c, b) => c.removePassword(b) },
-  authPasskeys: { method: "passkeys", call: (c) => c.passkeys() },
-  authPasskeyRegisterBegin: {
-    method: "passkeyRegisterBegin",
-    call: (c, b) => c.passkeyRegisterBegin(b),
-    answer: CREATION,
-  },
-  authPasskeyRegisterFinish: {
-    method: "passkeyRegisterFinish",
-    call: (c) => c.passkeyRegisterFinish(CEREMONY, credential),
-    credential: true,
-  },
-  authPasskeyRename: { method: "renamePasskey", call: (c, b) => c.renamePasskey(7, b) },
-  authPasskeyRemove: { method: "removePasskey", call: (c, b) => c.removePasskey(7, b) },
-  authWebAuthnSignals: { method: "webauthnSignals", call: (c) => c.webauthnSignals() },
-  authSessions: { method: "sessions", call: (c) => c.sessions() },
-  authSessionRename: { method: "renameSession", call: (c, b) => c.renameSession("7", b) },
-  authSessionRevoke: { method: "revokeSession", call: (c) => c.revokeSession("7") },
-  authSessionsRevokeOthers: {
-    method: "revokeOtherSessions",
-    call: (c) => c.revokeOtherSessions(),
-  },
-  authKeys: { method: "keys", call: (c) => c.keys() },
-  authKeyCreate: { method: "createKey", call: (c, b) => c.createKey(b) },
-  authKeyRename: { method: "renameKey", call: (c, b) => c.renameKey(7, b) },
-  authKeyRotate: { method: "rotateKey", call: (c) => c.rotateKey(7) },
-  authKeyRevoke: { method: "revokeKey", call: (c) => c.revokeKey(7) },
-  authAdminUsers: { method: "adminUsers", call: (c) => c.adminUsers() },
-  authAdminUserCreate: { method: "adminCreateUser", call: (c, b) => c.adminCreateUser(b) },
-  authAdminUserUpdate: { method: "adminUpdateUser", call: (c, b) => c.adminUpdateUser(7, b) },
-  authAdminOwner: { method: "adminSetOwner", call: (c, b) => c.adminSetOwner(7, b) },
-  authAdminOIDCUnlink: { method: "adminUnlinkOIDC", call: (c) => c.adminUnlinkOIDC(7) },
-  authAdminSSOReadiness: {
-    method: "adminSSOReadiness",
-    call: (c) => c.adminSSOReadiness("for_linked"),
-    search: "?mode=for_linked",
-  },
-  authAdminSSOApply: { method: "adminApplySSO", call: (c) => c.adminApplySSO("for_linked") },
-  authAdminUserDelete: { method: "adminDeleteUser", call: (c) => c.adminDeleteUser(7) },
-  authAdminInvite: { method: "adminInvite", call: (c, b) => c.adminInvite(b) },
-  authAdminKeys: { method: "adminKeys", call: (c) => c.adminKeys() },
-  authAdminKeyRevoke: { method: "adminRevokeKey", call: (c) => c.adminRevokeKey(7) },
-  authAdminTokens: { method: "adminTokens", call: (c) => c.adminTokens() },
-  authAdminSecurityLog: { method: "adminSecurityLog", call: (c) => c.adminSecurityLog() },
+// A transport that answers every request with answer and records what the client handed it.
+function recording(answer: AuthResult<unknown>, base?: string): Recording {
+  const handed: Handed[] = [];
+  const fetch: AuthTransport = {
+    requestRaw<T>(_m: string, path: string, o?: AuthRequestOptions<T>): Promise<AuthResult<T>> {
+      handed.push({ path, redirect: o?.redirect });
+      return Promise.resolve(answer as AuthResult<T>);
+    },
+  };
+  const client = createAuthClient({
+    fetch,
+    ...(base === undefined ? {} : { base }),
+    prefix: PREFIX,
+    oidcPrefix: OIDC_PREFIX,
+  });
+  return { client, handed };
+}
+
+const NO_CONTENT: AuthResult<unknown> = {
+  ok: true,
+  status: 204,
+  data: undefined,
+  headers: new Headers(),
 };
 
-const jsonRoutes = routes.filter((r) => r.kind === "json");
-
-function binding(name: string): Binding {
-  if (!Object.hasOwn(bindings, name)) {
-    throw new Error(`no client method for route ${name}`);
-  }
-  const b = bindings[name];
-  if (b === undefined) {
-    throw new Error(`no client method for route ${name}`);
-  }
-  return b;
-}
+// A well-known route is read by password and credential managers, never by the client.
+const jsonRoutes = routes.filter((r) => r.kind === "json" && !r.well_known);
 
 function expectedPath(r: WireRoute): string {
   return r.path
@@ -296,7 +151,7 @@ describe("app-defined methods, roles and purposes", () => {
     methods: { ...me.methods, locks: me.methods.locks.map((l) => ({ ...l, method: "agent" })) },
   };
 
-  it.each<[string, unknown, (c: AuthClient) => Promise<ApiResult<unknown>>]>([
+  it.each<[string, unknown, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
     ["me()", appMe, (c) => c.me()],
     ["adminUsers()", [user], (c) => c.adminUsers()],
     ["sessions()", [session], (c) => c.sessions()],
@@ -322,11 +177,12 @@ describe("app-defined methods, roles and purposes", () => {
 describe("the route table", () => {
   it("binds every JSON route to exactly one client method, and every method to one route", () => {
     const { client } = stub(204);
+    // request is an app's own call, on no route of the table.
     const methods = Object.keys(client).filter(
-      (k) => typeof client[k as keyof AuthClient] === "function",
+      (k) => k !== "request" && typeof client[k as keyof AuthClient] === "function",
     );
-    expect(methods).toHaveLength(72);
-    expect(jsonRoutes).toHaveLength(72);
+    expect(methods).toHaveLength(73);
+    expect(jsonRoutes).toHaveLength(73);
     expect(Object.keys(bindings).sort()).toEqual(jsonRoutes.map((r) => r.name).sort());
     expect(
       Object.values(bindings)
@@ -336,10 +192,10 @@ describe("the route table", () => {
     expect(new Set(routes.map((r) => r.name)).size).toBe(routes.length);
   });
 
-  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect", () => {
-    expect(routes.filter((r) => r.kind === "redirect").map((r) => r.name)).toEqual([
-      "authOIDCCallback",
-    ]);
+  it("leaves only the OIDC callback, the identity provider's navigation, as a redirect the client meets", () => {
+    expect(routes.filter((r) => r.kind === "redirect" && !r.well_known).map((r) => r.name)).toEqual(
+      ["authOIDCCallback"],
+    );
   });
 
   it("has no two routes on one method and path", () => {
@@ -365,11 +221,12 @@ describe("the route table", () => {
 
 describe.each(jsonRoutes)("$name", (route) => {
   const b = binding(route.name);
-  const request = route.request === null ? undefined : fixture(route.request);
+  const request =
+    route.request === null || b.credential === true ? undefined : fixture(route.request);
 
   it(`${b.method} sends the route's method, path and body once, and decodes its answer`, async () => {
     const answer = responseBody(route, b);
-    const { client, sent } = stub(route.response === null ? 204 : 200, answer);
+    const { client, sent } = stub(route.status, answer);
     const result = await b.call(client, request as never);
 
     expect(sent).toHaveLength(1);
@@ -377,13 +234,14 @@ describe.each(jsonRoutes)("$name", (route) => {
     expect(req?.method).toBe(route.method);
     expect(req?.url.pathname).toBe(expectedPath(route));
     expect(req?.url.search).toBe(b.search ?? "");
-    if (b.credential === true) {
-      expect(route.request).toBeNull();
-      expect(req?.body).toEqual(credential);
-      expect(req?.headers.get("X-Auth-Ceremony")).toBe(CEREMONY);
-    } else {
-      expect(req?.body).toEqual(request);
-      expect(req?.headers.has("X-Auth-Ceremony")).toBe(false);
+    // The route's request_headers are what it requires beside its body: a finish's ceremony.
+    expect(b.credential === true).toBe(route.request_headers.length > 0);
+    expect(req?.body).toEqual(b.credential === true ? credential : request);
+    expect(req?.headers.has("X-Auth-Ceremony")).toBe(
+      route.request_headers.includes("X-Auth-Ceremony"),
+    );
+    for (const name of route.request_headers) {
+      expect(req?.headers.get(name), name).toBe(CEREMONY);
     }
     expect(req?.headers.get("Content-Type")).toBe(
       req?.body === undefined ? null : "application/json",
@@ -411,6 +269,44 @@ describe.each(jsonRoutes)("$name", (route) => {
     });
   }
 
+  // WHATWG Fetch §4.4, HTTP-redirect fetch: a followed 307 or 308 resends the body to the
+  // redirect's target, so every call refuses a redirect.
+  it(`${b.method} hands the transport the route's absolute URL with redirect "error"`, async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    await b.call(client, request as never);
+    expect(handed).toHaveLength(1);
+    const url = new URL(handed[0]?.path ?? "");
+    expect([url.origin, url.pathname]).toEqual([location.origin, expectedPath(route)]);
+    expect(handed[0]?.redirect).toBe("error");
+  });
+
+  // A network failure on a write may have reached the server, and a cross-origin 307 with no
+  // CORS headers reads as one, so the client sends once and answers the failure.
+  it(`${b.method} sends once on a network failure`, async () => {
+    const failure: AuthErr = { ok: false, status: 0, sent: true, code: "network", error: "x" };
+    const { client, handed } = recording(failure);
+    expect(await b.call(client, request as never)).toEqual(failure);
+    expect(handed).toHaveLength(1);
+  });
+
+  // The standard's rules 5.1 and 11.8, W3C Secure Contexts §3.1 and WHATWG URL's origin: every
+  // call, the plain route's included, goes only to a secure origin and the page's own.
+  it.each([
+    ["http://app.test", "auth_https_required"],
+    ["https://other.test", "auth_cross_origin"],
+    [`https://${location.host}`, "auth_cross_origin"],
+    [`http://127.0.0.1:${location.port}`, "auth_cross_origin"],
+  ])(`${b.method} sends nothing to %s and answers %s`, async (base, code) => {
+    const { client, handed } = recording(NO_CONTENT, base);
+    expect(await b.call(client, request as never)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code,
+    });
+    expect(handed).toEqual([]);
+  });
+
   // ASVS 5.0 V12.2.1 and RFC 6750 §5.2: the server refuses a plain request before it reads
   // any credential; the client hands that refusal back as it came, sending the request once.
   if (route.name !== "authState") {
@@ -433,7 +329,7 @@ describe.each(jsonRoutes)("$name", (route) => {
 
 // A proof rides the body only when the screen has one.
 describe("an optional proof", () => {
-  it.each<[string, (c: AuthClient) => Promise<ApiResult<unknown>>]>([
+  it.each<[string, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
     ["removeTOTP()", (c) => c.removeTOTP()],
     ["removePasskey(7)", (c) => c.removePasskey(7)],
     ["passkeyRegisterBegin()", (c) => c.passkeyRegisterBegin()],
@@ -442,6 +338,35 @@ describe("an optional proof", () => {
     await call(client);
     expect(sent[0]?.body).toBeUndefined();
     expect(sent[0]?.headers.get("Content-Type")).toBeNull();
+  });
+});
+
+// ASVS 5.0 7.4.3: removing a factor offers to end every other session, sent in the removal's
+// own body.
+describe("remove and end all other sessions", () => {
+  const proof = { code: "123456" };
+  it.each<[string, (c: AuthClient, o?: RemovalOptions) => Promise<AuthResult<unknown>>]>([
+    ["removeTOTP", (c, o) => c.removeTOTP(proof, o)],
+    ["removePasskey", (c, o) => c.removePasskey(7, proof, o)],
+  ])("%s sends end_other_sessions beside the proof", async (_, call) => {
+    const { client, sent } = stub(204);
+    await call(client, { endOtherSessions: true });
+    await call(client);
+    await call(client, { endOtherSessions: false });
+    expect(sent.map((x) => x.body)).toEqual([
+      { code: "123456", end_other_sessions: true },
+      proof,
+      proof,
+    ]);
+  });
+
+  it.each<[string, (c: AuthClient) => Promise<AuthResult<unknown>>]>([
+    ["removeTOTP", (c) => c.removeTOTP(undefined, { endOtherSessions: true })],
+    ["removePasskey", (c) => c.removePasskey(7, undefined, { endOtherSessions: true })],
+  ])("%s sends end_other_sessions with no proof", async (_, call) => {
+    const { client, sent } = stub(204);
+    await call(client);
+    expect(sent[0]?.body).toEqual({ end_other_sessions: true });
   });
 });
 
@@ -493,10 +418,12 @@ describe("queries", () => {
     }
   });
 
-  it("adminSecurityLog joins kinds with a comma and sends each set key", async () => {
+  // WHATWG URL "application/x-www-form-urlencoded": a list is one name-value pair per element.
+  it("adminSecurityLog sends kinds as repeated keys", async () => {
     const s = stub(200, fixture("SecurityLogView"));
     await s.client.adminSecurityLog({ user: 3, kinds: ["a.b", "signed_in"], limit: 20 });
-    expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kinds=a.b%2Csigned_in&limit=20"]);
+    expect(s.sent.map((r) => r.url.search)).toEqual(["?user=3&kinds=a.b&kinds=signed_in&limit=20"]);
+    expect(s.sent[0]?.url.searchParams.getAll("kinds")).toEqual(["a.b", "signed_in"]);
   });
 
   it("adminSecurityLog sends oldest_first=true for oldestFirst, beside its bounds", async () => {
@@ -535,7 +462,7 @@ describe("queries", () => {
   });
 
   it("adminSecurityLog gives a refused filter's log_kind reason as an AuthReason", async () => {
-    const body = { code: "auth_bad_request", error: "x", reason: "log_kind" };
+    const body = { code: "bad_query", error: "x", reason: "log_kind" };
     const result = await stub(400, body).client.adminSecurityLog({ kinds: ["a.b", ""] });
     expect(result.ok).toBe(false);
     if (!result.ok) {
@@ -546,13 +473,16 @@ describe("queries", () => {
   });
 
   // RFC 6750 §2: a request carrying the session cookie and a Bearer key is refused 400
-  // auth_bad_request; the client reads its reason as a known AuthReason.
-  it("me gives a cookie-and-key refusal's mixed_credentials reason as an AuthReason", async () => {
-    const body = { code: "auth_bad_request", error: "x", reason: "mixed_credentials" };
+  // auth_mixed_credentials, a known AuthCode, with no reason.
+  it("me gives a cookie-and-key refusal as the auth_mixed_credentials AuthCode", async () => {
+    const body = { code: "auth_mixed_credentials", error: "x" };
     const result = await stub(400, body).client.me();
-    expect(result).toMatchObject({ ok: false, status: 400, code: "auth_bad_request", body });
+    expect(result).toMatchObject({ ok: false, status: 400, code: "auth_mixed_credentials", body });
     if (!result.ok) {
-      expect(authReason(result)).toBe("mixed_credentials");
+      const code = authCode(result);
+      expectTypeOf(code).toEqualTypeOf<AuthCode | undefined>();
+      expect(code).toBe("auth_mixed_credentials");
+      expect(authReason(result)).toBeUndefined();
     }
   });
 
@@ -577,12 +507,338 @@ describe("queries", () => {
     }
   });
 
+  // RFC 9110 §9.3.5: the invite is the resource the DELETE names, by the id its TokenView lists.
+  it("adminRevokeInvite sends DELETE /invites/{id} with the listed id", async () => {
+    const listed = parseTokenView(fixture("TokenView"));
+    expect(listed?.id).toMatch(/^[0-9a-f]{32}$/);
+    const s = stub(204);
+    expect(await s.client.adminRevokeInvite(listed?.id ?? "")).toMatchObject({ ok: true });
+    expect(await s.client.adminRevokeInvite("")).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    expect(s.sent.map((r) => `${r.method} ${r.url.pathname}`)).toEqual([
+      `DELETE ${PREFIX}/invites/${listed?.id ?? ""}`,
+    ]);
+  });
+
   it("adminTokens sends GET /tokens", async () => {
     const s = stub(200, [fixture("TokenView")]);
     await s.client.adminTokens();
     expect(s.sent.map((r) => `${r.method} ${r.url.pathname}${r.url.search}`)).toEqual([
       `GET ${PREFIX}/tokens`,
     ]);
+  });
+});
+
+describe("the error-body contract", () => {
+  function nested(status: number, body: unknown, refusal?: (b: unknown) => Refusal): AuthClient {
+    const fetchFn = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    return createAuthClient({
+      fetch: createFetch({ fetchFn: fetchFn as typeof fetch }),
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      ...(refusal === undefined ? {} : { refusal }),
+    });
+  }
+  const envelope = { error: { code: "invalid_body", reason: "label_empty" } };
+  const fromError = (b: unknown): Refusal => {
+    const e = (b as { error?: { code?: string; reason?: string } }).error;
+    return {
+      ...(e?.code === undefined ? {} : { code: e.code }),
+      ...(e?.reason === undefined ? {} : { reason: e.reason }),
+    };
+  };
+
+  it("reads code and reason at the body's top level by default", async () => {
+    const r = await nested(409, { code: "auth_username_taken", reason: "taken" }).me();
+    expect(r.ok ? undefined : [r.code, r.reason]).toEqual(["auth_username_taken", "taken"]);
+  });
+
+  it.each([
+    ["a list", ["auth_required"]],
+    ["a code that is not a string", { code: 1, reason: 2 }],
+    ["an empty code and reason", { code: "", reason: "" }],
+  ])("reads no code or reason from %s by default", async (_name, body) => {
+    const r = await nested(401, body).me();
+    expect(r.ok ? "ok" : [r.code, r.reason]).toEqual([undefined, undefined]);
+  });
+
+  it("reads nothing from a nested envelope by default", async () => {
+    const r = await nested(409, envelope).me();
+    expect(r.ok ? "ok" : [r.code, r.reason]).toEqual([undefined, undefined]);
+  });
+
+  it("refusal hook reads a nested envelope", async () => {
+    const r = await nested(409, envelope, fromError).createKey({ label: "ci", scopes: [] });
+    expect(r.ok ? undefined : [r.status, r.code, r.reason]).toEqual([
+      409,
+      "invalid_body",
+      "label_empty",
+    ]);
+    expect(r.ok ? undefined : authReason(r)).toBe("label_empty");
+  });
+
+  it("refusal hook decides the code even where the top level carries one", async () => {
+    const r = await nested(409, { code: "wrong", ...envelope }, fromError).me();
+    expect(r.ok ? undefined : r.code).toBe("invalid_body");
+  });
+
+  it("keeps every field of a failure whose fields sit on its prototype", async () => {
+    const failure: Required<AuthErr> = {
+      ok: false,
+      status: 409,
+      sent: true,
+      error: "x",
+      code: "top",
+      reason: "top",
+      serverMessage: "the server's message",
+      requestId: "req-1",
+      redirected: true,
+      body: envelope,
+      headers: new Headers({ "X-Request-Id": "req-1" }),
+    };
+    const held = Object.create(
+      Object.defineProperties(
+        {},
+        Object.fromEntries(Object.entries(failure).map(([k, v]) => [k, { get: () => v }])),
+      ),
+    ) as AuthErr;
+    const r = await createAuthClient({
+      fetch: { requestRaw: <T>(): Promise<AuthResult<T>> => Promise.resolve(held) },
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      refusal: fromError,
+    }).me();
+    expect(r).toEqual({ ...failure, code: "invalid_body", reason: "label_empty" });
+  });
+
+  it("keeps the transport's own code on a failure with no answer body", async () => {
+    const r = await createAuthClient({
+      fetch: createFetch({ fetchFn: () => Promise.reject(new TypeError("down")) }),
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      refusal: () => ({ code: "never" }),
+    }).me();
+    expect(r.ok ? undefined : [r.status, r.code]).toEqual([0, "network"]);
+  });
+});
+
+// Every answer is read through refusal once, where it arrives, so every result a client call
+// or a helper answers is Settled, withStepUp's done result included, and none is read again.
+type SettledCall = (...args: never[]) => Promise<Settled<unknown>>;
+type Unsettled = {
+  [K in keyof AuthClient]: AuthClient[K] extends string | SettledCall ? never : K;
+}[keyof AuthClient];
+expectTypeOf<Unsettled>().toEqualTypeOf<never>();
+expectTypeOf(startOIDC).toExtend<SettledCall>();
+expectTypeOf(pendingLink).toExtend<SettledCall>();
+expectTypeOf(confirmPendingLink).toExtend<SettledCall>();
+expectTypeOf(completePendingLink).toExtend<SettledCall>();
+expectTypeOf<Extract<StepUpResult<number>, { kind: "done" }>["result"]>().toEqualTypeOf<
+  Settled<number>
+>();
+expectTypeOf<AuthResult<number>>().not.toExtend<Settled<number>>();
+
+// An app's own call goes through the client's transport and destination rule, and its error
+// answer is read as the client reads its own.
+describe("request", () => {
+  const decodeCount = (v: unknown): number => {
+    if (typeof v !== "object" || v === null || typeof (v as { n?: unknown }).n !== "number") {
+      throw new TypeError("not a count");
+    }
+    return (v as { n: number }).n;
+  };
+
+  it("sends the app's method, path and body once, with no prefix, and decodes the answer", async () => {
+    const { client, sent } = stub(200, { n: 3 });
+    const r = await client.request("PATCH", "/app/items/7", {
+      body: { n: 2 },
+      decoder: decodeCount,
+    });
+    expectTypeOf(r).toEqualTypeOf<Settled<number | undefined>>();
+    expect(r).toMatchObject({ ok: true, status: 200, data: 3 });
+    expect(sent.map((x) => [x.method, x.url.origin, x.url.pathname, x.body])).toEqual([
+      ["PATCH", location.origin, "/app/items/7", { n: 2 }],
+    ]);
+  });
+
+  it("answers an empty 2xx as undefined data, and a body with no decoder as unknown", async () => {
+    const empty = await stub(204).client.request("PUT", "/app/items/7", { decoder: decodeCount });
+    expect(empty).toMatchObject({ ok: true, status: 204, data: undefined });
+    const raw = await stub(200, { any: "thing" }).client.request("GET", "/app/items/7");
+    expectTypeOf(raw).toEqualTypeOf<Settled<unknown>>();
+    expect(raw).toMatchObject({ ok: true, data: { any: "thing" } });
+  });
+
+  it("hands the transport every option it is given, each read by name", async () => {
+    const options: Required<Omit<AuthRequestOptions<number>, "redirect">> = {
+      body: { n: 2 },
+      headers: { "X-Item": "7" },
+      signal: new AbortController().signal,
+      decoder: decodeCount,
+      ignoreBody: false,
+    };
+    const held = Object.create(
+      Object.defineProperties(
+        {},
+        Object.fromEntries(
+          Object.entries(options).map(([k, v]) => {
+            let reads = 0;
+            const get = (): unknown => {
+              reads++;
+              if (reads > 1) {
+                throw new Error(`${k} read twice`);
+              }
+              return v;
+            };
+            return [k, { get }];
+          }),
+        ),
+      ),
+    ) as typeof options;
+    const handed: unknown[] = [];
+    const client = createAuthClient({
+      fetch: {
+        requestRaw<T>(_m: string, _p: string, o?: AuthRequestOptions<T>): Promise<AuthResult<T>> {
+          handed.push(o);
+          return Promise.resolve(NO_CONTENT as AuthResult<T>);
+        },
+      },
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+    });
+    await client.request("POST", "/app/items", held);
+    expect(handed).toEqual([{ ...options, redirect: "error" }]);
+  });
+
+  it("sends null options as none", async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    expect((await client.request("GET", "/app/items", null as never)).ok).toBe(true);
+    expect(handed).toEqual([
+      { path: new URL("/app/items", location.href).href, redirect: "error" },
+    ]);
+  });
+
+  it("sends nothing for options it cannot read", async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    const unreadable = Object.defineProperty({}, "body", {
+      get: () => {
+        throw new Error("unreadable");
+      },
+    });
+    expect(await client.request("POST", "/app/items", unreadable)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    expect(handed).toEqual([]);
+  });
+
+  it("decodes a 2xx body that is not the app's type as a decode failure", async () => {
+    const r = await stub(200, { n: "3" }).client.request("GET", "/app/items/7", {
+      decoder: decodeCount,
+    });
+    expect(r).toMatchObject({ ok: false, status: 200, code: "decode" });
+  });
+
+  // WHATWG Fetch §4.4, HTTP-redirect fetch: a followed 307 or 308 resends the body to the
+  // redirect's target.
+  it('hands the transport the absolute URL with redirect "error", whatever it is given', async () => {
+    const { client, handed } = recording(NO_CONTENT);
+    // @ts-expect-error: an app's call takes no redirect choice
+    await client.request("POST", "/app/items", { redirect: "follow" });
+    expect(handed).toEqual([
+      { path: new URL("/app/items", location.href).href, redirect: "error" },
+    ]);
+  });
+
+  it.each([
+    [
+      "a protocol-relative path to another loopback origin",
+      undefined,
+      `//127.0.0.1:${location.port}/app/items` as `/${string}`,
+      "auth_cross_origin",
+    ],
+    ["a base on another origin", "https://other.test", "/app/items", "auth_cross_origin"],
+    ["a plain base", "http://app.test", "/app/items", "auth_https_required"],
+  ] as const)("sends nothing for %s", async (_, base, path, code) => {
+    const { client, handed } = recording(NO_CONTENT, base);
+    expect(await client.request("GET", path)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code,
+    });
+    expect(handed).toEqual([]);
+  });
+
+  // A path without a leading / would resolve under base's own path.
+  it("sends nothing for a path that does not start with /", async () => {
+    const { client, handed } = recording(NO_CONTENT, "https://app.test/area/page");
+    expect(await client.request("GET", "app/items" as `/${string}`)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    expect(await client.request("GET", undefined as never)).toMatchObject({
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "invalid",
+    });
+    const unrooted = (prefix: string, oidcPrefix: string): AuthClient =>
+      createAuthClient({
+        fetch: { requestRaw: () => Promise.reject(new Error("sent")) },
+        base: "https://app.test/area/page",
+        prefix,
+        oidcPrefix,
+      });
+    const refused = { ok: false, status: 0, sent: false, code: "invalid" };
+    expect(await unrooted("api/auth", OIDC_PREFIX).me()).toMatchObject(refused);
+    expect(await unrooted(PREFIX, "api/auth/oidc").oidcStartSignIn({})).toMatchObject(refused);
+    expect(handed).toEqual([]);
+  });
+
+  it("reads its error answer through refusal once", async () => {
+    let reads = 0;
+    const fetchFn = (): Promise<Response> =>
+      Promise.resolve(
+        new Response(
+          JSON.stringify({ error: { code: "auth_recent_auth_required", reason: "full_sign_in" } }),
+          {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      );
+    const client = createAuthClient({
+      fetch: createFetch({ fetchFn: fetchFn as typeof fetch }),
+      prefix: PREFIX,
+      oidcPrefix: OIDC_PREFIX,
+      refusal: (b) => {
+        reads++;
+        const e = (b as { error?: Refusal }).error;
+        return { ...e };
+      },
+    });
+    const r = await client.request("DELETE", "/app/items/7");
+    expect(r.ok ? undefined : [r.status, authCode(r), authReason(r)]).toEqual([
+      403,
+      "auth_recent_auth_required",
+      "full_sign_in",
+    ]);
+    expect(reads).toBe(1);
   });
 });
 
@@ -596,6 +852,26 @@ describe("path parameters", () => {
       `${PREFIX}/sessions/..%2Fx`,
     ]);
     expect(s.sent.every((r) => r.url.search === "")).toBe(true);
+  });
+
+  // RFC 3986 §5.2.4: "." and ".." are removed by dot-segment removal and "" names no resource.
+  it("seg refuses empty and dot segments before any request", async () => {
+    for (const id of ["", ".", ".."]) {
+      const s = stub(204);
+      expect(await s.client.revokeSession(id)).toMatchObject({
+        ok: false,
+        status: 0,
+        sent: false,
+        code: "invalid",
+      });
+      expect(await s.client.renameSession(id, { name: "x" })).toMatchObject({
+        ok: false,
+        status: 0,
+        sent: false,
+        code: "invalid",
+      });
+      expect(s.sent).toEqual([]);
+    }
   });
 
   it("exposes the prefixes it was built with", () => {

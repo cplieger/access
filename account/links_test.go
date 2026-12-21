@@ -17,13 +17,9 @@ const (
 	oauth2Module   = "golang.org/x/oauth2"
 )
 
-// rootModules are the modules root access links; every profile may link
-// them.
-var rootModules = []string{"golang.org/x/crypto", "golang.org/x/sync", "golang.org/x/sys", "golang.org/x/text"}
-
 // linkProfile is what the program under testdata/links/<name> may link.
 type linkProfile struct {
-	modules []string // beyond access, the standard library and rootModules
+	modules []string // beyond access, the standard library and golist.RootModules
 	links   []string // packages it must link
 	engines []string // the engines it wires; any other engine is refused
 }
@@ -48,7 +44,7 @@ func (lp linkProfile) refusals(pkgs []golist.Package) []string {
 	linked := map[string]bool{}
 	for _, p := range pkgs {
 		linked[p.ImportPath] = true
-		if !p.Standard && p.Module != accessModule && !slices.Contains(rootModules, p.Module) && !slices.Contains(lp.modules, p.Module) {
+		if !p.Standard && p.Module != accessModule && !slices.Contains(golist.RootModules, p.Module) && !slices.Contains(lp.modules, p.Module) {
 			out = append(out, "links module "+p.Module)
 		}
 		for _, engine := range []string{webauthnPath, oidcPath} {

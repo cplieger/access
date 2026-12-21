@@ -20,7 +20,7 @@ func TestDirectSessionDelete(t *testing.T) {
 		name  string
 	}{
 		{name: "passkey_step_up", begin: func(t *testing.T, w *opWorld, p access.Principal) func(context.Context) error {
-			pc, err := w.svc.StepUpPasskeyBegin(t.Context(), p, w.origin)
+			pc, err := w.svc.StepUpPasskeyBegin(t.Context(), w.client, p)
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin = %v", err)
 			}

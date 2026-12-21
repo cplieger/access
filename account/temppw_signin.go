@@ -6,13 +6,14 @@ import (
 	"github.com/cplieger/access"
 )
 
-// lockName waits for canonical's name lock (Service.names) until ctx ends,
-// which answers ctx.Err(); unlock releases it.
-func (s *Service) lockName(ctx context.Context, canonical string) (unlock func(), err error) {
+// lockAccount waits for the lock of the account whose failure records are
+// named name (failureName: a user's ID, or a name no user holds) until ctx
+// ends, which answers ctx.Err(); unlock releases it.
+func (s *Service) lockAccount(ctx context.Context, name string) (unlock func(), err error) {
 	if s.hooks.nameLockWait != nil {
-		s.hooks.nameLockWait(ctx, canonical)
+		s.hooks.nameLockWait(ctx, name)
 	}
-	return s.names.Lock(ctx, canonical)
+	return s.names.Lock(ctx, name)
 }
 
 // liveTemporaryIn is the head of every write after a temporary password
@@ -42,9 +43,10 @@ func (s *Service) liveTemporaryIn(ctx context.Context, tx Tx, userID int64, veri
 // temporary password rec verified: a dormant user's is refused as a wrong
 // secret, committing nothing; else the spend into a NextSetCredential
 // ticket, which only a held place allows: full is the refusal of that
-// place's reservation, answered before the spend. reenabled is
-// resetFailures' answer.
-func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
+// place's reservation, answered before the spend. The ticket carries a's
+// reservation's binding, as pendAt's does.
+// reenabled is resetFailures' answer.
+func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRules, page access.Origin, a *passwordAttempt, u *access.User, rec *access.TemporaryPassword, full error) (entry *pending, refused error, reenabled bool, err error) { //nolint:gocritic // hugeParam: the operation's one Rules value
 	modeRefused, err := refusedDormant(ctx, tx, u, rec)
 	switch {
 	case err != nil:
@@ -55,7 +57,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if reenabled, err = resetFailures(ctx, tx, a.ref, a.lockedAt); err != nil {
 		return nil, nil, false, err
 	}
-	methods, refused, err := s.ticketMethods(ctx, tx, r, u, NextSetCredential, false)
+	methods, refused, err := s.ticketMethods(ctx, tx, r, u, page, NextSetCredential, false)
 	switch {
 	case err != nil:
 		return nil, nil, false, err
@@ -67,7 +69,7 @@ func (s *Service) pendTemporary(ctx context.Context, tx Tx, j *journal, r opRule
 	if err := s.useTemporaryIn(ctx, tx, j, u); err != nil {
 		return nil, nil, false, err
 	}
-	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration}
+	t := ticket{next: NextSetCredential, methods: methods, digest: u.PasswordHash.Key(), temporary: rec.Hash, generation: u.RecoveryGeneration, binding: a.res.Binding(), page: page}
 	return &pending{user: *u, ticket: t}, nil, reenabled, nil
 }
 

@@ -1,6 +1,7 @@
 package accesshttp
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -99,10 +100,46 @@ func (r *recorded[T]) add(v T) {
 	r.items = append(r.items, v)
 }
 
+// all is every item recorded so far, oldest first. It shares the record's
+// array, so a census env that reads it per request copies nothing: read it,
+// never write through it.
 func (r *recorded[T]) all() []T {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return slices.Clone(r.items)
+	return slices.Clip(r.items)
+}
+
+var auditKinds = sync.OnceValue(AuditKinds)
+
+var seeded struct {
+	texts map[string][]string
+	mu    sync.Mutex
+}
+
+// seedHash is text hashed at h's parameters, often a seed another fixture
+// made, so it may share that seed's salt and take no budget share:
+// derivations are most of a fixture's set-up under -race.
+func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
+	t.Helper()
+	seeded.mu.Lock()
+	for _, s := range seeded.texts[text] {
+		if hash := access.NewHash(s); !h.NeedsRehash(hash) {
+			seeded.mu.Unlock()
+			return hash
+		}
+	}
+	seeded.mu.Unlock()
+	hash, err := h.Hash(t.Context(), text)
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	seeded.mu.Lock()
+	defer seeded.mu.Unlock()
+	if seeded.texts == nil {
+		seeded.texts = map[string][]string{}
+	}
+	seeded.texts[text] = append(seeded.texts[text], hash.Reveal())
+	return hash
 }
 
 func newEnv(t testing.TB, o envOptions) *env {
@@ -195,8 +232,13 @@ func newEnv(t testing.TB, o envOptions) *env {
 		writer = o.writer(e)
 	}
 	hcfg := Config{
-		Errors:     writer,
-		Audit:      func(_ *http.Request, ev access.AuditEvent) { e.audits.add(ev) },
+		Errors: writer,
+		Audit: func(_ *http.Request, ev access.AuditEvent) {
+			if served(ev.Kind) && !slices.Contains(auditKinds(), ev.Kind) {
+				t.Errorf("audit kind %q is not one AuditKinds lists", ev.Kind)
+			}
+			e.audits.add(ev)
+		},
 		Logger:     logger,
 		Prefix:     "/api/auth",
 		OIDCPrefix: "/api/auth/oidc",
@@ -211,6 +253,18 @@ func newEnv(t testing.TB, o envOptions) *env {
 	}
 	e.h = h
 	return e
+}
+
+// served reports a kind whose audit name is a route's in specs, not one a
+// test built for itself.
+func served(kind string) bool {
+	i := strings.LastIndexByte(kind, '.')
+	for j := range specs {
+		if i > 0 && cmp.Or(specs[j].audit, specs[j].name) == kind[:i] {
+			return true
+		}
+	}
+	return false
 }
 
 // route returns the mounted route named name, its handler wrapped in
@@ -240,7 +294,7 @@ func requestFor(rt Route, id, body string, cookies ...*http.Cookie) *http.Reques
 	return requestAt(testOrigin, strings.ReplaceAll(rt.Path, "{id}", id), rt, body, cookies...)
 }
 
-// requiredQueries is the query a route answers auth_bad_request without,
+// requiredQueries is the query a route answers bad_query without,
 // which every request requestAt builds for it carries.
 var requiredQueries = map[string]string{"authAdminSSOReadiness": "mode=for_linked"}
 
@@ -272,6 +326,15 @@ func do(rt Route, r *http.Request) *httptest.ResponseRecorder {
 }
 
 // jsonBody marshals v or fails the test.
+// fieldsText is e's refused fields as "path:code", space-separated.
+func fieldsText(e access.Error) string {
+	parts := make([]string, len(e.Fields))
+	for i, f := range e.Fields {
+		parts[i] = f.Path + ":" + string(f.Code)
+	}
+	return strings.Join(parts, " ")
+}
+
 func jsonBody(t testing.TB, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)
@@ -285,10 +348,7 @@ func jsonBody(t testing.TB, v any) string {
 // no Rules (a breach check that is down) refuse the fixture.
 func (e *env) createUser(t testing.TB, name string, role access.Role) {
 	t.Helper()
-	hash, err := e.hasher.Hash(t.Context(), testPassword)
-	if err != nil {
-		t.Fatalf("Hash: %v", err)
-	}
+	hash := seedHash(t, e.hasher, testPassword)
 	now := time.Now()
 	// root stands for the owner account.New marks at start.
 	owner := name == "root" && role == access.RoleAdmin
@@ -314,7 +374,7 @@ func completed(out account.LoginResult, err error) (account.SignedIn, error) {
 // session cookie.
 func (e *env) sessionCookie(t testing.TB, name string) *http.Cookie {
 	t.Helper()
-	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)}))
+	out, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: name, Password: access.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}

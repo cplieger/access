@@ -7,35 +7,50 @@ import (
 // Reservation is an admitted Attempt. Only the first of Succeed, Fail and
 // Cancel acts; every later call does nothing.
 type Reservation struct {
-	ip        netip.Addr
 	l         *Limiter
-	account   Account
-	device    deviceKey // set for an attempt with an account; its id is valid only when trusted
+	ip        netip.Addr
 	id        uint64
-	trusted   bool
+	account   Account
+	binding   Binding
+	masked    bool // the account's window was full: r keeps no account and charged the IP alone
 	settled   bool
 	ipOmitted bool // the Attempt's OmitIP: r added no IP entry
 }
 
 // Succeed is for the step that completes a sign-in: it removes this
-// reservation's own entries and clears the succeeding account's bucket for
-// this client (the device bucket for a valid device cookie, else the
-// untrusted bucket). It never touches other accounts' failures in the IP
-// window. The device cookie is Limiter.DeviceCookie's.
+// reservation's own entries and forgives the settled failures in the
+// succeeding account's bucket for this client (the device bucket for a
+// valid device cookie, else the untrusted bucket). Attempts on that bucket
+// still being checked stay counted, and it never touches other accounts'
+// failures in the IP window. The device cookie is Limiter.DeviceCookie's.
+// A masked reservation verified nothing, so it settles as Fail.
 func (r *Reservation) Succeed() {
+	if r.masked {
+		r.Fail()
+		return
+	}
 	r.settle(func() {
 		r.removeIP()
 		switch {
-		case r.trusted:
-			r.l.device.clear(r.device)
+		case r.Trusted():
+			r.l.device.forgive(r.deviceKey(), r.id)
 		case !r.account.isZero():
-			r.l.account.clear(r.account)
+			r.l.account.forgive(r.account, r.id)
 		}
 	})
 }
 
 // Fail settles the reservation as the failure it already counts.
-func (r *Reservation) Fail() { r.settle(func() {}) }
+func (r *Reservation) Fail() {
+	r.settle(func() {
+		switch {
+		case r.Trusted():
+			r.l.device.fail(r.deviceKey(), r.id)
+		case !r.account.isZero():
+			r.l.account.fail(r.account, r.id)
+		}
+	})
+}
 
 // Cancel removes this reservation's entries without crediting a success, so
 // the attempt neither counts nor forgives and earlier failures stay. It is
@@ -47,8 +62,8 @@ func (r *Reservation) Cancel() {
 	r.settle(func() {
 		r.removeIP()
 		switch {
-		case r.trusted:
-			r.l.device.remove(r.device, r.id)
+		case r.Trusted():
+			r.l.device.remove(r.deviceKey(), r.id)
 		case !r.account.isZero():
 			r.l.account.remove(r.account, r.id)
 		}
@@ -62,8 +77,19 @@ func (r *Reservation) removeIP() {
 }
 
 // Trusted reports whether the attempt carried a valid device cookie for its
-// account.
-func (r *Reservation) Trusted() bool { return r.trusted }
+// account that its Attempt's Binding admits.
+func (r *Reservation) Trusted() bool { return r.binding.Trusted() }
+
+// Binding is the device trust r fixed, for the later steps of its sign-in
+// to pass as their Attempt's Binding.
+func (r *Reservation) Binding() Binding { return r.binding }
+
+// deviceKey is r's device bucket key, meaningful only when r is trusted.
+func (r *Reservation) deviceKey() deviceKey { return deviceKey{acct: r.account, id: r.binding.device} }
+
+// Masked reports whether a MaskAccountLimit attempt found its account's
+// window full and was admitted on the IP dimension alone.
+func (r *Reservation) Masked() bool { return r.masked }
 
 // settle runs f under the limiter's lock unless r is already settled.
 func (r *Reservation) settle(f func()) {

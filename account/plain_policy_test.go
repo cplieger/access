@@ -37,7 +37,7 @@ func requireUncounted(t *testing.T, w *opWorld, c account.Client) {
 	attempts := []ratelimit.Attempt{{IP: ratelimit.IPKey(c.IP())}}
 	for _, u := range []*access.User{w.root, w.alice} {
 		if u != nil {
-			attempts = append(attempts, ratelimit.Attempt{Account: ratelimit.AccountKey(u.Username), OmitIP: true})
+			attempts = append(attempts, ratelimit.Attempt{Account: ratelimit.UserKey(u.ID), OmitIP: true})
 		}
 	}
 	for _, a := range attempts {
@@ -54,7 +54,8 @@ func requireUncounted(t *testing.T, w *opWorld, c account.Client) {
 // rule: every operation that takes, presents or issues a credential answers
 // a plain request access.ErrHTTPSRequired before any store call, limiter
 // charge, hash or event, and the rest (State, Logout and the operations
-// with no transport) go through as over HTTPS. ASVS 5.0 V12.2.1, NIST SP
+// with no transport) go through as over HTTPS. A public operation's plain
+// refusal spends nothing: the same call over HTTPS then goes through. ASVS 5.0 V12.2.1, NIST SP
 // 800-63B-4 sec. 5.1 (an authenticator output only over an authenticated
 // protected channel), RFC 6750 sec. 5.2 (a bearer token only over TLS).
 func TestNoCredentialOverPlainHTTP(t *testing.T) {
@@ -97,6 +98,16 @@ func TestNoCredentialOverPlainHTTP(t *testing.T) {
 				t.Errorf("plain %s emitted %d events, want none", op.name, n)
 			}
 			requireUncounted(t, w, w.client)
+			if op.class != classPublic {
+				return // the Actor's transport is p's, fixed at prep
+			}
+			// The refusal spent nothing: the same call over HTTPS, from an
+			// address requireUncounted has not charged, goes through with
+			// the ceremony, ticket or token it names.
+			w.client = clientAt(2 << 20)
+			if err := call.run(t.Context()); err != nil {
+				t.Errorf("%s over HTTPS after a plain refusal = %v, want it to go through", op.name, err)
+			}
 		})
 	}
 }

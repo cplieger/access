@@ -1,5 +1,5 @@
 import { parseInstant } from "@cplieger/httpwire";
-import type { ApiErr } from "@cplieger/reactive/fetch";
+import type { AuthErr } from "./transport.js";
 
 /**
  * A validator: reads an untrusted JSON value and returns a fresh, narrowed copy, or undefined
@@ -21,6 +21,8 @@ export const METHODS = [
 ] as const;
 /** @internal Go's TokenPurpose constants. */
 export const TOKEN_PURPOSES = ["setup", "invite"] as const;
+/** @internal Go's AuthenticatorAttachment constants (WebAuthn L3 §5.4.5). */
+export const ATTACHMENTS = ["platform", "cross-platform"] as const;
 
 // An open set (types.go: Method, Role, TokenPurpose): the server may send an app-defined
 // value beside Go's constants, so a switch over one needs a default arm.
@@ -42,8 +44,10 @@ type Fields<T> = {
   >;
 };
 
-const req = <V>(check: Validator<V>): Field<V, false> => ({ check, optional: false });
-const opt = <V>(check: Validator<V>): Field<V, true> => ({ check, optional: true });
+/** @internal */
+export const req = <V>(check: Validator<V>): Field<V, false> => ({ check, optional: false });
+/** @internal */
+export const opt = <V>(check: Validator<V>): Field<V, true> => ({ check, optional: true });
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -51,7 +55,8 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 // strict refuses a key the type does not declare, as accesshttp's decoder does; a loose
 // object (the browser's WebAuthn options) drops it instead.
-function object<T>(fields: Fields<NoInfer<T>>, strict = true): Validator<T> {
+/** @internal */
+export function object<T>(fields: Fields<NoInfer<T>>, strict = true): Validator<T> {
   const spec: Readonly<Record<string, Field<unknown, boolean>>> = fields;
   const keys = Object.keys(spec);
   return (v) => {
@@ -103,7 +108,8 @@ export function list<V>(check: Validator<V>): Validator<readonly V[]> {
 
 // anyOf is the first arm that accepts v; with strict arms, a union whose
 // body carries two arms, or none, is refused.
-function anyOf<T>(...arms: readonly Validator<T>[]): Validator<T> {
+/** @internal */
+export function anyOf<T>(...arms: readonly Validator<T>[]): Validator<T> {
   return (v) => {
     for (const arm of arms) {
       const out = arm(v);
@@ -120,9 +126,12 @@ function oneOf<const L extends readonly string[]>(...values: L): Validator<L[num
   return (v) => (typeof v === "string" && set.has(v) ? v : undefined);
 }
 
-const str: Validator<string> = (v) => (typeof v === "string" ? v : undefined);
-const bool: Validator<boolean> = (v) => (typeof v === "boolean" ? v : undefined);
-const int: Validator<number> = (v) =>
+/** @internal */
+export const str: Validator<string> = (v) => (typeof v === "string" ? v : undefined);
+/** @internal */
+export const bool: Validator<boolean> = (v) => (typeof v === "boolean" ? v : undefined);
+/** @internal */
+export const int: Validator<number> = (v) =>
   typeof v === "number" && Number.isSafeInteger(v) ? v : undefined;
 const count: Validator<number> = (v) => {
   const n = int(v);
@@ -149,96 +158,69 @@ const BASE64URL = /^[A-Za-z0-9_-]*$/;
 const base64url: Validator<string> = (v) =>
   typeof v === "string" && BASE64URL.test(v) && v.length % 4 !== 1 ? v : undefined;
 const nonEmpty: Validator<string> = (v) => (typeof v === "string" && v !== "" ? v : undefined);
-const role: Validator<Role> = nonEmpty;
+/** @internal */
+export const role: Validator<Role> = nonEmpty;
 const method: Validator<Method> = nonEmpty;
 const purpose: Validator<TokenPurpose> = nonEmpty;
 const ids = list(id);
-const strings = list(str);
+/** @internal */
+export const strings = list(str);
 
 // Requests.
 
+/** setup_choice is passed unchanged to the app's first-owner hook; the server refuses it without one. */
 export interface SetupPasswordRequest {
   readonly token?: string;
   readonly username: string;
   readonly password: string;
+  readonly setup_choice?: Readonly<Record<string, unknown>>;
 }
-export const parseSetupPasswordRequest: Validator<SetupPasswordRequest> = object({
-  token: opt(str),
-  username: req(str),
-  password: req(str),
-});
 
 export interface LoginRequest {
   readonly username: string;
   readonly password: string;
 }
-export const parseLoginRequest: Validator<LoginRequest> = object({
-  username: req(str),
-  password: req(str),
-});
 
 /** registerPassword's body: the password is checked against the username too. */
 export interface RegisterPasswordRequest {
   readonly username: string;
   readonly password: string;
 }
-export const parseRegisterPasswordRequest: Validator<RegisterPasswordRequest> = object({
-  username: req(str),
-  password: req(str),
-});
 
 export interface RegisterPasskeyBeginRequest {
   readonly username: string;
 }
-export const parseRegisterPasskeyBeginRequest: Validator<RegisterPasskeyBeginRequest> = object({
-  username: req(str),
-});
 
 export interface RedirectRequest {
   readonly redirect?: string;
 }
-export const parseRedirectRequest: Validator<RedirectRequest> = object({ redirect: opt(str) });
 
 export interface InviteAcceptRequest {
   readonly token: string;
   readonly password: string;
 }
-export const parseInviteAcceptRequest: Validator<InviteAcceptRequest> = object({
-  token: req(str),
-  password: req(str),
-});
 
 export interface ProfileRequest {
   readonly display_name: string;
 }
-export const parseProfileRequest: Validator<ProfileRequest> = object({ display_name: req(str) });
 
 export interface PasswordRequest {
   readonly password: string;
 }
-export const parsePasswordRequest: Validator<PasswordRequest> = object({ password: req(str) });
 
 /** current_password is required when the user holds a password. */
 export interface PasswordChangeRequest {
   readonly current_password?: string;
   readonly password: string;
 }
-export const parsePasswordChangeRequest: Validator<PasswordChangeRequest> = object({
-  current_password: opt(str),
-  password: req(str),
-});
 
 export interface PasswordRemoveRequest {
   readonly current_password: string;
 }
-export const parsePasswordRemoveRequest: Validator<PasswordRemoveRequest> = object({
-  current_password: req(str),
-});
 
 export interface NameRequest {
   readonly name: string;
 }
-export const parseNameRequest: Validator<NameRequest> = object({ name: req(str) });
 
 /** expires_in_days absent or 0 is a key that never expires. */
 export interface NewKeyRequest {
@@ -246,65 +228,42 @@ export interface NewKeyRequest {
   readonly scopes: readonly string[];
   readonly expires_in_days?: number;
 }
-export const parseNewKeyRequest: Validator<NewKeyRequest> = object({
-  label: req(str),
-  scopes: req(strings),
-  expires_in_days: opt(int),
-});
 
 /** The account is created with no sign-in method; the admin socket issues its temporary password. */
 export interface NewUserRequest {
   readonly username: string;
   readonly role: Role;
 }
-export const parseNewUserRequest: Validator<NewUserRequest> = object({
-  username: req(str),
-  role: req(role),
-});
 
 export interface UserUpdateRequest {
   readonly role?: Role;
   readonly enabled?: boolean;
+  readonly username?: string;
 }
-export const parseUserUpdateRequest: Validator<UserUpdateRequest> = object({
-  role: opt(role),
-  enabled: opt(bool),
-});
 
 export interface TokenRequest {
   readonly token: string;
 }
-export const parseTokenRequest: Validator<TokenRequest> = object({ token: req(str) });
 
 export interface CodeRequest {
   readonly ticket: string;
   /** Six digits; spaces are ignored. */
   readonly code: string;
 }
-export const parseCodeRequest: Validator<CodeRequest> = object({
-  ticket: req(str),
-  code: req(str),
-});
 
 export interface TicketRequest {
   readonly ticket: string;
 }
-export const parseTicketRequest: Validator<TicketRequest> = object({ ticket: req(str) });
 
 /** A set_credential ticket and the password its holder chose. */
 export interface SetPasswordRequest {
   readonly ticket: string;
   readonly password: string;
 }
-export const parseSetPasswordRequest: Validator<SetPasswordRequest> = object({
-  ticket: req(str),
-  password: req(str),
-});
 
 export interface StepUpCodeRequest {
   readonly code: string;
 }
-export const parseStepUpCodeRequest: Validator<StepUpCodeRequest> = object({ code: req(str) });
 
 export interface TOTPFinishRequest {
   readonly ticket: string;
@@ -313,13 +272,29 @@ export interface TOTPFinishRequest {
   /** The replaced authenticator's code: required when one is enrolled. */
   readonly current_code?: string;
 }
-export const parseTOTPFinishRequest: Validator<TOTPFinishRequest> = object({
-  ticket: req(str),
-  code: req(str),
-  current_code: opt(str),
-});
 
-/** A passkey assertion in the browser's credential JSON, as stepUpWithPasskey builds one. */
+/**
+ * A passkey registration in the browser's credential JSON (WebAuthn L3 §5.1.8), as the
+ * registration ceremonies build one: clientExtensionResults carries only credProps.rk, the one
+ * extension output the server reads.
+ */
+export interface AttestationJSON {
+  readonly id: string;
+  readonly rawId: string;
+  readonly type: string;
+  readonly authenticatorAttachment?: string;
+  readonly response: {
+    readonly attestationObject: string;
+    readonly clientDataJSON: string;
+    readonly authenticatorData?: string;
+    readonly publicKey?: string;
+    readonly publicKeyAlgorithm?: number;
+    readonly transports?: readonly string[];
+  };
+  readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
+}
+
+/** A passkey assertion in the browser's credential JSON (WebAuthn L3 §5.1.9). */
 export interface AssertionJSON {
   readonly id: string;
   readonly rawId: string;
@@ -333,25 +308,6 @@ export interface AssertionJSON {
   };
   readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
 }
-const parseAssertionJSON: Validator<AssertionJSON> = object<AssertionJSON>({
-  id: req(str),
-  rawId: req(str),
-  type: req(str),
-  authenticatorAttachment: opt(str),
-  response: req(
-    object<AssertionJSON["response"]>({
-      authenticatorData: req(str),
-      clientDataJSON: req(str),
-      signature: req(str),
-      userHandle: opt(str),
-    }),
-  ),
-  clientExtensionResults: req(
-    object<AssertionJSON["clientExtensionResults"]>({
-      credProps: opt(object<{ readonly rk?: boolean }>({ rk: opt(bool) })),
-    }),
-  ),
-});
 
 /**
  * A current second factor, for a change that needs one while methods.second_factor_held (or,
@@ -360,31 +316,26 @@ const parseAssertionJSON: Validator<AssertionJSON> = object<AssertionJSON>({
  */
 export type SecondFactorProof =
   { readonly code: string } | { readonly ceremony: string; readonly assertion: AssertionJSON };
-export const parseSecondFactorProof: Validator<SecondFactorProof> = anyOf<SecondFactorProof>(
-  object<{ readonly code: string }>({ code: req(str) }),
-  object<{ readonly ceremony: string; readonly assertion: AssertionJSON }>({
-    ceremony: req(str),
-    assertion: req(parseAssertionJSON),
-  }),
-);
+
+/**
+ * removeTOTP's and removePasskey's body: at most one proof arm, beside end_other_sessions, which
+ * ends every other session of the user in the removal's write.
+ */
+export type FactorRemovalRequest = (
+  | SecondFactorProof
+  | { readonly code?: never; readonly ceremony?: never; readonly assertion?: never }
+) & { readonly end_other_sessions?: boolean };
 
 /** The confirm start's and the link's body: the attempt oidcPending answered. */
 export interface PendingAttemptRequest {
   readonly attempt: string;
 }
-export const parsePendingAttemptRequest: Validator<PendingAttemptRequest> = object({
-  attempt: req(str),
-});
 
 export interface PendingCreateRequest {
   /** PendingLinkResponse.attempt of the identity the page shows. */
   readonly attempt: string;
   readonly username: string;
 }
-export const parsePendingCreateRequest: Validator<PendingCreateRequest> = object({
-  attempt: req(str),
-  username: req(str),
-});
 
 export interface PendingLinkByAdminRequest {
   /** PendingLinkResponse.attempt of the identity the page shows. */
@@ -392,24 +343,17 @@ export interface PendingLinkByAdminRequest {
   readonly username: string;
   readonly temporary_password: string;
 }
-export const parsePendingLinkByAdminRequest: Validator<PendingLinkByAdminRequest> = object({
-  attempt: req(str),
-  username: req(str),
-  temporary_password: req(str),
-});
 
 export interface OwnerRequest {
   readonly owner: boolean;
 }
-export const parseOwnerRequest: Validator<OwnerRequest> = object({
-  owner: req(bool),
-});
 
 /** @internal Go's account.SSOModeName constants, in SSOMode order. */
 export const SSO_MODES = ["alongside", "for_linked", "only"] as const;
 /** How single sign-on sits beside local sign-in for every account but the owners. */
 export type SSOMode = (typeof SSO_MODES)[number];
-const ssoMode = oneOf(...SSO_MODES);
+/** @internal */
+export const ssoMode = oneOf(...SSO_MODES);
 
 export const REGISTRATION_MODES = ["off", "open", "approval"] as const;
 /** Who may create their own account: no one, anyone, or anyone an admin then approves. */
@@ -418,9 +362,6 @@ export type RegistrationMode = (typeof REGISTRATION_MODES)[number];
 export interface SSORequest {
   readonly mode: SSOMode;
 }
-export const parseSSORequest: Validator<SSORequest> = object({
-  mode: req(ssoMode),
-});
 
 /** The account the invite names: acceptance takes no username. */
 export interface InviteRequest {
@@ -428,11 +369,6 @@ export interface InviteRequest {
   readonly role: Role;
   readonly hours?: number;
 }
-export const parseInviteRequest: Validator<InviteRequest> = object({
-  username: req(str),
-  role: req(role),
-  hours: opt(int),
-});
 
 // Responses.
 
@@ -520,16 +456,21 @@ export const parseUserMethodsView: Validator<UserMethodsView> = object({
   waiting_approval: req(bool),
 });
 
-/** key_lineage and methods are set on the admin list only. */
+/**
+ * key_lineage and methods are set on the admin list only. email is the
+ * address the identity provider verified, absent otherwise.
+ */
 export interface UserView {
   readonly id: number;
   readonly username: string;
   readonly display_name?: string;
+  readonly email?: string;
   readonly role: Role;
   readonly enabled: boolean;
   readonly oidc_linked: boolean;
   readonly owner: boolean;
   readonly created_at: string;
+  readonly updated_at: string;
   readonly key_lineage?: readonly number[];
   readonly methods?: UserMethodsView;
 }
@@ -537,11 +478,13 @@ export const parseUserView: Validator<UserView> = object({
   id: req(id),
   username: req(str),
   display_name: opt(str),
+  email: opt(str),
   role: req(role),
   enabled: req(bool),
   oidc_linked: req(bool),
   owner: req(bool),
   created_at: req(time),
+  updated_at: req(time),
   key_lineage: opt(ids),
   methods: opt(parseUserMethodsView),
 });
@@ -799,7 +742,7 @@ export const parseRecoveryCodeResponse: Validator<RecoveryCodeResponse> = object
 
 export interface PendingLinkResponse {
   /**
-   * Names this identity. Every write on it sends it back, and answers auth_not_found once a newer
+   * Names this identity. Every write on it sends it back, and answers not_found once a newer
    * provider sign-in in the browser replaced it.
    */
   readonly attempt: string;
@@ -861,8 +804,8 @@ export interface MethodsView {
   readonly recovery_code: boolean;
   /** Adding or removing a passkey needs a current second factor. */
   readonly second_factor_held: boolean;
-  /** Step-up may offer the password. */
-  readonly password_step_up: boolean;
+  /** What step-up may offer: each method the account can step up with now. */
+  readonly step_up: readonly Method[];
   readonly totp: TOTPView;
   readonly locks: readonly MethodLockView[];
 }
@@ -875,7 +818,7 @@ export const parseMethodsView: Validator<MethodsView> = object({
   password_login: req(bool),
   recovery_code: req(bool),
   second_factor_held: req(bool),
-  password_step_up: req(bool),
+  step_up: req(list(method)),
   totp: req(parseTOTPView),
   locks: req(list(parseMethodLockView)),
 });
@@ -930,6 +873,9 @@ export interface PasskeyView {
   readonly backed_up: boolean;
   readonly clone_warning?: boolean;
   readonly rp_id: string;
+  /** What the client reported at registration; absent when it reported none. */
+  readonly attachment?: (typeof ATTACHMENTS)[number];
+  readonly transports?: readonly string[];
   /** removePasskey would remove it. */
   readonly removable: boolean;
 }
@@ -942,6 +888,8 @@ export const parsePasskeyView: Validator<PasskeyView> = object({
   backed_up: req(bool),
   clone_warning: opt(bool),
   rp_id: req(str),
+  attachment: opt(oneOf(...ATTACHMENTS)),
+  transports: opt(strings),
   removable: req(bool),
 });
 
@@ -999,6 +947,8 @@ export interface KeyView {
   readonly prefix: string;
   readonly suffix: string;
   readonly scopes: readonly string[];
+  /** The key's ancestor path, root first and its own ID last. */
+  readonly lineage_ids: readonly number[];
   readonly created_at: string;
   readonly expires_at?: string;
   readonly last_used_at?: string;
@@ -1013,6 +963,7 @@ export const parseKeyView: Validator<KeyView> = object({
   prefix: req(str),
   suffix: req(str),
   scopes: req(strings),
+  lineage_ids: req(ids),
   created_at: req(time),
   expires_at: opt(time),
   last_used_at: opt(time),
@@ -1030,6 +981,34 @@ export const parseKeyCreatedResponse: Validator<KeyCreatedResponse> = object({
   details: req(parseKeyView),
 });
 
+/**
+ * The document at /.well-known/passkey-endpoints (W3C Passkey Endpoints §3.1), which credential
+ * managers read; the client calls no route for it.
+ */
+export interface PasskeyEndpointsResponse {
+  /** The passkey creation page, an absolute URL. */
+  readonly enroll?: string;
+  /** The passkey management page, an absolute URL. */
+  readonly manage?: string;
+  readonly capabilities?: {
+    /** The algorithms a registration offers, most preferred first. */
+    readonly pubKeyCredParams: readonly PublicKeyCredentialParameters[];
+  };
+}
+export const parsePasskeyEndpointsResponse: Validator<PasskeyEndpointsResponse> = object({
+  enroll: opt(str),
+  manage: opt(str),
+  capabilities: opt(
+    object({
+      pubKeyCredParams: req(
+        list(object({ alg: req(int), type: req(oneOf("public-key")) })) as Validator<
+          PublicKeyCredentialParameters[]
+        >,
+      ),
+    }),
+  ),
+});
+
 /** token is the plaintext, shown once. */
 export interface TokenResponse {
   readonly token: string;
@@ -1042,6 +1021,8 @@ export const parseTokenResponse: Validator<TokenResponse> = object({
 
 /** One live invite; it carries neither the token nor its hash. */
 export interface TokenView {
+  /** The path value adminRevokeInvite withdraws it by. */
+  readonly id: string;
   readonly purpose: TokenPurpose;
   readonly role?: Role;
   /** An invite's: the account it creates. */
@@ -1052,6 +1033,7 @@ export interface TokenView {
   readonly issuer_lineage?: readonly number[];
 }
 export const parseTokenView: Validator<TokenView> = object({
+  id: req(str),
   purpose: req(purpose),
   role: opt(role),
   username: opt(str),
@@ -1065,6 +1047,168 @@ export const parseTokenView: Validator<TokenView> = object({
 export const LOG_CLASSES = ["change", "session"] as const;
 type LogClass = (typeof LOG_CLASSES)[number];
 const logClass = oneOf(...LOG_CLASSES);
+
+/** Who reads an event kind's entries: admins only, or the entry's subject user too. */
+export type EventAudience = "accounts" | "own";
+
+/** Go's account.EventKinds(), in its order, each with account.EventAudience. */
+export const EVENT_KINDS = [
+  { kind: "signed_in", audience: "own" },
+  { kind: "session_revoked", audience: "own" },
+  { kind: "user_sessions_revoked", audience: "own" },
+  { kind: "sessions_expired", audience: "own" },
+  { kind: "password_set", audience: "own" },
+  { kind: "password_changed", audience: "own" },
+  { kind: "password_removed", audience: "own" },
+  { kind: "passkey_added", audience: "own" },
+  { kind: "passkey_removed", audience: "own" },
+  { kind: "oidc_linked", audience: "own" },
+  { kind: "oidc_unlinked", audience: "own" },
+  { kind: "setup_token_issued", audience: "accounts" },
+  { kind: "key_minted", audience: "own" },
+  { kind: "key_revoked", audience: "own" },
+  { kind: "key_rotated", audience: "own" },
+  { kind: "stepped_up", audience: "own" },
+  { kind: "user_disabled", audience: "accounts" },
+  { kind: "user_enabled", audience: "accounts" },
+  { kind: "user_deleted", audience: "accounts" },
+  { kind: "role_changed", audience: "accounts" },
+  { kind: "user_renamed", audience: "accounts" },
+  { kind: "user_created", audience: "accounts" },
+  { kind: "invite_issued", audience: "accounts" },
+  { kind: "invite_revoked", audience: "accounts" },
+  { kind: "method_locked", audience: "accounts" },
+  { kind: "method_reenabled", audience: "accounts" },
+  { kind: "owner_set", audience: "accounts" },
+  { kind: "owner_removed", audience: "accounts" },
+  { kind: "sso_mode_changed", audience: "accounts" },
+  { kind: "temporary_password_withdrawn", audience: "accounts" },
+  { kind: "temporary_password_set", audience: "accounts" },
+  { kind: "temporary_password_used", audience: "own" },
+  { kind: "oidc_not_admitted", audience: "accounts" },
+  { kind: "role_synced", audience: "accounts" },
+  { kind: "totp_added", audience: "own" },
+  { kind: "totp_replaced", audience: "own" },
+  { kind: "totp_removed", audience: "own" },
+  { kind: "recovery_code_issued", audience: "own" },
+  { kind: "recovery_code_used", audience: "own" },
+  { kind: "recovery_code_replaced", audience: "own" },
+  { kind: "second_factor_failed", audience: "accounts" },
+  { kind: "second_factor_reset", audience: "accounts" },
+  { kind: "user_approved", audience: "accounts" },
+  { kind: "registration_expired", audience: "accounts" },
+] as const;
+
+/** Every library kind a security-log entry carries; an app's own kind has a dot and is outside the union. */
+export type EventKind = (typeof EVENT_KINDS)[number]["kind"];
+
+/** accesshttp.AuditKinds(), in its order: every kind Config.Audit receives from an auth route. */
+export const AUDIT_KINDS = [
+  "authState.failure",
+  "setup.failure",
+  "setup.rate_limited",
+  "setup.success",
+  "setup.pending",
+  "login.failure",
+  "login.rate_limited",
+  "login.success",
+  "login.pending",
+  "login.credential_set",
+  "authLoginSecondPasskeyBegin.failure",
+  "authLoginSecondPasskeyBegin.rate_limited",
+  "authLoginSetPasskeyBegin.failure",
+  "authLoginSetPasskeyBegin.rate_limited",
+  "authPendingTOTPBegin.failure",
+  "authPendingTOTPBegin.rate_limited",
+  "login.waiting",
+  "authPendingPasskeyBegin.failure",
+  "authPendingPasskeyBegin.rate_limited",
+  "authLoginPasskeyBegin.failure",
+  "authLoginPasskeyBegin.rate_limited",
+  "authLogout.failure",
+  "oidc.start.failure",
+  "oidc.start.rate_limited",
+  "authOIDCStartLink.failure",
+  "authOIDCStartStepUp.failure",
+  "authOIDCStartConfirm.failure",
+  "authOIDCStartConfirm.rate_limited",
+  "authOIDCStartRecover.failure",
+  "authOIDCStartRecover.rate_limited",
+  "oidc.invite.failure",
+  "oidc.invite.rate_limited",
+  "oidc.callback.failure",
+  "oidc.callback.rate_limited",
+  "oidc.callback.success",
+  "authOIDCPending.failure",
+  "authOIDCPending.rate_limited",
+  "oidc.create.failure",
+  "oidc.create.rate_limited",
+  "oidc.create.success",
+  "oidc.admin_link.failure",
+  "oidc.admin_link.rate_limited",
+  "oidc.admin_link.success",
+  "authOIDCLinkPending.failure",
+  "authOIDCUnlink.failure",
+  "invite.accept.failure",
+  "invite.accept.rate_limited",
+  "invite.accept.success",
+  "invite.accept.pending",
+  "register.failure",
+  "register.rate_limited",
+  "register.success",
+  "register.pending",
+  "register.waiting",
+  "authMe.failure",
+  "authProfile.failure",
+  "stepup.failure",
+  "stepup.rate_limited",
+  "stepup.success",
+  "authStepUpPasskeyBegin.failure",
+  "authStepUpPasskeyBegin.rate_limited",
+  "password.set.failure",
+  "password.set.rate_limited",
+  "password.remove.failure",
+  "password.remove.rate_limited",
+  "authTOTPBegin.failure",
+  "authTOTPBegin.rate_limited",
+  "authTOTPFinish.failure",
+  "authTOTPFinish.rate_limited",
+  "authRecoveryCodeRegenerate.failure",
+  "authRecoveryCodeRegenerate.rate_limited",
+  "authTOTPRemove.failure",
+  "authTOTPRemove.rate_limited",
+  "authPasskeys.failure",
+  "authPasskeyRegisterBegin.failure",
+  "authPasskeyRegisterBegin.rate_limited",
+  "authPasskeyRegisterFinish.failure",
+  "authPasskeyRename.failure",
+  "authPasskeyRemove.failure",
+  "authPasskeyRemove.rate_limited",
+  "authWebAuthnSignals.failure",
+  "authSessions.failure",
+  "authSessionRename.failure",
+  "authSessionRevoke.failure",
+  "authSessionsRevokeOthers.failure",
+  "authKeys.failure",
+  "authKeyCreate.failure",
+  "authKeyRename.failure",
+  "authKeyRotate.failure",
+  "authKeyRevoke.failure",
+  "authAdminUsers.failure",
+  "authAdminUserCreate.failure",
+  "authAdminUserUpdate.failure",
+  "authAdminOwner.failure",
+  "authAdminSSOReadiness.failure",
+  "authAdminSSOApply.failure",
+  "authAdminUserDelete.failure",
+  "authAdminOIDCUnlink.failure",
+  "authAdminInvite.failure",
+  "authAdminKeys.failure",
+  "authAdminKeyRevoke.failure",
+  "authAdminInviteRevoke.failure",
+  "authAdminTokens.failure",
+  "authAdminSecurityLog.failure",
+] as const;
 
 /** Who made a logged change, with the display data its commit snapshotted. */
 export interface LogActorView {
@@ -1092,7 +1236,8 @@ export interface LogEntryView {
   readonly at: string;
   readonly occurred_at: string;
   readonly class: LogClass;
-  readonly kind: string;
+  /** A library kind, or an app entry's own "<app>.<name>". */
+  readonly kind: EventKind | (string & {});
   readonly user_id?: number;
   readonly actor: LogActorView;
   readonly ip?: string;
@@ -1190,11 +1335,15 @@ export const CODES = [
   "auth_key_required",
   "auth_https_required",
   "auth_forbidden",
-  "auth_rate_limited",
+  "rate_limited",
   "auth_busy",
-  "auth_unavailable",
-  "auth_bad_request",
-  "auth_body_too_large",
+  "accounts_unavailable",
+  "auth_mixed_credentials",
+  "bad_body",
+  "invalid_body",
+  "bad_query",
+  "unsupported_media_type",
+  "body_too_large",
   "auth_username_invalid",
   "auth_username_taken",
   "auth_key_label_taken",
@@ -1208,7 +1357,6 @@ export const CODES = [
   "auth_setup_complete",
   "auth_setup_token_required",
   "auth_registration_closed",
-  "auth_registration_full",
   "auth_token_invalid",
   "auth_last_method",
   "auth_identity_taken",
@@ -1225,9 +1373,11 @@ export const CODES = [
   "auth_registration_failed",
   "auth_oidc_unavailable",
   "auth_oidc_failed",
+  "auth_oidc_state_lost",
   "auth_sso_only",
-  "auth_not_found",
-  "auth_method_not_allowed",
+  "not_found",
+  "method_not_allowed",
+  "internal_error",
 ] as const;
 
 /** Every code the server answers, as access.Codes() lists them. */
@@ -1257,6 +1407,7 @@ export const REASONS = [
   "body",
   "unknown_field",
   "token_in_query",
+  "full",
   "enrol_needs_known_device",
   "no_usable_method",
   "second_factor_proof_required",
@@ -1264,7 +1415,6 @@ export const REASONS = [
   "second_factor_held",
   "totp_needs_password",
   "enable_without_second_factor",
-  "mixed_credentials",
   "full_sign_in",
   "oidc_assurance",
   "oidc_multi_factor_unset",
@@ -1275,6 +1425,7 @@ export const REASONS = [
   "common",
   "breached",
   "is_temporary_password",
+  "unchanged",
   "out_of_band_only",
   "key_not_current",
   "key_retiring",
@@ -1314,10 +1465,6 @@ export const REASONS = [
   "log_range",
   "log_kind",
   "log_id",
-  "malformed",
-  "trailing_dot",
-  "empty_label",
-  "non_ascii",
   "no_origin",
   "insecure_scheme",
   "ip_host",
@@ -1327,21 +1474,28 @@ export const REASONS = [
 
 /**
  * Every fixed reason accesshttp answers, as accesshttp.Reasons() lists them. A reason with a
- * dynamic part (provider_error:<code>, a refused field or key name) is outside the union.
+ * dynamic part (provider_error:<code>) is outside the union.
  */
 export type AuthReason = (typeof REASONS)[number];
+
+/** The codes that mean the caller is no longer signed in: reactive's `authLostCodes` takes this list. */
+export const AUTH_LOST_CODES = [
+  "auth_required",
+  "auth_session_expired",
+  "auth_key_invalid",
+] as const satisfies readonly AuthCode[];
 
 const codeSet: ReadonlySet<string> = new Set(CODES);
 const reasonSet: ReadonlySet<string> = new Set(REASONS);
 
 // A server code is lifted only from a real error response; fetch's own codes carry status 0,
 // or a 2xx status for "decode", and must never read as a server's.
-function fromServer(e: ApiErr): boolean {
+function fromServer(e: AuthErr): boolean {
   return e.status >= 400 && e.status <= 599;
 }
 
 /** Returns undefined for a code outside the union, so a newer server code is never mistaken for a known one. */
-export function authCode(e: ApiErr): AuthCode | undefined {
+export function authCode(e: AuthErr): AuthCode | undefined {
   return fromServer(e) && e.code !== undefined ? knownCode(e.code) : undefined;
 }
 
@@ -1351,21 +1505,156 @@ export function knownCode(c: string): AuthCode | undefined {
 }
 
 /**
- * The error body's non-empty reason, known or not: what a caller tests for presence.
+ * The refusal's non-empty reason, known or not: what a caller tests for presence.
  * @internal
  */
-export function errorReason(e: ApiErr): string | undefined {
-  if (!fromServer(e) || !isRecord(e.body) || !Object.hasOwn(e.body, "reason")) {
-    return undefined;
-  }
-  const r = e.body["reason"];
-  return typeof r === "string" && r !== "" ? r : undefined;
+export function errorReason(e: AuthErr): string | undefined {
+  return fromServer(e) && e.reason !== undefined && e.reason !== "" ? e.reason : undefined;
 }
 
 /** Returns undefined for a reason outside the union, as authCode does for codes. */
-export function authReason(e: ApiErr): AuthReason | undefined {
+export function authReason(e: AuthErr): AuthReason | undefined {
   const r = errorReason(e);
   return r !== undefined && reasonSet.has(r) ? (r as AuthReason) : undefined;
+}
+
+/** What a refused field's range bounds count. */
+export type RangeUnit = "value" | "characters" | "bytes" | "items";
+
+const rangeUnits: ReadonlySet<string> = new Set<RangeUnit>([
+  "value",
+  "characters",
+  "bytes",
+  "items",
+]);
+
+/** The most refused fields one error body carries. */
+export const MAX_FIELDS = 100;
+
+/** The bounds a `range` field broke; an absent bound is none. */
+export interface RefusedRange {
+  readonly min?: number;
+  readonly max?: number;
+  readonly of: RangeUnit;
+}
+
+/** One refused member of a request: its path, the field code saying why and the text to show. */
+export interface RefusedField {
+  readonly path: string;
+  readonly code: string;
+  readonly message: string;
+  readonly range?: RefusedRange;
+}
+
+function hasOnly(v: Record<string, unknown>, keys: readonly string[]): boolean {
+  return Object.keys(v).every((k) => keys.includes(k));
+}
+
+function refusedRange(v: unknown): RefusedRange | null {
+  if (
+    !isRecord(v) ||
+    !hasOnly(v, ["min", "max", "of"]) ||
+    typeof v["of"] !== "string" ||
+    !rangeUnits.has(v["of"])
+  ) {
+    return null;
+  }
+  const bound = (b: unknown): b is number | undefined => b === undefined || Number.isSafeInteger(b);
+  const { min, max } = v;
+  if (!bound(min) || !bound(max) || (min !== undefined && max !== undefined && min > max)) {
+    return null;
+  }
+  return {
+    ...(min === undefined ? {} : { min }),
+    ...(max === undefined ? {} : { max }),
+    of: v["of"] as RangeUnit,
+  };
+}
+
+// errcode's Field.Valid grammar: a code of a-z, 0-9 and "_"; a path of member segments joined
+// by ".", each an ASCII letter then letters, digits and "_", each followed by any elements
+// "[...]" of 1 to 128 bytes of well-formed UTF-8 holding no "[", "]", "/" or control character.
+const FIELD_CODE = /^[a-z0-9_]+$/;
+const MEMBER = /^[A-Za-z][A-Za-z0-9_]*/;
+const MAX_ELEMENT_BYTES = 128;
+// eslint-disable-next-line no-control-regex -- the control characters are what it refuses
+const ELEMENT_REFUSED = /[[\]/\u0000-\u001f\u007f-\u009f]/;
+
+function validElement(el: string): boolean {
+  if (ELEMENT_REFUSED.test(el) || !el.isWellFormed()) {
+    return false;
+  }
+  const n = new TextEncoder().encode(el).length;
+  return n >= 1 && n <= MAX_ELEMENT_BYTES;
+}
+
+function validPath(p: string): boolean {
+  let i = 0;
+  for (;;) {
+    const m = MEMBER.exec(p.slice(i));
+    if (m === null) {
+      return false;
+    }
+    i += m[0].length;
+    while (p[i] === "[") {
+      const end = p.indexOf("]", i + 1);
+      if (end < 0 || !validElement(p.slice(i + 1, end))) {
+        return false;
+      }
+      i = end + 1;
+    }
+    if (i === p.length) {
+      return true;
+    }
+    if (p[i] !== ".") {
+      return false;
+    }
+    i++;
+  }
+}
+
+function refusedField(v: unknown): RefusedField | null {
+  if (!isRecord(v) || !hasOnly(v, ["path", "code", "message", "range"])) {
+    return null;
+  }
+  const { path, code, message } = v;
+  if (
+    typeof path !== "string" ||
+    !validPath(path) ||
+    typeof code !== "string" ||
+    !FIELD_CODE.test(code) ||
+    typeof message !== "string"
+  ) {
+    return null;
+  }
+  if (v["range"] === undefined) {
+    return { path, code, message };
+  }
+  if (code !== "range") {
+    return null;
+  }
+  const range = refusedRange(v["range"]);
+  return range === null ? null : { path, code, message, range };
+}
+
+/**
+ * The refused fields of an error body's `fields` member, in order. A body with none, or whose
+ * list is not one of at most MAX_FIELDS items errcode's `Field.Valid` accepts (a range only on a
+ * `range` code, its bounds in order), answers an empty list.
+ */
+export function refusedFields(body: unknown): readonly RefusedField[] {
+  if (!isRecord(body) || !Array.isArray(body["fields"]) || body["fields"].length > MAX_FIELDS) {
+    return [];
+  }
+  const out: RefusedField[] = [];
+  for (const item of body["fields"] as readonly unknown[]) {
+    const f = refusedField(item);
+    if (f === null) {
+      return [];
+    }
+    out.push(f);
+  }
+  return out;
 }
 
 /** The refusal a change of the SSO mode would answer: adminApplySSO answers exactly this. */

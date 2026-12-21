@@ -99,7 +99,7 @@ func TestPendingCreate(t *testing.T) {
 // refused identity answers auth_forbidden with not_admitted, ending its
 // attempt and clearing the pending cookie, claims that cannot decide the
 // Rules auth_oidc_failed with confirm_required, keeping it, and a link of a
-// provider no longer configured auth_not_found, clearing it.
+// provider no longer configured not_found, clearing it.
 func TestOIDCPendingRoutesCurrentRules(t *testing.T) {
 	// pendingUnder is an env under base, then before's Rules until shift
 	// and after's from it, holding alice, a browser with the pending

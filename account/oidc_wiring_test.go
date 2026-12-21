@@ -52,7 +52,7 @@ func TestOIDCUnavailable(t *testing.T) {
 				name string
 			}{
 				{name: "LinkPendingOIDC", call: func() error {
-					_, _, err := p.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(p.svc, pending))
+					_, _, err := p.svc.LinkPendingOIDC(ctx, localClient, pr, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(p.svc, pending))
 					return err
 				}},
 				{name: "SSOReadiness", call: func() error {
@@ -67,7 +67,7 @@ func TestOIDCUnavailable(t *testing.T) {
 			} {
 				unavailable(t, op.name, op.call)
 			}
-			me, err := p.svc.Me(ctx, pr)
+			me, err := p.svc.Me(ctx, localClient, pr)
 			if err != nil {
 				t.Fatalf("Me = %v", err)
 			}
@@ -143,7 +143,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 		name string
 	}{
 		{name: "password_sign_in", run: func() error { _, err := p.step1(ctx, localClient, "alice", goodPassword); return err }},
-		{name: "me", run: func() error { _, err := p.svc.Me(ctx, pr); return err }},
+		{name: "me", run: func() error { _, err := p.svc.Me(ctx, localClient, pr); return err }},
 		{name: "state", run: func() error { _, err := p.svc.State(ctx, localClient); return err }},
 		{name: "link_begin", run: func() error {
 			return begun(func(rec *httptest.ResponseRecorder) (string, error) {
@@ -185,7 +185,7 @@ func TestOIDCResolvedOncePerOperation(t *testing.T) {
 			return err
 		}},
 		{name: "link_pending", run: func() error {
-			issued, _, err := p.svc.LinkPendingOIDC(ctx, linker, httptest.NewRecorder(), pendingRequest(ctx, linkPending), account.AttemptOf(p.svc, linkPending))
+			issued, _, err := p.svc.LinkPendingOIDC(ctx, localClient, linker, httptest.NewRecorder(), pendingRequest(ctx, linkPending), account.AttemptOf(p.svc, linkPending))
 			if err != nil {
 				return err
 			}
@@ -372,7 +372,7 @@ func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	_, err := complete(t, f.svc, localClient, begun)
 	unset(t, "OIDCFinish of a flow begun with the claim set", err)
 	pending := anonymousPending(t, f.fixture)
-	_, _, err = f.svc.LinkPendingOIDC(ctx, pr, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(f.svc, pending))
+	_, _, err = f.svc.LinkPendingOIDC(ctx, localClient, pr, httptest.NewRecorder(), pendingRequest(ctx, pending), account.AttemptOf(f.svc, pending))
 	unset(t, "LinkPendingOIDC", err)
 	rd, err := f.svc.SSOReadiness(ctx, socket, account.SSOForLinked)
 	if err != nil {
@@ -383,7 +383,7 @@ func TestOIDCRefusedWhileClaimUnset(t *testing.T) {
 	if mode, stored, err := f.svc.SSO(ctx); err != nil || stored {
 		t.Errorf("SSO = %v, %t, %v; want the mode never set", mode, stored, err)
 	}
-	me, err := f.svc.Me(ctx, pr)
+	me, err := f.svc.Me(ctx, localClient, pr)
 	if err != nil {
 		t.Fatalf("Me = %v", err)
 	}

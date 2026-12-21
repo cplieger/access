@@ -72,7 +72,7 @@ func nameFields() []nameField {
 		{
 			name: "display_name", field: account.TextFieldDisplayName, limit: 128,
 			set: func(t *testing.T, w *nameWorld, text string) (int64, error) {
-				_, err := w.f.svc.UpdateProfile(t.Context(), w.pr, text)
+				_, err := w.f.svc.UpdateProfile(t.Context(), localClient, w.pr, text)
 				return 0, err
 			},
 			stored: func(t *testing.T, w *nameWorld, _ int64) (string, bool) {
@@ -161,8 +161,12 @@ func TestNamesFollowRFC8266(t *testing.T) {
 					before, _ := f.stored(t, w, w.key.ID)
 					id, err := f.set(t, w, tc.in)
 					if tc.reason != "" {
+						want := account.TextError{Field: f.field, Reason: tc.reason}
+						if tc.reason == account.ReasonTooLong {
+							want.MaxRunes = f.limit
+						}
 						te, ok := errors.AsType[*account.TextError](err)
-						if !ok || *te != (account.TextError{Field: f.field, Reason: tc.reason}) {
+						if !ok || *te != want {
 							t.Fatalf("set(%q) = %v, want TextError{%s, %s}", tc.in, err, f.field, tc.reason)
 						}
 						if after, _ := f.stored(t, w, w.key.ID); after != before {
@@ -236,7 +240,7 @@ func TestGuardStoredNamesReadBackAsStored(t *testing.T) {
 	}
 	key := seedKey(t, w.f.mem, w.u.ID, legacy, time.Time{})
 
-	me, err := w.f.svc.Me(ctx, w.pr)
+	me, err := w.f.svc.Me(ctx, localClient, w.pr)
 	if err != nil || me.User.DisplayName != legacy {
 		t.Errorf("Me = %q, %v; want the display name %q", me.User.DisplayName, err, legacy)
 	}

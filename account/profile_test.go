@@ -24,11 +24,11 @@ func TestUpdateProfileViewReadRollsBack(t *testing.T) {
 	}})
 	u := mustUser(t, f.mem, "alice", access.RoleUser)
 	pr := f.sessionPrincipal(t, u, time.Now())
-	if _, err := f.svc.UpdateProfile(t.Context(), pr, "Before"); err != nil {
+	if _, err := f.svc.UpdateProfile(t.Context(), localClient, pr, "Before"); err != nil {
 		t.Fatalf("UpdateProfile = %v", err)
 	}
 	armed.Store(true)
-	_, err := f.svc.UpdateProfile(t.Context(), pr, "After")
+	_, err := f.svc.UpdateProfile(t.Context(), localClient, pr, "After")
 	armed.Store(false)
 	if !errors.Is(err, access.ErrAuthBackend) || !errors.Is(err, errFault) {
 		t.Fatalf("UpdateProfile with the view read failing = %v, want ErrAuthBackend wrapping the fault", err)

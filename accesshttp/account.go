@@ -19,29 +19,32 @@ type accountAPI interface {
 	AdminScope() string
 	ManageUsersScope() string
 	CreateKeysScope() string
+	OwnerCodes() []access.Code
 	RequireRecentAuth(p access.Principal) error
 	RequireRecentFullAuth(p access.Principal) error
 	RequireKeyScope(p access.Principal, scope string) error
 	RequireKeyPermission(p access.Principal, scope string) error
 
 	State(ctx context.Context, c account.Client) (account.State, error)
+	MethodReadiness(ctx context.Context) ([]account.MethodReady, error)
+	RelyingParty(ctx context.Context, c account.Client) (account.RelyingParty, bool, error)
 	SetupWithPassword(ctx context.Context, c account.Client, in account.SetupPassword) (account.LoginResult, error)
 	PasswordLogin(ctx context.Context, c account.Client, in account.Credentials) (account.LoginResult, error)
 	SignInWithCode(ctx context.Context, c account.Client, ticket access.Secret, code string) (account.LoginResult, error)
-	SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error)
+	SecondFactorPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)
 	SecondFactorPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.LoginResult, error)
 	SignInWithRecoveryCode(ctx context.Context, c account.Client, ticket access.Secret, code string) (account.LoginResult, error)
 	PendingTOTPBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingTOTP, error)
 	PendingTOTPFinish(ctx context.Context, c account.Client, ticket access.Secret, code string) (account.EnrolmentResult, error)
-	PendingPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error)
+	PendingPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)
 	PendingPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.EnrolmentResult, error)
 	RegisterPassword(ctx context.Context, c account.Client, in account.Registration) (account.RegistrationResult, error)
 	RegisterPasskeyBegin(ctx context.Context, c account.Client, in account.RegistrationPasskey) (account.PendingCeremony, error)
 	RegisterPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.EnrolmentResult, error)
 	SetCredentialPassword(ctx context.Context, c account.Client, ticket, password access.Secret) (account.LoginResult, error)
-	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret, origin access.Origin) (account.PendingCeremony, error)
+	SetCredentialPasskeyBegin(ctx context.Context, c account.Client, ticket access.Secret) (account.PendingCeremony, error)
 	SetCredentialPasskeyFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.CredentialSet, error)
-	PasskeyLoginBegin(ctx context.Context, c account.Client, origin access.Origin) (account.PendingCeremony, error)
+	PasskeyLoginBegin(ctx context.Context, c account.Client) (account.PendingCeremony, error)
 	PasskeyLoginFinish(ctx context.Context, c account.Client, ceremonyID string, body io.Reader) (account.SignedIn, error)
 	OIDCStart(c account.Client, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
 	OIDCStartLink(c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, redirect string) (string, error)
@@ -51,7 +54,7 @@ type accountAPI interface {
 	OIDCFinish(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, cb access.OIDCCallback) (account.OIDCOutcome, string, error)
 	PendingOIDC(c account.Client, r *http.Request) (account.PendingLinkView, error)
 	EndPendingOIDC(w http.ResponseWriter)
-	LinkPendingOIDC(ctx context.Context, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error)
+	LinkPendingOIDC(ctx context.Context, c account.Client, p access.Principal, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt) (account.Issued, account.Me, error)
 	UnlinkOIDC(ctx context.Context, p access.Principal) error
 	CreatePendingOIDC(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt, username string) (account.SignedIn, error)
 	LinkPendingOIDCByAdmin(ctx context.Context, c account.Client, w http.ResponseWriter, r *http.Request, attempt account.PendingAttempt, username string, secret access.Secret) (account.SignedIn, error)
@@ -62,19 +65,19 @@ type accountAPI interface {
 	StepUpCode(ctx context.Context, c account.Client, p access.Principal, code string) (account.Issued, error)
 	BeginTOTP(ctx context.Context, p access.Principal) (account.TOTPEnrolment, error)
 	FinishTOTP(ctx context.Context, c account.Client, p access.Principal, in account.TOTPFinish) (account.Enrolled, error)
-	RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) error
+	RemoveTOTP(ctx context.Context, c account.Client, p access.Principal, rm account.Removal) error
 	SetPassword(ctx context.Context, c account.Client, p access.Principal, current, password access.Secret) (account.PasswordSet, error)
 	RegenerateRecoveryCode(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (access.Secret, error)
 	RemovePassword(ctx context.Context, c account.Client, p access.Principal, current access.Secret) (account.Issued, error)
-	Me(ctx context.Context, p access.Principal) (account.Me, error)
-	UpdateProfile(ctx context.Context, p access.Principal, displayName string) (account.Me, error)
-	StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (account.PendingCeremony, error)
+	Me(ctx context.Context, c account.Client, p access.Principal) (account.Me, error)
+	UpdateProfile(ctx context.Context, c account.Client, p access.Principal, displayName string) (account.Me, error)
+	StepUpPasskeyBegin(ctx context.Context, c account.Client, p access.Principal) (account.PendingCeremony, error)
 	StepUpPasskeyFinish(ctx context.Context, c account.Client, p access.Principal, ceremonyID string, body io.Reader) (account.Issued, error)
 	Passkeys(ctx context.Context, p access.Principal) ([]account.Passkey, error)
-	PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, origin access.Origin, proof account.SecondFactorProof) (account.PendingCeremony, error)
+	PasskeyRegisterBegin(ctx context.Context, c account.Client, p access.Principal, proof account.SecondFactorProof) (account.PendingCeremony, error)
 	PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (account.Registered, error)
 	RenamePasskey(ctx context.Context, p access.Principal, id int64, name string) error
-	RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, proof account.SecondFactorProof) error
+	RemovePasskey(ctx context.Context, c account.Client, p access.Principal, id int64, rm account.Removal) error
 	WebAuthnSignals(ctx context.Context, p access.Principal) (json.RawMessage, error)
 	Sessions(ctx context.Context, p access.Principal) ([]access.Session, error)
 	RenameSession(ctx context.Context, p access.Principal, in account.SessionLabel) error
@@ -94,6 +97,7 @@ type accountAPI interface {
 	SSOReadiness(ctx context.Context, a account.Actor, mode account.SSOMode) (account.Readiness, error)
 	ApplySSO(ctx context.Context, a account.Actor, mode account.SSOMode) error
 	CreateInvite(ctx context.Context, p access.Principal, in account.NewUser, ttl time.Duration) (account.IssuedToken, error)
+	RevokeInvite(ctx context.Context, p access.Principal, id string) error
 	AllAPIKeys(ctx context.Context, a account.Actor) ([]account.ListedKey, error)
 	RevokeAnyAPIKey(ctx context.Context, a account.Actor, id int64) error
 	Tokens(ctx context.Context, p access.Principal) ([]account.ListedToken, error)

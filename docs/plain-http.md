@@ -28,7 +28,7 @@ Set `Rules.HTTPSOrigin` to the address you want a plain visitor sent to, and lis
 - `https_required` lists what HTTPS would add, from `password`, `setup`, `passkeys` and `oidc` in that order: only a method the app offers, and `setup` only while setup is still required. It is `[]` on a secure request.
 - `https_origin` is `Rules.HTTPSOrigin` on a plain request when the app set one, so the screen can link to the HTTPS address. On the screen it is a link only ([Rules](configuration.md#rules)).
 
-A plain screen therefore shows no form: it says "This app needs HTTPS" and links to `https_origin` when present. `looksLikeTemporaryPassword` in [`@cplieger/access`](../web/README.md) lets a screen refuse to send a value it recognises as a temporary password ([Keeping it off plain HTTP](totp.md#keeping-it-off-plain-http)).
+A plain screen therefore shows no form: it says "This app needs HTTPS" and links to `https_origin` when present. The browser client [`@cplieger/access`](../web/README.md) sends no request from a page served over plain HTTP, `state()` included, since the app's transport may add a credential to it: there the screen shows the message without the link. `looksLikeTemporaryPassword` in [`@cplieger/access`](../web/README.md) lets a screen refuse to send a value it recognises as a temporary password ([Keeping it off plain HTTP](totp.md#keeping-it-off-plain-http)).
 
 ## Recent auth and the fresh sign-in
 

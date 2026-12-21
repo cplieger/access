@@ -66,7 +66,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
-		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient, p.origin)
+		pc, err := p.svc.PasskeyLoginBegin(t.Context(), localClient)
 		if err != nil {
 			t.Fatalf("PasskeyLoginBegin: %v", err)
 		}
@@ -96,7 +96,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		dev := accesstest.NewPasskeyDevice(t)
 		pk := p.enrol(t, u, dev)
 		pr, _ := p.signedInVia(t, u, access.MethodPassword)
-		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), pr, p.origin)
+		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin: %v", err)
 		}
@@ -123,7 +123,7 @@ func TestPasskeyCredentialLiveAtCommit(t *testing.T) {
 		before := len(sessionsOf(t, f.mem, u.ID))
 		out, err := f.step1(t.Context(), clientAt(1), "alice", goodPassword)
 		ticket := pending(t, out, err, account.NextSecondFactor, access.MethodPasskey, access.MethodRecoveryCode).Ticket
-		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket, f.origin)
+		pc, err := f.svc.SecondFactorPasskeyBegin(t.Context(), clientAt(1), ticket)
 		if err != nil {
 			t.Fatalf("SecondFactorPasskeyBegin: %v", err)
 		}
@@ -186,7 +186,7 @@ func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 	secret := enrolTOTP(t, f, setup)
 	fu.totp = secret
 	fu.pr, _ = f.signedInVia(t, fu.u, access.MethodPassword)
-	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, account.ProofCode(codeAt(secret, f.nextStep())))
+	pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, account.ProofCode(codeAt(secret, f.nextStep())))
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -195,7 +195,7 @@ func newFactorUser(t *testing.T, f *sfFixture) *factorUser {
 		t.Fatalf("PasskeyRegisterFinish: %v", err)
 	}
 	fu.pk, fu.pr = reg.Passkey.Credential, f.principal(t, reg.Issued.Token)
-	step, err := f.svc.StepUpPasskeyBegin(t.Context(), fu.pr, f.origin)
+	step, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, fu.pr)
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
@@ -233,7 +233,8 @@ func (fu *factorUser) signCount(t *testing.T, s account.Store) uint32 {
 // counter update committing with it.
 func TestFactorWritesRecheckAuthority(t *testing.T) {
 	// NIST SP 800-63B-4 §4.1.2.1: binding an additional authenticator needs
-	// authentication at the highest level the account holds.
+	// authentication at the lower of the account's highest level and the
+	// level the new authenticator serves.
 	// WebAuthn Level 3 §7.2: the assertion updates its credential record.
 	t.Parallel()
 	t.Run("add_after_a_new_factor", func(t *testing.T) {
@@ -241,7 +242,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		f := newSF(t, account.Rules{}, pwOptions{})
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.SecondFactorProof{})
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin with no factor held: %v", err)
 		}
@@ -260,7 +261,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "alice", goodPassword)
 		pr, _ := f.signedInVia(t, u, access.MethodPassword)
 		secret := enrolTOTP(t, f, pr)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, f.origin, account.ProofCode(codeAt(secret, f.nextStep())))
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), pr, account.ProofCode(codeAt(secret, f.nextStep())))
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin with a code: %v", err)
 		}
@@ -275,14 +276,14 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		kept func(t *testing.T, f *sfFixture, fu *factorUser) bool
 	}{
 		{name: "remove_totp", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
-			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof())
+			return f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			_, held := totpRecord(t, f.mem, fu.u.ID)
 			return held
 		}},
 		{name: "remove_passkey", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
 			other := addPasskey(t, f.mem, fu.u, rpID)
-			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, fu.proof())
+			return f.svc.RemovePasskey(t.Context(), clientAt(1), fu.pr, other.ID, account.Removal{Proof: fu.proof()})
 		}, kept: func(t *testing.T, f *sfFixture, fu *factorUser) bool {
 			return len(passkeysOf(t, f.mem, fu.u.ID)) == 2
 		}},
@@ -294,7 +295,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 			return err == nil && found && rc.Hash.Equal(fu.recovery)
 		}},
 		{name: "add_passkey_begin", run: func(t *testing.T, f *sfFixture, fu *factorUser) error {
-			_, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, fu.proof())
+			_, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, fu.proof())
 			return err
 		}, kept: func(*testing.T, *sfFixture, *factorUser) bool { return true }},
 	}
@@ -355,7 +356,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 		t.Run("add_passkey_finish_"+e.name, func(t *testing.T) {
 			t.Parallel()
 			f, fu := factorFixture(t, nil)
-			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, f.origin, fu.proof())
+			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), clientAt(1), fu.pr, fu.proof())
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin: %v", err)
 			}
@@ -366,6 +367,34 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 			}
 			if n := len(passkeysOf(t, f.mem, fu.u.ID)); n != 1 {
 				t.Errorf("%d passkeys stored after the refused add, want 1", n)
+			}
+		})
+	}
+	// The proof's passkey rule is asked in the deciding write, for the user
+	// that write reads: the user becomes an admin as that write starts.
+	for _, op := range ops {
+		t.Run(op.name+"_passkey_refused_for_the_user_the_write_reads", func(t *testing.T) {
+			t.Parallel()
+			fs := newFaultStore()
+			f, fu := factorFixture(t, fs)
+			count := fu.signCount(t, f.mem)
+			f.set(account.Rules{MethodUsable: refuseAdminPasskeys})
+			fs.onUpdate(func(ctx context.Context, _ int) {
+				fs.onUpdate(nil)
+				admin := storedUser(t, fs.mem, fu.u.ID)
+				admin.Role = access.RoleAdmin
+				if err := fs.mem.UpdateUser(ctx, admin); err != nil {
+					t.Errorf("UpdateUser: %v", err)
+				}
+			})
+			if err := op.run(t, f, fu); !errors.Is(err, account.ErrPasskeysUnavailable) || errors.Is(err, access.ErrAuthBackend) {
+				t.Errorf("%s with the user made an admin as its write starts = %v, want ErrPasskeysUnavailable", op.name, err)
+			}
+			if !op.kept(t, f, fu) {
+				t.Errorf("%s committed for a user the rules refuse the passkey", op.name)
+			}
+			if got := fu.signCount(t, f.mem); got != count {
+				t.Errorf("the proof's sign count is %d after the refused write, want %d", got, count)
 			}
 		})
 	}
@@ -381,7 +410,7 @@ func TestFactorWritesRecheckAuthority(t *testing.T) {
 				}
 			})
 		})
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof()); !errors.Is(err, access.ErrUnknownCredential) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()}); !errors.Is(err, access.ErrUnknownCredential) {
 			t.Errorf("a removal whose proof's passkey was removed after its verification = %v, want access.ErrUnknownCredential", err)
 		}
 		if _, held := totpRecord(t, f.mem, fu.u.ID); !held {
@@ -428,7 +457,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 		u := passwordUser(t, p.mem, p.hasher, "alice", goodPassword)
 		a, _ := p.signedInVia(t, u, access.MethodPassword)
 		b, _ := p.signedInVia(t, u, access.MethodPassword)
-		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, a, p.origin, account.SecondFactorProof{})
+		pc, err := p.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin: %v", err)
 		}
@@ -451,7 +480,7 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 		p.enrol(t, u, dev)
 		a, _ := p.signedInVia(t, u, access.MethodPassword)
 		b, _ := p.signedInVia(t, u, access.MethodPassword)
-		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), a, p.origin)
+		pc, err := p.svc.StepUpPasskeyBegin(t.Context(), localClient, a)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin: %v", err)
 		}
@@ -476,10 +505,10 @@ func TestWrongSessionFinishSpends(t *testing.T) {
 		t.Parallel()
 		f, fu := factorFixture(t, nil)
 		b, _ := f.signedInVia(t, fu.u, access.MethodPassword)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, fu.proof()); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, account.Removal{Proof: fu.proof()}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("A's step-up sent as B's proof = %v, want access.ErrCeremonyInvalid", err)
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, fu.proof()); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), fu.pr, account.Removal{Proof: fu.proof()}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("A's step-up sent as A's proof after B's attempt = %v, want access.ErrCeremonyInvalid: the ceremony is spent", err)
 		}
 		if _, held := totpRecord(t, f.mem, fu.u.ID); !held {

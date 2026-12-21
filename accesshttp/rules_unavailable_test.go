@@ -11,7 +11,7 @@ import (
 )
 
 // OWASP Secure Coding Practices, "fail securely": a reload that publishes
-// invalid Rules makes the routes that read them answer auth_unavailable
+// invalid Rules makes the routes that read them answer accounts_unavailable
 // until a valid value is published.
 func TestInvalidRulesUnavailableMounted(t *testing.T) {
 	t.Parallel()
@@ -28,15 +28,15 @@ func TestInvalidRulesUnavailableMounted(t *testing.T) {
 	}
 	invalid.Store(true)
 	before := len(e.errs.all())
-	if got := state(); got != access.NewError(access.CodeUnavailable, "", nil).Status {
-		t.Errorf("authState under invalid Rules = %d, want auth_unavailable's status", got)
+	if got := state(); got != access.NewError(access.CodeAccountsUnavailable, "", nil).Status {
+		t.Errorf("authState under invalid Rules = %d, want accounts_unavailable's status", got)
 	}
-	if got := login(); got != access.NewError(access.CodeUnavailable, "", nil).Status {
-		t.Errorf("authLoginPassword under invalid Rules = %d, want auth_unavailable's status", got)
+	if got := login(); got != access.NewError(access.CodeAccountsUnavailable, "", nil).Status {
+		t.Errorf("authLoginPassword under invalid Rules = %d, want accounts_unavailable's status", got)
 	}
 	errs := e.errs.all()[before:]
-	if len(errs) != 2 || errs[0].Code != access.CodeUnavailable || errs[1].Code != access.CodeUnavailable {
-		t.Errorf("errors written %+v, want auth_unavailable twice", errs)
+	if len(errs) != 2 || errs[0].Code != access.CodeAccountsUnavailable || errs[1].Code != access.CodeAccountsUnavailable {
+		t.Errorf("errors written %+v, want accounts_unavailable twice", errs)
 	}
 	invalid.Store(false)
 	if got := state(); got != http.StatusOK {

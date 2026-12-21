@@ -4,13 +4,13 @@ import (
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/cplieger/access"
 )
 
-// The response JSON's refusals (WebAuthn §5.1).
+// The response JSON's refusals (WebAuthn §5.1). Each is the whole error:
+// a parser's text quotes the bytes it refused, which can carry a secret.
 var (
 	errResponseJSON   = errors.New("access/webauthn: the response is not a well-formed credential JSON")
 	errCredentialType = errors.New("access/webauthn: the credential type is not public-key")
@@ -97,8 +97,8 @@ func parseRegistrationResponse(body []byte) (*registrationResponse, error) {
 			Transports        []string  `json:"transports"`
 		} `json:"response"`
 	}
-	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, fmt.Errorf("%w: %w", errResponseJSON, err)
+	if json.Unmarshal(body, &r) != nil {
+		return nil, errResponseJSON
 	}
 	rawID, err := r.Head.credentialID()
 	if err != nil {
@@ -127,8 +127,8 @@ func parseAssertionResponse(body []byte) (*assertionResponse, error) {
 			Signature         base64URL `json:"signature"`
 		} `json:"response"`
 	}
-	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, fmt.Errorf("%w: %w", errResponseJSON, err)
+	if json.Unmarshal(body, &r) != nil {
+		return nil, errResponseJSON
 	}
 	rawID, err := r.Head.credentialID()
 	if err != nil {

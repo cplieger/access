@@ -83,7 +83,8 @@ type State struct {
 	// registration.
 	Registration RegistrationMode
 	// PasswordLogin and Passkeys are each offered and admitted over the
-	// request's transport.
+	// request's transport; Passkeys also only when the request's page is an
+	// origin the relying party accepts.
 	SetupRequired, PasswordLogin, Passkeys bool
 	// Secure is the request's Client.Secure.
 	Secure bool
@@ -102,10 +103,10 @@ const (
 	HTTPSOIDC     HTTPSFeature = "oidc"
 )
 
-// PendingCeremony is a begun WebAuthn ceremony, held by the service until
-// its finish call takes it.
+// PendingCeremony is a begun WebAuthn ceremony: a sign-in's is sealed into
+// its ID, and the service holds any other one until its finish takes it.
 type PendingCeremony struct {
-	ID string // 256-bit random hex; the X-Auth-Ceremony value
+	ID string // opaque unpadded base64url, the X-Auth-Ceremony value: a sign-in's ceremony sealed, any other's 256 random bits in hex
 	// Options is the dictionary the browser's parse*OptionsFromJSON reads
 	// (WebAuthn L3 §5.1.8, §5.1.9): PublicKeyCredentialCreationOptionsJSON
 	// for a registration, PublicKeyCredentialRequestOptionsJSON for a sign-in
@@ -203,6 +204,7 @@ type RotatedKey struct {
 type IssuedToken struct {
 	ExpiresAt time.Time // the stored expiry, capped at an issuing key's
 	Plaintext access.Secret
+	ID        string // the token's ID, which RevokeInvite takes
 }
 
 // MethodLock is a method locked by the failure cap, per trust context.
@@ -213,22 +215,28 @@ type MethodLock struct {
 
 // Methods is what a user can sign in with.
 type Methods struct {
-	TOTP              TOTPState
-	Locks             []MethodLock // locked methods only
-	PasskeyCount      int          // the passkeys held; 0 while Config.Passkeys is unwired
-	HasPassword       bool
-	OIDCLinked        bool
-	OIDCAvailable     bool
+	TOTP  TOTPState
+	Locks []MethodLock // locked methods only
+	// StepUp is every method the user can step a session up with now, by
+	// each step-up operation's own checks, in this order: the password
+	// (held, no second factor held, password sign-in on), a passkey under
+	// the relying party's current ID from a page origin it accepts, a linked
+	// identity while single sign-on is on, and a usable code; all but single
+	// sign-on only while the SSO mode leaves local methods live. Never nil.
+	StepUp        []access.Method
+	PasskeyCount  int // the passkeys held; 0 while Config.Passkeys is unwired
+	HasPassword   bool
+	OIDCLinked    bool
+	OIDCAvailable bool
+	// PasskeysAvailable is passkeys on and the request's page origin one the
+	// relying party accepts, the check every passkey begin makes, as
+	// State.Passkeys: a passkey registration begun from that page starts.
 	PasskeysAvailable bool
 	PasswordLogin     bool // !Rules.DisablePasswordLogin
 	RecoveryCode      bool // a recovery code is stored
 	// SecondFactorHeld is secondFactorHeld: adding or removing a passkey
 	// needs a current second factor while it is true.
 	SecondFactorHeld bool
-	// PasswordStepUp is whether step-up may offer the password: the user
-	// holds one, no second factor is held, and neither DisablePasswordLogin
-	// nor the stored SSO mode refuses it.
-	PasswordStepUp bool
 }
 
 // TOTPState is a user's TOTP record as their own view reads it.

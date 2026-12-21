@@ -3,11 +3,68 @@ package accesshttp
 import (
 	"cmp"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/failreason"
 )
+
+// The suffixes of an access.AuditEvent kind, after the route's audit name.
+const (
+	AuditFailure       = "failure"
+	AuditRateLimited   = "rate_limited"
+	AuditSuccess       = "success"
+	AuditPending       = "pending"
+	AuditCredentialSet = "credential_set" //nolint:gosec // G101: an event name, not a credential
+	AuditWaiting       = "waiting"
+)
+
+// AuditKinds returns every access.AuditEvent kind a route can send, each
+// once, in route order: the route's audit name, then a suffix its answer
+// type admits. A refusal is failure, or rate_limited on a route that can
+// answer it; a .well-known route sends none.
+func AuditKinds() []string {
+	var kinds []string
+	for i := range specs {
+		s := &specs[i]
+		if s.wellKnown {
+			continue
+		}
+		for _, suffix := range s.auditSuffixes() {
+			if k := cmp.Or(s.audit, s.name) + "." + suffix; !slices.Contains(kinds, k) {
+				kinds = append(kinds, k)
+			}
+		}
+	}
+	return kinds
+}
+
+// auditSuffixes is every suffix s's events can carry.
+func (s *routeSpec) auditSuffixes() []string {
+	out := []string{AuditFailure}
+	if slices.ContainsFunc(s.answers(s.class), func(a answer) bool { return a.code == access.CodeRateLimited }) {
+		out = append(out, AuditRateLimited)
+	}
+	switch s.response {
+	case typeOf[SignInOutcome](), typeOf[RegistrationOutcome]():
+		out = append(out, AuditSuccess, AuditPending)
+	case typeOf[EnrolmentOutcome](), typeOf[SignedInResponse]():
+		out = append(out, AuditSuccess)
+	}
+	if s.audit == auditStepUp || s.name == routeOIDCCallback {
+		out = append(out, AuditSuccess)
+	}
+	// Only a sign-in replaces a temporary password; an enrolment or a
+	// registration can leave the account waiting for approval.
+	if s.audit == auditLogin && (s.response == typeOf[SignInOutcome]() || s.response == typeOf[EnrolmentOutcome]()) {
+		out = append(out, AuditCredentialSet)
+	}
+	if s.response == typeOf[RegistrationOutcome]() || s.response == typeOf[EnrolmentOutcome]() {
+		out = append(out, AuditWaiting)
+	}
+	return out
+}
 
 // emit prefixes the event's kind with the route's audit prefix, or its
 // name where it has none, fills its address from the request's Client and
@@ -28,9 +85,9 @@ func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // huge
 // code without the prefix. A refused credential leaves no principal, so its
 // method and key ID come from the *access.InvalidCredentialError.
 func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:gocritic // hugeParam: the answer just mapped
-	kind := "failure"
+	kind := AuditFailure
 	if e.Code == access.CodeRateLimited {
-		kind = "rate_limited"
+		kind = AuditRateLimited
 	}
 	reason := failreason.Of(err)
 	if reason == "" {
@@ -49,7 +106,7 @@ func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:go
 // auditSuccess emits a sign-in or a step-up that account committed; u,
 // when known, names the user.
 func (h *Handler) auditSuccess(c *call, u *access.User, s access.Session) { //nolint:gocritic // hugeParam: account's committed session, read once
-	e := access.AuditEvent{Kind: "success", Success: true, SessionID: s.ID, UserID: s.UserID, Method: s.AuthMethod}
+	e := access.AuditEvent{Kind: AuditSuccess, Success: true, SessionID: s.ID, UserID: s.UserID, Method: s.AuthMethod}
 	if u != nil {
 		e.Username = u.Username
 	}
@@ -59,7 +116,7 @@ func (h *Handler) auditSuccess(c *call, u *access.User, s access.Session) { //no
 // auditWaiting reports an account a registration created that waits for
 // approval, signed in nowhere.
 func (h *Handler) auditWaiting(c *call, u *access.User) {
-	h.emit(c, access.AuditEvent{Kind: "waiting", Username: u.Username, UserID: u.ID})
+	h.emit(c, access.AuditEvent{Kind: AuditWaiting, Username: u.Username, UserID: u.ID})
 }
 
 func principalUser(p access.Principal) int64 { //nolint:gocritic // hugeParam: the Principal Authenticate returned

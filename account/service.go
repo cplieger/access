@@ -29,7 +29,7 @@ type Service struct {
 	store   Store
 	policy  Policy
 	authn   *access.Authenticator
-	hasher  hashing
+	hashes  hashShares
 	limiter *ratelimit.Limiter
 	// passkeys and oidc are Config.Passkeys and Config.OIDC, each resolved
 	// once per operation; commitRules resolves oidc again inside a write.
@@ -44,16 +44,26 @@ type Service struct {
 	log           *slog.Logger
 	clock         func() time.Time
 	pending       *pendingCache
+	logins        loginCeremonies
+	ready         *readiness // each sign-in method's last observed readiness
 	// names orders the verifiers of one account's temporary password: at
-	// most one holds a canonical username's lock, from admission through
-	// its success Update.
+	// most one holds the account's lock, keyed by its failure-record name
+	// (the user's ID, or a typed name no user holds), from admission
+	// through its success Update.
 	names *keylock.Set[string]
-	// allowance bounds the untrusted counted password attempts between two
+	// steps orders the steps of one pending sign-in: a step holds its
+	// ticket's lock from its read of the ticket until its answer is settled
+	// in the cache.
+	steps *keylock.Set[string]
+	// allowance bounds the untrusted counted attempts between two
 	// failure-record prunes.
 	allowance *allowance
-	cancel    context.CancelFunc
-	done      chan struct{}
-	hooks     testHooks
+	// unverifiable holds the unverifiableKey of every ERROR
+	// reportUnverifiable logged.
+	unverifiable sync.Map
+	cancel       context.CancelFunc
+	done         chan struct{}
+	hooks        testHooks
 	// failureKey is Config.FailureKey, masked; it is revealed only to build
 	// each failure-record HMAC, so no field holds the key or a keyed HMAC.
 	failureKey access.Secret
@@ -61,6 +71,7 @@ type Service struct {
 	usersScope string
 	keysScope  string
 	totp       TOTPConfig
+	firstOwner FirstOwner
 	// applied is the session policy the store records, as the last
 	// committed apply wrote or read it.
 	applied atomic.Pointer[SessionPolicy]
@@ -83,7 +94,7 @@ type Service struct {
 
 // testHooks are set only from export_test.go; every nil hook is skipped.
 type testHooks struct {
-	// wrapHasher wraps Config.Hasher, to count its derivations.
+	// wrapHasher wraps Config.Hasher, to count or stall its reservations.
 	wrapHasher func(hashing) hashing
 	// betweenSessionCalls runs on the sweep goroutine after a full
 	// CleanupExpiredSessions call's events are dispatched, before the next.
@@ -97,11 +108,13 @@ type testHooks struct {
 	beforeVerify func(ctx context.Context)
 	// afterVerify runs once Verify returned true, before the rehash.
 	afterVerify func(ctx context.Context)
-	// nameLockWait runs before a verifier waits on canonical's name lock.
-	nameLockWait func(ctx context.Context, canonical string)
-	// codeCounted runs after a code's count Update committed, before its
-	// success Update.
+	// nameLockWait runs before a verifier waits on the account lock key.
+	nameLockWait func(ctx context.Context, key string)
+	// codeCounted runs once a code's count Update returned, whether it
+	// stored a count or not, before its success Update.
 	codeCounted func(ctx context.Context)
+	// stepLockWait runs before a step waits on its ticket's lock.
+	stepLockWait func(ctx context.Context)
 }
 
 // New refuses a nil collaborator, a FailureKey that is not 32 bytes, a
@@ -109,8 +122,9 @@ type testHooks struct {
 // 6750 scope-token or equals another, a SameSite=Strict session cookie
 // beside a wired OIDC, a negative CleanupInterval, MaxPending or Log* field
 // and a Rules() value checkRules refuses, each naming its field. It trims
-// the security log, sweeps the failure records and applies the session
-// policy, returning any one's store error, then sweeps until Shutdown.
+// the security log, moves the failure records to their user-ID names once
+// (moveFailureKeys), sweeps the failure records and applies the session
+// policy, returning any one's error, then sweeps until Shutdown.
 func New(ctx context.Context, cfg Config) (*Service, error) { //nolint:gocritic // hugeParam: a construction input, read once
 	return newService(ctx, cfg, testHooks{})
 }
@@ -123,7 +137,7 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		store:         cfg.Store,
 		policy:        cfg.Policy,
 		authn:         cfg.Authenticator,
-		hasher:        hasherOf{cfg.Hasher},
+		hashes:        hashShares{hasherOf{cfg.Hasher}},
 		limiter:       cfg.Limiter,
 		passkeys:      cfg.Passkeys,
 		oidc:          cfg.OIDC,
@@ -145,11 +159,13 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 		done:          make(chan struct{}),
 		allowance:     newAllowance(),
 		names:         keylock.New(strings.Compare),
+		steps:         keylock.New(strings.Compare),
 		singleUser:    cfg.Policy.SingleUser(),
 		totp:          cfg.TOTP,
+		firstOwner:    cfg.FirstOwner,
 	}
 	if hooks.wrapHasher != nil {
-		s.hasher = hooks.wrapHasher(s.hasher)
+		s.hashes.h = hooks.wrapHasher(s.hashes.h)
 	}
 	if s.interval == 0 {
 		s.interval = defaultCleanupInterval
@@ -169,10 +185,19 @@ func newService(ctx context.Context, cfg Config, hooks testHooks) (*Service, err
 	if err := s.drainLog(ctx); err != nil {
 		return nil, err
 	}
+	if err := s.moveFailureKeys(ctx); err != nil {
+		return nil, err
+	}
 	if err := s.sweepFailures(ctx); err != nil {
 		return nil, err
 	}
 	if err := s.checkStoredMode(ctx); err != nil {
+		return nil, err
+	}
+	s.ready = &readiness{}
+	if _, err := s.ready.observe(s.now, func() ([]MethodReady, error) {
+		return s.methodStates(s.operationRules(rules.withDefaults())), nil
+	}); err != nil {
 		return nil, err
 	}
 	if err := s.markOwners(ctx, s.operationRules(rules.withDefaults())); err != nil {
@@ -247,7 +272,7 @@ func validateConfig(cfg Config) error { //nolint:gocritic // hugeParam: as New
 	if err := validateScopes(cfg.AdminScope, cfg.ManageUsersScope, cfg.CreateKeysScope); err != nil {
 		return err
 	}
-	if err := cfg.TOTP.validate(); err != nil {
+	if err := cmp.Or(cfg.TOTP.validate(), checkFirstOwner(cfg.FirstOwner)); err != nil {
 		return err
 	}
 	if cfg.PendingSealer != nil && cfg.PendingSealer.IsZero() {
@@ -362,7 +387,7 @@ func (s *Service) RequireKeyScope(p access.Principal, scope string) error { //no
 	if s.closed.Load() {
 		return ErrServiceClosed
 	}
-	return s.admitKey(p, scope, func() error { return nil })
+	return admitKey(p, scope, func() error { return nil })
 }
 
 // RequireKeyPermission admits p to an operation that scope opens to keys:
@@ -378,13 +403,13 @@ func (s *Service) RequireKeyPermission(p access.Principal, scope string) error {
 	if err != nil {
 		return err
 	}
-	return s.admitKey(p, scope, func() error { return s.recentAuth(r, p) })
+	return admitKey(p, scope, func() error { return s.recentAuth(r, p) })
 }
 
 // admitKey is the one shape of both guards: a session gets session's
 // answer, an empty scope ErrSessionRequired, a key carrying scope nil, and
 // anything else ErrScopeRequired.
-func (*Service) admitKey(p access.Principal, scope string, session func() error) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
+func admitKey(p access.Principal, scope string, session func() error) error { //nolint:gocritic // hugeParam: as RequireRecentAuth
 	switch {
 	case p.IsSession():
 		return session()
@@ -401,12 +426,12 @@ func (*Service) admitKey(p access.Principal, scope string, session func() error)
 // a session answering recent instead of recentAuth, then the principal's
 // user: the zero Actor and a principal naming no user are
 // ErrSessionRequired.
-func (s *Service) admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
+func admitPermission(r opRules, a Actor, scope string, recent func(opRules, access.Principal) error) (access.Principal, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Actor
 	p, ok := a.Principal()
 	if !ok {
 		return access.Principal{}, ErrSessionRequired
 	}
-	if err := s.admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
+	if err := admitKey(p, scope, func() error { return recent(r, p) }); err != nil {
 		return access.Principal{}, err
 	}
 	if p.User == nil {

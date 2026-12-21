@@ -2,6 +2,7 @@ package accesshttp
 
 import (
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access"
@@ -9,7 +10,7 @@ import (
 )
 
 func serveMe(h *Handler, c *call) error {
-	me, err := h.acct.Me(c.r.Context(), c.p)
+	me, err := h.acct.Me(c.r.Context(), c.client, c.p)
 	if err != nil {
 		return err
 	}
@@ -22,7 +23,7 @@ func serveProfile(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	me, err := h.acct.UpdateProfile(c.r.Context(), c.p, req.DisplayName)
+	me, err := h.acct.UpdateProfile(c.r.Context(), c.client, c.p, req.DisplayName)
 	if err != nil {
 		return err
 	}
@@ -35,10 +36,7 @@ func serveStepUpPassword(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	is, err := h.acct.StepUpPassword(c.r.Context(), c.client, c.p, password)
 	if err != nil {
 		return err
@@ -57,10 +55,7 @@ func servePasswordSet(h *Handler, c *call) error {
 		return err
 	}
 	current := access.NewSecret(req.CurrentPassword)
-	password, err := requireSecret("password", req.Password)
-	if err != nil {
-		return err
-	}
+	password := access.NewSecret(req.Password)
 	set, err := h.acct.SetPassword(c.r.Context(), c.client, c.p, current, password)
 	if err != nil {
 		return err
@@ -70,8 +65,6 @@ func servePasswordSet(h *Handler, c *call) error {
 	return nil
 }
 
-// servePasswordRemove leaves an empty current password to account, which
-// answers it current_password_required.
 func servePasswordRemove(h *Handler, c *call) error {
 	req, err := decodeJSON[PasswordRemoveRequest](c.w, c.r)
 	if err != nil {
@@ -88,11 +81,7 @@ func servePasswordRemove(h *Handler, c *call) error {
 }
 
 func serveStepUpPasskeyBegin(h *Handler, c *call) error {
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.StepUpPasskeyBegin(c.r.Context(), c.p, origin)
+	pc, err := h.acct.StepUpPasskeyBegin(c.r.Context(), c.client, c.p)
 	if err != nil {
 		return err
 	}
@@ -105,7 +94,7 @@ func serveStepUpPasskeyFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	is, err := h.acct.StepUpPasskeyFinish(c.r.Context(), c.client, c.p, c.r.Header.Get(ceremonyHeader), body)
+	is, err := h.acct.StepUpPasskeyFinish(c.r.Context(), c.client, c.p, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
@@ -133,11 +122,7 @@ func servePasskeyRegisterBegin(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	origin, err := requestOrigin(c.r)
-	if err != nil {
-		return err
-	}
-	pc, err := h.acct.PasskeyRegisterBegin(c.r.Context(), c.client, c.p, origin, proof)
+	pc, err := h.acct.PasskeyRegisterBegin(c.r.Context(), c.client, c.p, proof)
 	if err != nil {
 		return err
 	}
@@ -150,7 +135,7 @@ func servePasskeyRegisterFinish(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	reg, err := h.acct.PasskeyRegisterFinish(c.r.Context(), c.p, c.r.Header.Get(ceremonyHeader), body)
+	reg, err := h.acct.PasskeyRegisterFinish(c.r.Context(), c.p, c.r.Header.Get(CeremonyHeader), body)
 	if err != nil {
 		return err
 	}
@@ -172,11 +157,11 @@ func servePasskeyRename(h *Handler, c *call) error {
 }
 
 func servePasskeyRemove(h *Handler, c *call) error {
-	proof, err := decodeProof(c.w, c.r)
+	rm, err := decodeRemoval(c.w, c.r)
 	if err != nil {
 		return err
 	}
-	if err := h.acct.RemovePasskey(c.r.Context(), c.client, c.p, c.id, proof); err != nil {
+	if err := h.acct.RemovePasskey(c.r.Context(), c.client, c.p, c.id, rm); err != nil {
 		return err
 	}
 	c.done()
@@ -211,7 +196,7 @@ func serveSessionRename(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	if err := h.acct.RenameSession(c.r.Context(), c.p, account.SessionLabel{ID: c.sessionID, Label: req.Name}); err != nil {
+	if err := h.acct.RenameSession(c.r.Context(), c.p, account.SessionLabel{ID: c.hexID, Label: req.Name}); err != nil {
 		return err
 	}
 	c.done()
@@ -221,10 +206,10 @@ func serveSessionRename(h *Handler, c *call) error {
 // serveSessionRevoke clears the cookie when the caller ends its own
 // session, whose token no longer authenticates.
 func serveSessionRevoke(h *Handler, c *call) error {
-	if err := h.acct.RevokeSession(c.r.Context(), c.p, c.sessionID); err != nil {
+	if err := h.acct.RevokeSession(c.r.Context(), c.p, c.hexID); err != nil {
 		return err
 	}
-	if c.sessionID == c.p.SessionID {
+	if c.hexID == c.p.SessionID {
 		h.clearSession(c.w)
 	}
 	c.done()
@@ -267,6 +252,7 @@ func serveKeyCreate(h *Handler, c *call) error {
 	if !created.Issued.Token.IsZero() {
 		h.setIssued(c.w, created.Issued)
 	}
+	c.created(strconv.FormatInt(created.Key.ID, 10))
 	c.answer(KeyCreatedResponse{Key: created.Plaintext.Reveal(), Details: keyView(&created.Key, "", time.Now())})
 	return nil
 }

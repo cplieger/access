@@ -33,7 +33,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		u := passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
 		a, _ := f.signedInVia(t, u, access.MethodPassword)
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
-		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, f.origin, account.SecondFactorProof{})
+		pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
 		if err != nil {
 			t.Fatalf("PasskeyRegisterBegin on A = %v", err)
 		}
@@ -56,7 +56,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		f.enrol(t, u, dev)
 		a, _ := f.signedInVia(t, u, access.MethodPassword)
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
-		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), a, f.origin)
+		pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, a)
 		if err != nil {
 			t.Fatalf("StepUpPasskeyBegin on A = %v", err)
 		}
@@ -78,20 +78,20 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 		b, bToken := f.signedInVia(t, u, access.MethodPassword)
 		proofOn := func(t *testing.T, p access.Principal) account.SecondFactorProof {
 			t.Helper()
-			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), p, f.origin)
+			pc, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, p)
 			if err != nil {
 				t.Fatalf("StepUpPasskeyBegin = %v", err)
 			}
 			return account.ProofPasskey(pc.ID, dev.Assert(pc.Options))
 		}
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, proofOn(t, a)); !errors.Is(err, access.ErrCeremonyInvalid) {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), b, account.Removal{Proof: proofOn(t, a)}); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("RemoveTOTP on B with A's ceremony = %v, want ErrCeremonyInvalid", err)
 		}
 		if _, held, err := f.mem.TOTPByUserID(t.Context(), u.ID); err != nil || !held {
 			t.Errorf("TOTP held after the refused removal = %t, %v; want held", held, err)
 		}
 		unchanged(t, bToken)
-		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), a, proofOn(t, a)); err != nil {
+		if err := f.svc.RemoveTOTP(t.Context(), clientAt(1), a, account.Removal{Proof: proofOn(t, a)}); err != nil {
 			t.Errorf("RemoveTOTP on A with A's ceremony = %v, want removed", err)
 		}
 	})
@@ -109,7 +109,7 @@ func TestOwnedCeremonyBoundToSession(t *testing.T) {
 			u := passwordUser(t, f.mem, f.hasher, finisher.user, goodPassword)
 			a, _ := f.signedInVia(t, u, access.MethodPassword)
 			b, bToken := f.signedInVia(t, u, access.MethodPassword)
-			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, f.origin, account.SecondFactorProof{})
+			pc, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, a, account.SecondFactorProof{})
 			if err != nil {
 				t.Fatalf("PasskeyRegisterBegin on A = %v", err)
 			}

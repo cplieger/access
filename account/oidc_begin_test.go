@@ -160,11 +160,13 @@ func sessionCalls() map[string]sessionCall {
 func TestOIDCSessionStartAdmission(t *testing.T) {
 	t.Parallel()
 	rig := newOIDCRig(t, accesstest.IdPOptions{})
-	// world is a Service over provider and a recent session of alice's.
+	// world is a Service over provider and a recent session of alice's,
+	// linked at the rig's issuer.
 	world := func(t *testing.T, provider *oidc.Provider) (*fixture, *ratelimit.Limiter, access.Principal) {
 		t.Helper()
 		f, limiter := admitFixture(t, provider)
 		u := mustUser(t, f.mem, "alice", access.RoleUser)
+		linkIdentity(t, f.mem, u, rig.identity())
 		return f, limiter, f.sessionPrincipal(t, u, time.Now())
 	}
 	for name, call := range sessionCalls() {
@@ -257,7 +259,9 @@ func TestOIDCSessionStartAdmission(t *testing.T) {
 	t.Run("stale_session", func(t *testing.T) {
 		t.Parallel()
 		f, _ := admitFixture(t, rig.provider)
-		stale := f.sessionPrincipal(t, mustUser(t, f.mem, "alice", access.RoleUser), time.Now().Add(-time.Hour))
+		alice := mustUser(t, f.mem, "alice", access.RoleUser)
+		linkIdentity(t, f.mem, alice, rig.identity())
+		stale := f.sessionPrincipal(t, alice, time.Now().Add(-time.Hour))
 		calls := sessionCalls()
 		rec, err := calls["OIDCStartLink"](t, f, localClient, stale)
 		if !errors.Is(err, access.ErrRecentAuthRequired) {
@@ -377,7 +381,7 @@ func TestOIDCFinishFailureRedirect(t *testing.T) {
 			linkIdentity(t, f.mem, alice, f.rig.identity())
 			return f.signInFlow(t)
 		}},
-		{name: "no_flow_cookie", is: is(access.ErrOIDCFlowInvalid), arrange: func(t *testing.T, _ *oidcFixture, _ *access.User) callback {
+		{name: "no_flow_cookie", is: is(access.ErrOIDCStateLost), arrange: func(t *testing.T, _ *oidcFixture, _ *access.User) callback {
 			return callback{r: bareCallback(t), query: access.OIDCCallback{State: "s", Code: "c"}}
 		}},
 		{name: "link_service_closed", is: is(account.ErrServiceClosed), arrange: func(t *testing.T, f *oidcFixture, alice *access.User) callback {

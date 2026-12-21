@@ -1,9 +1,10 @@
 import type {
-  ApiResult,
-  FetchInstance,
-  HttpMethod,
-  RequestOptions,
-} from "@cplieger/reactive/fetch";
+  AuthErr,
+  AuthMethod,
+  AuthRequestOptions,
+  AuthResult,
+  AuthTransport,
+} from "./transport.js";
 import {
   list,
   parseCreationCeremonyResponse,
@@ -33,6 +34,8 @@ import {
   parseWebAuthnSignals,
 } from "./wire.js";
 import type {
+  AssertionJSON,
+  AttestationJSON,
   CeremonyResponse,
   InviteAcceptRequest,
   InviteRequest,
@@ -60,6 +63,7 @@ import type {
   RegisterPasswordRequest,
   RegistrationOutcome,
   SecondFactorProof,
+  FactorRemovalRequest,
   SecurityLogView,
   SessionView,
   SetupPasswordRequest,
@@ -84,186 +88,208 @@ import type {
   SSOMode,
 } from "./wire.js";
 
+/** What the client reads from an error answer's body. */
+export interface Refusal {
+  readonly code?: string;
+  readonly reason?: string;
+}
+
 export interface AuthClientOptions {
-  /** The app's instance: its credentials mode, base URL and error hook apply to every call. */
-  readonly fetch: FetchInstance;
+  /** The app's transport, `@cplieger/reactive`'s `createFetch` instance or any `AuthTransport`. */
+  readonly fetch: AuthTransport;
+  /**
+   * The absolute URL every route path resolves against. Unset, the page's `location.href`; with
+   * neither, `createAuthClient` throws a `TypeError`. A route path starts with `/`, so only its
+   * origin counts: `prefix` and `oidcPrefix` place the routes on it.
+   */
+  readonly base?: string;
   /** accesshttp.Config.Prefix. */
   readonly prefix: string;
   /** accesshttp.Config.OIDCPrefix. */
   readonly oidcPrefix: string;
+  /**
+   * Reads `code` and `reason` from the app's error body, for an app whose ErrorWriter nests them.
+   * Unset, they are read at the body's top level. What it answers is the failure's code and reason.
+   * It must return for any parsed body: one that throws rejects the call.
+   */
+  readonly refusal?: (body: unknown) => Refusal;
 }
 
-/**
- * A finish route's body as the ceremonies build it: clientExtensionResults carries only credProps.rk
- * on the create leg, the one extension output the server reads.
- */
-export type PublicKeyCredentialJSON =
-  | {
-      readonly id: string;
-      readonly rawId: string;
-      readonly type: string;
-      readonly authenticatorAttachment?: string;
-      readonly response: {
-        readonly attestationObject: string;
-        readonly clientDataJSON: string;
-        readonly transports?: readonly string[];
-      };
-      readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
-    }
-  | {
-      readonly id: string;
-      readonly rawId: string;
-      readonly type: string;
-      readonly authenticatorAttachment?: string;
-      readonly response: {
-        readonly authenticatorData: string;
-        readonly clientDataJSON: string;
-        readonly signature: string;
-        readonly userHandle?: string;
-      };
-      readonly clientExtensionResults: { readonly credProps?: { readonly rk?: boolean } };
-    };
+/** A factor removal's option. */
+export interface RemovalOptions {
+  /** Remove and end all other sessions of the user, in the removal's one write. */
+  readonly endOtherSessions?: boolean;
+}
+
+/** A finish route's body as the ceremonies build it. */
+export type PublicKeyCredentialJSON = AttestationJSON | AssertionJSON;
+
+declare const settledMark: unique symbol;
 
 /**
- * One method per JSON route of accesshttp, each decoded through wire.ts: a 2xx body that is not
- * the route's type is the fetch instance's "decode" failure. The one redirect route, the OIDC
- * callback, is the identity provider's navigation back to the app.
+ * A result whose error answer the client read through `refusal`, once: what each of its calls
+ * returns, `request` included. The mark is in the type alone, so a copy stays settled, and
+ * `withStepUp` takes only a settled result.
+ */
+export type Settled<T> = AuthResult<T> & { readonly [settledMark]: true };
+
+/**
+ * One method per JSON route of accesshttp under the two prefixes, each decoded through wire.ts: a
+ * 2xx body that is not the route's type is the fetch instance's "decode" failure. The OIDC
+ * callback, a redirect, is the identity provider's navigation back to the app, and password and
+ * credential managers read the two `.well-known` routes, so none of the three has a method.
  */
 export interface AuthClient {
   readonly prefix: string;
   readonly oidcPrefix: string;
-  state(): Promise<ApiResult<StateResponse>>;
+  /**
+   * An app's own call: path resolves against the origin of `base`, with no prefix, through the
+   * transport and destination rule of every call, a redirect refused. Its error answer's code and
+   * reason come from `refusal`, so `authCode`, `authReason` and `withStepUp` read it as they read
+   * the client's. With a decoder, an empty 2xx answer's data is undefined.
+   */
+  request<T>(
+    method: AuthMethod,
+    path: `/${string}`,
+    options: Omit<AuthRequestOptions<T>, "redirect"> & { readonly decoder: (body: unknown) => T },
+  ): Promise<Settled<T | undefined>>;
+  request(
+    method: AuthMethod,
+    path: `/${string}`,
+    options?: Omit<AuthRequestOptions<unknown>, "redirect">,
+  ): Promise<Settled<unknown>>;
+  state(): Promise<Settled<StateResponse>>;
   /** pending enrol under "Require a second factor", with nothing created yet. */
-  setupPassword(r: SetupPasswordRequest): Promise<ApiResult<SignInOutcome>>;
-  loginPassword(r: LoginRequest): Promise<ApiResult<SignInOutcome>>;
+  setupPassword(r: SetupPasswordRequest): Promise<Settled<SignInOutcome>>;
+  loginPassword(r: LoginRequest): Promise<Settled<SignInOutcome>>;
   /** A pending sign-in's code step; continue with the answer's newest ticket. */
-  loginCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
+  loginCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** loginSecondPasskey's begin: a ceremony limited to the ticket's user's passkeys. */
   loginSecondPasskeyBegin(
     r: TicketRequest,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   loginSecondPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<SignInOutcome>>;
+  ): Promise<Settled<SignInOutcome>>;
   /** A pending sign-in's recovery-code step: a pending enrolment marked recovered, never a session. */
-  loginRecoveryCode(ticket: string, code: string): Promise<ApiResult<SignInOutcome>>;
+  loginRecoveryCode(ticket: string, code: string): Promise<Settled<SignInOutcome>>;
   /** A set_credential step's password: credential_set, or pending enrol under "Require a second factor". */
-  loginSetPassword(ticket: string, password: string): Promise<ApiResult<SignInOutcome>>;
+  loginSetPassword(ticket: string, password: string): Promise<Settled<SignInOutcome>>;
   /** loginSetPasskey's begin: a registration for the ticket's user. */
   loginSetPasskeyBegin(
     r: TicketRequest,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   loginSetPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<SignInOutcome>>;
+  ): Promise<Settled<SignInOutcome>>;
   /** A pending enrolment's TOTP begin; the ticket keeps the secret for pendingTOTPFinish. */
-  pendingTOTPBegin(r: TicketRequest): Promise<ApiResult<PendingTOTPBeginResponse>>;
+  pendingTOTPBegin(r: TicketRequest): Promise<Settled<PendingTOTPBeginResponse>>;
   /** Binds the authenticator pendingTOTPBegin showed: signed in, or credential_set after a temporary password. */
-  pendingTOTPFinish(ticket: string, code: string): Promise<ApiResult<EnrolmentOutcome>>;
+  pendingTOTPFinish(ticket: string, code: string): Promise<Settled<EnrolmentOutcome>>;
   /** pendingPasskey's begin: a registration for the ticket's user. */
   pendingPasskeyBegin(
     r: TicketRequest,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   pendingPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<EnrolmentOutcome>>;
+  ): Promise<Settled<EnrolmentOutcome>>;
   /** A modal and a conditional sign-in begin alike; signInWithPasskey sets the mediation. */
-  loginPasskeyBegin(): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
+  loginPasskeyBegin(): Promise<Settled<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   loginPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<SignedInResponse>>;
-  logout(): Promise<ApiResult<void>>;
+  ): Promise<Settled<SignedInResponse>>;
+  logout(): Promise<Settled<void>>;
   /** Sign in by single sign-on: go to the answer's URL. */
-  oidcStartSignIn(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
-  oidcStartLink(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
-  oidcStartStepUp(r: RedirectRequest): Promise<ApiResult<OIDCStartResponse>>;
+  oidcStartSignIn(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
+  oidcStartLink(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
+  oidcStartStepUp(r: RedirectRequest): Promise<Settled<OIDCStartResponse>>;
   /** Renew the pending identity's proof: go to the answer's URL, which returns with oidc=confirmed. */
-  oidcStartConfirm(r: PendingAttemptRequest): Promise<ApiResult<OIDCStartResponse>>;
+  oidcStartConfirm(r: PendingAttemptRequest): Promise<Settled<OIDCStartResponse>>;
   /**
    * Recover an account by single sign-on: go to the answer's URL, which returns with
    * oidc=not_linked and the identity waiting for oidcLinkByAdmin. It creates and signs in no account.
    */
-  oidcStartRecover(): Promise<ApiResult<OIDCStartResponse>>;
+  oidcStartRecover(): Promise<Settled<OIDCStartResponse>>;
   /** Accept an invite by single sign-on: go to the answer's URL. The token travels in the body only. */
-  inviteAcceptOIDC(r: TokenRequest): Promise<ApiResult<OIDCStartResponse>>;
-  oidcPending(): Promise<ApiResult<PendingLinkResponse>>;
+  inviteAcceptOIDC(r: TokenRequest): Promise<Settled<OIDCStartResponse>>;
+  oidcPending(): Promise<Settled<PendingLinkResponse>>;
   /** The pending screen's "Create a new account"; a taken name keeps the pending state. */
-  oidcCreatePending(r: PendingCreateRequest): Promise<ApiResult<SignedInResponse>>;
+  oidcCreatePending(r: PendingCreateRequest): Promise<Settled<SignedInResponse>>;
   /** Under sso "only": link the pending identity to an account with its admin's temporary password. */
-  oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<ApiResult<SignedInResponse>>;
-  oidcLinkPending(r: PendingAttemptRequest): Promise<ApiResult<MeResponse>>;
-  oidcUnlink(): Promise<ApiResult<void>>;
+  oidcLinkByAdmin(r: PendingLinkByAdminRequest): Promise<Settled<SignedInResponse>>;
+  oidcLinkPending(r: PendingAttemptRequest): Promise<Settled<MeResponse>>;
+  oidcUnlink(): Promise<Settled<void>>;
   /**
    * Creates the account the invite names: signed in, or a pending enrol under "Require a second
    * factor", with the invite not yet spent. An invite whose name was taken since answers as a spent
    * one, `auth_token_invalid`.
    */
-  inviteAcceptPassword(r: InviteAcceptRequest): Promise<ApiResult<SignInOutcome>>;
+  inviteAcceptPassword(r: InviteAcceptRequest): Promise<Settled<SignInOutcome>>;
   /** Only while state().registration is not "off": signed in, pending enrol under the rule, or waiting. */
-  registerPassword(r: RegisterPasswordRequest): Promise<ApiResult<RegistrationOutcome>>;
+  registerPassword(r: RegisterPasswordRequest): Promise<Settled<RegistrationOutcome>>;
   /** signUpWithPasskey's begin. */
   registerPasskeyBegin(
     r: RegisterPasskeyBeginRequest,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   registerPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<EnrolmentOutcome>>;
-  me(): Promise<ApiResult<MeResponse>>;
-  updateProfile(r: ProfileRequest): Promise<ApiResult<MeResponse>>;
-  stepUpPassword(r: PasswordRequest): Promise<ApiResult<void>>;
+  ): Promise<Settled<EnrolmentOutcome>>;
+  me(): Promise<Settled<MeResponse>>;
+  updateProfile(r: ProfileRequest): Promise<Settled<MeResponse>>;
+  stepUpPassword(r: PasswordRequest): Promise<Settled<void>>;
   /** Offered only while methods.totp.usable. */
-  stepUpCode(code: string): Promise<ApiResult<void>>;
+  stepUpCode(code: string): Promise<Settled<void>>;
   /** From Account under recent sign-in and HTTPS, for a user with a password. */
-  beginTOTP(): Promise<ApiResult<TOTPBeginResponse>>;
+  beginTOTP(): Promise<Settled<TOTPBeginResponse>>;
   /** current_code is the replaced authenticator's code, required when one is enrolled. */
-  finishTOTP(r: TOTPFinishRequest): Promise<ApiResult<RecoveryCodeIssuedResponse>>;
+  finishTOTP(r: TOTPFinishRequest): Promise<Settled<RecoveryCodeIssuedResponse>>;
   /**
    * A proof while methods.totp.usable; none for an authenticator the app turned off, which
-   * needs a recent sign-in instead (withStepUp).
+   * needs a recent sign-in instead (withStepUp). o.endOtherSessions also ends every other session.
    */
-  removeTOTP(proof?: SecondFactorProof): Promise<ApiResult<void>>;
+  removeTOTP(proof?: SecondFactorProof, o?: RemovalOptions): Promise<Settled<void>>;
   /** Under recent sign-in and HTTPS, with a current code or passkey: the new code, shown once. */
-  regenerateRecoveryCode(proof: SecondFactorProof): Promise<ApiResult<RecoveryCodeResponse>>;
-  stepUpPasskeyBegin(): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
+  regenerateRecoveryCode(proof: SecondFactorProof): Promise<Settled<RecoveryCodeResponse>>;
+  stepUpPasskeyBegin(): Promise<Settled<CeremonyResponse<PublicKeyCredentialRequestOptionsJSON>>>;
   stepUpPasskeyFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<void>>;
+  ): Promise<Settled<void>>;
   /** recovery_code is set when a first password issued one: show it once. */
-  setPassword(r: PasswordChangeRequest): Promise<ApiResult<RecoveryCodeIssuedResponse>>;
-  removePassword(r: PasswordRemoveRequest): Promise<ApiResult<void>>;
-  passkeys(): Promise<ApiResult<readonly PasskeyView[]>>;
+  setPassword(r: PasswordChangeRequest): Promise<Settled<RecoveryCodeIssuedResponse>>;
+  removePassword(r: PasswordRemoveRequest): Promise<Settled<void>>;
+  passkeys(): Promise<Settled<readonly PasskeyView[]>>;
   /** proof while methods.second_factor_held. */
   passkeyRegisterBegin(
     proof?: SecondFactorProof,
-  ): Promise<ApiResult<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
+  ): Promise<Settled<CeremonyResponse<PublicKeyCredentialCreationOptionsJSON>>>;
   passkeyRegisterFinish(
     ceremony: string,
     credential: PublicKeyCredentialJSON,
-  ): Promise<ApiResult<PasskeyRegisteredResponse>>;
-  renamePasskey(id: number, r: NameRequest): Promise<ApiResult<void>>;
-  /** proof while methods.second_factor_held. */
-  removePasskey(id: number, proof?: SecondFactorProof): Promise<ApiResult<void>>;
-  webauthnSignals(): Promise<ApiResult<WebAuthnSignals>>;
-  sessions(): Promise<ApiResult<readonly SessionView[]>>;
-  renameSession(id: string, r: NameRequest): Promise<ApiResult<void>>;
-  revokeSession(id: string): Promise<ApiResult<void>>;
-  revokeOtherSessions(): Promise<ApiResult<void>>;
+  ): Promise<Settled<PasskeyRegisteredResponse>>;
+  renamePasskey(id: number, r: NameRequest): Promise<Settled<void>>;
+  /** proof while methods.second_factor_held; o.endOtherSessions also ends every other session. */
+  removePasskey(id: number, proof?: SecondFactorProof, o?: RemovalOptions): Promise<Settled<void>>;
+  webauthnSignals(): Promise<Settled<WebAuthnSignals>>;
+  sessions(): Promise<Settled<readonly SessionView[]>>;
+  renameSession(id: string, r: NameRequest): Promise<Settled<void>>;
+  revokeSession(id: string): Promise<Settled<void>>;
+  revokeOtherSessions(): Promise<Settled<void>>;
   /** A session, or a key with the create-keys scope; renameKey and revokeKey admit the same, and a key may revoke itself. */
-  keys(): Promise<ApiResult<readonly KeyView[]>>;
+  keys(): Promise<Settled<readonly KeyView[]>>;
   /**
    * A label another unexpired key of the user carries, compared after NFC and
-   * case folding, is auth_key_label_taken; an empty one is auth_bad_request
-   * with reason label_empty.
+   * case folding, is auth_key_label_taken; an empty one is invalid_body with
+   * reason label_empty.
    */
-  createKey(r: NewKeyRequest): Promise<ApiResult<KeyCreatedResponse>>;
+  createKey(r: NewKeyRequest): Promise<Settled<KeyCreatedResponse>>;
   /** The label follows createKey's rule; the key's own label is free, so a key can be recased. */
-  renameKey(id: number, r: NameRequest): Promise<ApiResult<void>>;
+  renameKey(id: number, r: NameRequest): Promise<Settled<void>>;
   /**
    * A new secret for the same key, which needs recent auth. The secret the
    * key's clients use keeps working until the new one is first used or
@@ -271,26 +297,28 @@ export interface AuthClient {
    * it and its previous_until, and the secret the earlier rotation answered
    * stops working at once. A leaked key is revoked, not rotated.
    */
-  rotateKey(id: number): Promise<ApiResult<KeyCreatedResponse>>;
-  revokeKey(id: number): Promise<ApiResult<void>>;
+  rotateKey(id: number): Promise<Settled<KeyCreatedResponse>>;
+  revokeKey(id: number): Promise<Settled<void>>;
   /** key lists the users any key in that key's lineage acted on (GET /users?key=). */
-  adminUsers(o?: { readonly key?: number }): Promise<ApiResult<readonly UserView[]>>;
-  adminCreateUser(r: NewUserRequest): Promise<ApiResult<UserView>>;
-  adminUpdateUser(id: number, r: UserUpdateRequest): Promise<ApiResult<UserView>>;
+  adminUsers(o?: { readonly key?: number }): Promise<Settled<readonly UserView[]>>;
+  adminCreateUser(r: NewUserRequest): Promise<Settled<UserView>>;
+  adminUpdateUser(id: number, r: UserUpdateRequest): Promise<Settled<UserView>>;
   /** Owners only, under recent auth; an owner needs a password or a passkey. */
-  adminSetOwner(id: number, r: OwnerRequest): Promise<ApiResult<UserView>>;
+  adminSetOwner(id: number, r: OwnerRequest): Promise<Settled<UserView>>;
   /** Admins, or a key with the admin scope, with no step-up. A refusal is the body's: an owner sees its own change's. */
-  adminSSOReadiness(mode: SSOMode): Promise<ApiResult<Readiness>>;
+  adminSSOReadiness(mode: SSOMode): Promise<Settled<Readiness>>;
   /** Owners only, under recent auth: answers exactly the refusal adminSSOReadiness showed. */
-  adminApplySSO(mode: SSOMode): Promise<ApiResult<void>>;
-  adminDeleteUser(id: number): Promise<ApiResult<void>>;
+  adminApplySSO(mode: SSOMode): Promise<Settled<void>>;
+  adminDeleteUser(id: number): Promise<Settled<void>>;
   /** Removes the user's identity-provider link and ends all their sessions; refused as auth_last_method when the link is the only way in. */
-  adminUnlinkOIDC(id: number): Promise<ApiResult<void>>;
+  adminUnlinkOIDC(id: number): Promise<Settled<void>>;
   /** Names the account the invite creates; a name an account holds is `auth_username_taken`. */
-  adminInvite(r: InviteRequest): Promise<ApiResult<TokenResponse>>;
-  adminTokens(): Promise<ApiResult<readonly TokenView[]>>;
-  adminKeys(): Promise<ApiResult<readonly KeyView[]>>;
-  adminRevokeKey(id: number): Promise<ApiResult<void>>;
+  adminInvite(r: InviteRequest): Promise<Settled<TokenResponse>>;
+  adminTokens(): Promise<Settled<readonly TokenView[]>>;
+  /** Withdraws one live invite by its TokenView id; a withdrawn, spent or expired one is `not_found`. */
+  adminRevokeInvite(id: string): Promise<Settled<void>>;
+  adminKeys(): Promise<Settled<readonly KeyView[]>>;
+  adminRevokeKey(id: number): Promise<Settled<void>>;
   /**
    * Newest first, or oldest first when oldestFirst is true; after and before are bounds only.
    * kinds empty or absent is every kind.
@@ -304,7 +332,7 @@ export interface AuthClient {
     readonly kinds?: readonly string[];
     readonly limit?: number;
     readonly oldestFirst?: boolean;
-  }): Promise<ApiResult<SecurityLogView>>;
+  }): Promise<Settled<SecurityLogView>>;
 }
 
 // The fetch instance's decoder contract is to throw on a mismatch, which it turns into a
@@ -319,37 +347,213 @@ function decoder<T>(validate: Validator<T>): (v: unknown) => T {
   };
 }
 
-function query(params: Readonly<Record<string, string | undefined>>): string {
+// An array value is one key per element, the form the server reads a repeated key in.
+function query(params: Readonly<Record<string, string | readonly string[] | undefined>>): string {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined) {
-      q.set(k, v);
+    for (const one of typeof v === "string" ? [v] : (v ?? [])) {
+      q.append(k, one);
     }
   }
   const s = q.toString();
   return s === "" ? "" : `?${s}`;
 }
 
-const seg = encodeURIComponent;
+// unsent is a refusal the client made before sending: no answer arrived, so none is read.
+const unsent = (e: AuthErr): Settled<never> => e as Settled<never>;
+
+const invalid = (error: string): Settled<never> =>
+  unsent({ ok: false, status: 0, sent: false, code: "invalid", error });
+
+// RFC 3986 §5.2.4 removes "." and ".." segments, and "" names the collection, so none of the
+// three can address one resource; the request is refused before it is sent.
+function withSegment<T>(
+  id: string,
+  send: (seg: string) => Promise<Settled<T>>,
+): Promise<Settled<T>> {
+  if (id === "" || id === "." || id === "..") {
+    return Promise.resolve(invalid("the path segment is empty or a dot segment"));
+  }
+  return send(encodeURIComponent(id));
+}
+
+// W3C Secure Contexts, "Is origin potentially trustworthy?": https, and http on localhost,
+// 127.0.0.0/8 or ::1, the hosts configuration.md lets a server mark Secure. WHATWG URL parsing
+// has already lowercased the host and written an IPv4 literal in dotted decimal.
+function secureOrigin(u: URL): boolean {
+  if (u.protocol === "https:") {
+    return true;
+  }
+  const h = u.hostname;
+  return (
+    u.protocol === "http:" && (h === "localhost" || h === "[::1]" || /^127(\.\d+){3}$/.test(h))
+  );
+}
+
+// One destination rule for every call, state() and request included: to a secure origin, to the
+// origin of base, and to the page's own origin where a page exists. The transport may add a
+// credential to any call, so nothing is sent elsewhere.
+function localRefusal(u: URL, root: URL): AuthErr | undefined {
+  if (!secureOrigin(u)) {
+    return {
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "auth_https_required",
+      error: "This needs HTTPS.",
+    };
+  }
+  const page = (globalThis as { readonly location?: Location }).location;
+  if (u.origin !== root.origin || (page !== undefined && u.origin !== page.origin)) {
+    return {
+      ok: false,
+      status: 0,
+      sent: false,
+      code: "auth_cross_origin",
+      error: "Cross-origin requests are refused.",
+    };
+  }
+  return undefined;
+}
+
+function topLevel(body: unknown): Refusal {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
+    return {};
+  }
+  const b = body as Record<string, unknown>;
+  const text = (k: string): string | undefined => {
+    const v = Object.hasOwn(b, k) ? b[k] : undefined;
+    return typeof v === "string" && v !== "" ? v : undefined;
+  };
+  const code = text("code");
+  const reason = text("reason");
+  return { ...(code === undefined ? {} : { code }), ...(reason === undefined ? {} : { reason }) };
+}
+
+// An error answer with a body takes its code and reason from the refusal hook alone, so a code
+// the transport lifted from the body's top level never stands beside a nested one. Each field is
+// read by name, so one a transport's failure holds on its prototype is kept.
+function settle(e: AuthErr, read: (body: unknown) => Refusal): AuthErr {
+  const { status, sent, error, serverMessage, requestId, redirected, body, headers } = e;
+  if (status < 400 || status > 599 || body === undefined) {
+    return e;
+  }
+  const r = read(body);
+  const code = typeof r.code === "string" && r.code !== "" ? r.code : undefined;
+  const reason = typeof r.reason === "string" && r.reason !== "" ? r.reason : undefined;
+  return {
+    ok: false,
+    status,
+    error,
+    body,
+    ...(sent === undefined ? {} : { sent }),
+    ...(serverMessage === undefined ? {} : { serverMessage }),
+    ...(requestId === undefined ? {} : { requestId }),
+    ...(redirected === undefined ? {} : { redirected }),
+    ...(headers === undefined ? {} : { headers }),
+    ...(code === undefined ? {} : { code }),
+    ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+// The options a call hands the transport, each read by name, so one held on a prototype, such as
+// a class's decoder, is kept, and redirect "error" on every call.
+function byName<T>(o: Omit<AuthRequestOptions<T>, "redirect">): AuthRequestOptions<T> {
+  const { body, headers, signal, decoder, ignoreBody } = o;
+  return {
+    redirect: "error",
+    ...(body === undefined ? {} : { body }),
+    ...(headers === undefined ? {} : { headers }),
+    ...(signal === undefined ? {} : { signal }),
+    ...(decoder === undefined ? {} : { decoder }),
+    ...(ignoreBody === undefined ? {} : { ignoreBody }),
+  };
+}
+
 const num = (n: number | undefined): string | undefined =>
   n === undefined ? undefined : String(n);
 
 export function createAuthClient(opts: AuthClientOptions): AuthClient {
-  const { fetch: f, prefix, oidcPrefix } = opts;
+  const { fetch: transport, prefix, oidcPrefix } = opts;
+  const read = opts.refusal ?? topLevel;
+  const settled = <T>(r: AuthResult<T>): Settled<T> => (r.ok ? r : settle(r, read)) as Settled<T>;
+  const page = (globalThis as { readonly location?: Location }).location;
+  const base = opts.base ?? page?.href;
+  if (base === undefined) {
+    throw new TypeError("createAuthClient needs a base URL where no page exists");
+  }
+  const root = new URL(base);
+  root.username = "";
+  root.password = "";
 
+  // Every call refuses a redirect: a followed 307 or 308 resends the body, a password included,
+  // to the redirect's target (Fetch standard, HTTP-redirect fetch). base's userinfo is removed
+  // above, so only a path's own reaches the check below.
+  async function send<T>(
+    method: AuthMethod,
+    path: unknown,
+    o: Omit<AuthRequestOptions<T>, "redirect"> | null | undefined,
+  ): Promise<Settled<T>> {
+    if (typeof path !== "string" || !path.startsWith("/")) {
+      return invalid("the path is not a string that starts with /");
+    }
+    let url: URL;
+    try {
+      url = new URL(path, root);
+    } catch {
+      return invalid("the path does not resolve to a URL");
+    }
+    const refused = localRefusal(url, root);
+    if (refused !== undefined) {
+      return unsent(refused);
+    }
+    if (url.username !== "" || url.password !== "") {
+      return invalid("the path carries credentials in the URL");
+    }
+    let options: AuthRequestOptions<T>;
+    try {
+      options = byName(o ?? {});
+    } catch {
+      return invalid("the request options cannot be read");
+    }
+    return settled(await transport.requestRaw<T>(method, url.href, options));
+  }
+  function request<T>(
+    method: AuthMethod,
+    path: `/${string}`,
+    o: Omit<AuthRequestOptions<T>, "redirect"> & { readonly decoder: (body: unknown) => T },
+  ): Promise<Settled<T | undefined>>;
+  function request(
+    method: AuthMethod,
+    path: `/${string}`,
+    o?: Omit<AuthRequestOptions<unknown>, "redirect">,
+  ): Promise<Settled<unknown>>;
+  function request(
+    method: AuthMethod,
+    path: `/${string}`,
+    o?: Omit<AuthRequestOptions<unknown>, "redirect">,
+  ): Promise<Settled<unknown>> {
+    return send(method, path, o);
+  }
   function json<T>(
-    method: HttpMethod,
+    method: AuthMethod,
     path: string,
     validate: Validator<T>,
-    o: RequestOptions<T> = {},
-  ): Promise<ApiResult<T>> {
-    return f.requestRaw<T>(method, path, { ...o, decoder: decoder(validate) });
+    o: Omit<AuthRequestOptions<T>, "redirect"> = {},
+  ): Promise<Settled<T>> {
+    return send<T>(method, path, { ...o, decoder: decoder(validate) });
   }
-  function empty(method: HttpMethod, path: string, body?: unknown): Promise<ApiResult<void>> {
-    return f.requestRaw<undefined>(method, path, {
+  function empty(method: AuthMethod, path: string, body?: unknown): Promise<Settled<void>> {
+    return send<undefined>(method, path, {
       ignoreBody: true,
       ...(body === undefined ? {} : { body }),
     });
+  }
+  function removal(
+    proof?: SecondFactorProof,
+    o?: RemovalOptions,
+  ): FactorRemovalRequest | undefined {
+    return o?.endOtherSessions === true ? { ...proof, end_other_sessions: true } : proof;
   }
   function finish(
     ceremony: string,
@@ -368,19 +572,26 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
   return {
     prefix,
     oidcPrefix,
+    request,
     state: () => json("GET", p("/state"), parseStateResponse),
     setupPassword: (r) => json("POST", p("/setup/password"), parseSignInOutcome, { body: r }),
     loginPassword: (r) => json("POST", p("/login/password"), parseSignInOutcome, { body: r }),
     loginCode: (ticket, code) =>
-      json("POST", p("/login/code"), parseSignInOutcome, { body: { ticket, code } }),
+      json("POST", p("/login/code"), parseSignInOutcome, {
+        body: { ticket, code },
+      }),
     loginSecondPasskeyBegin: (r) =>
       json("POST", p("/login/second-passkey/begin"), parseRequestCeremonyResponse, { body: r }),
     loginSecondPasskeyFinish: (c, cred) =>
       json("POST", p("/login/second-passkey/finish"), parseSignInOutcome, finish(c, cred)),
     loginRecoveryCode: (ticket, code) =>
-      json("POST", p("/login/recovery-code"), parseSignInOutcome, { body: { ticket, code } }),
+      json("POST", p("/login/recovery-code"), parseSignInOutcome, {
+        body: { ticket, code },
+      }),
     loginSetPassword: (ticket, password) =>
-      json("POST", p("/login/set-password"), parseSignInOutcome, { body: { ticket, password } }),
+      json("POST", p("/login/set-password"), parseSignInOutcome, {
+        body: { ticket, password },
+      }),
     loginSetPasskeyBegin: (r) =>
       json("POST", p("/login/set-passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     loginSetPasskeyFinish: (c, cred) =>
@@ -388,7 +599,9 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     pendingTOTPBegin: (r) =>
       json("POST", p("/pending/totp/begin"), parsePendingTOTPBeginResponse, { body: r }),
     pendingTOTPFinish: (ticket, code) =>
-      json("POST", p("/pending/totp/finish"), parseEnrolmentOutcome, { body: { ticket, code } }),
+      json("POST", p("/pending/totp/finish"), parseEnrolmentOutcome, {
+        body: { ticket, code },
+      }),
     pendingPasskeyBegin: (r) =>
       json("POST", p("/pending/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     pendingPasskeyFinish: (c, cred) =>
@@ -400,43 +613,62 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
     oidcStartSignIn: (r) => json("POST", o("/start/signin"), parseOIDCStartResponse, { body: r }),
     oidcStartLink: (r) => json("POST", o("/start/link"), parseOIDCStartResponse, { body: r }),
     oidcStartStepUp: (r) => json("POST", o("/start/stepup"), parseOIDCStartResponse, { body: r }),
-    oidcStartConfirm: (r) => json("POST", o("/start/confirm"), parseOIDCStartResponse, { body: r }),
+    oidcStartConfirm: (r) =>
+      json("POST", o("/start/confirm"), parseOIDCStartResponse, {
+        body: r,
+      }),
     oidcStartRecover: () => json("POST", o("/start/recover"), parseOIDCStartResponse),
     inviteAcceptOIDC: (r) => json("POST", o("/start/invite"), parseOIDCStartResponse, { body: r }),
     oidcPending: () => json("GET", p("/oidc/pending"), parsePendingLinkResponse),
     oidcCreatePending: (r) =>
-      json("POST", p("/oidc/pending/create"), parseSignedInResponse, { body: r }),
+      json("POST", p("/oidc/pending/create-account"), parseSignedInResponse, {
+        body: r,
+      }),
     oidcLinkByAdmin: (r) =>
-      json("POST", p("/oidc/pending/link"), parseSignedInResponse, { body: r }),
+      json("POST", p("/oidc/pending/link"), parseSignedInResponse, {
+        body: r,
+      }),
     oidcLinkPending: (r) => json("POST", p("/oidc/link"), parseMeResponse, { body: r }),
     oidcUnlink: () => empty("DELETE", p("/oidc/link")),
     inviteAcceptPassword: (r) =>
-      json("POST", p("/invite/password"), parseSignInOutcome, { body: r }),
+      json("POST", p("/invite/password"), parseSignInOutcome, {
+        body: r,
+      }),
     registerPassword: (r) =>
-      json("POST", p("/register/password"), parseRegistrationOutcome, { body: r }),
+      json("POST", p("/register/password"), parseRegistrationOutcome, {
+        body: r,
+      }),
     registerPasskeyBegin: (r) =>
       json("POST", p("/register/passkey/begin"), parseCreationCeremonyResponse, { body: r }),
     registerPasskeyFinish: (c, cred) =>
       json("POST", p("/register/passkey/finish"), parseEnrolmentOutcome, finish(c, cred)),
     me: () => json("GET", p("/me"), parseMeResponse),
-    updateProfile: (r) => json("PUT", p("/profile"), parseMeResponse, { body: r }),
+    updateProfile: (r) =>
+      json("POST", p("/profile/set-display-name"), parseMeResponse, { body: r }),
     stepUpPassword: (r) => empty("POST", p("/stepup/password"), r),
     stepUpCode: (code) => empty("POST", p("/stepup/code"), { code }),
     beginTOTP: () => json("POST", p("/totp/begin"), parseTOTPBeginResponse),
     finishTOTP: (r) =>
-      json("POST", p("/totp/finish"), parseRecoveryCodeIssuedResponse, { body: r }),
-    removeTOTP: (proof) => empty("DELETE", p("/totp"), proof),
+      json("POST", p("/totp/finish"), parseRecoveryCodeIssuedResponse, {
+        body: r,
+      }),
+    removeTOTP: (proof, o) => empty("POST", p("/totp/remove"), removal(proof, o)),
     regenerateRecoveryCode: (proof) =>
-      json("POST", p("/recovery-code"), parseRecoveryCodeResponse, { body: proof }),
+      json("POST", p("/recovery-code"), parseRecoveryCodeResponse, {
+        body: proof,
+      }),
     stepUpPasskeyBegin: () =>
       json("POST", p("/stepup/passkey/begin"), parseRequestCeremonyResponse),
     stepUpPasskeyFinish: (c, cred) =>
-      f.requestRaw<undefined>("POST", p("/stepup/passkey/finish"), {
+      send<undefined>("POST", p("/stepup/passkey/finish"), {
         ...finish(c, cred),
         ignoreBody: true,
       }),
-    setPassword: (r) => json("PUT", p("/password"), parseRecoveryCodeIssuedResponse, { body: r }),
-    removePassword: (r) => empty("DELETE", p("/password"), r),
+    setPassword: (r) =>
+      json("POST", p("/password/set"), parseRecoveryCodeIssuedResponse, {
+        body: r,
+      }),
+    removePassword: (r) => empty("POST", p("/password/remove"), r),
     passkeys: () => json("GET", p("/passkeys"), passkeyList),
     passkeyRegisterBegin: (proof) =>
       json(
@@ -447,29 +679,37 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
       ),
     passkeyRegisterFinish: (c, cred) =>
       json("POST", p("/passkeys/finish"), parsePasskeyRegisteredResponse, finish(c, cred)),
-    renamePasskey: (id, r) => empty("PUT", p(`/passkeys/${String(id)}`), r),
-    removePasskey: (id, proof) => empty("DELETE", p(`/passkeys/${String(id)}`), proof),
+    renamePasskey: (id, r) => empty("POST", p(`/passkeys/${String(id)}/rename`), r),
+    removePasskey: (id, proof, o) =>
+      empty("POST", p(`/passkeys/${String(id)}/remove`), removal(proof, o)),
     webauthnSignals: () => json("GET", p("/webauthn/signals"), parseWebAuthnSignals),
     sessions: () => json("GET", p("/sessions"), sessionList),
-    renameSession: (id, r) => empty("PUT", p(`/sessions/${seg(id)}`), r),
-    revokeSession: (id) => empty("DELETE", p(`/sessions/${seg(id)}`)),
+    renameSession: (id, r) =>
+      withSegment(id, (seg) => empty("POST", p(`/sessions/${seg}/rename`), r)),
+    revokeSession: (id) => withSegment(id, (seg) => empty("DELETE", p(`/sessions/${seg}`))),
     revokeOtherSessions: () => empty("POST", p("/sessions/revoke-others")),
     keys: () => json("GET", p("/apikeys"), keyList),
     createKey: (r) => json("POST", p("/apikeys"), parseKeyCreatedResponse, { body: r }),
-    renameKey: (id, r) => empty("PUT", p(`/apikeys/${String(id)}`), r),
+    renameKey: (id, r) => empty("POST", p(`/apikeys/${String(id)}/rename`), r),
     rotateKey: (id) => json("POST", p(`/apikeys/${String(id)}/rotate`), parseKeyCreatedResponse),
     revokeKey: (id) => empty("DELETE", p(`/apikeys/${String(id)}`)),
     adminUsers: (q) => json("GET", p(`/users${query({ key: num(q?.key) })}`), userList),
     adminCreateUser: (r) => json("POST", p("/users"), parseUserView, { body: r }),
-    adminUpdateUser: (id, r) => json("PUT", p(`/users/${String(id)}`), parseUserView, { body: r }),
+    adminUpdateUser: (id, r) =>
+      json("POST", p(`/users/${String(id)}/update`), parseUserView, {
+        body: r,
+      }),
     adminSetOwner: (id, r) =>
-      json("PUT", p(`/users/${String(id)}/owner`), parseUserView, { body: r }),
+      json("POST", p(`/users/${String(id)}/set-owner`), parseUserView, {
+        body: r,
+      }),
     adminSSOReadiness: (mode) => json("GET", p(`/sso/readiness${query({ mode })}`), parseReadiness),
-    adminApplySSO: (mode) => empty("PUT", p("/sso"), { mode }),
+    adminApplySSO: (mode) => empty("POST", p("/sso/apply"), { mode }),
     adminDeleteUser: (id) => empty("DELETE", p(`/users/${String(id)}`)),
     adminUnlinkOIDC: (id) => empty("DELETE", p(`/users/${String(id)}/oidc`)),
     adminInvite: (r) => json("POST", p("/invites"), parseTokenResponse, { body: r }),
     adminTokens: () => json("GET", p("/tokens"), tokenList),
+    adminRevokeInvite: (id) => withSegment(id, (seg) => empty("DELETE", p(`/invites/${seg}`))),
     adminKeys: () => json("GET", p("/admin/apikeys"), keyList),
     adminRevokeKey: (id) => empty("DELETE", p(`/admin/apikeys/${String(id)}`)),
     adminSecurityLog: (q) =>
@@ -482,7 +722,7 @@ export function createAuthClient(opts: AuthClientOptions): AuthClient {
             actor_key: num(q?.actorKey),
             after: num(q?.after),
             before: num(q?.before),
-            kinds: q?.kinds === undefined || q.kinds.length === 0 ? undefined : q.kinds.join(","),
+            kinds: q?.kinds,
             limit: num(q?.limit),
             oldest_first: q?.oldestFirst === true ? "true" : undefined,
           })}`,

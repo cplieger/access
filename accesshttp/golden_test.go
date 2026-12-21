@@ -67,12 +67,13 @@ var (
 	goldenLater = time.Date(2026, 2, 3, 4, 5, 6, 0, time.UTC)
 	goldenRole  = access.RoleAdmin
 	goldenTrue  = true
+	goldenName  = "carol"
 )
 
 func goldenUser() UserView {
 	return UserView{
 		ID: 7, Username: "alice", DisplayName: "Alice", Role: access.RoleAdmin, Enabled: true, OIDCLinked: true, Owner: true,
-		CreatedAt: goldenTime, KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
+		CreatedAt: goldenTime, UpdatedAt: goldenLater, Email: "alice@example.com", KeyLineage: []int64{3, 5}, Methods: &UserMethodsView{
 			Password: true, PasskeyCount: 2, LocalMethodsDormant: true, RoleFromProvider: true, TOTP: true, WaitingApproval: true,
 			TemporaryPassword: &TemporaryPasswordView{ExpiresAt: goldenLater},
 		},
@@ -83,8 +84,9 @@ func goldenMethods() MethodsView {
 	return MethodsView{
 		Locks:    []MethodLockView{{Method: access.MethodPassword, Untrusted: true, Trusted: true}},
 		Password: true, PasskeyCount: 1, OIDCLinked: true, OIDCAvailable: true, PasskeysAvailable: true, PasswordLogin: true,
-		SecondFactorHeld: true, PasswordStepUp: true, RecoveryCode: true,
-		TOTP: TOTPView{Since: goldenTime, Enrolled: true, Usable: true, Removable: true},
+		SecondFactorHeld: true, RecoveryCode: true,
+		StepUp: []access.Method{access.MethodPassword, access.MethodPasskey, access.MethodOIDC, access.MethodTOTP},
+		TOTP:   TOTPView{Since: goldenTime, Enrolled: true, Usable: true, Removable: true},
 	}
 }
 
@@ -92,6 +94,7 @@ func goldenKey() KeyView {
 	return KeyView{
 		ID: 5, UserID: 7, Username: "alice", Label: "ci", Prefix: "ak_7", Suffix: "wxyz", Scopes: []string{"read"},
 		CreatedAt: goldenTime, ExpiresAt: goldenLater, LastUsedAt: goldenTime, PreviousUntil: goldenLater, ParentKeyID: 3,
+		LineageIDs: []int64{3, 5},
 	}
 }
 
@@ -107,7 +110,7 @@ const goldenAttempt = "S2l6UvVgV3m0Z-1qT3_fXA"
 // fixtures is every wire file the tests write, request fixtures first.
 func fixtures() []fixture {
 	return []fixture{
-		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password"}},
+		{name: "SetupPasswordRequest", request: true, value: SetupPasswordRequest{Token: "fixture-setup-token", Username: "owner", Password: "fixture-password", SetupChoice: json.RawMessage(`{"name":"backup","mode":"settings_only"}`)}},
 		{name: "SetupPasswordRequest.noToken", absent: "token", request: true, value: SetupPasswordRequest{Username: "owner", Password: "fixture-password"}},
 		{name: "CodeRequest", request: true, value: CodeRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "TicketRequest", request: true, value: TicketRequest{Ticket: "fixture-ticket"}},
@@ -119,6 +122,19 @@ func fixtures() []fixture {
 		{name: "TOTPFinishRequest.noCurrent", absent: "current_code", request: true, value: TOTPFinishRequest{Ticket: "fixture-ticket", Code: "123456"}},
 		{name: "SecondFactorProof", request: true, value: SecondFactorProof{Code: "123456"}},
 		{name: "SecondFactorProof.passkey", request: true, value: SecondFactorProof{Ceremony: "c1", Assertion: json.RawMessage(goldenAssertion)}},
+		{name: "FactorRemovalRequest", request: true, value: FactorRemovalRequest{Code: "123456", EndOtherSessions: true}},
+		{name: "FactorRemovalRequest.passkey", request: true, value: FactorRemovalRequest{Ceremony: "c1", Assertion: json.RawMessage(goldenAssertion), EndOtherSessions: true}},
+		{name: "AuthenticationResponseJSON", request: true, value: AuthenticationResponseJSON{
+			ID: "Y3JlZA", RawID: "Y3JlZA", Type: "public-key", AuthenticatorAttachment: "platform", ClientExtensionResults: json.RawMessage(`{}`),
+			Response: AuthenticatorAssertionResponseJSON{AuthenticatorData: "YXV0aA", ClientDataJSON: "Y2xpZW50", Signature: "c2ln", UserHandle: "aGFuZGxl"},
+		}},
+		{name: "RegistrationResponseJSON", request: true, value: RegistrationResponseJSON{
+			ID: "Y3JlZA", RawID: "Y3JlZA", Type: "public-key", AuthenticatorAttachment: "cross-platform", ClientExtensionResults: json.RawMessage(`{"credProps":{"rk":true}}`),
+			Response: AuthenticatorAttestationResponseJSON{
+				ClientDataJSON: "Y2xpZW50", AuthenticatorData: "YXV0aA", PublicKey: "cHVi", PublicKeyAlgorithm: -7,
+				AttestationObject: "YXR0", Transports: []string{"hybrid", "internal"},
+			},
+		}},
 		{name: "LoginRequest", request: true, value: LoginRequest{Username: "alice", Password: "fixture-password"}},
 		{name: "RedirectRequest", request: true, value: RedirectRequest{Redirect: "/settings"}},
 		{name: "InviteAcceptRequest", request: true, value: InviteAcceptRequest{Token: "fixture-invite-token", Password: "fixture-password"}},
@@ -130,7 +146,7 @@ func fixtures() []fixture {
 		{name: "NameRequest", request: true, value: NameRequest{Name: "laptop"}},
 		{name: "NewKeyRequest", request: true, value: NewKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresInDays: 30}},
 		{name: "NewUserRequest", request: true, value: NewUserRequest{Username: "bob", Role: access.RoleUser}},
-		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue}},
+		{name: "UserUpdateRequest", request: true, value: UserUpdateRequest{Role: &goldenRole, Enabled: &goldenTrue, Username: &goldenName}},
 		{name: "OwnerRequest", request: true, value: OwnerRequest{Owner: true}},
 		{name: "PendingCreateRequest", request: true, value: PendingCreateRequest{Attempt: goldenAttempt, Username: "alice_2"}},
 		{name: "TokenRequest", request: true, value: TokenRequest{Token: "fixture-invite-token"}},
@@ -181,10 +197,12 @@ func fixtures() []fixture {
 		{name: "PasskeyView", value: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
 			BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
+			Attachment: access.AttachmentCrossPlatform, Transports: []string{"usb", "nfc"},
 		}},
 		{name: "PasskeyRegisteredResponse", value: PasskeyRegisteredResponse{RecoveryCode: "ABCD-EFGH-JKMN-PQRS", Passkey: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime, LastUsedAt: goldenLater,
 			BackupEligible: true, BackedUp: true, CloneWarning: true, Removable: true,
+			Attachment: access.AttachmentCrossPlatform, Transports: []string{"usb", "nfc"},
 		}}},
 		{name: "PasskeyRegisteredResponse.none", absent: "recovery_code", value: PasskeyRegisteredResponse{Passkey: PasskeyView{
 			ID: 2, Name: "laptop", RPID: testRPID, CreatedAt: goldenTime,
@@ -198,9 +216,14 @@ func fixtures() []fixture {
 		{name: "UserView", value: goldenUser()},
 		{name: "TokenResponse", value: TokenResponse{ExpiresAt: goldenLater, Token: "fixture-token"}},
 		{name: "TokenView", value: TokenView{
-			CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
+			ID: "0123456789abcdef0123456789abcdef", CreatedAt: goldenTime, ExpiresAt: goldenLater, Purpose: access.PurposeInvite, Role: access.RoleUser, Username: "carol",
 			IssuerLineage: []int64{3, 5}, IssuedByKey: 5,
 		}},
+		{name: "PasskeyEndpointsResponse", value: PasskeyEndpointsResponse{
+			Enroll: "https://app.example.com/account/passkeys/new", Manage: "https://app.example.com/account/passkeys",
+			Capabilities: &PasskeyCapabilities{PubKeyCredParams: []CredentialParameter{{Type: "public-key", Alg: -7}, {Type: "public-key", Alg: -257}}},
+		}},
+		{name: "PasskeyEndpointsResponse.noCapabilities", absent: "capabilities", value: PasskeyEndpointsResponse{Manage: "https://app.example.com/account/passkeys"}},
 		{name: "SecurityLogView", value: SecurityLogView{
 			Entries: []LogEntryView{{
 				Seq: 42, At: goldenLater, OccurredAt: goldenTime, Class: account.LogClassChange, Kind: string(account.EventPasskeyAdded),
@@ -236,6 +259,63 @@ func fixtureBytes(t *testing.T, f *fixture) []byte {
 	return w.Body.Bytes()
 }
 
+// eventKindRows is every account.EventKind with its audience, in
+// EventKinds order.
+func eventKindRows() []map[string]string {
+	kinds := account.EventKinds()
+	rows := make([]map[string]string, len(kinds))
+	for i, k := range kinds {
+		rows[i] = map[string]string{"kind": string(k), "audience": string(account.EventAudience(k))}
+	}
+	return rows
+}
+
+// instantRows is the text Go's time.Time JSON writes for instants across
+// every fraction length, offsets and RFC 3339's first and last years, each
+// beside its Unix milliseconds truncated toward the earlier millisecond, the
+// rule a reader of the wire answers.
+func instantRows(t *testing.T) []map[string]any {
+	t.Helper()
+	east, west := time.FixedZone("", 5*3600+30*60), time.FixedZone("", -(23*3600+59*60))
+	var at []time.Time
+	for n := range 10 {
+		frac := 123456789
+		for range 9 - n {
+			frac /= 10
+		}
+		for range 9 - n {
+			frac *= 10
+		}
+		at = append(at, time.Date(2026, 11, 17, 10, 0, 5, frac, time.UTC))
+	}
+	at = append(at,
+		time.Date(2026, 11, 17, 10, 0, 5, 100_000_000, east),
+		time.Date(2026, 11, 17, 10, 0, 5, 0, west),
+		time.Date(1969, 12, 31, 23, 59, 59, 999_900_000, time.UTC),
+		time.Date(2024, 2, 29, 0, 0, 0, 0, time.UTC),
+		time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(1, 1, 1, 0, 0, 0, 1, time.UTC),
+		time.Date(9999, 12, 31, 23, 59, 59, 999_999_999, time.UTC),
+	)
+	rows := make([]map[string]any, len(at))
+	for i, tm := range at {
+		b, err := json.Marshal(tm)
+		if err != nil {
+			t.Fatalf("json.Marshal(%v): %v", tm, err)
+		}
+		var text string
+		if err := json.Unmarshal(b, &text); err != nil {
+			t.Fatalf("json.Unmarshal(%s): %v", b, err)
+		}
+		ms := tm.UnixMilli()
+		if tm.Before(time.UnixMilli(ms)) {
+			ms--
+		}
+		rows[i] = map[string]any{"text": text, "unix_ms": ms}
+	}
+	return rows
+}
+
 func indexedJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.MarshalIndent(v, "", "  ")
@@ -256,14 +336,47 @@ const (
 // wireRoute is one row of routes.json: a route's Descriptor as the
 // TypeScript client calls it, its path under {prefix} or {oidcPrefix}.
 type wireRoute struct {
-	Request  *string `json:"request"`
-	Response *string `json:"response"`
-	Name     string  `json:"name"`
-	Method   string  `json:"method"`
-	Path     string  `json:"path"`
-	Kind     Kind    `json:"kind"`
-	Array    bool    `json:"array"`
-	Doc      string  `json:"doc"`
+	Request    *string      `json:"request"`
+	Response   *string      `json:"response"`
+	Query      *string      `json:"query"`
+	Name       string       `json:"name"`
+	Method     string       `json:"method"`
+	Path       string       `json:"path"`
+	Kind       Kind         `json:"kind"`
+	Class      Class        `json:"class"`
+	Scope      string       `json:"scope"`
+	Resend     ResendClass  `json:"resend"`
+	Doc        string       `json:"doc"`
+	Params     []wireParam  `json:"params"`
+	Markers    []wireMarker `json:"markers"`
+	Codes      []wireAnswer `json:"codes"`
+	ReqHeaders []string     `json:"request_headers"`
+	ResHeaders []string     `json:"response_headers"`
+	Status     int          `json:"status"`
+	Array      bool         `json:"array"`
+	PersonOnly bool         `json:"person_only"`
+	PlainHTTP  bool         `json:"plain_http"`
+	FullSignIn bool         `json:"full_sign_in"`
+	Passive    bool         `json:"passive"`
+	WellKnown  bool         `json:"well_known"`
+}
+
+type wireParam struct {
+	Name string    `json:"name"`
+	Type ParamType `json:"type"`
+}
+
+type wireMarker struct {
+	Key    string   `json:"key"`
+	Values []string `json:"values"`
+}
+
+// wireAnswer is one of a route's codes; a reason of "" is the answer with
+// none.
+type wireAnswer struct {
+	Code    access.Code `json:"code"`
+	Reasons []string    `json:"reasons"`
+	Open    bool        `json:"open"`
 }
 
 // wireField is one JSON key of a wire type in types.json; Optional is a
@@ -296,17 +409,35 @@ func wireRoutes(t *testing.T, routes []Route) []wireRoute {
 	out := make([]wireRoute, 0, len(routes))
 	for _, rt := range routes {
 		path, ok := strings.CutPrefix(rt.Path, goldenOIDCPrefix+"/")
-		if ok {
+		switch {
+		case ok:
 			path = "{oidcPrefix}/" + path
-		} else if path, ok = strings.CutPrefix(rt.Path, goldenPrefix+"/"); ok {
+		case rt.WellKnown:
+			path = rt.Path
+		default:
+			if path, ok = strings.CutPrefix(rt.Path, goldenPrefix+"/"); !ok {
+				t.Fatalf("%s: path %s under neither prefix", rt.Name, rt.Path)
+			}
 			path = "{prefix}/" + path
-		} else {
-			t.Fatalf("%s: path %s under neither prefix", rt.Name, rt.Path)
 		}
-		out = append(out, wireRoute{
+		row := wireRoute{
 			Name: rt.Name, Method: rt.Method, Path: path, Kind: rt.Kind,
-			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Array: rt.Array, Doc: rt.Doc,
-		})
+			Request: wireTypeName(rt.Request), Response: wireTypeName(rt.Response), Query: wireTypeName(rt.Query), Array: rt.Array, Doc: rt.Doc,
+			Class: rt.Class, Scope: rt.Scope, Resend: rt.Resend, PersonOnly: rt.PersonOnly, PlainHTTP: rt.PlainHTTP,
+			FullSignIn: rt.FullSignIn, Passive: rt.Passive, WellKnown: rt.WellKnown,
+			Params: []wireParam{}, Markers: []wireMarker{}, Codes: make([]wireAnswer, len(rt.Answers)),
+			Status: rt.Status, ReqHeaders: append([]string{}, rt.RequestHeaders...), ResHeaders: append([]string{}, rt.ResponseHeaders...),
+		}
+		for _, p := range rt.Params {
+			row.Params = append(row.Params, wireParam(p))
+		}
+		for _, m := range rt.Markers {
+			row.Markers = append(row.Markers, wireMarker(m))
+		}
+		for i, a := range rt.Answers {
+			row.Codes[i] = wireAnswer{Code: a.Code, Reasons: append([]string{}, a.Reasons...), Open: a.Open}
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -355,18 +486,20 @@ const openDoc = "are app-defined"
 
 // unionDoc is the phrase a struct's doc comment carries when it is a union
 // of arms: each pointer field is an arm, its key its name, as in
-// SignInOutcome, and fields sharing an arm tag are one arm, as in
-// SecondFactorProof.
+// SignInOutcome, fields sharing an arm tag are one arm, as in
+// SecondFactorProof, and a field that is neither goes beside every arm, as
+// in FactorRemovalRequest.
 const unionDoc = "exactly one arm is set"
 
-// armOf is the arm union field f, keyed name, belongs to: its arm tag, or
-// for a pointer its own key. An arm field is optional.
+// armOf is the arm union field f, keyed name, belongs to: its arm tag, for
+// a pointer its own key, and "" for a field beside every arm. An arm field
+// is optional.
 func armOf(t *testing.T, typ reflect.Type, f *reflect.StructField, name string, optional bool) string {
 	t.Helper()
 	arm := f.Tag.Get("arm")
 	switch {
 	case arm == "" && f.Type.Kind() != reflect.Pointer:
-		t.Fatalf("%s.%s is in a union, neither a pointer nor tagged with its arm", typ.Name(), f.Name)
+		return ""
 	case arm == "":
 		arm = name
 	case !optional:
@@ -481,6 +614,47 @@ func typedConsts(t *testing.T, fset *token.FileSet, g *ast.GenDecl, typeName str
 	return out
 }
 
+// errorEnvelope is an error body as docs/configuration.md's ErrorWriter
+// writes it.
+type errorEnvelope struct {
+	Code   access.Code        `json:"code"`
+	Detail string             `json:"detail"`
+	Reason string             `json:"reason,omitempty"`
+	Fields []access.FieldView `json:"fields,omitempty"`
+}
+
+// errorEnvelopes are the refusals of a body, a body's fields and a query,
+// each answered by the route's own decode and mapping.
+func errorEnvelopes(t *testing.T) map[string]errorEnvelope {
+	t.Helper()
+	spec := func(name string) *routeSpec {
+		for i := range specs {
+			if specs[i].name == name {
+				return &specs[i]
+			}
+		}
+		t.Fatalf("no route %s", name)
+		return nil
+	}
+	envelope := func(route string, err error) errorEnvelope {
+		e, ok := classify(err, ceremonyNone)
+		if !ok {
+			t.Fatalf("%s: %v is unmapped", route, err)
+		}
+		return errorEnvelope{Code: e.Code, Detail: e.Detail, Reason: e.Reason, Fields: access.FieldViews(fieldsOf(err, spec(route)))}
+	}
+	_, badBody := decodeBody[LoginRequest](t, "application/json", `{"username":"a","username":"b","password":"p"}`)
+	_, invalid := decodeBody[LoginRequest](t, "application/json", `{"username":7,"admin":true}`)
+	query := httptest.NewRequest(http.MethodGet, "/?key=1&key=2", http.NoBody)
+	_, badQuery := decodeQuery(spec("authAdminUsers"), query)
+	return map[string]errorEnvelope{
+		"ErrorEnvelope.json":         envelope("authLoginPassword", badBody),
+		"ErrorEnvelope.invalid.json": envelope("authLoginPassword", invalid),
+		"ErrorEnvelope.range.json":   envelope("authKeyCreate", &account.TextError{Field: account.TextFieldLabel, Reason: account.ReasonTooLong, MaxRunes: 128}),
+		"ErrorEnvelope.query.json":   envelope("authAdminUsers", badQuery),
+	}
+}
+
 // wireFiles is every file TestGoldenWire owns, by file name.
 func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 	t.Helper()
@@ -512,10 +686,16 @@ func wireFiles(t *testing.T, routes []Route) map[string][]byte {
 		}
 	}
 	slices.Sort(types)
+	for name, env := range errorEnvelopes(t) {
+		out[name] = indexedJSON(t, env)
+	}
 	out["index.json"] = indexedJSON(t, types)
 	out["queries.json"] = indexedJSON(t, queries)
 	out["codes.json"] = indexedJSON(t, access.Codes())
 	out["reasons.json"] = indexedJSON(t, Reasons())
+	out["auditkinds.json"] = indexedJSON(t, AuditKinds())
+	out["eventkinds.json"] = indexedJSON(t, eventKindRows())
+	out["instants.json"] = indexedJSON(t, instantRows(t))
 	out["routes.json"] = indexedJSON(t, wireRoutes(t, routes))
 	out["types.json"] = indexedJSON(t, fields)
 	return out
@@ -580,8 +760,17 @@ func TestGoldenWire(t *testing.T) {
 			row := rows[i]
 			path := strings.NewReplacer("{oidcPrefix}", goldenOIDCPrefix, "{prefix}", goldenPrefix).Replace(row.Path)
 			if row.Name != rt.Name || row.Method != rt.Method || path != rt.Path || row.Kind != rt.Kind || row.Array != rt.Array || row.Doc != rt.Doc ||
-				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) {
+				!sameTypeName(row.Request, rt.Request) || !sameTypeName(row.Response, rt.Response) || !sameTypeName(row.Query, rt.Query) ||
+				row.Class != rt.Class || row.Scope != rt.Scope || row.Resend != rt.Resend || row.PersonOnly != rt.PersonOnly || row.PlainHTTP != rt.PlainHTTP ||
+				row.FullSignIn != rt.FullSignIn || row.Passive != rt.Passive || row.WellKnown != rt.WellKnown || len(row.Codes) != len(rt.Codes) || len(row.Params) != len(rt.Params) || len(row.Markers) != len(rt.Markers) ||
+				row.Status != rt.Status || !slices.Equal(row.ReqHeaders, rt.RequestHeaders) || !slices.Equal(row.ResHeaders, rt.ResponseHeaders) {
 				t.Errorf("routes.json row %d = %+v, want route %s %s %s", i, row, rt.Name, rt.Method, rt.Path)
+				continue
+			}
+			for j, a := range rt.Answers {
+				if got := row.Codes[j]; got.Code != a.Code || got.Open != a.Open || !slices.Equal(got.Reasons, a.Reasons) {
+					t.Errorf("routes.json %s code %d = %+v, want %+v", rt.Name, j, got, a)
+				}
 			}
 		}
 	})
@@ -759,8 +948,8 @@ func fieldsType(t *testing.T, name string) reflect.Type {
 	return nil
 }
 
-// checkArm requires union value v to set exactly one arm, and that arm
-// every field.
+// checkArm requires union value v to set exactly one arm, and every field
+// of that arm and every field beside the arms.
 func checkArm(t *testing.T, v reflect.Value) {
 	t.Helper()
 	typ := v.Type()
@@ -771,7 +960,7 @@ func checkArm(t *testing.T, v reflect.Value) {
 		name, _, _ := strings.Cut(sf.Tag.Get("json"), ",")
 		arm := armOf(t, typ, &sf, name, true)
 		fields[arm] = append(fields[arm], i)
-		if !v.Field(i).IsZero() && !slices.Contains(set, arm) {
+		if arm != "" && !v.Field(i).IsZero() && !slices.Contains(set, arm) {
 			set = append(set, arm)
 		}
 	}
@@ -779,7 +968,7 @@ func checkArm(t *testing.T, v reflect.Value) {
 		t.Errorf("%s sets arms %v, want exactly one", typ.Name(), set)
 		return
 	}
-	for _, i := range fields[set[0]] {
+	for _, i := range append(fields[set[0]], fields[""]...) {
 		f := v.Field(i)
 		if f.Kind() == reflect.Pointer {
 			f = f.Elem()

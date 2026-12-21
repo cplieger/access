@@ -95,13 +95,13 @@ type Rules struct {
 	// library's rule for a local client.
 	SetupTokenRequired func(ctx context.Context, c Client) bool
 	// MethodUsable reports whether m can sign u in now under the app's own
-	// rules: the last-method guard and UsableMethods AND it into every method
-	// they count, and tickets and second factors ask it for passkeys. tx is
-	// what the check reads: the deciding Update, the Store for a pre-check,
-	// Me and Passkeys, or the caller's tx in UsableMethods; an app may
-	// type-assert it. MethodUsable must not block or call the Store outside
-	// tx. Config.Passkeys and Config.OIDC are read as published. Nil means
-	// every held method is usable.
+	// rules (Config.Passkeys and Config.OIDC read as published); nil allows
+	// every held method. The last-method guard and UsableMethods AND it into
+	// the methods they count, a live temporary password aside. A ticket asks
+	// it for passkeys at its offer, each passkey begin (tx the Store) and
+	// finish (tx the deciding Update; u a draft's account, created there),
+	// and a change's passkey proof before and in its Update. An app may
+	// type-assert tx, and must not block or call the Store outside it.
 	MethodUsable func(ctx context.Context, tx Tx, u *access.User, m access.Method) bool
 	// SessionCaps returns per-session limits for a session about to be
 	// created for c by sign-in method m, read once before the change that
@@ -206,9 +206,9 @@ const (
 	// FailureCap is the consecutive-failure count, per (name, method) and
 	// trust context, at which the method locks for that context.
 	FailureCap = 100
-	// MaxUntrustedCounts is how many untrusted attempts the whole process
-	// counts between two failure-record prunes; spending it wakes a prune,
-	// and untrusted counted attempts are refused until it commits.
+	// MaxUntrustedCounts is how many untrusted attempts one Service counts
+	// between two failure-record prunes; spending it wakes a prune, and
+	// untrusted counted attempts are refused until it commits.
 	MaxUntrustedCounts = 10000
 	// MaxKeyLineage is the most IDs a Key.LineageIDs holds: a root and seven
 	// generations of keys minted by keys. Minting below a key whose path is

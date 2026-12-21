@@ -388,7 +388,7 @@ func (f *pendingFixture) linkable(t *testing.T, p access.Principal) *http.Cookie
 func (f *pendingFixture) linkPending(t *testing.T, p access.Principal, cookie *http.Cookie) (account.Issued, account.Me, *http.Cookie, error) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	is, me, err := f.svc.LinkPendingOIDC(t.Context(), p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
+	is, me, err := f.svc.LinkPendingOIDC(t.Context(), localClient, p, rec, pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 	return is, me, pendingCookieOf(f.svc, rec), err
 }
 
@@ -418,11 +418,11 @@ func TestOIDCPendingLink(t *testing.T) {
 		if got := kindsOf(f.events); !slices.Equal(got, []account.EventKind{account.EventOIDCLinked}) {
 			t.Errorf("events = %v, want only EventOIDCLinked", got)
 		}
-		me, err := f.svc.Me(t.Context(), f.principal(t, is.Token))
+		me, err := f.svc.Me(t.Context(), localClient, f.principal(t, is.Token))
 		if err != nil || me.CanLinkOIDC || !me.Methods.OIDCLinked {
 			t.Errorf("Me after the link = %+v, %v; want OIDCLinked and CanLinkOIDC false", me, err)
 		}
-		after, err := f.svc.Me(t.Context(), pr)
+		after, err := f.svc.Me(t.Context(), localClient, pr)
 		if err != nil || !reflect.DeepEqual(*view.User, *after.User) || !reflect.DeepEqual(view.Methods, after.Methods) || view.CanLinkOIDC != after.CanLinkOIDC || view.Current != after.Current {
 			t.Errorf("LinkPendingOIDC's view = %+v, want Me after the link %+v (%v)", view, after, err)
 		}
@@ -497,7 +497,7 @@ func TestOIDCPendingLink(t *testing.T) {
 			if tc.name != "already_linked" {
 				return
 			}
-			me, err := f.svc.Me(t.Context(), pr)
+			me, err := f.svc.Me(t.Context(), localClient, pr)
 			if err != nil || me.CanLinkOIDC {
 				t.Errorf("Me of a linked user = %+v, %v; want CanLinkOIDC false", me, err)
 			}

@@ -22,7 +22,7 @@ func (s *Service) Sessions(ctx context.Context, p access.Principal) ([]access.Se
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return nil, err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return nil, err
 	}
 	all, err := s.store.SessionsByUserID(ctx, p.User.ID)
@@ -47,7 +47,7 @@ func (s *Service) RenameSession(ctx context.Context, p access.Principal, in Sess
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return err
 	}
 	label, err := checkName(TextFieldLabel, in.Label, maxSessionLabelRunes)
@@ -67,7 +67,7 @@ func (s *Service) RevokeSession(ctx context.Context, p access.Principal, id stri
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return err
 	}
 	userID := p.User.ID
@@ -88,21 +88,26 @@ func (s *Service) RevokeOtherSessions(ctx context.Context, p access.Principal) e
 	if err != nil {
 		return err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return sessErr
 	}
 	if authErr := s.recentAuth(r, p); authErr != nil {
 		return authErr
 	}
-	userID := p.User.ID
 	return s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		revoked, err := tx.DeleteUserSessions(ctx, userID, p.SessionID)
-		if err != nil {
-			return err
-		}
-		s.addRevoked(j, userID, revoked, eventActor(As(p)))
-		return nil
+		return s.endOtherSessionsIn(ctx, tx, j, p)
 	})
+}
+
+// endOtherSessionsIn deletes every session of p's user but p's own inside
+// tx, journalling the ended IDs.
+func (s *Service) endOtherSessionsIn(ctx context.Context, tx Tx, j *journal, p access.Principal) error { //nolint:gocritic // hugeParam: the operation's Principal
+	revoked, err := tx.DeleteUserSessions(ctx, p.User.ID, p.SessionID)
+	if err != nil {
+		return err
+	}
+	s.addRevoked(j, p.User.ID, revoked, eventActor(As(p)))
+	return nil
 }
 
 // Logout ends the session whose token hashes to tokenHash. It is

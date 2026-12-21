@@ -13,11 +13,11 @@ import (
 // access.Codes() order.
 var authenticating = []access.Code{
 	access.CodeAuthRequired, access.CodeSessionExpired, access.CodeInvalidCredentials, access.CodeKeyInvalid,
-	access.CodeHTTPSRequired, access.CodeBadRequest,
+	access.CodeHTTPSRequired, access.CodeMixedCredentials,
 }
 
 func codesWith(extra ...access.Code) []access.Code {
-	set := append(slices.Clone(authenticating), access.CodeUnavailable, access.CodeMethodNotAllowed)
+	set := append(slices.Clone(authenticating), access.CodeAccountsUnavailable, access.CodeMethodNotAllowed)
 	set = append(set, extra...)
 	var out []access.Code
 	for _, c := range access.Codes() {
@@ -50,7 +50,7 @@ func TestCodes(t *testing.T) {
 		}
 	}
 	if got := gate.MountCodes(); !slices.Equal(got, []access.Code{access.CodeNotFound}) {
-		t.Errorf("MountCodes() = %v, want [auth_not_found]", got)
+		t.Errorf("MountCodes() = %v, want [not_found]", got)
 	}
 
 	f := newFixture(t)

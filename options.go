@@ -52,12 +52,11 @@ type Config struct {
 	// and a raised one reaches only sessions created after it.
 	TimeoutSource func() SessionTimeouts
 	// ClientAddr is the app's one client resolver, served by
-	// [Authenticator.ClientAddr]. Its answer's Via says how the request
-	// arrived. It is asked once per request [Authenticator.ResolveClient]
-	// returned, as every gate and accesshttp request is; on any other
-	// request each Authenticate and ClientAddr asks it again. Nil treats
-	// no peer as a proxy: Peer is r.RemoteAddr's address, unmapped, Secure is
-	// r.TLS != nil, and Via is [ViaDirect], or [ViaUntrustedForwarding] when
+	// [Authenticator.ClientAddr]. It is asked once per request
+	// [Authenticator.ResolveClient] returned, as every gate and accesshttp
+	// request is; on any other request each Authenticate and ClientAddr asks
+	// it again. Nil treats no peer as a proxy: Peer is r.RemoteAddr's
+	// address, unmapped, Secure is r.TLS != nil, and Direct is false when
 	// Forwarded, X-Forwarded-For, X-Real-IP or X-Forwarded-Proto is present.
 	ClientAddr func(*http.Request) ClientAddr
 	// Verifier runs between the built-in session and API-key verifiers. The

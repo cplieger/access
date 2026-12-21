@@ -47,10 +47,10 @@ func countingTokens(n *atomic.Int32) func(http.RoundTripper) http.RoundTripper {
 // §3.1.2.5 and RFC 9207 §2.4: a callback that repeats a parameter those
 // define, or carries a code beside an error, is refused before any token
 // call, landing a link or step-up on its own page; a repeated parameter
-// none defines changes nothing. A repeat voids the state, so the refusal
-// leaves the browser's flow cookie (RFC 6749 §10.12: a callback that is
-// not the flow's changes nothing of it); a code beside the flow's own
-// state ends that flow.
+// none defines changes nothing. A callback carrying the flow's own state
+// once ends that flow, whatever else it repeats; a repeated state names no
+// flow, so that refusal leaves the browser's flow cookie (RFC 6749 §10.12:
+// a callback that is not the flow's changes nothing of it).
 func TestOIDCCallbackStrictParameters(t *testing.T) {
 	// signIn is an env whose alice is linked, its token-call count, and a
 	// fresh sign-in flow's browser and the callback query the IdP sent.
@@ -107,7 +107,7 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e, tokens, b, v := signIn(t)
 			w := e.callback(t, b, get(e.route(t, "authOIDCCallback"), tc.query(v)))
-			refused(t, e, tokens, w, "/signin?auth_error=auth_oidc_failed", tc.name == "code_with_error")
+			refused(t, e, tokens, w, "/signin?auth_error=auth_oidc_failed", tc.name != "state_twice")
 		})
 	}
 	for name, extra := range map[string]string{"once_each": "", "unknown_repeated": "&session_state=a&session_state=b"} {
@@ -139,7 +139,7 @@ func TestOIDCCallbackStrictParameters(t *testing.T) {
 			}
 			v := authorize(t, idp, e.startSession(t, b, tc.route, tc.target)).URL.Query()
 			w := e.callback(t, b, get(e.route(t, "authOIDCCallback"), v.Encode()+"&"+tc.repeat+"="+url.QueryEscape(v.Get(tc.repeat))))
-			refused(t, e, &tokens, w, tc.target+"?auth_error=auth_oidc_failed", false)
+			refused(t, e, &tokens, w, tc.target+"?auth_error=auth_oidc_failed", tc.repeat != "state")
 			if got := e.user(t, "alice").OIDC; tc.linked != (got == idpIdentity(testIssuer)) {
 				t.Errorf("alice linked to %+v after the refused callback", got)
 			}

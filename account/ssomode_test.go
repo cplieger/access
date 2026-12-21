@@ -209,7 +209,7 @@ func TestSSOModeSessionRefusals(t *testing.T) {
 			storeMode(t, f.mem, account.SSOForLinked)
 			pr, _ := f.signedInVia(t, u, access.MethodOIDC)
 			want := func(err error) bool { return errors.Is(err, account.ErrSSOOnly) != owner }
-			me, err := f.svc.Me(t.Context(), pr)
+			me, err := f.svc.Me(t.Context(), localClient, pr)
 			if err != nil || me.SSOOnly == owner {
 				t.Errorf("Me = SSOOnly %t, %v; want %t", me.SSOOnly, err, !owner)
 			}
@@ -217,14 +217,14 @@ func TestSSOModeSessionRefusals(t *testing.T) {
 				t.Errorf("SetPassword = %v, want ErrSSOOnly %t", err, !owner)
 			}
 			pr, _ = f.signedInVia(t, u, access.MethodOIDC)
-			if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{}); !want(err) {
+			if _, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{}); !want(err) {
 				t.Errorf("PasskeyRegisterBegin = %v, want ErrSSOOnly %t", err, !owner)
 			}
 			if _, err := f.stepUp(t.Context(), localClient, pr, goodPassword); !want(err) {
 				t.Errorf("StepUpPassword = %v, want ErrSSOOnly %t", err, !owner)
 			}
 			pr, _ = f.signedInVia(t, u, access.MethodOIDC)
-			if _, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin); !want(err) {
+			if _, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr); !want(err) {
 				t.Errorf("StepUpPasskeyBegin = %v, want ErrSSOOnly %t", err, !owner)
 			}
 		})
@@ -240,11 +240,11 @@ func TestSSOModeCeremonyBegunBeforeChange(t *testing.T) {
 	dev := accesstest.NewPasskeyDevice(t)
 	f.enrol(t, u, dev)
 	pr, _ := f.signedInVia(t, u, access.MethodOIDC)
-	stepUp, err := f.svc.StepUpPasskeyBegin(t.Context(), pr, f.origin)
+	stepUp, err := f.svc.StepUpPasskeyBegin(t.Context(), localClient, pr)
 	if err != nil {
 		t.Fatalf("StepUpPasskeyBegin: %v", err)
 	}
-	reg, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, f.origin, account.SecondFactorProof{})
+	reg, err := f.svc.PasskeyRegisterBegin(t.Context(), localClient, pr, account.SecondFactorProof{})
 	if err != nil {
 		t.Fatalf("PasskeyRegisterBegin: %v", err)
 	}
@@ -996,7 +996,7 @@ func TestLinkUnderMode(t *testing.T) {
 		"pending_link": func(t *testing.T, f *oidcFixture, _ *access.User, sess access.Session) error {
 			pr, _ := f.principalOf(t, &sess)
 			cookie := f.confirmedAs(t, notLinked(t, f.svc, presenting(localClient, pr), f.signInFlow(t)), pr)
-			_, _, err := f.svc.LinkPendingOIDC(t.Context(), pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, pr, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 			return err
 		},
 	}
@@ -1081,17 +1081,17 @@ func TestStateSSO(t *testing.T) {
 func TestCheckRules(t *testing.T) {
 	t.Parallel()
 	p := newPW(t, pwOptions{})
-	if err := p.svc.CheckRules(t.Context(), account.Rules{}); err != nil {
+	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{}); err != nil {
 		t.Errorf("CheckRules(zero) = %v", err)
 	}
 	var re *account.RulesError
-	if err := p.svc.CheckRules(t.Context(), account.Rules{Breach: account.BreachFailClosed}); !errors.As(err, &re) || re.Field != "Breach" {
+	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{Breach: account.BreachFailClosed}); !errors.As(err, &re) || re.Field != "Breach" {
 		t.Errorf("CheckRules(a breach mode with no Config.Breach) = %v, want the Breach RulesError", err)
 	}
 	if err := p.svc.Shutdown(t.Context()); err != nil {
 		t.Fatalf("Shutdown: %v", err)
 	}
-	if err := p.svc.CheckRules(t.Context(), account.Rules{}); !errors.Is(err, account.ErrServiceClosed) {
+	if err := p.svc.CheckRules(t.Context(), p.mem, account.Rules{}); !errors.Is(err, account.ErrServiceClosed) {
 		t.Errorf("CheckRules after Shutdown = %v", err)
 	}
 }

@@ -104,7 +104,7 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			"access.Session.LastIP", "access.Session.UserAgent",
 			"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.LineageIDs", "access.Key.Scopes",
 			"access.GeneratedKey.DisplayPrefix", "access.GeneratedKey.DisplaySuffix",
-			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username",
+			"access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.OneTimeToken.ID",
 			// A session ID names a session; using one still needs its token.
 			"access.Principal.SessionID", "access.Principal.Method", "access.Principal.Scopes",
 			"access.Principal.KeyLabel",
@@ -116,36 +116,56 @@ func inventoryAllow(t *testing.T) printcheck.Allow {
 			// The SHA-256 of the issuer, client ID and redirect URL above.
 			"oidc.Provider.binding",
 			"account.Rotation.ID", "account.OIDCOutcome.Redirect",
-			"account.Client.Host", "account.Client.UserAgent",
+			"account.Client.Host", "account.Client.Origin", "account.Client.UserAgent",
 			"account.Credentials.Username", "account.SetupPassword.Username",
 			"account.ListedToken.IssuerLineage",
+			// An invite's ID names it; using it still needs its token.
+			"account.IssuedToken.ID",
 			// The app's name in an authenticator, shown in every otpauth URI.
 			"account.TOTPConfig.Issuer",
 			// A pending sign-in's step and methods are its public answer;
 			// the digest and the matched recovery code's key are HashKeys,
 			// which show no more than the Hash.
 			"account.ticket.next", "account.ticket.methods", "account.ticket.digest", "account.ticket.recovered",
+			// Step 1's page: a scheme, a host and an optional port.
+			"account.ticket.page",
+			// A passkey add's held proof keeps the asserted passkey's
+			// credential ID and public key and the relying party ID it was
+			// verified for, which the relying party sees in every ceremony.
+			"wiring.PasskeyAssertion.CredentialID", "wiring.PasskeyAssertion.PublicKey", "account.heldProof.rpID",
 			// A draft's creation path is a public route's name for it.
 			"account.draftOf.via",
+			// setup_choice names an export to import (its name, digest and
+			// mode); it holds no credential.
+			"account.SetupPassword.Choice", "account.draftOf.choice",
 			// A session ID names a session; only its token signs in.
 			"account.pending.sessionID",
+			// A sign-in method's readiness names the method and a fixed cause.
+			"account.MethodReady.Method", "account.MethodReady.Cause",
 			"account.Pending.Next", "account.Pending.Methods",
-			// The app's store, policy and Argon2 hasher behind their interfaces,
+			// The app's store, policy, Argon2 hasher and first-owner hook behind their interfaces,
 			// and the configured scope names.
-			"account.Service.store", "account.Service.policy", "account.Service.hasher",
+			"account.Service.store", "account.Service.policy", "account.hashShares.h", "account.Service.firstOwner",
 			"account.Service.adminScope", "account.Service.usersScope", "account.Service.keysScope",
 			// A ceremony ID names a pending entry; finishing it still needs
 			// the authenticator's signature.
 			"account.pendingEntry.id", "account.pendingCache.byID",
+			// The SHA-256 of a used sign-in ceremony's public state; a
+			// sign-in still needs the authenticator's signature.
+			"account.loginKey.used",
 			// A draft's or a setup ceremony's owner is the HashKey of the
 			// token it spends, which shows no more than the Hash.
 			"account.owner.token",
-			// The SHA-256 of the username, the limiter's account key.
+			// The SHA-256 of a user ID or a typed username, the limiter's
+			// account key.
 			"ratelimit.Account.digest",
-			// The name lock's keys: canonical usernames, each kept only
-			// while its verifier runs.
+			// A sign-in's binding names the device its first step trusted;
+			// trusting it again still needs a cookie the limiter sealed.
+			"ratelimit.Binding.device",
+			// The account lock's keys: failure-record names, each kept
+			// only while its verifier runs.
 			"keylock.Set[string].m",
-			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.IssuerLineage",
+			"accesshttp.TokenView.Purpose", "accesshttp.TokenView.Role", "accesshttp.TokenView.Username", "accesshttp.TokenView.ID", "accesshttp.TokenView.IssuerLineage",
 		},
 	}
 }
@@ -181,16 +201,16 @@ func inventory(t *testing.T) []inventoryRow {
 	e.createUser(t, "root", access.RoleAdmin)
 	e.createUser(t, "alice", access.RoleUser)
 	alice := e.user(t, "alice")
-	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
+	if _, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice", Password: access.NewSecret(printingPassword)})); err == nil {
 		t.Fatal("PasswordLogin with a wrong password succeeded")
 	}
-	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
+	signed, err := completed(e.svc.PasswordLogin(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t)}, account.Credentials{Username: "alice", Password: access.NewSecret(testPassword)}))
 	if err != nil {
 		t.Fatalf("PasswordLogin: %v", err)
 	}
 	cookie := e.cookie(signed.Token)
 	principal := e.principal(t, cookie)
-	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
+	issued, err := e.svc.StepUpPassword(t.Context(), account.Client{Secure: true, Host: testRPID, Origin: testOriginOf(t), Device: signed.DeviceCookie}, principal, access.NewSecret(testPassword))
 	if err != nil {
 		t.Fatalf("StepUpPassword: %v", err)
 	}
@@ -223,10 +243,10 @@ func inventory(t *testing.T) []inventoryRow {
 	nextPlain, nextHash := access.GenerateSessionToken()
 	rotation := account.Rotation{ID: signed.Session.ID, ExpectHash: signed.Session.TokenHash, Next: access.Session{ID: "next", TokenHash: nextHash}, UserID: alice.ID}
 	outcome := account.OIDCOutcome{Issued: issued, SignedIn: signed, Kind: account.OutcomeSignedIn}
-	client := account.Client{Secure: true, Host: "app.example.com", UserAgent: "test", Device: signed.DeviceCookie}
+	client := account.Client{Secure: true, Host: "app.example.com", Origin: testOriginOf(t), UserAgent: "test", Device: signed.DeviceCookie}
 	pw, tok := access.NewSecret(printingPassword), access.NewSecret(printingToken)
-	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.AccountKey("alice")}
-	deviceCookie := e.limiter.DeviceCookie(ratelimit.AccountKey("carol"), access.Secret{})
+	attempt := ratelimit.Attempt{IP: ratelimit.IPKey(netip.MustParseAddr("192.0.2.1")), Device: signed.DeviceCookie, Account: ratelimit.UserKey(alice.ID)}
+	deviceCookie := e.limiter.DeviceCookie(ratelimit.UserKey(alice.ID), access.Secret{})
 	pendingLogin := account.LoginResult{Pending: &account.Pending{Ticket: access.NewSecret(printingToken), Next: account.NextSecondFactor, Methods: []access.Method{access.MethodTOTP}}}
 
 	return []inventoryRow{

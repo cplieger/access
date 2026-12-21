@@ -271,7 +271,7 @@ func TestUnlistedProxyWarn(t *testing.T) { //nolint:paralleltest // asserts on c
 	// unlisted models an app that lists no proxy: the peer is the client,
 	// and only TLS at this server is secure.
 	unlisted := func(r *http.Request) ClientAddr {
-		return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Via: ViaDirect, Secure: r.TLS != nil}
+		return ClientAddr{Peer: netip.MustParseAddrPort(r.RemoteAddr).Addr(), Direct: true, Secure: r.TLS != nil}
 	}
 	setup := func(t *testing.T) (*Authenticator, *capture.Recorder, *testClock) {
 		t.Helper()

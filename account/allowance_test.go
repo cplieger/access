@@ -43,6 +43,14 @@ func (h missFree) Reserve(ctx context.Context) (account.HashPermit, error) {
 	return missFreePermit{p}, nil
 }
 
+func (h missFree) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
+	p, err := h.Hashing.ReserveAnonymous(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return missFreePermit{p}, nil
+}
+
 type missFreePermit struct{ account.HashPermit }
 
 func (p missFreePermit) Verify(password string, encoded access.Hash) (ok, needsRehash bool, err error) {
@@ -94,9 +102,13 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 			})
 		}
 		wg.Wait()
-		<-entered
 		if counted.Load() != account.MaxUntrustedCounts || refused.Load() != 1000 {
-			t.Errorf("while the prune is held: %d counted, %d refused; want %d and 1000", counted.Load(), refused.Load(), account.MaxUntrustedCounts)
+			t.Errorf("before the prune refills: %d counted, %d refused; want %d and 1000", counted.Load(), refused.Load(), account.MaxUntrustedCounts)
+		}
+		select {
+		case <-entered:
+		case <-time.After(time.Minute):
+			t.Fatal("the spent allowance woke no prune within a minute")
 		}
 		stored := func() int {
 			n := 0
@@ -192,4 +204,70 @@ func TestUntrustedAllowanceBound(t *testing.T) {
 			t.Errorf("slots taken = %d, want 1: the counted attempt keeps its slot and the refused one returns its own", got)
 		}
 	})
+}
+
+// TestUncountedRecoveryCodeSpendsNoAllowance: a recovery code the store
+// could not count spends no untrusted slot, as a password the store could
+// not count does not (the standard's rule 12.2).
+func TestUncountedRecoveryCodeSpendsNoAllowance(t *testing.T) {
+	t.Parallel()
+	fs := newFaultStore()
+	f := newSF(t, account.Rules{}, pwOptions{store: fs})
+	_, ticket, _ := recoveryTicket(t, f, clientAt(1))
+	before := account.AllowanceUsed(f.svc)
+	fs.failWrite(1)
+	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, access.ErrAuthBackend) {
+		t.Fatalf("recovery code whose count Update fails = %v, want access.ErrAuthBackend", err)
+	}
+	fs.failWrite(0)
+	if got := account.AllowanceUsed(f.svc); got != before {
+		t.Errorf("untrusted slots taken = %d, want %d: an uncounted recovery code spends none", got, before)
+	}
+	lockMethod(t, f, "alice", access.MethodRecoveryCode, false)
+	if _, err := f.svc.SignInWithRecoveryCode(t.Context(), clientAt(1), ticket, knownRecoveryShown); !errors.Is(err, account.ErrCodeInvalid) {
+		t.Fatalf("recovery code whose record is locked = %v, want ErrCodeInvalid", err)
+	}
+	if got := account.AllowanceUsed(f.svc); got != before {
+		t.Errorf("untrusted slots taken = %d, want %d: a locked recovery code, which counts nothing, spends none", got, before)
+	}
+}
+
+// TestAdmissionPanicGivesBack pins that a panic between a counted check's
+// holds and their handoff gives back all it held: the hash permit, the
+// allowance slot and the limiter's reservation.
+func TestAdmissionPanicGivesBack(t *testing.T) {
+	t.Parallel()
+	var hk armed
+	p := newPW(t, pwOptions{edit: noTick, limiter: ipLimit(1), hooks: account.Hooks{Admitted: hk.hook}})
+	hk.arm(func(context.Context) {
+		hk.disarm()
+		panic("admitted")
+	})
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the admitted hook's panic did not reach the caller")
+			}
+		}()
+		_, _ = p.login(t.Context(), clientAt(1), "late", wrongPassword)
+	}()
+	if got := account.AllowanceUsed(p.svc); got != 0 {
+		t.Errorf("allowance slots held after the panic = %d, want 0", got)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	var shares []*access.HashPermit
+	for i := range fixtureShares {
+		permit, err := p.hasher.Reserve(ctx)
+		if err != nil {
+			t.Fatalf("share %d of %d after the panic: %v: the panic kept a permit", i+1, fixtureShares, err)
+		}
+		shares = append(shares, permit)
+	}
+	for _, permit := range shares {
+		permit.Release()
+	}
+	if _, err := p.login(t.Context(), clientAt(1), "fresh", wrongPassword); errors.Is(err, access.ErrHashBusy) || !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Errorf("the next attempt from the same address = %v, want ErrInvalidCredentials: the panic kept its reservation", err)
+	}
 }

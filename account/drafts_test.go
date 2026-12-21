@@ -26,8 +26,8 @@ func setupDraft(t *testing.T, f *sfFixture, c account.Client, in account.SetupPa
 	out, err := f.svc.SetupWithPassword(t.Context(), c, in)
 	p := pending(t, out, err, account.NextEnrol, methods...)
 	got, ok := account.TicketOf(f.svc, p.Ticket)
-	if !ok || got.Draft != account.ViaSetup || got.UserID != 0 || got.Username != canonicalOf(t, in.Username) {
-		t.Fatalf("the ticket = %+v, %t; want setup's draft of %q with no user", got, ok, in.Username)
+	if !ok || got.Draft != account.ViaSetup || got.UserID != 0 || got.Username != canonicalOf(t, in.Username) || !got.Bound || got.Trusted {
+		t.Fatalf("the ticket = %+v, %t; want setup's untrusted draft of %q with no user", got, ok, in.Username)
 	}
 	return p.Ticket
 }
@@ -250,8 +250,8 @@ func inviteDraft(t *testing.T, f *sfFixture, inv account.IssuedToken) access.Sec
 	t.Helper()
 	out, err := f.svc.AcceptInvitePassword(t.Context(), localClient, account.AcceptInvite{Token: inv.Plaintext, Password: access.NewSecret(goodPassword)})
 	p := pending(t, out, err, account.NextEnrol, access.MethodTOTP, access.MethodPasskey)
-	if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaInvite || got.UserID != 0 {
-		t.Fatalf("the ticket = %+v, %t; want an invite's draft with no user", got, ok)
+	if got, ok := account.TicketOf(f.svc, p.Ticket); !ok || got.Draft != account.ViaInvite || got.UserID != 0 || !got.Bound || got.Trusted {
+		t.Fatalf("the ticket = %+v, %t; want an invite's untrusted draft with no user", got, ok)
 	}
 	return p.Ticket
 }
@@ -438,16 +438,16 @@ func TestDraftList(t *testing.T) {
 	signIn := mustPut(t, c, account.PurposeSignIn, access.User{ID: 1}, t0)
 	draft := mustPutToken(t, c, account.PurposeDraft, tokenHash(1), t0)
 	for i := range 5 {
-		mustPut(t, c, account.PurposeLogin, access.User{}, t0.Add(time.Duration(i)*time.Second))
+		_, _ = c.Put(account.PurposeRegistration, access.User{}, t0.Add(time.Duration(i)*time.Second)) // refused past the list's cap
 	}
-	if _, ok := c.Take(draft, account.PurposeDraft, t0.Add(time.Minute)); !ok {
+	if !c.Peek(draft, account.PurposeDraft, t0.Add(time.Minute)) {
 		t.Error("a flood of ceremonies evicted a draft")
 	}
-	if _, ok := c.Take(signIn, account.PurposeSignIn, t0.Add(time.Minute)); !ok {
+	if !c.Peek(signIn, account.PurposeSignIn, t0.Add(time.Minute)) {
 		t.Error("a draft evicted a pending sign-in")
 	}
 	late := mustPutToken(t, c, account.PurposeDraft, tokenHash(2), t0)
-	if _, ok := c.Take(late, account.PurposeDraft, t0.Add(10*time.Minute)); ok {
+	if c.Peek(late, account.PurposeDraft, t0.Add(10*time.Minute)) {
 		t.Error("a draft outlived its ten minutes")
 	}
 }

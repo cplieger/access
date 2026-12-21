@@ -22,6 +22,11 @@ const wrongPassword = "wrong-horse-battery-8" // gitleaks:allow (test fixture pa
 // attempts derives at the floor's cost.
 var fastParams = access.Argon2Params{Memory: 7168, Iterations: 5, Parallelism: 1, SaltLength: 16, KeyLength: 32}
 
+// olderParams is fastParams with one more iteration, of the same HashCost:
+// the profile an earlier release wrote, which a fixture with
+// pwOptions.previous lists in HasherConfig.Previous.
+var olderParams = access.Argon2Params{Memory: 7168, Iterations: 6, Parallelism: 1, SaltLength: 16, KeyLength: 32}
+
 // pwFixture is a fixture whose Hasher runs at fastParams behind a counting
 // wrapper, with a limiter no test run fills unless it asks to.
 type pwFixture struct {
@@ -36,17 +41,25 @@ type pwFixture struct {
 
 type pwOptions struct {
 	options
-	budget  *access.HashBudget      // nil: four derivations
+	budget  *access.HashBudget      // nil: fixtureShares derivations
 	limiter func(*ratelimit.Config) // edits the permissive config
 	wait    time.Duration           // the hasher's budget wait; 0: a minute, so a loaded host never busies failN
+	// previous lists olderParams in the hasher's Previous, so a hash made
+	// with them verifies and is rehashed.
+	previous bool
 }
+
+// fixtureShares is the shares newPW's default budget holds: eight
+// anonymous ones, for failN's eight workers, since an anonymous permit
+// never waits, and the reserve.
+const fixtureShares = 9
 
 func newPW(t testing.TB, o pwOptions) *pwFixture {
 	t.Helper()
 	budget := o.budget
 	if budget == nil {
 		var err error
-		if budget, err = access.NewHashBudget(4 * access.HashCost(fastParams)); err != nil {
+		if budget, err = access.NewHashBudget(fixtureShares * access.HashCost(fastParams)); err != nil {
 			t.Fatalf("NewHashBudget: %v", err)
 		}
 	}
@@ -54,7 +67,11 @@ func newPW(t testing.TB, o pwOptions) *pwFixture {
 	if wait == 0 {
 		wait = time.Minute
 	}
-	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Budget: budget, Wait: wait})
+	var previous []access.Argon2Params
+	if o.previous {
+		previous = []access.Argon2Params{olderParams}
+	}
+	h, err := access.NewHasher(access.HasherConfig{Params: fastParams, Previous: previous, Budget: budget, Wait: wait})
 	if err != nil {
 		t.Fatalf("NewHasher: %v", err)
 	}
@@ -96,7 +113,7 @@ func newPW(t testing.TB, o pwOptions) *pwFixture {
 func permissiveLimits() ratelimit.Config {
 	lc := ratelimit.DefaultConfig()
 	wide := ratelimit.Rate{Limit: 1 << 30, Window: time.Hour}
-	lc.IP, lc.Account, lc.Device, lc.Request = wide, wide, wide, wide
+	lc.IP, lc.Account, lc.Device, lc.Trusted, lc.Request, lc.Lookup = wide, wide, wide, wide, wide, wide
 	lc.Devices = access.NewEphemeralSealer()
 	return lc
 }
@@ -107,17 +124,27 @@ func ipLimit(n int) func(*ratelimit.Config) {
 }
 
 // countingHasher records what the Service asks of its Hasher: the hash each
-// permit's Verify compared, and each Hash that derived.
+// permit's Verify compared, each Hash or HashAnonymous that derived, and the
+// permits reserved, anonymous ones also in anonymous.
 type countingHasher struct {
-	inner    account.Hashing
-	compared []access.Hash
-	mu       sync.Mutex
-	reserved atomic.Int64
-	hashed   atomic.Int64
+	inner     account.Hashing
+	compared  []access.Hash
+	mu        sync.Mutex
+	reserved  atomic.Int64
+	anonymous atomic.Int64
+	hashed    atomic.Int64
 }
 
 func (h *countingHasher) Hash(ctx context.Context, password string) (access.Hash, error) {
 	out, err := h.inner.Hash(ctx, password)
+	if err == nil {
+		h.hashed.Add(1)
+	}
+	return out, err
+}
+
+func (h *countingHasher) HashAnonymous(ctx context.Context, password string) (access.Hash, error) {
+	out, err := h.inner.HashAnonymous(ctx, password)
 	if err == nil {
 		h.hashed.Add(1)
 	}
@@ -130,6 +157,16 @@ func (h *countingHasher) Reserve(ctx context.Context) (account.HashPermit, error
 		return nil, err
 	}
 	h.reserved.Add(1)
+	return &countingPermit{HashPermit: p, h: h}, nil
+}
+
+func (h *countingHasher) ReserveAnonymous(ctx context.Context) (account.HashPermit, error) {
+	p, err := h.inner.ReserveAnonymous(ctx)
+	if err != nil {
+		return nil, err
+	}
+	h.reserved.Add(1)
+	h.anonymous.Add(1)
 	return &countingPermit{HashPermit: p, h: h}, nil
 }
 
@@ -169,16 +206,43 @@ func passwordUser(t testing.TB, s account.Store, h *access.Hasher, name, pw stri
 	t.Helper()
 	u := &access.User{Username: name, Role: access.RoleUser, Enabled: true, WebAuthnHandle: access.GenerateWebAuthnHandle(), CreatedAt: time.Now()}
 	if h != nil {
-		hash, err := h.Hash(t.Context(), pw)
-		if err != nil {
-			t.Fatalf("Hash: %v", err)
-		}
-		u.PasswordHash = hash
+		u.PasswordHash = seedHash(t, h, pw)
 	}
 	if err := s.CreateUser(t.Context(), u); err != nil {
 		t.Fatalf("CreateUser(%s): %v", name, err)
 	}
 	return u
+}
+
+var seeded struct {
+	texts map[string][]string
+	mu    sync.Mutex
+}
+
+// seedHash is text hashed at h's parameters, often a seed another fixture
+// made, so it may share that seed's salt and take no budget share:
+// derivations are most of a fixture's set-up under -race.
+func seedHash(t testing.TB, h *access.Hasher, text string) access.Hash {
+	t.Helper()
+	seeded.mu.Lock()
+	for _, s := range seeded.texts[text] {
+		if hash := access.NewHash(s); !h.NeedsRehash(hash) {
+			seeded.mu.Unlock()
+			return hash
+		}
+	}
+	seeded.mu.Unlock()
+	hash, err := h.Hash(t.Context(), text)
+	if err != nil {
+		t.Fatalf("Hash: %v", err)
+	}
+	seeded.mu.Lock()
+	defer seeded.mu.Unlock()
+	if seeded.texts == nil {
+		seeded.texts = map[string][]string{}
+	}
+	seeded.texts[text] = append(seeded.texts[text], hash.Reveal())
+	return hash
 }
 
 // passwordHasher is the Hash half of access.Hasher and the model's hasher.
@@ -203,7 +267,7 @@ func givePassword(t testing.TB, s account.Store, h passwordHasher, u *access.Use
 // clientAt is an untrusted secure client from the i-th /64 of 2001:db8::/32.
 func clientAt(i int) account.Client {
 	ip := netip.MustParseAddr(fmt.Sprintf("2001:db8:%x:%x::1", i>>16, i&0xffff))
-	return account.Client{Peer: ip, Via: access.ViaDirect, UserAgent: "test-agent", Secure: true}
+	return account.Client{Peer: ip, Direct: true, Host: rpID, Origin: originOf("https://" + rpID), UserAgent: "test-agent", Secure: true}
 }
 
 func (p *pwFixture) login(ctx context.Context, c account.Client, name, pw string) (account.SignedIn, error) {

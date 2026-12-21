@@ -924,14 +924,15 @@ func TestRenameAPIKey(t *testing.T) {
 		for _, tc := range []struct {
 			name, label string
 			reason      string
+			maxRunes    int
 		}{
-			{"empty", "", account.ReasonEmpty},
-			{"multi_line", "deploy\nbot", account.ReasonDisallowedCharacter},
-			{"too_long", strings.Repeat("x", 129), account.ReasonTooLong},
+			{"empty", "", account.ReasonEmpty, 0},
+			{"multi_line", "deploy\nbot", account.ReasonDisallowedCharacter, 0},
+			{"too_long", strings.Repeat("x", 129), account.ReasonTooLong, 128},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				err := w.f.svc.RenameAPIKey(t.Context(), w.pr, w.k.ID, tc.label)
-				if te, ok := errors.AsType[*account.TextError](err); !ok || *te != (account.TextError{Field: account.TextFieldLabel, Reason: tc.reason}) {
+				if te, ok := errors.AsType[*account.TextError](err); !ok || *te != (account.TextError{Field: account.TextFieldLabel, Reason: tc.reason, MaxRunes: tc.maxRunes}) {
 					t.Errorf("RenameAPIKey = %v, want TextError{label, %s}", err, tc.reason)
 				}
 			})

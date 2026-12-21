@@ -24,7 +24,7 @@ func challengeOf(a *access.Authenticator, code access.Code, scope string) []stri
 
 func reasonChallengeOf(a *access.Authenticator, code access.Code, reason, scope string) []string {
 	h := http.Header{}
-	a.Challenge(h, access.Error{Code: code, Reason: reason}, scope)
+	a.Challenge(h, access.Error{Code: code, Reason: reason, Status: access.StatusOf(code)}, scope)
 	return h.Values("WWW-Authenticate")
 }
 
@@ -56,6 +56,7 @@ func TestChallenge(t *testing.T) {
 		{"rfc6750_3_assertion", "auth_assertion_failed", "", bare},
 		{"rfc6750_3_sso", "auth_oidc_failed", "", bare},
 		{"rfc6750_3_second_factor_code", "auth_code_invalid", "", bare},
+		{"rfc6750_3_1_invalid_request", "auth_mixed_credentials", "", `Bearer realm="access", error="invalid_request"`},
 	}
 	challenged := map[access.Code]bool{}
 	for _, tc := range rows {
@@ -90,22 +91,35 @@ func TestChallenge(t *testing.T) {
 			t.Errorf("Challenge(an unlisted code) = %q, want none", got)
 		}
 	})
+	// RFC 9110 §15.5.2: a 401 response MUST send a WWW-Authenticate field,
+	// so an app's own code answered 401 gets the bare challenge, and the
+	// same code answered 403 gets none.
+	t.Run("rfc9110_15_5_2_app_code", func(t *testing.T) {
+		t.Parallel()
+		for status, want := range map[int][]string{http.StatusUnauthorized: {bare}, http.StatusForbidden: nil} {
+			h := http.Header{}
+			a.Challenge(h, access.Error{Code: "app_signin_paused", Status: status}, "")
+			if got := h.Values("WWW-Authenticate"); strings.Join(got, "|") != strings.Join(want, "|") {
+				t.Errorf("Challenge(app_signin_paused, %d) = %q, want %q", status, got, want)
+			}
+		}
+	})
 	// RFC 6750 §3.1: a request that "uses more than one method for including
 	// an access token" is invalid_request, answered 400; any other 400 is
 	// no Bearer token's refusal and gets none.
 	t.Run("rfc6750_3_1_invalid_request", func(t *testing.T) {
 		t.Parallel()
-		if got := reasonChallengeOf(a, access.CodeBadRequest, "mixed_credentials", ""); len(got) != 1 || got[0] != `Bearer realm="access", error="invalid_request"` {
-			t.Errorf("Challenge(auth_bad_request, mixed_credentials) = %q, want [%q]", got, `Bearer realm="access", error="invalid_request"`)
+		if got := reasonChallengeOf(a, "auth_mixed_credentials", "", ""); len(got) != 1 || got[0] != `Bearer realm="access", error="invalid_request"` {
+			t.Errorf("Challenge(auth_mixed_credentials) = %q, want [%q]", got, `Bearer realm="access", error="invalid_request"`)
 		}
-		if got := reasonChallengeOf(a, access.CodeBadRequest, "malformed_json", ""); len(got) != 0 {
-			t.Errorf("Challenge(auth_bad_request, malformed_json) = %q, want none", got)
+		if got := reasonChallengeOf(a, access.CodeBadBody, "malformed_json", ""); len(got) != 0 {
+			t.Errorf("Challenge(bad_body, malformed_json) = %q, want none", got)
 		}
 	})
 	t.Run("sets_never_adds", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{"Www-Authenticate": {"Basic", "Bearer"}}
-		a.Challenge(h, access.Error{Code: "auth_required"}, "")
+		a.Challenge(h, access.Error{Code: "auth_required", Status: http.StatusUnauthorized}, "")
 		if got := h.Values("WWW-Authenticate"); len(got) != 1 || got[0] != bare {
 			t.Errorf("WWW-Authenticate = %q, want only [%q]", got, bare)
 		}

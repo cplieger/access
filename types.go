@@ -381,7 +381,8 @@ const (
 type OneTimeToken struct {
 	CreatedAt time.Time
 	ExpiresAt time.Time
-	Hash      Hash `json:"-"`
+	ID        string // 128-bit random hex; the handle a listed token is withdrawn by
+	Hash      Hash   `json:"-"`
 	Purpose   TokenPurpose
 	Role      Role // PurposeInvite only: the role the invited account receives
 	// Username is the canonical name of the account a PurposeInvite token
@@ -394,23 +395,25 @@ type OneTimeToken struct {
 	IssuedByKey int64
 }
 
-// LogValue emits the purpose, issuer key and expiry, never Hash.
+// LogValue emits the ID, purpose, issuer key and expiry, never Hash.
 func (t OneTimeToken) LogValue() slog.Value { //nolint:gocritic // hugeParam: a value receiver applies LogValue to a token value too
 	return slog.GroupValue(
+		slog.String("id", t.ID),
 		slog.String("purpose", string(t.Purpose)),
 		slog.Int64("issued_by_key", t.IssuedByKey),
 		slog.Time("expires_at", t.ExpiresAt),
 	)
 }
 
-// NewOneTimeToken mints a 256-bit token expiring ttl after now. Store only
-// the record; hand out only the plaintext. IssuedByKey, Role and Username
-// are left for the issuer to set.
+// NewOneTimeToken mints a 256-bit token expiring ttl after now, with a
+// fresh ID. Store only the record; hand out only the plaintext.
+// IssuedByKey, Role and Username are left for the issuer to set.
 func NewOneTimeToken(purpose TokenPurpose, ttl time.Duration, now time.Time) (plaintext Secret, rec OneTimeToken) {
 	plaintext, hash := GenerateOpaqueToken()
 	return plaintext, OneTimeToken{
 		CreatedAt: now,
 		ExpiresAt: now.Add(ttl),
+		ID:        generateRandomHex(16),
 		Hash:      hash,
 		Purpose:   purpose,
 	}

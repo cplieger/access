@@ -11,6 +11,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/ratelimit"
 )
 
 // Hooks are the test hooks of testHooks; each nil one is skipped.
@@ -21,8 +22,9 @@ type Hooks struct {
 	Admitted            func(ctx context.Context)
 	BeforeVerify        func(ctx context.Context)
 	AfterVerify         func(ctx context.Context)
-	NameLockWait        func(ctx context.Context, canonical string)
+	NameLockWait        func(ctx context.Context, key string)
 	CodeCounted         func(ctx context.Context)
+	StepLockWait        func(ctx context.Context)
 }
 
 // Hashing is the hasher boundary WrapHasher wraps.
@@ -36,8 +38,14 @@ func NewWithHooks(ctx context.Context, cfg Config, h Hooks) (*Service, error) {
 	return newService(ctx, cfg, testHooks{
 		wrapHasher: h.WrapHasher, betweenSessionCalls: h.BetweenSessionCalls, failureSweep: h.FailureSweep,
 		admitted: h.Admitted, beforeVerify: h.BeforeVerify, afterVerify: h.AfterVerify,
-		nameLockWait: h.NameLockWait, codeCounted: h.CodeCounted,
+		nameLockWait: h.NameLockWait, codeCounted: h.CodeCounted, stepLockWait: h.StepLockWait,
 	})
+}
+
+// HoldTicket takes ticket's step lock, as a running step of that pending
+// sign-in holds it, and answers its release.
+func HoldTicket(ctx context.Context, s *Service, ticket access.Secret) (release func(), err error) {
+	return s.steps.Lock(ctx, ticket.Reveal())
 }
 
 // SweepFailures runs the failure-record leg once, as the sweep does.
@@ -177,9 +185,14 @@ func LeaveAllowance(s *Service, n int) {
 	s.allowance.state.Store(st&^(1<<allowanceUsedBits-1) | uint64(MaxUntrustedCounts-n))
 }
 
-// FailureName is the failure-record name s gives a canonical username.
+// FailureName is the failure-record name s gives what a person types as
+// canonical: its user's, or the name's when no user holds it.
 func FailureName(s *Service, canonical string) string {
-	return failureName(s.failureMAC(), canonical)
+	u, found, err := userByName(context.Background(), s.store, canonical)
+	if err != nil {
+		panic(err)
+	}
+	return failureName(s.failureMAC(), idOf(u, found), canonical)
 }
 
 // CurrentKeyActor runs the key-authority check inside tx, for a run of its
@@ -214,7 +227,10 @@ func RequireUserTarget(op Operation, roles ...access.Role) error {
 }
 
 // RequireSession is the session-actor precondition.
-func RequireSession(p access.Principal) error { return requireSession(p) }
+func RequireSession(p access.Principal) error {
+	_, err := requireSession(p)
+	return err
+}
 
 // EventActorOf is a's identity as events carry it.
 func EventActorOf(a Actor) EventActor { return eventActor(a) }
@@ -235,7 +251,6 @@ type PendingCache struct{ c *pendingCache }
 type PendingPurpose = pendingPurpose
 
 const (
-	PurposeLogin             = purposeLogin
 	PurposeAddPasskey        = purposeAddPasskey
 	PurposeStepUp            = purposeStepUp
 	PurposeSignIn            = purposeSignIn
@@ -355,6 +370,9 @@ type Ticket struct {
 	Username string
 	// Temporary is a ticket a temporary password minted.
 	Temporary bool
+	// Bound is a ticket carrying its first step's device trust, Trusted
+	// whether that trust is a device's.
+	Bound, Trusted bool
 }
 
 // TicketOf returns the live entry ticket names in s's cache, removing
@@ -367,7 +385,11 @@ func TicketOf(s *Service, ticket access.Secret) (Ticket, bool) {
 		return Ticket{}, false
 	}
 	v := e.value
-	out := Ticket{Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID, Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero()}
+	out := Ticket{
+		Next: v.ticket.next, Methods: v.ticket.methods, Digest: v.ticket.digest, UserID: v.user.ID,
+		Recovered: v.ticket.recovered != access.HashKey{}, Username: v.user.Username, Temporary: !v.ticket.temporary.IsZero(),
+		Bound: v.ticket.binding != ratelimit.Binding{}, Trusted: v.ticket.binding.Trusted(),
+	}
 	if d := v.ticket.draft; d != nil {
 		out.Draft = d.via
 	}
@@ -388,11 +410,26 @@ func TemporaryPasswordFrom(random [temporaryPasswordRandomBytes]byte) string {
 // TemporaryPasswordForm is a presented value's canonical form, and whether it is one.
 func TemporaryPasswordForm(presented string) (string, bool) { return temporaryPasswordForm(presented) }
 
-// LockName takes s's name lock on username's canonical form.
+// LockName takes the account lock sign-in takes for username: its user's,
+// or its canonical form's when no user holds it.
 func LockName(ctx context.Context, s *Service, username string) (unlock func(), err error) {
 	canonical, err := canonicalUsername(username)
 	if err != nil {
 		return nil, err
 	}
-	return s.names.Lock(ctx, canonical)
+	return s.names.Lock(ctx, FailureName(s, canonical))
+}
+
+// FailureKeysMoved is the marker record of the one-time move to user-ID
+// failure names.
+var FailureKeysMoved = failureKeysMoved
+
+// ErrFailureMoveUnconfirmed is New's refusal when the store does not
+// confirm the move.
+var ErrFailureMoveUnconfirmed = errFailureMoveUnconfirmed
+
+// LegacyFailureName is the failure-record name a release before user-ID
+// names gave canonical, under s's key.
+func LegacyFailureName(s *Service, canonical string) string {
+	return legacyFailureName(s.failureMAC(), canonical)
 }

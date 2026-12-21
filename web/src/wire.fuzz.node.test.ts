@@ -13,13 +13,19 @@ function kind(v: unknown): string {
   return Array.isArray(v) ? "array" : typeof v;
 }
 
+// setup_choice is an object the server passes to the app's hook unread, so nothing inside it is
+// a wire field.
+const OPAQUE = "setup_choice";
+
 // Every value below v with its path: each is a typed wire field or list element, so a value
 // of another JSON kind is never the right shape.
 function leaves(v: unknown, at: Path = []): { path: Path; value: unknown }[] {
   const below = Array.isArray(v)
     ? v.flatMap((x: unknown, i) => leaves(x, [...at, i]))
     : isObject(v)
-      ? Object.entries(v).flatMap(([k, x]) => leaves(x, [...at, k]))
+      ? Object.entries(v).flatMap(([k, x]) =>
+          k === OPAQUE ? [{ path: [...at, k], value: x }] : leaves(x, [...at, k]),
+        )
       : [];
   return at.length === 0 ? below : [{ path: at, value: v }, ...below];
 }
@@ -34,7 +40,7 @@ function strictObjects(v: unknown, at: Path = []): Path[] {
   return [
     at,
     ...Object.entries(v).flatMap(([k, x]) =>
-      k === "public_key" ? [] : strictObjects(x, [...at, k]),
+      k === "public_key" || k === OPAQUE ? [] : strictObjects(x, [...at, k]),
     ),
   ];
 }

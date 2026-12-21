@@ -362,9 +362,15 @@ func (e *env) requireFailureTrusted(t *testing.T, name string, device *http.Cook
 	}
 }
 
+// lockable lets one window of untrusted failures reach FailureCap, which
+// the default account rate, below it, masks first.
+func lockable(c *ratelimit.Config) {
+	c.Account = ratelimit.Rate{Limit: account.FailureCap, Window: time.Hour}
+}
+
 // lockUntrusted signs alice in from a new browser, which keeps its device
 // cookie, then fails FailureCap untrusted password attempts from as many
-// addresses, which locks alice's untrusted context.
+// addresses, which locks alice's untrusted context under lockable.
 func (e *env) lockUntrusted(t *testing.T) *browser {
 	t.Helper()
 	b := newBrowser(t)
@@ -384,9 +390,10 @@ func (e *env) lockUntrusted(t *testing.T) *browser {
 }
 
 // requireUntrustedLocked checks that alice's untrusted password context is
-// locked, by the limiter when limiter is set, else by the persisted
-// failure cap alone, that /me shows the lock, and that b, presenting its
-// device cookie, still signs in.
+// locked, by the limiter's full window when limiter is set (a 401 whose
+// audit names account_limited), else by the persisted failure cap alone,
+// that /me shows the lock, and that b, presenting its device cookie, still
+// signs in.
 func (e *env) requireUntrustedLocked(t *testing.T, b *browser, limiter bool) {
 	t.Helper()
 	login := e.route(t, "authLoginPassword")
@@ -400,8 +407,8 @@ func (e *env) requireUntrustedLocked(t *testing.T, b *browser, limiter bool) {
 	last, audit := errs[len(errs)-1], audits[len(audits)-1]
 	switch {
 	case limiter:
-		if w.Code != http.StatusTooManyRequests || last.Code != access.CodeRateLimited {
-			t.Errorf("an untrusted sign-in answered %d %+v, want the limiter's 429", w.Code, last)
+		if w.Code != http.StatusUnauthorized || last.Code != access.CodeInvalidCredentials || audit.Reason != "account_limited" {
+			t.Errorf("an untrusted sign-in answered %d %+v, audit %+v; want 401 from the limiter's full window (account_limited)", w.Code, last, audit)
 		}
 	case w.Code != http.StatusUnauthorized || last.Code != access.CodeInvalidCredentials || audit.Reason != "method_locked":
 		t.Errorf("an untrusted sign-in answered %d %+v, audit %+v; want 401 from the persisted lock (method_locked)", w.Code, last, audit)
@@ -496,7 +503,7 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 	})
 	t.Run("no_device_protocol_off", func(t *testing.T) {
 		t.Run("ephemeral", func(t *testing.T) {
-			e := newEnv(t, envOptions{})
+			e := newEnv(t, envOptions{limits: lockable})
 			e.createUser(t, "alice", access.RoleUser)
 			e.requireUntrustedLocked(t, e.lockUntrusted(t), true)
 		})
@@ -507,7 +514,10 @@ func TestDeviceCookieEveryMethod(t *testing.T) {
 				if err != nil {
 					t.Fatalf("NewSealer: %v", err)
 				}
-				return envOptions{limits: func(c *ratelimit.Config) { c.Devices = sealer }}
+				return envOptions{limits: func(c *ratelimit.Config) {
+					c.Devices = sealer
+					lockable(c)
+				}}
 			}
 			first := newEnv(t, ring())
 			first.createUser(t, "root", access.RoleAdmin)

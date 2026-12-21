@@ -20,15 +20,16 @@ import (
 	"time"
 )
 
+// errNotObject is Object's one error: the parser's text quotes the bytes it
+// refused, which a provider's document can fill with anything.
+var errNotObject = errors.New("jsonmember: not one well-formed JSON object")
+
 // Object decodes data as one JSON object, its members' values kept as JSON
-// text. Any other document, null included, is an error.
+// text. Any other document, null included, is errNotObject.
 func Object(data []byte) (map[string]jsontext.Value, error) {
-	if jsontext.Value(data).Kind() != '{' {
-		return nil, errors.New("jsonmember: not a JSON object")
-	}
 	var m map[string]jsontext.Value
-	if err := json.Unmarshal(data, &m); err != nil {
-		return nil, err
+	if jsontext.Value(data).Kind() != '{' || json.Unmarshal(data, &m) != nil {
+		return nil, errNotObject
 	}
 	return m, nil
 }

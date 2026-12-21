@@ -1,4 +1,40 @@
 {
+  "AuthenticationResponseJSON": [
+    {
+      "name": "response",
+      "fields": [
+        {
+          "name": "clientDataJSON"
+        },
+        {
+          "name": "authenticatorData"
+        },
+        {
+          "name": "signature"
+        },
+        {
+          "name": "userHandle",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "name": "authenticatorAttachment",
+      "optional": true
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "rawId"
+    },
+    {
+      "name": "type"
+    },
+    {
+      "name": "clientExtensionResults"
+    }
+  ],
   "CeremonyResponse": [
     {
       "name": "ceremony"
@@ -31,6 +67,9 @@
           "fields": [
             {
               "name": "created_at"
+            },
+            {
+              "name": "updated_at"
             },
             {
               "name": "methods",
@@ -70,6 +109,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "email",
               "optional": true
             },
             {
@@ -126,6 +169,27 @@
       "name": "waiting_approval",
       "optional": true,
       "arm": "waiting_approval"
+    }
+  ],
+  "FactorRemovalRequest": [
+    {
+      "name": "code",
+      "optional": true,
+      "arm": "code"
+    },
+    {
+      "name": "ceremony",
+      "optional": true,
+      "arm": "passkey"
+    },
+    {
+      "name": "assertion",
+      "optional": true,
+      "arm": "passkey"
+    },
+    {
+      "name": "end_other_sessions",
+      "optional": true
     }
   ],
   "InviteAcceptRequest": [
@@ -192,6 +256,9 @@
           "name": "scopes"
         },
         {
+          "name": "lineage_ids"
+        },
+        {
           "name": "id"
         },
         {
@@ -235,6 +302,9 @@
     },
     {
       "name": "scopes"
+    },
+    {
+      "name": "lineage_ids"
     },
     {
       "name": "id"
@@ -337,6 +407,19 @@
           ]
         },
         {
+          "name": "step_up",
+          "values": [
+            "password",
+            "passkey",
+            "oidc",
+            "totp",
+            "recovery_code",
+            "api_key",
+            "bypass"
+          ],
+          "open": true
+        },
+        {
           "name": "passkey_count"
         },
         {
@@ -359,9 +442,6 @@
         },
         {
           "name": "second_factor_held"
-        },
-        {
-          "name": "password_step_up"
         }
       ]
     },
@@ -370,6 +450,9 @@
       "fields": [
         {
           "name": "created_at"
+        },
+        {
+          "name": "updated_at"
         },
         {
           "name": "methods",
@@ -409,6 +492,10 @@
         },
         {
           "name": "display_name",
+          "optional": true
+        },
+        {
+          "name": "email",
           "optional": true
         },
         {
@@ -490,6 +577,33 @@
       "name": "owner"
     }
   ],
+  "PasskeyEndpointsResponse": [
+    {
+      "name": "capabilities",
+      "fields": [
+        {
+          "name": "pubKeyCredParams",
+          "fields": [
+            {
+              "name": "type"
+            },
+            {
+              "name": "alg"
+            }
+          ]
+        }
+      ],
+      "optional": true
+    },
+    {
+      "name": "enroll",
+      "optional": true
+    },
+    {
+      "name": "manage",
+      "optional": true
+    }
+  ],
   "PasskeyRegisteredResponse": [
     {
       "name": "recovery_code",
@@ -510,6 +624,18 @@
         },
         {
           "name": "rp_id"
+        },
+        {
+          "name": "attachment",
+          "values": [
+            "platform",
+            "cross-platform"
+          ],
+          "optional": true
+        },
+        {
+          "name": "transports",
+          "optional": true
         },
         {
           "name": "id"
@@ -543,6 +669,18 @@
     },
     {
       "name": "rp_id"
+    },
+    {
+      "name": "attachment",
+      "values": [
+        "platform",
+        "cross-platform"
+      ],
+      "optional": true
+    },
+    {
+      "name": "transports",
+      "optional": true
     },
     {
       "name": "id"
@@ -660,11 +798,15 @@
             "auth_key_required",
             "auth_https_required",
             "auth_forbidden",
-            "auth_rate_limited",
+            "rate_limited",
             "auth_busy",
-            "auth_unavailable",
-            "auth_bad_request",
-            "auth_body_too_large",
+            "accounts_unavailable",
+            "auth_mixed_credentials",
+            "bad_body",
+            "invalid_body",
+            "bad_query",
+            "unsupported_media_type",
+            "body_too_large",
             "auth_username_invalid",
             "auth_username_taken",
             "auth_key_label_taken",
@@ -678,7 +820,6 @@
             "auth_setup_complete",
             "auth_setup_token_required",
             "auth_registration_closed",
-            "auth_registration_full",
             "auth_token_invalid",
             "auth_last_method",
             "auth_identity_taken",
@@ -695,9 +836,11 @@
             "auth_registration_failed",
             "auth_oidc_unavailable",
             "auth_oidc_failed",
+            "auth_oidc_state_lost",
             "auth_sso_only",
-            "auth_not_found",
-            "auth_method_not_allowed"
+            "not_found",
+            "method_not_allowed",
+            "internal_error"
           ]
         },
         {
@@ -768,6 +911,9 @@
               "name": "created_at"
             },
             {
+              "name": "updated_at"
+            },
+            {
               "name": "methods",
               "fields": [
                 {
@@ -805,6 +951,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "email",
               "optional": true
             },
             {
@@ -876,6 +1026,51 @@
       "name": "waiting_approval",
       "optional": true,
       "arm": "waiting_approval"
+    }
+  ],
+  "RegistrationResponseJSON": [
+    {
+      "name": "authenticatorAttachment",
+      "optional": true
+    },
+    {
+      "name": "id"
+    },
+    {
+      "name": "rawId"
+    },
+    {
+      "name": "type"
+    },
+    {
+      "name": "clientExtensionResults"
+    },
+    {
+      "name": "response",
+      "fields": [
+        {
+          "name": "clientDataJSON"
+        },
+        {
+          "name": "authenticatorData",
+          "optional": true
+        },
+        {
+          "name": "publicKey",
+          "optional": true
+        },
+        {
+          "name": "attestationObject"
+        },
+        {
+          "name": "transports",
+          "optional": true
+        },
+        {
+          "name": "publicKeyAlgorithm",
+          "optional": true
+        }
+      ]
     }
   ],
   "SSORequest": [
@@ -1122,6 +1317,10 @@
     },
     {
       "name": "password"
+    },
+    {
+      "name": "setup_choice",
+      "optional": true
     }
   ],
   "SignInOutcome": [
@@ -1140,6 +1339,9 @@
           "fields": [
             {
               "name": "created_at"
+            },
+            {
+              "name": "updated_at"
             },
             {
               "name": "methods",
@@ -1179,6 +1381,10 @@
             },
             {
               "name": "display_name",
+              "optional": true
+            },
+            {
+              "name": "email",
               "optional": true
             },
             {
@@ -1273,6 +1479,9 @@
           "name": "created_at"
         },
         {
+          "name": "updated_at"
+        },
+        {
           "name": "methods",
           "fields": [
             {
@@ -1310,6 +1519,10 @@
         },
         {
           "name": "display_name",
+          "optional": true
+        },
+        {
+          "name": "email",
           "optional": true
         },
         {
@@ -1458,6 +1671,9 @@
       "name": "expires_at"
     },
     {
+      "name": "id"
+    },
+    {
       "name": "purpose",
       "values": [
         "setup",
@@ -1500,11 +1716,18 @@
     {
       "name": "enabled",
       "optional": true
+    },
+    {
+      "name": "username",
+      "optional": true
     }
   ],
   "UserView": [
     {
       "name": "created_at"
+    },
+    {
+      "name": "updated_at"
     },
     {
       "name": "methods",
@@ -1544,6 +1767,10 @@
     },
     {
       "name": "display_name",
+      "optional": true
+    },
+    {
+      "name": "email",
       "optional": true
     },
     {

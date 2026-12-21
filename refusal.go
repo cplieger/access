@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/cplieger/access/internal/failreason"
+	"github.com/cplieger/go/errcode"
 )
 
 // ErrorWriter renders one refusal in the app's own envelope. The library
@@ -16,13 +17,23 @@ type ErrorWriter func(w http.ResponseWriter, r *http.Request, e Error)
 
 // Error is one refusal, handed to the ErrorWriter.
 type Error struct {
-	Err        error         // for the app's log; never sent
-	Code       Code          // stable data a client branches on
-	Detail     string        // safe to show; never a secret or a raw cause
-	Reason     string        // a stable sub-reason a client may branch on
+	Err    error  // the cause, for errors.Is and As; never sent, and its text never logged
+	Code   Code   // stable data a client branches on
+	Detail string // safe to show; never a secret or a raw cause
+	Reason string // a stable sub-reason a client may branch on
+	// Fields are the refused fields of a bad_body, invalid_body or bad_query
+	// refusal, none for a refusal of the request as a whole; an ErrorWriter
+	// writes them as FieldViews(Fields).
+	Fields     errcode.FieldErrors
 	RetryAfter time.Duration // set with 429 and every 503 but auth_second_factor_unavailable
 	Status     int
 }
+
+// Error is e's code, so a hook can return e as its error.
+func (e *Error) Error() string { return string(e.Code) }
+
+// Unwrap is e.Err.
+func (e *Error) Unwrap() error { return e.Err }
 
 // Code is a stable error code; Codes lists every one.
 type Code string
@@ -39,11 +50,15 @@ const (
 	CodeKeyRequired             Code = "auth_key_required"
 	CodeHTTPSRequired           Code = "auth_https_required"
 	CodeForbidden               Code = "auth_forbidden"
-	CodeRateLimited             Code = "auth_rate_limited"
+	CodeRateLimited             Code = "rate_limited"
 	CodeBusy                    Code = "auth_busy"
-	CodeUnavailable             Code = "auth_unavailable"
-	CodeBadRequest              Code = "auth_bad_request"
-	CodeBodyTooLarge            Code = "auth_body_too_large"
+	CodeAccountsUnavailable     Code = "accounts_unavailable"
+	CodeMixedCredentials        Code = "auth_mixed_credentials" //nolint:gosec // G101: an error code, not a credential
+	CodeBadBody                 Code = "bad_body"               // not one JSON value: unreadable, malformed or trailing data
+	CodeInvalidBody             Code = "invalid_body"
+	CodeBadQuery                Code = "bad_query"
+	CodeUnsupportedMediaType    Code = "unsupported_media_type"
+	CodeBodyTooLarge            Code = "body_too_large"
 	CodeUsernameInvalid         Code = "auth_username_invalid"
 	CodeUsernameTaken           Code = "auth_username_taken"
 	CodeKeyLabelTaken           Code = "auth_key_label_taken"
@@ -57,7 +72,6 @@ const (
 	CodeSetupComplete           Code = "auth_setup_complete"
 	CodeSetupTokenRequired      Code = "auth_setup_token_required" //nolint:gosec // G101: an error code, not a credential
 	CodeRegistrationClosed      Code = "auth_registration_closed"
-	CodeRegistrationFull        Code = "auth_registration_full"
 	CodeTokenInvalid            Code = "auth_token_invalid" //nolint:gosec // G101: an error code, not a credential
 	CodeLastMethod              Code = "auth_last_method"
 	CodeIdentityTaken           Code = "auth_identity_taken"
@@ -74,9 +88,11 @@ const (
 	CodeRegistrationFailed      Code = "auth_registration_failed"
 	CodeOIDCUnavailable         Code = "auth_oidc_unavailable"
 	CodeOIDCFailed              Code = "auth_oidc_failed"
+	CodeOIDCStateLost           Code = "auth_oidc_state_lost"
 	CodeSSOOnly                 Code = "auth_sso_only"
-	CodeNotFound                Code = "auth_not_found"
-	CodeMethodNotAllowed        Code = "auth_method_not_allowed"
+	CodeNotFound                Code = "not_found"
+	CodeMethodNotAllowed        Code = "method_not_allowed"
+	CodeInternalError           Code = "internal_error"
 )
 
 type codeRow struct {
@@ -99,8 +115,12 @@ var codeTable = [...]codeRow{
 	{CodeForbidden, "This action is not allowed.", http.StatusForbidden},
 	{CodeRateLimited, "Too many attempts. Try again later.", http.StatusTooManyRequests},
 	{CodeBusy, "The server is busy. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
-	{CodeBadRequest, "The request is malformed.", http.StatusBadRequest},
+	{CodeAccountsUnavailable, "The service is unavailable. Try again shortly.", http.StatusServiceUnavailable},
+	{CodeMixedCredentials, "Send one credential, a session cookie or an API key, not both.", http.StatusBadRequest},
+	{CodeBadBody, "The request body is not valid JSON.", http.StatusBadRequest},
+	{CodeInvalidBody, "A field of the request body is not valid.", http.StatusBadRequest},
+	{CodeBadQuery, "A query parameter is not valid.", http.StatusBadRequest},
+	{CodeUnsupportedMediaType, "Send the body as JSON.", http.StatusUnsupportedMediaType},
 	{CodeBodyTooLarge, "The request body is too large.", http.StatusRequestEntityTooLarge},
 	{CodeUsernameInvalid, "The username is not valid.", http.StatusBadRequest},
 	{CodeUsernameTaken, "The username is taken.", http.StatusConflict},
@@ -115,7 +135,6 @@ var codeTable = [...]codeRow{
 	{CodeSetupComplete, "Setup is already complete.", http.StatusConflict},
 	{CodeSetupTokenRequired, "A setup token is required.", http.StatusUnauthorized},
 	{CodeRegistrationClosed, "Sign-ups are closed.", http.StatusForbidden},
-	{CodeRegistrationFull, "Sign-ups are paused until an administrator reviews the waiting accounts.", http.StatusForbidden},
 	{CodeTokenInvalid, "The link is not valid or has expired.", http.StatusUnauthorized},
 	{CodeLastMethod, "The last sign-in method cannot be removed.", http.StatusConflict},
 	{CodeIdentityTaken, "That identity is linked to another account.", http.StatusConflict},
@@ -132,9 +151,11 @@ var codeTable = [...]codeRow{
 	{CodeRegistrationFailed, "The passkey could not be registered.", http.StatusBadRequest},
 	{CodeOIDCUnavailable, "Single sign-on is not available.", http.StatusBadRequest},
 	{CodeOIDCFailed, "Single sign-on failed.", http.StatusUnauthorized},
+	{CodeOIDCStateLost, "The sign-in expired or began in another browser. Start it again.", http.StatusBadRequest},
 	{CodeSSOOnly, "Use your organisation's sign-in.", http.StatusForbidden},
 	{CodeNotFound, "Not found.", http.StatusNotFound},
 	{CodeMethodNotAllowed, "Method not allowed.", http.StatusMethodNotAllowed},
+	{CodeInternalError, "Something went wrong on the server.", http.StatusInternalServerError},
 }
 
 var codeIndex = func() map[Code]int {
@@ -170,7 +191,7 @@ const (
 )
 
 // NewError builds the refusal for code: Status and Detail from the code
-// table, and RetryAfter for auth_busy, auth_unavailable and
+// table, and RetryAfter for auth_busy, accounts_unavailable and
 // auth_breach_check_unavailable. It panics for a code Codes does not list,
 // which is a programming error.
 func NewError(code Code, reason string, err error) Error {
@@ -183,7 +204,7 @@ func NewError(code Code, reason string, err error) Error {
 	switch code {
 	case CodeBusy:
 		e.RetryAfter = busyRetryAfter
-	case CodeUnavailable, CodeBreachCheckUnavailable:
+	case CodeAccountsUnavailable, CodeBreachCheckUnavailable:
 		e.RetryAfter = unavailableRetryAfter
 	default:
 	}
@@ -193,8 +214,7 @@ func NewError(code Code, reason string, err error) Error {
 // ErrorFor maps an error [Authenticator.Authenticate], [RequireRecentAuth]
 // or [RequireRecentFullAuth] returned to its refusal. Its Reason is empty,
 // so the answer names no stored state, except for [ErrRecentAuthRequired]
-// the reason the refusal carries and for [ErrMixedCredentials]
-// mixed_credentials. It reports false for any other error.
+// the reason the refusal carries. It reports false for any other error.
 func ErrorFor(err error) (Error, bool) {
 	code, ok := authenticationCode(err)
 	if !ok {
@@ -204,8 +224,6 @@ func ErrorFor(err error) (Error, bool) {
 	switch code {
 	case CodeRecentAuthRequired:
 		reason = failreason.Of(err)
-	case CodeBadRequest:
-		reason = failreason.MixedCredentials
 	default:
 	}
 	return NewError(code, reason, err), true
@@ -216,7 +234,7 @@ func authenticationCode(err error) (Code, bool) {
 		return CodeHTTPSRequired, true
 	}
 	if errors.Is(err, ErrMixedCredentials) {
-		return CodeBadRequest, true
+		return CodeMixedCredentials, true
 	}
 	if errors.Is(err, ErrRecentAuthRequired) {
 		return CodeRecentAuthRequired, true
@@ -234,7 +252,7 @@ func authenticationCode(err error) (Code, bool) {
 		return CodeAuthRequired, true
 	}
 	if errors.Is(err, ErrAuthBackend) {
-		return CodeUnavailable, true
+		return CodeAccountsUnavailable, true
 	}
 	return "", false
 }

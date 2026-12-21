@@ -91,6 +91,9 @@ type KeyStore interface {
 	// PreviousHash, equals hash, as its current record; a zero hash finds
 	// nothing (rule 23).
 	APIKeyByHash(ctx context.Context, hash access.Hash) (key *access.Key, found bool, err error)
+	// APIKeyByID finds the key whose ID is id, as its current record; an ID
+	// no key has, zero included, finds nothing (rule 23).
+	APIKeyByID(ctx context.Context, id int64) (key *access.Key, found bool, err error)
 	ListAPIKeysByUserID(ctx context.Context, userID int64) ([]access.Key, error)
 	ListAPIKeys(ctx context.Context) ([]access.Key, error) // every user's
 	DeleteAPIKey(ctx context.Context, ref access.KeyRef) error
@@ -117,6 +120,10 @@ type TokenStore interface {
 	// deleted and reported as not found.
 	ConsumeOneTimeToken(ctx context.Context, hash access.Hash, now time.Time) (tok access.OneTimeToken, found bool, err error)
 	DeleteOneTimeTokens(ctx context.Context, purpose access.TokenPurpose) (int, error)
+	// DeleteOneTimeToken removes the token whose ID is id and whose Purpose
+	// is purpose, expired or not, and returns it as stored. ErrNotFound when
+	// no token of that purpose has id, and then it deletes nothing (rule 6).
+	DeleteOneTimeToken(ctx context.Context, id string, purpose access.TokenPurpose) (access.OneTimeToken, error)
 	// LiveOneTimeTokens returns every token whose Purpose is in purposes
 	// and whose ExpiresAt is after now, in any order.
 	LiveOneTimeTokens(ctx context.Context, purposes []access.TokenPurpose, now time.Time) ([]access.OneTimeToken, error)
@@ -192,8 +199,8 @@ type AttributionStore interface {
 // FailureRef names one failure record.
 type FailureRef struct {
 	// Name is the hex HMAC-SHA256, under the service's failure key, of the
-	// canonical typed username, whether or not a user has that name. The
-	// name itself is never stored.
+	// ID of the user the attempts were on, or of the canonical typed
+	// username when no user has it. No name or ID is stored in the clear.
 	Name    string
 	Method  access.Method
 	Trusted bool // the attempts carried a valid device cookie for that account
@@ -204,8 +211,12 @@ type FailureRef struct {
 type FailureCount struct {
 	LockedAt time.Time // set with Locked; the time the lock was reached
 	FailureRef
-	Count  int
-	Locked bool // Count reached the failure cap; the record stays locked until account deletes it (a binding of the method, or an operation that removes it)
+	Count int
+	// Revision changes on every count account writes, one that adds
+	// nothing to Count included, so no count write equals the stored record.
+	// A store keeps it like every other field (rule 20).
+	Revision uint64
+	Locked   bool // Count reached the failure cap; the record stays locked until account deletes it (a binding of the method, or an operation that removes it)
 	// Unreported is set with Locked; the sweep reports the lock when Name
 	// is a user's and clears it.
 	Unreported bool
@@ -317,11 +328,12 @@ type Store interface {
 	Tx
 	Sweeper
 	// Update runs fn in one serialisable read-write transaction. fn's nil
-	// return commits every write durably and at once; an error or a panic
-	// discards every write, and a panic is re-raised after the rollback.
-	// A store with a durable medium serves concurrently pending Updates
-	// with one durable commit (bbolt db.Batch, a file store's group commit),
-	// so a burst of counted sign-ins costs one publish, not one each; fn may
-	// then run more than once, and only its last run's writes count (rule 5).
+	// return stages its writes, and Update's nil return confirms them, all
+	// durable at once; an error or a panic in fn discards every write, and a
+	// panic is re-raised after the rollback. A store with a durable medium
+	// serves concurrently pending Updates with one durable commit (bbolt
+	// db.Batch, a file store's group commit), so a burst of counted sign-ins
+	// costs one publish, not one each; fn may then run more than once, and
+	// only its last run's writes count (rule 5).
 	Update(ctx context.Context, fn func(tx Tx) error) error
 }

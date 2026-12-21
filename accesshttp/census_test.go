@@ -227,9 +227,9 @@ func newCensus(t *testing.T, set, bypass bool) *census {
 	c.faults = []censusPrincipal{
 		{name: "unknown_key", fault: access.CodeKeyInvalid, send: func(r *http.Request) { withBearer(r, access.NewSecret("not-a-key")) }},
 		{name: "agent_refused", fault: access.CodeInvalidCredentials, send: fault("refused")},
-		{name: "agent_store_down", fault: access.CodeUnavailable, send: fault("down")},
+		{name: "agent_store_down", fault: access.CodeAccountsUnavailable, send: fault("down")},
 		{name: "plain_request", fault: access.CodeHTTPSRequired, send: func(r *http.Request) { r.TLS = nil }},
-		{name: "cookie_and_key", fault: access.CodeBadRequest, public: true, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
+		{name: "cookie_and_key", fault: access.CodeMixedCredentials, public: true, send: func(r *http.Request) { mixedCookie(r); mixedKey(r) }},
 	}
 	return c
 }
@@ -261,25 +261,26 @@ func randomBytes(n int) []byte {
 // stored, so an admin's write past the policy finds no target.
 func censusPathValue(t testing.TB, rt Route) string {
 	switch specNamed(t, rt.Name).pathID {
-	case pathSession:
-		return strings.Repeat("ab", sessionIDLen/2)
+	case pathSession, pathInvite:
+		return strings.Repeat("ab", hexIDLen/2)
 	default:
 		return "999999"
 	}
 }
 
-// censusBody is a body rt decodes: its request type's golden fixture, or
-// an opaque credential on a WebAuthn finish.
+// censusBody is a body rt decodes: its request type's golden fixture,
+// less setup_choice, which a Service with no FirstOwner refuses.
 func censusBody(t testing.TB, rt Route) string {
 	t.Helper()
 	if rt.Request == nil {
-		if specNamed(t, rt.Name).cer != ceremonyNone {
-			return `{}`
-		}
 		return ""
 	}
 	for _, f := range fixtures() {
 		if f.name == rt.Request.Name() {
+			if v, ok := f.value.(SetupPasswordRequest); ok {
+				v.SetupChoice = nil
+				return jsonBody(t, v)
+			}
 			return jsonBody(t, f.value)
 		}
 	}
@@ -377,7 +378,7 @@ func (c *census) cell(t *testing.T, rt Route, p *censusPrincipal) {
 		}
 	case viaPolicy && rt.Method == http.MethodDelete:
 		if len(errs) != 1 || errs[0].Code != access.CodeNotFound {
-			t.Errorf("status %d, errors %+v, want an admin's auth_not_found for a missing key", w.Code, errs)
+			t.Errorf("status %d, errors %+v, want an admin's not_found for a missing key", w.Code, errs)
 		}
 	case viaPolicy:
 		if w.Code != http.StatusOK || len(errs) != 0 {
@@ -421,7 +422,7 @@ func TestCensusUserNamingAdminRoutes(t *testing.T) {
 					}
 					existing, existingErr := send(userSession, rootID)
 					missing, missingErr := send(userSession, "999999")
-					if existingErr != missingErr || existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
+					if !reflect.DeepEqual(existingErr, missingErr) || existing.Code != missing.Code || existing.Body.String() != missing.Body.String() {
 						t.Errorf("existing %d %+v %q, missing %d %+v %q; want identical answers", existing.Code, existingErr, existing.Body, missing.Code, missingErr, missing.Body)
 					}
 					if set {

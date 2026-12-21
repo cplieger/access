@@ -243,7 +243,7 @@ func TestOIDCMultiFactorEvidence(t *testing.T) {
 			sess := liveSession(t, alice)
 			p, _ := f.principalOf(t, &sess)
 			cookie := pendingWith(t, f.svc, f.rig.identity(), tc.claims, p)
-			_, _, err := f.svc.LinkPendingOIDC(t.Context(), p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
+			_, _, err := f.svc.LinkPendingOIDC(t.Context(), localClient, p, httptest.NewRecorder(), pendingRequest(t.Context(), cookie), account.AttemptOf(f.svc, cookie))
 			linked := storedUser(t, f.mem, alice.ID).OIDC
 			if tc.want == nil {
 				if err != nil || linked != f.rig.identity() {

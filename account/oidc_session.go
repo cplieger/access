@@ -194,7 +194,7 @@ func (s *Service) commitStepUp(ctx context.Context, begun *opRules, c Client, ha
 	if err != nil {
 		return OIDCOutcome{}, err
 	}
-	device := s.deviceCookie(user.Username, c)
+	device := s.deviceCookie(user.ID, c)
 	return OIDCOutcome{Kind: OutcomeSteppedUp, Issued: Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}}, nil
 }
 

@@ -20,6 +20,8 @@ type stateConfig struct {
 	oidc       bool
 	setupDone  bool // a user exists
 	rule       bool // Rules.RequireSecondFactor
+	// rp is the relying party when passkeys is set; nil is newRP's.
+	rp *webauthn.RelyingParty
 }
 
 func stateFixture(t *testing.T, sc stateConfig) *fixture {
@@ -27,7 +29,10 @@ func stateFixture(t *testing.T, sc stateConfig) *fixture {
 	o := options{rules: func() account.Rules {
 		return account.Rules{DisablePasswordLogin: sc.noPassword, HTTPSOrigin: testHTTPSOrigin, RequireSecondFactor: sc.rule}
 	}}
-	rp := newRP(t)
+	rp := sc.rp
+	if rp == nil {
+		rp = newRP(t)
+	}
 	var provider *oidc.Provider
 	if sc.oidc {
 		provider = newOIDCRig(t, accesstest.IdPOptions{}).provider

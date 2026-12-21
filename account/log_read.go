@@ -80,13 +80,15 @@ func (f *LogFilter) check() error {
 	case f.AfterSeq > maxSeq || f.BeforeSeq > maxSeq ||
 		(f.AfterSeq != 0 && f.BeforeSeq != 0 && f.AfterSeq+1 >= f.BeforeSeq):
 		return &LogFilterError{Reason: ReasonLogRange}
-	case slices.ContainsFunc(f.Kinds, func(k EventKind) bool { return !slices.Contains(EventKinds(), k) && !isAppKind(string(k)) }):
-		return &LogFilterError{Reason: ReasonLogKind}
+	case slices.ContainsFunc(f.Kinds, unknownKind):
+		return &LogFilterError{Reason: ReasonLogKind, Index: slices.IndexFunc(f.Kinds, unknownKind)}
 	case f.UserID < 0 || f.ActorUserID < 0 || f.ActorKeyID < 0:
 		return &LogFilterError{Reason: ReasonLogID}
 	}
 	return nil
 }
+
+func unknownKind(k EventKind) bool { return !slices.Contains(EventKinds(), k) && !isAppKind(string(k)) }
 
 func (f *LogFilter) matches(e *LogEntry) bool {
 	return (len(f.Kinds) == 0 || slices.Contains(f.Kinds, e.Event.Kind)) &&

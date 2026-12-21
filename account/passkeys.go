@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -15,14 +16,15 @@ import (
 	"github.com/cplieger/access/ratelimit"
 )
 
-// PasskeyLoginBegin starts a discoverable passkey sign-in at origin. A modal
+// PasskeyLoginBegin starts a discoverable passkey sign-in at c's page origin,
+// Client.Origin, the one the offers read. A modal
 // and a conditional (autofill) sign-in begin the same ceremony: the page
-// chooses the mediation when it calls the browser. A plain c is
+// chooses the mediation when it calls the browser. The ceremony is sealed
+// into its ID, so a begin holds no entry. A plain c is
 // access.ErrHTTPSRequired and passkeys off ErrPasskeysUnavailable; a call past
-// those counts against c's IP request limit (*ratelimit.RefusedError) before
-// the pending cache grows. An origin the relying party refuses is its
-// *access.OriginError.
-func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+// those counts against c's IP request limit (*ratelimit.RefusedError). An
+// origin the relying party refuses is its *access.OriginError.
+func (s *Service) PasskeyLoginBegin(_ context.Context, c Client) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
 	if err != nil {
 		return PendingCeremony{}, err
@@ -42,24 +44,20 @@ func (s *Service) PasskeyLoginBegin(_ context.Context, c Client, origin access.O
 		return PendingCeremony{}, admitErr
 	}
 	now := s.now()
-	options, ceremony, err := set.BeginLogin(origin, now)
+	options, state, err := set.BeginLogin(pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	id, err := s.pending.put(purposeLogin, pending{ceremony: ceremony}, now)
-	if err != nil {
-		return PendingCeremony{}, err
-	}
-	return PendingCeremony{ID: id, Options: options}, nil
+	return PendingCeremony{ID: s.logins.seal(state, now), Options: options}, nil
 }
 
-// PasskeyLoginFinish completes the sign-in ceremonyID began and creates a full
-// session for the asserting user, AuthTime the challenge's issuance, with a
-// device cookie keeping c.Device's ID when valid for the user. A plain c is
-// access.ErrHTTPSRequired, an unknown, spent, expired or other ceremony
-// access.ErrCeremonyInvalid, a credential not held (assertedIn) when the
-// session is written access.ErrUnknownCredential, and a disabled or dormant
-// user ErrInvalidCredentials, after the custody update is stored.
+// PasskeyLoginFinish completes the sign-in ceremonyID began (passkeyLogin)
+// and creates a full session for the asserting user, AuthTime the challenge's
+// issuance, with a device cookie keeping c.Device's ID when valid for the
+// user. Refusals: access.ErrHTTPSRequired, ErrPasskeysUnavailable, c's IP
+// request limit (*ratelimit.RefusedError), passkeyLogin's, then, after the
+// custody update is stored, access.ErrUnknownCredential for a credential no
+// longer held and ErrInvalidCredentials for a disabled or dormant user.
 // CloneWarning is the passkey's warning as that update stored it.
 func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID string, body io.Reader) (SignedIn, error) { //nolint:gocritic // hugeParam: the request's Client, read once
 	r, err := s.beginOver(c.Secure)
@@ -67,30 +65,27 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 		return SignedIn{}, err
 	}
 	var (
+		set      wiring.PasskeyOps
 		asserted wiring.PasskeyAssertion
-		rpID     string
 		issued   time.Time
 	)
 	out, err := s.createSession(ctx, r, c, &sessionOp{
 		method:      access.MethodPasskey,
 		multiFactor: true,
+		gate: admission{
+			refusals: func() error {
+				var on bool
+				if set, on = r.passkeyOps(); !on {
+					return ErrPasskeysUnavailable
+				}
+				return nil
+			},
+			limit: s.requestLimit(c),
+		},
 		prepare: func(*ratelimit.Reservation) error {
-			set, on := r.passkeyOps()
-			if !on {
-				return ErrPasskeysUnavailable
-			}
-			rpID = set.ID
-			now := s.now()
-			entry, ok := s.pending.take(ceremonyID, purposeLogin, now)
-			if !ok {
-				return access.ErrCeremonyInvalid
-			}
-			issued = entry.ceremony.Issued()
 			var verifyErr error
-			if asserted, verifyErr = set.FinishAssertion(ctx, entry.ceremony, body, s.loginFinder(), now); verifyErr != nil {
-				return verifyErr
-			}
-			return s.recordAssertion(ctx, &asserted, rpID)
+			asserted, issued, verifyErr = s.passkeyLogin(ctx, &set, c, ceremonyID, body)
+			return verifyErr
 		},
 		in: func(tx Tx) (*access.User, error) {
 			u, found, readErr := tx.UserByID(ctx, asserted.User.ID)
@@ -100,7 +95,7 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 			case !found || !u.Enabled:
 				return nil, refuse(ErrInvalidCredentials)
 			}
-			if _, credErr := assertedIn(ctx, tx, &asserted, rpID); credErr != nil {
+			if _, credErr := assertedIn(ctx, tx, &asserted, set.ID); credErr != nil {
 				return nil, credErr
 			}
 			return u, requireLocal(ctx, tx, u, ErrInvalidCredentials)
@@ -114,16 +109,51 @@ func (s *Service) PasskeyLoginFinish(ctx context.Context, c Client, ceremonyID s
 	return out, nil
 }
 
-// PasskeyRegisterBegin starts enrolling a passkey for p's own user, for a
-// full session within RecentAuth. A plain p is access.ErrHTTPSRequired,
-// passkeys off ErrPasskeysUnavailable, and a dormant user ErrSSOOnly. While the
-// user holds a second factor it takes proof, which verifyProof answers and
-// spends last: a full list's *ratelimit.RefusedError and the origin's
-// *access.OriginError answer before it, spending no code or step-up
-// ceremony, and a passkey proof's ceremony is used once, verified or not.
-// The ceremony replaces the user's earlier one.
-func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, origin access.Origin, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(p.Secure, p)
+// passkeyLogin verifies body, the assertion for the sealed sign-in ceremony
+// ceremonyID, and records its custody, answering it and when its challenge
+// was issued. The use is recorded before the custody and stays when a later
+// write fails, and an assertion refused before it leaves the ceremony open.
+// An ID that does not open, a used, expired or other ceremony, and one
+// begun at another page origin than c's are access.ErrCeremonyInvalid; a
+// user holding maxSpentPerUser uses is a *ratelimit.RefusedError.
+func (s *Service) passkeyLogin(ctx context.Context, set *wiring.PasskeyOps, c Client, ceremonyID string, body io.Reader) (wiring.PasskeyAssertion, time.Time, error) { //nolint:gocritic // hugeParam: the request's Client, read once
+	now := s.now()
+	state, use, err := s.logins.open(ceremonyID, now)
+	if err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	ceremony, err := set.OpenLogin(state, pageOrigin(c))
+	if err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	issued := ceremony.Issued()
+	asserted, err := set.FinishAssertion(ctx, ceremony, body, s.loginFinder(), now)
+	if err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	verified := s.now()
+	if !verified.Before(issued.Add(access.PasskeyCeremonyTimeout)) {
+		return wiring.PasskeyAssertion{}, time.Time{}, errLoginExpired
+	}
+	if err := s.logins.spend(use, asserted.User.ID, verified); err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	if err := s.recordAssertion(ctx, &asserted, set.ID); err != nil {
+		return wiring.PasskeyAssertion{}, time.Time{}, err
+	}
+	return asserted, issued, nil
+}
+
+// PasskeyRegisterBegin starts enrolling a passkey for p's own user at c's
+// page origin, for a full session within RecentAuth: a plain c or p is
+// access.ErrHTTPSRequired, passkeys off ErrPasskeysUnavailable, a dormant
+// user ErrSSOOnly. A user holding a second factor gives proof, spent last
+// (verifyProof): a full list's *ratelimit.RefusedError and the origin's
+// *access.OriginError answer first and spend nothing, and a passkey proof's
+// ceremony is used once, verified or not. The new ceremony replaces the
+// user's earlier one.
+func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.Principal, proof SecondFactorProof) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -148,40 +178,37 @@ func (s *Service) PasskeyRegisterBegin(ctx context.Context, c Client, p access.P
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	options, ceremony, err := set.BeginRegistration(u, creds, origin, now)
+	options, ceremony, err := set.BeginRegistration(u, creds, pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	proved, proofErr := s.proveIfHeld(ctx, r, c, p, u, proof)
+	held, proofErr := s.proveIfHeld(ctx, r, c, p, u, proof)
 	if proofErr != nil {
 		return PendingCeremony{}, proofErr
 	}
-	return PendingCeremony{ID: slot.fill(pending{user: *u, sessionID: p.SessionID, ceremony: ceremony, proved: proved}, now), Options: options}, nil
+	return PendingCeremony{ID: slot.fill(pending{user: *u, sessionID: p.SessionID, ceremony: ceremony, proof: held}, now), Options: options}, nil
 }
 
 // proveIfHeld verifies and commits proof, in its own change on p's live
-// session, while u holds a second factor, reporting it proved; it is false
-// and nil otherwise, any proof sent unread.
-func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (bool, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
+// session, while u holds a second factor, and answers what it proved for the
+// finish to check again; it is nil and nil otherwise, any proof sent unread.
+func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access.Principal, u *access.User, proof SecondFactorProof) (*heldProof, error) { //nolint:gocritic // hugeParam: the operation's one Rules value, Client and Principal
 	held, err := s.secondFactorHeld(ctx, s.store, r, u)
 	if err != nil {
-		return false, storeErr(err)
+		return nil, storeErr(err)
 	}
 	if !held {
-		return false, nil
+		return nil, nil
 	}
 	pr, err := s.verifyProof(ctx, r, c, p, u, proof)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	err = s.change(ctx, byClient(As(p), c), func(tx Tx, j *journal) error {
-		if _, _, liveErr := s.ownSessionIn(ctx, tx, p); liveErr != nil {
-			return liveErr
-		}
-		return pr.commit(ctx, s, tx, j, p)
-	})
-	pr.settle(err)
-	return err == nil, err
+	defer pr.cancel()
+	if commitErr := s.commitProof(ctx, byClient(As(p), c), p, &pr); commitErr != nil {
+		return nil, commitErr
+	}
+	return pr.held(), nil
 }
 
 // PasskeyRegisterFinish stores the passkey ceremonyID enrols for p's own user,
@@ -189,11 +216,12 @@ func (s *Service) proveIfHeld(ctx context.Context, r opRules, c Client, p access
 // Issued and runs issueRecoveryIn, in one Update. A plain p is
 // access.ErrHTTPSRequired, a ceremony another session began
 // access.ErrCeremonyInvalid, a credential registered to any user
-// ErrDuplicateCredential, a second factor bound since a begin that took no
-// proof ErrSecondFactorProofRequired, and a session no longer live
-// (ownSessionIn) ErrSessionGone, each storing nothing.
+// ErrDuplicateCredential, a second factor held while the begin's proof no
+// longer stands (addAuthorityIn) ErrSecondFactorProofRequired or
+// ErrPasskeysUnavailable, and a session no longer live (ownSessionIn)
+// ErrSessionGone, each storing nothing.
 func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal, ceremonyID string, body io.Reader) (Registered, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginRecentSession(p.Secure, p)
+	r, sess, err := s.beginRecentSession(p.Secure, p)
 	if err != nil {
 		return Registered{}, err
 	}
@@ -215,13 +243,13 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 		rot   rotated
 		shown access.Secret
 	)
-	err = s.issuingChange(ctx, by(As(p)), false, func(tx Tx, j *journal, code *issuable) error {
-		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proved)
+	err = s.issuingChange(ctx, by(As(p)), sess, false, func(tx Tx, j *journal, code *issuable) error {
+		u, userErr := s.addAuthorityIn(ctx, tx, r, p, entry.proof)
 		if userErr != nil {
 			return userErr
 		}
 		var addErr error
-		if pk.Credential, addErr = s.addPasskey(ctx, tx, set, u.ID, &cred, ErrDuplicateCredential); addErr != nil {
+		if pk.Credential, addErr = s.addPasskey(ctx, tx, &set, u.ID, &cred, ErrDuplicateCredential); addErr != nil {
 			return addErr
 		}
 		if pk.Removable, addErr = s.removable(ctx, tx, r, u, credential{method: access.MethodPasskey, passkeyID: pk.Credential.ID}); addErr != nil {
@@ -243,9 +271,9 @@ func (s *Service) PasskeyRegisterFinish(ctx context.Context, p access.Principal,
 }
 
 // addAuthorityIn is p's user as tx reads it when a passkey add may commit:
-// p's session live (ownSessionIn), local methods allowed, and no second
-// factor held unless proved, the add's begin having taken its proof.
-func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access.Principal, proved bool) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+// p's session live (ownSessionIn), local methods allowed, and, while a
+// second factor is held, the begin's proof still standing (proofStandsIn).
+func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access.Principal, proof *heldProof) (*access.User, error) { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	u, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return nil, err
@@ -253,46 +281,74 @@ func (s *Service) addAuthorityIn(ctx context.Context, tx Tx, r opRules, p access
 	if modeErr := requireLocal(ctx, tx, u, ErrSSOOnly); modeErr != nil {
 		return nil, modeErr
 	}
-	if heldNow, heldErr := s.secondFactorHeld(ctx, tx, r, u); heldErr != nil || heldNow && !proved {
-		return nil, cmp.Or(heldErr, refuse(ErrSecondFactorProofRequired))
+	heldNow, err := s.secondFactorHeld(ctx, tx, r, u)
+	if err != nil || !heldNow {
+		return u, err
+	}
+	if standErr := s.proofStandsIn(ctx, tx, r, u, proof); standErr != nil {
+		return nil, standErr
 	}
 	return u, nil
 }
 
-// StepUpPasskeyBegin starts re-proving p's user with one of its passkeys under
-// the current relying party's ID, for a full session. A plain p is
-// access.ErrHTTPSRequired, passkeys off ErrPasskeysUnavailable, a dormant user
-// ErrSSOOnly, and a user holding no such passkey ErrNotFound. The ceremony
-// replaces the user's earlier step-up ceremony; while its list is full a
-// newcomer is a *ratelimit.RefusedError.
-func (s *Service) StepUpPasskeyBegin(ctx context.Context, p access.Principal, origin access.Origin) (PendingCeremony, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
-	r, err := s.beginOver(p.Secure)
+// proofStandsIn is whether proof, an add's begin proof, still proves u's
+// second factor as tx reads it under r: the asserted passkey still u's
+// record under its relying party's ID (assertedIn) while the rules allow
+// passkeys (else ErrPasskeysUnavailable, as proven.commit answers), or the
+// TOTP record the code matched, by its CreatedAt, still u's while TOTP is
+// on. A nil proof, or one that no longer stands, is
+// ErrSecondFactorProofRequired.
+func (s *Service) proofStandsIn(ctx context.Context, tx Tx, r opRules, u *access.User, proof *heldProof) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+	switch {
+	case proof == nil:
+		return refuse(ErrSecondFactorProofRequired)
+	case proof.asserted != nil:
+		if !passkeysAllowed(ctx, tx, r.Rules, proof.rpID, u) {
+			return refuse(ErrPasskeysUnavailable)
+		}
+		_, err := assertedIn(ctx, tx, proof.asserted, proof.rpID)
+		if errors.Is(err, access.ErrUnknownCredential) {
+			return refuse(ErrSecondFactorProofRequired)
+		}
+		return err
+	case !s.totpOn(r):
+		return refuse(ErrSecondFactorProofRequired)
+	}
+	rec, found, err := tx.TOTPByUserID(ctx, u.ID)
+	switch {
+	case err != nil:
+		return err
+	case !found || !rec.CreatedAt.Equal(proof.totp):
+		return refuse(ErrSecondFactorProofRequired)
+	}
+	return nil
+}
+
+// StepUpPasskeyBegin starts re-proving p's user at c's page origin with one
+// of its passkeys under the current relying party's ID. A plain c or p is
+// access.ErrHTTPSRequired, any but a full session ErrSessionRequired, then
+// passkeyStepUp's refusals. The ceremony replaces the user's earlier step-up
+// ceremony; while its list is full a newcomer is a *ratelimit.RefusedError.
+func (s *Service) StepUpPasskeyBegin(ctx context.Context, c Client, p access.Principal) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	r, err := s.beginOver(c.Secure && p.Secure)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return PendingCeremony{}, sessErr
-	}
-	set, on := r.passkeyOps()
-	if !on {
-		return PendingCeremony{}, ErrPasskeysUnavailable
 	}
 	u, err := s.ownUser(ctx, p)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
-	if modeErr := s.localAllowed(ctx, u); modeErr != nil {
-		return PendingCeremony{}, modeErr
-	}
-	creds, err := s.storedPasskeys(ctx, u)
+	page := pageOrigin(c)
+	creds, err := passkeyStepUp(ctx, s.store, &r, u, page)
 	if err != nil {
-		return PendingCeremony{}, err
+		return PendingCeremony{}, answer(err)
 	}
-	if creds = currentRP(creds, set.ID); len(creds) == 0 {
-		return PendingCeremony{}, ErrNotFound
-	}
+	set, _ := r.passkeyOps()
 	now := s.now()
-	options, ceremony, err := set.BeginReauthentication(u, creds, origin, now)
+	options, ceremony, err := set.BeginReauthentication(u, creds, page, now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -316,7 +372,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return Issued{}, sessErr
 	}
 	set, on := r.passkeyOps()
@@ -335,7 +391,7 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	asserted, err := s.reauthenticate(ctx, set, u, entry.ceremony, body, now)
+	asserted, err := s.reauthenticate(ctx, &set, u, entry.ceremony, body, now)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -354,8 +410,36 @@ func (s *Service) StepUpPasskeyFinish(ctx context.Context, c Client, p access.Pr
 	if err != nil {
 		return Issued{}, err
 	}
-	device := s.deviceCookie(u.Username, c)
+	device := s.deviceCookie(u.ID, c)
 	return Issued{Token: rot.token, DeviceCookie: device, Session: rot.session}, nil
+}
+
+// passkeyStepUp is the passkey's step-up admission of u at page under r,
+// read through tx, which StepUpPasskeyBegin and Methods.StepUp both ask:
+// passkeys on (ErrPasskeysUnavailable), u local (ErrSSOOnly), holding a
+// passkey under the relying party's ID (ErrNotFound) and page an origin the
+// relying party accepts (its *access.OriginError). It answers those passkeys,
+// or a refusal or a store error.
+func passkeyStepUp(ctx context.Context, tx Tx, r *opRules, u *access.User, page access.Origin) ([]access.PasskeyCredential, error) {
+	set, on := r.passkeyOps()
+	if !on {
+		return nil, refuse(ErrPasskeysUnavailable)
+	}
+	if err := requireLocal(ctx, tx, u, ErrSSOOnly); err != nil {
+		return nil, err
+	}
+	stored, err := tx.PasskeysByUserID(ctx, u.ID)
+	if err != nil {
+		return nil, err
+	}
+	creds := currentRP(stored, set.ID)
+	if len(creds) == 0 {
+		return nil, refuse(ErrNotFound)
+	}
+	if err := set.CheckOrigin(page); err != nil {
+		return nil, refuse(err)
+	}
+	return creds, nil
 }
 
 // stepUpHeldIn is a passkey step-up's check inside the Update that rotates
@@ -381,7 +465,7 @@ func (s *Service) Passkeys(ctx context.Context, p access.Principal) ([]Passkey, 
 	if err != nil {
 		return nil, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
 	u, err := s.ownUser(ctx, p)
@@ -410,7 +494,7 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 	if _, err := s.beginOver(p.Secure); err != nil {
 		return err
 	}
-	if err := requireSession(p); err != nil {
+	if _, err := requireSession(p); err != nil {
 		return err
 	}
 	name, err := checkName(TextFieldLabel, name, maxDisplayRunes)
@@ -424,15 +508,15 @@ func (s *Service) RenamePasskey(ctx context.Context, p access.Principal, id int6
 }
 
 // RemovePasskey removes p's own passkey id, for a full session within
-// RecentAuth, in one Update, with passkeys on or not, so stale passkeys
-// stay removable. A passkey the user does not hold is ErrNotFound, a
-// removal that leaves no method able to sign the user in now
-// ErrLastMethod, and one the second-factor guard refuses
-// ErrLastSecondFactor, each with nothing written or counted. While the
-// user holds a second factor it takes proof (verifyProof's answers). The
-// removal commits only on p's live session (ErrSessionGone otherwise).
-func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, proof SecondFactorProof) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
-	r, err := s.beginRecentSession(c.Secure && p.Secure, p)
+// RecentAuth, in one Update, with passkeys on or not. A passkey the user
+// does not hold is ErrNotFound, a removal leaving no method that signs the
+// user in now ErrLastMethod, and one the second-factor guard refuses
+// ErrLastSecondFactor, each writing or counting nothing. While the user
+// holds a second factor it takes rm.Proof (verifyProof's answers). With
+// rm.EndOtherSessions the same write ends the user's other sessions. It
+// commits only on p's live session (ErrSessionGone otherwise).
+func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principal, id int64, rm Removal) error { //nolint:gocritic // hugeParam: the request's Client and Principal, read once
+	r, _, err := s.beginRecentSession(c.Secure && p.Secure, p)
 	if err != nil {
 		return err
 	}
@@ -450,12 +534,13 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 	}
 	var pr proven
 	if held {
-		if pr, err = s.verifyProof(ctx, r, c, p, u, proof); err != nil {
+		if pr, err = s.verifyProof(ctx, r, c, p, u, rm.Proof); err != nil {
 			return err
 		}
 	}
+	defer pr.cancel()
 	err = s.change(ctx, by(As(p)), func(tx Tx, j *journal) error {
-		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr)
+		return s.removePasskeyIn(ctx, tx, j, r, p, gone, held, &pr, rm.EndOtherSessions)
 	})
 	pr.settle(err)
 	return err
@@ -463,9 +548,9 @@ func (s *Service) RemovePasskey(ctx context.Context, c Client, p access.Principa
 
 // removePasskeyIn is RemovePasskey's change: the guards and the factor held
 // re-read in tx on p's live session, the proof committed, then the removal
-// and its entry. A factor bound since the pre-check, which took no proof,
-// refuses.
-func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, gone credential, held bool, pr *proven) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
+// and its entry, then with endOthers the user's other sessions. A factor
+// bound since the pre-check, which took no proof, refuses.
+func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRules, p access.Principal, gone credential, held bool, pr *proven, endOthers bool) error { //nolint:gocritic // hugeParam: the operation's one Rules value and its Principal
 	cur, _, err := s.ownSessionIn(ctx, tx, p)
 	if err != nil {
 		return err
@@ -476,13 +561,16 @@ func (s *Service) removePasskeyIn(ctx context.Context, tx Tx, j *journal, r opRu
 	if heldNow, heldErr := s.secondFactorHeld(ctx, tx, r, cur); heldErr != nil || heldNow && !held {
 		return cmp.Or(heldErr, refuse(ErrSecondFactorProofRequired))
 	}
-	if commitErr := pr.commit(ctx, s, tx, j, p); commitErr != nil {
+	if commitErr := pr.commit(ctx, s, tx, j, p, cur); commitErr != nil {
 		return commitErr
 	}
 	if delErr := tx.DeletePasskey(ctx, access.PasskeyRef{ID: gone.passkeyID, UserID: cur.ID}); delErr != nil {
 		return delErr
 	}
 	j.add(Event{Kind: EventPasskeyRemoved, At: s.now(), UserID: cur.ID, PasskeyID: gone.passkeyID, Actor: eventActor(As(p))})
+	if endOthers {
+		return s.endOtherSessionsIn(ctx, tx, j, p)
+	}
 	return nil
 }
 
@@ -507,7 +595,7 @@ func (s *Service) WebAuthnSignals(ctx context.Context, p access.Principal) (json
 	if err != nil {
 		return nil, err
 	}
-	if sessErr := requireSession(p); sessErr != nil {
+	if _, sessErr := requireSession(p); sessErr != nil {
 		return nil, sessErr
 	}
 	set, on := r.passkeyOps()
@@ -556,8 +644,8 @@ func (s *Service) storedPasskeys(ctx context.Context, u *access.User) ([]access.
 // handle (WebAuthn L3 §7.2, the identification step).
 func (s *Service) loginFinder() wiring.PasskeyFinder {
 	return func(ctx context.Context, handle, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
-		u, found, err := s.store.UserByWebAuthnHandle(ctx, handle)
-		if err != nil || !found || u == nil {
+		u, found, err := userByHandle(ctx, s.store, handle)
+		if err != nil || !found {
 			return nil, access.PasskeyCredential{}, false, withoutSentinel(err)
 		}
 		return s.heldCredential(ctx, u, credentialID)
@@ -566,7 +654,7 @@ func (s *Service) loginFinder() wiring.PasskeyFinder {
 
 // assertFor verifies the assertion in body for c, a reauthentication begun
 // for u, against u's passkeys as stored now; it writes nothing.
-func (s *Service) assertFor(ctx context.Context, set wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
+func (s *Service) assertFor(ctx context.Context, set *wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
 	finder := func(ctx context.Context, _, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
 		return s.heldCredential(ctx, u, credentialID)
 	}
@@ -589,7 +677,7 @@ func freshCeremony(r opRules, c wiring.Ceremony, now time.Time) error { //nolint
 }
 
 // reauthenticate is assertFor with the assertion's custody update recorded.
-func (s *Service) reauthenticate(ctx context.Context, set wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
+func (s *Service) reauthenticate(ctx context.Context, set *wiring.PasskeyOps, u *access.User, c wiring.Ceremony, body io.Reader, now time.Time) (wiring.PasskeyAssertion, error) {
 	a, err := s.assertFor(ctx, set, u, c, body, now)
 	if err != nil {
 		return wiring.PasskeyAssertion{}, err
@@ -668,7 +756,7 @@ func custodyIn(ctx context.Context, tx Tx, a *wiring.PasskeyAssertion, rec *acce
 // addPasskey stores the registered cred for userID inside tx, named by set's
 // friendly name for its authenticator against the passkeys the user holds
 // there. refusals are the store refusals CreatePasskey answers (refusedBy).
-func (s *Service) addPasskey(ctx context.Context, tx Tx, set wiring.PasskeyOps, userID int64, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
+func (s *Service) addPasskey(ctx context.Context, tx Tx, set *wiring.PasskeyOps, userID int64, cred *access.PasskeyCredential, refusals ...error) (access.PasskeyCredential, error) {
 	held, err := tx.PasskeysByUserID(ctx, userID)
 	if err != nil {
 		return access.PasskeyCredential{}, err
@@ -687,8 +775,9 @@ func (s *Service) addPasskey(ctx context.Context, tx Tx, set wiring.PasskeyOps, 
 }
 
 // takeOwn takes the pending ceremony id of purpose p's session began, at
-// now: one that is unknown, spent, expired, of another purpose or begun on
-// another session is access.ErrCeremonyInvalid, and is spent all the same.
+// now: one that is unknown, spent, expired or of another purpose is
+// access.ErrCeremonyInvalid, and so is one begun on another session, which
+// is spent all the same.
 func (s *Service) takeOwn(id string, purpose pendingPurpose, p access.Principal, now time.Time) (pending, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	entry, ok := s.pending.take(id, purpose, now)
 	if !ok || !entry.ownedBy(&p) {

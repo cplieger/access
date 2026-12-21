@@ -18,17 +18,16 @@ type Registration struct {
 // RegistrationPasskey is the input of RegisterPasskeyBegin.
 type RegistrationPasskey struct {
 	Username string
-	Origin   access.Origin
 }
 
 // RegisterPassword creates a regular account with a password under
 // Rules.Registration, signed in under RegistrationOpen and Waiting under
 // RegistrationApproval, in one Update re-checking the mode and the cap, or as
 // a Pending NextEnrol under Rules.RequireSecondFactor. Refusals, in order:
-// plain access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed,
-// before owner setup too; the username and password rules; the Policy
-// (ViaRegistration); ErrSSOOnly; ErrRegistrationFull at the waiting cap; c's
-// IP attempt; a taken name ErrUsernameTaken.
+// access.ErrHTTPSRequired; c's IP request limit; ErrRegistrationClosed, before
+// owner setup too; the name and password rules; the Policy (ViaRegistration);
+// ErrSSOOnly; ErrRegistrationFull; c's IP attempt; the breach lookup;
+// ErrUsernameTaken; a full table of drafts *ratelimit.RefusedError.
 func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registration) (RegistrationResult, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)
 	if err != nil {
@@ -40,10 +39,10 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		if username, checkErr = s.registrationChecks(ctx, r, in.Username); checkErr != nil {
 			return checkErr
 		}
-		return s.checkPassword(ctx, r, username, in.Password)
+		return checkPassword(r, username, in.Password)
 	}
 	if r.RequireSecondFactor {
-		out, draftErr := s.passwordDraft(ctx, r, c, in.Password, func() (access.User, draftOf, error) {
+		out, draftErr := s.passwordDraft(ctx, r, c, in.Password, nil, func() (access.User, draftOf, error) {
 			if checkErr := checks(); checkErr != nil {
 				return access.User{}, draftOf{}, checkErr
 			}
@@ -56,14 +55,17 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 		method: access.MethodPassword,
 		gate:   admission{refusals: checks, limit: s.ipAttempt(c)},
 		prepare: func(*ratelimit.Reservation) error {
-			hash, hashErr := s.hasher.Hash(ctx, in.Password.Reveal())
+			if breachErr := s.checkBreach(ctx, r, in.Password, nil); breachErr != nil {
+				return breachErr
+			}
+			hash, hashErr := (&draftOf{via: ViaRegistration}).hash(ctx, s.hashes, in.Password.Reveal())
 			base = s.newAccount(username, access.RoleUser)
 			base.PasswordHash = hash
 			return hashErr
 		},
 		in: func(tx Tx) (*access.User, error) {
 			user := base
-			return &user, s.registrantIn(ctx, tx, r, &user)
+			return &user, registrantIn(ctx, tx, r, &user)
 		},
 		announce: announceCreated,
 	})
@@ -77,9 +79,10 @@ func (s *Service) RegisterPassword(ctx context.Context, c Client, in Registratio
 }
 
 // RegisterPasskeyBegin starts registering a regular account with a passkey
-// under Rules.Registration: after the transport refusal and c's IP request
+// at c's page origin under Rules.Registration: after the transport refusal and c's IP request
 // limit, passkeys off is ErrPasskeysUnavailable, then RegisterPassword's
-// refusals before its IP attempt but the password rule. A passkey meets
+// refusals before its IP attempt but the password rule, then a full table
+// of registration ceremonies *ratelimit.RefusedError. A passkey meets
 // Rules.RequireSecondFactor, so no draft is kept.
 func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in RegistrationPasskey) (PendingCeremony, error) { //nolint:gocritic // hugeParam: the request's Client and input, read once
 	r, err := s.registrationBegin(c)
@@ -96,7 +99,7 @@ func (s *Service) RegisterPasskeyBegin(ctx context.Context, c Client, in Registr
 	}
 	user := s.newAccount(username, access.RoleUser)
 	now := s.now()
-	options, ceremony, err := set.BeginRegistration(&user, nil, in.Origin, now)
+	options, ceremony, err := set.BeginRegistration(&user, nil, pageOrigin(c), now)
 	if err != nil {
 		return PendingCeremony{}, err
 	}
@@ -148,7 +151,7 @@ func (s *Service) RegisterPasskeyFinish(ctx context.Context, c Client, ceremonyI
 			if admitErr := s.admitRegistrantIn(ctx, tx, r, &user); admitErr != nil {
 				return nil, admitErr
 			}
-			if _, addErr := s.addPasskey(ctx, tx, set, user.ID, &cred); addErr != nil {
+			if _, addErr := s.addPasskey(ctx, tx, &set, user.ID, &cred); addErr != nil {
 				return nil, addErr
 			}
 			return &user, nil
@@ -218,14 +221,14 @@ func (s *Service) admitRegistrantIn(ctx context.Context, tx Tx, r opRules, u *ac
 	if err := s.authorize(ctx, Decision{Op: OpCreateUser, Via: ViaRegistration, Role: u.Role}); err != nil {
 		return refuse(err)
 	}
-	return s.registrantIn(ctx, tx, r, u)
+	return registrantIn(ctx, tx, r, u)
 }
 
 // registrantIn creates u, a registration's regular account, inside tx under
 // the operation's r, re-checking the stored state its checks read: refused
 // before owner setup, under the stored mode SSOOnly and at the waiting cap.
 // Under RegistrationApproval u is created disabled and waiting for approval.
-func (s *Service) registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
+func registrantIn(ctx context.Context, tx Tx, r opRules, u *access.User) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	if err := ownerSetUp(ctx, tx); err != nil {
 		return err
 	}
@@ -238,7 +241,7 @@ func (s *Service) registrantIn(ctx context.Context, tx Tx, r opRules, u *access.
 	if r.Registration == RegistrationApproval {
 		u.Enabled, u.WaitingApproval = false, true
 	}
-	return s.createUser(ctx, tx, u, tx.CreateUser, ErrUsernameTaken)
+	return refusedBy(tx.CreateUser(ctx, u), ErrUsernameTaken)
 }
 
 // ownerSetUp refuses a registration while tx holds no user, so the first

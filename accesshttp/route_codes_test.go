@@ -66,8 +66,9 @@ func plainScenarios() map[scenarioKey]scenario {
 	return out
 }
 
-// with merges envs: edits, authn edits, rules and limits run in order, the
-// last wrap, store and mem win and any passkeys sets the relying party.
+// with merges envs: edits, authn edits, rules, limits and handler edits
+// run in order, the last wrap, writer, store and mem win, and any passkeys,
+// totp or owner sets it.
 func with(opts ...envOptions) envOptions {
 	var out envOptions
 	for _, o := range opts {
@@ -104,8 +105,20 @@ func with(opts ...envOptions) envOptions {
 				o.limits(c)
 			}
 		}
+		if o.handler != nil {
+			handler := out.handler
+			out.handler = func(c *Config) {
+				if handler != nil {
+					handler(c)
+				}
+				o.handler(c)
+			}
+		}
 		if o.wrap != nil {
 			out.wrap = o.wrap
+		}
+		if o.writer != nil {
+			out.writer = o.writer
 		}
 		if o.store != nil {
 			out.store = o.store
@@ -148,6 +161,17 @@ func fromOrigin(r *http.Request, origin string) *http.Request {
 	return r
 }
 
+// atPage is r sent from a page at origin to that page's own host, so its
+// page origin, account.Client.Origin, is origin.
+func atPage(r *http.Request, origin string) *http.Request {
+	u, err := url.Parse(origin)
+	if err != nil {
+		panic(err)
+	}
+	r.Host = u.Host
+	return fromOrigin(r, origin)
+}
+
 const evilOrigin = "https://evil.example.com"
 
 func setupPasswordBody(t *testing.T, token string) string {
@@ -187,8 +211,16 @@ func publicScenarios() map[scenarioKey]scenario {
 		}}
 	}
 	return map[scenarioKey]scenario{
-		{"authState", access.CodeUnavailable}: shut("authState", ""),
-		{"authLogout", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authState", access.CodeAccountsUnavailable}:                     shut("authState", ""),
+		{"authWellKnownChangePassword", access.CodeAccountsUnavailable}:   shut("authWellKnownChangePassword", ""),
+		{"authWellKnownPasskeyEndpoints", access.CodeAccountsUnavailable}: shut("authWellKnownPasskeyEndpoints", ""),
+		{"authWellKnownChangePassword", access.CodeNotFound}: {arrange: func(t *testing.T, e *env) *http.Request {
+			return e.post(t, "authWellKnownChangePassword", "")
+		}},
+		{"authWellKnownPasskeyEndpoints", access.CodeNotFound}: {arrange: func(t *testing.T, e *env) *http.Request {
+			return e.post(t, "authWellKnownPasskeyEndpoints", "")
+		}},
+		{"authLogout", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			e.createUser(t, "alice", access.RoleUser)
 			r := e.post(t, "authLogout", "", e.sessionCookie(t, "alice"))
 			e.shutdown(t)
@@ -206,7 +238,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.holdBudget(t)
 			return e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 		}},
-		{"authSetupPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authSetupPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authSetupPassword", setupPasswordBody(t, ""))
 			e.shutdown(t)
 			return r
@@ -245,7 +277,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.holdBudget(t)
 			return e.post(t, "authLoginPassword", signInBody(t, "alice"))
 		}},
-		{"authLoginPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authLoginPassword", signInBody(t, "alice"))
 			e.shutdown(t)
 			return r
@@ -266,7 +298,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.spendRequest(t)
 			return e.post(t, "authLoginPasskeyBegin", "")
 		}},
-		{"authLoginPasskeyBegin", access.CodeUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPasskeyBegin", access.CodeAccountsUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authLoginPasskeyBegin", "")
 			e.shutdown(t)
 			return r
@@ -275,7 +307,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			return e.post(t, "authLoginPasskeyBegin", "")
 		}},
 		{"authLoginPasskeyBegin", access.CodeOriginRefused}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
-			return fromOrigin(e.post(t, "authLoginPasskeyBegin", ""), evilOrigin)
+			return atPage(e.post(t, "authLoginPasskeyBegin", ""), evilOrigin)
 		}},
 
 		{"authLoginPasskeyFinish", access.CodeInvalidCredentials}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -287,7 +319,10 @@ func publicScenarios() map[scenarioKey]scenario {
 				}
 			})
 		}},
-		{"authLoginPasskeyFinish", access.CodeUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
+		{"authLoginPasskeyFinish", access.CodeRateLimited}: {opts: with(passkeys, limited), arrange: func(t *testing.T, e *env) *http.Request {
+			return e.loginFinish(t, nil) // its begin spends the one request ipLimit allows
+		}},
+		{"authLoginPasskeyFinish", access.CodeAccountsUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			return e.loginFinish(t, func(*accesstest.PasskeyDevice) { e.shutdown(t) })
 		}},
 		{"authLoginPasskeyFinish", access.CodePasskeysUnavailable}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -295,7 +330,7 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authLoginPasskeyFinish", access.CodeCeremonyInvalid}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.loginFinish(t, nil)
-			r.Header.Set(ceremonyHeader, "not-a-ceremony")
+			r.Header.Set(CeremonyHeader, "not-a-ceremony")
 			return r
 		}},
 		{"authLoginPasskeyFinish", access.CodeUnknownCredential}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
@@ -312,7 +347,7 @@ func publicScenarios() map[scenarioKey]scenario {
 		}},
 		{"authLoginPasskeyFinish", access.CodeAssertionFailed}: {opts: passkeys, arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.loginFinish(t, nil)
-			return finish(e.route(t, "authLoginPasskeyFinish"), r.Header.Get(ceremonyHeader), []byte(`{}`))
+			return finish(e.route(t, "authLoginPasskeyFinish"), r.Header.Get(CeremonyHeader), []byte(`{}`))
 		}},
 
 		{"authInviteAcceptPassword", access.CodeForbidden}: {opts: envOptions{edit: refuse(account.OpCreateUser)}, arrange: func(t *testing.T, e *env) *http.Request {
@@ -335,7 +370,7 @@ func publicScenarios() map[scenarioKey]scenario {
 			e.holdBudget(t)
 			return e.post(t, "authInviteAcceptPassword", body)
 		}},
-		{"authInviteAcceptPassword", access.CodeUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
+		{"authInviteAcceptPassword", access.CodeAccountsUnavailable}: {arrange: func(t *testing.T, e *env) *http.Request {
 			r := e.post(t, "authInviteAcceptPassword", inviteBody(t, e.invite(t), testPassword))
 			e.shutdown(t)
 			return r
@@ -365,4 +400,30 @@ func redirectedCode(t *testing.T, w *httptest.ResponseRecorder) access.Code {
 		t.Fatalf("Location %q: %v", w.Header().Get("Location"), err)
 	}
 	return access.Code(loc.Query().Get(markerError))
+}
+
+// TestPasskeyFinishCorruptStoredKey pins that a stored passkey key that no
+// longer parses answers 503 accounts_unavailable, the backend fault it is,
+// with no contract-break log.
+func TestPasskeyFinishCorruptStoredKey(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, passkeys)
+	r := e.loginFinish(t, func(*accesstest.PasskeyDevice) {
+		u := e.user(t, "alice")
+		creds, err := e.mem.PasskeysByUserID(t.Context(), u.ID)
+		if err != nil || len(creds) != 1 {
+			t.Fatalf("PasskeysByUserID = %d, %v", len(creds), err)
+		}
+		c := creds[0]
+		if err := e.mem.DeletePasskey(t.Context(), access.PasskeyRef{ID: c.ID, UserID: u.ID}); err != nil {
+			t.Fatalf("DeletePasskey: %v", err)
+		}
+		c.ID, c.PublicKey = 0, []byte{0xa0} // an empty COSE map: no kty
+		if err := e.mem.CreatePasskey(t.Context(), &c); err != nil {
+			t.Fatalf("CreatePasskey: %v", err)
+		}
+	})
+	if got, breaks := e.answer(t, e.route(t, "authLoginPasskeyFinish"), r); got != access.CodeAccountsUnavailable || breaks != 0 {
+		t.Errorf("a corrupt stored key answered %s with %d contract-break logs, want %s and none", got, breaks, access.CodeAccountsUnavailable)
+	}
 }

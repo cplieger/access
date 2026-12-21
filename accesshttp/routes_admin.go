@@ -1,10 +1,12 @@
 package accesshttp
 
 import (
-	"strings"
+	"strconv"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
+	"github.com/cplieger/go/errcode"
 )
 
 func serveAdminUserCreate(h *Handler, c *call) error {
@@ -16,6 +18,7 @@ func serveAdminUserCreate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	c.created(strconv.FormatInt(u.ID, 10))
 	c.answer(userView(u))
 	return nil
 }
@@ -41,7 +44,7 @@ func serveAdminUserUpdate(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
-	u, err := h.acct.UpdateUser(c.r.Context(), c.p, c.id, account.UserChange{Role: req.Role, Enabled: req.Enabled})
+	u, err := h.acct.UpdateUser(c.r.Context(), c.p, c.id, account.UserChange{Role: req.Role, Enabled: req.Enabled, Username: req.Username})
 	if err != nil {
 		return err
 	}
@@ -68,7 +71,7 @@ func serveAdminOwner(h *Handler, c *call) error {
 func serveAdminSSOReadiness(h *Handler, c *call) error {
 	mode, ok := account.ParseSSOMode(queryOf[SSOReadinessQuery](c).Mode)
 	if !ok {
-		return account.ErrUnknownSSOMode
+		return refusedField(access.CodeBadQuery, "mode", errcode.FieldEnum)
 	}
 	rd, err := h.acct.SSOReadiness(c.r.Context(), account.As(c.p), mode)
 	if err != nil {
@@ -132,7 +135,16 @@ func serveAdminInvite(h *Handler, c *call) error {
 	if err != nil {
 		return err
 	}
+	c.created(it.ID)
 	writeToken(c, it)
+	return nil
+}
+
+func serveAdminInviteRevoke(h *Handler, c *call) error {
+	if err := h.acct.RevokeInvite(c.r.Context(), c.p, c.hexID); err != nil {
+		return err
+	}
+	c.done()
 	return nil
 }
 
@@ -170,9 +182,8 @@ func serveAdminTokens(h *Handler, c *call) error {
 	return nil
 }
 
-// serveAdminSecurityLog reads one security-log page. An empty kinds value
-// is every kind; a non-empty one is split on ",", so an empty element
-// reaches account as an empty kind, which it refuses.
+// serveAdminSecurityLog reads one security-log page; no kinds key is every
+// kind.
 func serveAdminSecurityLog(h *Handler, c *call) error {
 	q := queryOf[AdminSecurityLogQuery](c)
 	f := account.LogFilter{
@@ -183,10 +194,8 @@ func serveAdminSecurityLog(h *Handler, c *call) error {
 		Limit:       int(min(q.Limit, account.MaxLogPage+1)),
 		OldestFirst: q.OldestFirst,
 	}
-	if q.Kinds != "" {
-		for k := range strings.SplitSeq(q.Kinds, ",") {
-			f.Kinds = append(f.Kinds, account.EventKind(k))
-		}
+	for _, k := range q.Kinds {
+		f.Kinds = append(f.Kinds, account.EventKind(k))
 	}
 	page, err := h.acct.SecurityLog(c.r.Context(), c.p, f)
 	if err != nil {

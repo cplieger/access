@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -152,16 +153,23 @@ func rightHundredth(t *testing.T, newStore func() *faultStore, swept bool) {
 
 func TestFailureNames(t *testing.T) {
 	t.Parallel()
-	t.Run("hmac_of_the_name", func(t *testing.T) {
+	t.Run("hmac_of_the_user_id_or_a_free_name", func(t *testing.T) {
 		t.Parallel()
 		fs := newFaultStore()
 		p := newPW(t, pwOptions{store: fs})
+		alice := passwordUser(t, p.mem, nil, "alice", "")
 		p.failN(t, localClient, "alice", 1)
-		mac := hmac.New(sha256.New, testFailureKey)
-		mac.Write([]byte("alice"))
-		want := hex.EncodeToString(mac.Sum(nil))
-		if rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: want, Method: access.MethodPassword}); err != nil || !found || rec.Count != 1 {
-			t.Errorf("record under hex(HMAC-SHA256(FailureKey, name)) = %+v, %t, %v; want count 1", rec, found, err)
+		p.failN(t, localClient, "ghost", 1)
+		for who, input := range map[string][]byte{
+			"alice's ID": binary.BigEndian.AppendUint64([]byte{'u'}, uint64(alice.ID)),
+			"ghost":      append([]byte{'n'}, "ghost"...),
+		} {
+			mac := hmac.New(sha256.New, testFailureKey)
+			mac.Write(input)
+			want := hex.EncodeToString(mac.Sum(nil))
+			if rec, found, err := p.mem.AuthFailure(t.Context(), account.FailureRef{Name: want, Method: access.MethodPassword}); err != nil || !found || rec.Count != 1 {
+				t.Errorf("record under hex(HMAC-SHA256(FailureKey, %s)) = %+v, %t, %v; want count 1", who, rec, found, err)
+			}
 		}
 		for _, c := range fs.recorded() {
 			if c.name != "UserByUsername" && strings.Contains(c.arg, "alice") {
@@ -190,7 +198,7 @@ func TestFailureNames(t *testing.T) {
 			t.Errorf("the other key's count = %d, want 1", rec.Count)
 		}
 	})
-	t.Run("creation_deletes", func(t *testing.T) {
+	t.Run("creation_starts_fresh", func(t *testing.T) {
 		t.Parallel()
 		p := newPW(t, pwOptions{})
 		p.failN(t, localClient, "bob", 3)

@@ -542,7 +542,7 @@ func requireRulesRefused(t *testing.T, ap appPolicy, r account.Rules, field stri
 	t.Helper()
 	w := newAppWorld(t, ap.policy)
 	var re *account.RulesError
-	checked := w.svc.CheckRules(t.Context(), r)
+	checked := w.svc.CheckRules(t.Context(), w.mem, r)
 	w.rules.Store(&r)
 	_, used := w.svc.State(t.Context(), localClient)
 	switch {
@@ -593,7 +593,7 @@ func rowSSOMode(t *testing.T, ap appPolicy) {
 // the kept declaration.
 func rowSingleUser(t *testing.T, ap appPolicy) {
 	w := newAppWorld(t, ap.policy)
-	if me, err := w.svc.Me(t.Context(), w.ownerP); err != nil || me.SingleUser != ap.single {
+	if me, err := w.svc.Me(t.Context(), localClient, w.ownerP); err != nil || me.SingleUser != ap.single {
 		t.Errorf("Me.SingleUser = %t, %v; want %t", me.SingleUser, err, ap.single)
 	}
 }
@@ -638,7 +638,7 @@ func rowSameEverywhere(t *testing.T, ap appPolicy) {
 		"require_second_factor": {RequireSecondFactor: true, HTTPSOrigin: testHTTPSOrigin, OIDCMultiFactor: account.OIDCAdmission{Claim: "amr", AllowedValues: []string{"mfa"}}},
 		"oidc_admission":        {OIDCAdmission: account.OIDCAdmission{Claim: "groups", AllowedValues: []string{"staff"}}},
 	} {
-		if err := w.svc.CheckRules(t.Context(), r); err != nil {
+		if err := w.svc.CheckRules(t.Context(), w.mem, r); err != nil {
 			t.Errorf("CheckRules(%s) = %v, want nil", name, err)
 		}
 	}

@@ -1,6 +1,6 @@
 import { createFetch } from "@cplieger/reactive/fetch";
 import { createAuthClient } from "../client.js";
-import type { AuthClient } from "../client.js";
+import type { AuthClient, AuthClientOptions } from "../client.js";
 
 const PREFIX = "/api/auth";
 const OIDC_PREFIX = "/api/auth/oidc";
@@ -15,6 +15,16 @@ interface Sent {
   readonly route: string;
   readonly headers: Headers;
   readonly body: unknown;
+  /** The signal the transport handed fetch. */
+  readonly signal: AbortSignal | undefined;
+}
+
+/** Ways a test holds a request inside the transport. */
+interface Holds {
+  /** reactive's prepareHeaders, run on each request before it is sent. */
+  readonly prepareHeaders?: (headers: Headers) => Promise<Headers | undefined>;
+  /** A promise for a route ("METHOD /path") whose answer waits for it. */
+  readonly answer?: (route: string) => Promise<void> | undefined;
 }
 
 export interface FakeServer {
@@ -36,10 +46,12 @@ export function refusal(status: number, code: string, reason?: string): Answer {
  */
 export function fakeServer(
   answers: Readonly<Record<string, Answer | readonly Answer[]>>,
+  refusal?: AuthClientOptions["refusal"],
+  holds?: Holds,
 ): FakeServer {
   const sent: Sent[] = [];
   const calls = new Map<string, number>();
-  const fetchFn = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const fetchFn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(href, "https://app.example");
     const method = init?.method ?? "GET";
@@ -48,31 +60,35 @@ export function fakeServer(
       route: `${method} ${url.pathname}${url.search}`,
       headers: new Headers(init?.headers),
       body: typeof raw === "string" ? (JSON.parse(raw) as unknown) : raw,
+      signal: init?.signal ?? undefined,
     });
     const key = `${method} ${url.pathname}`;
+    await holds?.answer?.(key);
     if (!Object.hasOwn(answers, key)) {
-      return Promise.reject(new TypeError(`no answer for ${key}`));
+      throw new TypeError(`no answer for ${key}`);
     }
     const n = calls.get(key) ?? 0;
     calls.set(key, n + 1);
     const given = answers[key];
     const a = Array.isArray(given) ? (given[n] ?? given.at(-1)) : (given as Answer | undefined);
     if (a === undefined) {
-      return Promise.reject(new TypeError(`no answer for ${key}`));
+      throw new TypeError(`no answer for ${key}`);
     }
-    return Promise.resolve(
-      a.body === undefined
-        ? new Response(null, { status: a.status })
-        : new Response(JSON.stringify(a.body), {
-            status: a.status,
-            headers: { "Content-Type": "application/json" },
-          }),
-    );
+    return a.body === undefined
+      ? new Response(null, { status: a.status })
+      : new Response(JSON.stringify(a.body), {
+          status: a.status,
+          headers: { "Content-Type": "application/json" },
+        });
   };
   const client = createAuthClient({
-    fetch: createFetch({ fetchFn }),
+    fetch: createFetch({
+      fetchFn,
+      ...(holds?.prepareHeaders === undefined ? {} : { prepareHeaders: holds.prepareHeaders }),
+    }),
     prefix: PREFIX,
     oidcPrefix: OIDC_PREFIX,
+    ...(refusal === undefined ? {} : { refusal }),
   });
   return { client, sent };
 }

@@ -3,66 +3,73 @@ package accesshttp
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/account"
 )
 
-// Every password or token field of a request is a string: the handler's
-// first statement wraps it in access.NewSecret, and an empty one is missing.
-// No request struct is printed, logged, stored or passed on.
+// Every password or token field of a request is a string the handler wraps
+// in access.NewSecret. A string every request needs carries
+// `wire:"nonempty"` and a raw member `wire:"object"` or `wire:"choice"`,
+// the rules decoding checks beside every other member. No request struct is
+// printed, logged, stored or passed on.
 
 // SetupPasswordRequest is authSetupPassword's body.
 type SetupPasswordRequest struct {
 	Token    string `json:"token,omitempty"` // required when the setup rule asks for one
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
+	// SetupChoice is passed unchanged to account.Config.FirstOwner: a JSON
+	// object of at most 1 KiB, refused unknown with no hook.
+	SetupChoice json.RawMessage `json:"setup_choice,omitempty" wire:"choice"`
 }
 
 // TokenRequest is authInviteAcceptOIDC's body.
 type TokenRequest struct {
-	Token string `json:"token"`
+	Token string `json:"token" wire:"nonempty"`
 }
 
 // PendingAttemptRequest is authOIDCStartConfirm's and authOIDCLinkPending's
 // body: the attempt authOIDCPending answered for the identity the page
 // shows.
 type PendingAttemptRequest struct {
-	Attempt string `json:"attempt"`
+	Attempt string `json:"attempt" wire:"nonempty"`
 }
 
 // PendingCreateRequest is authOIDCCreatePending's body.
 type PendingCreateRequest struct {
-	Attempt  string `json:"attempt"`
+	Attempt  string `json:"attempt" wire:"nonempty"`
 	Username string `json:"username"`
 }
 
 // PendingLinkByAdminRequest is authOIDCLinkByAdmin's body: the attempt, the
 // account's name and the temporary password an admin issued it.
 type PendingLinkByAdminRequest struct {
-	Attempt           string `json:"attempt"`
+	Attempt           string `json:"attempt" wire:"nonempty"`
 	Username          string `json:"username"`
-	TemporaryPassword string `json:"temporary_password"`
+	TemporaryPassword string `json:"temporary_password" wire:"nonempty"`
 }
 
 // CodeRequest is a pending sign-in step's body: its ticket and a code, six
 // digits once spaces are removed, or authLoginRecoveryCode's 16 symbols.
 type CodeRequest struct {
-	Ticket string `json:"ticket"`
+	Ticket string `json:"ticket" wire:"nonempty"`
 	Code   string `json:"code"`
 }
 
 // TicketRequest is the body of a pending sign-in's begin route.
 type TicketRequest struct {
-	Ticket string `json:"ticket"`
+	Ticket string `json:"ticket" wire:"nonempty"`
 }
 
 // SetPasswordRequest is authLoginSetPassword's body: a set_credential
 // ticket and the password its holder chose.
 type SetPasswordRequest struct {
-	Ticket   string `json:"ticket"`
-	Password string `json:"password"`
+	Ticket   string `json:"ticket" wire:"nonempty"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // StepUpCodeRequest is authStepUpCode's body.
@@ -73,7 +80,7 @@ type StepUpCodeRequest struct {
 // TOTPFinishRequest is authTOTPFinish's body. CurrentCode is the replaced
 // authenticator's code, required when the user holds one.
 type TOTPFinishRequest struct {
-	Ticket      string `json:"ticket"`
+	Ticket      string `json:"ticket" wire:"nonempty"`
 	Code        string `json:"code"`
 	CurrentCode string `json:"current_code,omitempty"`
 }
@@ -85,19 +92,76 @@ type TOTPFinishRequest struct {
 type SecondFactorProof struct {
 	Code      string          `json:"code,omitempty" arm:"code"`
 	Ceremony  string          `json:"ceremony,omitempty" arm:"passkey"`
-	Assertion json.RawMessage `json:"assertion,omitempty" arm:"passkey"`
+	Assertion json.RawMessage `json:"assertion,omitempty" arm:"passkey" wire:"object"`
+}
+
+// FactorRemovalRequest is authTOTPRemove's and authPasskeyRemove's body: a
+// SecondFactorProof, in which exactly one arm is set, beside
+// EndOtherSessions, which ends every other session of the user in the
+// removal's write. An absent body, or {}, is no proof.
+type FactorRemovalRequest struct {
+	Code             string          `json:"code,omitempty" arm:"code"`
+	Ceremony         string          `json:"ceremony,omitempty" arm:"passkey"`
+	Assertion        json.RawMessage `json:"assertion,omitempty" arm:"passkey" wire:"object"`
+	EndOtherSessions bool            `json:"end_other_sessions,omitempty"`
+}
+
+// RegistrationResponseJSON is a passkey registration finish's body, the
+// browser's PublicKeyCredential.toJSON() (WebAuthn Level 3 §5.1.8);
+// binary members are base64url strings. Members access does not read are
+// optional, and ClientExtensionResults is read only for credProps.rk.
+type RegistrationResponseJSON struct {
+	AuthenticatorAttachment string                               `json:"authenticatorAttachment,omitempty"`
+	ID                      string                               `json:"id"`
+	RawID                   string                               `json:"rawId"`
+	Type                    string                               `json:"type"`
+	ClientExtensionResults  json.RawMessage                      `json:"clientExtensionResults"`
+	Response                AuthenticatorAttestationResponseJSON `json:"response"`
+}
+
+// AuthenticatorAttestationResponseJSON is RegistrationResponseJSON's
+// response (WebAuthn Level 3 §5.1.8); access reads the attestation object,
+// the client data and the transports.
+type AuthenticatorAttestationResponseJSON struct {
+	ClientDataJSON     string   `json:"clientDataJSON"`
+	AuthenticatorData  string   `json:"authenticatorData,omitempty"`
+	PublicKey          string   `json:"publicKey,omitempty"`
+	AttestationObject  string   `json:"attestationObject"`
+	Transports         []string `json:"transports,omitempty"`
+	PublicKeyAlgorithm int64    `json:"publicKeyAlgorithm,omitempty"`
+}
+
+// AuthenticationResponseJSON is a passkey assertion finish's body, the
+// browser's PublicKeyCredential.toJSON() (WebAuthn Level 3 §5.1.9); access
+// reads none of its ClientExtensionResults.
+type AuthenticationResponseJSON struct {
+	Response                AuthenticatorAssertionResponseJSON `json:"response"`
+	AuthenticatorAttachment string                             `json:"authenticatorAttachment,omitempty"`
+	ID                      string                             `json:"id"`
+	RawID                   string                             `json:"rawId"`
+	Type                    string                             `json:"type"`
+	ClientExtensionResults  json.RawMessage                    `json:"clientExtensionResults"`
+}
+
+// AuthenticatorAssertionResponseJSON is AuthenticationResponseJSON's
+// response (WebAuthn Level 3 §5.1.9).
+type AuthenticatorAssertionResponseJSON struct {
+	ClientDataJSON    string `json:"clientDataJSON"`
+	AuthenticatorData string `json:"authenticatorData"`
+	Signature         string `json:"signature"`
+	UserHandle        string `json:"userHandle,omitempty"`
 }
 
 // LoginRequest is authLoginPassword's body.
 type LoginRequest struct {
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // RegisterPasswordRequest is authRegisterPassword's body.
 type RegisterPasswordRequest struct {
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // RegisterPasskeyBeginRequest is authRegisterPasskeyBegin's body.
@@ -112,8 +176,8 @@ type RedirectRequest struct {
 
 // InviteAcceptRequest is authInviteAcceptPassword's body.
 type InviteAcceptRequest struct {
-	Token    string `json:"token"`
-	Password string `json:"password"`
+	Token    string `json:"token" wire:"nonempty"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // ProfileRequest is authProfile's body.
@@ -123,20 +187,20 @@ type ProfileRequest struct {
 
 // PasswordRequest is authStepUpPassword's body.
 type PasswordRequest struct {
-	Password string `json:"password"`
+	Password string `json:"password" wire:"nonempty"`
 }
 
 // PasswordChangeRequest is authPasswordSet's body. CurrentPassword is
 // required when the user holds a password.
 type PasswordChangeRequest struct {
 	CurrentPassword string `json:"current_password,omitempty"`
-	Password        string `json:"password"`
+	Password        string `json:"password" wire:"nonempty"`
 }
 
 // PasswordRemoveRequest is authPasswordRemove's body: the password being
-// removed; empty is current_password_required.
+// removed.
 type PasswordRemoveRequest struct {
-	CurrentPassword string `json:"current_password"`
+	CurrentPassword string `json:"current_password" wire:"nonempty"`
 }
 
 // NameRequest renames a passkey, a session or an API key.
@@ -161,8 +225,9 @@ type NewUserRequest struct {
 
 // UserUpdateRequest is authAdminUserUpdate's body.
 type UserUpdateRequest struct {
-	Role    *access.Role `json:"role,omitempty"`
-	Enabled *bool        `json:"enabled,omitempty"`
+	Role     *access.Role `json:"role,omitempty"`
+	Enabled  *bool        `json:"enabled,omitempty"`
+	Username *string      `json:"username,omitempty"`
 }
 
 // OwnerRequest is authAdminOwner's body.
@@ -235,11 +300,15 @@ type PasswordLengthView struct {
 // UserView is one user.
 type UserView struct {
 	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Methods is the user's sign-in methods; set on the admin list only.
 	Methods     *UserMethodsView `json:"methods,omitempty"`
 	Username    string           `json:"username"`
 	DisplayName string           `json:"display_name,omitempty"`
-	Role        access.Role      `json:"role"`
+	// Email is the address the identity provider verified; absent for one
+	// it did not and for a local account.
+	Email string      `json:"email,omitempty"`
+	Role  access.Role `json:"role"`
 	// KeyLineage is account.ListedUser.KeyLineage; set on the admin list only.
 	KeyLineage []int64 `json:"key_lineage,omitempty"`
 	ID         int64   `json:"id"`
@@ -395,7 +464,7 @@ type OIDCStartResponse struct {
 // PendingLinkResponse is the identity a pending link would attach.
 type PendingLinkResponse struct {
 	// Attempt names this identity; every write on it sends it back and is
-	// refused auth_not_found once a newer sign-in replaced it.
+	// refused not_found once a newer sign-in replaced it.
 	Attempt      string `json:"attempt"`
 	Issuer       string `json:"issuer"`
 	UsernameHint string `json:"username_hint,omitempty"`
@@ -417,19 +486,21 @@ type MethodLockView struct {
 
 // MethodsView is what a user can sign in with.
 type MethodsView struct {
-	TOTP              TOTPView         `json:"totp"`
-	Locks             []MethodLockView `json:"locks"` // [] when none
-	PasskeyCount      int              `json:"passkey_count"`
-	Password          bool             `json:"password"`
-	OIDCLinked        bool             `json:"oidc_linked"`
-	OIDCAvailable     bool             `json:"oidc_available"`
-	PasskeysAvailable bool             `json:"passkeys_available"`
-	PasswordLogin     bool             `json:"password_login"`
-	RecoveryCode      bool             `json:"recovery_code"` // a recovery code is stored
+	TOTP  TOTPView         `json:"totp"`
+	Locks []MethodLockView `json:"locks"` // [] when none
+	// StepUp is account.Methods.StepUp: what step-up may offer, in that
+	// order, never null.
+	StepUp            []access.Method `json:"step_up"`
+	PasskeyCount      int             `json:"passkey_count"`
+	Password          bool            `json:"password"`
+	OIDCLinked        bool            `json:"oidc_linked"`
+	OIDCAvailable     bool            `json:"oidc_available"`
+	PasskeysAvailable bool            `json:"passkeys_available"`
+	PasswordLogin     bool            `json:"password_login"`
+	RecoveryCode      bool            `json:"recovery_code"` // a recovery code is stored
 	// SecondFactorHeld is account.Methods.SecondFactorHeld: adding or
 	// removing a passkey needs a current second factor.
 	SecondFactorHeld bool `json:"second_factor_held"`
-	PasswordStepUp   bool `json:"password_step_up"` // step-up may offer the password
 }
 
 // TOTPView is account.TOTPState: the user's authenticator app.
@@ -474,11 +545,16 @@ type PasskeyView struct {
 	Name       string    `json:"name"`
 	// RPID is the relying-party ID the passkey was registered against; one
 	// that differs from the current RP's ID cannot sign in.
-	RPID           string `json:"rp_id"`
-	ID             int64  `json:"id"`
-	BackupEligible bool   `json:"backup_eligible"`
-	BackedUp       bool   `json:"backed_up"`
-	CloneWarning   bool   `json:"clone_warning,omitempty"`
+	RPID string `json:"rp_id"`
+	// Attachment and Transports are what the client reported at
+	// registration (WebAuthn L3 §5.4.5, §5.8.4); each is absent when it
+	// reported none.
+	Attachment     access.AuthenticatorAttachment `json:"attachment,omitempty"`
+	Transports     []string                       `json:"transports,omitempty"`
+	ID             int64                          `json:"id"`
+	BackupEligible bool                           `json:"backup_eligible"`
+	BackedUp       bool                           `json:"backed_up"`
+	CloneWarning   bool                           `json:"clone_warning,omitempty"`
 	// Removable is whether authPasskeyRemove would remove it; false where
 	// the last-method or the second-factor guard would refuse.
 	Removable bool `json:"removable"`
@@ -490,6 +566,28 @@ type Signals json.RawMessage
 
 // MarshalJSON answers s as it is.
 func (s Signals) MarshalJSON() ([]byte, error) { return json.RawMessage(s).MarshalJSON() }
+
+// PasskeyEndpointsResponse is authWellKnownPasskeyEndpoints' answer
+// (W3C Passkey Endpoints §3.1).
+type PasskeyEndpointsResponse struct {
+	// Capabilities is absent when the relying party offers no algorithm.
+	Capabilities *PasskeyCapabilities `json:"capabilities,omitempty"`
+	Enroll       string               `json:"enroll,omitempty"`
+	Manage       string               `json:"manage,omitempty"`
+}
+
+// PasskeyCapabilities is the relying party's WebAuthn capabilities.
+type PasskeyCapabilities struct {
+	// PubKeyCredParams are the algorithms a registration offers, in its
+	// order (WebAuthn L3 §5.4 pubKeyCredParams).
+	PubKeyCredParams []CredentialParameter `json:"pubKeyCredParams"`
+}
+
+// CredentialParameter is WebAuthn L3 §5.3's PublicKeyCredentialParameters.
+type CredentialParameter struct {
+	Type string `json:"type"`
+	Alg  int    `json:"alg"`
+}
 
 // SessionView is one session.
 type SessionView struct {
@@ -526,6 +624,7 @@ type KeyView struct {
 	Prefix        string    `json:"prefix"`
 	Suffix        string    `json:"suffix"`
 	Scopes        []string  `json:"scopes"`
+	LineageIDs    []int64   `json:"lineage_ids"` // access.Key.LineageIDs
 	ID            int64     `json:"id"`
 	UserID        int64     `json:"user_id"`
 	ParentKeyID   int64     `json:"parent_key_id,omitempty"` // Key.ParentKeyID()
@@ -548,6 +647,7 @@ type TokenResponse struct {
 type TokenView struct {
 	CreatedAt time.Time           `json:"created_at"`
 	ExpiresAt time.Time           `json:"expires_at"`
+	ID        string              `json:"id"`                 // the authAdminInviteRevoke path value
 	Purpose   access.TokenPurpose `json:"purpose"`            // "invite"
 	Role      access.Role         `json:"role,omitempty"`     // invite only
 	Username  string              `json:"username,omitempty"` // invite only: the account it creates
@@ -608,8 +708,7 @@ type LogActorView struct {
 // A query struct's JSON names are its query keys (query.go).
 
 // OIDCCallbackQuery is what the IdP sends on its redirect (RFC 6749
-// sections 4.1.2 and 4.1.2.1). It converts to access.OIDCCallback, which compiles
-// only while the two types have the same fields.
+// sections 4.1.2 and 4.1.2.1); oidcCallback reads it as access.OIDCCallback.
 type OIDCCallbackQuery struct {
 	State string `json:"state"`
 	Code  string `json:"code,omitempty"`
@@ -621,18 +720,18 @@ type AdminUsersQuery struct {
 	Key int64 `json:"key,omitempty"` // a positive decimal key ID, or absent
 }
 
-// AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is a
-// comma-separated list of kinds, OldestFirst is "true" or absent, and every
-// other key is a positive decimal.
+// AdminSecurityLogQuery is authAdminSecurityLog's query. Kinds is one
+// repeated key per kind (kinds=a&kinds=b), OldestFirst is "true" or absent,
+// and every other key is a positive decimal that appears at most once.
 type AdminSecurityLogQuery struct {
-	Kinds       string `json:"kinds,omitempty"`        // LogFilter.Kinds, split on ","
-	User        int64  `json:"user,omitempty"`         // LogFilter.UserID
-	Actor       int64  `json:"actor,omitempty"`        // LogFilter.ActorUserID
-	ActorKey    int64  `json:"actor_key,omitempty"`    // LogFilter.ActorKeyID
-	After       int64  `json:"after,omitempty"`        // LogFilter.AfterSeq
-	Before      int64  `json:"before,omitempty"`       // LogFilter.BeforeSeq
-	Limit       int64  `json:"limit,omitempty"`        // LogFilter.Limit
-	OldestFirst bool   `json:"oldest_first,omitempty"` // LogFilter.OldestFirst
+	Kinds       []string `json:"kinds,omitempty"`        // LogFilter.Kinds
+	User        int64    `json:"user,omitempty"`         // LogFilter.UserID
+	Actor       int64    `json:"actor,omitempty"`        // LogFilter.ActorUserID
+	ActorKey    int64    `json:"actor_key,omitempty"`    // LogFilter.ActorKeyID
+	After       int64    `json:"after,omitempty"`        // LogFilter.AfterSeq
+	Before      int64    `json:"before,omitempty"`       // LogFilter.BeforeSeq
+	Limit       int64    `json:"limit,omitempty"`        // LogFilter.Limit
+	OldestFirst bool     `json:"oldest_first,omitempty"` // LogFilter.OldestFirst
 }
 
 // writeJSON encodes a success body. The status line is already sent when
@@ -653,6 +752,8 @@ func userView(u *access.User) UserView {
 		OIDCLinked:  !u.OIDC.IsZero(),
 		Owner:       u.Owner,
 		CreatedAt:   u.CreatedAt,
+		UpdatedAt:   u.UpdatedAt,
+		Email:       u.Email,
 	}
 }
 
@@ -673,10 +774,14 @@ func listedUserView(l *account.ListedUser) UserView {
 
 func passkeyView(pk *account.Passkey) PasskeyView {
 	p := &pk.Credential
-	return PasskeyView{
-		ID: p.ID, Name: p.Name, RPID: p.RPID, CreatedAt: p.CreatedAt, LastUsedAt: p.LastUsedAt,
+	v := PasskeyView{
+		ID: p.ID, Name: p.Name, RPID: p.RPID, CreatedAt: p.CreatedAt, LastUsedAt: p.LastUsedAt, Attachment: p.Attachment,
 		BackupEligible: p.BackupEligible, BackedUp: p.BackupState, CloneWarning: p.CloneWarning, Removable: pk.Removable,
 	}
+	if p.Transport != "" {
+		v.Transports = strings.Split(p.Transport, ",")
+	}
+	return v
 }
 
 // stateResponse is st on the wire; HTTPSRequired encodes as [] when empty.
@@ -704,7 +809,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 	v := KeyView{
 		ID: k.ID, UserID: k.UserID, Username: username, Label: k.Label, Prefix: k.KeyPrefix, Suffix: k.KeySuffix,
 		Scopes: append([]string{}, k.Scopes...), CreatedAt: k.CreatedAt, ExpiresAt: k.ExpiresAt, LastUsedAt: k.LastUsedAt,
-		ParentKeyID: k.ParentKeyID(),
+		ParentKeyID: k.ParentKeyID(), LineageIDs: slices.Clone(k.LineageIDs),
 	}
 	if k.PreviousSecretUsable(now) {
 		v.PreviousUntil = k.PreviousUntil
@@ -716,7 +821,7 @@ func keyView(k *access.Key, username string, now time.Time) KeyView {
 func tokenView(l *account.ListedToken) TokenView {
 	t := &l.Token
 	return TokenView{
-		Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
+		ID: t.ID, Purpose: t.Purpose, Role: t.Role, Username: t.Username, IssuedByKey: t.IssuedByKey,
 		IssuerLineage: l.IssuerLineage, CreatedAt: t.CreatedAt, ExpiresAt: t.ExpiresAt,
 	}
 }
@@ -754,7 +859,7 @@ func logEntryView(e *account.LogEntry) LogEntryView {
 	return v
 }
 
-func methodsView(m account.Methods) MethodsView {
+func methodsView(m *account.Methods) MethodsView {
 	locks := make([]MethodLockView, 0, len(m.Locks))
 	for _, l := range m.Locks {
 		locks = append(locks, MethodLockView{Method: l.Method, Untrusted: l.Untrusted, Trusted: l.Trusted})
@@ -768,7 +873,7 @@ func methodsView(m account.Methods) MethodsView {
 		PasswordLogin:     m.PasswordLogin,
 		RecoveryCode:      m.RecoveryCode,
 		SecondFactorHeld:  m.SecondFactorHeld,
-		PasswordStepUp:    m.PasswordStepUp,
+		StepUp:            append([]access.Method{}, m.StepUp...),
 		Locks:             locks,
 		TOTP:              TOTPView{Since: m.TOTP.Since, Enrolled: m.TOTP.Enrolled, Usable: m.TOTP.Usable, Removable: m.TOTP.Removable},
 	}
@@ -777,7 +882,7 @@ func methodsView(m account.Methods) MethodsView {
 func meResponse(m *account.Me) MeResponse {
 	return MeResponse{
 		User:    userView(m.User),
-		Methods: methodsView(m.Methods),
+		Methods: methodsView(&m.Methods),
 		Session: CurrentSessionView{
 			ID: m.Current.ID, Method: m.Current.Method, AuthTime: m.Current.AuthTime, StepUpTime: m.Current.StepUpTime,
 			IdleDeadline: m.Current.IdleDeadline, AbsoluteDeadline: m.Current.AbsoluteDeadline,

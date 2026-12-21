@@ -97,8 +97,14 @@ type PasskeyOps struct {
 	// dictionary allowing creds.
 	BeginReauthentication func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
 	// BeginLogin answers a PublicKeyCredentialRequestOptionsJSON dictionary
-	// for a discoverable credential.
-	BeginLogin func(origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
+	// for a discoverable credential and the ceremony as versioned bytes of
+	// one fixed size, far below access.MaxSealPayload, which the caller holds
+	// sealed, so no server-side entry stands for it.
+	BeginLogin func(origin access.Origin, now time.Time) (options json.RawMessage, state []byte, err error)
+	// OpenLogin answers the ceremony BeginLogin encoded as state, to finish
+	// at origin: access.ErrCeremonyInvalid for any other bytes, and for one
+	// begun under another relying-party ID or at another origin.
+	OpenLogin func(state []byte, origin access.Origin) (Ceremony, error)
 	// FinishRegistration answers the new credential, its Name empty.
 	FinishRegistration func(u *access.User, c Ceremony, response io.Reader, now time.Time) (access.PasskeyCredential, error)
 	// FinishAssertion verifies a login or a reauthentication, reaching the
@@ -109,16 +115,24 @@ type PasskeyOps struct {
 	// Signals answers the Signal API payloads for u and creds, which the
 	// caller filters to ID; it reads nothing else.
 	Signals func(u *access.User, creds []access.PasskeyCredential) json.RawMessage
+	// CheckOrigin is the relying party's origin rule, which every ceremony
+	// start applies: account offers a passkey only where it passes.
+	CheckOrigin func(access.Origin) error
 	// ID is the relying party's ID.
 	ID string
+	// Algorithms are the COSE algorithm identifiers BeginRegistration
+	// offers, in its order.
+	Algorithms []int
 }
 
 // PasskeyFinder answers the account an assertion is for and its credential
-// record credentialID, found false when either is unknown (WebAuthn L3 §7.2,
-// the identification step): for a login, the account whose WebAuthn user
-// handle is userHandle; for a reauthentication, the user identified before
-// the ceremony, userHandle being the one the ceremony was begun for.
-// FinishAssertion refuses an answer whose user handle is not userHandle.
+// record credentialID (WebAuthn L3 §7.2, the identification step): for a
+// login, the account whose WebAuthn user handle is userHandle; for a
+// reauthentication, the user identified before the ceremony. Found means a
+// non-nil user and its record whose ID is credentialID, and found false that
+// either is unknown. FinishAssertion answers any other found answer as
+// access.ErrAuthBackend, and a reauthentication's user of another handle
+// than the ceremony's as access.ErrCeremonyInvalid.
 type PasskeyFinder func(ctx context.Context, userHandle, credentialID []byte) (user *access.User, cred access.PasskeyCredential, found bool, err error)
 
 // PasskeyAssertion is a verified assertion and the custody update account

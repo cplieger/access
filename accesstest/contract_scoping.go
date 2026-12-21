@@ -17,6 +17,7 @@ import (
 func (c *contract) scoping(t *testing.T) {
 	t.Run("wrong_user", c.wrongUser)
 	t.Run("issued_by", c.issuedBy)
+	t.Run("delete_by_id", c.deleteByID)
 }
 
 // owned is one user's passkey, session and key.
@@ -110,10 +111,52 @@ func (c *contract) issuedBy(t *testing.T) {
 	if n, err := s.DeleteOneTimeTokensIssuedBy(ctx, []int64{7}); err != nil || n != 3 {
 		t.Errorf("DeleteOneTimeTokensIssuedBy([7]) = (%d, %v), want (3, nil)", n, err)
 	}
-	for _, tok := range tokens {
+	for i := range tokens {
+		tok := &tokens[i]
 		got, found, err := s.OneTimeTokenByHash(ctx, tok.Hash)
 		if want := tok.IssuedByKey != 7; err != nil || found != want || (found && got.IssuedByKey != tok.IssuedByKey) {
 			t.Errorf("token issued by %d: (found %t, IssuedByKey %d, %v), want found %t", tok.IssuedByKey, found, got.IssuedByKey, err, want)
+		}
+	}
+}
+
+// deleteByID: DeleteOneTimeToken matches the ID and the purpose both, an
+// expired token included, and deletes nothing else.
+func (c *contract) deleteByID(t *testing.T) {
+	s, ctx := c.store(t), t.Context()
+	a, b := newToken(access.PurposeInvite, epoch.Add(time.Hour)), newToken(access.PurposeInvite, epoch.Add(time.Hour))
+	setup, expired := newToken(access.PurposeSetup, epoch.Add(time.Hour)), newToken(access.PurposeInvite, epoch)
+	all := []access.OneTimeToken{a, b, setup, expired}
+	for i := range all {
+		mustToken(t, s, all[i])
+	}
+	for _, miss := range []struct {
+		id, why string
+		purpose access.TokenPurpose
+	}{
+		{a.ID, "an invite's ID under the setup purpose", access.PurposeSetup},
+		{setup.ID, "a setup token's ID under the invite purpose", access.PurposeInvite},
+		{"", "an empty ID", access.PurposeInvite},
+		{fresh("absent"), "an ID no token has", access.PurposeInvite},
+	} {
+		if _, err := s.DeleteOneTimeToken(ctx, miss.id, miss.purpose); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("DeleteOneTimeToken with %s = %v, want ErrNotFound", miss.why, err)
+		}
+	}
+	for _, tok := range []*access.OneTimeToken{&a, &expired} {
+		got, err := s.DeleteOneTimeToken(ctx, tok.ID, tok.Purpose)
+		if err != nil || got.ID != tok.ID || !got.Hash.Equal(tok.Hash) || got.Purpose != tok.Purpose {
+			t.Errorf("DeleteOneTimeToken(%s) = (%v, %v), want the token as stored", tok.ID, got, err)
+		}
+		if _, err := s.DeleteOneTimeToken(ctx, tok.ID, tok.Purpose); !errors.Is(err, account.ErrNotFound) {
+			t.Errorf("a second DeleteOneTimeToken(%s) = %v, want ErrNotFound", tok.ID, err)
+		}
+	}
+	for i := range all {
+		tok := &all[i]
+		_, found, err := s.OneTimeTokenByHash(ctx, tok.Hash)
+		if want := tok.ID == b.ID || tok.ID == setup.ID; err != nil || found != want {
+			t.Errorf("token %s after the deletes: found %t (%v), want %t", tok.ID, found, err, want)
 		}
 	}
 }
@@ -170,7 +213,8 @@ func (c *contract) liveTokens(t *testing.T) {
 	if err != nil || len(got) != 2 {
 		t.Fatalf("LiveOneTimeTokens([invite contract-app]) = (%d tokens, %v), want the 2 live ones", len(got), err)
 	}
-	for _, g := range got {
+	for i := range got {
+		g := &got[i]
 		w, ok := live[g.Purpose]
 		if !ok || !g.Hash.Equal(w.Hash) || g.Role != w.Role || !g.ExpiresAt.Equal(w.ExpiresAt) {
 			t.Errorf("listed %v, want the live %s token as written", g, g.Purpose)
@@ -178,8 +222,8 @@ func (c *contract) liveTokens(t *testing.T) {
 	}
 	got[0].Purpose, got[0].Role = mutated, mutated
 	again, _ := s.LiveOneTimeTokens(ctx, []access.TokenPurpose{access.PurposeInvite, purposeApp}, now)
-	for _, g := range again {
-		if g.Purpose == mutated || g.Role == mutated {
+	for i := range again {
+		if g := &again[i]; g.Purpose == mutated || g.Role == mutated {
 			t.Error("mutating a listed token changed the store")
 		}
 	}

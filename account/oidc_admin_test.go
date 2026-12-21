@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -394,6 +395,7 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 		t.Helper()
 		fs, waits := newFaultStore(), newNameWaits()
 		f, _, alice := adminLinkFixture(t, pwOptions{store: fs, hooks: waits.hooks()}, nil)
+		waits.keyedBy(f.svc)
 		return f, fs, waits, alice, issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 	}
 	// An admin link of the secret for "ALICE" waits for a step 1 of
@@ -461,6 +463,67 @@ func TestLinkPendingOIDCByAdminLock(t *testing.T) {
 			t.Error("neither post linked alice")
 		}
 	})
+}
+
+// TestAdminLinkReboundName: a rename that gives the name to another user
+// between the link's lock and its verify is a wrong secret, as at a
+// password sign-in, even with that user's own temporary password: the
+// link holds the first user's name lock, so it verifies no other user,
+// links no one and takes no allowance slot.
+func TestAdminLinkReboundName(t *testing.T) {
+	t.Parallel()
+	var (
+		f     *oidcFixture
+		once  sync.Once
+		carol *access.User
+	)
+	rebind := func(ctx context.Context) {
+		once.Do(func() {
+			alice, _, err := f.mem.UserByUsername(ctx, "alice")
+			if err != nil {
+				t.Errorf("UserByUsername: %v", err)
+				return
+			}
+			alice.Username = "alice-old"
+			c := storedUser(t, f.mem, carol.ID)
+			c.Username = "alice"
+			if err := f.mem.UpdateUser(ctx, alice); err != nil {
+				t.Errorf("UpdateUser(alice): %v", err)
+			}
+			if err := f.mem.UpdateUser(ctx, c); err != nil {
+				t.Errorf("UpdateUser(carol): %v", err)
+			}
+		})
+	}
+	fs := newFaultStore()
+	f, _, _ = adminLinkFixture(t, pwOptions{store: fs, hooks: account.Hooks{Admitted: rebind}}, nil)
+	carol = passwordUser(t, f.mem, f.hasher, "carol", goodPassword)
+	secret := issueFor(t, f, socket, carol, account.TemporaryPasswordOptions{}).Password.Reveal()
+	before := account.AllowanceUsed(f.svc)
+	pending := f.pendingFor(t, "carol-sub")
+	fs.resetRecord()
+	if err := f.adminLink(t, localClient, pending, "alice", secret); !errors.Is(err, account.ErrInvalidCredentials) {
+		t.Fatalf("the admin link across the rename = %v, want ErrInvalidCredentials", err)
+	}
+	calls := fs.recorded()
+	last := -1
+	for i, c := range calls {
+		if c.update == 0 && c.name == "UserByUsername" {
+			last = i
+		}
+	}
+	if last < 0 || last+1 == len(calls) || calls[last+1].name != "TemporaryPasswordByUserID" {
+		t.Errorf("the reads across the rename = %+v, want the name lookup followed by the temporary password read every name makes", calls)
+	}
+	if u := storedUser(t, f.mem, carol.ID); !u.OIDC.IsZero() {
+		t.Error("the link verified and linked the user the name moved to")
+	}
+	if got := account.AllowanceUsed(f.svc); got != before {
+		t.Errorf("untrusted slots taken = %d, want %d: the rebound attempt counted nothing", got, before)
+	}
+	if got := f.counted.verified(); len(got) != 1 || !got[0].IsZero() {
+		t.Errorf("hashes compared across the rename = %d (zero: %d), want one compare of the zero hash, as a wrong secret costs", len(got), f.counted.zeroCompared())
+	}
 }
 
 // TestAdminRelinkOIDC: re-linking is one call,
@@ -678,12 +741,13 @@ func TestStaleAdminLinkSparesCounters(t *testing.T) {
 			}}, nil)
 			secret := issueFor(t, f, socket, alice, account.TemporaryPasswordOptions{}).Password.Reveal()
 			cookie := stale(t, f)
+			reserved, verified := f.counted.reserved.Load(), len(f.counted.verified())
 			for range 2 {
 				if err := f.adminLink(t, localClient, cookie, "alice", secret); !errors.Is(err, account.ErrConfirmRequired) {
 					t.Fatalf("LinkPendingOIDCByAdmin of %s = %v, want ErrConfirmRequired", name, err)
 				}
 			}
-			if n, v := f.counted.reserved.Load(), len(f.counted.verified()); n != 0 || v != 0 {
+			if n, v := f.counted.reserved.Load()-reserved, len(f.counted.verified())-verified; n != 0 || v != 0 {
 				t.Errorf("%d hash permits reserved and %d derivations, want none", n, v)
 			}
 			if _, held := tempRecord(t, f.mem, alice.ID); !held {
