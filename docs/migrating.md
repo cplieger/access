@@ -14,7 +14,8 @@ Your module's httpwire pin moves with access/fleet's. Work through [httpwire's m
 
 - Build each port's `GateConfig.CredentialNames` from `table.CredentialNames()` of every table it serves, merged with your own names. A table holding `fleet.SchemeSession` names the session cookie, so each of its writes needs a gate whose cross-origin check covers that cookie, or httpwire answers it `internal_not_run`.
 - In a test, mark a write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())` in place of `httpserver.WithTestAuthority`.
-- Give a row whose verb is not reserved a path ending in its verb, each `_` written as `-`, such as `notify.send` at `/notify/send` and `runners.stop_now` at `/runners/{id}/stop-now`, or rename a read of one resource to `get`. Bind a renamed row under its new name, and regenerate the API document, its reference and its clients together. For a renamed `Keyed` row, let the writes in flight settle before the deploy, and have a client that never read a write's answer read that write's outcome before it resends it to the renamed row, as httpwire's page says.
+- Regenerate each table's API document, its reference and its clients, and commit them together, since a document regenerated on httpwire v1.0.0-dev.83 carries a new `Wire-Version` whether or not a row was renamed.
+- Give a row whose verb is not reserved a path ending in its verb, each `_` written as `-`, such as `notify.send` at `/notify/send` and `runners.stop_now` at `/runners/{id}/stop-now`, or rename a read of one resource to `get`. Bind a renamed row under its new name. For a renamed `Keyed` row, let the writes in flight settle before the deploy, and have a client that never read a write's answer read that write's outcome before it resends it to the renamed row, as httpwire's page says.
 
 ### 2. Read a fleet row's refusals by access's codes
 

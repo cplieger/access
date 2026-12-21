@@ -34,8 +34,8 @@ type Config struct {
 	// Allow decides a Scoped row, a Key row with a Scope and a session on a
 	// session-only row with a Scope; nil is gate.Config.Allow's default.
 	Allow func(p access.Principal, scope string) bool
-	// Audit receives the gate's audit event of each refusal Admit and
-	// Person record, with the request Admit was given; nil is none.
+	// Audit receives the gate's audit event of each refusal Admit, Person
+	// and Refused record, with the request Admit was given; nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
 	// Logger receives the gate's log lines and the Guard's; nil is
 	// slog.Default() at each call.
@@ -46,7 +46,8 @@ type Config struct {
 }
 
 // Guard admits each row of an httpwire table through access's gate. Build
-// it with [New]; it is an httpwire.Guard, ShapeGuard and PersonGuard.
+// it with [New]; it is an httpwire.Guard, ShapeGuard, PersonGuard and
+// RefusalAuditor.
 type Guard struct {
 	authn  *access.Authenticator
 	allow  func(access.Principal, string) bool

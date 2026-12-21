@@ -19,10 +19,6 @@ import (
 // since every bypassed request runs as the one synthetic admin.
 const bypassCredential = "bypass:admin"
 
-// gateForbidden is the audit kind of the gate's refusal of a principal it
-// read (docs/gate.md, "The audit").
-const gateForbidden = "gate.forbidden"
-
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
 // credential read; else access's gate, whose class follows the kinds the row
 // takes, then auth_key_required for a session the row does not take, Allow on
@@ -34,7 +30,7 @@ const gateForbidden = "gate.forbidden"
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
-		return httpwire.Admitted(r.Context(), httpwire.Anonymous(), "")
+		return httpwire.Admitted(context.WithValue(r.Context(), publicKey{}, r), httpwire.Anonymous(), "")
 	}
 	ad := &admission{r: r, row: row, recent: a.RecentAuth}
 	if passiveRead(r) {
@@ -55,7 +51,8 @@ func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) http
 // passiveRead reports whether r is a read its client marked as one it
 // started on its own, with httpwire's HeaderPassive as the one value ?1,
 // which the gate verifies without writing the session's activity, as on a
-// Passive row; any other value or a repeated field counts as activity.
+// Passive row; any other value or a repeated field leaves that to the row's
+// own Passive.
 func passiveRead(r *http.Request) bool {
 	v := r.Header.Values(httpwire.HeaderPassive)
 	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && len(v) == 1 && v[0] == "?1"
@@ -66,10 +63,12 @@ func wireError(e *access.Error) *httpwire.Error {
 }
 
 // admission is one Admit call, carried on the gate request's context so
-// the gate's Errors, Audit and row handler record into it.
+// the gate's Errors, Audit and row handler record into it, or one record
+// of a refusal Refused makes on publicRow.
 type admission struct {
 	r        *http.Request // Admit's request, which Config.Audit gets
 	refusal  *access.Error
+	record   *access.Error // the refusal decide answers on publicRow
 	scheme   string
 	refused  httpwire.Principal
 	admitted httpwire.Principal
@@ -126,7 +125,7 @@ func recordRefusal(_ http.ResponseWriter, r *http.Request, e access.Error) { //n
 // the principal a gate.forbidden event names for the refusal's hint.
 func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic // hugeParam: gate.Config.Audit's signature
 	ad := admissionOf(r)
-	if e.Kind == gateForbidden {
+	if e.Kind == gate.KindForbidden {
 		ad.refused = refusedOf(&e)
 	}
 	if g.cfg.Audit != nil {
@@ -135,9 +134,14 @@ func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic 
 }
 
 // decide runs on a request the gate row admitted, and names the
-// principal it refuses, since an outage gives no gate.forbidden event.
+// principal it refuses, since an outage gives no gate.forbidden event; on
+// publicRow it answers the refusal Refused records.
 func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 	ad := admissionOf(r)
+	if ad.record != nil {
+		refuse(w, r, *ad.record)
+		return
+	}
 	p, _ := gate.Principal(r.Context())
 	k := kindOf(&p)
 	if e, refused := g.refusal(r.Context(), ad, &p, k); refused {
