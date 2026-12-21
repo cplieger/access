@@ -6,9 +6,11 @@ Each dev release that changes the API has a section here, newest first. Pin one 
 
 ## access/fleet refuses the development bypass
 
-The guard now refuses the principal `access.Config.Bypass` grants on every row but a `Public` one, as it refuses a custom verifier's principal. The row answers with the gate's own code where its class refuses it, else 403 `auth_forbidden`, with no `Account-Hint` and one `gate.forbidden` event naming the bypass. A valid cookie or key beside it does not help, since the hook answers before any verifier runs. A principal a custom verifier returns with `Method` set to `access.MethodBypass` is refused the same way; it was admitted as `bypass:admin`. access's own gate and `accesshttp` still honour the hook.
+This release of access/fleet requires httpwire v1.0.0-dev.85.
 
-If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](fleet.md#testing-your-table)).
+The guard now refuses the principal `access.Config.Bypass` grants on every row but a `Public` one, as it refuses a custom verifier's principal. It used to admit that principal as the session `bypass:admin` on a row that takes a session and a key, where `Allow` passed it and the row asked no recent sign-in. Now the row answers with the gate's own code where its class refuses it, else 403 `auth_forbidden`, with no `Account-Hint`. When `Config.Audit` is set, it gets one `gate.forbidden` event naming the bypass. A valid cookie or key beside it does not help, since the hook answers before any verifier runs. A principal a custom verifier returns with `Method` set to `access.MethodBypass` is refused the same way; it was admitted as `bypass:admin` on the same rows. access's own gate and `accesshttp` still honour the hook.
+
+If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the `access.Authenticator` of the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](fleet.md#testing-your-table)).
 
 ## access/fleet records the refusals httpwire hands its guard
 

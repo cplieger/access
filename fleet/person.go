@@ -36,9 +36,8 @@ func (g *Guard) Person(ctx context.Context, action string) error {
 }
 
 // refuseAdmitted records e, a refusal of the principal x names after its
-// admission, as gate.Refuse records a handler's, on the gate request that
-// admitted it. Each call gets a new scratch admission, since a handler may
-// refuse at once and the audit writes into the admission.
+// admission, as gate.Refuse records a handler's. Each call needs its own
+// scratch admission, since the gate's callbacks write into it.
 func refuseAdmitted(x ext, e access.Error) { //nolint:gocritic // hugeParam: as gate.Refuse
 	ad := &admission{r: admissionOf(x.gate).r}
 	refuse(headerWriter(http.Header{}), x.gate.WithContext(context.WithValue(x.gate.Context(), admissionKey{}, ad)), e)

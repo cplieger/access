@@ -68,21 +68,13 @@ type setup struct {
 	forwarded     bool // the client resolver takes X-Forwarded-For from any peer
 }
 
-// probeHeader is a header a test sets on a request, which an audit record
-// shows, so the record proves the request it was handed carried it.
-const probeHeader = "X-Probe"
-
-// audited is one event Config.Audit received, with the request's method,
-// path, probeHeader and markKey value.
+// audited is one event Config.Audit received, with the request it was
+// handed and that request's method and path.
 type audited struct {
-	mark                any
-	method, path, probe string
-	event               access.AuditEvent
+	req          *http.Request
+	method, path string
+	event        access.AuditEvent
 }
-
-// markKey marks a request's context before it is served, so an audit
-// record shows which request it was handed.
-type markKey struct{}
 
 // served is what a row's handler saw.
 type served struct {
@@ -253,21 +245,30 @@ func (f *fixture) storedKey(t *testing.T, name string) *access.Key {
 	return k
 }
 
+// onlyRequestHeader names, as "<method> <path>", the one request
+// forwardedClient reads X-Forwarded-For from, so a test proves the
+// resolver was handed that request and no copy of it with another method
+// or path.
+const onlyRequestHeader = "X-Only-Request"
+
 // forwardedClient is a resolver for an app behind a trusted proxy, which
-// takes the client from X-Forwarded-For whatever the peer.
+// takes the client from X-Forwarded-For whatever the peer, from the request
+// onlyRequestHeader names when it is set.
 func forwardedClient(r *http.Request) access.ClientAddr {
 	ca := access.ClientAddr{Secure: r.TLS != nil}
 	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
 		ca.Peer = ap.Addr().Unmap()
 	}
-	ca.Forwarded, _ = netip.ParseAddr(r.Header.Get("X-Forwarded-For"))
+	if only := r.Header.Get(onlyRequestHeader); only == "" || only == r.Method+" "+r.URL.Path {
+		ca.Forwarded, _ = netip.ParseAddr(r.Header.Get("X-Forwarded-For"))
+	}
 	return ca
 }
 
 func (f *fixture) recordAudit(r *http.Request, e access.AuditEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.audits = append(f.audits, audited{mark: r.Context().Value(markKey{}), method: r.Method, path: r.URL.Path, probe: r.Header.Get(probeHeader), event: e})
+	f.audits = append(f.audits, audited{req: r, method: r.Method, path: r.URL.Path, event: e})
 }
 
 // credential is one way a request presents itself.

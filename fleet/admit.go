@@ -19,10 +19,10 @@ import (
 // credential read; else access's gate, whose class follows the kinds the row
 // takes, then auth_key_required for a session the row does not take, Allow on
 // a session-only row's Scope, and the recent sign-in the row's RecentAuth asks
-// of all but a key. It admits session:<ID> and key:<ID>, refuses any other
-// principal (a custom verifier's, Config.Bypass's) with the gate's code or
-// else auth_forbidden, and names a refused session's Account-Hint but on
-// accounts_unavailable (Unknown). A later refusal leaves a key's use recorded.
+// of all but a key. It admits session:<ID> and key:<ID> and refuses any other
+// principal (access.Config.Bypass's included) with the gate's code or else
+// auth_forbidden; a refused session's Account-Hint is named but on Unknown's
+// accounts_unavailable. A later refusal leaves a key's use recorded.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -128,14 +128,13 @@ func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic 
 	}
 }
 
-// decide runs on a request the gate row admitted, and names the
-// principal it refuses, since an outage gives no gate.forbidden event.
+// decide runs on a request the gate row admitted: it refuses the principal
+// in Admit's order, else records it as admitted.
 func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 	ad := admissionOf(r)
 	p, _ := gate.Principal(r.Context())
 	k := kindOf(&p)
 	if e, refused := g.refusal(r.Context(), ad, &p, k); refused {
-		ad.refused = k.principal(p.SessionID, p.KeyID, p.User.ID, nil)
 		refuse(w, r, e)
 		return
 	}
@@ -230,7 +229,6 @@ func (k kind) principal(sessionID string, keyID, userID int64, x any) httpwire.P
 		return httpwire.SessionPrincipal("session:"+sessionID, hintOf(userID), x)
 	case key:
 		return httpwire.KeyPrincipal("key:"+strconv.FormatInt(keyID, 10), x)
-	case custom:
 	}
 	return httpwire.Principal{}
 }

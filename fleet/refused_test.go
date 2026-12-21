@@ -6,7 +6,9 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,10 +27,11 @@ const (
 	codeFrozen errcode.Code = "item_frozen"
 )
 
-// refusingAPI serves f's Guard over rows that refuse after admission: by
-// their handlers, by httpwire's RequirePerson, by the hold of a Held row
-// and by a Keyed row, which keeps its refusal.
-func refusingAPI(t *testing.T, f *fixture) *httpwire.API {
+// refusingAPI serves guard, over f's Guard, on rows that refuse after
+// admission: by their handlers, by httpwire's RequirePerson, by the hold of
+// a Held row, whose handler would answer 200, and by a Keyed row, which
+// keeps its refusal. runs counts the runs of those two rows' handlers.
+func refusingAPI(t *testing.T, f *fixture, guard httpwire.Guard, runs *rowRuns) *httpwire.API {
 	t.Helper()
 	catalog, err := httpwire.NewCatalog(fleet.Specs(), map[errcode.Code]httpwire.Spec{
 		codeLocked: {Status: http.StatusForbidden, Remediation: "Unlock the item first."},
@@ -48,6 +51,14 @@ func refusingAPI(t *testing.T, f *fixture) *httpwire.API {
 	archive := func(ctx context.Context, _ call) (httpwire.None, error) {
 		return httpwire.None{}, httpwire.RequirePerson(ctx, "archive")
 	}
+	watch := func(context.Context, call) (httpwire.None, error) {
+		runs.watch.Add(1)
+		return httpwire.None{}, nil
+	}
+	freeze := func(context.Context, call) (httpwire.None, error) {
+		runs.freeze.Add(1)
+		return httpwire.None{}, &httpwire.Error{Code: codeFrozen}
+	}
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{
 		{Name: "open.locked", Method: http.MethodGet, Path: "/open/locked", Summary: "Read a locked item", Description: "Reads a locked item.", Access: httpwire.Access{Class: httpwire.Public}, Codes: []errcode.Code{codeLocked}},
 		{Name: "open.lock", Method: http.MethodPost, Path: "/open/lock", Summary: "Lock an item", Description: "Locks an item.", Access: httpwire.Access{Class: httpwire.Public}, Codes: []errcode.Code{codeLocked}},
@@ -66,8 +77,8 @@ func refusingAPI(t *testing.T, f *fixture) *httpwire.API {
 	api, err := httpwire.New(table, []httpwire.Binding{
 		httpwire.Bind("open.locked", refuse(codeLocked)), httpwire.Bind("open.lock", refuse(codeLocked)), httpwire.Bind("items.locked", refuse(codeLocked)),
 		httpwire.Bind("items.busy", refuse(codeBusy)), httpwire.Bind("items.archive", archive), httpwire.Bind("items.purge", refuse(codeLocked)),
-		httpwire.Bind("items.watch", refuse(codeHeld)), httpwire.Bind("items.freeze", refuse(codeFrozen)),
-	}, httpwire.WithGuard(f.guard), httpwire.WithSchema([]byte(refusingDoc)), httpwire.WithKeyRate(keyRate),
+		httpwire.Bind("items.watch", watch), httpwire.Bind("items.freeze", freeze),
+	}, httpwire.WithGuard(guard), httpwire.WithSchema([]byte(refusingDoc)), httpwire.WithKeyRate(keyRate),
 		httpwire.WithCursorOwner(func(p httpwire.Principal) string { return p.Credential() }),
 		httpwire.WithHold(func(*http.Request) (func(), *httpwire.Error) { return nil, &httpwire.Error{Code: codeHeld} }),
 		httpwire.WithIdempotency(httpwire.IdempotencyOptions{Store: &memIdempotency{kept: map[[32]byte]httpwire.KeptAnswer{}}}))
@@ -77,7 +88,21 @@ func refusingAPI(t *testing.T, f *fixture) *httpwire.API {
 	return api
 }
 
-// memIdempotency is an httpwire.IdempotencyStore in memory.
+// rowRuns counts how often refusingAPI's Held and Keyed handlers ran.
+type rowRuns struct{ watch, freeze atomic.Int32 }
+
+// admitRecorder is a Guard that keeps the last request httpwire handed
+// its Admit.
+type admitRecorder struct {
+	*fleet.Guard
+	last *http.Request
+}
+
+func (g *admitRecorder) Admit(r *http.Request, row string, a httpwire.Access, holds bool) httpwire.Admission {
+	g.last = r
+	return g.Guard.Admit(r, row, a, holds)
+}
+
 type memIdempotency struct {
 	kept map[[32]byte]httpwire.KeptAnswer
 	mu   sync.Mutex
@@ -103,8 +128,6 @@ func (m *memIdempotency) Confirm(_ context.Context, k httpwire.IdempotencyKey, a
 	return a, true, nil
 }
 
-// refusingDoc is refusingAPI's API document, whose Wire-Version a Keyed
-// write names.
 const refusingDoc = `{"openapi":"3.1.0"}`
 
 // clientIP is the client address the X-Forwarded-For of every TestRefused
@@ -140,12 +163,14 @@ func (f *fixture) gateRefusal(t *testing.T, class gate.Class, scope string, c cr
 // handler, httpwire or a hold answers after admission is one gate.forbidden
 // event for Config.Audit, naming the admitted principal as gate.Refuse
 // names it, or no principal on a Public row whatever the request carried.
-// Config.Audit gets the request Admit was given, its headers included, so
-// the event's address is the client the resolver reads from them. A
-// replay of a kept refusal and any other status record nothing.
+// Config.Audit gets the request Admit was given, so the event's address is
+// the client the resolver reads from it. A replay of a kept refusal and any
+// other status record nothing; neither a held row's handler nor a replay
+// runs.
 func TestRefused(t *testing.T) {
 	f := newFixture(t, setup{forwarded: true})
-	api := refusingAPI(t, f)
+	guard, runs := &admitRecorder{Guard: f.guard}, &rowRuns{}
+	api := refusingAPI(t, f, guard, runs)
 	anonymous := access.AuditEvent{Kind: gate.KindForbidden, Reason: string(codeLocked), IP: clientIP}
 	session := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("admin"), codeLocked)
 	key := f.gateRefusal(t, gate.Scoped, scopeRead, credentialNamed("key read"), codeLocked)
@@ -170,39 +195,45 @@ func TestRefused(t *testing.T) {
 		name, method, path string
 		cred               credential
 		status             int
+		code               errcode.Code
 		want               []access.AuditEvent
 	}{
-		{"public", http.MethodGet, "/open/locked", credentialNamed("none"), http.StatusForbidden, []access.AuditEvent{anonymous}},
-		{"public write with a session", http.MethodPost, "/open/lock", cookie("admin"), http.StatusForbidden, []access.AuditEvent{anonymous}},
-		{"session", http.MethodGet, "/items/locked", credentialNamed("admin"), http.StatusForbidden, []access.AuditEvent{session}},
-		{"key", http.MethodGet, "/items/locked", credentialNamed("key read"), http.StatusForbidden, []access.AuditEvent{key}},
-		{"conflict", http.MethodGet, "/items/busy", credentialNamed("admin"), http.StatusConflict, nil},
-		{"person required for a key", http.MethodPost, "/items/archive", credentialNamed("key read"), http.StatusForbidden, []access.AuditEvent{keyPerson}},
-		{"Person's own refusal", http.MethodPost, "/items/purge", write("admin stale", false), http.StatusForbidden, []access.AuditEvent{stalePerson}},
-		{"hold", http.MethodGet, "/items/watch", credentialNamed("admin"), http.StatusForbidden, []access.AuditEvent{held}},
-		{"keyed", http.MethodPost, "/items/freeze", write("admin", true), http.StatusForbidden, []access.AuditEvent{frozen}},
-		{"keyed replay", http.MethodPost, "/items/freeze", write("admin", true), http.StatusForbidden, nil},
+		{"public", http.MethodGet, "/open/locked", credentialNamed("none"), http.StatusForbidden, codeLocked, []access.AuditEvent{anonymous}},
+		{"public write with a session", http.MethodPost, "/open/lock", cookie("admin"), http.StatusForbidden, codeLocked, []access.AuditEvent{anonymous}},
+		{"session", http.MethodGet, "/items/locked", credentialNamed("admin"), http.StatusForbidden, codeLocked, []access.AuditEvent{session}},
+		{"key", http.MethodGet, "/items/locked", credentialNamed("key read"), http.StatusForbidden, codeLocked, []access.AuditEvent{key}},
+		{"conflict", http.MethodGet, "/items/busy", credentialNamed("admin"), http.StatusConflict, codeBusy, nil},
+		{"person required for a key", http.MethodPost, "/items/archive", credentialNamed("key read"), http.StatusForbidden, pr, []access.AuditEvent{keyPerson}},
+		{"Person's own refusal", http.MethodPost, "/items/purge", write("admin stale", false), http.StatusForbidden, ra, []access.AuditEvent{stalePerson}},
+		{"hold", http.MethodGet, "/items/watch", credentialNamed("admin"), http.StatusForbidden, codeHeld, []access.AuditEvent{held}},
+		{"keyed", http.MethodPost, "/items/freeze", write("admin", true), http.StatusForbidden, codeFrozen, []access.AuditEvent{frozen}},
+		{"keyed replay", http.MethodPost, "/items/freeze", write("admin", true), http.StatusForbidden, codeFrozen, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			r := httptest.NewRequestWithContext(context.WithValue(gated(t, api), markKey{}, c.name), c.method, "https://example.com/api"+c.path, http.NoBody)
+			r := httptest.NewRequestWithContext(gated(t, api), c.method, "https://example.com/api"+c.path, http.NoBody)
 			c.cred.apply(f, r)
 			r.Header.Set("X-Forwarded-For", clientIP)
-			r.Header.Set(probeHeader, c.name)
-			f.audits = nil
+			if strings.HasPrefix(c.path, "/open/") {
+				r.Header.Set(onlyRequestHeader, c.method+" /api"+c.path)
+			}
+			f.audits, guard.last = nil, nil
 			rec := httptest.NewRecorder()
 			api.ServeHTTP(rec, r)
-			if rec.Code != c.status {
-				t.Fatalf("answered %d %s, want %d; log:\n%s", rec.Code, rec.Body.String(), c.status, f.logs.String())
+			if env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes()); rec.Code != c.status || env.Code != c.code {
+				t.Fatalf("answered %d %s, want %d %s; log:\n%s", rec.Code, rec.Body.String(), c.status, c.code, f.logs.String())
 			}
 			if len(f.audits) != len(c.want) {
 				t.Fatalf("Config.Audit got %d events, want %d: %+v", len(f.audits), len(c.want), f.audits)
 			}
 			for i, a := range f.audits {
-				if a.event != c.want[i] || a.mark != c.name || a.probe != c.name || a.method != c.method || a.path != "/api"+c.path {
-					t.Errorf("Config.Audit got %v %q %s %s %+v, want the request served, %s /api%s %+v", a.mark, a.probe, a.method, a.path, a.event, c.method, c.path, c.want[i])
+				if a.event != c.want[i] || a.req == nil || a.req != guard.last {
+					t.Errorf("Config.Audit got %+v with request %p, want %+v with Admit's request %p", a.event, a.req, c.want[i], guard.last)
 				}
 			}
 		})
+	}
+	if w, fr := runs.watch.Load(), runs.freeze.Load(); w != 0 || fr != 1 {
+		t.Errorf("the held row's handler ran %d times and the Keyed row's %d, want 0 and 1", w, fr)
 	}
 }
 
@@ -216,14 +247,14 @@ func TestRefusedOutsideAdmission(t *testing.T) {
 	if !ok {
 		t.Fatal("the Guard is not an httpwire.RefusalAuditor")
 	}
-	r := (&http.Request{Method: http.MethodGet, URL: &url.URL{}, Header: http.Header{}, Body: http.NoBody, RemoteAddr: "192.0.2.1:1234"}).WithContext(context.WithValue(t.Context(), markKey{}, "outside"))
+	r := (&http.Request{Method: http.MethodGet, URL: &url.URL{}, Header: http.Header{}, Body: http.NoBody, RemoteAddr: "192.0.2.1:1234"}).WithContext(t.Context())
 	for _, c := range []struct {
 		code   errcode.Code
 		reason string
 	}{{codeLocked, string(codeLocked)}, {fb, "forbidden"}} {
 		f.audits = nil
 		auditor.Refused(r, "items.locked", &httpwire.Error{Code: c.code, Reason: "ignored"})
-		want := audited{mark: "outside", method: http.MethodGet, event: access.AuditEvent{Kind: gate.KindForbidden, Reason: c.reason, IP: "192.0.2.1"}}
+		want := audited{req: r, method: http.MethodGet, event: access.AuditEvent{Kind: gate.KindForbidden, Reason: c.reason, IP: "192.0.2.1"}}
 		if len(f.audits) != 1 || f.audits[0] != want {
 			t.Errorf("Config.Audit got %+v, want one %+v", f.audits, want)
 		}

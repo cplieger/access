@@ -155,7 +155,10 @@ var bypassCredentials = []credential{credentialNamed("none"), cookie("admin"), b
 // verifier's principal naming its Method, to bypassWant on every row: on a
 // refused row no handler runs, no Account-Hint is named and Config.Audit
 // gets one gate.forbidden event naming the principal; a Public row runs it
-// as anonymous and records nothing.
+// as anonymous and records nothing. The checks before the hook still come
+// first: under it, a plain request carrying a cookie and a key gets
+// auth_https_required and a secure one auth_mixed_credentials, with no
+// event.
 func TestAdmitRefusesBypass(t *testing.T) {
 	b, a := newFixture(t, setup{bypass: true, allowAll: true}), newFixture(t, setup{allowAll: true})
 	posing := credential{name: "agent bypass", apply: func(_ *fixture, r *http.Request) { r.Header.Set(agentHeader, "bypass") }}
@@ -178,6 +181,25 @@ func TestAdmitRefusesBypass(t *testing.T) {
 				}
 				checkRefused(t, f, rec, want)
 				checkBypassRefused(t, f, rec, want, userID)
+			})
+		}
+	}
+	mixed := credentialNamed("mixed")
+	for _, c := range []struct {
+		cred credential
+		want errcode.Code
+	}{{mixed, mx}, {credential{name: "plain mixed", plain: true, apply: mixed.apply}, hr}} {
+		for _, rw := range rows {
+			if bypassWant[rw.name] == "" {
+				continue
+			}
+			t.Run(rw.name+" as "+c.cred.name, func(t *testing.T) {
+				b.audits = nil
+				rec := b.do(t, rw.path, c.cred)
+				checkRefused(t, b, rec, c.want)
+				if len(b.audits) != 0 {
+					t.Errorf("Config.Audit got %+v, want none", b.audits)
+				}
 			})
 		}
 	}
