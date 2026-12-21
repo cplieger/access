@@ -32,8 +32,8 @@ const (
 	fb = errcode.Code(access.CodeForbidden)
 	ra = errcode.Code(access.CodeRecentAuthRequired)
 	hr = errcode.Code(access.CodeHTTPSRequired)
-	br = errcode.Code(access.CodeBadRequest)
-	un = errcode.Code(access.CodeUnavailable)
+	mx = errcode.Code(access.CodeMixedCredentials)
+	un = errcode.Code(access.CodeAccountsUnavailable)
 )
 
 // tableWant is each row's answer to each of credentials, in their order,
@@ -45,24 +45,24 @@ const (
 // row does not take auth_key_required.
 var tableWant = map[string][]errcode.Code{
 	//               none admin adm-stale user usr-stale key-read key-all key-none invalid gone agent mixed plain
-	"open.read":      {"", "", "", "", "", "", "", "", "", "", "", "", ""},
-	"me.read":        {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
-	"me.recent":      {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
-	"me.full":        {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, br, hr},
-	"me.passive":     {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
-	"me.keyed":       {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
-	"security.read":  {ar, "", "", "", "", pr, pr, pr, ki, se, pr, br, hr},
-	"roles.read":     {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
-	"feed.read":      {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
-	"feed.recent":    {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, br, hr},
-	"feed.cookie":    {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
-	"exports.read":   {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
-	"exports.cookie": {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, br, hr},
-	"items.read":     {ar, "", "", "", "", "", "", sc, ki, se, fb, br, hr},
-	"items.admin":    {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, br, hr},
-	"keys.permit":    {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, br, hr},
-	"jobs.run":       {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, br, hr},
-	"drafts.read":    {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, br, hr},
+	"open.get":       {"", "", "", "", "", "", "", "", "", "", "", "", ""},
+	"me.get":         {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
+	"me.recent":      {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, mx, hr},
+	"me.full":        {ar, "", ra, "", ra, pr, pr, pr, ki, se, pr, mx, hr},
+	"me.passive":     {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
+	"me.keyed":       {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
+	"security.get":   {ar, "", "", "", "", pr, pr, pr, ki, se, pr, mx, hr},
+	"roles.get":      {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, mx, hr},
+	"feed.get":       {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
+	"feed.recent":    {ar, kr, kr, kr, kr, "", "", "", ki, se, kr, mx, hr},
+	"feed.cookie":    {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
+	"exports.get":    {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, mx, hr},
+	"exports.cookie": {ar, kr, kr, kr, kr, pr, pr, pr, ki, se, pr, mx, hr},
+	"items.get":      {ar, "", "", "", "", "", "", sc, ki, se, fb, mx, hr},
+	"items.admin":    {ar, "", "", fb, fb, sc, "", sc, ki, se, fb, mx, hr},
+	"keys.permit":    {ar, "", ra, fb, fb, sc, "", sc, ki, se, fb, mx, hr},
+	"jobs.get":       {ar, kr, kr, kr, kr, sc, "", sc, ki, se, kr, mx, hr},
+	"drafts.get":     {ar, "", "", fb, fb, pr, pr, pr, ki, se, pr, mx, hr},
 }
 
 // TestAdmit serves every row as every credential through httpwire.New and
@@ -140,9 +140,9 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 // a session, and it never passes a recent sign-in; a row taking no key is
 // a Session gate row.
 var bypassWant = map[string]errcode.Code{
-	"open.read": "", "me.read": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.read": pr, "roles.read": pr,
-	"feed.read": kr, "feed.recent": kr, "feed.cookie": pr, "exports.read": kr, "exports.cookie": pr,
-	"items.read": "", "items.admin": "", "keys.permit": ra, "jobs.run": kr, "drafts.read": pr,
+	"open.get": "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr,
+	"feed.get": kr, "feed.recent": kr, "feed.cookie": pr, "exports.get": kr, "exports.cookie": pr,
+	"items.get": "", "items.admin": "", "keys.permit": ra, "jobs.get": kr, "drafts.get": pr,
 }
 
 // TestAdmitBypass holds the bypass to the gate's class table, admitted as
@@ -267,7 +267,7 @@ func TestAdmitBypassWrite(t *testing.T) {
 		return httpwire.None{}, nil
 	}
 	table := &httpwire.Table{Catalog: catalog, Prefix: "/api", Schemes: f.guard.Schemes(), Endpoints: []httpwire.Endpoint{{
-		Name: "items.write", Method: http.MethodPost, Path: "/items", Summary: "Write an item", Description: "Writes an item.",
+		Name: "items.write", Method: http.MethodPost, Path: "/items/write", Summary: "Write an item", Description: "Writes an item.",
 		Access: httpwire.Access{Class: httpwire.Scoped, Schemes: both, Scope: scopeWrite},
 	}}}
 	table.Areas = areas(table.Endpoints)
@@ -284,7 +284,7 @@ func TestAdmitBypassWrite(t *testing.T) {
 	for _, expect := range []bool{false, true} {
 		t.Run("Account-Expect "+strconv.FormatBool(expect), func(t *testing.T) {
 			ran = nil
-			r := httptest.NewRequestWithContext(gated(t), http.MethodPost, "https://example.com/api/items", http.NoBody)
+			r := httptest.NewRequestWithContext(gated(t, api), http.MethodPost, "https://example.com/api/items/write", http.NoBody)
 			r.Header.Set("Sec-Fetch-Site", "cross-site")
 			r.Header.Set("Origin", "https://other.example")
 			if expect {
@@ -402,9 +402,9 @@ func TestAdmitAudit(t *testing.T) {
 // a refused principal.
 func auditOf(c errcode.Code) string {
 	switch {
-	case slices.Contains([]errcode.Code{"", ar, hr}, c):
+	case slices.Contains([]errcode.Code{"", ar, hr, mx}, c):
 		return ""
-	case slices.Contains([]errcode.Code{ki, se, br}, c):
+	case slices.Contains([]errcode.Code{ki, se}, c):
 		return "gate.failure"
 	}
 	return "gate.forbidden"
@@ -469,25 +469,67 @@ func (f *fixture) names(e *access.AuditEvent, cred string, bypass bool) bool {
 // writing its activity, which any other row writes.
 func TestAdmitPassive(t *testing.T) {
 	f := newFixture(t, setup{})
-	last := func(t *testing.T) int64 {
-		t.Helper()
-		s, found, err := f.store.SessionByHash(t.Context(), access.SessionHash(f.tokens["admin"]))
-		if err != nil || !found {
-			t.Fatalf("SessionByHash = %v, %v", found, err)
-		}
-		return s.LastActivity.UnixNano()
-	}
-	before := last(t)
+	before := f.lastActivity(t, "admin")
 	if rec := f.do(t, "/me/passive", credentialNamed("admin")); f.ran == nil {
 		t.Fatalf("the Passive row answered %d", rec.Code)
 	}
-	if after := last(t); after != before {
+	if f.lastActivity(t, "admin") != before {
 		t.Errorf("a Passive row wrote the session's activity")
 	}
 	f.do(t, "/me", credentialNamed("admin"))
-	if after := last(t); after == before {
+	if f.lastActivity(t, "admin") == before {
 		t.Errorf("a row that is not Passive wrote no activity")
 	}
+}
+
+// TestAdmitWirePassive holds a read whose client marked it with
+// Wire-Passive: ?1 to verifying the session without writing its activity,
+// as a Passive row does, and a read marked ?0, or marked ?1 twice, to
+// writing it.
+func TestAdmitWirePassive(t *testing.T) {
+	f := newFixture(t, setup{})
+	marked := func(name, v string) credential {
+		return credential{name: name + " " + v, apply: func(f *fixture, r *http.Request) {
+			cookie(name).apply(f, r)
+			r.Header.Set(httpwire.HeaderPassive, v)
+		}}
+	}
+	before := f.lastActivity(t, "admin")
+	if rec := f.do(t, "/me", marked("admin", "?1")); f.ran == nil {
+		t.Fatalf("a read marked ?1 answered %d", rec.Code)
+	}
+	if f.lastActivity(t, "admin") != before {
+		t.Errorf("a read marked %s: ?1 wrote the session's activity", httpwire.HeaderPassive)
+	}
+	before = f.lastActivity(t, "user")
+	if rec := f.do(t, "/me", marked("user", "?0")); f.ran == nil {
+		t.Fatalf("a read marked ?0 answered %d", rec.Code)
+	}
+	if f.lastActivity(t, "user") == before {
+		t.Errorf("a read marked %s: ?0 wrote no activity", httpwire.HeaderPassive)
+	}
+	twice := credential{name: "admin ?1 twice", apply: func(f *fixture, r *http.Request) {
+		marked("admin", "?1").apply(f, r)
+		r.Header.Add(httpwire.HeaderPassive, "?1")
+	}}
+	before = f.lastActivity(t, "admin")
+	if rec := f.do(t, "/me", twice); f.ran == nil {
+		t.Fatalf("a read marked ?1 twice answered %d", rec.Code)
+	}
+	if f.lastActivity(t, "admin") == before {
+		t.Errorf("a read marked %s: ?1 twice wrote no activity", httpwire.HeaderPassive)
+	}
+}
+
+// lastActivity is the stored LastActivity of the named credential's
+// session.
+func (f *fixture) lastActivity(t *testing.T, name string) int64 {
+	t.Helper()
+	s, found, err := f.store.SessionByHash(t.Context(), access.SessionHash(f.tokens[name]))
+	if err != nil || !found {
+		t.Fatalf("SessionByHash = %v, %v", found, err)
+	}
+	return s.LastActivity.UnixNano()
 }
 
 // TestAdmitRecency holds each RecentAuth form to access's check of it: a
@@ -522,18 +564,20 @@ func TestAdmitRecency(t *testing.T) {
 }
 
 // TestAdmitRecentAuthRulesInvalid holds a step-up check that cannot read
-// the Rules to auth_unavailable naming the session's Account-Hint, logged
+// the Rules to accounts_unavailable with no Account-Hint (httpwire.Unknown), logged
 // at ERROR, since the account service's error has no refusal of its own,
 // and recording no audit event, as the gate records no 503.
 func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 	var rs rulesSwitch
 	f := newFixture(t, setup{rules: rs.rules})
-	admin := f.hintOf(t, "/me", credentialNamed("admin"))
 	rs.bad.Store(true)
 	rec := f.do(t, "/me/recent", credentialNamed("admin"))
 	checkRefused(t, f, rec, un)
-	if got := rec.Header().Get("Account-Hint"); got != strconv.Quote(admin) {
-		t.Errorf("Account-Hint %s, want alice's %q", got, admin)
+	if got := rec.Header().Get("Account-Hint"); got != "" {
+		t.Errorf("Account-Hint %s, want none: httpwire answers accounts_unavailable only through Unknown", got)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "5" {
+		t.Errorf("Retry-After %q, want the catalog's 5 for accounts_unavailable", got)
 	}
 	if !f.logs.contains("level=ERROR msg=\"fleet: the recent sign-in check failed\"") {
 		t.Errorf("no ERROR line for the failed check:\n%s", f.logs.String())
@@ -544,7 +588,7 @@ func TestAdmitRecentAuthRulesInvalid(t *testing.T) {
 }
 
 // TestRecentAuthServiceClosed holds the step-up check of an account
-// service that has shut down to auth_unavailable on a RecentAuth row and
+// service that has shut down to accounts_unavailable on a RecentAuth row and
 // in Person, logged at WARN and recording no audit event, as the gate
 // answers a store outage of its own.
 func TestRecentAuthServiceClosed(t *testing.T) {

@@ -4,6 +4,22 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access/fleet answers access's codes and runs on the newer httpwire
+
+This release of access/fleet requires access v1.0.0-dev.36 and httpwire v1.0.0-dev.83. An app that does not use access/fleet needs nothing here.
+
+### 1. Take httpwire's steps
+
+Your module's httpwire pin moves with access/fleet's. Work through [httpwire's migrating page](https://github.com/cplieger/go/blob/dev/httpwire/docs/migrating.md) from the version you pinned. These of its steps concern every table a fleet guard serves:
+
+- Build each port's `GateConfig.CredentialNames` from `table.CredentialNames()` of every table it serves, merged with your own names. A table holding `fleet.SchemeSession` names the session cookie, so each of its writes needs a gate whose cross-origin check covers that cookie, or httpwire answers it `internal_not_run`.
+- In a test, mark a write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())` in place of `httpserver.WithTestAuthority`.
+- Give a row whose verb is not reserved a path ending in its verb, each `_` written as `-`, such as `notify.send` at `/notify/send` and `runners.stop_now` at `/runners/{id}/stop-now`, or rename a read of one resource to `get`. Bind a renamed row under its new name, and regenerate the API document, its reference and its clients together. For a renamed `Keyed` row, let the writes in flight settle before the deploy, and have a client that never read a write's answer read that write's outcome before it resends it to the renamed row, as httpwire's page says.
+
+### 2. Read a fleet row's refusals by access's codes
+
+On a fleet row, match `accounts_unavailable` where you matched `auth_unavailable`, and `auth_mixed_credentials` where you matched `auth_bad_request`, as steps 1 and 2 of the section below name them. A 503 `accounts_unavailable` from the guard's admission now carries no `Account-Hint`, since httpwire answers it without looking the principal up, and a request carrying more than one credential records no audit event, as access's gate records none for it. A read whose client marks it `Wire-Passive: ?1` no longer counts as the session's activity, as on a `Passive` row.
+
 ## The browser client owns its transport, and every route follows one contract
 
 This release completes the route and client contract. Work through the steps below in order; a step that names an API you do not use needs nothing.
