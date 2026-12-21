@@ -29,8 +29,8 @@ func sameShape(a, b httpwire.Shape) bool {
 }
 
 // TestShape holds Shape to each admitted principal's kind and the
-// Config.Scopes Allow passes for it, the bypass and Public rows included,
-// and a principal another guard built to its kind alone.
+// Config.Scopes Allow passes for it, Public rows included, and a principal
+// another guard built to its kind alone.
 func TestShape(t *testing.T) {
 	f := newFixture(t, setup{})
 	for _, c := range admittedShapes {
@@ -46,11 +46,6 @@ func TestShape(t *testing.T) {
 	f.do(t, "/open", credentialNamed("admin"))
 	if got := f.guard.Shape(f.ran.p); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeAnonymous}) {
 		t.Errorf("Shape on a Public row = %+v, want anonymous", got)
-	}
-	b := newFixture(t, setup{bypass: true})
-	b.do(t, "/items", credentialNamed("none"))
-	if got, want := b.guard.Shape(b.ran.p), admittedShapes[0].want; !sameShape(got, want) {
-		t.Errorf("Shape of the bypass = %+v, want %+v", got, want)
 	}
 	if got := f.guard.Shape(httpwire.KeyPrincipal("key:other", "not fleet's")); !sameShape(got, httpwire.Shape{Principal: httpwire.ShapeKey}) {
 		t.Errorf("Shape of another guard's key = %+v, want a key with no scopes", got)

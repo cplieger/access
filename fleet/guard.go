@@ -35,7 +35,9 @@ type Config struct {
 	// session-only row with a Scope; nil is gate.Config.Allow's default.
 	Allow func(p access.Principal, scope string) bool
 	// Audit receives the gate's audit event of each refusal Admit, Person
-	// and Refused record, with the request Admit was given; nil is none.
+	// and Refused record, with the request Admit was given: httpwire's
+	// bodiless copy, headers included. A Refused call on a request no
+	// Guard admitted hands the request Refused was given. Nil is none.
 	Audit func(r *http.Request, e access.AuditEvent)
 	// Logger receives the gate's log lines and the Guard's; nil is
 	// slog.Default() at each call.
@@ -45,9 +47,9 @@ type Config struct {
 	Scopes []string
 }
 
-// Guard admits each row of an httpwire table through access's gate. Build
-// it with [New]; it is an httpwire.Guard, ShapeGuard, PersonGuard and
-// RefusalAuditor.
+// Guard admits each row of an httpwire table through access's gate, but a
+// Public row, which reads no credential. Build it with [New]; it is an
+// httpwire.Guard, ShapeGuard, PersonGuard and RefusalAuditor.
 type Guard struct {
 	authn  *access.Authenticator
 	allow  func(access.Principal, string) bool

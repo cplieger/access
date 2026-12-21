@@ -15,18 +15,14 @@ import (
 	"github.com/cplieger/go/httpwire"
 )
 
-// bypassCredential is the bypass principal's credential: one fixed name,
-// since every bypassed request runs as the one synthetic admin.
-const bypassCredential = "bypass:admin"
-
 // Admit decides r on a row with Access a: Anonymous on a Public row, with no
 // credential read; else access's gate, whose class follows the kinds the row
 // takes, then auth_key_required for a session the row does not take, Allow on
 // a session-only row's Scope, and the recent sign-in the row's RecentAuth asks
-// of all but a key. It admits session:<ID>, key:<ID> and bypass:admin, refuses
-// a custom verifier's principal with the gate's code or else auth_forbidden,
-// and names a refused session's Account-Hint but on accounts_unavailable
-// (Unknown). A later httpwire refusal leaves an admitted key's use recorded.
+// of all but a key. It admits session:<ID> and key:<ID>, refuses any other
+// principal (a custom verifier's, Config.Bypass's) with the gate's code or
+// else auth_forbidden, and names a refused session's Account-Hint but on
+// accounts_unavailable (Unknown). A later refusal leaves a key's use recorded.
 func (g *Guard) Admit(r *http.Request, _ string, a httpwire.Access, _ bool) httpwire.Admission {
 	row, ok := policy.RowOf(a)
 	if !ok {
@@ -62,13 +58,12 @@ func wireError(e *access.Error) *httpwire.Error {
 	return &httpwire.Error{Code: errcode.Code(e.Code), Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
 }
 
-// admission is one Admit call, or one Refused record on publicRow,
-// carried on the gate request's context so the gate's Errors, Audit and
-// row handler record into it.
+// admission is one Admit call, carried on the gate request's context so
+// the gate's Errors, Audit and row handler record into it, or a scratch one
+// refuseAdmitted records a later refusal into.
 type admission struct {
 	r        *http.Request // Admit's request, which Config.Audit gets
 	refusal  *access.Error
-	record   *access.Error // Refused's refusal, which decide answers
 	scheme   string
 	refused  httpwire.Principal
 	admitted httpwire.Principal
@@ -137,10 +132,6 @@ func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic 
 // principal it refuses, since an outage gives no gate.forbidden event.
 func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 	ad := admissionOf(r)
-	if ad.record != nil {
-		refuse(w, r, *ad.record)
-		return
-	}
 	p, _ := gate.Principal(r.Context())
 	k := kindOf(&p)
 	if e, refused := g.refusal(r.Context(), ad, &p, k); refused {
@@ -205,10 +196,9 @@ func (g *Guard) stepUp(ctx context.Context, p *access.Principal, full bool) (acc
 type kind uint8
 
 const (
-	custom kind = iota // a custom verifier's, which no httpwire kind names
+	custom kind = iota // any but a session or a key, which the Guard refuses
 	session
 	key
-	bypass
 )
 
 func kindOf(p *access.Principal) kind {
@@ -217,8 +207,6 @@ func kindOf(p *access.Principal) kind {
 		return session
 	case p.IsAPIKey():
 		return key
-	case p.Method == access.MethodBypass:
-		return bypass
 	}
 	return custom
 }
@@ -232,8 +220,6 @@ func refusedOf(e *access.AuditEvent) httpwire.Principal {
 		k = session
 	case e.Method == access.MethodAPIKey:
 		k = key
-	case e.Method == access.MethodBypass:
-		k = bypass
 	}
 	return k.principal(e.SessionID, e.KeyID, e.UserID, nil)
 }
@@ -244,8 +230,6 @@ func (k kind) principal(sessionID string, keyID, userID int64, x any) httpwire.P
 		return httpwire.SessionPrincipal("session:"+sessionID, hintOf(userID), x)
 	case key:
 		return httpwire.KeyPrincipal("key:"+strconv.FormatInt(keyID, 10), x)
-	case bypass:
-		return httpwire.SessionPrincipal(bypassCredential, hintOf(userID), x)
 	case custom:
 	}
 	return httpwire.Principal{}

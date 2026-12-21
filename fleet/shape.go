@@ -11,9 +11,7 @@ var _ httpwire.ShapeGuard = (*Guard)(nil)
 
 // Shape is the shape of p, a principal this Guard admitted: its kind and
 // the Config.Scopes Allow passes for it, sorted. Anonymous and a principal
-// another guard built have their kind and no scopes. The bypass, a
-// development hook, has a session's shape though no Session row admits
-// it, since httpwire names no third kind.
+// another guard built have their kind and no scopes.
 func (g *Guard) Shape(p httpwire.Principal) httpwire.Shape {
 	x, ok := p.Ext().(ext)
 	if !ok {

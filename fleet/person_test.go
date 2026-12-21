@@ -34,7 +34,7 @@ var personWant = []struct {
 
 // TestPerson asks the Guard's Person, inside each admitted request, about
 // admin_account and each full sign-in action, and holds it to personWant;
-// the bypass and a context no Guard admitted get person_required.
+// a context no Guard admitted gets person_required.
 func TestPerson(t *testing.T) {
 	f := newFixture(t, setup{})
 	full := []string{"sign_in_methods", "trusted_proxies", "secret_retarget", "key_rotate"}
@@ -49,12 +49,6 @@ func TestPerson(t *testing.T) {
 				checkPerson(t, f.ran.person[action], c.full, c.fullReason)
 			}
 		})
-	}
-	b := newFixture(t, setup{bypass: true})
-	b.askPerson = f.askPerson
-	b.do(t, "/items", credentialNamed("none"))
-	for _, action := range b.askPerson {
-		checkPerson(t, b.ran.person[action], pr, "")
 	}
 	checkPerson(t, f.guard.Person(t.Context(), "admin_account"), pr, "")
 }
@@ -197,15 +191,7 @@ func (f *fixture) hintOf(t *testing.T, path string, c credential) string {
 type personAudit struct {
 	cred, path, action string
 	class              gate.Class // a standalone gate row admitting cred at path
-	scope              string
 	person, full       bool
-}
-
-func (c personAudit) credential() credential {
-	if c.cred == "none" {
-		return credentialNamed(c.cred)
-	}
-	return cookieOrKey(c.cred)
 }
 
 var personAudits = []personAudit{
@@ -221,24 +207,19 @@ var personAudits = []personAudit{
 	{cred: "admin stepped", path: "/me", action: "key_rotate", class: gate.Session, full: true},
 	{cred: "admin", path: "/me", action: "admin_account", class: gate.Session},
 	{cred: "admin", path: "/me", action: "key_rotate", class: gate.Session, full: true},
-	{cred: "none", path: "/items", action: "admin_account", class: gate.Scoped, scope: scopeRead, person: true},
 }
 
 // TestPersonAudit holds each refusal Person answers to the one event
 // gate.Refuse records for the same principal and refusal on a standalone
 // gate, handed to Config.Audit with the request Admit was given; an
-// action Person admits records nothing. The bypass is the "none" request.
+// action Person admits records nothing.
 func TestPersonAudit(t *testing.T) {
-	f, b := newFixture(t, setup{}), newFixture(t, setup{bypass: true})
+	f := newFixture(t, setup{})
 	for _, c := range personAudits {
 		t.Run(c.cred+" "+c.action, func(t *testing.T) {
-			f := f
-			if c.cred == "none" {
-				f = b
-			}
 			want, wantN := f.refuseEvent(t, c)
 			f.askPerson, f.audits = []string{c.action}, nil
-			if f.do(t, c.path, c.credential()); f.ran == nil {
+			if f.do(t, c.path, cookieOrKey(c.cred)); f.ran == nil {
 				t.Fatalf("%s did not run as %s", c.path, c.cred)
 			}
 			if wantN == 0 {
@@ -280,7 +261,7 @@ func (f *fixture) refuseEvent(t *testing.T, c personAudit) (access.AuditEvent, i
 			gate.Refuse(w, r, e)
 		}
 	}
-	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: c.path, Class: c.class, Scope: c.scope}
+	rt := gate.Route{Name: "row", Method: http.MethodGet, Path: c.path, Class: c.class}
 	g, err := gate.New(gate.Config{
 		Authenticator: f.authn, Allow: appAllow, Errors: func(http.ResponseWriter, *http.Request, access.Error) {},
 		Audit: func(_ *http.Request, e access.AuditEvent) { got, n = e, n+1 },
@@ -289,7 +270,7 @@ func (f *fixture) refuseEvent(t *testing.T, c personAudit) (access.AuditEvent, i
 		t.Fatal(err)
 	}
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "https://example.com"+c.path, http.NoBody)
-	c.credential().apply(f, r)
+	cookieOrKey(c.cred).apply(f, r)
 	g.ServeHTTP(httptest.NewRecorder(), r)
 	return got, n
 }

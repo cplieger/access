@@ -2,7 +2,7 @@
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/access/fleet.svg)](https://pkg.go.dev/github.com/cplieger/access/fleet) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/access?filename=fleet%2Fgo.mod)](https://github.com/cplieger/access/blob/dev/fleet/go.mod)
 
-access/fleet guards a Go app's [httpwire](https://github.com/cplieger/go/tree/main/httpwire) API table with access. Each row admits the sessions and API keys that access's gate admits for it. A write's origin is checked by httpserver's gate, which checks only a write carrying the session cookie, so an API key write and a write under `Config.Bypass` get no origin check ([Cross-origin writes](https://github.com/cplieger/access/blob/dev/docs/fleet.md#cross-origin-writes)).
+access/fleet guards a Go app's [httpwire](https://github.com/cplieger/go/tree/main/httpwire) API table with access. Each row admits the sessions and API keys that access's gate admits for it. Any other principal, a custom verifier's or access's development bypass, is refused on every row but a `Public` one. A write's origin is checked by httpserver's gate, which checks a write carrying the session cookie, so an API key write gets no origin check ([Cross-origin writes](https://github.com/cplieger/access/blob/dev/docs/fleet.md#cross-origin-writes)).
 
 It is its own Go module inside the access repository, so an app that uses access without httpwire does not download httpwire. It depends on [access](https://github.com/cplieger/access), httpwire and [errcode](https://github.com/cplieger/go/tree/main/errcode), and on their own dependencies as `go.mod` lists them. It is licensed under Apache-2.0.
 
@@ -12,7 +12,7 @@ access/fleet is built for an app that declares its API in httpwire and keeps its
 
 - Every row is decided by access's gate, with the class table and refusal codes of `access/gate`.
 - The guard lists the codes each row can answer, and `Specs` gives each one's catalog entry from access's own code table.
-- Each admitted request names its principal: `session:<id>`, `key:<id>` or `bypass:admin`.
+- Each admitted request names its principal: `session:<id>` or `key:<id>`.
 - A person-only action asks for a recent sign-in, and four actions ask for a recent full sign-in.
 - The guard records the refusals of `Admit` and `Person`, and each 403 after admission that httpwire hands its `Refused`, through `Config.Audit` the way access's gate records its own.
 - `fleettest` gives an app's tests a guard over fixture accounts and the code each credential gets on each row.
