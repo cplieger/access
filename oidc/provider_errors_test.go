@@ -20,6 +20,11 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
+// refusedIssuer is an issuer whose dial is refused: no socket is ever bound
+// to port 0, where a port probed free and closed can be taken by another
+// test's listener before the dial.
+const refusedIssuer = "http://127.0.0.1:0"
+
 // unreached fails unless err is ErrOIDCDiscovery and not
 // ErrOIDCProviderInvalid: a provider that could not be reached, which a retry
 // can fix.
@@ -92,15 +97,9 @@ func TestNewProviderReachedOrRefused(t *testing.T) {
 	}
 	t.Run("connection_refused", func(t *testing.T) {
 		t.Parallel()
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := l.Addr().String()
-		_ = l.Close()
 		cfg := configFor(idp)
-		cfg.IssuerURL = "http://" + addr
-		_, err = oidc.NewProvider(t.Context(), cfg)
+		cfg.IssuerURL = refusedIssuer
+		_, err := oidc.NewProvider(t.Context(), cfg)
 		unreached(t, "a closed port", err)
 	})
 	t.Run("tls_failure", func(t *testing.T) {
@@ -204,15 +203,9 @@ func TestDiscoveryErrorStatusOnly(t *testing.T) {
 	}
 	closedPort := func(t *testing.T) (oidc.Config, string) {
 		t.Helper()
-		l, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := l.Addr().String()
-		_ = l.Close()
 		cfg := configFor(idp)
-		cfg.IssuerURL = "http://" + addr
-		return cfg, addr
+		cfg.IssuerURL = refusedIssuer
+		return cfg, strings.TrimPrefix(refusedIssuer, "http://")
 	}
 	for _, tc := range []struct {
 		name    string
