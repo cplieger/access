@@ -62,13 +62,13 @@ func wireError(e *access.Error) *httpwire.Error {
 	return &httpwire.Error{Code: errcode.Code(e.Code), Message: e.Detail, Reason: e.Reason, RetryAfter: e.RetryAfter}
 }
 
-// admission is one Admit call, carried on the gate request's context so
-// the gate's Errors, Audit and row handler record into it, or one record
-// of a refusal Refused makes on publicRow.
+// admission is one Admit call, or one Refused record on publicRow,
+// carried on the gate request's context so the gate's Errors, Audit and
+// row handler record into it.
 type admission struct {
 	r        *http.Request // Admit's request, which Config.Audit gets
 	refusal  *access.Error
-	record   *access.Error // the refusal decide answers on publicRow
+	record   *access.Error // Refused's refusal, which decide answers
 	scheme   string
 	refused  httpwire.Principal
 	admitted httpwire.Principal
@@ -134,8 +134,7 @@ func (g *Guard) audit(r *http.Request, e access.AuditEvent) { //nolint:gocritic 
 }
 
 // decide runs on a request the gate row admitted, and names the
-// principal it refuses, since an outage gives no gate.forbidden event; on
-// publicRow it answers the refusal Refused records.
+// principal it refuses, since an outage gives no gate.forbidden event.
 func (g *Guard) decide(w http.ResponseWriter, r *http.Request) {
 	ad := admissionOf(r)
 	if ad.record != nil {

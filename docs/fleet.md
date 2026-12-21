@@ -22,7 +22,7 @@ Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It ho
 
 ## Cross-origin writes
 
-The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port, with a `GateConfig.CredentialNames` built from `table.CredentialNames()`, where `table` is the `*httpwire.Table` you pass to `httpwire.New`, merged with your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
+The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port. Build their `GateConfig.CredentialNames` from `table.CredentialNames()`, where `table` is the `*httpwire.Table` you pass to `httpwire.New`, and merge in your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
 
 The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate covering those names passed, httpwire answers `internal_not_run`. A test marks its write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())`; `httpwiretest.AccessMatrix` marks its own requests that way.
 
@@ -75,9 +75,9 @@ The guard records its refusals the way access's gate records its own, through `C
 
 - A credential presented and refused with a 401 is a `gate.failure` event.
 - A refused principal is one `gate.forbidden` event, which names it. On a refusal by `Person`, its `Reason` is `person_required`, `recent_auth_required` or `full_sign_in`.
-- A request with no credential, a plain request, a request carrying more than one credential (`auth_mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines) and a 503 record no event; your request log records each. So a recent sign-in check that fails in the guard's admission answers `accounts_unavailable` with no event and no `Account-Hint`, and the guard logs it; one that fails in `Person` keeps the admitted session's hint.
+- In the guard's admission, a request with no credential, a plain request, a request carrying more than one credential (`auth_mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines) and a 503 record no event; your request log records each. So a recent sign-in check that fails in the guard's admission answers `accounts_unavailable` with no event and no `Account-Hint`, and the guard logs it; one that fails in `Person` keeps the admitted session's hint.
 
-The guard is also httpwire's `RefusalAuditor`. httpwire hands its `Refused` each 403 it sends after admission that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. Each is one `gate.forbidden` event, its `Reason` the code without an `auth_` prefix, naming the admitted principal, or no principal on a `Public` row. It records the code alone, never the refusal's reason or detail. Any other status, and a refusal before admission, records nothing there; your request log records those.
+The guard is also httpwire's `RefusalAuditor`. httpwire hands its `Refused` each 403 it sends after admission that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. [httpwire's binder guide](https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#refusals-the-guard-did-not-decide) says which answers it hands. Each is one `gate.forbidden` event. It names the admitted principal, or no principal on a `Public` row, and its `Reason` is the code without an `auth_` prefix. It records the code alone, never the refusal's reason or detail. Any other status, and a refusal before admission, records nothing there, so your request log records those.
 
 ## Testing your table
 

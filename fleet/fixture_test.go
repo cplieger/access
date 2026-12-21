@@ -61,12 +61,17 @@ type setup struct {
 	defaultLogger bool // Config.Logger is nil
 }
 
-// audited is one event Config.Audit received, with the request's method
-// and path.
+// audited is one event Config.Audit received, with the request's method,
+// path and markKey value.
 type audited struct {
+	mark         any
 	method, path string
 	event        access.AuditEvent
 }
+
+// markKey marks a request's context before it is served, so an audit
+// record shows which request it was handed.
+type markKey struct{}
 
 // served is what a row's handler saw.
 type served struct {
@@ -234,7 +239,7 @@ func (f *fixture) storedKey(t *testing.T, name string) *access.Key {
 func (f *fixture) recordAudit(r *http.Request, e access.AuditEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.audits = append(f.audits, audited{method: r.Method, path: r.URL.Path, event: e})
+	f.audits = append(f.audits, audited{mark: r.Context().Value(markKey{}), method: r.Method, path: r.URL.Path, event: e})
 }
 
 // credential is one way a request presents itself.

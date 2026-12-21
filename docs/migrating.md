@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access/fleet records the refusals httpwire hands its guard
+
+The guard now records each 403 that httpwire sends after admission and that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](fleet.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
+
 ## access/fleet answers access's codes and runs on the newer httpwire
 
 This release of access/fleet requires access v1.0.0-dev.36 and httpwire v1.0.0-dev.83. An app that does not use access/fleet needs nothing here.
@@ -14,8 +18,8 @@ Your module's httpwire pin moves with access/fleet's. Work through [httpwire's m
 
 - Build each port's `GateConfig.CredentialNames` from `table.CredentialNames()` of every table it serves, merged with your own names. A table holding `fleet.SchemeSession` names the session cookie, so each of its writes needs a gate whose cross-origin check covers that cookie, or httpwire answers it `internal_not_run`.
 - In a test, mark a write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())` in place of `httpserver.WithTestAuthority`.
-- Regenerate each table's API document, its reference and its clients, and commit them together, since a document regenerated on httpwire v1.0.0-dev.83 carries a new `Wire-Version` whether or not a row was renamed.
 - Give a row whose verb is not reserved a path ending in its verb, each `_` written as `-`, such as `notify.send` at `/notify/send` and `runners.stop_now` at `/runners/{id}/stop-now`, or rename a read of one resource to `get`. Bind a renamed row under its new name. For a renamed `Keyed` row, let the writes in flight settle before the deploy, and have a client that never read a write's answer read that write's outcome before it resends it to the renamed row, as httpwire's page says.
+- Then regenerate each table's API document, its reference and its clients, and commit them together, since a document regenerated on httpwire v1.0.0-dev.83 carries a new `Wire-Version` whether or not a row was renamed.
 
 ### 2. Read a fleet row's refusals by access's codes
 

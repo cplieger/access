@@ -523,8 +523,8 @@ func TestAdmitWirePassive(t *testing.T) {
 
 // TestAdmitWirePassiveMethods holds the Wire-Passive mark to the reads:
 // a HEAD marked ?1 writes no activity, a Passive row marked ?0 stays
-// passive, and a mark after an unmarked read of the same row is still
-// read, whichever request reached the row first.
+// passive, and a mark that reaches a row after an unmarked read of it is
+// still read.
 func TestAdmitWirePassiveMethods(t *testing.T) {
 	f := newFixture(t, setup{})
 	send := func(method, path, name, v string) {
@@ -559,7 +559,7 @@ func TestAdmitWirePassiveMethods(t *testing.T) {
 // writing the session's activity: the mark is a read's alone.
 func TestAdmitWirePassiveWrite(t *testing.T) {
 	f := newFixture(t, setup{})
-	hint := newFixture(t, setup{}).hintOf(t, "/me", credentialNamed("user"))
+	hint := f.hintOf(t, "/me", credentialNamed("user stale"))
 	catalog, err := httpwire.NewCatalog(fleet.Specs())
 	if err != nil {
 		t.Fatal(err)
