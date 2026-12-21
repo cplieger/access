@@ -122,7 +122,7 @@ func (f *fakeGitHub) serve() github {
 		http.NotFound(w, r)
 	}))
 	f.t.Cleanup(srv.Close)
-	return github{base: srv.URL, token: "test-token"}
+	return github{client: srv.Client(), base: srv.URL, token: "test-token"}
 }
 
 // fakeGo stands in for go run of each generator. A generator in same writes

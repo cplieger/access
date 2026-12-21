@@ -20,10 +20,9 @@ import (
 	"github.com/cplieger/access/oidc"
 )
 
-// refusedIssuer is an issuer whose dial is refused: no socket is ever bound
-// to port 0, where a port probed free and closed can be taken by another
-// test's listener before the dial.
-const refusedIssuer = "http://127.0.0.1:0"
+// unreachableIssuer is an issuer no dial reaches: TCP port 0 is reserved, so
+// no fixture listener can take it.
+const unreachableIssuer = "http://127.0.0.1:0"
 
 // unreached fails unless err is ErrOIDCDiscovery and not
 // ErrOIDCProviderInvalid: a provider that could not be reached, which a retry
@@ -71,7 +70,7 @@ func TestNewProviderReachedOrRefused(t *testing.T) {
 	front := func(t *testing.T, status int, body []byte, hang bool) oidc.Config {
 		t.Helper()
 		var srv *httptest.Server
-		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if hang {
 				<-r.Context().Done()
 				return
@@ -80,6 +79,7 @@ func TestNewProviderReachedOrRefused(t *testing.T) {
 			w.WriteHeader(status)
 			_, _ = w.Write(bytes.ReplaceAll(body, []byte("%ISSUER%"), []byte(srv.URL)))
 		}))
+		srv.Start()
 		t.Cleanup(srv.Close)
 		cfg := configFor(idp)
 		cfg.IssuerURL = srv.URL
@@ -95,22 +95,24 @@ func TestNewProviderReachedOrRefused(t *testing.T) {
 		}
 		return b
 	}
-	t.Run("connection_refused", func(t *testing.T) {
+	t.Run("dial_failure", func(t *testing.T) {
 		t.Parallel()
 		cfg := configFor(idp)
-		cfg.IssuerURL = refusedIssuer
+		cfg.IssuerURL = unreachableIssuer
 		_, err := oidc.NewProvider(t.Context(), cfg)
-		unreached(t, "a closed port", err)
+		unreached(t, "an issuer on port 0", err)
 	})
 	t.Run("tls_failure", func(t *testing.T) {
 		t.Parallel()
-		_, err := oidc.NewProvider(t.Context(), configFor(accesstest.NewIdP(t, accesstest.IdPOptions{TLS: true})))
+		cfg := configFor(accesstest.NewIdP(t, accesstest.IdPOptions{TLS: true}))
+		cfg.HTTPClient = idp.Client()
+		_, err := oidc.NewProvider(t.Context(), cfg)
 		unreached(t, "an https IdP whose certificate the client does not trust", err)
 	})
 	t.Run("timeout", func(t *testing.T) {
 		t.Parallel()
 		cfg := front(t, http.StatusOK, nil, true)
-		cfg.HTTPClient = &http.Client{Timeout: 200 * time.Millisecond}
+		cfg.HTTPClient = &http.Client{Transport: idp.Client().Transport, Timeout: 200 * time.Millisecond}
 		_, err := oidc.NewProvider(t.Context(), cfg)
 		unreached(t, "a discovery that never answers", err)
 	})
@@ -177,7 +179,7 @@ func TestDiscoveryErrorStatusOnly(t *testing.T) {
 	provider := func(t *testing.T, docStatus, keysStatus int, hang bool) (oidc.Config, string) {
 		t.Helper()
 		var srv *httptest.Server
-		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if hang {
 				<-r.Context().Done()
 				return
@@ -192,6 +194,7 @@ func TestDiscoveryErrorStatusOnly(t *testing.T) {
 			w.WriteHeader(docStatus)
 			_ = json.NewEncoder(w).Encode(m)
 		}))
+		srv.Start()
 		t.Cleanup(srv.Close)
 		cfg := configFor(idp)
 		cfg.IssuerURL = srv.URL
@@ -201,11 +204,11 @@ func TestDiscoveryErrorStatusOnly(t *testing.T) {
 		}
 		return cfg, u.Host
 	}
-	closedPort := func(t *testing.T) (oidc.Config, string) {
+	dialFailure := func(t *testing.T) (oidc.Config, string) {
 		t.Helper()
 		cfg := configFor(idp)
-		cfg.IssuerURL = refusedIssuer
-		return cfg, strings.TrimPrefix(refusedIssuer, "http://")
+		cfg.IssuerURL = unreachableIssuer
+		return cfg, strings.TrimPrefix(unreachableIssuer, "http://")
 	}
 	for _, tc := range []struct {
 		name    string
@@ -223,7 +226,7 @@ func TestDiscoveryErrorStatusOnly(t *testing.T) {
 		{name: "key_set_503", setup: func(t *testing.T) (oidc.Config, string) {
 			return provider(t, http.StatusOK, http.StatusServiceUnavailable, false)
 		}, status: http.StatusServiceUnavailable},
-		{name: "connection_refused", setup: closedPort},
+		{name: "dial_failure", setup: dialFailure},
 		{name: "deadline", setup: func(t *testing.T) (oidc.Config, string) {
 			return provider(t, http.StatusOK, http.StatusOK, true)
 		}, timeout: 200 * time.Millisecond, cause: context.DeadlineExceeded},

@@ -38,7 +38,7 @@ type fixture struct {
 	cut    bool              // declares one byte more than the body, so its read fails
 }
 
-func serve(t *testing.T, fx fixture) string {
+func serve(t *testing.T, fx fixture) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, file, _ := strings.Cut(r.URL.Path, "/"+sourceDir)
@@ -56,14 +56,15 @@ func serve(t *testing.T, fx fixture) string {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
-	return srv.URL + "/"
+	return srv
 }
 
-// testFetcher reads from base with the production body cap.
-func testFetcher(base string) fetcher {
+// testFetcher reads from srv, over srv's own transport, with the production
+// body cap.
+func testFetcher(srv *httptest.Server) fetcher {
 	return fetcher{
-		client:  &http.Client{Timeout: 30 * time.Second},
-		baseURL: base,
+		client:  &http.Client{Transport: srv.Client().Transport, Timeout: 30 * time.Second},
+		baseURL: srv.URL + "/",
 		maxBody: maxSourceBytes,
 	}
 }
@@ -123,11 +124,10 @@ func TestGenRefusals(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			base := tc.base
-			if base == "" {
-				base = serve(t, tc.fx)
+			f := testFetcher(serve(t, tc.fx))
+			if tc.base != "" {
+				f.baseURL = tc.base
 			}
-			f := testFetcher(base)
 			if tc.maxBody != 0 {
 				f.maxBody = tc.maxBody
 			}
@@ -250,7 +250,7 @@ func TestGenRefusesMalformedCommit(t *testing.T) {
 	for _, commit := range []string{"", "master", testCommit[:39], testCommit + "0", strings.ToUpper(testCommit), "../" + testCommit[3:]} {
 		dir := t.TempDir()
 		out := filepath.Join(dir, "common.txt")
-		err := run(t.Context(), testFetcher(srv.URL+"/"), commit, out, io.Discard)
+		err := run(t.Context(), testFetcher(srv), commit, out, io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "is not a 40-character lowercase hash") {
 			t.Errorf("run(commit %q) = %v, want the commit refusal", commit, err)
 		}

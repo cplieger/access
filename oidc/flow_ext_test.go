@@ -53,6 +53,7 @@ func configFor(idp *accesstest.IdP) oidc.Config {
 		ClientID:     idp.ClientID(),
 		ClientSecret: access.NewSecret(idp.ClientSecret()),
 		RedirectURL:  appCallback,
+		HTTPClient:   idp.Client(),
 		Name:         "Authelia",
 	}
 }
@@ -271,9 +272,7 @@ func flowAccepted(t *testing.T) {
 	t.Run("https_dns_issuer", func(t *testing.T) {
 		const issuer = "https://idp.example.com:8443"
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: issuer})
-		cfg := configFor(idp)
-		cfg.HTTPClient = idp.Client()
-		f := newBrowser(t).run(idp, mustProvider(t, cfg), signIn)
+		f := newBrowser(t).run(idp, mustProvider(t, configFor(idp)), signIn)
 		if f.err != nil {
 			t.Fatalf("Finish: %v", f.err)
 		}
@@ -549,7 +548,7 @@ func flowProviderErrors(t *testing.T) {
 	}
 	t.Run("bad_state", func(t *testing.T) {
 		t.Parallel()
-		f := run(t, nil, func(access.OIDCCallback) access.OIDCCallback {
+		f := run(t, idp.Client(), func(access.OIDCCallback) access.OIDCCallback {
 			return access.OIDCCallback{State: "wrong", Error: "access_denied"}
 		})
 		var pe *access.OIDCProviderError
@@ -559,7 +558,7 @@ func flowProviderErrors(t *testing.T) {
 	})
 	t.Run("good_state", func(t *testing.T) {
 		t.Parallel()
-		f := run(t, nil, func(s access.OIDCCallback) access.OIDCCallback {
+		f := run(t, idp.Client(), func(s access.OIDCCallback) access.OIDCCallback {
 			return access.OIDCCallback{State: s.State, Error: "access_denied"}
 		})
 		var pe *access.OIDCProviderError
@@ -573,7 +572,7 @@ func flowProviderErrors(t *testing.T) {
 	})
 	t.Run("unknown_code", func(t *testing.T) {
 		t.Parallel()
-		f := run(t, nil, func(s access.OIDCCallback) access.OIDCCallback {
+		f := run(t, idp.Client(), func(s access.OIDCCallback) access.OIDCCallback {
 			return access.OIDCCallback{State: s.State, Error: "made_up_code"}
 		})
 		var pe *access.OIDCProviderError
@@ -583,7 +582,7 @@ func flowProviderErrors(t *testing.T) {
 	})
 	t.Run("code_only_after_state", func(t *testing.T) {
 		t.Parallel()
-		guard := &recordingTransport{next: http.DefaultTransport}
+		guard := &recordingTransport{next: idp.Client().Transport}
 		f := run(t, &http.Client{Transport: guard}, func(s access.OIDCCallback) access.OIDCCallback {
 			return access.OIDCCallback{State: "wrong", Code: s.Code}
 		})
@@ -741,12 +740,15 @@ func flowBeginGuard(t *testing.T) {
 
 // clients are the two shapes every outbound case runs on: the default
 // client, and an injected one with a zero Timeout over a recording
-// transport.
-func clients() map[string]func() (*http.Client, *recordingTransport) {
-	return map[string]func() (*http.Client, *recordingTransport){
-		"default": func() (*http.Client, *recordingTransport) { return nil, nil },
-		"injected": func() (*http.Client, *recordingTransport) {
-			guard := &recordingTransport{next: http.DefaultTransport}
+// transport on idp's own. A case on the default client runs with no
+// parallel test alive: it sends through http.DefaultTransport, whose idle
+// connections every httptest.Server.Close closes, which can fail a call in
+// flight (golang/go#69002).
+func clients() map[string]func(idp *accesstest.IdP) (*http.Client, *recordingTransport) {
+	return map[string]func(*accesstest.IdP) (*http.Client, *recordingTransport){
+		"default": func(*accesstest.IdP) (*http.Client, *recordingTransport) { return nil, nil },
+		"injected": func(idp *accesstest.IdP) (*http.Client, *recordingTransport) {
+			guard := &recordingTransport{next: idp.Client().Transport}
 			return &http.Client{Transport: guard}, guard
 		},
 	}
@@ -757,7 +759,7 @@ func flowOutbound(t *testing.T) {
 		oidc.SetDefaultHTTPTimeout(t, 500*time.Millisecond)
 		for name, mk := range clients() {
 			idp := accesstest.NewIdP(t, accesstest.IdPOptions{JWKS: accesstest.IdPEndpoint{Delay: time.Hour}})
-			client, _ := mk()
+			client, _ := mk(idp)
 			cfg := configFor(idp)
 			cfg.HTTPClient = client
 			// The backstop ends a NewProvider whose client has no timeout,
@@ -779,7 +781,6 @@ func flowOutbound(t *testing.T) {
 	t.Run("body_cap", func(t *testing.T) {
 		for name, mk := range clients() {
 			t.Run(name, func(t *testing.T) {
-				t.Parallel()
 				outboundBodyCap(t, mk)
 			})
 		}
@@ -787,7 +788,7 @@ func flowOutbound(t *testing.T) {
 	t.Run("guard_sees_every_request", func(t *testing.T) {
 		t.Parallel()
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-		client, guard := clients()["injected"]()
+		client, guard := clients()["injected"](idp)
 		cfg := configFor(idp)
 		cfg.HTTPClient = client
 		if f := newBrowser(t).run(idp, mustProvider(t, cfg), signIn); f.err != nil {
@@ -800,13 +801,12 @@ func flowOutbound(t *testing.T) {
 		}
 	})
 	t.Run("redirect", func(t *testing.T) {
-		t.Parallel()
 		outboundRedirect(t)
 	})
 	t.Run("client_unchanged", func(t *testing.T) {
 		t.Parallel()
 		idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-		guard := &recordingTransport{next: http.DefaultTransport}
+		guard := &recordingTransport{next: idp.Client().Transport}
 		jar, _ := cookiejar.New(nil)
 		check := func(*http.Request, []*http.Request) error { return nil }
 		given := &http.Client{Transport: guard, Jar: jar, CheckRedirect: check}
@@ -832,11 +832,11 @@ func flowOutbound(t *testing.T) {
 	})
 }
 
-func outboundBodyCap(t *testing.T, mk func() (*http.Client, *recordingTransport)) {
+func outboundBodyCap(t *testing.T, mk func(*accesstest.IdP) (*http.Client, *recordingTransport)) {
 	const over = 2 << 20
 	newCfg := func(t *testing.T, opts accesstest.IdPOptions) (*accesstest.IdP, oidc.Config) {
 		idp := accesstest.NewIdP(t, opts)
-		client, _ := mk()
+		client, _ := mk(idp)
 		cfg := configFor(idp)
 		cfg.HTTPClient = client
 		return idp, cfg
@@ -896,7 +896,7 @@ func outboundRedirect(t *testing.T) {
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	var moved atomic.Int32
 	var front *httptest.Server
-	front = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	front = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/.well-known/openid-configuration":
 			http.Redirect(w, r, "/moved", http.StatusFound)
@@ -907,6 +907,7 @@ func outboundRedirect(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
+	front.Start()
 	t.Cleanup(front.Close)
 	cfg := configFor(idp)
 	cfg.IssuerURL = front.URL
@@ -924,7 +925,7 @@ func outboundRedirect(t *testing.T) {
 	} {
 		cfg.HTTPClient = nil
 		if check != nil {
-			cfg.HTTPClient = &http.Client{CheckRedirect: check}
+			cfg.HTTPClient = &http.Client{Transport: idp.Client().Transport, CheckRedirect: check}
 		}
 		_, err := oidc.NewProvider(t.Context(), cfg)
 		unreached(t, name+": a redirect", err)
@@ -1019,7 +1020,7 @@ func outboundJWKS(t *testing.T) {
 	}
 	var asked atomic.Int32
 	cfg := newCfg("/redirect")
-	cfg.HTTPClient = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+	cfg.HTTPClient = &http.Client{Transport: cfg.HTTPClient.Transport, CheckRedirect: func(*http.Request, []*http.Request) error {
 		asked.Add(1)
 		return nil
 	}}
@@ -1070,7 +1071,6 @@ func configBounds(t *testing.T) {
 	issuer := base + strings.Repeat("i", 255-len(base))
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{URL: issuer, ClientID: strings.Repeat("c", 255)})
 	cfg := configFor(idp)
-	cfg.HTTPClient = idp.Client()
 	cfg.RedirectURL = appCallback + "/" + strings.Repeat("r", 255-len(appCallback)-1)
 	for name, n := range map[string]int{"issuer": len(cfg.IssuerURL), "client ID": len(cfg.ClientID), "redirect URL": len(cfg.RedirectURL)} {
 		if n != 255 {
@@ -1192,10 +1192,7 @@ func flowDiscovery(t *testing.T) {
 			for name, v := range bad {
 				opts := accesstest.IdPOptions{TLS: true}
 				set(&opts, field, v)
-				idp := accesstest.NewIdP(t, opts)
-				cfg := configFor(idp)
-				cfg.HTTPClient = idp.Client()
-				_, err := oidc.NewProvider(t.Context(), cfg)
+				_, err := oidc.NewProvider(t.Context(), configFor(accesstest.NewIdP(t, opts)))
 				refusedProvider(t, name+" "+field+" under an https issuer", err)
 				if !strings.Contains(fmt.Sprint(err), field) || strings.Contains(fmt.Sprint(err), secret) {
 					t.Errorf("%s %s under an https issuer: NewProvider = %v, want it to name the field without the URL", name, field, err)
@@ -1218,9 +1215,7 @@ func flowDiscovery(t *testing.T) {
 			t.Errorf("loopback http endpoints under a loopback http issuer: NewProvider = %v, want nil", err)
 		}
 		tls := accesstest.NewIdP(t, accesstest.IdPOptions{TLS: true})
-		cfg := configFor(tls)
-		cfg.HTTPClient = tls.Client()
-		if f := newBrowser(t).run(tls, mustProvider(t, cfg), signIn); f.err != nil {
+		if f := newBrowser(t).run(tls, mustProvider(t, configFor(tls)), signIn); f.err != nil {
 			t.Errorf("an https IdP: Finish = %v, want nil", f.err)
 		}
 	})
@@ -1252,7 +1247,7 @@ func discoveryAlgorithms(t *testing.T) {
 			t.Parallel()
 			var idp atomic.Pointer[accesstest.IdP]
 			var front *httptest.Server
-			front = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			front = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				writeDiscovery(t, w, idp.Load(), front.URL, func(doc map[string]any) {
 					if tc.absent {
 						delete(doc, "id_token_signing_alg_values_supported")
@@ -1261,6 +1256,7 @@ func discoveryAlgorithms(t *testing.T) {
 					doc["id_token_signing_alg_values_supported"] = tc.list
 				})
 			}))
+			front.Start()
 			t.Cleanup(front.Close)
 			idp.Store(accesstest.NewIdP(t, accesstest.IdPOptions{Algorithm: accesstest.AlgES256, IssuerClaim: front.URL}))
 			cfg := configFor(idp.Load())
@@ -1345,11 +1341,11 @@ func TestProviderPrinting(t *testing.T) {
 	})
 }
 
-func TestProviderConfigDefaults(t *testing.T) {
-	t.Parallel()
+func TestProviderConfigDefaults(t *testing.T) { //nolint:paralleltest // its default client sends through http.DefaultTransport (see clients)
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
 	big := accesstest.NewIdP(t, accesstest.IdPOptions{JWKS: accesstest.IdPEndpoint{BodyBytes: 2 << 20}})
 	cfg := configFor(idp)
+	cfg.HTTPClient = nil
 	p := mustProvider(t, cfg)
 	client := oidc.ProviderHTTPClient(p)
 	if client.Timeout != 10*time.Second {
@@ -1690,7 +1686,7 @@ func flowEmbeddedKey(t *testing.T) {
 			t.Cleanup(jwks.Close)
 			idp.Store(accesstest.NewIdP(t, accesstest.IdPOptions{JWKSURI: jwks.URL + "/jwks"}))
 			cfg := configFor(idp.Load())
-			cfg.HTTPClient = &http.Client{Transport: &forgeTransport{next: http.DefaultTransport, idp: idp.Load(), key: key, kid: kid}}
+			cfg.HTTPClient = &http.Client{Transport: &forgeTransport{next: idp.Load().Client().Transport, idp: idp.Load(), key: key, kid: kid}}
 			f := newBrowser(t).run(idp.Load(), mustProvider(t, cfg), signIn)
 			if published {
 				if f.err != nil {
@@ -1778,7 +1774,7 @@ func TestProviderLogger(t *testing.T) { //nolint:paralleltest // swaps slog.Defa
 func TestFinishRefusesCodeWithError(t *testing.T) {
 	t.Parallel()
 	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-	guard := &recordingTransport{next: http.DefaultTransport}
+	guard := &recordingTransport{next: idp.Client().Transport}
 	cfg := configFor(idp)
 	cfg.HTTPClient = &http.Client{Transport: guard}
 	p := mustProvider(t, cfg)

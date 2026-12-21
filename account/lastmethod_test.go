@@ -3,7 +3,6 @@ package account_test
 import (
 	"context"
 	"errors"
-	"net/http"
 	"slices"
 	"sync"
 	"testing"
@@ -36,7 +35,7 @@ func newProvider(t testing.TB, idp *accesstest.IdP) *oidc.Provider {
 	t.Helper()
 	p, err := oidc.NewProvider(t.Context(), oidc.Config{
 		IssuerURL: idp.Issuer(), ClientID: idp.ClientID(), ClientSecret: access.NewSecret(idp.ClientSecret()),
-		RedirectURL: "https://" + rpID + "/auth/oidc/callback", HTTPClient: &http.Client{Timeout: 10 * time.Second}, Name: "Authelia",
+		RedirectURL: "https://" + rpID + "/auth/oidc/callback", HTTPClient: idp.Client(), Name: "Authelia",
 	})
 	if err != nil {
 		t.Fatalf("oidc.NewProvider: %v", err)
