@@ -135,41 +135,90 @@ func checkRan(t *testing.T, f *fixture, rw row, c credential, rec *httptest.Resp
 	}
 }
 
-// bypassWant is each row's answer to a bypassed request: the gate's class
-// table admits the bypass only where Allow does, on a Scoped row admitting
-// a session, and it never passes a recent sign-in; a row taking no key is
-// a Session gate row.
+// bypassWant is each row's answer to a principal whose Method is the
+// bypass's, under an Allow that passes it: a Public row runs anonymously,
+// a row whose gate class refuses it answers that class's code (a row
+// taking no key is a Session gate row), and every other row
+// auth_forbidden.
 var bypassWant = map[string]errcode.Code{
 	"open.get": "", "me.get": pr, "me.recent": pr, "me.full": pr, "me.passive": pr, "me.keyed": pr, "security.get": pr, "roles.get": pr,
 	"feed.get": kr, "feed.recent": kr, "feed.cookie": pr, "exports.get": kr, "exports.cookie": pr,
-	"items.get": "", "items.admin": "", "keys.permit": ra, "jobs.get": kr, "drafts.get": pr,
+	"items.get": fb, "items.admin": fb, "keys.permit": fb, "jobs.get": kr, "drafts.get": pr,
 }
 
-// TestAdmitBypass holds the bypass to the gate's class table, admitted as
-// the one fixed credential bypass:admin by the session scheme.
-func TestAdmitBypass(t *testing.T) {
-	f := newFixture(t, setup{bypass: true})
-	none := credentialNamed("none")
-	for _, rw := range rows {
-		t.Run(rw.name, func(t *testing.T) {
-			rec := f.do(t, rw.path, none)
-			if want := bypassWant[rw.name]; want != "" {
-				checkRefused(t, f, rec, want)
-				return
-			}
-			if f.ran == nil {
-				t.Fatalf("answered %d %s without running the row", rec.Code, rec.Body.String())
-			}
-			p := f.ran.p
-			switch {
-			case rw.access.Class == httpwire.Public:
-				if p.Kind() != httpwire.ShapeAnonymous {
-					t.Errorf("a Public row ran as kind %d", p.Kind())
+// bypassCredentials are the requests TestAdmitRefusesBypass sends under the
+// bypass hook, which answers before any verifier runs: none, and a valid
+// session and key, which it replaces.
+var bypassCredentials = []credential{credentialNamed("none"), cookie("admin"), bearer("key all")}
+
+// TestAdmitRefusesBypass holds the bypass principal, and a custom
+// verifier's principal naming its Method, to bypassWant on every row: on a
+// refused row no handler runs, no Account-Hint is named and Config.Audit
+// gets one gate.forbidden event naming the principal; a Public row runs it
+// as anonymous and records nothing. The checks before the hook still come
+// first: under it, a plain request carrying a cookie and a key gets
+// auth_https_required and a secure one auth_mixed_credentials, with no
+// event.
+func TestAdmitRefusesBypass(t *testing.T) {
+	b, a := newFixture(t, setup{bypass: true, allowAll: true}), newFixture(t, setup{allowAll: true})
+	posing := credential{name: "agent bypass", apply: func(_ *fixture, r *http.Request) { r.Header.Set(agentHeader, "bypass") }}
+	for _, c := range append(slices.Clone(bypassCredentials), posing) {
+		f, userID := b, int64(0)
+		if c.name == posing.name {
+			f, userID = a, 901
+		}
+		for _, rw := range rows {
+			t.Run(rw.name+" as "+c.name, func(t *testing.T) {
+				f.audits = nil
+				rec := f.do(t, rw.path, c)
+				want := bypassWant[rw.name]
+				if want == "" {
+					checkRan(t, f, rw, c, rec)
+					if len(f.audits) != 0 {
+						t.Errorf("a Public row recorded %+v", f.audits)
+					}
+					return
 				}
-			case p.Kind() != httpwire.ShapeSession || p.Credential() != "bypass:admin" || f.ran.ap.Method != access.MethodBypass:
-				t.Errorf("ran as kind %d %q, method %q; want the session bypass:admin", p.Kind(), p.Credential(), f.ran.ap.Method)
+				checkRefused(t, f, rec, want)
+				checkBypassRefused(t, f, rec, want, userID)
+			})
+		}
+	}
+	mixed := credentialNamed("mixed")
+	for _, c := range []struct {
+		cred credential
+		want errcode.Code
+	}{{mixed, mx}, {credential{name: "plain mixed", plain: true, apply: mixed.apply}, hr}} {
+		for _, rw := range rows {
+			if bypassWant[rw.name] == "" {
+				continue
 			}
-		})
+			t.Run(rw.name+" as "+c.cred.name, func(t *testing.T) {
+				b.audits = nil
+				rec := b.do(t, rw.path, c.cred)
+				checkRefused(t, b, rec, c.want)
+				if len(b.audits) != 0 {
+					t.Errorf("Config.Audit got %+v, want none", b.audits)
+				}
+			})
+		}
+	}
+}
+
+// checkBypassRefused holds a refused bypass request's answer to the empty
+// Account-Hint and one gate.forbidden event naming the principal of user
+// userID with Method bypass and want's reason.
+func checkBypassRefused(t *testing.T, f *fixture, rec *httptest.ResponseRecorder, want errcode.Code, userID int64) {
+	t.Helper()
+	if h, err := strconv.Unquote(rec.Header().Get("Account-Hint")); err != nil || h != "" {
+		t.Errorf("the refusal names Account-Hint %q", rec.Header().Get("Account-Hint"))
+	}
+	if len(f.audits) != 1 {
+		t.Fatalf("Config.Audit got %d events, want 1: %+v", len(f.audits), f.audits)
+	}
+	e := f.audits[0].event
+	if e.Kind != gate.KindForbidden || e.Method != access.MethodBypass || e.UserID != userID || e.Reason != strings.TrimPrefix(string(want), "auth_") {
+		t.Errorf("Config.Audit got %+v, want gate.forbidden naming user %d by %s, reason %s", e, userID, access.MethodBypass, want)
 	}
 }
 
@@ -246,17 +295,13 @@ func standaloneRoute(rw row) (gate.Route, bool) {
 	return rt, true
 }
 
-// TestAdmitBypassWrite pins what stops a bypassed write from another site
-// on a Scoped POST row, which httpserver's gate passes since it carries no
-// session cookie: httpwire's Account-Expect rule, which every write by a
-// session principal must pass, and the Guard reports the bypass as one.
-// With no Account-Expect the row answers 409 account_mismatch and never
-// runs. With the bypass's own hint it runs, so the barrier is that a
-// browser cannot send the field cross-site without a CORS preflight, which
-// the app does not answer.
-func TestAdmitBypassWrite(t *testing.T) {
-	f := newFixture(t, setup{bypass: true})
-	hint := f.hintOf(t, "/items", credentialNamed("none"))
+// TestAdmitRefusesBypassWrite holds a write from another site under the
+// bypass hook, on a Scoped POST row whose Allow passes every principal, to
+// the guard's 403 auth_forbidden before httpwire's Account-Expect check:
+// the row never runs, whether the write carries no credential, which
+// httpserver's gate does not check, or a valid session the hook replaces.
+func TestAdmitRefusesBypassWrite(t *testing.T) {
+	f := newFixture(t, setup{bypass: true, allowAll: true})
 	catalog, err := httpwire.NewCatalog(fleet.Specs())
 	if err != nil {
 		t.Fatal(err)
@@ -281,24 +326,20 @@ func TestAdmitBypassWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expect := range []bool{false, true} {
-		t.Run("Account-Expect "+strconv.FormatBool(expect), func(t *testing.T) {
-			ran = nil
+	for _, c := range bypassCredentials[:2] {
+		t.Run(c.name, func(t *testing.T) {
+			ran, f.audits = nil, nil
 			r := httptest.NewRequestWithContext(gated(t, api), http.MethodPost, "https://example.com/api/items/write", http.NoBody)
 			r.Header.Set("Sec-Fetch-Site", "cross-site")
 			r.Header.Set("Origin", "https://other.example")
-			if expect {
-				r.Header.Set("Account-Expect", strconv.Quote(hint))
-			}
+			c.apply(f, r)
 			rec := httptest.NewRecorder()
 			api.ServeHTTP(rec, r)
 			env, _ := httpwire.DecodeEnvelope(rec.Body.Bytes())
-			switch {
-			case !expect && (rec.Code != http.StatusConflict || env.Code != httpwire.CodeAccountMismatch || ran != nil):
-				t.Errorf("answered %d %s (ran %v), want 409 account_mismatch with the row not run", rec.Code, env.Code, ran != nil)
-			case expect && (ran == nil || ran.Credential() != "bypass:admin"):
-				t.Errorf("answered %d %s, want the row run as bypass:admin", rec.Code, env.Code)
+			if rec.Code != http.StatusForbidden || env.Code != fb || ran != nil {
+				t.Fatalf("answered %d %s (ran %v), want 403 auth_forbidden with the row not run", rec.Code, env.Code, ran != nil)
 			}
+			checkBypassRefused(t, f, rec, fb, 0)
 		})
 	}
 }
@@ -333,8 +374,8 @@ func TestAdmitRefusedKeyUnused(t *testing.T) {
 
 // TestAdmitHints holds each answer's Account-Hint to its account: one
 // 22-character base64url hint for every session of an account, another
-// for each other account and the bypass, the refused session's on its
-// refusal, and "" on a refusal that read no principal.
+// for each other account, the refused session's on its refusal, and "" on
+// a refusal that read no principal.
 func TestAdmitHints(t *testing.T) {
 	f := newFixture(t, setup{})
 	hint := func(t *testing.T, path, cred string) string {
@@ -342,9 +383,7 @@ func TestAdmitHints(t *testing.T) {
 		return f.hintOf(t, path, credentialNamed(cred))
 	}
 	admin, adminStale, user := hint(t, "/me", "admin"), hint(t, "/me", "admin stale"), hint(t, "/me", "user")
-	b := newFixture(t, setup{bypass: true})
-	bypass := b.hintOf(t, "/items", credentialNamed("none"))
-	for _, h := range []string{admin, user, bypass} {
+	for _, h := range []string{admin, user} {
 		if raw, err := base64.RawURLEncoding.DecodeString(h); err != nil || len(raw) != 16 || len(h) != 22 {
 			t.Errorf("hint %q is not 128 bits of unpadded base64url", h)
 		}
@@ -352,8 +391,8 @@ func TestAdmitHints(t *testing.T) {
 	switch {
 	case admin != adminStale:
 		t.Errorf("two sessions of alice name hints %q and %q", admin, adminStale)
-	case admin == user || bypass == admin || bypass == user:
-		t.Errorf("alice %q, bob %q and the bypass %q share a hint", admin, user, bypass)
+	case admin == user:
+		t.Errorf("alice and bob share the hint %q", admin)
 	}
 	for _, c := range []struct{ path, cred, want string }{
 		{"/feed", "admin", admin},            // the gate's class refusal
@@ -410,22 +449,18 @@ func auditOf(c errcode.Code) string {
 	return "gate.forbidden"
 }
 
-// TestAdmitAuditOnce holds the answer of every row to every credential
-// and to the bypass to at most one audit event, of the kind auditOf gives
-// it; a gate.forbidden event names the refused principal, and as its
-// reason full_sign_in for a RecentFullSignIn row's step-up refusal, as
-// access.RequireRecentFullAuth gives it, else the code without auth_.
+// TestAdmitAuditOnce holds the answer of every row to every credential to
+// at most one audit event, of the kind auditOf gives it; a gate.forbidden
+// event names the refused principal, and as its reason full_sign_in for a
+// RecentFullSignIn row's step-up refusal, as access.RequireRecentFullAuth
+// gives it, else the code without auth_. TestAdmitRefusesBypass holds the
+// bypass to the same.
 func TestAdmitAuditOnce(t *testing.T) {
-	f, b := newFixture(t, setup{}), newFixture(t, setup{bypass: true})
+	f := newFixture(t, setup{})
 	for _, rw := range rows {
-		for i, c := range append(slices.Clone(credentials), credential{name: "bypass"}) {
-			f, bypass, want := f, c.name == "bypass", bypassWant[rw.name]
-			if bypass {
-				f, c = b, credentialNamed("none")
-			} else {
-				want = tableWant[rw.name][i]
-			}
-			t.Run(rw.name+" as "+c.name+" bypass "+strconv.FormatBool(bypass), func(t *testing.T) {
+		for i, c := range credentials {
+			want := tableWant[rw.name][i]
+			t.Run(rw.name+" as "+c.name, func(t *testing.T) {
 				f.audits = nil
 				f.do(t, rw.path, c)
 				kind := auditOf(want)
@@ -443,7 +478,7 @@ func TestAdmitAuditOnce(t *testing.T) {
 				if want == ra && rw.access.RecentAuth == httpwire.RecentFullSignIn {
 					reason = "full_sign_in"
 				}
-				if kind == "gate.forbidden" && (e.Reason != reason || !f.names(&e, c.name, bypass)) {
+				if kind == "gate.forbidden" && (e.Reason != reason || !f.names(&e, c.name)) {
 					t.Errorf("answered %q with %+v, which does not name %s with its reason", want, e, c.name)
 				}
 			})
@@ -451,12 +486,9 @@ func TestAdmitAuditOnce(t *testing.T) {
 	}
 }
 
-// names reports whether e names the fixture principal of credential cred,
-// or the bypass when bypass is set.
-func (f *fixture) names(e *access.AuditEvent, cred string, bypass bool) bool {
+// names reports whether e names the fixture principal of credential cred.
+func (f *fixture) names(e *access.AuditEvent, cred string) bool {
 	switch id, isKey := f.keys[cred]; {
-	case bypass:
-		return e.Method == access.MethodBypass && e.UserID == 0
 	case cred == "agent":
 		return e.Method == "agent" && e.UserID == 900
 	case isKey:

@@ -24,12 +24,9 @@ Give `httpwire.NewCatalog` the set `fleet.Specs()` answers, then your own. It ho
 
 The guard makes no cross-origin check of its own, and neither does httpwire. Serve the API behind httpserver's `HTTPSGate`, and `HTTPGate` on a plain port. Build their `GateConfig.CredentialNames` from `table.CredentialNames()`, where `table` is the `*httpwire.Table` you pass to `httpwire.New`, and merge in your own names. For a table holding `fleet.SchemeSession`, that names the session cookie.
 
-The gate then checks each write that carries the cookie. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate covering those names passed, httpwire answers `internal_not_run`. A test marks its write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())`; `httpwiretest.AccessMatrix` marks its own requests that way.
+The gate then checks each write that carries a cookie those names list, and every write when they set `EveryWrite`, as httpwire's names do for a table with a `SchemeMutualTLS` or `SchemeAmbient` scheme. It passes the write with `Sec-Fetch-Site: same-origin` or, with none, an `Origin` among the origins of the gate's authorities, and refuses any other with 403 `cross_origin_refused`. For a write of such a table that no gate covering those names passed, httpwire answers `internal_not_run`. A test marks its write as gated with `httpserver.WithTestAuthorityCovering(ctx, host, table.CredentialNames())`; `httpwiretest.AccessMatrix` marks its own requests that way.
 
-Two kinds of write carry no session cookie, so the gate does not check them, where access's own gate checks every write on a row that takes a session:
-
-- An API key write gets no origin check. A browser never attaches a key by itself, so a page on another site cannot make it send one.
-- A write under `access.Config.Bypass` gets no origin check either, and the bypass admits every request as its admin. What stops a page on another site is httpwire's `Account-Expect` rule. A write by a session principal, the bypass included, must name its account in that header, or it is answered 409 `account_mismatch` before the handler runs. A page on another site cannot send the header without a CORS preflight, which your app does not answer. Keep `Config.Bypass` off on any instance that a browser which also visits other sites can reach.
+An API key write carries no session cookie, so the gate does not check it unless its names set `EveryWrite`, where access's own gate checks every write on a row that takes a session. A browser never attaches a key by itself, so a page on another site cannot make it send one.
 
 ## How a row is decided
 
@@ -47,7 +44,7 @@ Every row but a `Public` one also answers the refusals of a credential the `Auth
 
 On a row whose `RecentAuth` is `httpwire.RecentStepUp`, a session that has neither signed in nor stepped up within the recent sign-in window of [`account.Rules`](configuration.md#rules) is refused with 403 `auth_recent_auth_required`. On a `httpwire.RecentFullSignIn` row only a full sign-in counts, and the refusal carries the reason `full_sign_in`. A key is never asked for a recent sign-in.
 
-The bypass principal of `access.Config.Bypass` passes only where the gate's class table admits it. That is a row that takes a session and a key, where `Allow` passes it, and never a recent sign-in. A custom verifier's principal is refused, with the gate's own code where its class refuses it and with `auth_forbidden` elsewhere.
+A row admits only a session or a key. Any other principal is refused on every row but a `Public` one, whatever `Allow` passes for it, with the gate's own code where its class refuses it and with `auth_forbidden` elsewhere, and its refusal names no account hint. That covers a custom verifier's principal and the one `access.Config.Bypass` grants. The bypass answers before any verifier runs, so a valid cookie or key the request also carries does not help. A test of your table signs in, or uses the kit in [Testing your table](#testing-your-table).
 
 `guard.Codes` lists, for each row, the codes in this section that row can answer.
 
@@ -57,9 +54,8 @@ An admitted request runs as one httpwire principal:
 
 - A session is the credential `session:<session ID>` with an account hint shared by every session of the same account.
 - An API key is the credential `key:<key ID>`.
-- The bypass is the session credential `bypass:admin`, by the session scheme.
 
-A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint. A 503 `accounts_unavailable` from the guard's admission names none, even when the gate had found the session before its recent sign-in check failed, because httpwire answers it without looking the principal up. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
+A handler reads the access principal behind it with `fleet.Principal(ctx)`, which answers a copy the handler may change, and false on a `Public` row. A refusal of a session names that session's account hint, a 403 `auth_recent_auth_required` for a sign-in that is no longer recent included. A 503 `accounts_unavailable` from the guard's admission names none, even when the gate had found the session before its recent sign-in check failed, because the guard answers it as httpwire's `Unknown`, which carries no principal. The hint is derived from the account's user ID and is no secret, because it reaches only that account's own client.
 
 An admitted `Held` or `Stream` row runs under the request's own context, so it does not end when its credential is revoked. Until access/fleet carries a hold's context, the row's handler calls `Authenticator.Recheck` on the principal `fleet.Principal` answers at the stream's keepalive interval, and ends the stream when it answers an error, as rule 2.10 of the [security standard](app-security-standard.md) says.
 
@@ -67,7 +63,7 @@ An admitted `Held` or `Stream` row runs under the request's own context, so it d
 
 ## Person-only actions
 
-On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Four actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget` and `key_rotate`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those four. Any other principal, the bypass included, gets `person_required`.
+On a person-only row, httpwire asks the guard's `Person` about each action the row lists in `PersonActions`, before the handler runs. A session passes when it signed in or stepped up within the recent sign-in window. Four actions ask for a recent full sign-in, which a step-up by an authenticator-app code does not give: `sign_in_methods`, `trusted_proxies`, `secret_retarget` and `key_rotate`. A session refused there gets `auth_recent_auth_required`, with the reason `full_sign_in` for those four. Any other caller gets `person_required`.
 
 ## The audit
 
@@ -77,7 +73,7 @@ The guard records its refusals the way access's gate records its own, through `C
 - A refused principal is one `gate.forbidden` event, which names it. On a refusal by `Person`, its `Reason` is `person_required`, `recent_auth_required` or `full_sign_in`.
 - In the guard's admission, a request with no credential, a plain request, a request carrying more than one credential (`auth_mixed_credentials`: a session cookie beside a Bearer credential, or two `Authorization` lines) and a 503 record no event; your request log records each. So a recent sign-in check that fails in the guard's admission answers `accounts_unavailable` with no event and no `Account-Hint`, and the guard logs it; one that fails in `Person` keeps the admitted session's hint.
 
-The guard is also httpwire's `RefusalAuditor`. httpwire hands its `Refused` each 403 it sends after admission that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. [httpwire's binder guide](https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#refusals-the-guard-did-not-decide) says which answers it hands. Each is one `gate.forbidden` event. It names the admitted principal, or no principal on a `Public` row, and its `Reason` is the code without an `auth_` prefix. It records the code alone, never the refusal's reason or detail. Any other status, and a refusal before admission, records nothing there, so your request log records those.
+The guard is also httpwire's `RefusalAuditor`. httpwire hands its `Refused` the 403s it sends after admission that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. It hands no replay of a kept refusal, and no 403 that `Person` decided, which `Person` records itself. [httpwire's binder guide](https://github.com/cplieger/go/blob/dev/httpwire/docs/binder.md#refusals-the-guard-did-not-decide) says which answers it hands. Each 403 httpwire hands `Refused` is one `gate.forbidden` event, with the request the guard's `Admit` was given, headers included. It names the admitted principal, or no principal on a `Public` row whatever credential the request carried, and its `Reason` is the code without an `auth_` prefix. Its address is the client your `access.Config.ClientAddr` resolver gives. For an admitted principal, it is the address the gate resolved when it admitted the request, from a copy of that request with the method `GET` and the path `/` unless your middleware passed on the request `Authenticator.ResolveClient` returned. For no principal, it is resolved from the request `Admit` was given, or from the request httpwire handed `Refused` when no guard admitted it. A resolver that reads only the peer address and the headers gives the same client either way. It records the code alone, never the refusal's reason or detail. Any other status, and a refusal before admission, records nothing there, so your request log records those.
 
 ## Testing your table
 

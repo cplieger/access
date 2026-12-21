@@ -4,9 +4,17 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access/fleet refuses the development bypass
+
+This release of access/fleet requires httpwire v1.0.0-dev.85.
+
+The guard now refuses the principal `access.Config.Bypass` grants on every row but a `Public` one, as it refuses a custom verifier's principal. It used to admit that principal as the session `bypass:admin` on a row that takes a session and a key, where `Allow` passed it and the row asked no recent sign-in. Now the row answers with the gate's own code where its class refuses it, else 403 `auth_forbidden`, with no `Account-Hint`. When `Config.Audit` is set, it gets one `gate.forbidden` event naming the bypass. A valid cookie or key beside it does not help, since the hook answers before any verifier runs. A principal a custom verifier returns with `Method` set to `access.MethodBypass` is refused the same way; it was admitted as `bypass:admin` on the same rows. access's own gate and `accesshttp` still honour the hook.
+
+If a test or a development setup runs fleet rows with the hook on, unset `Config.Bypass` on the `access.Authenticator` of the account service the guard reads. Then sign in, or use `fleettest.Guard`, `fleettest.Credentials` and `fleettest.Expect` ([Testing your table](fleet.md#testing-your-table)).
+
 ## access/fleet records the refusals httpwire hands its guard
 
-The guard now records each 403 that httpwire sends after admission and that neither `Admit` nor `Person` returned: a handler's own refusal, a hold's, and the `person_required` that `httpwire.RequirePerson` answers an API key with. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](fleet.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
+The guard now records each 403 httpwire hands its `Refused`: one it sends after admission that neither `Admit` nor `Person` returned, such as a handler's own refusal, a hold's, or the `person_required` that `httpwire.RequirePerson` answers an API key with. httpwire hands no replay of a kept refusal. Each reaches `Config.Audit` once, as a `gate.forbidden` event ([The audit](fleet.md#the-audit)). If your app records those refusals through the same audit sink itself, remove that code, or each one is recorded twice.
 
 ## access/fleet answers access's codes and runs on the newer httpwire
 

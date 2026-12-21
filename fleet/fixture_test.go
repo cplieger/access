@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -31,23 +32,27 @@ const (
 )
 
 // agentHeader carries the custom verifier's credential: "ok" grants its
-// principal, which holds scope read.
+// principal, which holds scope read, and "bypass" one that names the
+// bypass's Method, which a custom verifier may return.
 const agentHeader = "X-Agent"
 
 type agentVerifier struct{}
 
 func (agentVerifier) Verify(_ context.Context, r *http.Request) (access.Principal, bool, error) {
-	if r.Header.Get(agentHeader) != "ok" {
-		return access.Principal{}, false, nil
+	switch r.Header.Get(agentHeader) {
+	case "ok":
+		return access.Principal{User: &access.User{ID: 900, Username: "agent", Role: access.RoleAdmin, Enabled: true}, Method: "agent", Scopes: []string{scopeRead}}, true, nil
+	case "bypass":
+		return access.Principal{User: &access.User{ID: 901, Username: "posing", Role: access.RoleAdmin, Enabled: true}, Method: access.MethodBypass, Scopes: []string{scopeRead}}, true, nil
 	}
-	return access.Principal{User: &access.User{ID: 900, Username: "agent", Role: access.RoleAdmin, Enabled: true}, Method: "agent", Scopes: []string{scopeRead}}, true, nil
+	return access.Principal{}, false, nil
 }
 
-// appAllow is the fixture app's Allow: a session or the bypass passes the
-// scopes its role grants, an admin's every scope and a user's read, and
-// any other principal the scopes it holds.
+// appAllow is the fixture app's Allow: a session passes the scopes its
+// role grants, an admin's every scope and a user's read, and any other
+// principal the scopes it holds.
 func appAllow(p access.Principal, scope string) bool {
-	if p.IsSession() || p.Method == access.MethodBypass {
+	if p.IsSession() {
 		return p.User.Role == access.RoleAdmin || scope == scopeRead
 	}
 	return p.HasScope(scope)
@@ -57,21 +62,19 @@ func appAllow(p access.Principal, scope string) bool {
 type setup struct {
 	rules         func() account.Rules
 	bypass        bool // the Authenticator's bypass hook answers true
+	allowAll      bool // Config.Allow passes every principal on every scope
 	defaultAllow  bool // Config.Allow is nil
 	defaultLogger bool // Config.Logger is nil
+	forwarded     bool // the client resolver takes X-Forwarded-For from any peer
 }
 
-// audited is one event Config.Audit received, with the request's method,
-// path and markKey value.
+// audited is one event Config.Audit received, with the request it was
+// handed and that request's method and path.
 type audited struct {
-	mark         any
+	req          *http.Request
 	method, path string
 	event        access.AuditEvent
 }
-
-// markKey marks a request's context before it is served, so an audit
-// record shows which request it was handed.
-type markKey struct{}
 
 // served is what a row's handler saw.
 type served struct {
@@ -129,13 +132,19 @@ func newFixture(t *testing.T, s setup) *fixture {
 	if s.bypass {
 		cfg.Bypass = func() bool { return true }
 	}
+	if s.forwarded {
+		cfg.ClientAddr = forwardedClient
+	}
 	var err error
 	if f.authn, err = access.New(f.store, cfg); err != nil {
 		t.Fatal(err)
 	}
 	f.accounts = newService(t, f.store, f.authn, s.rules, logger)
 	gcfg := fleet.Config{Accounts: f.accounts, Allow: appAllow, Audit: f.recordAudit, Logger: logger, Scopes: []string{scopeWrite, scopeRead, scopeAdmin}}
-	if s.defaultAllow {
+	switch {
+	case s.allowAll:
+		gcfg.Allow = func(access.Principal, string) bool { return true }
+	case s.defaultAllow:
 		gcfg.Allow = nil
 	}
 	if s.defaultLogger {
@@ -236,10 +245,30 @@ func (f *fixture) storedKey(t *testing.T, name string) *access.Key {
 	return k
 }
 
+// onlyRequestHeader names, as "<method> <path>", the one request
+// forwardedClient reads X-Forwarded-For from, so a test proves the
+// resolver was handed that request and no copy of it with another method
+// or path.
+const onlyRequestHeader = "X-Only-Request"
+
+// forwardedClient is a resolver for an app behind a trusted proxy, which
+// takes the client from X-Forwarded-For whatever the peer, from the request
+// onlyRequestHeader names when it is set.
+func forwardedClient(r *http.Request) access.ClientAddr {
+	ca := access.ClientAddr{Secure: r.TLS != nil}
+	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		ca.Peer = ap.Addr().Unmap()
+	}
+	if only := r.Header.Get(onlyRequestHeader); only == "" || only == r.Method+" "+r.URL.Path {
+		ca.Forwarded, _ = netip.ParseAddr(r.Header.Get("X-Forwarded-For"))
+	}
+	return ca
+}
+
 func (f *fixture) recordAudit(r *http.Request, e access.AuditEvent) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.audits = append(f.audits, audited{mark: r.Context().Value(markKey{}), method: r.Method, path: r.URL.Path, event: e})
+	f.audits = append(f.audits, audited{req: r, method: r.Method, path: r.URL.Path, event: e})
 }
 
 // credential is one way a request presents itself.
