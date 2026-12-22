@@ -29,8 +29,8 @@
   ],
   "sseFixture": "../internal/conformance",
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.tests.json",
-    "typecheck:tests": "tsc -p tsconfig.tests.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.test.json",
+    "typecheck:tests": "tsc -p tsconfig.test.json",
     "test": "vitest --run",
     "test:browser": "vitest --run --project browser",
     "lint:eslint": "eslint .",
