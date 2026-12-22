@@ -4,6 +4,10 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each dev release that changes the API has a section here, newest first. Pin one exact dev tag of the Go module and of `@cplieger/access`, and move to the next one after reading its section. [Migrating from auth v6](migration-v7.md) covers a service moving from `github.com/cplieger/auth/v6`.
 
+## access supports Linux only
+
+access and access/fleet support Linux only, by the maintainer's decision for every library. They had no code for another system, so nothing changes on Linux. A service that targets another operating system moves to Linux before it upgrades. The app security standard's rule 7.11 and its checklist line drop their Windows and Unix-like text.
+
 ## access/fleet refuses the development bypass
 
 This release of access/fleet requires httpwire v1.0.0-dev.85.
