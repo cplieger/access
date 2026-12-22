@@ -87,7 +87,7 @@ To see failed attempts, and bursts that lock nothing, set `accesshttp.Config.Aud
 
 ## App entries
 
-`Service.AppendLog(ctx, tx, account.AppEntry{...})` appends your app's own entry inside your own `Store.Update` callback, through that callback's `tx`, so the entry commits and rolls back with your change. Return its error from the callback.
+`Service.AppendLog(ctx, tx, account.AppEntry{...})` appends your app's own entry inside your own `Store.Update` callback, through that callback's `tx`, so the entry commits and rolls back with your change. Return its error from the callback. An entry that records no change, such as a connection test under the security standard's [rule 7.3](app-security-standard.md#secrets), takes a `Store.Update` of its own.
 
 - `Kind` is `<app>.<name>`: lowercase letters, digits and underscores, each segment starting with a letter, at least one dot and at most 64 bytes, such as `myapp.password_login_off`. No library kind has a dot, so an app entry never passes as one of the library's.
 - `Method` is optional: empty, or a lowercase token of at most 64 bytes that starts with a letter, one of the `auth` methods or your own.
