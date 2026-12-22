@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { fixture, index, isObject, validatorFor } from "./test-helpers/wire.js";
 import { parseLogActorView, parseLogClassView, parseLogEntryView } from "./wire.js";
@@ -80,8 +80,8 @@ describe.each(cases)("%s validator", (_type, validate, valid) => {
     expect(validate(valid)).toEqual(valid);
   });
 
-  it("never throws, and what it accepts it accepts again unchanged", () => {
-    fc.assert(
+  it("never throws, and what it accepts it accepts again unchanged", async () => {
+    await fc.assert(
       fc.property(fc.oneof(fc.jsonValue(), fc.constant(valid)), (v) => {
         const out = validate(v);
         if (out !== undefined) {
@@ -91,9 +91,9 @@ describe.each(cases)("%s validator", (_type, validate, valid) => {
     );
   });
 
-  it("refuses the fixture with any value swapped for another JSON kind", () => {
+  it("refuses the fixture with any value swapped for another JSON kind", async () => {
     const sites = leaves(valid);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...sites), fc.jsonValue(), (site, value) => {
         fc.pre(kind(value) !== kind(site.value));
         expect(validate(replace(valid, site.path, value))).toBeUndefined();
@@ -101,10 +101,10 @@ describe.each(cases)("%s validator", (_type, validate, valid) => {
     );
   });
 
-  it("refuses the fixture with an unknown key on any wire object", () => {
+  it("refuses the fixture with an unknown key on any wire object", async () => {
     const sites = strictObjects(valid);
     const key = fc.string({ minLength: 1 }).filter((k) => k !== "__proto__");
-    fc.assert(
+    await fc.assert(
       fc.property(fc.constantFrom(...sites), key, fc.jsonValue(), (path, k, value) => {
         const target = at(valid, path);
         fc.pre(isObject(target) && !Object.hasOwn(target, k));
