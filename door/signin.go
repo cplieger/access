@@ -30,26 +30,26 @@ type SignIn struct {
 	NewSecondFactor *Enrolled `json:"new_second_factor,omitempty"`
 }
 
-// Need is something the sign-in still asks for.
-type Need string
+// SignInNeed is something the sign-in still asks for.
+type SignInNeed string
 
 // What a sign-in can ask for: the fields of SignIn.
 const (
-	NeedNewPassword     Need = "new_password"
-	NeedSecondFactor    Need = "second_factor"
-	NeedPasskey         Need = "passkey"
-	NeedNewSecondFactor Need = "new_second_factor"
+	NeedNewPassword     SignInNeed = "new_password"
+	NeedSecondFactor    SignInNeed = "second_factor"
+	NeedPasskey         SignInNeed = "passkey"
+	NeedNewSecondFactor SignInNeed = "new_second_factor"
 )
 
 // Values lists what can be asked for.
-func (Need) Values() []string {
+func (SignInNeed) Values() []string {
 	return []string{string(NeedNewPassword), string(NeedSecondFactor), string(NeedPasskey), string(NeedNewSecondFactor)}
 }
 
-// Arrival is how far a sign-in came.
-type Arrival struct {
-	In     bool   `json:"in"`
-	Needed []Need `json:"needed"` // Send these too, with the rest again.
+// SignInAnswer is how far a sign-in came.
+type SignInAnswer struct {
+	In     bool         `json:"in"`
+	Needed []SignInNeed `json:"needed"` // Send these too, with the rest again.
 	// What to put into the authenticator app, when a new one is needed.
 	Enrolment *Enrolment `json:"enrolment,omitempty"`
 	// With a new authenticator app: the code to keep on paper. It is shown
@@ -67,9 +67,9 @@ type (
 	passwordNew struct{ Body PasswordNew }
 )
 
-func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
+func (d *Door) signIn(ctx context.Context, in signIn) (SignInAnswer, error) {
 	if api.Unencrypted(api.Request(ctx)) {
-		return Arrival{}, api.Refuse(TooStrongForHTTP, "People sign in over HTTPS only.")
+		return SignInAnswer{}, api.Refuse(TooStrongForHTTP, "People sign in over HTTPS only.")
 	}
 	if b := in.Body; b.Name == "" || b.Password == "" {
 		if b.Passkey != nil && b.Name == "" && b.Password == "" {
@@ -79,7 +79,7 @@ func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
 		if b.Name == "" {
 			path = "name"
 		}
-		return Arrival{}, field(path, "required")
+		return SignInAnswer{}, field(path, "required")
 	}
 	name, err := access.NormalizeUsername(in.Body.Name)
 	if err != nil {
@@ -92,7 +92,7 @@ func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
 			return err
 		})
 		if err != nil {
-			return Arrival{}, err
+			return SignInAnswer{}, err
 		}
 		if valid {
 			return d.signInByCode(ctx, name, digest, in.Body)
@@ -101,9 +101,9 @@ func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
 	return d.signInByPassword(ctx, name, in.Body)
 }
 
-func (d *Door) signInByPasskey(ctx context.Context, in SignIn) (Arrival, error) {
+func (d *Door) signInByPasskey(ctx context.Context, in SignIn) (SignInAnswer, error) {
 	if in.NewPassword != "" || in.SecondFactor != "" || in.NewSecondFactor != nil {
-		return Arrival{}, field("passkey", "stands_alone")
+		return SignInAnswer{}, field("passkey", "stands_alone")
 	}
 	return d.arrive(ctx, "signed_in.passkey", in, func(c *change) (*proof, error) {
 		id, p, err := d.prove(ctx, c, *in.Passkey)
@@ -125,17 +125,17 @@ func (d *Door) codeFor(tx *bolttable.ReadTx, digest onetime.Digest, name string,
 	return c, c.Person, p, ok, err
 }
 
-func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Digest, in SignIn) (Arrival, error) {
+func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Digest, in SignIn) (SignInAnswer, error) {
 	if in.SecondFactor != "" {
 		if err := d.tryCode(ctx, digest); err != nil {
-			return Arrival{}, err
+			return SignInAnswer{}, err
 		}
 	}
 	var hash access.Hash
 	if in.NewPassword != "" {
 		var err error
 		if hash, err = d.hashNew(ctx, in.NewPassword, name, "new_password"); err != nil {
-			return Arrival{}, err
+			return SignInAnswer{}, err
 		}
 	}
 	a, err := d.arrive(ctx, "signed_in.code", in, func(c *change) (*proof, error) {
@@ -166,18 +166,18 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 	return a, err
 }
 
-func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Arrival, error) {
+func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (SignInAnswer, error) {
 	permit, err := d.hasher.ReserveAnonymous(ctx)
 	if errors.Is(err, access.ErrHashBusy) {
-		return Arrival{}, busy()
+		return SignInAnswer{}, busy()
 	}
 	if err != nil {
-		return Arrival{}, err
+		return SignInAnswer{}, err
 	}
 	defer permit.Release()
 	stored, this, err := d.try(ctx, name)
 	if err != nil {
-		return Arrival{}, err
+		return SignInAnswer{}, err
 	}
 	hash := d.nobody
 	if stored != "" {
@@ -185,10 +185,10 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 	}
 	right, _, err := permit.Verify(in.Password, hash)
 	if err != nil {
-		return Arrival{}, err
+		return SignInAnswer{}, err
 	}
 	if !right || stored == "" {
-		return Arrival{}, api.Refuse(WrongSignIn, "")
+		return SignInAnswer{}, api.Refuse(WrongSignIn, "")
 	}
 	a, err := d.arrive(ctx, "signed_in.password", in, func(c *change) (*proof, error) {
 		id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
@@ -213,7 +213,7 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 type proof struct {
 	person
 	id      int64
-	needed  []Need
+	needed  []SignInNeed
 	changed bool // their sign-in changed, so what was open ends
 	whole   bool // no second factor is needed beside what they showed
 	service bool // the login service says who they are
@@ -221,7 +221,7 @@ type proof struct {
 	again        bool
 	proved       time.Time
 	dropPasskeys bool
-	Arrival
+	SignInAnswer
 }
 
 // errStill ends the save of a sign-in that needs more: nothing is kept.
@@ -231,7 +231,7 @@ var errStill = errors.New("door: the sign-in needs more")
 // decide on what is stored now, asks for the second factor, ends the session
 // this browser had, and begins the new one. When something is still needed it
 // keeps nothing.
-func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*change) (*proof, error)) (Arrival, error) {
+func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*change) (*proof, error)) (SignInAnswer, error) {
 	token, hash := access.GenerateSessionToken()
 	var pr *proof
 	err := d.change(ctx, func(c *change) (err error) {
@@ -299,12 +299,12 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		return errors.Join(d.remember(ctx, pr.id, &pr.person, c.now), api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))))
 	})
 	if errors.Is(err, errStill) {
-		return Arrival{Needed: pr.needed, Enrolment: pr.Enrolment}, nil
+		return SignInAnswer{Needed: pr.needed, Enrolment: pr.Enrolment}, nil
 	}
 	if err != nil {
-		return Arrival{}, err
+		return SignInAnswer{}, err
 	}
-	return Arrival{In: true, Needed: []Need{}, RecoveryCode: pr.RecoveryCode}, nil
+	return SignInAnswer{In: true, Needed: []SignInNeed{}, RecoveryCode: pr.RecoveryCode}, nil
 }
 
 func busy() error {

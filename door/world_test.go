@@ -129,7 +129,7 @@ type answer struct {
 	Code   string `json:"code"`
 	Fields []struct{ Path, Code string }
 	Detail map[string]any
-	door.Arrival
+	door.SignInAnswer
 	raw             []byte
 	cookie, browser string
 	flow, to        string // the login service's cookie, and where a redirect leads
@@ -247,9 +247,9 @@ func (w *world) signIn(v visitor, name, pass, fresh string) *answer {
 	}
 	a := w.call(v, "POST", "/api/sign-in", b)
 	switch {
-	case slices.Equal(a.Needed, []door.Need{door.NeedSecondFactor}):
+	case slices.Equal(a.Needed, []door.SignInNeed{door.NeedSecondFactor}):
 		b["second_factor"] = w.code(strings.ToLower(name))
-	case slices.Equal(a.Needed, []door.Need{door.NeedNewSecondFactor}):
+	case slices.Equal(a.Needed, []door.SignInNeed{door.NeedNewSecondFactor}):
 		b["new_second_factor"] = w.enrol(name, a.Enrolment)
 	default:
 		return a
@@ -306,7 +306,7 @@ func (w *world) key(by visitor, name string, holds, grave []string, more ...any)
 	for i := 0; i+1 < len(more); i += 2 {
 		b[more[i].(string)] = more[i+1]
 	}
-	var made door.KeyMade
+	var made door.APIKeyMade
 	w.call(by, "POST", "/api/keys", b).ok(&made)
 	return visitor{key: made.Secret}, made.Key.ID
 }

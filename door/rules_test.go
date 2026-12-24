@@ -66,7 +66,7 @@ func TestACodeWorksOnceForItsPersonAndADay(t *testing.T) {
 	code := add("bob")
 	w.signIn(visitor{}, "ann", code, "somebody else's new password").no("wrong_sign_in")
 	a := w.signIn(visitor{}, "bob", code, "").ok(nil)
-	if a.In || !slices.Equal(a.Needed, []door.Need{door.NeedNewPassword, door.NeedNewSecondFactor}) {
+	if a.In || !slices.Equal(a.Needed, []door.SignInNeed{door.NeedNewPassword, door.NeedNewSecondFactor}) {
 		t.Fatalf("a code alone: %+v", a)
 	}
 	w.signIn(visitor{}, "bob", code, "short").no("new_password:too_short")
@@ -234,6 +234,7 @@ func TestOnlyOnesOwnSecondSignInOpensOnesSignIn(t *testing.T) {
 		return w.call(v, "PUT", "/api/me/password", obj{"password": password("somebody new")})
 	}
 	v := visitor{cookie: w.signIn(bob, "ann", password("ann"), "").ok(nil).cookie}
+	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed") // one browser, one session
 	change(v).no("fresh_sign_in_needed")
 	v.cookie = w.signIn(v, "ann", password("ann"), "").ok(nil).cookie
 	w.later(10 * time.Minute)
@@ -310,7 +311,7 @@ func TestKeysOfKeys(t *testing.T) {
 	var made door.CodeMade
 	w.call(top, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
 
-	var l api.List[door.Key]
+	var l api.List[door.APIKey]
 	w.call(mid, "GET", "/api/me/keys", nil).ok(&l)
 	if len(l.Items) != 2 {
 		t.Errorf("a key sees %d keys, want itself and the one it made", len(l.Items))
@@ -323,7 +324,7 @@ func TestKeysOfKeys(t *testing.T) {
 	w.call(low, "DELETE", "/api/me/keys/"+itoa(topID), nil).no("no_such_key")
 	w.call(top, "DELETE", "/api/me/keys/"+itoa(asideID), nil).no("no_such_key")
 
-	var gone door.KeyEnd
+	var gone door.APIKeyEnd
 	w.call(ann, "DELETE", "/api/me/keys/"+itoa(topID), nil).ok(&gone)
 	if len(gone.Keys) != 3 || !slices.Contains(gone.Keys, lowID) || !slices.Equal(gone.People, []int64{made.Person}) {
 		t.Errorf("went with the key: %+v", gone)
@@ -341,7 +342,7 @@ func TestNothingOfARemovedPersonStays(t *testing.T) {
 	k, _ := w.key(bob, "k", words("titles.read"), nil)
 	w.call(ann, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
 	w.call(k, "GET", "/api/titles", nil).no("sign_in_needed")
-	var l api.List[door.Key]
+	var l api.List[door.APIKey]
 	w.call(ann, "GET", "/api/keys", nil).ok(&l)
 	if len(l.Items) != 0 {
 		t.Errorf("keys left: %+v", l.Items)

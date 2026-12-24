@@ -67,8 +67,8 @@ func (d *Door) sayAsleep(ctx context.Context) error {
 	return err
 }
 
-// Woken is how many were woken.
-type Woken struct {
+// PeopleWoken is how many were woken.
+type PeopleWoken struct {
 	People int `json:"people"`
 	Keys   int `json:"keys"`
 }
@@ -117,7 +117,7 @@ func (d *Door) keysRouse(ctx context.Context, in keyRef) (api.None, error) {
 
 // rouseAll wakes everybody and every key. Only an admin may: some of them
 // may hold more than anybody else does.
-func (d *Door) rouseAll(ctx context.Context, _ none) (out Woken, err error) {
+func (d *Door) rouseAll(ctx context.Context, _ none) (out PeopleWoken, err error) {
 	err = d.save(ctx, rights.PeopleAdmins, func(c *change) error {
 		if err := c.MayGivePerson(rights.Grant{Admin: true}); err != nil {
 			return refused(err, "")

@@ -191,9 +191,9 @@ func TestOnlyTheLoginService(t *testing.T) {
 	w.signIn(visitor{}, "bob", password("bob"), "").no("use_login_service")
 	w.call(bob, "GET", "/api/titles", nil).ok(nil) // who is in stays in
 	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
-	var ways door.Ways
+	var ways door.SignInWays
 	w.call(visitor{}, "GET", "/api/sign-in", nil).ok(&ways)
-	if ways != (door.Ways{SetUp: true, Passkeys: true, Service: "Our login", ServiceOnly: true}) {
+	if ways != (door.SignInWays{SetUp: true, Passkeys: true, Service: "Our login", ServiceOnly: true}) {
 		t.Errorf("ways: %+v", ways)
 	}
 }

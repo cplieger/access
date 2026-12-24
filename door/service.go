@@ -104,8 +104,8 @@ func (i identity) key() [][]byte {
 	return one([]byte(strconv.Itoa(len(i.Issuer)) + ":" + i.Issuer + i.Subject))
 }
 
-// Ways are the ways to sign in, for a page to show.
-type Ways struct {
+// SignInWays are the ways to sign in, for a page to show.
+type SignInWays struct {
 	SetUp    bool `json:"set_up"`   // Somebody has an account.
 	Passkeys bool `json:"passkeys"` // They work at the address the page was opened under.
 	// The login service's name; left out when there is none.
@@ -137,8 +137,8 @@ type (
 	serviceReturn struct{ Query api.AnyQuery }
 )
 
-func (d *Door) ways(ctx context.Context, _ none) (Ways, error) {
-	var w Ways
+func (d *Door) ways(ctx context.Context, _ none) (SignInWays, error) {
+	var w SignInWays
 	_, w.Passkeys = d.site(ctx)
 	if s := d.service.Load(); s != nil {
 		w.Service, w.ServiceOnly = s.Name, s.Only

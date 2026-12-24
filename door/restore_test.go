@@ -65,9 +65,9 @@ func TestWakingKeepsToTheRights(t *testing.T) {
 	w.call(mia, "POST", "/api/people/"+itoa(annID)+"/wake", nil).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/keys/"+itoa(keyID)+"/wake", nil).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/people/wake", nil).no("more_than_you_hold")
-	var n door.Woken
+	var n door.PeopleWoken
 	w.call(server, "POST", "/api/people/wake", nil).ok(&n)
-	if n != (door.Woken{People: 1, Keys: 1}) {
+	if n != (door.PeopleWoken{People: 1, Keys: 1}) {
 		t.Errorf("woken: %+v", n)
 	}
 	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)

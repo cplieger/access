@@ -17,7 +17,7 @@ func (w *world) step(b obj) *answer {
 	return w.call(visitor{}, "POST", "/api/sign-in", b)
 }
 
-func needs(t *testing.T, a *answer, want ...door.Need) {
+func needs(t *testing.T, a *answer, want ...door.SignInNeed) {
 	t.Helper()
 	a.ok(nil)
 	if a.In || a.cookie != "" || !slices.Equal(a.Needed, want) {

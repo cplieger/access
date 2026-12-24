@@ -201,7 +201,7 @@ func TestOpenPagesHearOfPeopleAndKeys(t *testing.T) {
 
 func (w *world) keyID(v visitor, name string) int64 {
 	w.t.Helper()
-	var l api.List[door.Key]
+	var l api.List[door.APIKey]
 	w.call(v, "GET", "/api/keys", nil).ok(&l)
 	for _, k := range l.Items {
 		if k.Name == name {

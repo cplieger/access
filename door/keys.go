@@ -13,9 +13,9 @@ import (
 	"github.com/cplieger/go/api"
 )
 
-// Key is an API key, without its secret. It can do what stands on its list
+// APIKey is an API key, without its secret. It can do what stands on its list
 // and its person may do.
-type Key struct {
+type APIKey struct {
 	ID     int64    `json:"id"`
 	Person int64    `json:"person"` // Whose key it is.
 	Name   string   `json:"name"`
@@ -34,9 +34,9 @@ type Key struct {
 	MadeByKey int64 `json:"made_by_key,omitempty"`
 }
 
-// NewKey is a key to be made. Its rights never change: to do more, it needs
+// NewAPIKey is a key to be made. Its rights never change: to do more, it needs
 // another key.
-type NewKey struct {
+type NewAPIKey struct {
 	Name  string   `json:"name" min:"1" max:"64"`
 	Holds []string `json:"holds,omitempty" max:"200"` // Ordinary permissions.
 	Grave []string `json:"grave,omitempty" max:"200"` // Grave permissions. A person confirms them by a fresh sign-in.
@@ -46,29 +46,29 @@ type NewKey struct {
 	Person int64 `json:"person,omitempty"`
 }
 
-// KeyMade is a new key with its secret, which is shown this once.
-type KeyMade struct {
+// APIKeyMade is a new key with its secret, which is shown this once.
+type APIKeyMade struct {
 	Secret string `json:"secret"` // Send it as Authorization: Bearer.
-	Key    Key    `json:"key"`
+	Key    APIKey `json:"key"`
 }
 
-// KeyEnd is what went with a key.
-type KeyEnd struct {
+// APIKeyEnd is what went with a key.
+type APIKeyEnd struct {
 	Keys []int64 `json:"keys"` // It and every key that came from it.
 	// The people these keys had added. They stay.
 	People []int64 `json:"people"`
 }
 
 type (
-	keyNew struct{ Body NewKey }
+	keyNew struct{ Body NewAPIKey }
 	keyRef struct {
 		ID int64 `path:"id" min:"1"`
 	}
 	keyPage struct{ api.Page }
 )
 
-func shownKey(id int64, k *key) Key {
-	out := Key{ID: id, Person: k.Person, Name: k.Name, Hint: k.Hint, Asleep: k.Asleep, From: k.From, Made: k.Made, Holds: append([]string{}, k.Grant.Names...), Grave: append([]string{}, k.Grant.Grave...)}
+func shownKey(id int64, k *key) APIKey {
+	out := APIKey{ID: id, Person: k.Person, Name: k.Name, Hint: k.Hint, Asleep: k.Asleep, From: k.From, Made: k.Made, Holds: append([]string{}, k.Grant.Names...), Grave: append([]string{}, k.Grant.Grave...)}
 	if !k.Ends.IsZero() {
 		out.Ends = &k.Ends
 	}
@@ -90,8 +90,8 @@ func (s *standing) own(id int64, k *key) bool {
 	return s.id != 0 && k.Person == s.id
 }
 
-func (d *Door) listKeys(ctx context.Context, need string, p api.Page, show func(*standing, int64, *key) bool) (api.List[Key], error) {
-	all := []Key{}
+func (d *Door) listKeys(ctx context.Context, need string, p api.Page, show func(*standing, int64, *key) bool) (api.List[APIKey], error) {
+	all := []APIKey{}
 	err := d.read(ctx, need, func(tx *bolttable.ReadTx, s *standing) error {
 		return keys.Scan(tx, bolttable.Range{}, func(id int64, k *key) (bool, error) {
 			if show(s, id, k) {
@@ -100,18 +100,18 @@ func (d *Door) listKeys(ctx context.Context, need string, p api.Page, show func(
 			return true, nil
 		})
 	})
-	return page(p, all, func(k Key) string { return fmt.Sprintf("%016x", k.ID) }), err
+	return page(p, all, func(k APIKey) string { return fmt.Sprintf("%016x", k.ID) }), err
 }
 
-func (d *Door) keysList(ctx context.Context, in keyPage) (api.List[Key], error) {
+func (d *Door) keysList(ctx context.Context, in keyPage) (api.List[APIKey], error) {
 	return d.listKeys(ctx, rights.KeysManage, in.Page, func(*standing, int64, *key) bool { return true })
 }
 
-func (d *Door) keysOwn(ctx context.Context, in keyPage) (api.List[Key], error) {
+func (d *Door) keysOwn(ctx context.Context, in keyPage) (api.List[APIKey], error) {
 	return d.listKeys(ctx, api.SignedIn, in.Page, (*standing).own)
 }
 
-func (d *Door) keysMake(ctx context.Context, in keyNew) (made KeyMade, err error) {
+func (d *Door) keysMake(ctx context.Context, in keyNew) (made APIKeyMade, err error) {
 	name, err := access.NormalizeDisplayName(in.Body.Name, maxShown)
 	if err != nil {
 		return made, field("name", "invalid")
@@ -176,13 +176,13 @@ func (d *Door) keysMake(ctx context.Context, in keyNew) (made KeyMade, err error
 		} else if err != nil {
 			return err
 		}
-		made = KeyMade{Secret: secret.Plaintext.Reveal(), Key: shownKey(id, &row)}
+		made = APIKeyMade{Secret: secret.Plaintext.Reveal(), Key: shownKey(id, &row)}
 		return c.note("key.made", entry{Person: row.Person, Key: id, Name: name})
 	})
 	return made, err
 }
 
-func (d *Door) keysWithdraw(ctx context.Context, in keyRef) (KeyEnd, error) {
+func (d *Door) keysWithdraw(ctx context.Context, in keyRef) (APIKeyEnd, error) {
 	return d.withdraw(ctx, rights.KeysManage, in.ID, func(c *change, k *key) error {
 		owner, err := c.somebody(k.Person)
 		if err != nil {
@@ -192,7 +192,7 @@ func (d *Door) keysWithdraw(ctx context.Context, in keyRef) (KeyEnd, error) {
 	})
 }
 
-func (d *Door) keysWithdrawOwn(ctx context.Context, in keyRef) (KeyEnd, error) {
+func (d *Door) keysWithdrawOwn(ctx context.Context, in keyRef) (APIKeyEnd, error) {
 	return d.withdraw(ctx, api.SignedIn, in.ID, func(c *change, k *key) error {
 		if !c.own(in.ID, k) {
 			return api.Refuse(NoKey, "")
@@ -201,7 +201,7 @@ func (d *Door) keysWithdrawOwn(ctx context.Context, in keyRef) (KeyEnd, error) {
 	})
 }
 
-func (d *Door) withdraw(ctx context.Context, need string, id int64, allowed func(*change, *key) error) (gone KeyEnd, err error) {
+func (d *Door) withdraw(ctx context.Context, need string, id int64, allowed func(*change, *key) error) (gone APIKeyEnd, err error) {
 	err = d.save(ctx, need, func(c *change) error {
 		k, found, err := keys.Get(c.tx.Read(), id)
 		if err != nil {
@@ -217,7 +217,7 @@ func (d *Door) withdraw(ctx context.Context, need string, id int64, allowed func
 		if err != nil {
 			return err
 		}
-		gone = KeyEnd{Keys: append([]int64{id}, below...), People: []int64{}}
+		gone = APIKeyEnd{Keys: append([]int64{id}, below...), People: []int64{}}
 		for _, x := range gone.Keys {
 			if _, err := keys.Delete(c.tx, x); err != nil {
 				return err
