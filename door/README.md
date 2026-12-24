@@ -73,7 +73,7 @@ myapp call keys.make '{"name": "agent", "person": <number of ann>, "holds": ["ti
 
 ## How long somebody stays signed in
 
-Half an hour after they last did something, twelve hours on networks an admin names (`networks`, such as `192.168.1.0/24` or the range of a VPN), and a week in any case. All three are settings. Whoever goes from a named network to another place gets the shorter time at once.
+Half an hour after they last did something, twelve hours on networks an admin names (`networks`, such as `192.168.1.0/24` or the range of a VPN), and a week in any case. All three are settings. Whoever goes from a named network to another place gets the shorter time at once. If the app cannot tell where people come from, the shorter time holds for all of them, and its log says so: name the proxy in front of it.
 
 **Your app says what counts as doing something.** No call counts by itself, because a page also sends some that nobody caused. There is one signal, and two ways to give it:
 

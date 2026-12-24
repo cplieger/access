@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,6 +95,33 @@ func TestNamedNetworks(t *testing.T) {
 	w.call(ann, "POST", "/api/me/alive", nil).ok(nil) // last used away from home: the shorter time, also when back
 	w.later(30 * time.Minute)
 	home("GET", "/api/me", nil).no("sign_in_needed")
+}
+
+// An app behind a proxy it was not told about sees no addresses. The shorter
+// time is right then, and the log says once why.
+func TestTheLogSaysThatAddressesAreHidden(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	said := func() int { return strings.Count(w.logged.String(), "cannot tell where a request comes from") }
+	w.me(ann)
+	if said() != 0 {
+		t.Error("said although no network is named")
+	}
+	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{"192.168.1.0/24"} }).ok(nil)
+	w.from = "10.0.0.1"
+	w.me(ann)
+	if said() != 0 {
+		t.Error("said although the address is known")
+	}
+	w.from = ""
+	w.me(ann)
+	w.me(ann)
+	if said() != 1 {
+		t.Errorf("said %d times", said())
+	}
+	if r := w.rules(ann); r.Here != "" {
+		t.Errorf("here is %q", r.Here)
+	}
 }
 
 // Whoever leaves a named network has the shorter time from their next call

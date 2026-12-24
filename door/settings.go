@@ -3,10 +3,12 @@ package door
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"reflect"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access/rights"
@@ -97,6 +99,7 @@ type rules struct {
 	// service is nil when there is none, and when the one in the settings
 	// cannot be used. The rule that it is the only way holds all the same.
 	service *service
+	blind   atomic.Bool // the log says already that addresses cannot be told
 }
 
 func (r *rules) onlyService() bool { return r.Service.On && r.Service.Only }
@@ -143,6 +146,14 @@ func (r *rules) near(at netip.Addr) bool {
 	return at.IsValid() && slices.ContainsFunc(r.networks, func(p netip.Prefix) bool { return p.Contains(at.Unmap()) })
 }
 
+// sayBlind writes into the log, once for each state of the settings, why
+// people on a named network are signed out after the shorter time.
+func (r *rules) sayBlind(log *slog.Logger, at netip.Addr) {
+	if !at.IsValid() && len(r.networks) > 0 && r.blind.CompareAndSwap(false, true) {
+		log.Warn("networks are named where people stay signed in for longer, but this app cannot tell where a request comes from, so the shorter time holds; name the proxy in front of it, or let the container network pass addresses on")
+	}
+}
+
 // ends is when a session is over for somebody at an address, if nobody does
 // anything more. The longer time counts only when they are on a named network
 // and were on one when they last did something.
@@ -169,7 +180,9 @@ type SignInRulesRead struct {
 	SignInRules
 	Version string `json:"tag"` // Send it as If-Match with a save.
 	// The network this request comes from, to add it; left out when it
-	// cannot be told.
+	// cannot be told. Then the shorter time holds for everybody who comes
+	// this way: say so beside the networks. Mostly a proxy is not named in
+	// the app's settings, or a container network hides who calls.
 	Here string `json:"here,omitempty"`
 	// Named networks that are not private: everybody there counts, and a
 	// provider may give the range to somebody else.

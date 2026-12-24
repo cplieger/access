@@ -229,7 +229,9 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 			return nil, err
 		}
 	case c.session != 0:
-		if err := s.readSession(r, d.rules.Load(), now); err != nil {
+		rules := d.rules.Load()
+		rules.sayBlind(d.log, s.at)
+		if err := s.readSession(r, rules, now); err != nil {
 			return nil, err
 		}
 	default:
