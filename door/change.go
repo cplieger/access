@@ -58,7 +58,11 @@ type change struct {
 	noted []entry // written to the log in this save
 	over  []int64 // sessions, keys and people whose connections end after the save
 	aged  []int64 // the same, of what ran out of time: nobody ended it
+	out   []signedOut
 }
+
+// signedOut is a person signed out everywhere, except in one session.
+type signedOut struct{ person, except int64 }
 
 // save is the one way a call changes something: it reads the caller anew,
 // asks again for need, runs fn, and refuses the whole when it would leave no
@@ -127,6 +131,11 @@ func (d *Door) tell(c *change) {
 	if d.ended != nil && len(c.over) > 0 {
 		d.ended(c.over)
 	}
+	for _, o := range c.out {
+		if d.out != nil {
+			d.out(o.person, o.except)
+		}
+	}
 }
 
 type admins struct{ any, joined int }
@@ -184,6 +193,7 @@ func (c *change) somebody(id int64) (person, error) {
 
 // signOut ends every session of a person, except one.
 func (c *change) signOut(id, except int64) error {
+	c.out = append(c.out, signedOut{id, except})
 	open, err := under(c.tx.Read(), sessionsByPerson, number(id))
 	if err != nil {
 		return err

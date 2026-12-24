@@ -65,6 +65,13 @@ type Options struct {
 	// were signed out, withdrawn, removed or may do something else now, by
 	// their numbers. What only ran out of time is left out. It must be quick.
 	Ended func(numbers []int64)
+	// SignedOut, when set, hears after each save that signed a person out
+	// everywhere, also when no session was open any more: by hand, or because
+	// their sign-in changed, or they were switched off or removed. except is
+	// the session that stays, 0 for none. An app that sends messages to a
+	// phone forgets every device of theirs but that one: a lost phone has
+	// often no session left that Ended could name. It must be quick.
+	SignedOut func(person, except int64)
 	// Changes, when set, tells open pages that people or keys changed: the
 	// kinds people and keys.
 	Changes *api.Changes
@@ -87,6 +94,7 @@ type Door struct {
 	prefix string // of every key
 	log    *slog.Logger
 	ended  func([]int64)
+	out    func(person, except int64)
 	// people and keys are the kinds of change, nil without Options.Changes.
 	people, keys *api.Kind
 	now          func() time.Time
@@ -114,7 +122,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 		return nil, err
 	}
 	d := &Door{
-		list: list, log: o.Log, ended: o.Ended, now: o.Now, prefix: o.App + "_", tidied: make(chan struct{}),
+		list: list, log: o.Log, ended: o.Ended, out: o.SignedOut, now: o.Now, prefix: o.App + "_", tidied: make(chan struct{}),
 		cookie: access.CookieConfig{Name: o.App, SameSite: http.SameSiteLaxMode},
 	}
 	if d.log == nil {

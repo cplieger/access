@@ -39,8 +39,9 @@ type world struct {
 	started chan struct{} // titles.watch runs
 	typed   chan struct{} // makes titles.watch count as use, when typing
 	typing  bool
-	ended   []int64 // what the app heard of last
-	asker   int64   // who called titles.list last
+	ended   []int64    // what the app heard of last
+	out     [][2]int64 // who was signed out everywhere, and the session that stayed
+	asker   int64      // who called titles.list last
 	logged  syncBuffer
 	http    *http.Client // reaches the login service
 	midway  func()       // runs once, while the login service is asked who somebody is
@@ -70,7 +71,7 @@ func (w *world) open() {
 	quiet := slog.New(slog.NewTextHandler(&w.logged, nil))
 	changes := api.NewChanges("1.0")
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
+		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) }, SignedOut: func(person, except int64) { w.out = append(w.out, [2]int64{person, except}) },
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles.", Grave: w.grown},

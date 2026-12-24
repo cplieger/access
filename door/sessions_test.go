@@ -128,6 +128,50 @@ func TestTheAppHearsWhoLostSomething(t *testing.T) {
 	}
 }
 
+// The app hears of everybody who was signed out everywhere, also when their
+// last session ran out long ago, as on a lost phone.
+func TestTheAppHearsWhoIsSignedOutEverywhere(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	_, bobID := w.add(ann, "bob", "titles.read")
+	w.later(8 * 24 * time.Hour)
+	if err := door.Tidy(w.d); err != nil {
+		t.Fatal(err)
+	}
+	ann = w.again(visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}, "ann")
+	hears := func(what string, want ...[2]int64) {
+		t.Helper()
+		if !slices.Equal(w.out, want) {
+			t.Errorf("%s: heard %v, want %v", what, w.out, want)
+		}
+		w.out = nil
+	}
+	w.out = nil
+	bob := "/api/people/" + itoa(bobID)
+	here := w.sessions(ann)[0].ID
+	w.call(ann, "POST", bob+"/sign-out", nil).ok(nil)
+	hears("signed out by an admin", [2]int64{bobID, 0})
+	w.save(ann, bobID, func(p *personEdit) { p.Shown = "Bobby" }).ok(nil)
+	hears("another name")
+	w.save(ann, bobID, func(p *personEdit) { p.Off = true }).ok(nil)
+	hears("switched off", [2]int64{bobID, 0})
+	w.call(ann, "DELETE", bob, nil).ok(nil)
+	hears("removed", [2]int64{bobID, 0})
+	w.call(ann, "DELETE", "/api/me/sessions", nil).ok(nil)
+	hears("all others ended", [2]int64{annID, here})
+	w.call(ann, "PUT", "/api/me/password", obj{"password": password("ann two")}).ok(nil)
+	hears("another password", [2]int64{annID, here})
+	w.call(ann, "PUT", "/api/me/password", obj{"password": "short"}).no("password:too_short")
+	hears("a refused change")
+	var made door.CodeMade
+	w.call(server, "POST", "/api/people/"+itoa(annID)+"/code", obj{}).ok(&made)
+	hears("a code that nobody used yet")
+	ann.cookie = w.signIn(visitor{}, "ann", made.Code, password("ann")).ok(nil).cookie
+	hears("a code used", [2]int64{annID, 0})
+	w.call(ann, "POST", "/api/sign-out", nil).ok(nil)
+	hears("signed out here alone")
+}
+
 func TestHolders(t *testing.T) {
 	w := newWorld(t)
 	ann, annID := w.first()
