@@ -151,7 +151,7 @@ func TestUseInsideAConnection(t *testing.T) {
 	w.typing = true
 	w.endsWatch(ann, func() {
 		for range 3 {
-			w.later(20 * time.Hour)
+			w.later(29 * time.Minute)
 			w.typed <- struct{}{}
 			<-w.started
 			if err := door.Tidy(w.d); err != nil {
@@ -159,7 +159,7 @@ func TestUseInsideAConnection(t *testing.T) {
 			}
 		}
 		w.call(ann, "GET", "/api/me", nil).ok(nil)
-		w.later(24 * time.Hour)
+		w.later(30 * time.Minute)
 		if err := door.Tidy(w.d); err != nil {
 			t.Error(err)
 		}

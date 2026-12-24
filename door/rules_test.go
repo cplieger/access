@@ -150,32 +150,70 @@ func TestSessionsEnd(t *testing.T) {
 	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
 	w.call(old, "GET", "/api/me", nil).no("sign_in_needed") // signing in again replaced it
 
-	w.later(23 * time.Hour)
-	w.call(ann, "GET", "/api/me", nil).ok(nil)
-	w.later(23 * time.Hour)
-	w.call(ann, "GET", "/api/me", nil).ok(nil)
-	w.later(24 * time.Hour)
+	alive := func(within time.Duration) {
+		t.Helper()
+		var s door.Still
+		w.call(ann, "POST", "/api/me/alive", nil).ok(&s)
+		if s.Ends == nil || !s.Ends.Equal(w.now().Add(within)) || !w.me(ann).SignInEnds.Equal(*s.Ends) {
+			t.Fatalf("it ends at %v, now is %v, want %v later", s.Ends, w.now(), within)
+		}
+	}
+	w.later(29 * time.Minute)
+	alive(30 * time.Minute)
+	w.later(29 * time.Minute)
+	w.call(ann, "GET", "/api/titles", nil).ok(nil)
+	w.call(ann, "DELETE", "/api/titles", nil).ok(nil) // a call says nothing about who is there
+	w.later(time.Minute)
 	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
+	w.call(ann, "POST", "/api/me/alive", nil).no("sign_in_needed")
 
 	ann.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie
-	for range 13 { // used without a break, it still ends after a week
-		w.later(12 * time.Hour)
-		w.call(ann, "GET", "/api/me", nil).ok(nil)
+	w.from = "192.168.1.7"
+	w.setRules(server, func(r *door.SignInRules) { r.Networks, r.LongestDays = []string{"192.168.1.0/24"}, 2 }).ok(nil)
+	w.later(29 * time.Minute)
+	alive(12 * time.Hour)
+	for range 3 { // used without a break, it still ends after the longest time
+		w.later(11 * time.Hour)
+		alive(12 * time.Hour)
 	}
-	w.later(12 * time.Hour)
+	w.later(11 * time.Hour)
+	alive(3*time.Hour + 31*time.Minute)
+	w.later(4 * time.Hour)
 	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
 }
 
-func TestAFreshSignInOpensFreshCallsForTenMinutes(t *testing.T) {
+// A change that decides who gets in asks for the sign-in once more, also
+// right after signing in; then ten minutes of peace. Reading never asks.
+func TestSensitiveChangesAskOnceInTenMinutes(t *testing.T) {
 	w := newWorld(t)
-	ann, _ := w.first()
-	w.later(10*time.Minute - time.Second)
+	w.first()
+	ann := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	n := 0
+	change := func() *answer {
+		n++
+		return w.call(ann, "POST", "/api/people", obj{"name": "bob" + itoa(int64(n))})
+	}
+	change().no("fresh_sign_in_needed")
+	if me := w.me(ann); me.FreshUntil != nil {
+		t.Errorf("fresh until %v without a second sign-in", me.FreshUntil)
+	}
 	w.call(ann, "GET", "/api/keys", nil).ok(nil)
-	w.later(time.Second)
-	w.call(ann, "GET", "/api/keys", nil).no("fresh_sign_in_needed")
 	w.call(ann, "DELETE", "/api/titles", nil).ok(nil) // grave, not fresh
-	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
-	w.call(ann, "GET", "/api/keys", nil).ok(nil)
+	ann = w.again(ann, "ann")
+	until := w.now().Add(10 * time.Minute)
+	if me := w.me(ann); me.FreshUntil == nil || !me.FreshUntil.Equal(until) {
+		t.Errorf("fresh until %v, want %v", me.FreshUntil, until)
+	}
+	change().ok(nil)
+	w.call(ann, "PUT", "/api/me/password", obj{"password": password("ann two")}).ok(nil)
+	w.call(ann, "POST", "/api/me/recovery-code", nil).ok(nil) // one's own sign-in too
+	w.later(5 * time.Minute)
+	w.call(ann, "POST", "/api/me/alive", nil).ok(nil) // being there proves nothing
+	w.later(5*time.Minute - time.Second)
+	change().ok(nil)
+	w.later(time.Second)
+	change().no("fresh_sign_in_needed")
+	w.call(ann, "POST", "/api/me/recovery-code", nil).no("fresh_sign_in_needed")
 }
 
 func TestChangingOnesPasswordEndsTheOtherSessionsAndCodes(t *testing.T) {
@@ -185,11 +223,8 @@ func TestChangingOnesPasswordEndsTheOtherSessionsAndCodes(t *testing.T) {
 	var made door.CodeMade
 	w.call(server, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
 	change := func(pass string) *answer { return w.call(ann, "PUT", "/api/me/password", obj{"password": pass}) }
-	change(password("somebody new")).no("fresh_sign_in_needed") // signed in a moment ago is not enough
-	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
 	change("ann").no("password:too_short")
 	change(password("somebody new")).ok(nil)
-	change(password("somebody else")).no("fresh_sign_in_needed") // once per proof
 	w.call(ann, "GET", "/api/me", nil).ok(nil)
 	w.call(other, "GET", "/api/me", nil).no("sign_in_needed")
 	w.signIn(visitor{}, "ann", made.Code, password("eve")).no("wrong_sign_in")
@@ -353,9 +388,9 @@ func TestNothingOfARemovedPersonStays(t *testing.T) {
 func TestWhatEndedIsTidiedUp(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
-	k, id := w.key(ann, "k", words("titles.read"), nil, "ends", w.now().Add(time.Hour))
+	k, id := w.key(ann, "k", words("titles.read"), nil, "ends", w.now().Add(20*time.Minute))
 	w.endsWatch(k, func() {
-		w.later(time.Hour)
+		w.later(20 * time.Minute)
 		if err := door.Tidy(w.d); err != nil {
 			t.Error(err)
 		}
@@ -367,7 +402,7 @@ func TestWhatEndedIsTidiedUp(t *testing.T) {
 		t.Errorf("log %v does not say that the key ended", log)
 	}
 	w.endsWatch(ann, func() {
-		w.later(24 * time.Hour)
+		w.later(30 * time.Minute)
 		if err := door.Tidy(w.d); err != nil {
 			t.Error(err)
 		}
@@ -470,7 +505,7 @@ func TestTheLogSaysWhoDidWhat(t *testing.T) {
 	var made door.CodeMade
 	w.call(k, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
 	w.call(k, "POST", "/api/people", obj{"name": "bob"}).no("name_taken") // a refused save leaves no line
-	want := words("person.added key.made signed_in.code second_factor.added person.added")
+	want := words("person.added key.made signed_in.password signed_in.code second_factor.added person.added")
 	if got := w.log(); !slices.Equal(got, want) {
 		t.Errorf("log %v, want %v", got, want)
 	}
@@ -479,11 +514,11 @@ func TestTheLogSaysWhoDidWhat(t *testing.T) {
 	if e := l.Items[0]; e.By != (door.Maker{Person: annID, Key: keyID}) || e.Person != made.Person || e.Name != "bob" {
 		t.Errorf("newest line %+v", e)
 	}
-	w.call(ann, "GET", "/api/log?limit=4&next="+*l.Next, nil).ok(&l)
-	if len(l.Items) != 4 || l.Items[0].What != "key.made" || l.Next != nil {
+	w.call(ann, "GET", "/api/log?limit=5&next="+*l.Next, nil).ok(&l)
+	if len(l.Items) != 5 || l.Items[0].What != "key.made" || l.Next != nil {
 		t.Errorf("the page after the newest: %+v", l)
 	}
-	if by := l.Items[3].By; by != (door.Maker{}) {
+	if by := l.Items[4].By; by != (door.Maker{}) {
 		t.Errorf("the first person was made by %+v, want the server", by)
 	}
 }

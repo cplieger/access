@@ -21,15 +21,17 @@ type SignInRules struct {
 	// Everybody needs a second factor. When it is off, whoever has one is
 	// still asked for it.
 	SecondFactor bool `json:"second_factor"`
-	// Where a sign-in stays fresh for longer: address ranges such as
+	// Where people stay signed in for longer: address ranges such as
 	// 192.168.1.0/24. Signing in itself is the same everywhere.
 	Networks []string `json:"networks" max:"32"`
-	// How long a sign-in is fresh there, in minutes.
-	FreshThere int `json:"fresh_there" min:"10" max:"1440" form:"minutes"`
-	// How long it is fresh anywhere else, in minutes. Changing one's own
-	// sign-in always asks again.
-	FreshElsewhere int          `json:"fresh_elsewhere" min:"1" max:"60" form:"minutes"`
-	Service        LoginService `json:"service"`
+	// How long somebody stays signed in there without doing anything, in
+	// minutes.
+	IdleThere int `json:"idle_there" min:"10" max:"10080" form:"minutes"`
+	// The same anywhere else, in minutes.
+	IdleElsewhere int `json:"idle_elsewhere" min:"5" max:"1440" form:"minutes"`
+	// After so many days people sign in again in any case.
+	LongestDays int          `json:"longest_days" min:"1" max:"90" form:"days"`
+	Service     LoginService `json:"service"`
 }
 
 // LoginService is a login service of one's own, such as Authentik. Only an
@@ -63,7 +65,7 @@ var (
 	allSettings = bolttable.Must(settings.New(kept, "access.settings"))
 	signInRules = bolttable.Must(settings.Define(allSettings, "sign_in", settings.Options[SignInRules]{
 		About: "How people sign in.", Read: rights.SignInSettings, Edit: rights.SignInSettings,
-		Default: SignInRules{SecondFactor: true, Networks: []string{}, FreshThere: 12 * 60, FreshElsewhere: 10, Service: LoginService{NewPeopleHold: []string{}}},
+		Default: SignInRules{SecondFactor: true, Networks: []string{}, IdleThere: 12 * 60, IdleElsewhere: 30, LongestDays: 7, Service: LoginService{NewPeopleHold: []string{}}},
 		Check: func(_ context.Context, _, next *SignInRules) (bad []settings.Fault) {
 			for i, n := range next.Networks {
 				if p, err := netip.ParsePrefix(n); err != nil || p.Bits() == 0 || p != p.Masked() {
@@ -138,12 +140,26 @@ func (r *rules) near(at netip.Addr) bool {
 	return at.IsValid() && slices.ContainsFunc(r.networks, func(p netip.Prefix) bool { return p.Contains(at.Unmap()) })
 }
 
-func (r *rules) freshFor(near bool) time.Duration {
-	if near {
-		return time.Duration(r.FreshThere) * time.Minute
+// ends is when a session is over for somebody at an address, if nobody does
+// anything more. The longer time counts only when they are on a named network
+// and were on one when they last did something.
+func (r *rules) ends(e *session, at netip.Addr) time.Time {
+	idle := r.IdleElsewhere
+	if r.near(at) && r.near(e.from()) {
+		idle = r.IdleThere
 	}
-	return time.Duration(r.FreshElsewhere) * time.Minute
+	last, longest := e.Seen.Add(time.Duration(idle)*time.Minute), e.SignedIn.Add(r.longest())
+	if longest.Before(last) {
+		return longest
+	}
+	return last
 }
+
+func (r *rules) over(e *session, at netip.Addr, now time.Time) bool {
+	return !now.Before(r.ends(e, at))
+}
+
+func (r *rules) longest() time.Duration { return time.Duration(r.LongestDays) * 24 * time.Hour }
 
 // SignInRulesRead is the settings with what a person needs to change them.
 type SignInRulesRead struct {
@@ -192,7 +208,7 @@ func private(p netip.Prefix) bool {
 }
 
 func (d *Door) rulesRead(ctx context.Context, _ none) (SignInRulesRead, error) {
-	if err := d.Check(ctx, rights.SignInSettings); err != nil {
+	if err := d.read(ctx, rights.SignInSettings, func(*bolttable.ReadTx, *standing) error { return nil }); err != nil {
 		return SignInRulesRead{}, err
 	}
 	c, err := signInRules.Read(ctx, d.db)
@@ -256,7 +272,10 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 	if err != nil {
 		return SignInRulesRead{}, settingsRefused(err)
 	}
-	return d.shownRules(ctx, c), d.useRules(ctx, c.Value)
+	if err := errors.Join(d.useRules(ctx, c.Value), d.tidy(ctx)); err != nil { // a shorter time ends sessions now, and for good
+		return SignInRulesRead{}, err
+	}
+	return d.shownRules(ctx, c), nil
 }
 
 // The secret of the login service lies sealed in the file: whoever has only

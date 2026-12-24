@@ -187,8 +187,8 @@ func TestConnectingOnesAccount(t *testing.T) {
 	ann, _ := w.first()
 	bob, bobID := w.add(ann, "bob", "titles.read")
 	w.idp("bob@service", nil, accesstest.IdPOptions{})
-	w.call(bob, "POST", "/api/me/service", nil).no("fresh_sign_in_needed")
-	bob.cookie = w.signIn(bob, "bob", password("bob"), "").ok(nil).cookie
+	first := visitor{cookie: w.signIn(visitor{}, "bob", password("bob"), "").ok(nil).cookie}
+	w.call(first, "POST", "/api/me/service", nil).no("fresh_sign_in_needed")
 
 	var g door.ServiceGo
 	begun := w.call(bob, "POST", "/api/me/service", nil).ok(&g)
@@ -200,8 +200,6 @@ func TestConnectingOnesAccount(t *testing.T) {
 	if me := w.me(w.through(visitor{}, service, obj{}).arrives("/")); me.Person != bobID {
 		t.Errorf("signed in as %+v", me)
 	}
-	w.call(bob, "DELETE", "/api/me/service", nil).no("fresh_sign_in_needed") // connecting used the proof up
-	bob.cookie = w.signIn(bob, "bob", password("bob"), "").ok(nil).cookie
 	w.call(bob, "DELETE", "/api/me/service", nil).ok(nil)
 	w.through(visitor{}, service, obj{}).fails("not_known_here")
 }
@@ -225,7 +223,16 @@ func TestFreshThroughTheLoginService(t *testing.T) {
 	bob = w.through(bob, service, obj{"again": true}).arrives("/")
 	w.call(bob, "POST", "/api/people", obj{"name": "tim"}).ok(nil)
 	w.call(bob, "DELETE", "/api/me/service", nil).no("last_way_in")
+
+	var g door.ServiceGo // the ten minutes count from the proof at the service, not from the way back
+	begun := w.call(bob, "POST", service, obj{"again": true}).ok(&g)
+	way := w.visit(g.URL)
+	w.later(6 * time.Minute)
+	bob = w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).arrives("/")
+	w.later(5 * time.Minute)
+	w.call(bob, "POST", "/api/people", obj{"name": "tom"}).no("fresh_sign_in_needed")
 	w.call(visitor{}, "POST", service, obj{"again": true}).no("login_service_failed")
+	ann = visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
 	w.through(ann, service, obj{"again": true}).fails("login_service_failed") // the service knows this browser as bob
 }
 
@@ -321,9 +328,10 @@ func TestAFailedReturnLeavesTheSession(t *testing.T) {
 	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("login_service_failed")
 	w.call(bob, "GET", "/api/me", nil).ok(nil)
 
+	w.later(9 * time.Minute)
 	begun = w.call(bob, "POST", "/api/me/service", nil).ok(&g)
 	way = w.visit(g.URL)
-	w.call(bob, "POST", "/api/me/recovery-code", nil).ok(nil) // another change uses the proof up
+	w.later(2 * time.Minute) // the proof is older than ten minutes now
 	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("fresh_sign_in_needed")
 
 	again()

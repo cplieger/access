@@ -291,10 +291,6 @@ func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err e
 			if err != nil {
 				return err
 			}
-			err = c.usedUp()
-			if err != nil {
-				return err
-			}
 		}
 		if made, err = c.newCode(in.ID, rights.PeopleRecover, in.Body.SecondFactor); err != nil {
 			return err

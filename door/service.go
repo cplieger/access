@@ -259,8 +259,9 @@ func (d *Door) sessionOf(ctx context.Context, tx *bolttable.ReadTx, now time.Tim
 	if token == "" {
 		return numbered{}, api.Refuse(ServiceFailed, "Sign in first.")
 	}
+	at, _ := api.ClientAddr(api.Request(ctx))
 	id, e, found, err := find(tx, sessionsByHash, []byte(access.SessionHash(token).Reveal()))
-	if err == nil && (!found || e.over(now)) {
+	if err == nil && (!found || d.rules.Load().over(&e, at, now)) {
 		err = api.Refuse(ServiceFailed, "The sign-in has ended meanwhile.")
 	}
 	return numbered{e, id}, err
@@ -347,21 +348,18 @@ func answered(q url.Values) access.OIDCCallback {
 	return back
 }
 
-// provedAt is when somebody last proved to the service who they are; the zero
-// time when it does not say.
+// provedAt is when somebody proved to the service once more who they are. The
+// engine refuses a proof from before we asked.
 func provedAt(claims *wiring.OIDCClaims, now time.Time) time.Time {
-	if claims.HasAuthTime && claims.AuthTime.After(now) { // its clock is a little ahead
+	if claims.AuthTime.After(now) { // its clock is a little ahead
 		return now
 	}
-	if claims.HasAuthTime {
-		return claims.AuthTime
-	}
-	return time.Time{}
+	return claims.AuthTime
 }
 
 // knownByService is the person the service named, as flow was begun for.
 func (d *Door) knownByService(ctx context.Context, c *change, s *service, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims) (*proof, error) {
-	pr := &proof{whole: true, service: true, proved: provedAt(claims, c.now)}
+	pr := &proof{whole: true, service: true}
 	who := identity(claims.Identity)
 	id, p, found, err := find(c.tx.Read(), peopleByService, who.key()[0])
 	if err != nil {
@@ -379,7 +377,7 @@ func (d *Door) knownByService(ctx context.Context, c *change, s *service, flow *
 		if err := d.provedAgain(ctx, c, flow, id); err != nil {
 			return nil, err
 		}
-		pr.again = true
+		pr.sure = provedAt(claims, c.now)
 	case wiring.OIDCSignIn:
 		if !found && s.takes(d.log, claims) {
 			return pr, c.newByService(pr, who, claims.PreferredUsername, d.newPeopleHold(s))
@@ -519,8 +517,8 @@ func (d *Door) maySaveLink(ctx context.Context, c *change, flow *wiring.OIDCFlow
 	if !now.began(flow) {
 		return api.Refuse(ServiceFailed, "The sign-in has changed meanwhile.")
 	}
-	if c.standing, err = d.stand(c.tx.Read(), caller{session: now.number}, c.now); err != nil {
+	if c.standing, err = d.stand(c.tx.Read(), caller{session: now.number, at: now.from()}, c.now); err != nil {
 		return err
 	}
-	return d.may(c.standing, rights.OwnSignIn, c.now) // the proof may be used up or too old by now
+	return d.may(c.standing, rights.OwnSignIn, c.now) // the proof may be too old by now
 }

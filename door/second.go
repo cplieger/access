@@ -266,7 +266,7 @@ func (d *Door) recoveryCode(ctx context.Context, _ none) (out SavedCode, err err
 }
 
 // changeOwn changes the caller's own sign-in: what else was open for them
-// ends, and the next such change asks for a sign-in again.
+// ends.
 func (d *Door) changeOwn(ctx context.Context, what string, fn func(*change, *person) error) error {
 	var c *change
 	if err := d.save(ctx, rights.OwnSignIn, func(now *change) error { c = now; return d.changeOwnIn(c, what, fn) }); err != nil {
@@ -288,9 +288,6 @@ func (d *Door) changeOwnIn(c *change, what string, fn func(*change, *person) err
 		return err
 	}
 	if err := errors.Join(c.signOut(c.id, c.session), c.dropCodes(c.id)); err != nil {
-		return err
-	}
-	if err := c.usedUp(); err != nil {
 		return err
 	}
 	return c.note(what, entry{Person: c.id, Name: p.Name})

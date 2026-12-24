@@ -2,6 +2,7 @@ package door
 
 import (
 	"encoding/binary"
+	"net/netip"
 	"time"
 
 	"github.com/cplieger/access/rights"
@@ -73,15 +74,20 @@ type session struct {
 	Person   int64     `json:"person"`
 	Hash     string    `json:"hash"`
 	SignedIn time.Time `json:"signed_in"`
-	Seen     time.Time `json:"seen"`
-	// Again: the person proved themself once more while signed in, and has
-	// not changed their sign-in since.
-	Again bool `json:"again,omitempty"`
-	// Proved is when they last showed who they are. A login service that
-	// knows them already may let them in on an older proof, or not say.
-	Proved  time.Time `json:"proved"`
-	From    string    `json:"from,omitempty"`
+	// Seen is when somebody last did something, From where that was.
+	Seen time.Time `json:"seen"`
+	From string    `json:"from,omitempty"`
+	// Sure is when the person last proved once more, while signed in, who
+	// they are.
+	Sure    time.Time `json:"sure"`
 	Browser string    `json:"browser,omitempty"`
+}
+
+// from is where the session was last used, the zero Addr when that could not
+// be told.
+func (e *session) from() netip.Addr {
+	a, _ := netip.ParseAddr(e.From)
+	return a
 }
 
 // passkey is a WebAuthn credential record.

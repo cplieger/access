@@ -80,10 +80,9 @@ func TestACodeForOneselfAsksAgain(t *testing.T) {
 	w := newWorld(t)
 	ann, id := w.first()
 	path := "/api/people/" + itoa(id) + "/code"
-	w.call(ann, "POST", path, obj{"second_factor": true}).no("fresh_sign_in_needed")
-	ann = w.again(ann, "ann")
 	w.call(ann, "POST", path, obj{}).ok(nil)
-	w.call(ann, "POST", path, obj{}).no("fresh_sign_in_needed") // once per proof
+	w.later(10 * time.Minute)
+	w.call(ann, "POST", path, obj{"second_factor": true}).no("fresh_sign_in_needed")
 	mia, miaID := w.add(server, "mia", "people.recover", "people.admins", "keys.make")
 	k, _ := w.key(mia, "k", nil, words("people.recover people.admins keys.make"))
 	w.call(k, "POST", "/api/people/"+itoa(miaID)+"/code", obj{}).no("permission_needed")
@@ -259,13 +258,13 @@ func TestARemovedNetworkCountsNoMore(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{"192.168.1.0/24"} }).ok(nil)
+	w.from = "192.168.1.7"
+	w.later(time.Minute)
+	w.call(ann, "POST", "/api/me/alive", nil).ok(nil)
 	w.later(time.Hour)
-	w.from = "192.168.1.7"
-	w.call(ann, "GET", "/api/keys", nil).ok(nil)
-	w.from = ""
+	w.call(ann, "GET", "/api/me", nil).ok(nil)
 	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{} }).ok(nil)
-	w.from = "192.168.1.7"
-	w.call(ann, "GET", "/api/keys", nil).no("fresh_sign_in_needed")
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
 }
 
 func TestRemovingSomebodyTellsOfTheirKeys(t *testing.T) {

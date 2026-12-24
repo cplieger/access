@@ -89,7 +89,7 @@ func (w *world) open() {
 				case <-ctx.Done():
 					return api.None{}, ctx.Err()
 				case <-w.typed:
-					if err := w.d.Seen(ctx); err != nil {
+					if err := w.d.Alive(ctx); err != nil {
 						return api.None{}, err
 					}
 					w.started <- struct{}{}
@@ -298,10 +298,11 @@ func (w *world) enrol(name string, e *door.Enrolment) obj {
 	return obj{"ticket": e.Ticket, "code": w.code(name)}
 }
 
-// join uses a code and signs the person in.
+// join uses a code, signs the person in, and once more, so that sensitive
+// changes do not ask for ten minutes.
 func (w *world) join(name, code string) visitor {
 	w.t.Helper()
-	return visitor{cookie: w.signIn(visitor{}, name, code, password(name)).ok(nil).cookie}
+	return w.again(visitor{cookie: w.signIn(visitor{}, name, code, password(name)).ok(nil).cookie}, name)
 }
 
 func (w *world) first() (visitor, int64) {

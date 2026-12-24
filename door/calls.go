@@ -27,8 +27,10 @@ type Me struct {
 	// They have an authenticator app.
 	SecondFactor bool `json:"second_factor"`
 	Service      bool `json:"service"` // They sign in with the login service.
-	// Until then a sign-in is fresh; null
-	// when no sign-in is asked for.
+	// Then the sign-in ends if nobody does anything more; null without one.
+	SignInEnds *time.Time `json:"sign_in_ends"`
+	// Until then sensitive changes do not ask for the sign-in once more;
+	// null when the next one does, or when none is ever asked for.
 	FreshUntil *time.Time `json:"fresh_until"`
 }
 
@@ -38,7 +40,7 @@ type Permission struct {
 	About string `json:"about"`
 	// A key must have it chosen by name, and is then refused unencrypted.
 	Grave      bool `json:"grave"`
-	Fresh      bool `json:"fresh"`       // A person must have signed in within the last minutes.
+	Fresh      bool `json:"fresh"`       // Before a change a person signs in once more, unless they just did.
 	PeopleOnly bool `json:"people_only"` // No key can hold it.
 	GivePeople bool `json:"give_people"` // The caller may give it to a person.
 	GiveKeys   bool `json:"give_keys"`   // The caller may give it to a key.
@@ -109,14 +111,15 @@ func (d *Door) Calls() []api.Call {
 		row("session.service_return", "GET", servicePath, api.Public, "Takes the browser back from the login service and leads to a page. A failure stands there as ?sign_in= and its code.", api.Do(d.serviceBack)),
 		row("me.service_link", "POST", "/api/me/service", rights.OwnSignIn, "Begins to connect your account at the login service: answers where the browser goes.", api.Do(d.serviceLink), NoService, ServiceDown, ServiceFailed),
 		row("me.service_unlink", "DELETE", "/api/me/service", rights.OwnSignIn, "Ends the connection with your account at the login service.", api.Do(d.serviceUnlink), LastWayIn, LastSecondFactor, NotLinked),
-		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, UseService, WrongSecond, WrongPasskey, NoPasskeys, EnrolmentOver, Busy),
+		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it opens ten minutes in which sensitive changes do not ask.", api.Do(d.signIn), WrongSignIn, UseService, WrongSecond, WrongPasskey, NoPasskeys, EnrolmentOver, Busy),
 		row("session.passkey", "POST", "/api/sign-in/passkey", api.Public, "Begins a sign-in with a passkey: answers what the browser needs.", api.Do(d.passkeyAsk), NoPasskeys),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
 		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
+		row("me.alive", "POST", "/api/me/alive", api.SignedIn, "Says that somebody is there, so they stay signed in: a page sends it when somebody presses, types or opens it, at most once a minute. No other call says so.", api.Do(d.alive)),
 		row("me.sessions", "GET", "/api/me/sessions", api.SignedIn, "Lists where you are signed in.", api.Do(d.sessionsOwn)),
 		row("me.session_end", "DELETE", "/api/me/sessions/{id}", api.SignedIn, "Ends one of your sessions.", api.Do(d.sessionEnd), NoSuchSession),
 		row("me.sessions_end", "DELETE", "/api/me/sessions", api.SignedIn, "Ends every session of yours but this one.", api.Do(d.sessionsEnd), NoSession),
-		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else. Sign in once more before each change, also when you just did.", api.Do(d.passwordSave), Busy),
+		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else.", api.Do(d.passwordSave), Busy),
 		row("me.authenticator", "POST", "/api/me/authenticator", rights.OwnSignIn, "Begins to add or replace your own authenticator app: answers its secret.", api.Do(d.authenticatorBegin)),
 		row("me.authenticator_save", "PUT", "/api/me/authenticator", rights.OwnSignIn, "Takes the new authenticator app once it shows a right code, and answers a new recovery code.", api.Do(d.authenticatorSave), WrongSecond, EnrolmentOver),
 		row("me.authenticator_remove", "DELETE", "/api/me/authenticator", rights.OwnSignIn, "Removes your own authenticator app.", api.Do(d.authenticatorRemove), LastSecondFactor, LastWayIn),
@@ -171,7 +174,10 @@ func (d *Door) me(ctx context.Context, _ none) (out Me, err error) {
 			out.Name, out.Shown = serverName, serverShown
 		}
 		if s.session != 0 {
-			out.FreshUntil = &s.fresh
+			out.SignInEnds = &s.ends
+			if d.now().Before(s.sure) {
+				out.FreshUntil = &s.sure
+			}
 		}
 		return nil
 	})

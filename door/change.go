@@ -54,6 +54,7 @@ type change struct {
 	*standing
 	tx    *bolttable.Tx
 	now   time.Time
+	rules *rules
 	noted []entry // written to the log in this save
 	over  []int64 // sessions, keys and people whose connections end after the save
 	aged  []int64 // the same, of what ran out of time: nobody ended it
@@ -83,7 +84,7 @@ func (d *Door) save(ctx context.Context, need string, fn func(*change) error) er
 func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 	var c *change
 	err := d.db.Update(ctx, func(tx *bolttable.Tx) error {
-		c = &change{tx: tx, now: d.now()}
+		c = &change{tx: tx, now: d.now(), rules: d.rules.Load()}
 		before, err := countAdmins(tx.Read())
 		if err != nil {
 			return err
@@ -198,7 +199,7 @@ func (c *change) signOut(id, except int64) error {
 		if _, err := sessions.Delete(c.tx, s); err != nil {
 			return err
 		}
-		c.ends(s, e.over(c.now))
+		c.ends(s, c.rules.over(&e, e.from(), c.now))
 	}
 	return nil
 }

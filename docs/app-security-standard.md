@@ -10,6 +10,7 @@ These are the rules for a self-hosted app whose sign-in is [door](../door/README
 | Nothing is given by default, and nobody gives what they do not hold | Few permissions, each one sentence a person understands: `read`, `edit`, `run`, another word only where something leaves the app |
 | What does harm is **grave**: a key has it only when it was named for it, and never sends it unencrypted | Mark what deletes, publishes, spends, runs programs, or sends a stored secret somewhere |
 | What a stranger at an open browser must not do is **fresh**: a person signs in again | Mark changes of settings with secrets, restores, and managing people. Not what somebody does all day |
+| Whoever does nothing is signed out: after half an hour, or longer on networks an admin names | Say `d.Alive` for what you know better than the page, such as a film that plays or a terminal somebody types in. Never on a timer alone |
 | "Only my own" is a condition inside the call | Store `door.PersonOf(ctx)` with what belongs to somebody, and compare |
 | A right that is taken away ends open connections too | Tie streams and long work to the call's context. Ask `d.Check` again before a grave step that comes late |
 | Keys can manage people and make keys, if a person ticked that by name | Nothing. Only one's own password, second factor and passkeys are for people alone |

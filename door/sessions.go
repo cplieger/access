@@ -17,7 +17,7 @@ type Session struct {
 	ID       int64     `json:"id"`
 	This     bool      `json:"this"` // The one that asks.
 	SignedIn time.Time `json:"signed_in"`
-	Seen     time.Time `json:"seen"` // To the minute.
+	Seen     time.Time `json:"seen"` // When somebody last did something there, to the minute.
 	// The address it was last used from; left out when it cannot be told.
 	From    string `json:"from,omitempty"`
 	Browser string `json:"browser"` // As the browser calls itself.
@@ -58,7 +58,7 @@ func (d *Door) sessionsOwn(ctx context.Context, _ none) (SessionList, error) {
 			if err != nil {
 				return err
 			}
-			if found && !e.over(d.now()) {
+			if found && !d.rules.Load().over(&e, e.from(), d.now()) {
 				out.Items = append(out.Items, Session{ID: id, This: id == s.session, SignedIn: e.SignedIn, Seen: e.Seen, From: e.From, Browser: e.Browser})
 			}
 		}
@@ -80,7 +80,7 @@ func (d *Door) sessionEnd(ctx context.Context, in sessionRef) (api.None, error) 
 		if _, err := sessions.Delete(c.tx, in.ID); err != nil {
 			return err
 		}
-		c.ends(in.ID, e.over(c.now))
+		c.ends(in.ID, c.rules.over(&e, e.from(), c.now))
 		return c.note("signed_out", entry{Person: c.id, Name: c.person.Name})
 	})
 }
@@ -125,15 +125,37 @@ func SessionOf(ctx context.Context) int64 {
 	return c.session
 }
 
-// Seen counts what happens inside an open connection as use of its session,
-// such as typing in a terminal; a connection that only stands open is none.
-func (d *Door) Seen(ctx context.Context) error {
-	var s *standing
-	err := d.read(ctx, api.SignedIn, func(_ *bolttable.ReadTx, now *standing) error { s = now; return nil })
-	if err == nil && !s.server {
-		d.seen(ctx, api.Request(ctx), s, d.now())
-	}
+// Still is what me.alive answers.
+type Still struct {
+	// Then the sign-in ends if nobody does anything more; null for a key.
+	Ends *time.Time `json:"ends"`
+}
+
+// Alive says that the person behind a call is still there, so they stay
+// signed in. Calls do not say it by themselves: a page also sends some that
+// nobody caused. A page says it with me.alive when somebody presses, types
+// or opens it; the app says it for what it knows better, such as a film that
+// plays, typing in a terminal or an agent at work. Never say it on a timer
+// alone: a forgotten page would stay signed in. It asks for no more than one
+// save a minute, and it is no proof of who is there.
+func (d *Door) Alive(ctx context.Context) error {
+	_, err := d.alive(ctx, none{})
 	return err
+}
+
+func (d *Door) alive(ctx context.Context, _ none) (still Still, err error) {
+	var s *standing
+	look := func(_ *bolttable.ReadTx, now *standing) error { s = now; return nil }
+	if err = d.read(ctx, api.SignedIn, look); err != nil || s.server {
+		return still, err
+	}
+	d.used(ctx, api.Request(ctx), s, d.now())
+	if s.key != 0 {
+		return still, nil
+	}
+	err = d.read(ctx, api.SignedIn, look)
+	still.Ends = &s.ends
+	return still, err
 }
 
 // Holders are the people who may do need now, for a message meant for

@@ -132,15 +132,9 @@ func TestManagingOnesPasskeys(t *testing.T) {
 	d := accesstest.NewPasskeyDevice(t)
 	bob, k := w.addPasskey(bob, "bob", d)
 	path := "/api/me/passkeys/" + itoa(k.ID)
-	w.call(bob, "DELETE", path, nil).no("fresh_sign_in_needed") // adding it used the proof up
-	again := func(v visitor, name string) visitor {
-		return visitor{cookie: w.signIn(v, name, password(name), "").ok(nil).cookie}
-	}
-	ann = again(ann, "ann")
 	w.call(ann, "DELETE", path, nil).no("no_such_passkey")
 
 	// A ceremony belongs to the person who began it.
-	bob = again(bob, "bob")
 	var ask door.PasskeyAsk
 	w.call(bob, "POST", "/api/me/passkeys/begin", nil).ok(&ask)
 	response := string(accesstest.NewPasskeyDevice(t).Register([]byte(ask.Options)))

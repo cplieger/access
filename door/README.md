@@ -58,7 +58,7 @@ myapp call keys.make '{"name": "agent", "person": <number of ann>, "holds": ["ti
 - **Nobody gives what they do not hold,** and nobody changes, removes or resets somebody who holds more.
 - **A key** does what is on its own list and its person may do. Its rights never change. A key made by a key gets at most the same, and ends with it.
 - **Grave** permissions, such as managing people, must be given to a key by name. Such a key is refused without encryption, because whoever listens would get the whole key. Other keys work over plain HTTP from the home network.
-- **Fresh** permissions ask a person to sign in again if the last time is more than ten minutes ago, or longer on networks named in the settings. Keys are not asked.
+- **Fresh** permissions decide who gets in and how, such as managing people. A change asks the person to sign in once more, also when they just signed in; then nothing asks again for ten minutes. Calls that only read (`GET`) do not ask, and keys are never asked.
 - At least one admin who can sign in always remains.
 
 ## Getting in, and getting back in
@@ -68,8 +68,18 @@ myapp call keys.make '{"name": "agent", "person": <number of ann>, "holds": ["ti
 - **Lost the phone:** type the recovery code, shown once at the start, in place of the app's code. It counts only after name and password, never alone.
 - **Lost the password, or everything:** `myapp call people.code '{"id": ..., "second_factor": true}'` on the server, or an admin in the app, makes a one-time code. It goes into the password field, works once, for a day.
 - **After ten wrong tries the account pauses,** a minute at first, then longer each time, up to twelve hours; after a hundred wrong tries for good. A browser used before goes on working, and a one-time code always does. The answer never says that an account pauses: `wrong_sign_in` is all.
-- Changing one's own password, app or passkeys asks for a sign-in right before, each time, and signs out everywhere else.
-- A session ends after a day without use and after a week in any case.
+- Changing one's own password, app or passkeys is fresh too, and signs out everywhere else.
+
+## How long somebody stays signed in
+
+Half an hour after they last did something, twelve hours on networks an admin names (`networks`, such as `192.168.1.0/24` or the range of a VPN), and a week in any case. All three are settings. Whoever goes from a named network to another place gets the shorter time at once.
+
+**Your app says what counts as doing something.** No call counts by itself, because a page also sends some that nobody caused. There is one signal, and two ways to give it:
+
+- the page sends `POST /api/me/alive` when somebody presses, types or opens it, at most once a minute. The pages of `@cplieger/ui` do that by themselves. The answer says when the sign-in ends, so the page can warn before; `GET /api/me` says it too.
+- the server calls `d.Alive(ctx)` with the context of the person's call, for what it knows better: a film that plays, typing in a terminal, an agent that works for them.
+
+Do not give it on a timer alone: a forgotten page would stay signed in until the week is over. The signal is no proof of who is there and opens no fresh permission.
 
 ## After a restore
 
@@ -87,7 +97,7 @@ A copy can hold a key that was withdrawn since, or a password that was changed b
 | `door.SessionOf(ctx)` | the number of this browser's session |
 | `d.Check(ctx, "titles.wipe")` | asks again inside a call, for a second permission or before a late step |
 | `d.Holders(ctx, "titles.read")` | the people who may do it now |
-| `d.Seen(ctx)` | counts what happens inside an open connection as use |
+| `d.Alive(ctx)` | says that the person is still there, so they stay signed in |
 | `Options.Ended` | hears which sessions, keys and people ended or changed |
 | `Options.Changes` | tells open pages that people or keys changed |
 

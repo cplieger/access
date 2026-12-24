@@ -227,12 +227,10 @@ type proof struct {
 	person
 	id      int64
 	needed  []SignInNeed
-	changed bool // their sign-in changed, so what was open ends
-	whole   bool // no second factor is needed beside what they showed
-	service bool // the login service says who they are
-	// again and proved are for a service: a sign-in here always proves both.
-	again  bool
-	proved time.Time
+	changed bool      // their sign-in changed, so what was open ends
+	whole   bool      // no second factor is needed beside what they showed
+	service bool      // the login service says who they are
+	sure    time.Time // when they proved it to the service once more; a sign-in here proves it now
 	SignInAnswer
 }
 
@@ -268,7 +266,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 	// also when the sign-in failed, and must not replace a session that works.
 	return SignInAnswer{In: true, Needed: []SignInNeed{}, RecoveryCode: pr.RecoveryCode}, errors.Join(
 		d.remember(ctx, pr.id, &pr.person, d.now()),
-		api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))),
+		api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(d.rules.Load().longest()/time.Second))),
 	)
 }
 
@@ -292,7 +290,7 @@ func (d *Door) letIn(ctx context.Context, c *change, pr *proof, in SignIn, how, 
 		return errStill
 	}
 	if !pr.service {
-		pr.again, pr.proved = true, c.now
+		pr.sure = c.now
 	}
 	if err := c.arrived(d, api.Request(ctx), pr.id, &pr.person); err != nil {
 		return err
@@ -307,7 +305,7 @@ func (d *Door) letIn(ctx context.Context, c *change, pr *proof, in SignIn, how, 
 		return err
 	}
 	from, browser := whence(api.Request(ctx))
-	if err := c.beginSession(had, &session{Person: pr.id, Hash: hash, SignedIn: c.now, Proved: pr.proved, Seen: c.now, From: from, Browser: browser}, pr.again); err != nil {
+	if err := c.beginSession(had, &session{Person: pr.id, Hash: hash, SignedIn: c.now, Seen: c.now, From: from, Browser: browser}, pr.sure); err != nil {
 		return err
 	}
 	return c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
@@ -326,14 +324,15 @@ func (d *Door) hadBefore(ctx context.Context, c *change, person int64) (had earl
 	}
 	found := false
 	had.number, had.session, found, err = find(c.tx.Read(), sessionsByHash, []byte(access.SessionHash(old).Reveal()))
-	had.live = found && had.Person == person && !had.over(c.now)
+	at, _ := api.ClientAddr(api.Request(ctx))
+	had.live = found && had.Person == person && !c.rules.over(&had.session, at, c.now)
 	return had, err
 }
 
 // beginSession stores a new session in the place of the one the browser had.
-// With again, a session that goes on allows one change of one's own sign-in;
-// a new one never does.
-func (c *change) beginSession(had earlier, row *session, again bool) error {
+// A session that goes on notes sure, the time of the proof, so that sensitive
+// changes do not ask for a while; a new one never does.
+func (c *change) beginSession(had earlier, row *session, sure time.Time) error {
 	// Its row may be gone by now: a changed sign-in ends every session.
 	_, there, err := sessions.Get(c.tx.Read(), had.number)
 	if err != nil {
@@ -342,12 +341,12 @@ func (c *change) beginSession(had earlier, row *session, again bool) error {
 	number := newID()
 	switch {
 	case there && had.live:
-		number, row.Again = had.number, again // the same session under a new secret
+		number, row.Sure = had.number, sure // the same session under a new secret
 	case there:
 		if _, err = sessions.Delete(c.tx, had.number); err != nil {
 			return err
 		}
-		c.ends(had.number, had.over(c.now))
+		c.ends(had.number, c.rules.over(&had.session, had.from(), c.now))
 	}
 	return sessions.Put(c.tx, number, row)
 }
@@ -412,15 +411,4 @@ func (d *Door) passwordSave(ctx context.Context, in passwordNew) (api.None, erro
 		p.Password = hash.Reveal()
 		return nil
 	})
-}
-
-// usedUp ends what a second sign-in allowed: the next change of one's own
-// sign-in asks again.
-func (c *change) usedUp() error {
-	e, _, err := sessions.Get(c.tx.Read(), c.session)
-	if err != nil {
-		return err
-	}
-	e.Again = false
-	return sessions.Put(c.tx, c.session, &e)
 }

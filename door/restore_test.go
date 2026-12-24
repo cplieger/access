@@ -40,6 +40,7 @@ func TestAfterARestoreEverybodySleeps(t *testing.T) {
 	var made door.CodeMade
 	w.call(server, "POST", "/api/people/"+itoa(annID)+"/code", obj{}).ok(&made)
 	ann = visitor{cookie: w.signIn(visitor{}, "ann", made.Code, password("new ann")).ok(nil).cookie}
+	ann.cookie = w.signIn(ann, "ann", password("new ann"), "").ok(nil).cookie
 	w.call(k, "GET", "/api/me", nil).no("sign_in_needed") // her key sleeps on
 	if p := w.person(bobID); !p.Asleep || w.person(annID).Asleep {
 		t.Errorf("bob asleep: %v", p.Asleep)
@@ -66,7 +67,7 @@ func TestWakingKeepsToTheRights(t *testing.T) {
 	}
 	var made door.CodeMade
 	w.call(server, "POST", "/api/people/"+itoa(miaID)+"/code", obj{}).ok(&made)
-	mia := visitor{cookie: w.signIn(visitor{}, "mia", made.Code, password("mia")).ok(nil).cookie}
+	mia := w.join("mia", made.Code)
 	w.call(mia, "POST", "/api/people/"+itoa(annID)+"/wake", nil).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/keys/"+itoa(keyID)+"/wake", nil).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/people/wake", nil).no("more_than_you_hold")

@@ -30,15 +30,13 @@ import (
 	"github.com/cplieger/go/core/sealed"
 )
 
-// How long things last. How long a sign-in stays fresh is a setting.
+// How long things last. How long somebody stays signed in is a setting.
 const (
-	sessionIdle  = 24 * time.Hour
-	sessionWhole = 7 * 24 * time.Hour
-	againFor     = 10 * time.Minute // a sign-in made again is enough to change one's own
-	codeLasts    = 24 * time.Hour
-	seenEvery    = time.Minute // how exactly "last used" is kept
-	logKeeps     = 10_000
-	pastKeys     = 8 // how many keys can stand above one
+	sureFor   = 10 * time.Minute // after a sign-in made once more, sensitive changes do not ask again
+	codeLasts = 24 * time.Hour
+	seenEvery = time.Minute // how exactly "last used" is kept
+	logKeeps  = 10_000
+	pastKeys  = 8 // how many keys can stand above one
 )
 
 // Options opens a Door.
@@ -192,6 +190,7 @@ type caller struct {
 	server       bool
 	at           netip.Addr // of a browser; the zero one when it cannot be told
 	unencrypted  bool       // anybody on the home network could read the request
+	reads        bool       // the request only reads: it asks for no fresh sign-in
 }
 
 // What the server is called where a person's name would stand.
@@ -201,13 +200,12 @@ const serverName, serverShown = "server", "server command"
 type standing struct {
 	rights.Actor
 	caller
-	id        int64 // the person; 0 for the server
-	person    person
-	keyRow    key
-	fresh     time.Time // a person's sign-in counts as fresh until then
-	elsewhere time.Time // and until then on every other network
-	again     time.Time // until then they may change their own sign-in, once
-	seen      time.Time // when the session was last used
+	id     int64 // the person; 0 for the server
+	person person
+	keyRow key
+	sure   time.Time // until then a sensitive change does not ask for the sign-in
+	ends   time.Time // then the session is over if nobody does anything
+	seen   time.Time // when somebody last did
 }
 
 // credential is the number of the session or key.
@@ -267,22 +265,14 @@ func (s *standing) readSession(tx *bolttable.ReadTx, r *rules, now time.Time) er
 	if err != nil {
 		return err
 	}
-	if !found || e.over(now) {
+	if !found || r.over(&e, s.at, now) {
 		return api.Refuse(api.SignInNeeded, "")
 	}
-	s.seen = e.Seen
-	s.fresh, s.elsewhere, s.id = e.Proved.Add(r.freshFor(r.near(s.at))), e.Proved.Add(r.freshFor(false)), e.Person
-	if e.Again {
-		s.again = e.Proved.Add(againFor)
-	}
+	s.id, s.seen, s.ends, s.sure = e.Person, e.Seen, r.ends(&e, s.at), e.Sure.Add(sureFor)
 	return nil
 }
 
 func (k *key) over(now time.Time) bool { return !k.Ends.IsZero() && !now.Before(k.Ends) }
-
-func (e *session) over(now time.Time) bool {
-	return now.Sub(e.Seen) >= sessionIdle || now.Sub(e.SignedIn) >= sessionWhole
-}
 
 // may is nil when s may do what need permits, now.
 func (d *Door) may(s *standing, need string, now time.Time) error {
@@ -300,17 +290,8 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 		e.Detail = map[string]any{detailPermission: need}
 		return e
 	}
-	until := s.fresh
-	if need == rights.OwnSignIn {
-		until = s.again
-	}
-	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 {
-		if !now.Before(until) {
-			return api.Refuse(api.FreshSignInNeeded, "")
-		}
-		if need != rights.OwnSignIn && !now.Before(s.elsewhere) {
-			d.log.Info("a sign-in counted as fresh because it came from a named network", "person", s.id, "permission", need)
-		}
+	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 && !s.reads && !now.Before(s.sure) {
+		return api.Refuse(api.FreshSignInNeeded, "")
 	}
 	return nil
 }
@@ -333,7 +314,7 @@ func (d *Door) Guard(r *http.Request, need string) (*api.Who, error) {
 		at, _ := api.ClientAddr(r)
 		lookUp = func(tx *bolttable.ReadTx) (caller, error) {
 			id, _, _, err := find(tx, sessionsByHash, []byte(hash))
-			return caller{session: id, at: at}, err
+			return caller{session: id, at: at, reads: r.Method == http.MethodGet || r.Method == http.MethodHead}, err
 		}
 	} else {
 		lookUp = func(*bolttable.ReadTx) (caller, error) { return caller{}, nil }
@@ -363,7 +344,9 @@ func (d *Door) admit(r *http.Request, find func(*bolttable.ReadTx) (caller, erro
 		if !ok {
 			continue // something ended meanwhile: read again
 		}
-		d.seen(ctx, r, s, now)
+		if s.key != 0 {
+			d.used(ctx, r, s, now)
+		}
 		return d.who(lives, s), nil
 	}
 }
@@ -445,9 +428,15 @@ func PersonOf(ctx context.Context) int64 {
 
 // Check asks again, from inside a call, whether its caller may do need. It
 // reads what is stored now: for a second permission, and before a grave step
-// that comes long after the call began.
+// that comes long after the call began. For a fresh permission it asks for
+// the sign-in also when the call only reads.
 func (d *Door) Check(ctx context.Context, need string) error {
-	return d.read(ctx, need, func(*bolttable.ReadTx, *standing) error { return nil })
+	c, err := callerOf(ctx)
+	if err != nil {
+		return err
+	}
+	c.reads = false
+	return d.readFor(ctx, c, need, func(*bolttable.ReadTx, *standing) error { return nil })
 }
 
 // read runs fn on what is stored, for the caller, if they may do need.
@@ -456,6 +445,10 @@ func (d *Door) read(ctx context.Context, need string, fn func(*bolttable.ReadTx,
 	if err != nil {
 		return err
 	}
+	return d.readFor(ctx, c, need, fn)
+}
+
+func (d *Door) readFor(ctx context.Context, c caller, need string, fn func(*bolttable.ReadTx, *standing) error) error {
 	return d.db.View(ctx, func(tx *bolttable.ReadTx) error {
 		now := d.now()
 		s, err := d.stand(tx, c, now)
@@ -469,8 +462,8 @@ func (d *Door) read(ctx context.Context, need string, fn func(*bolttable.ReadTx,
 	})
 }
 
-// seen notes that a session or key was used. A failure costs nobody a call.
-func (d *Door) seen(ctx context.Context, r *http.Request, s *standing, now time.Time) {
+// used notes that a session or key was used. A failure costs nobody a call.
+func (d *Door) used(ctx context.Context, r *http.Request, s *standing, now time.Time) {
 	last := s.seen
 	if s.key != 0 {
 		last = s.keyRow.Used
@@ -530,7 +523,7 @@ func (d *Door) tidy(ctx context.Context) error {
 	some := false
 	now := d.now()
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		o, err := ended(tx, now)
+		o, err := ended(tx, d.rules.Load(), now)
 		some = len(o.sessions)+len(o.keys)+len(o.codes)+len(o.spent) > 0
 		return err
 	})
@@ -538,7 +531,7 @@ func (d *Door) tidy(ctx context.Context) error {
 		return err
 	}
 	return d.change(ctx, func(c *change) error {
-		o, err := ended(c.tx.Read(), c.now)
+		o, err := ended(c.tx.Read(), c.rules, c.now)
 		if err != nil {
 			return err
 		}
@@ -567,11 +560,11 @@ type overdue struct {
 	codes, spent [][]byte
 }
 
-func ended(tx *bolttable.ReadTx, now time.Time) (overdue, error) {
+func ended(tx *bolttable.ReadTx, r *rules, now time.Time) (overdue, error) {
 	o := overdue{keys: map[int64]*key{}}
 	err := errors.Join(
 		sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
-			if e.over(now) {
+			if r.over(e, e.from(), now) {
 				o.sessions = append(o.sessions, id)
 			}
 			return true, nil

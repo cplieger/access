@@ -128,9 +128,7 @@ func TestChangingOnesOwnSecondFactor(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	other := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
-	again := func() { w.t.Helper(); ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie }
-	w.call(ann, "POST", "/api/me/authenticator", nil).no("fresh_sign_in_needed")
-	again()
+	w.call(other, "POST", "/api/me/authenticator", nil).no("fresh_sign_in_needed")
 	before := w.apps["ann"]
 	var e door.Enrolment
 	w.call(ann, "POST", "/api/me/authenticator", nil).ok(&e)
@@ -139,8 +137,6 @@ func TestChangingOnesOwnSecondFactor(t *testing.T) {
 	var s door.SavedCode
 	w.call(ann, "PUT", "/api/me/authenticator", w.enrol("ann", &e)).ok(&s)
 	w.call(other, "GET", "/api/me", nil).no("sign_in_needed")
-	w.call(ann, "POST", "/api/me/recovery-code", nil).no("fresh_sign_in_needed")
-	again()
 	second := s.RecoveryCode
 	w.call(ann, "POST", "/api/me/recovery-code", nil).ok(&s)
 	b := obj{"name": "ann", "password": password("ann")}

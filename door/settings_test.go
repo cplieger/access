@@ -33,7 +33,7 @@ func (w *world) setRules(v visitor, edit func(*door.SignInRules)) *answer {
 func TestTheSecondFactorSwitch(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
-	if r := w.rules(ann); !r.SecondFactor || r.FreshThere != 720 || r.FreshElsewhere != 10 {
+	if r := w.rules(ann); !r.SecondFactor || r.IdleThere != 720 || r.IdleElsewhere != 30 || r.LongestDays != 7 {
 		t.Fatalf("at the start: %+v", r)
 	}
 	w.setRules(ann, func(r *door.SignInRules) { r.SecondFactor = false }).ok(nil)
@@ -71,24 +71,28 @@ func TestNamedNetworks(t *testing.T) {
 	if r := w.rules(server); len(r.Public) != 1 || r.Public[0] != "8.8.8.0/24" {
 		t.Errorf("not private: %v", r.Public)
 	}
-	again := func() { ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie }
-	again()
-	w.later(11 * time.Minute)
-	w.call(ann, "GET", "/api/keys", nil).no("fresh_sign_in_needed")
 	home := func(method, path string, body any) *answer {
 		w.from = "192.168.1.7"
 		defer func() { w.from = "" }()
 		return w.call(ann, method, path, body)
 	}
-	home("GET", "/api/keys", nil).ok(nil)
-	home("PUT", "/api/me/password", obj{"password": password("new ann")}).no("fresh_sign_in_needed") // one's own always asks again
+	home("POST", "/api/me/alive", nil).ok(nil) // within a minute of the sign-in: nothing is saved
+	w.later(29 * time.Minute)
+	home("POST", "/api/me/alive", nil).ok(nil)
+	w.later(11 * time.Hour)
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed") // the shorter time holds away from home at once
+	home("GET", "/api/me", nil).ok(nil)                     // and that ends nothing at home
+	home("PUT", "/api/me/password", obj{"password": password("new ann")}).no("fresh_sign_in_needed")
 	var r door.SignInRulesRead
 	home("GET", rules, nil).ok(&r)
 	if r.Here != "192.168.1.0/24" {
 		t.Errorf("here is %q", r.Here)
 	}
-	w.later(12 * time.Hour)
-	home("GET", "/api/keys", nil).no("fresh_sign_in_needed")
+	home("POST", "/api/me/alive", nil).ok(nil)
+	w.later(29 * time.Minute)
+	w.call(ann, "POST", "/api/me/alive", nil).ok(nil) // last used away from home: the shorter time, also when back
+	w.later(30 * time.Minute)
+	home("GET", "/api/me", nil).no("sign_in_needed")
 }
 
 func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
@@ -102,7 +106,7 @@ func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 		r.Service.On, r.Service.Name, r.Service.Issuer, r.Service.ClientID = true, "Our login", p.Issuer(), p.ClientID()
 		r.Service.Secret.Value = &secret
 	}
-	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 5 }).ok(nil)
+	w.setRules(mia, func(r *door.SignInRules) { r.IdleElsewhere = 6 }).ok(nil)
 	w.setRules(mia, ours).no("more_than_you_hold")
 	k, _ := w.key(ann, "k", nil, words("signin.settings"))
 	w.setRules(k, ours).no("more_than_you_hold") // no key is an admin
@@ -112,7 +116,7 @@ func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 	if r.Service.Secret.Value != nil || !r.Service.Secret.Set {
 		t.Error("the secret can be read, or was not kept")
 	}
-	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 6 }).ok(nil) // the secret is sent back as it was read
+	w.setRules(mia, func(r *door.SignInRules) { r.IdleElsewhere = 7 }).ok(nil) // the secret is sent back as it was read
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.NewPeople = true }).no("more_than_you_hold")
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.NewPeopleHold = words("titles.read") }).no("more_than_you_hold")
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.Secret = settings.NewSecret("another") }).no("more_than_you_hold")
