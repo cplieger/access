@@ -1,7 +1,6 @@
 package door_test
 
 import (
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -151,25 +150,20 @@ func TestSessionsEnd(t *testing.T) {
 	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
 	w.call(old, "GET", "/api/me", nil).no("sign_in_needed") // signing in again replaced it
 
-	w.later(29 * time.Minute)
+	w.later(23 * time.Hour)
 	w.call(ann, "GET", "/api/me", nil).ok(nil)
-	w.later(29 * time.Minute)
+	w.later(23 * time.Hour)
 	w.call(ann, "GET", "/api/me", nil).ok(nil)
-	w.later(30 * time.Minute)
+	w.later(24 * time.Hour)
 	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
 
 	ann.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie
-	for range 7*48 - 1 { // used without a break, it still ends after a week
-		w.later(29 * time.Minute)
+	for range 13 { // used without a break, it still ends after a week
+		w.later(12 * time.Hour)
 		w.call(ann, "GET", "/api/me", nil).ok(nil)
 	}
-	for range 13 {
-		w.later(29 * time.Minute)
-		if w.call(ann, "GET", "/api/me", nil).status != http.StatusOK {
-			return
-		}
-	}
-	t.Error("a session lived longer than a week")
+	w.later(12 * time.Hour)
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
 }
 
 func TestAFreshSignInOpensFreshCallsForTenMinutes(t *testing.T) {
@@ -190,8 +184,12 @@ func TestChangingOnesPasswordEndsTheOtherSessionsAndCodes(t *testing.T) {
 	other := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
 	var made door.CodeMade
 	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
-	w.call(ann, "PUT", "/api/me/password", obj{"password": "ann"}).no("password:too_short")
-	w.call(ann, "PUT", "/api/me/password", obj{"password": password("somebody new")}).ok(nil)
+	change := func(pass string) *answer { return w.call(ann, "PUT", "/api/me/password", obj{"password": pass}) }
+	change(password("somebody new")).no("fresh_sign_in_needed") // signed in a moment ago is not enough
+	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+	change("ann").no("password:too_short")
+	change(password("somebody new")).ok(nil)
+	change(password("somebody else")).no("fresh_sign_in_needed") // once per proof
 	w.call(ann, "GET", "/api/me", nil).ok(nil)
 	w.call(other, "GET", "/api/me", nil).no("sign_in_needed")
 	w.signIn(visitor{}, "ann", made.Code, password("eve")).no("wrong_sign_in")
@@ -224,6 +222,22 @@ func TestTheCallsKeepToTheRights(t *testing.T) {
 	w.call(mia, "DELETE", "/api/me/keys/"+itoa(annKey), nil).no("no_such_key")
 	w.call(mia, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.edit")}).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.read"), "person": annID}).no("person:not_yours")
+}
+
+// Somebody else's session in the same browser proves nothing about the
+// person who signs in, nor does an old proof.
+func TestOnlyOnesOwnSecondSignInOpensOnesSignIn(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, _ := w.add(ann, "bob", "titles.read")
+	change := func(v visitor) *answer {
+		return w.call(v, "PUT", "/api/me/password", obj{"password": password("somebody new")})
+	}
+	v := visitor{cookie: w.signIn(bob, "ann", password("ann"), "").ok(nil).cookie}
+	change(v).no("fresh_sign_in_needed")
+	v.cookie = w.signIn(v, "ann", password("ann"), "").ok(nil).cookie
+	w.later(10 * time.Minute)
+	change(v).no("fresh_sign_in_needed")
 }
 
 func TestASaveNeedsWhatWasRead(t *testing.T) {
@@ -330,6 +344,22 @@ func TestNothingOfARemovedPersonStays(t *testing.T) {
 	w.call(ann, "GET", "/api/keys", nil).ok(&l)
 	if len(l.Items) != 0 {
 		t.Errorf("keys left: %+v", l.Items)
+	}
+}
+
+func TestAnAppLearnsWhoIsBehindACall(t *testing.T) {
+	w := newWorld(t)
+	ann, id := w.first()
+	k, _ := w.key(ann, "k", words("titles.read"), nil)
+	for who, v := range map[string]struct {
+		visitor
+		id int64
+	}{"person": {ann, id}, "key": {k, id}, "server": {server, 0}} {
+		w.asker = -1
+		w.call(v.visitor, "GET", "/api/titles", nil).ok(nil)
+		if w.asker != v.id {
+			t.Errorf("%s: person %d, want %d", who, w.asker, v.id)
+		}
 	}
 }
 

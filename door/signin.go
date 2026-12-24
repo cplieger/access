@@ -3,7 +3,6 @@ package door
 import (
 	"context"
 	"errors"
-	"net/http"
 	"time"
 
 	"github.com/cplieger/access"
@@ -48,37 +47,8 @@ type (
 	passwordNew struct{ Body PasswordNew }
 )
 
-// exchange is a request and where its answer goes, for the two calls that
-// set the cookie.
-type exchange struct {
-	r *http.Request
-	w http.ResponseWriter
-}
-
-type exchangeKey struct{}
-
-// Front goes around an app's calls, so that signing in can set the cookie.
-// It leaves again when package api hands a call its request.
-func Front(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), exchangeKey{}, exchange{r, w})))
-	})
-}
-
-func exchangeOf(ctx context.Context) (exchange, error) {
-	x, ok := ctx.Value(exchangeKey{}).(exchange)
-	if !ok {
-		return x, errors.New("door: door.Front does not stand around the calls")
-	}
-	return x, nil
-}
-
 func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
-	x, err := exchangeOf(ctx)
-	if err != nil {
-		return Arrival{}, err
-	}
-	if api.Unencrypted(x.r) {
+	if api.Unencrypted(api.Request(ctx)) {
 		return Arrival{}, api.Refuse(TooStrongForHTTP, "People sign in over HTTPS only.")
 	}
 	name, err := access.NormalizeUsername(in.Body.Name)
@@ -95,10 +65,10 @@ func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
 			return Arrival{}, err
 		}
 		if valid {
-			return d.signInByCode(ctx, x, name, digest, in.Body.NewPassword)
+			return d.signInByCode(ctx, name, digest, in.Body.NewPassword)
 		}
 	}
-	return d.signInByPassword(ctx, x, name, in.Body)
+	return d.signInByPassword(ctx, name, in.Body)
 }
 
 // codeFor is the person a code lets in now, under the name they typed.
@@ -115,7 +85,7 @@ func (d *Door) codeFor(tx *bolttable.ReadTx, digest onetime.Digest, name string,
 	return c.Person, p, ok, err
 }
 
-func (d *Door) signInByCode(ctx context.Context, x exchange, name string, digest onetime.Digest, password string) (Arrival, error) {
+func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Digest, password string) (Arrival, error) {
 	if password == "" {
 		return Arrival{Needed: []Need{NeedNewPassword}}, nil
 	}
@@ -123,7 +93,7 @@ func (d *Door) signInByCode(ctx context.Context, x exchange, name string, digest
 	if err != nil {
 		return Arrival{}, err
 	}
-	return d.arrive(ctx, x, "signed_in.code", func(c *change) (int64, person, error) {
+	return d.arrive(ctx, "signed_in.code", func(c *change) (int64, person, error) {
 		id, p, ok, err := d.codeFor(c.tx.Read(), digest, name, c.now)
 		if err == nil && !ok {
 			err = api.Refuse(WrongSignIn, "")
@@ -140,7 +110,7 @@ func (d *Door) signInByCode(ctx context.Context, x exchange, name string, digest
 	})
 }
 
-func (d *Door) signInByPassword(ctx context.Context, x exchange, name string, in SignIn) (Arrival, error) {
+func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Arrival, error) {
 	var stored string
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
 		_, p, _, err := find(tx, peopleByName, []byte(name))
@@ -173,7 +143,7 @@ func (d *Door) signInByPassword(ctx context.Context, x exchange, name string, in
 	if in.NewPassword != "" {
 		return Arrival{}, field("new_password", "not_wanted")
 	}
-	return d.arrive(ctx, x, "signed_in.password", func(c *change) (int64, person, error) {
+	return d.arrive(ctx, "signed_in.password", func(c *change) (int64, person, error) {
 		id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
 		if err == nil && (!found || p.Off || p.Password != stored) {
 			err = api.Refuse(WrongSignIn, "")
@@ -185,15 +155,16 @@ func (d *Door) signInByPassword(ctx context.Context, x exchange, name string, in
 // arrive is the closing step of every sign-in: in one save it lets prove
 // decide on what is stored now, ends the session this browser had, and
 // begins the new one.
-func (d *Door) arrive(ctx context.Context, x exchange, how string, prove func(*change) (int64, person, error)) (Arrival, error) {
+func (d *Door) arrive(ctx context.Context, how string, prove func(*change) (int64, person, error)) (Arrival, error) {
 	token, hash := access.GenerateSessionToken()
 	err := d.change(ctx, func(c *change) error {
 		id, p, err := prove(c)
 		if err != nil {
 			return err
 		}
-		if old := d.cookie.ReadCookie(x.r); old != "" {
-			before, _, found, err := findRow(c.tx.Read(), sessionsByHash, access.SessionHash(old).Reveal())
+		again := false
+		if old := d.cookie.ReadCookie(api.Request(ctx)); old != "" {
+			before, had, found, err := findRow(c.tx.Read(), sessionsByHash, access.SessionHash(old).Reveal())
 			if err != nil {
 				return err
 			}
@@ -202,9 +173,10 @@ func (d *Door) arrive(ctx context.Context, x exchange, how string, prove func(*c
 					return err
 				}
 				c.over = append(c.over, before)
+				again = had.Person == id && !had.over(c.now)
 			}
 		}
-		if err := sessions.Insert(c.tx, newID(), &session{Person: id, Hash: hash.Reveal(), SignedIn: c.now, Seen: c.now}); err != nil {
+		if err := sessions.Insert(c.tx, newID(), &session{Person: id, Hash: hash.Reveal(), SignedIn: c.now, Seen: c.now, Again: again}); err != nil {
 			return err
 		}
 		return c.note(how, entry{By: maker{Person: id}, Person: id, Name: p.Name})
@@ -212,8 +184,7 @@ func (d *Door) arrive(ctx context.Context, x exchange, how string, prove func(*c
 	if err != nil {
 		return Arrival{}, err
 	}
-	d.cookie.SetCookie(x.w, token.Reveal(), int(sessionWhole/time.Second))
-	return Arrival{In: true, Needed: []Need{}}, nil
+	return Arrival{In: true, Needed: []Need{}}, api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second)))
 }
 
 // hashNew checks a new password and hashes it; path is the field it came in.
@@ -244,11 +215,7 @@ func (d *Door) hashNew(ctx context.Context, password, name, path string) (access
 }
 
 func (d *Door) signOutCall(ctx context.Context, _ none) (api.None, error) {
-	x, err := exchangeOf(ctx)
-	if err != nil {
-		return api.None{}, err
-	}
-	err = d.save(ctx, api.SignedIn, func(c *change) error {
+	err := d.save(ctx, api.SignedIn, func(c *change) error {
 		if c.session == 0 {
 			return api.Refuse(NoSession, "")
 		}
@@ -259,7 +226,7 @@ func (d *Door) signOutCall(ctx context.Context, _ none) (api.None, error) {
 		return c.note("signed_out", entry{Person: c.id, Name: c.person.Name})
 	})
 	if err == nil {
-		d.cookie.ClearCookie(x.w)
+		err = api.SetCookie(ctx, d.cookie.Cookie("", -1))
 	}
 	return api.None{}, err
 }
@@ -281,6 +248,14 @@ func (d *Door) passwordSave(ctx context.Context, in passwordNew) (api.None, erro
 			return err
 		}
 		if err := c.signOut(c.id, c.session); err != nil {
+			return err
+		}
+		e, _, err := sessions.Get(c.tx.Read(), c.session)
+		if err != nil {
+			return err
+		}
+		e.Again = false // the next change asks again
+		if err := sessions.Put(c.tx, c.session, &e); err != nil {
 			return err
 		}
 		return c.note("password.changed", entry{Person: c.id, Name: p.Name})

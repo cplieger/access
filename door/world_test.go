@@ -31,6 +31,7 @@ type world struct {
 	mu      sync.Mutex
 	at      time.Time
 	started chan struct{} // titles.watch runs
+	asker   int64         // who called titles.list last
 }
 
 type none struct{}
@@ -57,20 +58,20 @@ func (w *world) open() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	ok := func(ctx contextT, _ none) (api.None, error) { return api.None{}, nil }
+	ok := func(ctx contextT, _ none) (api.None, error) { w.asker = door.PersonOf(ctx); return api.None{}, nil }
 	calls := append(d.Calls(),
-		api.Call{Name: "titles.list", Method: "GET", Path: "/api/titles", Needs: "titles.read", About: "x", Codes: door.GuardCodes(), Handle: api.Do(ok)},
-		api.Call{Name: "titles.wipe", Method: "DELETE", Path: "/api/titles", Needs: "titles.wipe", About: "x", Codes: door.GuardCodes(), Handle: api.Do(ok)},
-		api.Call{Name: "titles.watch", Method: "GET", Path: "/api/watch", Needs: "titles.read", About: "x", Hold: 20 * time.Second, Codes: door.GuardCodes(), Handle: api.Do(func(ctx contextT, _ none) (api.None, error) {
+		api.Call{Name: "titles.list", Method: "GET", Path: "/api/titles", Needs: "titles.read", About: "x", Handle: api.Do(ok)},
+		api.Call{Name: "titles.wipe", Method: "DELETE", Path: "/api/titles", Needs: "titles.wipe", About: "x", Handle: api.Do(ok)},
+		api.Call{Name: "titles.watch", Method: "GET", Path: "/api/watch", Needs: "titles.read", About: "x", Hold: 20 * time.Second, Handle: api.Do(func(ctx contextT, _ none) (api.None, error) {
 			w.started <- struct{}{}
 			<-ctx.Done()
 			return api.None{}, nil
 		})})
-	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Guard: d.Guard, Log: quiet})
+	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Guard: d.Guard, GuardCodes: door.GuardCodes(), Log: quiet})
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	w.d, w.a, w.bare, w.server = d, a, door.Front(a.Bare()), door.Front(a.For(d.ServerGuard))
+	w.d, w.a, w.bare, w.server = d, a, a.Bare(), a.For(d.ServerGuard)
 }
 
 func (w *world) now() time.Time {

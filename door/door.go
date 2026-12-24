@@ -26,12 +26,13 @@ import (
 	"github.com/cplieger/go/api"
 )
 
-// How long things last. A session's times move into the settings once a
-// person can name networks.
+// How long things last. freshFor becomes two settings, one for the networks
+// an admin names and one for elsewhere.
 const (
-	sessionIdle  = 30 * time.Minute
+	sessionIdle  = 24 * time.Hour
 	sessionWhole = 7 * 24 * time.Hour
-	freshFor     = 10 * time.Minute // a sign-in is enough for a grave call
+	freshFor     = 10 * time.Minute // a sign-in is enough for a fresh permission
+	againFor     = 10 * time.Minute // the same for one's own sign-in, on every network
 	codeLasts    = 24 * time.Hour
 	seenEvery    = time.Minute // how exactly "last used" is kept
 	logKeeps     = 10_000
@@ -123,7 +124,7 @@ func (d *Door) Close() error {
 func (d *Door) Permissions() []api.Permission {
 	var out []api.Permission
 	for _, p := range d.list.All() {
-		out = append(out, api.Permission{Name: p.Name, About: p.About, Grave: p.Grave, PeopleOnly: p.PeopleOnly})
+		out = append(out, api.Permission{Name: p.Name, About: p.About, Grave: p.Grave, Fresh: p.Fresh, PeopleOnly: p.PeopleOnly})
 	}
 	return out
 }
@@ -132,6 +133,7 @@ func (d *Door) Permissions() []api.Permission {
 // server. The zero caller is nobody.
 type caller struct {
 	session, key int64
+	person       int64 // as admitted; stand reads it anew
 	server       bool
 	unencrypted  bool // anybody on the home network could read the request
 }
@@ -144,6 +146,7 @@ type standing struct {
 	person person
 	keyRow key
 	fresh  time.Time // a person's sign-in counts as fresh until then
+	again  time.Time // until then they may change their own sign-in, once
 }
 
 // credential is the number of the session or key.
@@ -177,6 +180,9 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 			return nil, api.Refuse(api.SignInNeeded, "")
 		}
 		s.fresh, s.id = e.SignedIn.Add(freshFor), e.Person
+		if e.Again {
+			s.again = e.SignedIn.Add(againFor)
+		}
 	default:
 		return nil, api.Refuse(api.SignInNeeded, "")
 	}
@@ -215,7 +221,11 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 		e.Detail = map[string]any{"permission": need}
 		return e
 	}
-	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 && !now.Before(s.fresh) {
+	until := s.fresh
+	if need == rights.OwnSignIn {
+		until = s.again
+	}
+	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 && !now.Before(until) {
 		return api.Refuse(api.FreshSignInNeeded, "")
 	}
 	return nil
@@ -292,7 +302,9 @@ func (d *Door) admit(ctx context.Context, find func(*bolttable.ReadTx) (caller, 
 type callerKey struct{}
 
 func (d *Door) who(s *standing, lives context.Context) *api.Who {
-	w := &api.Who{Context: context.WithValue(lives, callerKey{}, s.caller)}
+	c := s.caller
+	c.person = s.id
+	w := &api.Who{Context: context.WithValue(lives, callerKey{}, c)}
 	switch {
 	case s.server:
 		w.ID, w.Name = "server", "server command"
@@ -323,6 +335,14 @@ func callerOf(ctx context.Context) (caller, error) {
 		}
 	}
 	return caller{}, errors.New("door: the call was not admitted by this Door's Guard")
+}
+
+// PersonOf is the number of the person behind a call, also when a key of
+// theirs sent it; 0 for the server and outside a call. An app stores it with
+// what belongs to somebody.
+func PersonOf(ctx context.Context) int64 {
+	c, _ := callerOf(ctx)
+	return c.person
 }
 
 // Check asks again, from inside a call, whether its caller may do need. It

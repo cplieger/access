@@ -60,16 +60,13 @@ type LogLine struct {
 type logPage struct{ api.Page }
 
 // GuardCodes are the refusals Guard has beside api's own. Every call that is
-// not public can get them.
+// not public can get them: api.Config's GuardCodes.
 func GuardCodes() []api.Code { return []api.Code{NotSetUp, TwoCredentials, TooStrongForHTTP} }
 
 // Calls is the sign-in's part of an app's API.
 func (d *Door) Calls() []api.Call {
 	giving := []api.Code{MoreThanYouHold, LastAdmin}
 	row := func(name, method, path, needs, about string, h api.Handler, codes ...api.Code) api.Call {
-		if needs != api.Public {
-			codes = append(codes, GuardCodes()...)
-		}
 		return api.Call{Name: name, Method: method, Path: path, Needs: needs, About: about, Codes: codes, Handle: h}
 	}
 	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
@@ -77,7 +74,7 @@ func (d *Door) Calls() []api.Call {
 		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, Busy, TooStrongForHTTP),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
 		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
-		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else.", api.Do(d.passwordSave), Busy),
+		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else. Sign in once more before each change, also when you just did.", api.Do(d.passwordSave), Busy),
 		row("me.keys", "GET", "/api/me/keys", api.SignedIn, "Lists your own keys; for a key, itself and the keys that came from it.", api.Do(d.keysOwn)),
 		row("me.withdraw", "DELETE", "/api/me/keys/{id}", api.SignedIn, "Withdraws a key of your own and every key that came from it.", api.Do(d.keysWithdrawOwn), NoKey),
 		row("permissions.list", "GET", "/api/permissions", api.SignedIn, "Lists every permission and whether you may give it.", api.Do(d.permissions)),

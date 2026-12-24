@@ -12,30 +12,30 @@ import (
 // or a new one nobody thought about, fails here.
 //
 // The visitors: nobody; server; ann, an admin; ann-old, an admin whose
-// sign-in is an hour old; mia, who manages people; bob, who reads titles;
+// sign-in is a day old; ann-twice, who has just proved it once more; mia, who manages people; bob, who reads titles;
 // k-read and k-grave, keys of ann that hold titles.read, or everything of
 // access a key can; k-plain, k-read sent unencrypted. Those who must never
 // get in stand in never.
 const who = `
-session.start    POST   /api/sign-in           nobody server ann ann-old mia bob k-read k-grave k-plain
-me.get           GET    /api/me                server ann ann-old mia bob k-read k-grave k-plain
-me.password      PUT    /api/me/password       ann mia bob
-me.keys          GET    /api/me/keys           server ann ann-old mia bob k-read k-grave k-plain
-me.withdraw      DELETE /api/me/keys/1         server ann ann-old mia bob k-read k-grave k-plain
-permissions.list GET    /api/permissions       server ann ann-old mia bob k-read k-grave k-plain
-people.list      GET    /api/people            server ann ann-old mia k-grave
-people.first     POST   /api/people/first      server ann k-grave
-people.add       POST   /api/people            server ann mia k-grave
-people.save      PUT    /api/people/1          server ann mia k-grave
-people.remove    DELETE /api/people/1          server ann mia k-grave
-people.code      POST   /api/people/1/code     server ann k-grave
-keys.list        GET    /api/keys              server ann k-grave
-keys.make        POST   /api/keys              server ann k-grave
-keys.withdraw    DELETE /api/keys/1            server ann k-grave
-log.list         GET    /api/log               server ann ann-old k-grave
-titles.list      GET    /api/titles            server ann ann-old mia bob k-read k-plain
-titles.wipe      DELETE /api/titles            server ann ann-old
-session.end      POST   /api/sign-out          server ann ann-old mia bob k-read k-grave k-plain
+session.start    POST   /api/sign-in           nobody server ann ann-twice ann-old mia bob k-read k-grave k-plain
+me.get           GET    /api/me                server ann ann-twice ann-old mia bob k-read k-grave k-plain
+me.password      PUT    /api/me/password       ann-twice
+me.keys          GET    /api/me/keys           server ann ann-twice ann-old mia bob k-read k-grave k-plain
+me.withdraw      DELETE /api/me/keys/1         server ann ann-twice ann-old mia bob k-read k-grave k-plain
+permissions.list GET    /api/permissions       server ann ann-twice ann-old mia bob k-read k-grave k-plain
+people.list      GET    /api/people            server ann ann-twice ann-old mia k-grave
+people.first     POST   /api/people/first      server ann ann-twice k-grave
+people.add       POST   /api/people            server ann ann-twice mia k-grave
+people.save      PUT    /api/people/1          server ann ann-twice mia k-grave
+people.remove    DELETE /api/people/1          server ann ann-twice mia k-grave
+people.code      POST   /api/people/1/code     server ann ann-twice k-grave
+keys.list        GET    /api/keys              server ann ann-twice k-grave
+keys.make        POST   /api/keys              server ann ann-twice k-grave
+keys.withdraw    DELETE /api/keys/1            server ann ann-twice k-grave
+log.list         GET    /api/log               server ann ann-twice ann-old k-grave
+titles.list      GET    /api/titles            server ann ann-twice ann-old mia bob k-read k-plain
+titles.wipe      DELETE /api/titles            server ann ann-twice ann-old
+session.end      POST   /api/sign-out          server ann ann-twice ann-old mia bob k-read k-grave k-plain
 `
 
 // gate is every answer that means: not let in.
@@ -67,11 +67,13 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 	never["ended key"], _ = w.key(old, "ended", words("titles.read"), nil, "ends", w.now().Add(time.Minute))
 	idle, _ := w.add(old, "ida", "titles.read")
 	never["idle session"] = idle
-	w.later(25 * time.Minute)
+	w.later(20 * time.Hour)
 	w.call(old, "GET", "/api/me", nil).ok(nil)
-	w.later(25 * time.Minute)
+	w.later(20 * time.Hour)
 	w.call(old, "GET", "/api/me", nil).ok(nil)
 	v["ann"] = visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	twice := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	v["ann-twice"] = visitor{cookie: w.signIn(twice, "ann", password("ann"), "").ok(nil).cookie}
 	v["mia"], _ = w.add(v["ann"], "mia", "people.read", "people.manage", "titles.read")
 	v["bob"], _ = w.add(v["ann"], "bob", "titles.read")
 

@@ -58,6 +58,9 @@ type session struct {
 	Hash     string    `json:"hash"`
 	SignedIn time.Time `json:"signed_in"`
 	Seen     time.Time `json:"seen"`
+	// Again: the person proved themself once more while signed in, and has
+	// not changed their sign-in since.
+	Again bool `json:"again,omitempty"`
 }
 
 // code is a one-time code, stored under its digest.
