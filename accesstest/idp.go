@@ -1,3 +1,5 @@
+// Package accesstest stands in for what a sign-in talks to, in tests: a login
+// service and a passkey device.
 package accesstest
 
 import (
@@ -124,8 +126,8 @@ type IdPOptions struct {
 	// JSON.
 	EmailVerified any
 	// Groups, when non-nil, is written as the groups claim as given, such
-	// as a string, a []string or a json.RawMessage of another shape; nil
-	// omits the claim. NewIdP fails the test when it does not encode as
+	// as a string, a []string or a json.RawMessage of another shape, and
+	// discovery lists the scope groups; nil omits both. NewIdP fails the test when it does not encode as
 	// JSON.
 	Groups any
 	// Claims, when non-nil, are further ID-token claims, each written as
@@ -219,6 +221,7 @@ type IdP struct {
 type idpConfig struct {
 	now                   func() time.Time
 	claims                map[string]json.RawMessage
+	scopes                []string
 	url                   string
 	urlHost               string
 	issuerClaim           string
@@ -432,6 +435,10 @@ func freezeOptions(o *IdPOptions) (*idpConfig, error) {
 	}
 	if cfg.now == nil {
 		cfg.now = time.Now
+	}
+	cfg.scopes = []string{"openid", "email", "profile"}
+	if o.Groups != nil {
+		cfg.scopes = append(cfg.scopes, "groups")
 	}
 	if o.URL != "" {
 		cfg.dialAddr = net.JoinHostPort(u.Hostname(), cmp.Or(u.Port(), "443"))
@@ -706,7 +713,7 @@ func (p *IdP) discovery(*http.Request) (status int, body any) {
 		"id_token_signing_alg_values_supported":          []string{AlgRS256, AlgES256},
 		"code_challenge_methods_supported":               []string{pkceS256},
 		"token_endpoint_auth_methods_supported":          []string{"client_secret_basic", "client_secret_post"},
-		"scopes_supported":                               []string{"openid", "email", "profile"},
+		"scopes_supported":                               p.cfg.scopes,
 		"authorization_response_iss_parameter_supported": true,
 	}
 }

@@ -51,6 +51,10 @@ type Config struct {
 	// Scopes is the requested scope list, which must include "openid"; nil
 	// means openid, profile and email.
 	Scopes []string
+	// Groups asks for the scope "groups" too, if the provider's document
+	// lists it: some providers name a person's groups only then, and some
+	// refuse a scope they do not know. The groups are the claim "groups".
+	Groups bool
 }
 
 const (
@@ -61,6 +65,9 @@ const (
 // scopeOpenID is the scope every OpenID Connect request carries (OpenID
 // Connect Core 1.0 §3.1.2.1).
 const scopeOpenID = "openid"
+
+// scopeGroups is no standard scope; the providers that have it agree on it.
+const scopeGroups = "groups"
 
 var defaultScopes = []string{scopeOpenID, "profile", "email"}
 
@@ -171,6 +178,9 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 	doc, err := discovery.Fetch(ctx, cfg.HTTPClient, cfg.IssuerURL)
 	if err != nil {
 		return nil, providerFailure(err)
+	}
+	if cfg.Groups && slices.Contains(doc.Scopes, scopeGroups) && !slices.Contains(cfg.Scopes, scopeGroups) {
+		cfg.Scopes = append(cfg.Scopes, scopeGroups)
 	}
 	keys, err := discovery.NewKeySet(ctx, cfg.HTTPClient, cfg.IssuerURL, doc, cfg.Now, cfg.Logger)
 	if err != nil {

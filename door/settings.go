@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -41,15 +42,28 @@ type LoginService struct {
 	Secret   settings.Secret `json:"secret,omitzero" for:"issuer"`
 	// People who are no admin sign in with it and in no other way.
 	Only bool `json:"only"`
-	// Whoever it knows gets an account, without any permission.
+	// Whoever it knows gets an account at their first sign-in.
 	NewPeople bool `json:"new_people"`
+	// Then only whoever it names as a member of this group; when it is
+	// empty, everybody.
+	Group string `json:"group" max:"256"`
+	// What a new person may do from the start: ordinary permissions, no
+	// grave ones. It counts once, when the account is made.
+	NewPeopleHold []string `json:"new_people_hold" max:"200"`
+}
+
+// same reports whether two hold the same settings, whatever their secrets.
+func (s *LoginService) same(as *LoginService) bool {
+	a, b := *s, *as
+	a.Secret, a.NewPeopleHold, b.Secret, b.NewPeopleHold = settings.Secret{}, nil, settings.Secret{}, nil
+	return reflect.DeepEqual(a, b) && slices.Equal(s.NewPeopleHold, as.NewPeopleHold)
 }
 
 var (
 	allSettings = bolttable.Must(settings.New(kept, "access.settings"))
 	signInRules = bolttable.Must(settings.Define(allSettings, "sign_in", settings.Options[SignInRules]{
 		About: "How people sign in.", Read: rights.SignInSettings, Edit: rights.SignInSettings,
-		Default: SignInRules{SecondFactor: true, Networks: []string{}, FreshThere: 12 * 60, FreshElsewhere: 10},
+		Default: SignInRules{SecondFactor: true, Networks: []string{}, FreshThere: 12 * 60, FreshElsewhere: 10, Service: LoginService{NewPeopleHold: []string{}}},
 		Check: func(_ context.Context, _, next *SignInRules) (bad []settings.Fault) {
 			for i, n := range next.Networks {
 				if p, err := netip.ParsePrefix(n); err != nil || p.Bits() == 0 || p != p.Masked() {
@@ -96,7 +110,7 @@ func (d *Door) useRules(ctx context.Context, v SignInRules) error {
 	}
 	if v.Service.On {
 		err := d.openService(&v)
-		if old := d.rules.Load(); err == nil && old != nil && old.service != nil && sameService(old.service.LoginService, v.Service) {
+		if old := d.rules.Load(); err == nil && old != nil && old.service != nil && old.service.Secret.Text() == v.Service.Secret.Text() && old.service.same(&v.Service) {
 			r.service = old.service // whoever is on the way arrives
 		} else if err == nil {
 			r.service, err = d.newService(v.Service)
@@ -108,12 +122,6 @@ func (d *Door) useRules(ctx context.Context, v SignInRules) error {
 	}
 	d.rules.Store(r)
 	return nil
-}
-
-func sameService(a, b LoginService) bool {
-	same := a.Secret.Text() == b.Secret.Text()
-	a.Secret, b.Secret = settings.Secret{}, settings.Secret{}
-	return same && a == b
 }
 
 func (d *Door) readRules(ctx context.Context) error {
@@ -191,19 +199,27 @@ func (d *Door) rulesRead(ctx context.Context, _ none) (SignInRulesRead, error) {
 	return d.shownRules(ctx, c), err
 }
 
-// mayRules refuses a change of the login service to whoever is no admin.
-func mayRules(s *standing, old, next *SignInRules) error {
+// mayRules refuses a change of the login service to whoever is no admin, and
+// first permissions of new people that nobody may be given this way.
+func (d *Door) mayRules(s *standing, old, next *SignInRules) error {
 	a, b := old.Service, next.Service
 	had := a.Secret.Text()
 	same := b.Secret.Text() == had && !b.Secret.Clear // inside the save, and when there is none
 	if b.Secret.Value == nil && b.Secret.Set && !b.Secret.Clear {
 		same = true // sent back as it was read
 	}
-	a.Secret, b.Secret = settings.Secret{}, settings.Secret{}
-	if same && a == b {
+	if same && a.same(&b) {
 		return nil
 	}
-	return refused(s.MayGivePerson(rights.Grant{Admin: true}), "service")
+	if err := s.MayGivePerson(rights.Grant{Admin: true}); err != nil {
+		return refused(err, "service")
+	}
+	for i, n := range b.NewPeopleHold {
+		if p, _ := d.list.Lookup(n); p.Grave {
+			return field("service.new_people_hold["+strconv.Itoa(i)+"]", "is_grave")
+		}
+	}
+	return refused(s.MayGivePerson(rights.Grant{Names: b.NewPeopleHold}), "service.new_people_hold", b.NewPeopleHold...)
 }
 
 func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, error) {
@@ -229,7 +245,7 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 		if err := d.may(c.standing, rights.SignInSettings, c.now); err != nil {
 			return err
 		}
-		if err := mayRules(c.standing, old, next); err != nil {
+		if err := d.mayRules(c.standing, old, next); err != nil {
 			return err
 		}
 		return c.note("sign_in.settings", entry{})
@@ -284,7 +300,7 @@ func (d *Door) rulesTry(ctx context.Context, in rulesTry) (api.None, error) {
 		if err != nil {
 			return err
 		}
-		return mayRules(s, &c.Value, &in.Body)
+		return d.mayRules(s, &c.Value, &in.Body)
 	}); err != nil {
 		return api.None{}, err
 	}

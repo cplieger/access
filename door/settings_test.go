@@ -94,7 +94,7 @@ func TestNamedNetworks(t *testing.T) {
 func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
-	mia, _ := w.add(ann, "mia", "signin.settings", "titles.read")
+	mia, _ := w.add(ann, "mia", "signin.settings", "people.manage", "titles.read")
 	p := accesstest.NewIdP(t, accesstest.IdPOptions{Now: w.now, TLS: true})
 	w.http = p.Client()
 	ours := func(r *door.SignInRules) {
@@ -114,6 +114,7 @@ func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 	}
 	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 6 }).ok(nil) // the secret is sent back as it was read
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.NewPeople = true }).no("more_than_you_hold")
+	w.setRules(mia, func(r *door.SignInRules) { r.Service.NewPeopleHold = words("titles.read") }).no("more_than_you_hold")
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.Secret = settings.NewSecret("another") }).no("more_than_you_hold")
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.Secret.Clear = true }).no("more_than_you_hold")
 
@@ -140,7 +141,7 @@ func TestSecretsInTheFileAndANewKey(t *testing.T) {
 	w.http = p.Client()
 	secret := p.ClientSecret()
 	w.setRules(ann, func(r *door.SignInRules) {
-		r.Service = door.LoginService{On: true, Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: settings.NewSecret(secret), NewPeople: true}
+		r.Service = door.LoginService{On: true, Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: settings.NewSecret(secret), NewPeople: true, NewPeopleHold: []string{}}
 	}).ok(nil)
 	path := filepath.Join(t.TempDir(), "app.key")
 	file, err := sealed.CreateKeyFile(path)

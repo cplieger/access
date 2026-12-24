@@ -22,7 +22,7 @@ func (w *world) idp(subject string, change func(*door.LoginService), o accesstes
 	p := accesstest.NewIdP(w.t, o)
 	w.http = p.Client()
 	w.setRules(server, func(r *door.SignInRules) {
-		r.Service = door.LoginService{On: true, Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: settings.NewSecret(p.ClientSecret())}
+		r.Service = door.LoginService{On: true, Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: settings.NewSecret(p.ClientSecret()), NewPeopleHold: []string{}}
 		if change != nil {
 			change(&r.Service)
 		}
@@ -130,6 +130,58 @@ func TestNewPeopleFromTheLoginService(t *testing.T) {
 	w.call(eve, "GET", "/api/titles", nil).no("permission_needed")
 }
 
+// A group decides only who gets an account, and only the settings say what a
+// new person may do.
+func TestOnlyAGroupOfTheLoginServiceGetsAccounts(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	let := func(s *door.LoginService) {
+		s.NewPeople, s.Group, s.NewPeopleHold = true, "titles", []string{"titles.read"}
+	}
+	for name, groups := range map[string]any{"none": nil, "others": []string{"titles2", "Titles"}, "no_list": 7} {
+		w.idp(name, let, accesstest.IdPOptions{Groups: groups})
+		w.through(visitor{}, service, obj{}).fails("not_known_here")
+	}
+	w.idp("eve", func(s *door.LoginService) { s.Group = "titles" }, accesstest.IdPOptions{Groups: []string{"titles"}})
+	w.through(visitor{}, service, obj{}).fails("not_known_here") // new people are switched off
+	w.idp("eve", let, accesstest.IdPOptions{Groups: []string{"staff", "titles"}})
+	eve := w.through(visitor{}, service, obj{}).arrives("/")
+	if me := w.me(eve); me.Admin || strings.Join(me.Holds, " ") != "own.signin titles.read" {
+		t.Errorf("a new person came with %+v", me)
+	}
+
+	// Later the group is no longer asked, and what an admin took stays taken.
+	w.save(ann, w.me(eve).Person, func(p *door.PersonEdit) { p.Holds = []string{} }).ok(nil)
+	eve = w.through(visitor{}, service, obj{}).arrives("/")
+	if me := w.me(eve); strings.Join(me.Holds, " ") != "own.signin" {
+		t.Errorf("they came back with %+v", me)
+	}
+}
+
+func TestWhatNewPeopleMayHold(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	w.idp("eve", nil, accesstest.IdPOptions{})
+	for name, code := range map[string]string{"titles.wipe": "is_grave", "nothing.such": "unknown_permission"} {
+		w.setRules(server, func(r *door.SignInRules) {
+			r.Service.NewPeople, r.Service.NewPeopleHold = true, []string{"titles.read", name}
+		}).no("service.new_people_hold[1]:" + code)
+	}
+
+	// The next version of the app calls titles.edit grave.
+	w.setRules(server, func(r *door.SignInRules) {
+		r.Service.NewPeople, r.Service.NewPeopleHold = true, []string{"titles.edit", "titles.read"}
+	}).ok(nil)
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.grown = true
+	w.open()
+	if me := w.me(w.through(visitor{}, service, obj{}).arrives("/")); strings.Join(me.Holds, " ") != "own.signin titles.read" {
+		t.Errorf("a new person came with %+v", me)
+	}
+}
+
 func TestConnectingOnesAccount(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
@@ -231,7 +283,7 @@ func TestWithoutALoginService(t *testing.T) {
 	w.call(visitor{}, "POST", service, obj{}).no("no_login_service")
 	w.back(visitor{}, service+"/return?code=x&state=y").fails("no_login_service")
 	down := func(r *door.SignInRules) {
-		r.Service = door.LoginService{On: true, Name: "Down", Issuer: "https://127.0.0.1:1", ClientID: "x", Secret: settings.NewSecret("y")}
+		r.Service = door.LoginService{On: true, Name: "Down", Issuer: "https://127.0.0.1:1", ClientID: "x", Secret: settings.NewSecret("y"), NewPeopleHold: []string{}}
 	}
 	w.setRules(server, down).ok(nil) // it is asked at its first use
 	w.call(visitor{}, "POST", service, obj{}).no("login_service_down")

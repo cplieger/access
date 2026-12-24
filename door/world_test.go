@@ -49,6 +49,7 @@ type world struct {
 	from    string            // the address the next requests come from
 	apps    map[string][]byte // the authenticator app of each person
 	saved   map[string]string // the recovery code each person keeps
+	grown   bool              // titles.edit is grave in this version of the app
 }
 
 type none struct{}
@@ -70,7 +71,7 @@ func (w *world) open() {
 		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
-			{Name: "titles.edit", About: "Change titles."},
+			{Name: "titles.edit", About: "Change titles.", Grave: w.grown},
 			{Name: "titles.wipe", About: "Remove all titles.", Grave: true},
 		},
 	})

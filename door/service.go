@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -21,7 +23,8 @@ import (
 )
 
 // service is the login service in use, found out about at its first use. It
-// says who somebody is, never what they may do: whoever runs it can become
+// says who somebody is and, for an account to be made, whether they are in the
+// group the settings name; never what they may do. Whoever runs it can become
 // anybody it knows, but nobody more. Its second factor and its ways back in
 // are its own affair.
 type service struct {
@@ -46,7 +49,7 @@ func (d *Door) newService(s LoginService) (*service, error) {
 	}
 	n := &service{LoginService: s, config: oidc.Config{
 		Name: s.Name, IssuerURL: s.Issuer, ClientID: s.ClientID, ClientSecret: access.NewSecret(s.Secret.Text()), RedirectURL: d.home + servicePath,
-		HTTPClient: d.outward, FlowSealer: access.NewEphemeralSealer(), Now: d.now, Logger: d.log,
+		HTTPClient: d.outward, FlowSealer: access.NewEphemeralSealer(), Now: d.now, Logger: d.log, Groups: s.Group != "",
 	}}
 	return n, n.config.Validate()
 }
@@ -378,8 +381,8 @@ func (d *Door) knownByService(ctx context.Context, c *change, s *service, flow *
 		}
 		pr.again = true
 	case wiring.OIDCSignIn:
-		if !found && s.NewPeople {
-			return pr, c.newByService(pr, who, claims.PreferredUsername)
+		if !found && s.takes(d.log, claims) {
+			return pr, c.newByService(pr, who, claims.PreferredUsername, d.newPeopleHold(s))
 		}
 	}
 	if !found || p.Off || p.Asleep {
@@ -428,14 +431,36 @@ func (d *Door) joinByService(c *change, pr *proof, digest onetime.Digest, who id
 	return nil
 }
 
+// takes reports whether somebody new gets an account.
+func (s *service) takes(log *slog.Logger, claims *wiring.OIDCClaims) bool {
+	if !s.NewPeople || s.Group == "" {
+		return s.NewPeople
+	}
+	theirs := claims.Strings["groups"]
+	in := slices.Contains(theirs, s.Group)
+	if !in {
+		log.Info("somebody new was not let in: the login service does not name them as a member of the group in the settings", "groups_it_named", len(theirs))
+	}
+	return in
+}
+
+// newPeopleHold is what the settings give a new person, less what the app no
+// longer has or has made grave since.
+func (d *Door) newPeopleHold(s *service) grant {
+	return grant{Names: slices.DeleteFunc(slices.Clone(s.NewPeopleHold), func(n string) bool {
+		p, known := d.list.Lookup(n)
+		return !known || p.Grave
+	})}
+}
+
 // newByService makes an account for somebody only the service knows.
-func (c *change) newByService(pr *proof, who identity, wanted string) error {
+func (c *change) newByService(pr *proof, who identity, wanted string, g grant) error {
 	name, err := access.NormalizeUsername(wanted)
 	if err != nil || len(name) > maxName*4 {
 		return api.Refuse(NotKnown, "")
 	}
 	pr.id = newID()
-	pr.person = person{Name: name, Shown: name, Handle: access.GenerateWebAuthnHandle(), Made: c.now, Service: who}
+	pr.person = person{Name: name, Shown: name, Handle: access.GenerateWebAuthnHandle(), Made: c.now, Service: who, Grant: g}
 	pr.MadeBy = maker{Person: pr.id}
 	if err := people.Insert(c.tx, pr.id, &pr.person); errors.Is(err, bolttable.ErrConflict) {
 		return api.Refuse(NameTaken, "") // never the account that has it: anybody can call themselves so
