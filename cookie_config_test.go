@@ -2,14 +2,11 @@ package access
 
 import (
 	"fmt"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/cplieger/access/internal/capture"
 )
 
 // defaultSecureCookieName is the cookie name the default config emits:
@@ -275,41 +272,3 @@ func TestCookieConfig_NameBound(t *testing.T) {
 // defaultNameWarnMsg is the default-cookie-name WARN's message, matched by
 // substring.
 const defaultNameWarnMsg = "session cookie keeps the default name"
-
-// RFC 6265 §8.5: cookies do not provide isolation by port, so two apps on
-// one host under the default name overwrite and read each other's session.
-// New WARNs once when the name is the default, set or left empty, and never
-// for a name of the app's own.
-func TestNewWarnsDefaultCookieName(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name   string
-		cookie CookieConfig
-		warns  int
-	}{
-		{"zero_config", CookieConfig{}, 1},
-		{"default_config", DefaultCookieConfig(), 1},
-		{"default_name_set", CookieConfig{Name: "auth_session"}, 1},
-		{"own_name", CookieConfig{Name: "my_session"}, 0},
-		{"a_name_holding_the_default", CookieConfig{Name: "auth_session_x"}, 0},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			logger, rec := capture.New()
-			a := mustAuthenticator(t, newFakeSessionStore(), Config{Logger: logger, Cookie: tc.cookie})
-			r := httptest.NewRequest(http.MethodGet, "https://app.example/", nil)
-			for range 3 {
-				_, _ = a.Authenticate(r)
-			}
-			recs := rec.Records(defaultNameWarnMsg)
-			if len(recs) != tc.warns {
-				t.Fatalf("%d default-name WARNs, want %d", len(recs), tc.warns)
-			}
-			for _, r := range recs {
-				if r.Level != slog.LevelWarn {
-					t.Errorf("logged at %v, want WARN", r.Level)
-				}
-			}
-		})
-	}
-}

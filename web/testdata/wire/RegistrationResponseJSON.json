@@ -1,1 +1,0 @@
-{"authenticatorAttachment":"cross-platform","id":"Y3JlZA","rawId":"Y3JlZA","type":"public-key","clientExtensionResults":{"credProps":{"rk":true}},"response":{"clientDataJSON":"Y2xpZW50","authenticatorData":"YXV0aA","publicKey":"cHVi","attestationObject":"YXR0","transports":["hybrid","internal"],"publicKeyAlgorithm":-7}}
