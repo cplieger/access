@@ -4,7 +4,7 @@ Package `oidc` talks to one OpenID Connect provider. This page lists what it acc
 
 ## Outbound calls
 
-Discovery, the key-set fetch and the token exchange all use `Config.HTTPClient`, or a default client when it is nil. The provider works on a copy, so your client is never changed. The copy differs from yours in two ways:
+Discovery, the key-set fetch, the token exchange and the UserInfo request all use `Config.HTTPClient`, or a default client when it is nil. The provider works on a copy, so your client is never changed. The copy differs from yours in two ways:
 
 - A zero `Timeout` becomes 10 seconds. A negative one is refused.
 - The transport is wrapped so that a response body past 1 MiB is refused, whether or not the response declares its length.
@@ -90,6 +90,16 @@ A required claim that is missing, or a claim of the wrong type, refuses the toke
 A time is a JSON number of seconds from 0 to 253402300799, the last second of the year 9999. Now is `Config.Now()`. A `null` reads as absent on `nbf`, `auth_time`, `email`, `email_verified` and `preferred_username`, and as the wrong type on every other claim the table names. A missing, `null` or non-string `nonce` is `access.ErrOIDCTokenInvalid`, and a different string is `access.ErrOIDCNonceMismatch`. The verified `auth_time`, when the person signed in at the provider, is handed on with the identity, `0` as the Unix epoch, and an absent one as unknown: a sign-in without it does not count as fresh. Any other claim, `name` among them, is never type-checked. The claims handed on are every claim whose value is a string, as one element, or an array of strings, as given, and no claim of another shape; `door` reads none of them but the identity, the name and the time. `amr` is read only as an array and `acr` only as a string, the shapes OpenID Connect Core 1.0 section 2 gives them, and a token carrying either in another shape still verifies. `at_hash` is not checked, because the access token is never used.
 
 Google documents two forms of its ID tokens' `iss`. With `Config.IssuerURL` exactly `https://accounts.google.com`, a token whose `iss` is `accounts.google.com` is accepted too. The identity's issuer is always `Config.IssuerURL`, so both forms give one identity.
+
+## The UserInfo answer
+
+With `Config.UserInfo`, a sign-in also asks the provider's UserInfo endpoint (OpenID Connect Core 1.0 section 5.3) when the ID token leaves out `preferred_username`, or `groups` when `Config.Groups` is set. The access token goes into the `Authorization` header, and no redirect is followed.
+
+- Only `preferred_username`, `email` with `email_verified`, and `groups` are taken over, and only where the ID token says nothing. Who somebody is, and when they proved it, comes from the ID token alone.
+- An answer without the ID token's `sub`, or with another one, is `access.ErrOIDCTokenInvalid` and ends the sign-in.
+- Any other failure is written to `Config.Logger`, without the token and the address, and the sign-in goes on without these claims: an endpoint that is missing or outside the https rule, an answer other than 200, one that is not JSON (a signed one is not supported), not one object, larger than 1 MiB, or with a claim of the wrong kind.
+
+Claims that a provider keeps at a third place (aggregated and distributed claims, section 5.6.2) are not read.
 
 ## The key cache
 

@@ -158,6 +158,22 @@ func TestOnlyAGroupOfTheLoginServiceGetsAccounts(t *testing.T) {
 	}
 }
 
+// Many services say the name and the groups only in their UserInfo answer.
+func TestNewPeopleOfAServiceWithABareIDToken(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	let := func(s *door.LoginService) { s.NewPeople, s.Group = true, "titles" }
+	bare := map[string]any{"preferred_username": nil}
+	w.idp("7", let, accesstest.IdPOptions{Claims: bare, UserInfo: map[string]any{"preferred_username": "eve", "groups": []string{"others"}}})
+	w.through(visitor{}, service, obj{}).fails("not_known_here")
+	w.idp("8", let, accesstest.IdPOptions{Claims: bare, UserInfo: map[string]any{"sub": "9", "preferred_username": "eve", "groups": []string{"titles"}}})
+	w.through(visitor{}, service, obj{}).fails("login_service_failed")
+	w.idp("10", let, accesstest.IdPOptions{Claims: bare, UserInfo: map[string]any{"preferred_username": "eve", "groups": []string{"titles"}}})
+	if me := w.me(w.through(visitor{}, service, obj{}).arrives("/")); me.Name != "eve" {
+		t.Errorf("came as %+v", me)
+	}
+}
+
 func TestWhatNewPeopleMayHold(t *testing.T) {
 	w := newWorld(t)
 	w.first()

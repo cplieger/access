@@ -130,6 +130,12 @@ type IdPOptions struct {
 	// discovery lists the scope groups; nil omits both. NewIdP fails the test when it does not encode as
 	// JSON.
 	Groups any
+	// UserInfo, when non-nil, is what the UserInfo endpoint answers about
+	// the person to whoever sends an access token of this IdP, each claim
+	// written as given; sub is the ID token's unless it stands here. Nil: the
+	// IdP has no such endpoint. A claim that is nil in Claims is missing in
+	// the ID token.
+	UserInfo map[string]any
 	// Claims, when non-nil, are further ID-token claims, each written as
 	// given in place of any claim of its name the options above set; iss,
 	// iat, exp and auth_time stay the IdP's. NewIdP fails the test when one
@@ -202,6 +208,7 @@ type IdP struct {
 	done   chan struct{}
 	cfg    *idpConfig
 	codes  map[string]idpGrant
+	access map[string]bool // the access tokens given out
 	client *http.Client
 	ca     *x509.Certificate
 	login  time.Time
@@ -222,6 +229,7 @@ type idpConfig struct {
 	now                   func() time.Time
 	claims                map[string]json.RawMessage
 	scopes                []string
+	userInfo              map[string]any
 	url                   string
 	urlHost               string
 	issuerClaim           string
@@ -296,12 +304,15 @@ func NewIdP(t testing.TB, opts IdPOptions) *IdP {
 	if err != nil {
 		t.Fatalf("accesstest: IdP keys: %v", err)
 	}
-	p := &IdP{t: t, cfg: cfg, keys: slices.Clone(keys), done: make(chan struct{}), codes: map[string]idpGrant{}, login: cfg.now()}
+	p := &IdP{t: t, cfg: cfg, keys: slices.Clone(keys), done: make(chan struct{}), codes: map[string]idpGrant{}, access: map[string]bool{}, login: cfg.now()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", p.endpoint(cfg.discovery, p.discovery))
 	mux.HandleFunc("GET /jwks", p.endpoint(cfg.jwks, p.jwks))
 	mux.HandleFunc("GET /authorize", p.authorize)
 	mux.HandleFunc("POST /token", p.endpoint(cfg.token, p.token))
+	if cfg.userInfo != nil {
+		mux.HandleFunc("GET /userinfo", p.endpoint(IdPEndpoint{}, p.aboutPerson))
+	}
 	p.srv = httptest.NewUnstartedServer(http.StripPrefix(cfg.pathPrefix, mux))
 	secure := opts.TLS || cfg.url != ""
 	scheme := "http"
@@ -448,6 +459,10 @@ func freezeOptions(o *IdPOptions) (*idpConfig, error) {
 		return nil, err
 	}
 	cfg.claims = claims
+	if o.UserInfo != nil {
+		cfg.userInfo = map[string]any{"sub": claims["sub"]}
+		maps.Copy(cfg.userInfo, o.UserInfo)
+	}
 	return cfg, nil
 }
 
@@ -703,7 +718,7 @@ func (p *IdP) endpoint(ep IdPEndpoint, h jsonHandler) http.HandlerFunc {
 
 func (p *IdP) discovery(*http.Request) (status int, body any) {
 	base := strings.TrimSuffix(p.issuer, "/")
-	return http.StatusOK, map[string]any{
+	doc := map[string]any{
 		"issuer":                                         p.issuer,
 		"authorization_endpoint":                         cmp.Or(p.cfg.authorizationEndpoint, base+"/authorize"),
 		"token_endpoint":                                 cmp.Or(p.cfg.tokenEndpoint, base+"/token"),
@@ -716,6 +731,10 @@ func (p *IdP) discovery(*http.Request) (status int, body any) {
 		"scopes_supported":                               p.cfg.scopes,
 		"authorization_response_iss_parameter_supported": true,
 	}
+	if p.cfg.userInfo != nil {
+		doc["userinfo_endpoint"] = base + "/userinfo"
+	}
+	return http.StatusOK, doc
 }
 
 func (p *IdP) jwks(*http.Request) (status int, body any) {
@@ -911,12 +930,27 @@ func (p *IdP) token(r *http.Request) (status int, body any) {
 	if err != nil {
 		return http.StatusInternalServerError, oauthError("server_error")
 	}
+	accessToken := rand.Text()
+	p.mu.Lock()
+	p.access[accessToken] = true
+	p.mu.Unlock()
 	return http.StatusOK, map[string]any{
-		"access_token": rand.Text(),
+		"access_token": accessToken,
 		"token_type":   "Bearer",
 		"expires_in":   int(defaultIDTokenLifetime / time.Second),
 		"id_token":     idToken,
 	}
+}
+
+func (p *IdP) aboutPerson(r *http.Request) (status int, body any) {
+	token, isBearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	p.mu.Lock()
+	known := p.access[token]
+	p.mu.Unlock()
+	if !isBearer || !known {
+		return http.StatusUnauthorized, oauthError("invalid_token")
+	}
+	return http.StatusOK, p.cfg.userInfo
 }
 
 func oauthError(code string) map[string]string {

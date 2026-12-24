@@ -55,6 +55,13 @@ type Config struct {
 	// lists it: some providers name a person's groups only then, and some
 	// refuse a scope they do not know. The groups are the claim "groups".
 	Groups bool
+	// UserInfo asks the provider's UserInfo endpoint (OpenID Connect Core 1.0
+	// §5.3) at a sign-in when the ID token leaves out preferred_username, or,
+	// with Groups, groups: many providers put them only there. What the ID
+	// token says always counts first. When the endpoint is missing or does
+	// not answer as it should, the Logger says so and the sign-in goes on
+	// without; an answer about another person ends it.
+	UserInfo bool
 }
 
 const (
@@ -69,7 +76,7 @@ const scopeOpenID = "openid"
 // scopeGroups is no standard scope; the providers that have it agree on it.
 const scopeGroups = "groups"
 
-var defaultScopes = []string{scopeOpenID, "profile", "email"}
+var defaultScopes = []string{scopeOpenID, "profile", claimEmail}
 
 // maxNameRunes bounds Config.Name's enforced form, in code points.
 const maxNameRunes = 64
@@ -158,6 +165,7 @@ type Provider struct {
 	endpoint oauth2.Endpoint
 	algs     []jwk.Alg
 	binding  []byte
+	userInfo string // its endpoint, empty when there is none
 	cfg      Config
 }
 
@@ -191,6 +199,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 		algs:     doc.Algs,
 		endpoint: oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
 		binding:  bindingOf(&cfg),
+		userInfo: doc.UserInfoEndpoint,
 		cfg:      cfg,
 	}, nil
 }

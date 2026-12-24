@@ -49,7 +49,7 @@ func (d *Door) newService(s LoginService) (*service, error) {
 	}
 	n := &service{LoginService: s, config: oidc.Config{
 		Name: s.Name, IssuerURL: s.Issuer, ClientID: s.ClientID, ClientSecret: access.NewSecret(s.Secret.Text()), RedirectURL: d.home + servicePath,
-		HTTPClient: d.outward, FlowSealer: access.NewEphemeralSealer(), Now: d.now, Logger: d.log, Groups: s.Group != "",
+		HTTPClient: d.outward, FlowSealer: access.NewEphemeralSealer(), Now: d.now, Logger: d.log, Groups: s.Group != "", UserInfo: s.NewPeople,
 	}}
 	return n, n.config.Validate()
 }
