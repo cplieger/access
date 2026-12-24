@@ -79,6 +79,8 @@ func (d *Door) second(ctx context.Context, c *change, pr *proof, in SignIn) erro
 		return nil // it works once: looked at when the rest is there
 	}
 	switch in := in.NewSecondFactor; {
+	case in == nil && !d.rules.Load().SecondFactor:
+		return nil // nobody has to have one
 	case in == nil:
 		e, err := d.enrol(pr.id, pr.Name, c.now)
 		if err == nil {
@@ -173,6 +175,23 @@ func (d *Door) authenticatorSave(ctx context.Context, in enrolled) (out SavedCod
 		return err
 	})
 	return out, err
+}
+
+func (d *Door) authenticatorRemove(ctx context.Context, _ none) (api.None, error) {
+	return api.None{}, d.changeOwn(ctx, "second_factor.removed", func(c *change, p *person) error {
+		theirs, err := under(c.tx.Read(), passkeysByPerson, number(c.id))
+		if err != nil {
+			return err
+		}
+		if len(theirs) == 0 && d.rules.Load().SecondFactor {
+			return api.Refuse(LastSecondFactor, "")
+		}
+		p.Authenticator, p.Step = "", 0
+		if len(theirs) == 0 {
+			p.Saved = nil
+		}
+		return nil
+	})
 }
 
 func (d *Door) recoveryCode(ctx context.Context, _ none) (out SavedCode, err error) {

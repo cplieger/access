@@ -28,13 +28,11 @@ import (
 	"github.com/cplieger/go/core/sealed"
 )
 
-// How long things last. freshFor becomes two settings, one for the networks
-// an admin names and one for elsewhere.
+// How long things last. How long a sign-in stays fresh is a setting.
 const (
 	sessionIdle  = 24 * time.Hour
 	sessionWhole = 7 * 24 * time.Hour
-	freshFor     = 10 * time.Minute // a sign-in is enough for a fresh permission
-	againFor     = 10 * time.Minute // the same for one's own sign-in, on every network
+	againFor     = 10 * time.Minute // a sign-in made again is enough to change one's own
 	codeLasts    = 24 * time.Hour
 	seenEvery    = time.Minute // how exactly "last used" is kept
 	logKeeps     = 10_000
@@ -60,6 +58,8 @@ type Options struct {
 	// from the accounts file.
 	Sealer *sealed.Sealer
 	Log    *slog.Logger
+	// Client reaches the login service; nil is an ordinary one.
+	Client *http.Client
 	// Ended, when set, hears after each save which sessions, keys and people
 	// were signed out, withdrawn, removed or may do something else now, by
 	// their numbers. What only ran out of time is left out. It must be quick.
@@ -77,6 +77,8 @@ type Door struct {
 	list   *rights.List
 	hasher *access.Hasher
 	sealer *sealed.Sealer
+	// passing seals what no restart or restore may outlive.
+	passing *sealed.Sealer
 	// nobody is the hash an unknown name is compared with, so that it
 	// takes as long as a known one.
 	nobody access.Hash
@@ -92,6 +94,8 @@ type Door struct {
 	// service is the login service, home the address it sends people back to.
 	service atomic.Pointer[service]
 	home    string
+	rules   atomic.Pointer[rules]
+	outward *http.Client
 	flows   *access.Sealer
 	// passkeys is nil when there are none.
 	passkeys *wiring.PasskeyOps
@@ -135,11 +139,11 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 		}
 		d.home = at.String()
 	}
-	d.flows = access.NewEphemeralSealer()
+	d.flows, d.outward = access.NewEphemeralSealer(), o.Client
 	if o.Sealer == nil {
 		return nil, errors.New("door: Options.Sealer is missing")
 	}
-	d.sealer = o.Sealer
+	d.sealer, d.passing = o.Sealer, sealed.NewEphemeral()
 	if d.hasher, err = access.NewHasher(access.HasherConfig{}); err != nil {
 		return nil, err
 	}
@@ -152,7 +156,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if err != nil {
 		return nil, fmt.Errorf("door: the accounts file: %w", err)
 	}
-	if err := d.sayAsleep(ctx); err != nil {
+	if err := errors.Join(d.sayAsleep(ctx), d.readRules(ctx)); err != nil {
 		return nil, errors.Join(err, d.db.Close(ctx))
 	}
 	d.ctx, d.stop = context.WithCancel(context.Background())
@@ -184,6 +188,7 @@ type caller struct {
 	session, key int64
 	person       int64 // as admitted; stand reads it anew
 	server       bool
+	near         bool // on a network an admin named
 	unencrypted  bool // anybody on the home network could read the request
 }
 
@@ -228,7 +233,7 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 		if !found || e.over(now) {
 			return nil, api.Refuse(api.SignInNeeded, "")
 		}
-		s.fresh, s.id = e.Proved.Add(freshFor), e.Person
+		s.fresh, s.id = e.Proved.Add(d.rules.Load().freshFor(c.near)), e.Person
 		if e.Again {
 			s.again = e.Proved.Add(againFor)
 		}
@@ -277,8 +282,13 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 	if need == rights.OwnSignIn {
 		until = s.again
 	}
-	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 && !now.Before(until) {
-		return api.Refuse(api.FreshSignInNeeded, "")
+	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 {
+		if !now.Before(until) {
+			return api.Refuse(api.FreshSignInNeeded, "")
+		}
+		if elsewhere := s.fresh.Add(d.rules.Load().freshFor(false) - d.rules.Load().freshFor(true)); s.near && need != rights.OwnSignIn && !now.Before(elsewhere) {
+			d.log.Info("a sign-in counted as fresh because it came from a named network", "person", s.id, "permission", need)
+		}
 	}
 	return nil
 }
@@ -298,9 +308,10 @@ func (d *Door) Guard(r *http.Request, need string) (*api.Who, error) {
 		}
 	} else if token := d.cookie.ReadCookie(r); token != "" && !api.Unencrypted(r) {
 		hash := access.SessionHash(token).Reveal()
+		near := d.rules.Load().near(api.ClientAddr(r))
 		find = func(tx *bolttable.ReadTx) (caller, error) {
 			id, _, _, err := findRow(tx, sessionsByHash, hash)
-			return caller{session: id}, err
+			return caller{session: id, near: near}, err
 		}
 	} else {
 		find = func(*bolttable.ReadTx) (caller, error) { return caller{}, nil }
@@ -325,7 +336,7 @@ func (d *Door) admit(r *http.Request, find func(*bolttable.ReadTx) (caller, erro
 			if err != nil {
 				return err
 			}
-			if c == (caller{}) {
+			if c.session == 0 && c.key == 0 && !c.server {
 				if empty, err := noPeople(tx); err != nil {
 					return err
 				} else if empty {
@@ -485,7 +496,6 @@ func (d *Door) tidy(ctx context.Context) error {
 		return err
 	}
 	return d.change(ctx, func(c *change) error {
-		c.age = true
 		oldSessions, oldKeys, oldCodes, oldSpent, err := ended(c.tx.Read(), c.now)
 		if err != nil {
 			return err
@@ -502,7 +512,7 @@ func (d *Door) tidy(ctx context.Context) error {
 			if err := c.note("key.ended", entry{Person: k.Person, Key: id, Name: k.Name}); err != nil {
 				return err
 			}
-			c.over = append(c.over, id)
+			c.ends(id, true)
 		}
 		for _, digest := range oldCodes {
 			if _, err := codes.Delete(c.tx, digest); err != nil {
@@ -514,7 +524,7 @@ func (d *Door) tidy(ctx context.Context) error {
 				return err
 			}
 		}
-		c.over = append(c.over, oldSessions...)
+		c.aged = append(c.aged, oldSessions...)
 		return nil
 	})
 }

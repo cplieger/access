@@ -77,7 +77,7 @@ func (d *Door) Calls() []api.Call {
 	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
 	calls := []api.Call{
 		row("session.ways", "GET", "/api/sign-in", api.Public, "Says in which ways one can sign in here.", api.Do(d.ways)),
-		row("session.service", "POST", "/api/sign-in/service", api.Public, "Begins a sign-in with the login service: answers where the browser goes.", api.Do(d.serviceStart), NoService, ServiceDown, ServiceFailed, WrongSignIn),
+		row("session.service", "POST", "/api/sign-in/service", api.Public, "Begins a sign-in with the login service: answers where the browser goes.", api.Do(d.serviceStart), NoService, ServiceDown, ServiceFailed, WrongSignIn, AdminNeedsOwn),
 		row("session.service_return", "GET", servicePath, api.Public, "Takes the browser back from the login service and leads to a page. A failure stands there as ?sign_in= and its code.", api.Do(d.serviceBack)),
 		row("me.service_link", "POST", "/api/me/service", rights.OwnSignIn, "Begins to connect your account at the login service: answers where the browser goes.", api.Do(d.serviceLink), NoService, ServiceDown, ServiceFailed),
 		row("me.service_unlink", "DELETE", "/api/me/service", rights.OwnSignIn, "Ends the connection with your account at the login service.", api.Do(d.serviceUnlink), LastWayIn, NotLinked),
@@ -91,6 +91,7 @@ func (d *Door) Calls() []api.Call {
 		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else. Sign in once more before each change, also when you just did.", api.Do(d.passwordSave), Busy),
 		row("me.authenticator", "POST", "/api/me/authenticator", rights.OwnSignIn, "Begins to add or replace your own authenticator app: answers its secret.", api.Do(d.authenticatorBegin)),
 		row("me.authenticator_save", "PUT", "/api/me/authenticator", rights.OwnSignIn, "Takes the new authenticator app once it shows a right code, and answers a new recovery code.", api.Do(d.authenticatorSave), WrongSecond, EnrolmentOver),
+		row("me.authenticator_remove", "DELETE", "/api/me/authenticator", rights.OwnSignIn, "Removes your own authenticator app.", api.Do(d.authenticatorRemove), LastSecondFactor),
 		row("me.recovery_code", "POST", "/api/me/recovery-code", rights.OwnSignIn, "Makes a new recovery code to keep; the one before stops working.", api.Do(d.recoveryCode)),
 		row("me.passkeys", "GET", "/api/me/passkeys", api.SignedIn, "Lists your own passkeys.", api.Do(d.passkeysOwn)),
 		row("me.passkey_begin", "POST", "/api/me/passkeys/begin", rights.OwnSignIn, "Begins to make a passkey of your own: answers what the browser needs.", api.Do(d.passkeyAdd), NoPasskeys),
@@ -114,6 +115,9 @@ func (d *Door) Calls() []api.Call {
 		row("keys.list", "GET", "/api/keys", rights.KeysManage, "Lists everybody's keys.", api.Do(d.keysList)),
 		row("keys.make", "POST", "/api/keys", rights.KeysMake, "Makes a key of your own and answers its secret, once.", api.Do(d.keysMake), with(NoPerson, NameTaken)...),
 		row("keys.withdraw", "DELETE", "/api/keys/{id}", rights.KeysManage, "Withdraws anybody's key and every key that came from it.", api.Do(d.keysWithdraw), with(NoKey, NoPerson)...),
+		row("sign_in_settings.get", "GET", "/api/settings/sign-in", rights.SignInSettings, "Reads the settings of the sign-in.", api.Do(d.rulesRead)),
+		row("sign_in_settings.save", "PUT", "/api/settings/sign-in", rights.SignInSettings, "Saves the settings of the sign-in whole. Only an admin may change the login service. A secret left out stays.", api.Do(d.rulesSave), MoreThanYouHold),
+		row("sign_in_settings.test", "POST", "/api/settings/sign-in/test", rights.SignInSettings, "Asks the login service, as it is typed in, whether it works. Saves nothing.", api.Do(d.rulesTry), MoreThanYouHold, ServiceDown),
 		row("log.list", "GET", "/api/log", rights.LogRead, "Reads the security log, newest first.", api.Do(d.logList)),
 	}
 	if d.people != nil {

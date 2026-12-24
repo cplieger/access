@@ -159,6 +159,9 @@ func TestFreshThroughTheLoginService(t *testing.T) {
 	var made door.CodeMade
 	w.call(ann, "POST", "/api/people", obj{"name": "bob", "holds": words("people.manage people.admins")}).ok(&made)
 	bob := w.through(visitor{}, service, obj{"name": "bob", "code": made.Code}).arrives("/")
+	bob = w.through(bob, service, obj{}).arrives("/")
+	w.call(bob, "GET", "/api/people/1", nil).no("permission_needed")
+	w.call(bob, "DELETE", "/api/me/service", nil).no("fresh_sign_in_needed") // a recent sign-in, but not asked for again
 	w.later(20 * time.Minute)
 	bob = w.through(bob, service, obj{}).arrives("/") // the service lets them through on its old sign-in
 	w.call(bob, "POST", "/api/people", obj{"name": "tim"}).no("fresh_sign_in_needed")
@@ -231,4 +234,41 @@ func TestWithoutALoginService(t *testing.T) {
 	if err := w.d.UseService(&door.Service{Name: "Plain", Issuer: "http://login.example", ClientID: "x"}); err == nil {
 		t.Error("took a service without encryption")
 	}
+}
+
+// The first admin, and every other, must get in while the service is down.
+func TestAnAdminNeedsTheirOwnSignIn(t *testing.T) {
+	w := newWorld(t)
+	var made door.CodeMade
+	w.call(server, "POST", "/api/people/first", obj{"name": "ann"}).ok(&made)
+	w.idp("ann@service", nil, accesstest.IdPOptions{})
+	w.call(visitor{}, "POST", service, obj{"name": "ann", "code": made.Code}).no("admin_needs_own_sign_in")
+	ann := w.join("ann", made.Code)
+	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+	w.through(ann, "/api/me/service", nil)
+	if me := w.me(w.through(visitor{}, service, obj{}).arrives("/")); !me.Admin {
+		t.Errorf("signed in as %+v", me)
+	}
+}
+
+// A way back that fails leaves the browser as it was.
+func TestAFailedReturnLeavesTheSession(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, _ := w.add(ann, "bob", "titles.read")
+	w.idp("bob@service", nil, accesstest.IdPOptions{})
+	again := func() { bob.cookie = w.signIn(bob, "bob", password("bob"), "").ok(nil).cookie }
+
+	again()
+	var g door.ServiceGo
+	begun := w.call(bob, "POST", "/api/me/service", nil).ok(&g)
+	way := w.visit(g.URL)
+	again() // another proof is not the one it was begun with
+	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("login_service_failed")
+	w.call(bob, "GET", "/api/me", nil).ok(nil)
+
+	begun = w.call(bob, "POST", "/api/me/service", nil).ok(&g)
+	way = w.visit(g.URL)
+	w.idp("bob@service", nil, accesstest.IdPOptions{}) // another service meanwhile
+	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("login_service_failed")
 }

@@ -1,0 +1,150 @@
+package door_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/door"
+)
+
+const rules = "/api/settings/sign-in"
+
+func (w *world) rules(v visitor) (r door.SignInRulesRead) {
+	w.t.Helper()
+	w.call(v, "GET", rules, nil).ok(&r)
+	return r
+}
+
+func (w *world) setRules(v visitor, edit func(*door.SignInRules)) *answer {
+	w.t.Helper()
+	r := w.rules(server)
+	edit(&r.SignInRules)
+	return w.call(v, "PUT", rules, r.SignInRules, "If-Match", `"`+r.Tag()+`"`)
+}
+
+func TestTheSecondFactorSwitch(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	if r := w.rules(ann); !r.SecondFactor || r.FreshThere != 720 || r.FreshElsewhere != 10 {
+		t.Fatalf("at the start: %+v", r)
+	}
+	w.setRules(ann, func(r *door.SignInRules) { r.SecondFactor = false }).ok(nil)
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
+	if !w.step(obj{"name": "bob", "password": made.Code, "new_password": password("bob")}).ok(nil).In {
+		t.Error("a second factor is still asked of somebody new")
+	}
+	needs(t, w.step(obj{"name": "ann", "password": password("ann")}), door.NeedSecondFactor) // whoever has one keeps it
+	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+	w.call(ann, "DELETE", "/api/me/authenticator", nil).ok(nil)
+	if !w.step(obj{"name": "ann", "password": password("ann")}).ok(nil).In {
+		t.Error("the removed app is still asked for")
+	}
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.open()
+	w.setRules(server, func(r *door.SignInRules) {
+		if r.SecondFactor {
+			t.Error("the switch did not survive a restart")
+		}
+		r.SecondFactor = true
+	}).ok(nil)
+	needs(t, w.step(obj{"name": "bob", "password": password("bob")}), door.NeedNewSecondFactor)
+}
+
+func TestNamedNetworks(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	for _, bad := range []string{"0.0.0.0/0", "::/0", "192.168.1.7/24", "home"} {
+		w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{bad} }).no("networks[0]:no_network")
+	}
+	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{"192.168.1.0/24", "8.8.8.0/24"} }).ok(nil)
+	if r := w.rules(server); len(r.Public) != 1 || r.Public[0] != "8.8.8.0/24" {
+		t.Errorf("not private: %v", r.Public)
+	}
+	again := func() { ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie }
+	again()
+	w.later(11 * time.Minute)
+	w.call(ann, "GET", "/api/keys", nil).no("fresh_sign_in_needed")
+	home := func(method, path string, body any) *answer {
+		w.from = "192.168.1.7"
+		defer func() { w.from = "" }()
+		return w.call(ann, method, path, body)
+	}
+	home("GET", "/api/keys", nil).ok(nil)
+	home("PUT", "/api/me/password", obj{"password": password("new ann")}).no("fresh_sign_in_needed") // one's own always asks again
+	var r door.SignInRulesRead
+	home("GET", rules, nil).ok(&r)
+	if r.Here != "192.168.1.0/24" {
+		t.Errorf("here is %q", r.Here)
+	}
+	w.later(12 * time.Hour)
+	home("GET", "/api/keys", nil).no("fresh_sign_in_needed")
+}
+
+func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	mia, _ := w.add(ann, "mia", "signin.settings", "titles.read")
+	p := accesstest.NewIdP(t, accesstest.IdPOptions{Now: w.now, TLS: true})
+	w.http = p.Client()
+	service := func(r *door.SignInRules) {
+		secret := p.ClientSecret()
+		r.Service.On, r.Service.Name, r.Service.Issuer, r.Service.ClientID = true, "Our login", p.Issuer(), p.ClientID()
+		r.Service.Secret.Value = &secret
+	}
+	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 5 }).ok(nil)
+	w.setRules(mia, service).no("more_than_you_hold")
+	k, _ := w.key(ann, "k", nil, words("signin.settings"))
+	w.setRules(k, service).no("more_than_you_hold") // no key is an admin
+	w.setRules(ann, func(r *door.SignInRules) { service(r); r.Service.Issuer = "http://plain.example" }).no("service.issuer:no_login_service")
+	w.setRules(ann, service).ok(nil)
+	r := w.rules(ann)
+	if r.Service.Secret.Value != nil || !r.Service.Secret.Set {
+		t.Error("the secret can be read, or was not kept")
+	}
+	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 6 }).ok(nil) // the secret is sent back as it was read
+	w.setRules(mia, func(r *door.SignInRules) { r.Service.NewPeople = true }).no("more_than_you_hold")
+
+	var ways door.SignInWays
+	w.call(visitor{}, "GET", "/api/sign-in", nil).ok(&ways)
+	if ways.Service != "Our login" {
+		t.Errorf("ways %+v", ways)
+	}
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.open()
+	w.call(visitor{}, "POST", "/api/sign-in/service", obj{}).ok(nil)
+	w.setRules(ann, func(r *door.SignInRules) { r.Service.On = false }).ok(nil)
+	w.call(visitor{}, "POST", "/api/sign-in/service", obj{}).no("no_login_service")
+}
+
+func TestTryingALoginService(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	p := accesstest.NewIdP(t, accesstest.IdPOptions{Now: w.now, TLS: true})
+	w.http = p.Client()
+	r := w.rules(server)
+	secret := "x"
+	r.Service.On, r.Service.Name, r.Service.Issuer, r.Service.ClientID, r.Service.Secret.Value = true, "Our login", p.Issuer(), "x", &secret
+	w.call(server, "POST", rules+"/test", r.SignInRules).ok(nil)
+	r.Service.Issuer = "https://127.0.0.1:1"
+	w.call(server, "POST", rules+"/test", r.SignInRules).no("login_service_down")
+	if w.rules(server).Service.On {
+		t.Error("a try was saved")
+	}
+}
+
+// outward reaches whatever login service the test started last.
+type outward struct{ w *world }
+
+func (o outward) RoundTrip(r *http.Request) (*http.Response, error) {
+	if o.w.http == nil {
+		return http.DefaultTransport.RoundTrip(r)
+	}
+	return o.w.http.Transport.RoundTrip(r)
+}

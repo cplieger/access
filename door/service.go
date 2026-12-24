@@ -1,7 +1,9 @@
 package door
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -52,26 +54,30 @@ const (
 	maxServiceValue = 4096 // bytes of one value a service sends back
 )
 
-// UseService sets the login service, or none with nil. Only what an admin
-// decided may come here. It asks the service nothing yet, so an app starts
-// also while it is down.
+// UseService sets the login service, or none with nil, until the settings
+// say something else. It asks the service nothing yet, so an app starts also
+// while it is down.
 func (d *Door) UseService(s *Service) error {
 	if s == nil {
 		d.service.Store(nil)
 		return nil
 	}
+	n, err := d.newService(s)
+	if err == nil {
+		d.service.Store(n)
+	}
+	return err
+}
+
+func (d *Door) newService(s *Service) (*service, error) {
 	if d.home == "" {
-		return errors.New("door: a login service needs Options.Site, where it sends people back to")
+		return nil, errors.New("door: a login service needs Options.Site, where it sends people back to")
 	}
 	n := &service{Service: *s, config: oidc.Config{
 		Name: s.Name, IssuerURL: s.Issuer, ClientID: s.ClientID, ClientSecret: s.Secret, RedirectURL: d.home + servicePath,
 		HTTPClient: s.Client, FlowSealer: d.flows, Now: d.now, Logger: d.log,
 	}}
-	if err := n.config.Validate(); err != nil {
-		return err
-	}
-	d.service.Store(n)
-	return nil
+	return n, n.config.Validate()
 }
 
 // ops asks the service how it works, once.
@@ -211,7 +217,7 @@ func (d *Door) serviceStart(ctx context.Context, in serviceBegin) (ServiceGo, er
 		if err != nil {
 			return ServiceGo{}, err
 		}
-		req.Intent, req.SessionID, req.SessionDigest, req.UserID = wiring.OIDCStepUp, fmt.Sprint(s.number), []byte{1}, s.Person
+		req.Intent, req.SessionID, req.SessionDigest, req.UserID = wiring.OIDCStepUp, fmt.Sprint(s.number), s.secretMark(), s.Person
 	}
 	return d.serviceGo(ctx, req)
 }
@@ -222,11 +228,21 @@ func (d *Door) mayJoinByService(tx *bolttable.ReadTx, row *code, p *person, ok b
 	if !ok {
 		return api.Refuse(WrongSignIn, "")
 	}
+	if p.Grant.Admin {
+		return api.Refuse(AdminNeedsOwn, "")
+	}
 	theirs, err := under(tx, passkeysByPerson, number(row.Person))
 	if err == nil && !row.Whole && (p.Authenticator != "" || len(theirs) > 0) {
 		err = api.Refuse(WrongSignIn, "This code replaces only the password. Use it with the second factor you have, or ask for a code that replaces both.")
 	}
 	return err
+}
+
+// secretMark is the same as long as the session has the same secret: it
+// changes when the person signs in again.
+func (e *session) secretMark() []byte {
+	b, _ := hex.DecodeString(e.Hash)
+	return b
 }
 
 type numbered struct {
@@ -257,9 +273,10 @@ func (d *Door) sessionOf(tx *bolttable.ReadTx, ctx context.Context, now time.Tim
 
 func (d *Door) serviceLink(ctx context.Context, _ none) (ServiceGo, error) {
 	var req wiring.OIDCBegin
-	if err := d.read(ctx, rights.OwnSignIn, func(_ *bolttable.ReadTx, s *standing) error {
-		req = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: fmt.Sprint(s.session), SessionDigest: []byte{1}, UserID: s.id}
-		return nil
+	if err := d.read(ctx, rights.OwnSignIn, func(tx *bolttable.ReadTx, s *standing) error {
+		e, _, err := sessions.Get(tx, s.session)
+		req = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: fmt.Sprint(s.session), SessionDigest: e.secretMark(), UserID: s.id}
+		return err
 	}); err != nil {
 		return ServiceGo{}, err
 	}
@@ -275,7 +292,8 @@ func (d *Door) serviceUnlink(ctx context.Context, _ none) (api.None, error) {
 		if p.Service == (identity{}) {
 			return api.Refuse(NotLinked, "")
 		}
-		if p.Password == "" && len(theirs) == 0 {
+		s := d.service.Load()
+		if p.Password == "" && len(theirs) == 0 || s != nil && s.Only && !p.Grant.Admin {
 			return api.Refuse(LastWayIn, "")
 		}
 		p.Service = identity{}
@@ -326,15 +344,18 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 	}
 	who := identity(claims.Identity)
 	if flow.Intent == wiring.OIDCLink {
-		return flow.Redirect, d.linked(ctx, flow, who)
+		return flow.Redirect, d.linked(ctx, s, back.State, flow, who)
 	}
 	_, err = d.arrive(ctx, "signed_in.service", SignIn{}, func(c *change) (*proof, error) {
 		pr := &proof{whole: true, service: true}
 		if claims.HasAuthTime && !claims.AuthTime.After(c.now) {
 			pr.proved = claims.AuthTime
 		}
+		if err := d.once(c, s, back.State); err != nil {
+			return nil, err
+		}
 		tx := c.tx.Read()
-		id, p, found, err := find(tx, peopleByService, append([]byte{}, who.key()[0]...))
+		id, p, found, err := find(tx, peopleByService, who.key()[0])
 		if err != nil {
 			return nil, err
 		}
@@ -350,7 +371,7 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 			if err != nil {
 				return nil, err
 			}
-			if !found || id != flow.UserID || now.Person != id || fmt.Sprint(now.number) != flow.SessionID {
+			if !found || id != flow.UserID || now.Person != id || fmt.Sprint(now.number) != flow.SessionID || !bytes.Equal(now.secretMark(), flow.SessionDigest) {
 				return nil, api.Refuse(ServiceFailed, "The service knows you as somebody else.")
 			}
 			pr.again = true
@@ -413,13 +434,29 @@ func (c *change) newByService(d *Door, pr *proof, who identity, wanted string) e
 	return c.note("person.added", entry{By: pr.MadeBy, Person: pr.id, Name: name})
 }
 
-func (d *Door) linked(ctx context.Context, flow wiring.OIDCFlow, who identity) error { //nolint:gocritic // read once
+// once lets an answer of the service count a single time, and only while s
+// is still the service in use.
+func (d *Door) once(c *change, s *service, state string) error {
+	if d.service.Load() != s {
+		return api.Refuse(ServiceFailed, "The login service was changed meanwhile.")
+	}
+	err := spent.Insert(c.tx, []byte(access.HexSHA256("service "+state)), &ends{At: c.now.Add(time.Hour)})
+	if errors.Is(err, bolttable.ErrExists) {
+		return api.Refuse(ServiceFailed, "")
+	}
+	return err
+}
+
+func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring.OIDCFlow, who identity) error { //nolint:gocritic // read once
 	return d.change(ctx, func(c *change) error {
+		if err := d.once(c, s, state); err != nil {
+			return err
+		}
 		now, err := d.sessionOf(c.tx.Read(), ctx, c.now)
 		if err != nil {
 			return err
 		}
-		if now.Person != flow.UserID || fmt.Sprint(now.number) != flow.SessionID || !now.Again {
+		if now.Person != flow.UserID || !bytes.Equal(now.secretMark(), flow.SessionDigest) || fmt.Sprint(now.number) != flow.SessionID || !now.Again {
 			return api.Refuse(ServiceFailed, "The sign-in has changed meanwhile.")
 		}
 		if c.standing, err = d.stand(c.tx.Read(), caller{session: now.number}, c.now); err != nil {

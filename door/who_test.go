@@ -37,6 +37,7 @@ me.passkeys      GET    /api/me/passkeys server ann zoe-twice ann-old mia bob k-
 me.passkey_begin POST   /api/me/passkeys/begin zoe-twice
 me.passkey_save  POST   /api/me/passkeys       zoe-twice
 me.passkey_remove DELETE /api/me/passkeys/1    zoe-twice
+me.authenticator_remove DELETE /api/me/authenticator zoe-twice
 me.recovery_code POST   /api/me/recovery-code  zoe-twice
 me.keys          GET    /api/me/keys           server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.withdraw      DELETE /api/me/keys/1         server ann zoe-twice ann-old mia bob k-read k-grave k-plain
@@ -56,6 +57,9 @@ people.wake_all  POST   /api/people/wake       server ann k-grave
 keys.list        GET    /api/keys              server ann k-grave
 keys.make        POST   /api/keys              server ann k-grave
 keys.withdraw    DELETE /api/keys/1            server ann k-grave
+sign_in_settings.get  GET  /api/settings/sign-in server ann k-grave
+sign_in_settings.save PUT  /api/settings/sign-in server ann k-grave
+sign_in_settings.test POST /api/settings/sign-in/test server ann k-grave
 log.list         GET    /api/log               server ann ann-old k-grave
 titles.list      GET    /api/titles            server ann zoe-twice ann-old mia bob k-read k-plain
 titles.wipe      DELETE /api/titles            server ann ann-old

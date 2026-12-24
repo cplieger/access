@@ -107,6 +107,9 @@ func (d *Door) signInByPasskey(ctx context.Context, in SignIn) (SignInAnswer, er
 	}
 	return d.arrive(ctx, "signed_in.passkey", in, func(c *change) (*proof, error) {
 		id, p, err := d.prove(ctx, c, *in.Passkey)
+		if err == nil && p.Asleep {
+			err = api.Refuse(WrongPasskey, "")
+		}
 		return &proof{id: id, person: p, whole: true}, err
 	})
 }
@@ -286,17 +289,13 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 				if _, err := sessions.Delete(c.tx, before); err != nil {
 					return err
 				}
-				c.over = append(c.over, before)
+				c.ends(before, had.over(c.now))
 			}
 		}
 		if err := sessions.Put(c.tx, number, &row); err != nil {
 			return err
 		}
-		if err := c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
-			return err
-		}
-		// They go out only with a good answer, so also only after the save.
-		return errors.Join(d.remember(ctx, pr.id, &pr.person, c.now), api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))))
+		return c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
 	})
 	if errors.Is(err, errStill) {
 		return SignInAnswer{Needed: pr.needed, Enrolment: pr.Enrolment}, nil
@@ -304,7 +303,11 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 	if err != nil {
 		return SignInAnswer{}, err
 	}
-	return SignInAnswer{In: true, Needed: []SignInNeed{}, RecoveryCode: pr.RecoveryCode}, nil
+	// Only after the save: the way back from a login service is a good answer
+	// also when the sign-in failed, and must not replace a session that works.
+	return SignInAnswer{In: true, Needed: []SignInNeed{}, RecoveryCode: pr.RecoveryCode}, errors.Join(
+		d.remember(ctx, pr.id, &pr.person, d.now()),
+		api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))))
 }
 
 func busy() error {

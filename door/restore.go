@@ -62,7 +62,7 @@ func (d *Door) sayAsleep(ctx context.Context) error {
 		})
 	})
 	if err == nil && n > 0 && awake == 0 {
-		d.log.WarnContext(ctx, "the accounts were restored, so nobody can sign in and no key works yet. On the server: call people.list shows the numbers, call people.code '{\"id\": <number>}' answers a one-time code for one person, who then wakes the others", "people", n)
+		d.log.WarnContext(ctx, "the accounts were restored, so nobody can sign in and no key works yet. On the server: call people.list shows the numbers, call people.code '{\"id\": <number>, \"body\": {\"second_factor\": true}}' answers a one-time code for one person, who then wakes the others", "people", n)
 	}
 	return err
 }

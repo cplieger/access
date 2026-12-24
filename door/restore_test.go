@@ -72,3 +72,26 @@ func TestWakingKeepsToTheRights(t *testing.T) {
 	}
 	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
 }
+
+// Somebody whose second factor is a passkey gets in with a code after a
+// restore, while they still sleep.
+func TestAPasskeyBesideACodeWakes(t *testing.T) {
+	w := newWorld(t)
+	_, id := w.first()
+	device := accesstest.NewPasskeyDevice(t)
+	var made door.CodeMade
+	code := "/api/people/" + itoa(id) + "/code"
+	w.call(server, "POST", code, obj{"second_factor": true}).ok(&made)
+	b := obj{"name": "ann", "password": made.Code, "new_password": password("ann")}
+	e := w.step(b).ok(nil).Enrolment
+	b["new_second_factor"] = obj{"ticket": e.Passkey.Ticket, "response": string(device.Register([]byte(e.Passkey.Options)))}
+	w.step(b).ok(nil)
+	if err := door.Restore(w.d); err != nil {
+		t.Fatal(err)
+	}
+	w.call(server, "POST", code, obj{}).ok(&made)
+	b = obj{"name": "ann", "password": made.Code, "new_password": password("ann"), "passkey": w.touch(device)}
+	if !w.step(b).ok(nil).In {
+		t.Error("not in")
+	}
+}

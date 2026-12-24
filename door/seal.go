@@ -27,11 +27,19 @@ const (
 var errEnded = errors.New("door: the ticket has ended")
 
 func (d *Door) sealUntil(p sealed.Purpose, payload []byte, end time.Time) (string, error) {
-	return d.sealer.Seal(p, append(binary.BigEndian.AppendUint64(nil, uint64(end.UnixNano())), payload...)) //nolint:gosec // after 1970
+	return sealUntil(d.sealer, p, payload, end)
 }
 
 func (d *Door) openUntil(p sealed.Purpose, value string, now time.Time) ([]byte, error) {
-	b, err := d.sealer.Open(p, value)
+	return openUntil(d.sealer, p, value, now)
+}
+
+func sealUntil(s *sealed.Sealer, p sealed.Purpose, payload []byte, end time.Time) (string, error) {
+	return s.Seal(p, append(binary.BigEndian.AppendUint64(nil, uint64(end.UnixNano())), payload...)) //nolint:gosec // after 1970
+}
+
+func openUntil(s *sealed.Sealer, p sealed.Purpose, value string, now time.Time) ([]byte, error) {
+	b, err := s.Open(p, value)
 	if err != nil {
 		return nil, err
 	}

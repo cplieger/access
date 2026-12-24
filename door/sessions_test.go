@@ -116,6 +116,12 @@ func TestTheAppHearsWhoLostSomething(t *testing.T) {
 	if len(w.ended) != 0 {
 		t.Errorf("heard %v of what only ran out of time", w.ended)
 	}
+	ann.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie
+	w.later(25 * time.Hour) // over, not yet tidied away
+	w.signIn(ann, "ann", password("ann"), "").ok(nil)
+	if len(w.ended) != 0 {
+		t.Errorf("heard %v of a session that was over", w.ended)
+	}
 }
 
 func TestHolders(t *testing.T) {

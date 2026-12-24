@@ -162,19 +162,20 @@ func (d *Door) passkeyAsk(ctx context.Context, _ none) (PasskeyAsk, error) {
 		return PasskeyAsk{}, err
 	}
 	ends := now.Add(access.PasskeyCeremonyTimeout)
-	ticket, err := d.sealUntil(passkeyPurpose, state, ends)
+	ticket, err := sealUntil(d.passing, passkeyPurpose, state, ends)
 	return PasskeyAsk{Options: string(options), Ticket: ticket, Ends: ends}, err
 }
 
 // prove checks a passkey inside the closing save and answers whose it is.
-// An answer works once.
+// An answer works once. Whether the person sleeps is the caller's to ask: a
+// one-time code may be waking them.
 func (d *Door) prove(ctx context.Context, c *change, in PasskeyAnswer) (int64, person, error) {
 	no := func() (int64, person, error) { return 0, person{}, api.Refuse(WrongPasskey, "") }
 	at, ok := d.site(ctx)
 	if !ok {
 		return 0, person{}, api.Refuse(NoPasskeys, "")
 	}
-	state, err := d.openUntil(passkeyPurpose, in.Ticket, c.now)
+	state, err := openUntil(d.passing, passkeyPurpose, in.Ticket, c.now)
 	if err != nil {
 		return no()
 	}
@@ -205,7 +206,7 @@ func (d *Door) prove(ctx context.Context, c *change, in PasskeyAnswer) (int64, p
 	if errors.Is(err, access.ErrAuthBackend) {
 		return 0, person{}, err
 	}
-	if err != nil || p.Off || p.Asleep {
+	if err != nil || p.Off {
 		return no()
 	}
 	row.Count, row.Flags, row.Used = got.Update.SignCount, got.Update.RawFlags, c.now
@@ -353,7 +354,7 @@ func (d *Door) passkeyRemove(ctx context.Context, in passkeyRef) (api.None, erro
 		if err != nil {
 			return err
 		}
-		if _, err := d.sealer.Open(secretPurpose(c.id), p.Authenticator); err != nil && len(all) == 1 {
+		if _, err := d.sealer.Open(secretPurpose(c.id), p.Authenticator); err != nil && len(all) == 1 && d.rules.Load().SecondFactor {
 			return api.Refuse(LastSecondFactor, "") // no app, or one whose secret cannot be read
 		}
 		_, err = passkeys.Delete(c.tx, in.ID)

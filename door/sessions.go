@@ -74,7 +74,7 @@ func (d *Door) sessionEnd(ctx context.Context, in sessionRef) (api.None, error) 
 		if _, err := sessions.Delete(c.tx, in.ID); err != nil {
 			return err
 		}
-		c.over = append(c.over, in.ID)
+		c.ends(in.ID, e.over(c.now))
 		return c.note("signed_out", entry{Person: c.id, Name: c.person.Name})
 	})
 }

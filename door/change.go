@@ -36,6 +36,7 @@ var (
 	ServiceFailed    = api.Code{Name: "login_service_failed", Status: 403, About: "The sign-in with the login service did not come to an end. Begin again."}
 	NotKnown         = api.Code{Name: "not_known_here", Status: 403, About: "The login service knows you, this app does not. Ask for an account."}
 	IdentityTaken    = api.Code{Name: "identity_taken", Status: 409, About: "Somebody here signs in with this account of the login service already."}
+	AdminNeedsOwn    = api.Code{Name: "admin_needs_own_sign_in", Status: 409, About: "An admin must get in while the login service is down. Choose a password and a second factor first, then connect the account."}
 	NotLinked        = api.Code{Name: "not_linked", Status: 409, About: "Your account is not connected with the login service."}
 	LastWayIn        = api.Code{Name: "last_way_in", Status: 409, About: "It is the only way you sign in. Add a password or a passkey first."}
 	NoPerson         = api.Code{Name: "no_such_person", Status: 404, About: "No person has this number."}
@@ -49,9 +50,9 @@ type change struct {
 	*standing
 	tx    *bolttable.Tx
 	now   time.Time
-	age   bool    // over ran out of time; nobody did it
 	noted []entry // written to the log in this save
 	over  []int64 // sessions, keys and people whose connections end after the save
+	aged  []int64 // the same, of what ran out of time: nobody ended it
 }
 
 // save is the one way a call changes something: it reads the caller anew,
@@ -96,7 +97,7 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 		return nil
 	})
 	if err == nil || errors.Is(err, bolttable.ErrCommitUnknown) { // unknown: it may stand
-		d.live.end(c.over)
+		d.live.end(append(c.aged, c.over...))
 		for _, e := range c.noted {
 			switch {
 			case d.people == nil:
@@ -106,7 +107,7 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 				d.people.Changed(fmt.Sprint(e.Person))
 			}
 		}
-		if d.ended != nil && !c.age && len(c.over) > 0 {
+		if d.ended != nil && len(c.over) > 0 {
 			d.ended(c.over)
 		}
 	}
@@ -149,6 +150,15 @@ func (c *change) note(what string, e entry) error {
 	return entries.Insert(c.tx, id, &e)
 }
 
+// ends ends the connections of a session or key after the save.
+func (c *change) ends(id int64, aged bool) {
+	if aged {
+		c.aged = append(c.aged, id)
+	} else {
+		c.over = append(c.over, id)
+	}
+}
+
 func (c *change) somebody(id int64) (person, error) {
 	p, found, err := people.Get(c.tx.Read(), id)
 	if err == nil && !found {
@@ -168,10 +178,14 @@ func (c *change) signOut(id, except int64) error {
 		if s == except {
 			continue
 		}
+		e, _, err := sessions.Get(c.tx.Read(), s)
+		if err != nil {
+			return err
+		}
 		if _, err := sessions.Delete(c.tx, s); err != nil {
 			return err
 		}
-		c.over = append(c.over, s)
+		c.ends(s, e.over(c.now))
 	}
 	old, err := under(c.tx.Read(), codesByPerson, number(id))
 	for _, digest := range old {

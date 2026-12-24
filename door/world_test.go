@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -44,6 +45,7 @@ type world struct {
 	sealer  *sealed.Sealer
 	address string            // Options.Site, when not https://app.example
 	site    string            // of the browser, when it is not the app's name
+	from    string            // the address the next requests come from
 	apps    map[string][]byte // the authenticator app of each person
 	saved   map[string]string // the recovery code each person keeps
 }
@@ -64,7 +66,7 @@ func (w *world) open() {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	changes := api.NewChanges("1.0")
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
+		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles."},
@@ -171,6 +173,10 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 	}
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Add(headers[i], headers[i+1])
+	}
+	if w.from != "" {
+		at := netip.MustParseAddr(w.from)
+		r = api.WithClientAddr(r, func() netip.Addr { return at })
 	}
 	if v.plain {
 		r = api.WithUnencrypted(r)
