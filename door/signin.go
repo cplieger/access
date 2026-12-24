@@ -216,6 +216,11 @@ type proof struct {
 	needed  []Need
 	changed bool // their sign-in changed, so what was open ends
 	whole   bool // no second factor is needed beside what they showed
+	service bool // the login service says who they are
+	// again and proved are for a service: a sign-in here always proves both.
+	again        bool
+	proved       time.Time
+	dropPasskeys bool
 	Arrival
 }
 
@@ -241,6 +246,17 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if len(pr.needed) > 0 {
 			return errStill
 		}
+		if s := d.service.Load(); s != nil && s.Only && !pr.service && !pr.Grant.Admin {
+			return api.Refuse(UseService, "")
+		}
+		if !pr.service {
+			pr.again, pr.proved = true, c.now
+		}
+		if pr.dropPasskeys {
+			if err := c.dropPasskeys(pr.id); err != nil {
+				return err
+			}
+		}
 		if err := c.arrived(d, api.Request(ctx), pr.id, &pr.person); err != nil {
 			return err
 		}
@@ -257,7 +273,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 			return err
 		}
 		from, browser := whence(api.Request(ctx))
-		number, row := newID(), session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Seen: c.now, From: from, Browser: browser}
+		number, row := newID(), session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Proved: pr.proved, Seen: c.now, From: from, Browser: browser}
 		if old := d.cookie.ReadCookie(api.Request(ctx)); old != "" {
 			before, had, found, err := findRow(c.tx.Read(), sessionsByHash, access.SessionHash(old).Reveal())
 			if err != nil {
@@ -265,7 +281,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 			}
 			switch {
 			case found && had.Person == pr.id && !had.over(c.now):
-				number, row.Again = before, true // the same session under a new secret
+				number, row.Again = before, pr.again // the same session under a new secret
 			case found:
 				if _, err := sessions.Delete(c.tx, before); err != nil {
 					return err

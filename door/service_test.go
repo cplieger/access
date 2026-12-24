@@ -1,0 +1,234 @@
+package door_test
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/door"
+)
+
+// idp is a login service with one person signed in.
+func (w *world) idp(subject string, change func(*door.Service), o accesstest.IdPOptions) {
+	w.t.Helper()
+	o.Now, o.TLS, o.Subject = w.now, true, &subject
+	if o.PreferredUsername == nil {
+		o.PreferredUsername = &subject
+	}
+	p := accesstest.NewIdP(w.t, o)
+	s := &door.Service{Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: access.NewSecret(p.ClientSecret()), Client: p.Client()}
+	if change != nil {
+		change(s)
+	}
+	w.http = p.Client()
+	if err := w.d.UseService(s); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// through takes the browser to the service and back.
+func (w *world) through(v visitor, path string, body obj) *answer {
+	w.t.Helper()
+	var g door.ServiceGo
+	var b any
+	if body != nil {
+		b = body
+	}
+	a := w.call(v, "POST", path, b).ok(&g)
+	v.flow = a.flow
+	return w.back(v, w.visit(g.URL))
+}
+
+// visit is the browser at the service: it answers where that sends it.
+func (w *world) visit(at string) string {
+	w.t.Helper()
+	c := *w.http
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	r, _ := http.NewRequestWithContext(w.t.Context(), "GET", at, nil)
+	res, err := c.Do(r)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	res.Body.Close()
+	u, err := url.Parse(res.Header.Get("Location"))
+	if err != nil || u.Host != "app.example" {
+		w.t.Fatalf("the service sent the browser to %q", res.Header.Get("Location"))
+	}
+	return u.RequestURI()
+}
+
+func (w *world) back(v visitor, path string) *answer {
+	w.t.Helper()
+	return w.call(v, "GET", path, nil)
+}
+
+// fails wants the browser back on the start page with a code.
+func (a *answer) fails(code string) {
+	a.w.t.Helper()
+	if a.to != "/?sign_in="+code || a.cookie != "" {
+		a.w.t.Fatalf("%s led to %q with cookie %q, want %s", a.what, a.to, a.cookie, code)
+	}
+}
+
+func (a *answer) arrives(to string) visitor {
+	a.w.t.Helper()
+	if a.to != to || a.cookie == "" {
+		a.w.t.Fatalf("%s led to %q with cookie %q, want %q signed in", a.what, a.to, a.cookie, to)
+	}
+	return visitor{cookie: a.cookie}
+}
+
+const service = "/api/sign-in/service"
+
+func TestJoiningWithTheLoginService(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.idp("bob@service", nil, accesstest.IdPOptions{})
+	w.through(visitor{}, service, obj{}).fails("not_known_here")
+
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people", obj{"name": "bob", "holds": words("titles.read")}).ok(&made)
+	w.call(visitor{}, "POST", service, obj{"name": "ann", "code": made.Code}).no("wrong_sign_in")
+	bob := w.through(visitor{}, service, obj{"name": "bob", "code": made.Code, "to": "/titles"}).arrives("/titles")
+	if me := w.me(bob); me.Person != made.Person || !me.Service {
+		t.Fatalf("joined as %+v", me)
+	}
+	w.call(visitor{}, "POST", service, obj{"name": "bob", "code": made.Code}).no("wrong_sign_in")
+	bob = w.through(visitor{}, service, obj{}).arrives("/")
+	w.call(bob, "GET", "/api/titles", nil).ok(nil)
+
+	// One account of the service is one person here.
+	w.call(ann, "POST", "/api/people", obj{"name": "tim"}).ok(&made)
+	w.through(visitor{}, service, obj{"name": "tim", "code": made.Code}).fails("identity_taken")
+
+	w.save(ann, w.me(bob).Person, func(p *personEdit) { p.Off = true }).ok(nil)
+	w.through(visitor{}, service, obj{}).fails("not_known_here")
+}
+
+// The service's word for a name is worth nothing: an account of that name
+// here belongs to somebody.
+func TestNewPeopleFromTheLoginService(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	let := func(s *door.Service) { s.NewPeople = true }
+	ann := "ann"
+	w.idp("somebody", let, accesstest.IdPOptions{PreferredUsername: &ann})
+	w.through(visitor{}, service, obj{}).fails("name_taken")
+	w.idp("eve", let, accesstest.IdPOptions{})
+	eve := w.through(visitor{}, service, obj{}).arrives("/")
+	if me := w.me(eve); me.Admin || me.Name != "eve" || strings.Join(me.Holds, " ") != "own.signin" {
+		t.Errorf("a new person came with %+v", me)
+	}
+	w.call(eve, "GET", "/api/titles", nil).no("permission_needed")
+}
+
+func TestConnectingOnesAccount(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, bobID := w.add(ann, "bob", "titles.read")
+	w.idp("bob@service", nil, accesstest.IdPOptions{})
+	w.call(bob, "POST", "/api/me/service", nil).no("fresh_sign_in_needed")
+	bob.cookie = w.signIn(bob, "bob", password("bob"), "").ok(nil).cookie
+
+	var g door.ServiceGo
+	begun := w.call(bob, "POST", "/api/me/service", nil).ok(&g)
+	way := w.visit(g.URL)
+	w.back(visitor{cookie: ann.cookie, flow: begun.flow}, way).fails("login_service_failed") // another person's browser
+	if a := w.through(bob, "/api/me/service", nil); a.to != "/" {
+		t.Fatalf("connecting led to %q", a.to)
+	}
+	if me := w.me(w.through(visitor{}, service, obj{}).arrives("/")); me.Person != bobID {
+		t.Errorf("signed in as %+v", me)
+	}
+	w.call(bob, "DELETE", "/api/me/service", nil).no("fresh_sign_in_needed") // connecting used the proof up
+	bob.cookie = w.signIn(bob, "bob", password("bob"), "").ok(nil).cookie
+	w.call(bob, "DELETE", "/api/me/service", nil).ok(nil)
+	w.through(visitor{}, service, obj{}).fails("not_known_here")
+}
+
+// Somebody without a password proves themself again at the service, and
+// cannot give that way up.
+func TestFreshThroughTheLoginService(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.idp("bob", nil, accesstest.IdPOptions{})
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people", obj{"name": "bob", "holds": words("people.manage people.admins")}).ok(&made)
+	bob := w.through(visitor{}, service, obj{"name": "bob", "code": made.Code}).arrives("/")
+	w.later(20 * time.Minute)
+	bob = w.through(bob, service, obj{}).arrives("/") // the service lets them through on its old sign-in
+	w.call(bob, "POST", "/api/people", obj{"name": "tim"}).no("fresh_sign_in_needed")
+	w.call(bob, "DELETE", "/api/me/service", nil).no("fresh_sign_in_needed")
+	bob = w.through(bob, service, obj{"again": true}).arrives("/")
+	w.call(bob, "POST", "/api/people", obj{"name": "tim"}).ok(nil)
+	w.call(bob, "DELETE", "/api/me/service", nil).no("last_way_in")
+	w.call(visitor{}, "POST", service, obj{"again": true}).no("login_service_failed")
+}
+
+// A code for the password alone is no way around the second factor.
+func TestACodeForThePasswordDoesNotConnect(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	_, id := w.add(ann, "bob")
+	w.idp("eve", nil, accesstest.IdPOptions{})
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
+	w.call(visitor{}, "POST", service, obj{"name": "bob", "code": made.Code}).no("wrong_sign_in")
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", obj{"second_factor": true}).ok(&made)
+	w.through(visitor{}, service, obj{"name": "bob", "code": made.Code}).arrives("/")
+	w.signIn(visitor{}, "bob", password("bob"), "").no("wrong_sign_in") // the code replaced it all
+}
+
+func TestOnlyTheLoginService(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, _ := w.add(ann, "bob", "titles.read")
+	w.idp("somebody", func(s *door.Service) { s.Only = true }, accesstest.IdPOptions{})
+	w.signIn(visitor{}, "bob", password("bob"), "").no("use_login_service")
+	w.call(bob, "GET", "/api/titles", nil).ok(nil) // who is in stays in
+	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
+	var ways door.Ways
+	w.call(visitor{}, "GET", "/api/sign-in", nil).ok(&ways)
+	if ways != (door.Ways{SetUp: true, Passkeys: true, Service: "Our login", ServiceOnly: true}) {
+		t.Errorf("ways: %+v", ways)
+	}
+}
+
+func TestAReturnIsTakenOnceAndByItsBrowser(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	w.idp("eve", func(s *door.Service) { s.NewPeople = true }, accesstest.IdPOptions{})
+	var g door.ServiceGo
+	begun := w.call(visitor{}, "POST", service, obj{}).ok(&g)
+	way := w.visit(g.URL)
+	w.back(visitor{}, way).fails("login_service_failed")
+	w.back(visitor{flow: begun.flow}, way+"&session_state=x").arrives("/") // services add what they like
+	w.back(visitor{flow: begun.flow}, way).fails("login_service_failed")
+
+	begun = w.call(visitor{}, "POST", service, obj{}).ok(&g)
+	w.back(visitor{flow: begun.flow}, w.visit(g.URL)+"&code=x").fails("login_service_failed") // twice
+	w.call(visitor{}, "POST", service, obj{"to": "https://evil.example/"}).ok(&g)             // leads home instead
+	if a := w.through(visitor{}, service, obj{"to": "https://evil.example/"}); a.to != "/" {
+		t.Errorf("led to %q", a.to)
+	}
+}
+
+func TestWithoutALoginService(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	w.call(visitor{}, "POST", service, obj{}).no("no_login_service")
+	w.back(visitor{}, service+"/return?code=x&state=y").fails("no_login_service")
+	down := &door.Service{Name: "Down", Issuer: "https://127.0.0.1:1", ClientID: "x", Secret: access.NewSecret("y")}
+	if err := w.d.UseService(down); err != nil {
+		t.Fatal(err) // it is asked at its first use
+	}
+	w.call(visitor{}, "POST", service, obj{}).no("login_service_down")
+	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
+	if err := w.d.UseService(&door.Service{Name: "Plain", Issuer: "http://login.example", ClientID: "x"}); err == nil {
+		t.Error("took a service without encryption")
+	}
+}

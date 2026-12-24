@@ -20,8 +20,13 @@ import (
 // access a key can; k-plain, k-read sent unencrypted. Those who must never
 // get in stand in never.
 const who = `
-session.start    POST   /api/sign-in           nobody server ann zoe-twice ann-old mia bob k-read k-grave k-plain
-session.passkey  POST   /api/sign-in/passkey           nobody server ann zoe-twice ann-old mia bob k-read k-grave k-plain
+session.ways     GET    /api/sign-in           nobody server ann zoe-twice ann-old mia bob k-read k-grave
+session.service  POST   /api/sign-in/service   nobody server ann zoe-twice ann-old mia bob k-read k-grave
+session.service_return GET /api/sign-in/service/return nobody server ann zoe-twice ann-old mia bob k-read k-grave
+me.service_link  POST   /api/me/service        zoe-twice
+me.service_unlink DELETE /api/me/service       zoe-twice
+session.start    POST   /api/sign-in           nobody server ann zoe-twice ann-old mia bob k-read k-grave
+session.passkey  POST   /api/sign-in/passkey           nobody server ann zoe-twice ann-old mia bob k-read k-grave
 me.get           GET    /api/me                server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.sessions      GET    /api/me/sessions       server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.session_end   DELETE /api/me/sessions/1     server ann zoe-twice ann-old mia bob k-read k-grave k-plain
@@ -59,7 +64,7 @@ session.end      POST   /api/sign-out          server ann zoe-twice ann-old mia 
 `
 
 // gate is every answer that means: not let in.
-var gate = words("sign_in_needed permission_needed fresh_sign_in_needed not_set_up two_credentials key_too_strong_for_http")
+var gate = words("sign_in_needed permission_needed fresh_sign_in_needed not_set_up two_credentials key_too_strong_for_http encryption_needed")
 
 func TestEveryCallWithEveryVisitor(t *testing.T) {
 	w := newWorld(t)
@@ -117,7 +122,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 		listed[name] = true
 		send := func(v visitor) *answer {
 			var body any
-			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end people.wake keys.wake people.wake_all people.unpause people.sign_out session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
+			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end me.service_link people.wake keys.wake people.wake_all people.unpause people.sign_out session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
 				body = obj{"nonsense": true} // let in, it is refused for that
 			}
 			return w.call(v, method, path, body, "If-Match", `"1"`)

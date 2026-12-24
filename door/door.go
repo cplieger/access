@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cplieger/access"
@@ -88,6 +89,10 @@ type Door struct {
 	now          func() time.Time
 	live         live
 	begun        begun
+	// service is the login service, home the address it sends people back to.
+	service atomic.Pointer[service]
+	home    string
+	flows   *access.Sealer
 	// passkeys is nil when there are none.
 	passkeys *wiring.PasskeyOps
 	ctx      context.Context
@@ -123,6 +128,14 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if d.passkeys, err = passkeysFor(o.Site, o.App); err != nil {
 		return nil, err
 	}
+	if o.Site != "" {
+		at, err := access.ParseOrigin(o.Site)
+		if err != nil {
+			return nil, fmt.Errorf("door: Options.Site: %w", err)
+		}
+		d.home = at.String()
+	}
+	d.flows = access.NewEphemeralSealer()
 	if o.Sealer == nil {
 		return nil, errors.New("door: Options.Sealer is missing")
 	}
@@ -133,7 +146,9 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if d.nobody, err = d.hasher.Hash(ctx, rand.Text()); err != nil {
 		return nil, err
 	}
-	d.db, err = bolttable.Open(ctx, o.Path, schema, bolttable.Options{Name: "accounts", Logger: d.log})
+	d.db, err = bolttable.Open(ctx, o.Path, schema, bolttable.Options{Name: "accounts", Logger: d.log,
+		Restored: func(_ context.Context, tx *bolttable.Tx) error { return Restored(tx) },
+	})
 	if err != nil {
 		return nil, fmt.Errorf("door: the accounts file: %w", err)
 	}
@@ -213,9 +228,9 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 		if !found || e.over(now) {
 			return nil, api.Refuse(api.SignInNeeded, "")
 		}
-		s.fresh, s.id = e.SignedIn.Add(freshFor), e.Person
+		s.fresh, s.id = e.Proved.Add(freshFor), e.Person
 		if e.Again {
-			s.again = e.SignedIn.Add(againFor)
+			s.again = e.Proved.Add(againFor)
 		}
 	default:
 		return nil, api.Refuse(api.SignInNeeded, "")

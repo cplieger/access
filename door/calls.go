@@ -27,6 +27,7 @@ type Me struct {
 	Holds []string `json:"holds"` // What the caller may do now, by name.
 	// They have an authenticator app.
 	SecondFactor bool `json:"second_factor"`
+	Service      bool `json:"service"` // They sign in with the login service.
 	// Until then a sign-in is fresh; null
 	// when no sign-in is asked for.
 	FreshUntil *time.Time `json:"fresh_until"`
@@ -75,7 +76,12 @@ func (d *Door) Calls() []api.Call {
 	}
 	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
 	calls := []api.Call{
-		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, WrongSecond, WrongPasskey, NoPasskeys, EnrolmentOver, Busy, TooStrongForHTTP),
+		row("session.ways", "GET", "/api/sign-in", api.Public, "Says in which ways one can sign in here.", api.Do(d.ways)),
+		row("session.service", "POST", "/api/sign-in/service", api.Public, "Begins a sign-in with the login service: answers where the browser goes.", api.Do(d.serviceStart), NoService, ServiceDown, ServiceFailed, WrongSignIn),
+		row("session.service_return", "GET", servicePath, api.Public, "Takes the browser back from the login service and leads to a page. A failure stands there as ?sign_in= and its code.", api.Do(d.serviceBack)),
+		row("me.service_link", "POST", "/api/me/service", rights.OwnSignIn, "Begins to connect your account at the login service: answers where the browser goes.", api.Do(d.serviceLink), NoService, ServiceDown, ServiceFailed),
+		row("me.service_unlink", "DELETE", "/api/me/service", rights.OwnSignIn, "Ends the connection with your account at the login service.", api.Do(d.serviceUnlink), LastWayIn, NotLinked),
+		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, UseService, WrongSecond, WrongPasskey, NoPasskeys, EnrolmentOver, Busy, TooStrongForHTTP),
 		row("session.passkey", "POST", "/api/sign-in/passkey", api.Public, "Begins a sign-in with a passkey: answers what the browser needs.", api.Do(d.passkeyAsk), NoPasskeys),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
 		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
@@ -126,6 +132,7 @@ func (d *Door) Calls() []api.Call {
 func (d *Door) me(ctx context.Context, _ none) (out Me, err error) {
 	err = d.read(ctx, api.SignedIn, func(_ *bolttable.ReadTx, s *standing) error {
 		out = Me{Person: s.id, Key: s.key, Name: s.person.Name, Shown: s.person.Shown, Holds: d.holds(s.Actor)}
+		out.Service = s.person.Service != (identity{})
 		out.SecondFactor = s.person.Authenticator != ""
 		out.Admin = s.server || s.key == 0 && s.person.Grant.Admin
 		if s.server {

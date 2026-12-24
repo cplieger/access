@@ -12,7 +12,8 @@ import (
 func TestAfterARestoreEverybodySleeps(t *testing.T) {
 	w := newWorld(t)
 	ann, annID := w.first()
-	_, bobID := w.add(ann, "bob", "titles.read")
+	bob, bobID := w.add(ann, "bob", "titles.read")
+	bobs, bobsID := w.key(server, "bob's", words("titles.read"), nil, "person", bobID)
 	device := accesstest.NewPasskeyDevice(t)
 	ann, _ = w.addPasskey(ann, "ann", device)
 	k, keyID := w.key(ann, "k", words("titles.read"), nil)
@@ -41,7 +42,12 @@ func TestAfterARestoreEverybodySleeps(t *testing.T) {
 	w.call(ann, "POST", "/api/keys/"+itoa(keyID)+"/wake", nil).ok(nil)
 	w.call(k, "GET", "/api/titles", nil).ok(nil)
 	w.signIn(visitor{}, "bob", password("bob"), "").no("wrong_sign_in")
+	w.call(ann, "POST", "/api/keys/"+itoa(bobsID)+"/wake", nil).ok(nil)
+	w.call(bobs, "GET", "/api/titles", nil).no("sign_in_needed") // its person sleeps
 	w.call(ann, "POST", "/api/people/"+itoa(bobID)+"/wake", nil).ok(nil)
+	w.call(bobs, "GET", "/api/titles", nil).ok(nil)
+	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed") // the old session and the old code are gone for good
+	w.signIn(visitor{}, "bob", old.Code, password("bob")).no("wrong_sign_in")
 	w.signIn(visitor{}, "bob", password("bob"), "").ok(nil)
 }
 

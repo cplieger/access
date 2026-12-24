@@ -126,7 +126,7 @@ func TestSignInRefusals(t *testing.T) {
 	w.signIn(visitor{}, "nobody", password("bob"), "").no("wrong_sign_in")
 	w.signIn(visitor{}, "bob", password("bob"), "another new password").no("new_password:not_wanted")
 	w.signIn(visitor{}, "BOB", password("bob"), "").ok(nil)
-	w.signIn(visitor{plain: true}, "bob", password("bob"), "").no("key_too_strong_for_http")
+	w.signIn(visitor{plain: true}, "bob", password("bob"), "").no("encryption_needed")
 	w.call(ann, "POST", "/api/people", obj{"name": "Bob"}).no("name_taken")
 	w.call(ann, "POST", "/api/people", obj{"name": "tom"}).ok(nil)
 	w.signIn(visitor{}, "tom", "a password nobody chose", "").no("wrong_sign_in") // not joined

@@ -44,6 +44,8 @@ type person struct {
 	Step          int64  `json:"step,omitempty"`
 	// Saved is the digest of the recovery code they keep.
 	Saved []byte `json:"saved,omitempty"`
+	// Service is who they are at the login service.
+	Service identity `json:"service,omitzero"`
 	// Handle names them to a passkey; it never changes and says nothing.
 	Handle []byte `json:"handle"`
 	// Browsers goes up when the browsers known for them are forgotten.
@@ -74,9 +76,12 @@ type session struct {
 	Seen     time.Time `json:"seen"`
 	// Again: the person proved themself once more while signed in, and has
 	// not changed their sign-in since.
-	Again   bool   `json:"again,omitempty"`
-	From    string `json:"from,omitempty"`
-	Browser string `json:"browser,omitempty"`
+	Again bool `json:"again,omitempty"`
+	// Proved is when they last showed who they are. A login service that
+	// knows them already may let them in on an older proof, or not say.
+	Proved  time.Time `json:"proved"`
+	From    string    `json:"from,omitempty"`
+	Browser string    `json:"browser,omitempty"`
 }
 
 // passkey is a WebAuthn credential record.
@@ -138,6 +143,7 @@ var (
 	codes    = table[[]byte, code](passing, "codes", bolttable.BytesKey{})
 
 	peopleByName     = index(people, "name", true, func(p *person) [][]byte { return one([]byte(p.Name)) })
+	peopleByService  = index(people, "service", true, func(p *person) [][]byte { return p.Service.key() })
 	keysByHash       = index(keys, "hash", true, func(k *key) [][]byte { return one([]byte(k.Hash)) })
 	keysByPerson     = index(keys, "person", false, func(k *key) [][]byte { return one(number(k.Person)) })
 	keysByPersonName = index(keys, "name", true, func(k *key) [][]byte { return one(append(number(k.Person), k.Name...)) })

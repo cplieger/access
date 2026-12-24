@@ -38,8 +38,9 @@ type world struct {
 	started chan struct{} // titles.watch runs
 	typed   chan struct{} // makes titles.watch count as use, when typing
 	typing  bool
-	ended   []int64 // what the app heard of last
-	asker   int64   // who called titles.list last
+	ended   []int64      // what the app heard of last
+	asker   int64        // who called titles.list last
+	http    *http.Client // reaches the login service
 	sealer  *sealed.Sealer
 	address string            // Options.Site, when not https://app.example
 	site    string            // of the browser, when it is not the app's name
@@ -116,6 +117,7 @@ func (w *world) later(d time.Duration) {
 type visitor struct {
 	key, cookie string
 	browser     string // the cookie of a known browser
+	flow        string // the cookie of a login service on its way
 	server      bool
 	plain       bool // unencrypted, from the home network
 }
@@ -130,6 +132,7 @@ type answer struct {
 	door.Arrival
 	raw             []byte
 	cookie, browser string
+	flow, to        string // the login service's cookie, and where a redirect leads
 }
 
 // elsewhere is call by a browser that opened the app under another address.
@@ -163,6 +166,9 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 	if v.browser != "" {
 		r.AddCookie(&http.Cookie{Name: "__Host-trial_device", Value: v.browser})
 	}
+	if v.flow != "" {
+		r.AddCookie(&http.Cookie{Name: "__Host-trial_oidc", Value: v.flow})
+	}
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Add(headers[i], headers[i+1])
 	}
@@ -176,12 +182,16 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, r)
 	a := &answer{w: w, what: method + " " + path, status: rec.Code, raw: rec.Body.Bytes()}
-	if len(a.raw) > 0 {
+	if len(a.raw) > 0 && a.status/100 != 3 {
 		if err := json.Unmarshal(a.raw, a); err != nil {
 			w.t.Fatalf("%s: %v in %s", a.what, err, a.raw)
 		}
 	}
+	a.to = rec.Header().Get("Location")
 	for _, c := range rec.Result().Cookies() {
+		if c.Name == "__Host-trial_oidc" {
+			a.flow = c.Value
+		}
 		switch c.Name {
 		case "__Host-trial":
 			a.cookie = c.Value

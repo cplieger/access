@@ -30,6 +30,14 @@ var (
 	LastAdmin        = api.Code{Name: "last_admin", Status: 409, About: "After this no admin could sign in any more. Make another one first."}
 	NameTaken        = api.Code{Name: "name_taken", Status: 409, About: "Somebody or something has this name already."}
 	NoSuchSession    = api.Code{Name: "no_such_session", Status: 404, About: "You have no session with this number."}
+	UseService       = api.Code{Name: "use_login_service", Status: 403, About: "Only admins sign in here themselves. Sign in with the login service."}
+	NoService        = api.Code{Name: "no_login_service", Status: 409, About: "This app uses no login service."}
+	ServiceDown      = api.Code{Name: "login_service_down", Status: 503, About: "The login service does not answer, or not as it should. The app's log says more. An admin can sign in without it."}
+	ServiceFailed    = api.Code{Name: "login_service_failed", Status: 403, About: "The sign-in with the login service did not come to an end. Begin again."}
+	NotKnown         = api.Code{Name: "not_known_here", Status: 403, About: "The login service knows you, this app does not. Ask for an account."}
+	IdentityTaken    = api.Code{Name: "identity_taken", Status: 409, About: "Somebody here signs in with this account of the login service already."}
+	NotLinked        = api.Code{Name: "not_linked", Status: 409, About: "Your account is not connected with the login service."}
+	LastWayIn        = api.Code{Name: "last_way_in", Status: 409, About: "It is the only way you sign in. Add a password or a passkey first."}
 	NoPerson         = api.Code{Name: "no_such_person", Status: 404, About: "No person has this number."}
 	NoKey            = api.Code{Name: "no_such_key", Status: 404, About: "No key has this number, or it is not yours."}
 	AlreadySetUp     = api.Code{Name: "already_set_up", Status: 409, About: "There are accounts already. people.add makes further ones, people.code lets somebody in who cannot sign in."}

@@ -186,24 +186,26 @@ func (d *Door) recoveryCode(ctx context.Context, _ none) (out SavedCode, err err
 // changeOwn changes the caller's own sign-in: what else was open for them
 // ends, and the next such change asks for a sign-in again.
 func (d *Door) changeOwn(ctx context.Context, what string, fn func(*change, *person) error) error {
-	return d.save(ctx, rights.OwnSignIn, func(c *change) error {
-		p := c.person
-		if err := fn(c, &p); err != nil {
-			return err
-		}
-		p.Revision++
-		if err := c.forgetBrowsers(c.id, &p); err != nil {
-			return err
-		}
-		if err := people.Put(c.tx, c.id, &p); err != nil {
-			return err
-		}
-		if err := c.signOut(c.id, c.session); err != nil {
-			return err
-		}
-		if err := c.usedUp(); err != nil {
-			return err
-		}
-		return c.note(what, entry{Person: c.id, Name: p.Name})
-	})
+	return d.save(ctx, rights.OwnSignIn, func(c *change) error { return d.changeOwnIn(c, what, fn) })
+}
+
+func (d *Door) changeOwnIn(c *change, what string, fn func(*change, *person) error) error {
+	p := c.person
+	if err := fn(c, &p); err != nil {
+		return err
+	}
+	p.Revision++
+	if err := c.forgetBrowsers(c.id, &p); err != nil {
+		return err
+	}
+	if err := people.Put(c.tx, c.id, &p); err != nil {
+		return err
+	}
+	if err := c.signOut(c.id, c.session); err != nil {
+		return err
+	}
+	if err := c.usedUp(); err != nil {
+		return err
+	}
+	return c.note(what, entry{Person: c.id, Name: p.Name})
 }
