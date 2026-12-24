@@ -2,7 +2,6 @@ package door
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"time"
@@ -169,7 +168,7 @@ func (d *Door) me(ctx context.Context, _ none) (out Me, err error) {
 		out.SecondFactor = s.person.Authenticator != ""
 		out.Admin = s.server || s.key == 0 && s.person.Grant.Admin
 		if s.server {
-			out.Name, out.Shown = "server", "server command"
+			out.Name, out.Shown = serverName, serverShown
 		}
 		if s.session != 0 {
 			out.FreshUntil = &s.fresh
@@ -196,8 +195,8 @@ func (d *Door) permissions(ctx context.Context, _ none) (out PermissionList, err
 func (d *Door) logList(ctx context.Context, in logPage) (out api.List[LogLine], err error) {
 	rg := bolttable.Range{Reverse: true}
 	if in.Position != "" {
-		before, err := strconv.ParseUint(in.Position, 10, 63)
-		if err != nil {
+		before, bad := strconv.ParseUint(in.Position, 10, 63)
+		if bad != nil {
 			return out, api.Refuse(api.InvalidNext, "")
 		}
 		rg.To = bolttable.Uint64Key{}.AppendKey(nil, before)
@@ -205,7 +204,7 @@ func (d *Door) logList(ctx context.Context, in logPage) (out api.List[LogLine], 
 	err = d.read(ctx, rights.LogRead, func(tx *bolttable.ReadTx, _ *standing) error {
 		return entries.Scan(tx, rg, func(id uint64, e *entry) (bool, error) {
 			if len(out.Items) == in.Limit {
-				next := fmt.Sprint(out.Items[in.Limit-1].ID)
+				next := strconv.FormatInt(out.Items[in.Limit-1].ID, 10)
 				out.Next = &next
 				return false, nil
 			}

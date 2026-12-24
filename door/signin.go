@@ -139,31 +139,37 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 		}
 	}
 	a, err := d.arrive(ctx, "signed_in.code", in, func(c *change) (*proof, error) {
-		row, id, p, ok, err := d.codeFor(c.tx.Read(), digest, name, c.now)
-		if err != nil {
-			return nil, err
-		}
-		if !ok {
-			return nil, api.Refuse(WrongSignIn, "")
-		}
-		p.Asleep = false // the code wakes them
-		pr := &proof{id: id, person: p, changed: true}
-		if row.Whole {
-			pr.Authenticator, pr.Saved, pr.Service = "", nil, identity{}
-			if err := c.dropPasskeys(id); err != nil {
-				return nil, err
-			}
-		}
-		if hash.IsZero() {
-			pr.needed = append(pr.needed, NeedNewPassword)
-		}
-		pr.Password = hash.Reveal()
-		return pr, nil
+		return d.useCode(c, digest, name, hash)
 	})
 	if in.SecondFactor != "" && nothingWrong(a, err) {
 		err = errors.Join(err, d.takeBackCode(ctx, digest))
 	}
 	return a, err
+}
+
+// useCode lets the person of a code in with a new password, hash; without
+// one it asks for it.
+func (d *Door) useCode(c *change, digest onetime.Digest, name string, hash access.Hash) (*proof, error) {
+	row, id, p, ok, err := d.codeFor(c.tx.Read(), digest, name, c.now)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, api.Refuse(WrongSignIn, "")
+	}
+	p.Asleep = false // the code wakes them
+	pr := &proof{id: id, person: p, changed: true}
+	if row.Whole {
+		pr.Authenticator, pr.Saved, pr.Service = "", nil, identity{}
+		if err := c.dropPasskeys(id); err != nil {
+			return nil, err
+		}
+	}
+	if hash.IsZero() {
+		pr.needed = append(pr.needed, NeedNewPassword)
+	}
+	pr.Password = hash.Reveal()
+	return pr, nil
 }
 
 func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (SignInAnswer, error) {
@@ -190,7 +196,7 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Si
 	if !right || stored == "" {
 		return SignInAnswer{}, api.Refuse(WrongSignIn, "")
 	}
-	a, err := d.arrive(ctx, "signed_in.password", in, func(c *change) (*proof, error) {
+	a, err := d.arrive(ctx, "signed_in.password", in, func(c *change) (_ *proof, err error) {
 		id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
 		if err != nil {
 			return nil, err
@@ -246,66 +252,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if pr, err = prove(c); err != nil {
 			return err
 		}
-		var before int64
-		var had session
-		live := false // this browser is signed in as the same person
-		if old := d.cookie.ReadCookie(api.Request(ctx)); old != "" {
-			var found bool
-			if before, had, found, err = find(c.tx.Read(), sessionsByHash, []byte(access.SessionHash(old).Reveal())); err != nil {
-				return err
-			}
-			live = found && had.Person == pr.id && !had.over(c.now)
-		}
-		// Whoever is in may prove it once more, so that they can connect
-		// their account with the service.
-		if d.rules.Load().onlyService() && !pr.service && !pr.Grant.Admin && !live {
-			return api.Refuse(UseService, "")
-		}
-		if !pr.whole {
-			if err := d.second(ctx, c, pr, in); err != nil {
-				return err
-			}
-		}
-		if len(pr.needed) > 0 {
-			return errStill
-		}
-		if !pr.service {
-			pr.again, pr.proved = true, c.now
-		}
-		if err := c.arrived(d, api.Request(ctx), pr.id, &pr.person); err != nil {
-			return err
-		}
-		if pr.changed {
-			pr.Revision++
-			if err := c.forgetBrowsers(pr.id, &pr.person); err != nil {
-				return err
-			}
-			if err := errors.Join(c.signOut(pr.id, 0), c.dropCodes(pr.id)); err != nil {
-				return err
-			}
-		}
-		if err := people.Put(c.tx, pr.id, &pr.person); err != nil {
-			return err
-		}
-		from, browser := whence(api.Request(ctx))
-		number, row := newID(), session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Proved: pr.proved, Seen: c.now, From: from, Browser: browser}
-		// Its row may be gone by now: a changed sign-in ends every session.
-		_, there, err := sessions.Get(c.tx.Read(), before)
-		switch {
-		case err != nil:
-			return err
-		case there && live:
-			number, row.Again = before, pr.again // the same session under a new secret
-		case there:
-			if _, err := sessions.Delete(c.tx, before); err != nil {
-				return err
-			}
-			c.ends(before, had.over(c.now))
-		}
-		if err := sessions.Put(c.tx, number, &row); err != nil {
-			return err
-		}
-		return c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
+		return d.letIn(ctx, c, pr, in, how, hash.Reveal())
 	})
 	if errors.Is(err, errStill) {
 		a := SignInAnswer{Needed: pr.needed, Enrolment: pr.Enrolment}
@@ -321,7 +268,88 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 	// also when the sign-in failed, and must not replace a session that works.
 	return SignInAnswer{In: true, Needed: []SignInNeed{}, RecoveryCode: pr.RecoveryCode}, errors.Join(
 		d.remember(ctx, pr.id, &pr.person, d.now()),
-		api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))))
+		api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))),
+	)
+}
+
+// letIn is the save of arrive, for whom pr says.
+func (d *Door) letIn(ctx context.Context, c *change, pr *proof, in SignIn, how, hash string) error {
+	had, err := d.hadBefore(ctx, c, pr.id)
+	if err != nil {
+		return err
+	}
+	// Whoever is in may prove it once more, so that they can connect
+	// their account with the service.
+	if d.rules.Load().onlyService() && !pr.service && !pr.Grant.Admin && !had.live {
+		return api.Refuse(UseService, "")
+	}
+	if !pr.whole {
+		if err := d.second(ctx, c, pr, in); err != nil {
+			return err
+		}
+	}
+	if len(pr.needed) > 0 {
+		return errStill
+	}
+	if !pr.service {
+		pr.again, pr.proved = true, c.now
+	}
+	if err := c.arrived(d, api.Request(ctx), pr.id, &pr.person); err != nil {
+		return err
+	}
+	if pr.changed {
+		pr.Revision++
+		if err := c.shutOut(pr.id, &pr.person); err != nil {
+			return err
+		}
+	}
+	if err := people.Put(c.tx, pr.id, &pr.person); err != nil {
+		return err
+	}
+	from, browser := whence(api.Request(ctx))
+	if err := c.beginSession(had, &session{Person: pr.id, Hash: hash, SignedIn: c.now, Proved: pr.proved, Seen: c.now, From: from, Browser: browser}, pr.again); err != nil {
+		return err
+	}
+	return c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
+}
+
+// earlier is the session a browser had when somebody signed in with it.
+type earlier struct {
+	numbered
+	live bool // it is the same person's and has not ended
+}
+
+func (d *Door) hadBefore(ctx context.Context, c *change, person int64) (had earlier, err error) {
+	old := d.cookie.ReadCookie(api.Request(ctx))
+	if old == "" {
+		return had, nil
+	}
+	found := false
+	had.number, had.session, found, err = find(c.tx.Read(), sessionsByHash, []byte(access.SessionHash(old).Reveal()))
+	had.live = found && had.Person == person && !had.over(c.now)
+	return had, err
+}
+
+// beginSession stores a new session in the place of the one the browser had.
+// With again, a session that goes on allows one change of one's own sign-in;
+// a new one never does.
+func (c *change) beginSession(had earlier, row *session, again bool) error {
+	// Its row may be gone by now: a changed sign-in ends every session.
+	_, there, err := sessions.Get(c.tx.Read(), had.number)
+	if err != nil {
+		return err
+	}
+	number := newID()
+	switch {
+	case there && had.live:
+		number, row.Again = had.number, again // the same session under a new secret
+	case there:
+		if _, err = sessions.Delete(c.tx, had.number); err != nil {
+			return err
+		}
+		c.ends(had.number, had.over(c.now))
+	}
+	return sessions.Put(c.tx, number, row)
 }
 
 func busy() error {
@@ -334,8 +362,7 @@ func busy() error {
 func (d *Door) hashNew(ctx context.Context, password, name, path string) (access.Hash, error) {
 	err := errors.Join(access.ValidatePasswordLength(password), access.ValidatePasswordCommon(password),
 		access.ValidatePasswordContext(password, access.PasswordContext{Username: name, ForbiddenWords: []string{d.cookie.Name}}))
-	var bad *access.PasswordError
-	if errors.As(err, &bad) {
+	if bad, ok := errors.AsType[*access.PasswordError](err); ok {
 		e := api.Refuse(api.InvalidRequest, "")
 		f := api.Field{Path: path, Code: string(bad.Reason)}
 		if bad.Min > 0 {

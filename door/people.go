@@ -97,7 +97,7 @@ func (d *Door) shownPerson(id int64, p *person) Person {
 	slices.Sort(holds)
 	return Person{
 		ID: id, Name: p.Name, Joined: p.Password != "" || p.Service != (identity{}), Service: p.Service != (identity{}), Asleep: p.Asleep, Made: p.Made, MadeBy: Maker(p.MadeBy), Revision: p.Revision,
-		PersonEdit: PersonEdit{Shown: p.Shown, Admin: p.Grant.Admin, Holds: holds, Off: p.Off},
+		Shown: p.Shown, Admin: p.Grant.Admin, Holds: holds, Off: p.Off,
 	}
 }
 
@@ -134,7 +134,7 @@ func (d *Door) peopleList(ctx context.Context, in peoplePage) (api.List[Person],
 }
 
 func (d *Door) peopleGet(ctx context.Context, in personRef) (out Person, err error) {
-	err = d.read(ctx, rights.PeopleRead, func(tx *bolttable.ReadTx, _ *standing) error {
+	err = d.read(ctx, rights.PeopleRead, func(tx *bolttable.ReadTx, _ *standing) (err error) {
 		p, found, err := people.Get(tx, in.ID)
 		if err == nil && !found {
 			err = api.Refuse(NoPerson, "")
@@ -175,15 +175,16 @@ func (d *Door) addPerson(ctx context.Context, need string, n NewPerson, first fu
 		return made, err
 	}
 	g := d.personGrant(n.Admin, n.Holds)
-	err = d.save(ctx, need, func(c *change) error {
-		if err := first(c); err != nil {
+	err = d.save(ctx, need, func(c *change) (err error) {
+		err = first(c)
+		if err != nil {
 			return err
 		}
-		if err := c.MayGivePerson(g.rights()); err != nil {
+		if err = c.MayGivePerson(g.rights()); err != nil {
 			return refused(err, "holds", n.Holds...)
 		}
 		id := newID()
-		err := people.Insert(c.tx, id, &person{Name: name, Shown: n.Shown, Grant: g, Handle: access.GenerateWebAuthnHandle(), MadeBy: c.by(), Made: c.now, Revision: 1})
+		err = people.Insert(c.tx, id, &person{Name: name, Shown: n.Shown, Grant: g, Handle: access.GenerateWebAuthnHandle(), MadeBy: c.by(), Made: c.now, Revision: 1})
 		if errors.Is(err, bolttable.ErrConflict) {
 			return api.Refuse(NameTaken, "")
 		}
@@ -204,7 +205,7 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 		return out, err
 	}
 	g := d.personGrant(in.Body.Admin, in.Body.Holds)
-	err = d.save(ctx, rights.PeopleManage, func(c *change) error {
+	err = d.save(ctx, rights.PeopleManage, func(c *change) (err error) {
 		p, err := c.somebody(in.ID)
 		if err != nil {
 			return err
@@ -212,24 +213,11 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 		if string(in.Read) != strconv.Itoa(p.Revision) {
 			return api.Refuse(api.Changed, "")
 		}
-		if err := c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
-			return refused(err, "holds")
-		}
-		if err := c.MayGivePerson(g.rights()); err != nil {
-			return refused(err, "holds", in.Body.Holds...)
-		}
-		if g.Admin && !p.Grant.Admin && (p.Password != "" || p.Service != (identity{})) { // else they have not joined
-			if here, _, err := d.getsIn(c.tx.Read(), in.ID, &p); err != nil {
-				return err
-			} else if !here {
-				return api.Refuse(AdminNeedsOwn, "")
-			}
+		if err := d.maySave(c, &in, &p, g); err != nil {
+			return err
 		}
 		if in.Body.Off && !p.Off {
-			if err := c.forgetBrowsers(in.ID, &p); err != nil {
-				return err
-			}
-			if err := errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID)); err != nil {
+			if err := c.shutOut(in.ID, &p); err != nil {
 				return err
 			}
 		}
@@ -245,53 +233,66 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 	return out, err
 }
 
+// maySave is nil when the caller may change p as in says, to hold g.
+func (d *Door) maySave(c *change, in *personSave, p *person, g grant) error {
+	if err := c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
+		return refused(err, "holds")
+	}
+	if err := c.MayGivePerson(g.rights()); err != nil {
+		return refused(err, "holds", in.Body.Holds...)
+	}
+	joined := p.Password != "" || p.Service != (identity{})
+	if !g.Admin || p.Grant.Admin || !joined {
+		return nil
+	}
+	here, _, err := d.getsIn(c.tx.Read(), in.ID, p)
+	if err == nil && !here {
+		err = api.Refuse(AdminNeedsOwn, "")
+	}
+	return err
+}
+
 func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error) {
 	return api.None{}, d.save(ctx, rights.PeopleManage, func(c *change) error {
 		p, err := c.somebody(in.ID)
 		if err != nil {
 			return err
 		}
-		if err := c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
+		if err = c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
 			return refused(err, "id")
-		}
-		if err := errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID)); err != nil {
-			return err
 		}
 		theirs, err := under(c.tx.Read(), keysByPerson, number(in.ID))
 		if err != nil {
 			return err
 		}
-		for _, k := range theirs {
-			if _, err := keys.Delete(c.tx, k); err != nil {
-				return err
-			}
-			c.over = append(c.over, k)
-		}
-		if err := errors.Join(c.dropPasskeys(in.ID), c.endPauses(in.ID)); err != nil {
+		err = errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID), removeAll(c.tx, keys, theirs), c.dropPasskeys(in.ID), c.endPauses(in.ID))
+		if err != nil {
 			return err
 		}
-		if _, err := people.Delete(c.tx, in.ID); err != nil {
+		if _, err = people.Delete(c.tx, in.ID); err != nil {
 			return err
 		}
-		c.over = append(c.over, in.ID)
+		c.over = append(append(c.over, theirs...), in.ID)
 		return c.note("person.removed", entry{Person: in.ID, Name: p.Name})
 	})
 }
 
 func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err error) {
-	err = d.save(ctx, rights.PeopleRecover, func(c *change) error {
+	err = d.save(ctx, rights.PeopleRecover, func(c *change) (err error) {
 		p, err := c.somebody(in.ID)
 		if err != nil {
 			return err
 		}
-		if err := c.MayTouch(rights.PeopleRecover, p.Grant.rights()); err != nil {
+		if err = c.MayTouch(rights.PeopleRecover, p.Grant.rights()); err != nil {
 			return refused(err, "id")
 		}
 		if in.ID == c.id { // it is a change of one's own sign-in, by another door
-			if err := d.may(c.standing, rights.OwnSignIn, c.now); err != nil {
+			err = d.may(c.standing, rights.OwnSignIn, c.now)
+			if err != nil {
 				return err
 			}
-			if err := c.usedUp(); err != nil {
+			err = c.usedUp()
+			if err != nil {
 				return err
 			}
 		}

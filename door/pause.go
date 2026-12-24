@@ -98,37 +98,39 @@ func (d *Door) remember(ctx context.Context, id int64, p *person, now time.Time)
 // the stored password of the account, "" when there is none or it waits. A
 // name nobody has costs the same, and so does a pause.
 func (d *Door) try(ctx context.Context, name string) (stored string, this tried, err error) {
-	err = d.change(ctx, func(c *change) error {
-		id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
-		if err != nil {
-			return err
-		}
-		key := number(id) // 0 for all names nobody has
-		if found {
-			key = append(key, d.browser(api.Request(ctx), id, &p, c.now)...)
-		}
-		n, _, err := counts.Get(c.tx.Read(), key)
-		if err != nil {
-			return err
-		}
-		if found && n.waits(c.now) {
-			key, found = number(0), false
-			if n, _, err = counts.Get(c.tx.Read(), key); err != nil {
-				return err
-			}
-			p.Password = ""
-		}
-		stored = p.Password
-		n.add(c.now)
-		if found && n.Tries == freeTries {
-			if err := c.note("sign_in.paused", entry{Person: id, Name: p.Name}); err != nil {
-				return err
-			}
-		}
-		this = tried{key, n.Until}
-		return counts.Put(c.tx, key, &n)
+	err = d.change(ctx, func(c *change) (err error) {
+		stored, this, err = d.tryIn(ctx, c, name)
+		return err
 	})
 	return stored, this, err
+}
+
+func (d *Door) tryIn(ctx context.Context, c *change, name string) (stored string, this tried, err error) {
+	id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
+	if err != nil {
+		return "", this, err
+	}
+	key := number(id) // 0 for all names nobody has
+	if found {
+		key = append(key, d.browser(api.Request(ctx), id, &p, c.now)...)
+	}
+	n, _, err := counts.Get(c.tx.Read(), key)
+	if err != nil {
+		return "", this, err
+	}
+	if found && n.waits(c.now) {
+		key, found, p.Password = number(0), false, ""
+		if n, _, err = counts.Get(c.tx.Read(), key); err != nil {
+			return "", this, err
+		}
+	}
+	n.add(c.now)
+	if found && n.Tries == freeTries {
+		if err := c.note("sign_in.paused", entry{Person: id, Name: p.Name}); err != nil {
+			return "", this, err
+		}
+	}
+	return p.Password, tried{key, n.Until}, counts.Put(c.tx, key, &n)
 }
 
 // tried is one counted try: whose count, and the pause it began.

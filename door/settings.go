@@ -38,7 +38,7 @@ type LoginService struct {
 	Name     string          `json:"name" max:"64"` // Shown on the button.
 	Issuer   string          `json:"issuer" max:"512" form:"address"`
 	ClientID string          `json:"client_id" max:"256"`
-	Secret   settings.Secret `json:"secret,omitempty" for:"issuer"`
+	Secret   settings.Secret `json:"secret,omitzero" for:"issuer"`
 	// People who are no admin sign in with it and in no other way.
 	Only bool `json:"only"`
 	// Whoever it knows gets an account, without any permission.
@@ -140,7 +140,7 @@ func (r *rules) freshFor(near bool) time.Duration {
 // SignInRulesRead is the settings with what a person needs to change them.
 type SignInRulesRead struct {
 	SignInRules
-	Tag_ string `json:"tag"` // Send it as If-Match with a save.
+	Version string `json:"tag"` // Send it as If-Match with a save.
 	// The network this request comes from, to add it; left out when it
 	// cannot be told.
 	Here string `json:"here,omitempty"`
@@ -150,7 +150,7 @@ type SignInRulesRead struct {
 }
 
 // Tag changes with the content.
-func (r SignInRulesRead) Tag() string { return r.Tag_ }
+func (r SignInRulesRead) Tag() string { return r.Version }
 
 type (
 	rulesSave struct {
@@ -161,7 +161,7 @@ type (
 )
 
 func (d *Door) shownRules(ctx context.Context, c settings.Current[SignInRules]) SignInRulesRead {
-	out := SignInRulesRead{SignInRules: c.Shown(), Tag_: c.Tag, Public: []string{}}
+	out := SignInRulesRead{SignInRules: c.Shown(), Version: c.Tag, Public: []string{}}
 	if at, ok := api.ClientAddr(api.Request(ctx)); ok {
 		bits := 24
 		if at.Is6() {
@@ -213,14 +213,15 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 	}
 	next := in.Body
 	if next.Service.On {
-		if _, err := d.typedService(next.Service); err != nil {
+		if _, err = d.typedService(next.Service); err != nil {
 			return SignInRulesRead{}, err
 		}
 	}
-	if err := d.sealService(&next); err != nil {
+	err = d.sealService(&next)
+	if err != nil {
 		return SignInRulesRead{}, err
 	}
-	decide := func(tx *bolttable.Tx, old, next *SignInRules) error {
+	decide := func(tx *bolttable.Tx, old, next *SignInRules) (err error) {
 		c := &change{tx: tx, now: d.now()}
 		if c.standing, err = d.stand(tx.Read(), who, c.now); err != nil {
 			return err
@@ -294,7 +295,7 @@ func (d *Door) rulesTry(ctx context.Context, in rulesTry) (api.None, error) {
 	if err != nil {
 		return api.None{}, settingsRefused(err)
 	}
-	if err := d.openService(&v); err != nil {
+	if err = d.openService(&v); err != nil {
 		return api.None{}, field("service.secret", "secret_needed") // it was sealed with another key
 	}
 	s, err := d.typedService(v.Service)
@@ -311,7 +312,7 @@ func (d *Door) rulesTry(ctx context.Context, in rulesTry) (api.None, error) {
 func whoText(c caller) string {
 	switch {
 	case c.server:
-		return "server"
+		return serverName
 	case c.key != 0:
 		return "key:" + strconv.FormatInt(c.key, 10)
 	}

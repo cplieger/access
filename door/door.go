@@ -129,16 +129,16 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if o.App == "" {
 		return nil, errors.New("door: Options.App is empty")
 	}
-	if err := errors.Join(d.cookie.Validate(), access.ValidateKeyPrefix(d.prefix)); err != nil {
+	if err = errors.Join(d.cookie.Validate(), access.ValidateKeyPrefix(d.prefix)); err != nil {
 		return nil, fmt.Errorf("door: Options.App %q: %w", o.App, err)
 	}
 	if d.passkeys, err = passkeysFor(o.Site, o.App); err != nil {
 		return nil, err
 	}
 	if o.Site != "" {
-		at, err := access.ParseOrigin(o.Site)
-		if err != nil {
-			return nil, fmt.Errorf("door: Options.Site: %w", err)
+		at, bad := access.ParseOrigin(o.Site)
+		if bad != nil {
+			return nil, fmt.Errorf("door: Options.Site: %w", bad)
 		}
 		d.home = at.String()
 	}
@@ -176,8 +176,9 @@ func (d *Door) Close() error {
 
 // Permissions is the whole list, for api.Config.
 func (d *Door) Permissions() []api.Permission {
-	var out []api.Permission
-	for _, p := range d.list.All() {
+	all := d.list.All()
+	out := make([]api.Permission, 0, len(all))
+	for _, p := range all {
 		out = append(out, api.Permission{Name: p.Name, About: p.About, Grave: p.Grave, Fresh: p.Fresh, PeopleOnly: p.PeopleOnly})
 	}
 	return out
@@ -192,6 +193,9 @@ type caller struct {
 	at           netip.Addr // of a browser; the zero one when it cannot be told
 	unencrypted  bool       // anybody on the home network could read the request
 }
+
+// What the server is called where a person's name would stand.
+const serverName, serverShown = "server", "server command"
 
 // standing is a caller as stored in one transaction.
 type standing struct {
@@ -220,27 +224,12 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 		s.Actor = d.list.Server()
 		return s, nil
 	case c.key != 0:
-		k, found, err := keys.Get(r, c.key)
-		if err != nil {
+		if err := s.readKey(r, now); err != nil {
 			return nil, err
 		}
-		if !found || k.over(now) || k.Asleep {
-			return nil, api.Refuse(api.SignInNeeded, "This key does not exist, has ended, or sleeps since the accounts were restored.")
-		}
-		s.keyRow, s.id = k, k.Person
 	case c.session != 0:
-		e, found, err := sessions.Get(r, c.session)
-		if err != nil {
+		if err := s.readSession(r, d.rules.Load(), now); err != nil {
 			return nil, err
-		}
-		if !found || e.over(now) {
-			return nil, api.Refuse(api.SignInNeeded, "")
-		}
-		s.seen = e.Seen
-		r := d.rules.Load() // one state of them for the whole answer
-		s.fresh, s.elsewhere, s.id = e.Proved.Add(r.freshFor(r.near(c.at))), e.Proved.Add(r.freshFor(false)), e.Person
-		if e.Again {
-			s.again = e.Proved.Add(againFor)
 		}
 	default:
 		return nil, api.Refuse(api.SignInNeeded, "")
@@ -259,6 +248,34 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 		s.Actor = d.list.Person(p.Grant.rights())
 	}
 	return s, nil
+}
+
+func (s *standing) readKey(tx *bolttable.ReadTx, now time.Time) error {
+	k, found, err := keys.Get(tx, s.key)
+	if err != nil {
+		return err
+	}
+	if !found || k.over(now) || k.Asleep {
+		return api.Refuse(api.SignInNeeded, "This key does not exist, has ended, or sleeps since the accounts were restored.")
+	}
+	s.keyRow, s.id = k, k.Person
+	return nil
+}
+
+func (s *standing) readSession(tx *bolttable.ReadTx, r *rules, now time.Time) error {
+	e, found, err := sessions.Get(tx, s.session)
+	if err != nil {
+		return err
+	}
+	if !found || e.over(now) {
+		return api.Refuse(api.SignInNeeded, "")
+	}
+	s.seen = e.Seen
+	s.fresh, s.elsewhere, s.id = e.Proved.Add(r.freshFor(r.near(s.at))), e.Proved.Add(r.freshFor(false)), e.Person
+	if e.Again {
+		s.again = e.Proved.Add(againFor)
+	}
+	return nil
 }
 
 func (k *key) over(now time.Time) bool { return !k.Ends.IsZero() && !now.Before(k.Ends) }
@@ -280,7 +297,7 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 		if s.key != 0 && d.list.Person(s.person.Grant.rights()).Holds(need) {
 			e.Message = "This key lacks the permission named in detail.permission; the person it belongs to has it. A key's rights never change: ask them for another key."
 		}
-		e.Detail = map[string]any{"permission": need}
+		e.Detail = map[string]any{detailPermission: need}
 		return e
 	}
 	until := s.fresh
@@ -335,48 +352,60 @@ func (d *Door) admit(r *http.Request, find func(*bolttable.ReadTx) (caller, erro
 	ctx := r.Context()
 	for {
 		since, now := d.live.now(), d.now()
-		var s *standing
-		err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-			c, err := find(tx)
-			if err != nil {
-				return err
-			}
-			if c.session == 0 && c.key == 0 && !c.server {
-				if empty, err := noPeople(tx); err != nil {
-					return err
-				} else if empty {
-					return api.Refuse(NotSetUp, "")
-				}
-			}
-			if s, err = d.stand(tx, c, now); err != nil {
-				return err
-			}
-			return d.may(s, need, now)
-		})
+		s, err := d.admitted(ctx, find, need, now)
 		if err != nil {
 			return nil, err
 		}
 		if s.server {
-			return d.who(s, d.ctx), nil
+			return d.who(d.ctx, s), nil
 		}
 		lives, ok := d.live.context(d.ctx, s.credential(), s.id, since)
 		if !ok {
 			continue // something ended meanwhile: read again
 		}
 		d.seen(ctx, r, s, now)
-		return d.who(s, lives), nil
+		return d.who(lives, s), nil
 	}
+}
+
+// admitted is the caller find names, if they may do need.
+func (d *Door) admitted(ctx context.Context, find func(*bolttable.ReadTx) (caller, error), need string, now time.Time) (s *standing, err error) {
+	err = d.db.View(ctx, func(tx *bolttable.ReadTx) (err error) {
+		c, err := find(tx)
+		if err != nil {
+			return err
+		}
+		if c.session == 0 && c.key == 0 && !c.server {
+			err = isSetUp(tx)
+			if err != nil {
+				return err
+			}
+		}
+		if s, err = d.stand(tx, c, now); err != nil {
+			return err
+		}
+		return d.may(s, need, now)
+	})
+	return s, err
+}
+
+func isSetUp(tx *bolttable.ReadTx) error {
+	empty, err := noPeople(tx)
+	if err == nil && empty {
+		err = api.Refuse(NotSetUp, "")
+	}
+	return err
 }
 
 type callerKey struct{}
 
-func (d *Door) who(s *standing, lives context.Context) *api.Who {
+func (d *Door) who(lives context.Context, s *standing) *api.Who {
 	c := s.caller
 	c.person = s.id
 	w := &api.Who{Context: context.WithValue(lives, callerKey{}, c)}
 	switch {
 	case s.server:
-		w.ID, w.Name = "server", "server command"
+		w.ID, w.Name = serverName, serverShown
 	case s.key != 0:
 		w.ID, w.Name = fmt.Sprint("key:", s.key), s.keyRow.Name
 	default:
@@ -442,36 +471,41 @@ func (d *Door) read(ctx context.Context, need string, fn func(*bolttable.ReadTx,
 
 // seen notes that a session or key was used. A failure costs nobody a call.
 func (d *Door) seen(ctx context.Context, r *http.Request, s *standing, now time.Time) {
-	from, _ := whence(r)
-	var err error
+	last := s.seen
 	if s.key != 0 {
-		if now.Sub(s.keyRow.Used) < seenEvery {
-			return
-		}
-		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
-			k, found, err := keys.Get(tx.Read(), s.key)
-			if err != nil || !found || !k.Used.Before(now) {
-				return err
-			}
-			k.Used, k.From = now, from
-			return keys.Put(tx, s.key, &k)
-		})
-	} else {
-		if now.Sub(s.seen) < seenEvery {
-			return
-		}
-		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
-			e, found, err := sessions.Get(tx.Read(), s.session)
-			if err != nil || !found || now.Sub(e.Seen) < seenEvery {
-				return err
-			}
-			e.Seen, e.From = now, from
-			return sessions.Put(tx, s.session, &e)
-		})
+		last = s.keyRow.Used
 	}
+	if now.Sub(last) < seenEvery {
+		return
+	}
+	from, _ := whence(r)
+	err := d.db.Update(ctx, func(tx *bolttable.Tx) error {
+		if s.key != 0 {
+			return keyUsed(tx, s.key, from, now)
+		}
+		return sessionUsed(tx, s.session, from, now)
+	})
 	if err != nil && ctx.Err() == nil {
 		d.log.WarnContext(ctx, "the last use of a session or key was not saved", "error", err)
 	}
+}
+
+func keyUsed(tx *bolttable.Tx, id int64, from string, now time.Time) error {
+	k, found, err := keys.Get(tx.Read(), id)
+	if err != nil || !found || !k.Used.Before(now) {
+		return err
+	}
+	k.Used, k.From = now, from
+	return keys.Put(tx, id, &k)
+}
+
+func sessionUsed(tx *bolttable.Tx, id int64, from string, now time.Time) error {
+	e, found, err := sessions.Get(tx.Read(), id)
+	if err != nil || !found || now.Sub(e.Seen) < seenEvery {
+		return err
+	}
+	e.Seen, e.From = now, from
+	return sessions.Put(tx, id, &e)
 }
 
 func (d *Door) tidyEveryMinute() {
@@ -496,75 +530,72 @@ func (d *Door) tidy(ctx context.Context) error {
 	some := false
 	now := d.now()
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		s, k, c, x, err := ended(tx, now)
-		some = len(s)+len(k)+len(c)+len(x) > 0
+		o, err := ended(tx, now)
+		some = len(o.sessions)+len(o.keys)+len(o.codes)+len(o.spent) > 0
 		return err
 	})
 	if err != nil || !some {
 		return err
 	}
 	return d.change(ctx, func(c *change) error {
-		oldSessions, oldKeys, oldCodes, oldSpent, err := ended(c.tx.Read(), c.now)
+		o, err := ended(c.tx.Read(), c.now)
 		if err != nil {
 			return err
 		}
-		for _, id := range oldSessions {
-			if _, err := sessions.Delete(c.tx, id); err != nil {
+		for id, k := range o.keys { // the keys it made end no later
+			if err := c.keyEnded(id, k); err != nil {
 				return err
 			}
 		}
-		for id, k := range oldKeys { // the keys it made end no later
-			if _, err := keys.Delete(c.tx, id); err != nil {
-				return err
-			}
-			if err := c.note("key.ended", entry{Person: k.Person, Key: id, Name: k.Name}); err != nil {
-				return err
-			}
-			c.ends(id, true)
-		}
-		for _, digest := range oldCodes {
-			if _, err := codes.Delete(c.tx, digest); err != nil {
-				return err
-			}
-		}
-		for _, mark := range oldSpent {
-			if _, err := spent.Delete(c.tx, mark); err != nil {
-				return err
-			}
-		}
-		c.aged = append(c.aged, oldSessions...)
-		return nil
+		c.aged = append(c.aged, o.sessions...)
+		return errors.Join(removeAll(c.tx, sessions, o.sessions), removeAll(c.tx, codes, o.codes), removeAll(c.tx, spent, o.spent))
 	})
 }
 
-func ended(tx *bolttable.ReadTx, now time.Time) (s []int64, k map[int64]*key, c, x [][]byte, err error) {
-	k = map[int64]*key{}
-	err = errors.Join(
+func (c *change) keyEnded(id int64, k *key) error {
+	if _, err := keys.Delete(c.tx, id); err != nil {
+		return err
+	}
+	c.ends(id, true)
+	return c.note("key.ended", entry{Person: k.Person, Key: id, Name: k.Name})
+}
+
+// overdue is what has ended by itself.
+type overdue struct {
+	sessions     []int64
+	keys         map[int64]*key
+	codes, spent [][]byte
+}
+
+func ended(tx *bolttable.ReadTx, now time.Time) (overdue, error) {
+	o := overdue{keys: map[int64]*key{}}
+	err := errors.Join(
 		sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
 			if e.over(now) {
-				s = append(s, id)
+				o.sessions = append(o.sessions, id)
 			}
 			return true, nil
 		}),
 		keys.Scan(tx, bolttable.Range{}, func(id int64, e *key) (bool, error) {
 			if e.over(now) {
-				k[id] = e
+				o.keys[id] = e
 			}
 			return true, nil
 		}),
 		codes.Scan(tx, bolttable.Range{}, func(digest []byte, e *code) (bool, error) {
 			if !now.Before(e.Ends) {
-				c = append(c, digest)
+				o.codes = append(o.codes, digest)
 			}
 			return true, nil
 		}),
 		spent.Scan(tx, bolttable.Range{}, func(mark []byte, e *ends) (bool, error) {
 			if !now.Before(e.At) {
-				x = append(x, mark)
+				o.spent = append(o.spent, mark)
 			}
 			return true, nil
-		}))
-	return s, k, c, x, err
+		}),
+	)
+	return o, err
 }
 
 func noPeople(tx *bolttable.ReadTx) (bool, error) {

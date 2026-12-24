@@ -50,6 +50,9 @@ func (d *Door) sessionsOwn(ctx context.Context, _ none) (SessionList, error) {
 			return nil
 		}
 		ids, err := under(tx, sessionsByPerson, number(s.id))
+		if err != nil {
+			return err
+		}
 		for _, id := range ids {
 			e, found, err := sessions.Get(tx, id)
 			if err != nil {
@@ -60,7 +63,7 @@ func (d *Door) sessionsOwn(ctx context.Context, _ none) (SessionList, error) {
 			}
 		}
 		slices.SortFunc(out.Items, func(a, b Session) int { return b.SignedIn.Compare(a.SignedIn) })
-		return err
+		return nil
 	})
 	return out, err
 }

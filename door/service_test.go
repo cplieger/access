@@ -52,7 +52,7 @@ func (w *world) visit(at string) string {
 	w.t.Helper()
 	c := *w.http
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	r, _ := http.NewRequestWithContext(w.t.Context(), "GET", at, nil)
+	r, _ := http.NewRequestWithContext(w.t.Context(), http.MethodGet, at, nil)
 	res, err := c.Do(r)
 	if err != nil {
 		w.t.Fatal(err)
@@ -174,6 +174,7 @@ func TestFreshThroughTheLoginService(t *testing.T) {
 	w.call(bob, "POST", "/api/people", obj{"name": "tim"}).ok(nil)
 	w.call(bob, "DELETE", "/api/me/service", nil).no("last_way_in")
 	w.call(visitor{}, "POST", service, obj{"again": true}).no("login_service_failed")
+	w.through(ann, service, obj{"again": true}).fails("login_service_failed") // the service knows this browser as bob
 }
 
 // A code for the password alone is no way around the second factor.
@@ -268,6 +269,18 @@ func TestAFailedReturnLeavesTheSession(t *testing.T) {
 	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("login_service_failed")
 	w.call(bob, "GET", "/api/me", nil).ok(nil)
 
+	begun = w.call(bob, "POST", "/api/me/service", nil).ok(&g)
+	way = w.visit(g.URL)
+	w.call(bob, "POST", "/api/me/recovery-code", nil).ok(nil) // another change uses the proof up
+	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("fresh_sign_in_needed")
+
+	again()
+	begun = w.call(bob, "POST", "/api/me/service", nil).ok(&g)
+	way = w.visit(g.URL)
+	w.later(20 * time.Minute) // it took too long
+	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("login_service_failed")
+
+	again()
 	begun = w.call(bob, "POST", "/api/me/service", nil).ok(&g)
 	way = w.visit(g.URL)
 	w.idp("bob@service", nil, accesstest.IdPOptions{}) // another service meanwhile

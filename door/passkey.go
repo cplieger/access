@@ -104,10 +104,10 @@ func passkeysFor(site, title string) (*wiring.PasskeyOps, error) {
 		return nil, fmt.Errorf("door: Options.Site: %w", err)
 	}
 	host := at.Host()
-	if name, _, err := net.SplitHostPort(host); err == nil {
+	if name, _, bad := net.SplitHostPort(host); bad == nil {
 		host = name
 	}
-	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+	if _, bad := netip.ParseAddr(strings.Trim(host, "[]")); bad == nil {
 		return nil, nil // passkeys need a name
 	}
 	rp, err := webauthn.New(webauthn.RPConfig{ID: host, DisplayName: title, Origins: []string{at.String()}})
@@ -142,8 +142,12 @@ func (k *passkey) credential(id int64) access.PasskeyCredential {
 	}
 }
 
-func passkeysOf(tx *bolttable.ReadTx, person int64) (all []access.PasskeyCredential, err error) {
+func passkeysOf(tx *bolttable.ReadTx, person int64) ([]access.PasskeyCredential, error) {
+	var all []access.PasskeyCredential
 	ids, err := under(tx, passkeysByPerson, number(person))
+	if err != nil {
+		return nil, err
+	}
 	for _, id := range ids {
 		k, found, err := passkeys.Get(tx, id)
 		if err != nil {
@@ -153,7 +157,7 @@ func passkeysOf(tx *bolttable.ReadTx, person int64) (all []access.PasskeyCredent
 			all = append(all, k.credential(id))
 		}
 	}
-	return all, err
+	return all, nil
 }
 
 // passkeyAsk begins a sign-in with a passkey. It says nothing about who has
@@ -174,34 +178,18 @@ func (d *Door) passkeyAsk(ctx context.Context, _ none) (PasskeyAsk, error) {
 }
 
 // prove checks a passkey inside the closing save and answers whose it is.
-// An answer works once. Whether the person sleeps is the caller's to ask: a
+// Whether the person sleeps is the caller's to ask: a
 // one-time code may be waking them.
 func (d *Door) prove(ctx context.Context, c *change, in PasskeyAnswer) (int64, person, error) {
 	no := func() (int64, person, error) { return 0, person{}, api.Refuse(WrongPasskey, "") }
-	at, ok := d.site(ctx)
-	if !ok {
-		return 0, person{}, api.Refuse(NoPasskeys, "")
-	}
-	state, err := openUntil(d.passing, passkeyPurpose, in.Ticket, c.now)
+	ceremony, err := d.asked(ctx, c, in.Ticket)
 	if err != nil {
-		return no()
-	}
-	ceremony, err := d.passkeys.OpenLogin(state, at)
-	if err != nil {
-		return no()
-	}
-	mark := []byte(access.HexSHA256(string(state)))
-	if err := spent.Insert(c.tx, mark, &ends{At: c.now.Add(access.PasskeyCeremonyTimeout)}); errors.Is(err, bolttable.ErrExists) {
-		return no()
-	} else if err != nil {
 		return 0, person{}, err
 	}
 	var row passkey
 	var id int64
 	var p person
-	got, err := d.passkeys.FinishAssertion(ctx, ceremony, strings.NewReader(in.Response), func(_ context.Context, handle, credential []byte) (*access.User, access.PasskeyCredential, bool, error) {
-		var found bool
-		var err error
+	got, err := d.passkeys.FinishAssertion(ctx, ceremony, strings.NewReader(in.Response), func(_ context.Context, handle, credential []byte) (_ *access.User, _ access.PasskeyCredential, found bool, err error) {
 		if id, row, found, err = find(c.tx.Read(), passkeysByCredential, credential); err != nil || !found {
 			return nil, access.PasskeyCredential{}, false, err
 		}
@@ -226,6 +214,28 @@ func (d *Door) prove(ctx context.Context, c *change, in PasskeyAnswer) (int64, p
 		}
 	}
 	return row.Person, p, nil
+}
+
+// asked is what passkeyAsk asked, by its ticket. An answer to it works once.
+func (d *Door) asked(ctx context.Context, c *change, ticket string) (wiring.Ceremony, error) {
+	at, ok := d.site(ctx)
+	if !ok {
+		return wiring.Ceremony{}, api.Refuse(NoPasskeys, "")
+	}
+	state, err := openUntil(d.passing, passkeyPurpose, ticket, c.now)
+	if err != nil {
+		return wiring.Ceremony{}, api.Refuse(WrongPasskey, "")
+	}
+	ceremony, err := d.passkeys.OpenLogin(state, at)
+	if err != nil {
+		return wiring.Ceremony{}, api.Refuse(WrongPasskey, "")
+	}
+	mark := []byte(access.HexSHA256(string(state)))
+	err = spent.Insert(c.tx, mark, &ends{At: c.now.Add(access.PasskeyCeremonyTimeout)})
+	if errors.Is(err, bolttable.ErrExists) {
+		err = api.Refuse(WrongPasskey, "")
+	}
+	return ceremony, err
 }
 
 // passkeyBegin begins to make a passkey for a person who proved themself.
@@ -282,12 +292,10 @@ func (d *Door) passkeyTake(c *change, id int64, p *person, ticket, response stri
 
 func (c *change) dropPasskeys(person int64) error {
 	ids, err := under(c.tx.Read(), passkeysByPerson, number(person))
-	for _, id := range ids {
-		if err == nil {
-			_, err = passkeys.Delete(c.tx, id)
-		}
+	if err != nil {
+		return err
 	}
-	return err
+	return removeAll(c.tx, passkeys, ids)
 }
 
 func shownPasskey(id int64, k *passkey) Passkey {
@@ -307,6 +315,9 @@ func (d *Door) passkeysOwn(ctx context.Context, _ none) (PasskeyList, error) {
 	out := PasskeyList{Items: []Passkey{}}
 	return out, d.read(ctx, api.SignedIn, func(tx *bolttable.ReadTx, s *standing) error {
 		ids, err := under(tx, passkeysByPerson, number(s.id))
+		if err != nil {
+			return err
+		}
 		for _, id := range ids {
 			k, found, err := passkeys.Get(tx, id)
 			if err != nil {
@@ -316,12 +327,12 @@ func (d *Door) passkeysOwn(ctx context.Context, _ none) (PasskeyList, error) {
 				out.Items = append(out.Items, shownPasskey(id, &k))
 			}
 		}
-		return err
+		return nil
 	})
 }
 
 func (d *Door) passkeyAdd(ctx context.Context, _ none) (out PasskeyAsk, err error) {
-	err = d.read(ctx, rights.OwnSignIn, func(tx *bolttable.ReadTx, s *standing) error {
+	err = d.read(ctx, rights.OwnSignIn, func(tx *bolttable.ReadTx, s *standing) (err error) {
 		ask, err := d.passkeyBegin(ctx, tx, s.id, &s.person, d.now())
 		if err == nil && ask == nil {
 			err = api.Refuse(NoPasskeys, "")
@@ -338,7 +349,7 @@ func (d *Door) passkeySave(ctx context.Context, in passkeyNew) (out Passkey, err
 	if d.passkeys == nil {
 		return out, api.Refuse(NoPasskeys, "")
 	}
-	err = d.changeOwn(ctx, "sign_in.changed", func(c *change, p *person) error {
+	err = d.changeOwn(ctx, "sign_in.changed", func(c *change, p *person) (err error) {
 		id, k, err := d.passkeyTake(c, c.id, p, in.Body.Ticket, in.Body.Response)
 		if err == nil {
 			out = shownPasskey(id, k)

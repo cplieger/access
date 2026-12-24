@@ -86,12 +86,19 @@ func copied(tx *bolttable.Tx, key *sealed.Sealer) error {
 func empty[K, V any](tx *bolttable.Tx, t *bolttable.Table[K, V]) error {
 	var all []K
 	err := t.Scan(tx.Read(), bolttable.Range{}, func(k K, _ *V) (bool, error) { all = append(all, k); return true, nil })
-	for _, k := range all {
-		if err == nil {
-			_, err = t.Delete(tx, k)
+	if err != nil {
+		return err
+	}
+	return removeAll(tx, t, all)
+}
+
+func removeAll[K, V any](tx *bolttable.Tx, t *bolttable.Table[K, V], ids []K) error {
+	for _, id := range ids {
+		if _, err := t.Delete(tx, id); err != nil {
+			return err
 		}
 	}
-	return err
+	return nil
 }
 
 func each[V any](tx *bolttable.Tx, t *bolttable.Table[int64, V], do func(*V)) error {
@@ -176,8 +183,8 @@ func (d *Door) keysRouse(ctx context.Context, in keyRef) (api.None, error) {
 // rouseAll wakes everybody and every key. Only an admin may: some of them
 // may hold more than anybody else does.
 func (d *Door) rouseAll(ctx context.Context, _ none) (out PeopleWoken, err error) {
-	err = d.save(ctx, rights.PeopleAdmins, func(c *change) error {
-		if err := c.MayGivePerson(rights.Grant{Admin: true}); err != nil {
+	err = d.save(ctx, rights.PeopleAdmins, func(c *change) (err error) {
+		if err = c.MayGivePerson(rights.Grant{Admin: true}); err != nil {
 			return refused(err, "")
 		}
 		if err := each(c.tx, people, func(p *person) {

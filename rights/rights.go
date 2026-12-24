@@ -173,22 +173,24 @@ var (
 	ErrNotGrave   = errors.New("rights: only a grave permission can be given as one")
 )
 
-// Refusal is one refused rule and the permission it is about.
-type Refusal struct {
+// RefusalError is one refused rule and the permission it is about.
+type RefusalError struct {
 	Err        error
 	Permission string // empty when it is about being an admin
 }
 
-func (r *Refusal) Error() string {
+func (r *RefusalError) Error() string {
 	if r.Permission == "" {
 		return r.Err.Error()
 	}
 	return r.Err.Error() + ": " + r.Permission
 }
 
-func (r *Refusal) Unwrap() error { return r.Err }
+func (r *RefusalError) Unwrap() error { return r.Err }
 
-func refuse(err error, permission string) error { return &Refusal{Err: err, Permission: permission} }
+func refuse(err error, permission string) error {
+	return &RefusalError{Err: err, Permission: permission}
+}
 
 // MayDo is nil when a holds name.
 func (a Actor) MayDo(name string) error {

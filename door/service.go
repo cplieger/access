@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -69,9 +68,9 @@ func (s *service) ops(ctx context.Context) (wiring.OIDCOps, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.provider == nil {
-		ctx, stop := context.WithTimeout(ctx, serviceAnswer)
+		asking, stop := context.WithTimeout(ctx, serviceAnswer)
 		defer stop()
-		p, err := oidc.NewProvider(ctx, s.config)
+		p, err := oidc.NewProvider(asking, s.config)
 		if err != nil {
 			return wiring.OIDCOps{}, err
 		}
@@ -150,8 +149,9 @@ func (c cookies) Write(b []byte) (int, error) { return len(b), nil }
 func (c cookies) WriteHeader(int)             {}
 
 func (c cookies) send(ctx context.Context) error {
-	var errs []error
-	for _, k := range (&http.Response{Header: c.h}).Cookies() {
+	set := (&http.Response{Header: c.h}).Cookies()
+	errs := make([]error, 0, len(set))
+	for _, k := range set {
 		errs = append(errs, api.SetCookie(ctx, k))
 	}
 	return errors.Join(errs...)
@@ -203,7 +203,7 @@ func (d *Door) serviceStart(ctx context.Context, in serviceBegin) (ServiceGo, er
 		if err != nil {
 			return ServiceGo{}, err
 		}
-		req.Intent, req.SessionID, req.SessionDigest, req.UserID = wiring.OIDCStepUp, fmt.Sprint(s.number), s.secretMark(), s.Person
+		req.Intent, req.SessionID, req.SessionDigest, req.UserID = wiring.OIDCStepUp, strconv.FormatInt(s.number, 10), s.secretMark(), s.Person
 	}
 	return d.serviceGo(ctx, req)
 }
@@ -236,16 +236,22 @@ type numbered struct {
 	number int64
 }
 
+// began reports whether e is the session flow was begun in, with no sign-in
+// since.
+func (e *numbered) began(flow *wiring.OIDCFlow) bool {
+	return e.Person == flow.UserID && strconv.FormatInt(e.number, 10) == flow.SessionID && bytes.Equal(e.secretMark(), flow.SessionDigest)
+}
+
 // browserSession is the live session of the browser that asks, for a call
 // that is public.
 func (d *Door) browserSession(ctx context.Context) (n numbered, err error) {
 	return n, d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		n, err = d.sessionOf(tx, ctx, d.now())
+		n, err = d.sessionOf(ctx, tx, d.now())
 		return err
 	})
 }
 
-func (d *Door) sessionOf(tx *bolttable.ReadTx, ctx context.Context, now time.Time) (numbered, error) {
+func (d *Door) sessionOf(ctx context.Context, tx *bolttable.ReadTx, now time.Time) (numbered, error) {
 	token := d.cookie.ReadCookie(api.Request(ctx))
 	if token == "" {
 		return numbered{}, api.Refuse(ServiceFailed, "Sign in first.")
@@ -261,7 +267,7 @@ func (d *Door) serviceLink(ctx context.Context, _ none) (ServiceGo, error) {
 	var req wiring.OIDCBegin
 	if err := d.read(ctx, rights.OwnSignIn, func(tx *bolttable.ReadTx, s *standing) error {
 		e, _, err := sessions.Get(tx, s.session)
-		req = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: fmt.Sprint(s.session), SessionDigest: e.secretMark(), UserID: s.id}
+		req = wiring.OIDCBegin{Intent: wiring.OIDCLink, SessionID: strconv.FormatInt(s.session, 10), SessionDigest: e.secretMark(), UserID: s.id}
 		return err
 	}); err != nil {
 		return ServiceGo{}, err
@@ -284,8 +290,7 @@ func (d *Door) serviceUnlink(ctx context.Context, _ none) (api.None, error) {
 // the code of what went wrong.
 func (d *Door) serviceBack(ctx context.Context, in serviceReturn) (api.Redirect, error) {
 	to, err := d.serviceDone(ctx, in)
-	var e *api.Error
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*api.Error](err); ok {
 		return api.Redirect("/?sign_in=" + url.QueryEscape(e.Code.Name)), nil
 	}
 	return api.Redirect(to), err
@@ -301,16 +306,7 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 		d.log.WarnContext(ctx, "the login service cannot be used", "error", err)
 		return "", api.Refuse(ServiceDown, "")
 	}
-	q := url.Values(in.Query)
-	back := access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}
-	for name, v := range q {
-		if len(v) > 1 || len(v[0]) > maxServiceValue { // RFC 6749, 3.1: none comes twice
-			back.Code, back.Error, back.Malformed = "", "", true
-			if name == "state" {
-				back.State = ""
-			}
-		}
-	}
+	back := answered(url.Values(in.Query))
 	c := cookies{http.Header{}}
 	flow, claims, err := ops.Finish(c, api.Request(ctx), d.cookie, back)
 	if sent := c.send(ctx); sent != nil {
@@ -320,56 +316,86 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 		d.log.WarnContext(ctx, "a sign-in with the login service failed", "error", err)
 		return "", api.Refuse(ServiceFailed, "")
 	}
-	who := identity(claims.Identity)
 	if flow.Intent == wiring.OIDCLink {
-		return flow.Redirect, d.linked(ctx, s, back.State, flow, who)
+		return flow.Redirect, d.linked(ctx, s, back.State, flow, identity(claims.Identity))
 	}
-	_, err = d.arrive(ctx, "signed_in.service", SignIn{}, func(c *change) (*proof, error) {
-		pr := &proof{whole: true, service: true}
-		if claims.HasAuthTime {
-			pr.proved = claims.AuthTime
-			if pr.proved.After(c.now) { // its clock is a little ahead
-				pr.proved = c.now
-			}
-		}
-		if err := d.once(c, s, back.State); err != nil {
-			return nil, err
-		}
-		tx := c.tx.Read()
-		id, p, found, err := find(tx, peopleByService, who.key()[0])
+	_, err = d.arrive(ctx, "signed_in.service", SignIn{}, func(c *change) (_ *proof, err error) {
+		err = d.once(c, s, back.State)
 		if err != nil {
 			return nil, err
 		}
-		pr.id, pr.person = id, p
-		switch flow.Intent {
-		case wiring.OIDCInvite:
-			if err := d.joinByService(c, pr, onetime.Digest(flow.InviteHash), who); err != nil {
-				return nil, err
-			}
-			if found && id != pr.id { // their own, after a restore, is none
-				return nil, api.Refuse(IdentityTaken, "")
-			}
-			return pr, nil
-		case wiring.OIDCStepUp:
-			now, err := d.sessionOf(tx, ctx, c.now)
-			if err != nil {
-				return nil, err
-			}
-			if !found || id != flow.UserID || now.Person != id || fmt.Sprint(now.number) != flow.SessionID || !bytes.Equal(now.secretMark(), flow.SessionDigest) {
-				return nil, api.Refuse(ServiceFailed, "The service knows you as somebody else.")
-			}
-			pr.again = true
-		case wiring.OIDCSignIn:
-			if !found && s.NewPeople {
-				return pr, c.newByService(d, pr, who, claims.PreferredUsername)
-			}
-		}
-		if !found || p.Off || p.Asleep {
-			return nil, api.Refuse(NotKnown, "")
-		}
-		return pr, nil
+		return d.knownByService(ctx, c, s, &flow, &claims)
 	})
 	return flow.Redirect, err
+}
+
+// answered is what the service sent the browser back with. An answer that
+// says something twice counts as none: RFC 6749, 3.1.
+func answered(q url.Values) access.OIDCCallback {
+	back := access.OIDCCallback{State: q.Get("state"), Code: q.Get("code"), Error: q.Get("error")}
+	for name, v := range q {
+		if len(v) > 1 || len(v[0]) > maxServiceValue {
+			back.Code, back.Error, back.Malformed = "", "", true
+			if name == "state" {
+				back.State = ""
+			}
+		}
+	}
+	return back
+}
+
+// provedAt is when somebody last proved to the service who they are; the zero
+// time when it does not say.
+func provedAt(claims *wiring.OIDCClaims, now time.Time) time.Time {
+	if claims.HasAuthTime && claims.AuthTime.After(now) { // its clock is a little ahead
+		return now
+	}
+	if claims.HasAuthTime {
+		return claims.AuthTime
+	}
+	return time.Time{}
+}
+
+// knownByService is the person the service named, as flow was begun for.
+func (d *Door) knownByService(ctx context.Context, c *change, s *service, flow *wiring.OIDCFlow, claims *wiring.OIDCClaims) (*proof, error) {
+	pr := &proof{whole: true, service: true, proved: provedAt(claims, c.now)}
+	who := identity(claims.Identity)
+	id, p, found, err := find(c.tx.Read(), peopleByService, who.key()[0])
+	if err != nil {
+		return nil, err
+	}
+	pr.id, pr.person = id, p
+	switch flow.Intent {
+	case wiring.OIDCInvite:
+		err = d.joinByService(c, pr, onetime.Digest(flow.InviteHash), who)
+		if err == nil && found && id != pr.id { // their own, after a restore, is none
+			err = api.Refuse(IdentityTaken, "")
+		}
+		return pr, err
+	case wiring.OIDCStepUp:
+		if err := d.provedAgain(ctx, c, flow, id); err != nil {
+			return nil, err
+		}
+		pr.again = true
+	case wiring.OIDCSignIn:
+		if !found && s.NewPeople {
+			return pr, c.newByService(pr, who, claims.PreferredUsername)
+		}
+	}
+	if !found || p.Off || p.Asleep {
+		return nil, api.Refuse(NotKnown, "")
+	}
+	return pr, nil
+}
+
+// provedAgain is nil when id, 0 for nobody, is who is signed in and began
+// flow to prove it once more.
+func (d *Door) provedAgain(ctx context.Context, c *change, flow *wiring.OIDCFlow, id int64) error {
+	now, err := d.sessionOf(ctx, c.tx.Read(), c.now)
+	if err == nil && (id != now.Person || !now.began(flow)) {
+		err = api.Refuse(ServiceFailed, "The service knows you as somebody else.")
+	}
+	return err
 }
 
 func (d *Door) joinByService(c *change, pr *proof, digest onetime.Digest, who identity) error {
@@ -403,7 +429,7 @@ func (d *Door) joinByService(c *change, pr *proof, digest onetime.Digest, who id
 }
 
 // newByService makes an account for somebody only the service knows.
-func (c *change) newByService(d *Door, pr *proof, who identity, wanted string) error {
+func (c *change) newByService(pr *proof, who identity, wanted string) error {
 	name, err := access.NormalizeUsername(wanted)
 	if err != nil || len(name) > maxName*4 {
 		return api.Refuse(NotKnown, "")
@@ -441,18 +467,8 @@ func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring
 		if err := d.once(c, s, state); err != nil {
 			return err
 		}
-		now, err := d.sessionOf(c.tx.Read(), ctx, c.now)
-		if err != nil {
+		if err := d.maySaveLink(ctx, c, &flow); err != nil {
 			return err
-		}
-		if now.Person != flow.UserID || !bytes.Equal(now.secretMark(), flow.SessionDigest) || fmt.Sprint(now.number) != flow.SessionID || !now.Again {
-			return api.Refuse(ServiceFailed, "The sign-in has changed meanwhile.")
-		}
-		if c.standing, err = d.stand(c.tx.Read(), caller{session: now.number}, c.now); err != nil {
-			return err
-		}
-		if err := d.may(c.standing, rights.OwnSignIn, c.now); err != nil {
-			return err // it took longer than the proof lasts
 		}
 		return d.changeOwnIn(c, "service.linked", func(_ *change, p *person) error {
 			_, _, taken, err := find(c.tx.Read(), peopleByService, who.key()[0])
@@ -466,4 +482,20 @@ func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring
 		return err
 	}
 	return d.remember(ctx, own.id, &own.person, own.now)
+}
+
+// maySaveLink is nil when flow comes back to the session that began it and
+// the person may still change their sign-in.
+func (d *Door) maySaveLink(ctx context.Context, c *change, flow *wiring.OIDCFlow) error {
+	now, err := d.sessionOf(ctx, c.tx.Read(), c.now)
+	if err != nil {
+		return err
+	}
+	if !now.began(flow) {
+		return api.Refuse(ServiceFailed, "The sign-in has changed meanwhile.")
+	}
+	if c.standing, err = d.stand(c.tx.Read(), caller{session: now.number}, c.now); err != nil {
+		return err
+	}
+	return d.may(c.standing, rights.OwnSignIn, c.now) // the proof may be used up or too old by now
 }

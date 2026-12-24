@@ -54,53 +54,75 @@ func (d *Door) second(ctx context.Context, c *change, pr *proof, in SignIn) erro
 	}
 	if pr.Authenticator != "" || len(theirs) > 0 {
 		digest, isCode := onetime.Recognise(in.SecondFactor)
-		switch {
-		case isCode && len(pr.Saved) > 0 && bytes.Equal(digest[:], pr.Saved):
-			pr.Authenticator, pr.Saved, pr.changed = "", nil, true
-			if err := c.dropPasskeys(pr.id); err != nil {
-				return err
-			}
-			if err := c.note("recovery_code.used", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
-				return err
-			}
-		case in.Passkey != nil:
-			id, _, err := d.prove(ctx, c, *in.Passkey)
-			if err == nil && id != pr.id {
-				err = api.Refuse(WrongPasskey, "")
-			}
+		if !isCode || len(pr.Saved) == 0 || !bytes.Equal(digest[:], pr.Saved) {
+			return d.showSecond(ctx, c, pr, in)
+		}
+		if err := c.lostSecond(pr); err != nil {
 			return err
-		case in.SecondFactor != "":
-			return d.match(c, pr, in.SecondFactor)
-		case pr.Authenticator != "":
-			pr.needed = append(pr.needed, NeedSecondFactor)
-			return nil
-		default:
-			pr.needed = append(pr.needed, NeedPasskey)
-			return nil
 		}
 	}
-	if in.NewSecondFactor != nil && len(pr.needed) > 0 {
+	switch {
+	case in.NewSecondFactor != nil && len(pr.needed) > 0:
 		return nil // it works once: looked at when the rest is there
+	case in.NewSecondFactor != nil:
+		return d.newSecond(c, pr, *in.NewSecondFactor)
+	case d.rules.Load().SecondFactor:
+		return d.askNewSecond(ctx, c, pr)
 	}
-	switch in := in.NewSecondFactor; {
-	case in == nil && !d.rules.Load().SecondFactor:
-		return nil // nobody has to have one
-	case in == nil:
-		e, err := d.enrolAgain(ctx, pr.id, &pr.person, c.now)
-		if err == nil {
-			e.Passkey, err = d.passkeyBegin(ctx, c.tx.Read(), pr.id, &pr.person, c.now)
+	return nil // nobody has to have one
+}
+
+// showSecond looks at the second factor somebody has, or asks for it.
+func (d *Door) showSecond(ctx context.Context, c *change, pr *proof, in SignIn) error {
+	switch {
+	case in.Passkey != nil:
+		id, _, err := d.prove(ctx, c, *in.Passkey)
+		if err == nil && id != pr.id {
+			err = api.Refuse(WrongPasskey, "")
 		}
-		pr.needed, pr.Enrolment = append(pr.needed, NeedNewSecondFactor), &e
 		return err
+	case in.SecondFactor != "":
+		return d.match(c, pr, in.SecondFactor)
+	case pr.Authenticator != "":
+		pr.needed = append(pr.needed, NeedSecondFactor)
+	default:
+		pr.needed = append(pr.needed, NeedPasskey)
+	}
+	return nil
+}
+
+// lostSecond takes away the second factor of somebody who showed their saved
+// recovery code. The code is used up.
+func (c *change) lostSecond(pr *proof) error {
+	pr.Authenticator, pr.Saved, pr.changed = "", nil, true
+	if err := c.dropPasskeys(pr.id); err != nil {
+		return err
+	}
+	return c.note("recovery_code.used", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
+}
+
+func (d *Door) askNewSecond(ctx context.Context, c *change, pr *proof) error {
+	e, err := d.enrolAgain(ctx, pr.id, &pr.person, c.now)
+	if err == nil {
+		e.Passkey, err = d.passkeyBegin(ctx, c.tx.Read(), pr.id, &pr.person, c.now)
+	}
+	pr.needed, pr.Enrolment = append(pr.needed, NeedNewSecondFactor), &e
+	return err
+}
+
+// newSecond gives the person the passkey or the authenticator app of in,
+// with a new recovery code.
+func (d *Door) newSecond(c *change, pr *proof, in Enrolled) (err error) {
+	switch {
 	case in.Response != "" && d.passkeys == nil:
 		return api.Refuse(NoPasskeys, "")
 	case in.Response != "":
-		if _, _, err := d.passkeyTake(c, pr.id, &pr.person, in.Ticket, in.Response); err != nil {
+		if _, _, err = d.passkeyTake(c, pr.id, &pr.person, in.Ticket, in.Response); err != nil {
 			return err
 		}
 		pr.RecoveryCode = pr.newSaved()
 	default:
-		if pr.RecoveryCode, err = d.take(&pr.person, pr.id, *in, "new_second_factor.", c.now); err != nil {
+		if pr.RecoveryCode, err = d.take(&pr.person, pr.id, in, "new_second_factor.", c.now); err != nil {
 			return err
 		}
 		if err := c.note("second_factor.added", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
@@ -203,13 +225,14 @@ func (p *person) newSaved() string {
 }
 
 func (d *Door) authenticatorBegin(ctx context.Context, _ none) (e Enrolment, err error) {
-	if err := d.read(ctx, rights.OwnSignIn, func(_ *bolttable.ReadTx, s *standing) error {
+	err = d.read(ctx, rights.OwnSignIn, func(_ *bolttable.ReadTx, s *standing) (err error) {
 		e, err = d.enrolAgain(ctx, s.id, &s.person, d.now())
 		return err
-	}); err != nil {
-		return e, err
+	})
+	if err == nil {
+		err = d.keepEnrolment(ctx, &e)
 	}
-	return e, d.keepEnrolment(ctx, &e)
+	return e, err
 }
 
 func (d *Door) authenticatorSave(ctx context.Context, in enrolled) (out SavedCode, err error) {

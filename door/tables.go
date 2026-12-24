@@ -148,7 +148,7 @@ var (
 	keysByPerson     = index(keys, "person", false, func(k *key) [][]byte { return one(number(k.Person)) })
 	keysByPersonName = index(keys, "name", true, func(k *key) [][]byte { return one(append(number(k.Person), k.Name...)) })
 	keysByAbove      = index(keys, "above", false, func(k *key) [][]byte {
-		var out [][]byte
+		out := make([][]byte, 0, len(k.Above))
 		for _, id := range k.Above {
 			out = append(out, number(id))
 		}
@@ -167,8 +167,9 @@ func table[K, V any](ns *bolttable.Namespace, name string, k bolttable.KeyCodec[
 
 func index[K, V any](t *bolttable.Table[K, V], name string, unique bool, keysOf func(*V) [][]byte) *bolttable.Index[K, V] {
 	return bolttable.Must(bolttable.DefineIndex(t, name, bolttable.IndexOptions{Unique: unique, Revision: "1"}, func(_ K, v *V) ([]bolttable.Entry, error) {
-		var out []bolttable.Entry
-		for _, k := range keysOf(v) {
+		all := keysOf(v)
+		out := make([]bolttable.Entry, 0, len(all))
+		for _, k := range all {
 			out = append(out, bolttable.Entry{Key: k})
 		}
 		return out, nil

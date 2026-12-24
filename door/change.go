@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/cplieger/access/onetime"
@@ -26,7 +27,7 @@ var (
 	LastSecondFactor = api.Code{Name: "last_second_factor", Status: 409, About: "It is the only second factor. Add another one first."}
 	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended. After ten wrong tries the account pauses, for the right password too: a minute at first, then up to twelve hours each time, and after a hundred for good. A one-time code always works."}
 	Busy             = api.Code{Name: "busy", Status: 503, About: "Too many sign-ins at this moment. Try again."}
-	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{"permission": "string"}}
+	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{detailPermission: "string"}}
 	LastAdmin        = api.Code{Name: "last_admin", Status: 409, About: "After this no admin could sign in any more. Make another one first."}
 	NameTaken        = api.Code{Name: "name_taken", Status: 409, About: "Somebody or something has this name already."}
 	NoSuchSession    = api.Code{Name: "no_such_session", Status: 404, About: "You have no session with this number."}
@@ -43,6 +44,9 @@ var (
 	NoKey            = api.Code{Name: "no_such_key", Status: 404, About: "No key has this number, or it is not yours."}
 	AlreadySetUp     = api.Code{Name: "already_set_up", Status: 409, About: "There are accounts already. people.add makes further ones, people.code lets somebody in who cannot sign in."}
 )
+
+// detailPermission is where a refusal names a permission in its detail.
+const detailPermission = "permission"
 
 // change is one save made for a caller. Every rule is decided inside it, on
 // what is stored at that moment.
@@ -84,7 +88,8 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 		if err != nil {
 			return err
 		}
-		if err := fn(c); err != nil {
+		err = fn(c)
+		if err != nil {
 			return err
 		}
 		after, err := countAdmins(tx.Read())
@@ -97,24 +102,30 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 		return nil
 	})
 	if err == nil || errors.Is(err, bolttable.ErrCommitUnknown) { // unknown: it may stand
-		d.live.end(append(c.aged, c.over...))
-		for _, e := range c.noted {
-			switch {
-			case d.people == nil:
-			case e.Key != 0:
-				d.keys.Changed()
-			case e.What == "person.removed" || e.What == "everybody.woken": // with their keys
-				d.keys.Changed()
-				d.people.Changed()
-			case e.Person != 0:
-				d.people.Changed(fmt.Sprint(e.Person))
-			}
-		}
-		if d.ended != nil && len(c.over) > 0 {
-			d.ended(c.over)
-		}
+		d.tell(c)
 	}
 	return err
+}
+
+// tell ends the connections a saved change ends, and says what changed to
+// open pages and to the app.
+func (d *Door) tell(c *change) {
+	d.live.end(append(c.aged, c.over...))
+	for _, e := range c.noted {
+		switch {
+		case d.people == nil:
+		case e.Key != 0:
+			d.keys.Changed()
+		case e.What == "person.removed" || e.What == "everybody.woken": // with their keys
+			d.keys.Changed()
+			d.people.Changed()
+		case e.Person != 0:
+			d.people.Changed(strconv.FormatInt(e.Person, 10))
+		}
+	}
+	if d.ended != nil && len(c.over) > 0 {
+		d.ended(c.over)
+	}
 }
 
 type admins struct{ any, joined int }
@@ -192,27 +203,27 @@ func (c *change) signOut(id, except int64) error {
 	return nil
 }
 
+// shutOut ends whatever is open for a person and forgets their browsers.
+func (c *change) shutOut(id int64, p *person) error {
+	if err := c.forgetBrowsers(id, p); err != nil {
+		return err
+	}
+	return errors.Join(c.signOut(id, 0), c.dropCodes(id))
+}
+
 // dropCodes makes every code for a person worthless.
 func (c *change) dropCodes(id int64) error {
 	old, err := under(c.tx.Read(), codesByPerson, number(id))
-	for _, digest := range old {
-		if err == nil {
-			_, err = codes.Delete(c.tx, digest)
-		}
+	if err != nil {
+		return err
 	}
-	return err
+	return removeAll(c.tx, codes, old)
 }
 
 // newCode makes the one valid code for a person.
 func (c *change) newCode(id int64, doing string, whole bool) (CodeMade, error) {
-	old, err := under(c.tx.Read(), codesByPerson, number(id))
-	if err != nil {
+	if err := c.dropCodes(id); err != nil {
 		return CodeMade{}, err
-	}
-	for _, digest := range old {
-		if _, err := codes.Delete(c.tx, digest); err != nil {
-			return CodeMade{}, err
-		}
 	}
 	shown, digest := onetime.New()
 	row := code{Person: id, Whole: whole, Doing: doing, MadeBy: c.by(), Ends: c.now.Add(codeLasts)}
@@ -245,7 +256,7 @@ func (d *Door) makerStands(tx *bolttable.ReadTx, m maker, doing string, g grant,
 // refused turns a rule of package rights into the answer; path is the field
 // that named the permission, and asked what stood in it.
 func refused(err error, path string, asked ...string) error {
-	var r *rights.Refusal
+	var r *rights.RefusalError
 	if !errors.As(err, &r) {
 		return err
 	}
@@ -263,9 +274,9 @@ func refused(err error, path string, asked ...string) error {
 		return field(path, "is_not_grave")
 	}
 	e := api.Refuse(MoreThanYouHold, "")
-	e.Detail = map[string]any{"permission": r.Permission}
+	e.Detail = map[string]any{detailPermission: r.Permission}
 	if r.Permission == "" {
-		e.Detail["permission"] = "admin"
+		e.Detail[detailPermission] = "admin"
 	}
 	return e
 }
