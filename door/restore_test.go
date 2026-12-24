@@ -1,10 +1,12 @@
 package door_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
+	"github.com/cplieger/bolttable/v2/copies"
 )
 
 // After a restore nothing old works, until the server lets one person in
@@ -94,4 +96,35 @@ func TestAPasskeyBesideACodeWakes(t *testing.T) {
 	if !w.step(b).ok(nil).In {
 		t.Error("not in")
 	}
+}
+
+// The whole way with real files: a copy, a call that must leave the accounts
+// alone, and the restore on the server.
+func TestAccountsComeBackOnTheServerOnly(t *testing.T) {
+	w := newWorld(t)
+	ann, id := w.first()
+	set := copies.Set{App: "trial", Version: "1", Folder: t.TempDir(), Stores: []copies.Store{w.d.Store()}}
+	made, err := set.Make(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, bobID := w.add(ann, "bob")
+	if _, err := set.Place(t.Context(), made.Name); err == nil {
+		if waiting, err := set.TakeBack(); err != nil || waiting {
+			t.Errorf("the accounts were laid ready by a call: %v, %v", waiting, err)
+		}
+	}
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := door.RestoreFile(t.Context(), w.path, filepath.Join(set.Path(made.Name), "accounts.db"), nil); err != nil {
+		t.Fatal(err)
+	}
+	w.open()
+	if p := w.person(id); !p.Asleep {
+		t.Error("ann is awake after a restore")
+	}
+	w.call(server, "GET", "/api/people/"+itoa(bobID), nil).no("no_such_person")
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
+	w.signIn(visitor{}, "ann", password("ann"), "").no("wrong_sign_in")
 }

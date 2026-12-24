@@ -3,11 +3,31 @@ package door
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/bolttable/v2/copies"
 	"github.com/cplieger/go/api"
 )
+
+func storeOptions(log *slog.Logger) bolttable.Options {
+	return bolttable.Options{Name: "accounts", Logger: log, Restored: func(_ context.Context, tx *bolttable.Tx) error { return Restored(tx) }}
+}
+
+// Store is the accounts file for the app's copies (copies.Set.Stores). It is
+// in every copy, and no call brings it back: only RestoreFile does, on the
+// server.
+func (d *Door) Store() copies.Store {
+	return copies.Store{DB: d.db, Name: "accounts.db", ByCommand: true}
+}
+
+// RestoreFile puts the accounts of a copy, the file at from, in the place of
+// the accounts at path, while the app is stopped. Everybody in them sleeps.
+func RestoreFile(ctx context.Context, path, from string, log *slog.Logger) error {
+	_, err := bolttable.Restore(ctx, path, from, schema, storeOptions(log))
+	return err
+}
 
 // Restored prepares an accounts file that was brought back from a copy, or
 // from before an update, before it becomes the live one. Every session, code

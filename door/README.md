@@ -64,7 +64,7 @@ myapp call keys.make '{"name": "agent", "person": <number of ann>, "holds": ["ti
 
 ## After a restore
 
-A copy can hold a key that was withdrawn since, or a password that was changed because it was stolen. So nobody can sign in and no key works in a restored accounts file. The app's log says so. Make a code for one person on the server (`people.code`); that person wakes the others with `people.wake` and `keys.wake`, or an admin wakes all with `people.wake_all`.
+A copy can hold a key that was withdrawn since, or a password that was changed because it was stolen. Give `d.Store()` to the app's copies: the accounts are then in every copy, and no call can bring them back. That takes `door.RestoreFile` in a command of the app, while it is stopped. So nobody can sign in and no key works in a restored accounts file. The app's log says so. Make a code for one person on the server (`people.code`); that person wakes the others with `people.wake` and `keys.wake`, or an admin wakes all with `people.wake_all`.
 
 ## For the app's own code
 
