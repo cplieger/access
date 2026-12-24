@@ -59,6 +59,6 @@
     "@cplieger/httpwire": "^1.0.0-dev.6"
   },
   "overrides": {
-    "minimatch": "^11.0.20"
+    "minimatch": "^11.0.21"
   }
 }
