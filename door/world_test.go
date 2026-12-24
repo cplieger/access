@@ -48,6 +48,7 @@ type none struct{}
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	t.Parallel()
 	w := &world{t: t, at: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "accounts.db"), started: make(chan struct{}, 9), keys: [][]byte{bytes.Repeat([]byte{7}, access.SealerKeySize)}, apps: map[string][]byte{}, saved: map[string]string{}}
 	w.open()
 	t.Cleanup(func() { _ = w.d.Close() })

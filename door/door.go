@@ -13,7 +13,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -42,7 +41,8 @@ const (
 
 // Options opens a Door.
 type Options struct {
-	// Path is the accounts file. A missing one is made.
+	// Path is the accounts file. A missing one is made, unless copies of it
+	// are there: then it was lost, and Open says so.
 	Path string
 	// App names the app in its cookie and its keys: letters and digits.
 	App string
@@ -118,11 +118,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if d.nobody, err = d.hasher.Hash(ctx, rand.Text()); err != nil {
 		return nil, err
 	}
-	bo := bolttable.Options{Name: "accounts", Logger: d.log}
-	d.db, err = bolttable.Open(ctx, o.Path, schema, bo)
-	if errors.Is(err, fs.ErrNotExist) {
-		d.db, err = bolttable.Create(ctx, o.Path, schema, bo, nil)
-	}
+	d.db, err = bolttable.Open(ctx, o.Path, schema, bolttable.Options{Name: "accounts", Logger: d.log})
 	if err != nil {
 		return nil, fmt.Errorf("door: the accounts file: %w", err)
 	}
@@ -237,7 +233,10 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 		return nil
 	}
 	if !s.Holds(need) {
-		e := api.Refuse(api.PermissionNeeded, "")
+		e := api.Refuse(api.PermissionNeeded, "You lack the permission named in detail.permission.")
+		if s.key != 0 && d.list.Person(s.person.Grant.rights()).Holds(need) {
+			e.Message = "This key lacks the permission named in detail.permission; the person it belongs to has it. A key's rights never change: ask them for another key."
+		}
 		e.Detail = map[string]any{"permission": need}
 		return e
 	}

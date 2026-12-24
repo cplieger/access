@@ -22,6 +22,7 @@ type Me struct {
 	Key    int64    `json:"key,omitempty"` // The key, when one was sent.
 	Name   string   `json:"name"`
 	Shown  string   `json:"shown"`
+	// A key never is, whoever it belongs to.
 	Admin  bool     `json:"admin"`
 	Holds  []string `json:"holds"` // What the caller may do now, by name.
 	// They have an authenticator app.
@@ -89,6 +90,7 @@ func (d *Door) Calls() []api.Call {
 		row("me.withdraw", "DELETE", "/api/me/keys/{id}", api.SignedIn, "Withdraws a key of your own and every key that came from it.", api.Do(d.keysWithdrawOwn), NoKey),
 		row("permissions.list", "GET", "/api/permissions", api.SignedIn, "Lists every permission and whether you may give it.", api.Do(d.permissions)),
 		row("people.list", "GET", "/api/people", rights.PeopleRead, "Lists the people with an account.", api.Do(d.peopleList)),
+		row("people.get", "GET", "/api/people/{id}", rights.PeopleRead, "Reads one person.", api.Do(d.peopleGet), NoPerson),
 		row("people.first", "POST", "/api/people/first", rights.PeopleAdmins, "Makes the first account, an admin. Only a command on the server can, and only while there is none.", api.Do(d.peopleFirst), with(AlreadySetUp, NameTaken)...),
 		row("people.add", "POST", "/api/people", rights.PeopleManage, "Adds a person and answers the one-time code they sign in with.", api.Do(d.peopleAdd), with(NameTaken)...),
 		row("people.save", "PUT", "/api/people/{id}", rights.PeopleManage, "Changes what a person may do, their shown name, and whether they get in.", api.Do(d.peopleSave), with(NoPerson)...),

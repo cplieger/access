@@ -131,6 +131,18 @@ func (d *Door) peopleList(ctx context.Context, in peoplePage) (api.List[Person],
 	return page(in.Page, all, func(p Person) string { return p.Name }), err
 }
 
+func (d *Door) peopleGet(ctx context.Context, in personRef) (out Person, err error) {
+	err = d.read(ctx, rights.PeopleRead, func(tx *bolttable.ReadTx, _ *standing) error {
+		p, found, err := people.Get(tx, in.ID)
+		if err == nil && !found {
+			err = api.Refuse(NoPerson, "")
+		}
+		out = d.shownPerson(in.ID, &p)
+		return err
+	})
+	return out, err
+}
+
 func (d *Door) peopleAdd(ctx context.Context, in personNew) (CodeMade, error) {
 	return d.addPerson(ctx, rights.PeopleManage, in.Body, func(*change) error { return nil })
 }
@@ -166,7 +178,7 @@ func (d *Door) addPerson(ctx context.Context, need string, n NewPerson, first fu
 			return err
 		}
 		if err := c.MayGivePerson(g.rights()); err != nil {
-			return refused(err, "holds")
+			return refused(err, "holds", n.Holds...)
 		}
 		id := newID()
 		err := people.Insert(c.tx, id, &person{Name: name, Shown: n.Shown, Grant: g, Handle: access.GenerateWebAuthnHandle(), MadeBy: c.by(), Made: c.now, Revision: 1})
@@ -202,7 +214,7 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 			return refused(err, "holds")
 		}
 		if err := c.MayGivePerson(g.rights()); err != nil {
-			return refused(err, "holds")
+			return refused(err, "holds", in.Body.Holds...)
 		}
 		if in.Body.Off && !p.Off {
 			p.Browsers++

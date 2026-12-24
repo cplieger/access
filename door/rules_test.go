@@ -209,7 +209,7 @@ func TestTheCallsKeepToTheRights(t *testing.T) {
 	w.call(mia, "POST", "/api/people", obj{"name": "eve", "holds": words("titles.edit")}).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/people", obj{"name": "eve", "holds": words("people.manage")}).no("more_than_you_hold")
 	w.call(mia, "POST", "/api/people", obj{"name": "eve", "admin": true}).no("more_than_you_hold")
-	w.call(ann, "POST", "/api/people", obj{"name": "eve", "holds": words("titles.gone")}).no("holds:unknown_permission")
+	w.call(ann, "POST", "/api/people", obj{"name": "eve", "holds": words("titles.gone")}).no("holds[0]:unknown_permission")
 	for _, id := range []int64{annID, bobID, miaID} {
 		w.save(mia, id, func(p *personEdit) { p.Holds, p.Admin = []string{}, false }).no("more_than_you_hold")
 		w.call(mia, "DELETE", "/api/people/"+itoa(id), nil).no("more_than_you_hold")
@@ -272,9 +272,9 @@ func TestTheLastAdminStays(t *testing.T) {
 func TestKeysAreMadeByNameAndNeverGrow(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
-	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.wipe")}).no("holds:is_grave")
-	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.read")}).no("holds:is_not_grave")
-	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("holds:not_for_keys")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.wipe")}).no("holds[0]:is_grave")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.read")}).no("grave[0]:is_not_grave")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("grave[0]:not_for_keys")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
 	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:required")
 

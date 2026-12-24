@@ -3,6 +3,8 @@ package door
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"time"
 
 	"github.com/cplieger/access/onetime"
@@ -15,7 +17,7 @@ import (
 var (
 	NotSetUp         = api.Code{Name: "not_set_up", Status: 401, About: "Nobody has an account yet. The first one is made by a command on the server: people.first."}
 	TwoCredentials   = api.Code{Name: "two_credentials", Status: 400, About: "Send a key or a session cookie, one of them."}
-	TooStrongForHTTP = api.Code{Name: "key_too_strong_for_http", Status: 403, About: "This key holds a grave permission and was sent unencrypted, so others may have read it. Withdraw it, and use a new one over HTTPS."}
+	TooStrongForHTTP = api.Code{Name: "key_too_strong_for_http", Status: 403, About: "This key holds a grave permission and was sent unencrypted, so others may have read it. Tell the person it belongs to: they make a new one and withdraw this. Use the https address."}
 	WrongSecond      = api.Code{Name: "wrong_second_factor", Status: 403, About: "The code of the authenticator app is wrong or was used already. Wait for the next one, or use the saved recovery code."}
 	EnrolmentOver    = api.Code{Name: "enrolment_over", Status: 409, About: "Adding the authenticator app took too long. Begin again."}
 	WrongPasskey     = api.Code{Name: "wrong_passkey", Status: 403, About: "This passkey is not known here, or its answer came too late or twice. Begin again."}
@@ -196,11 +198,14 @@ func (d *Door) makerStands(tx *bolttable.ReadTx, m maker, doing string, g grant,
 }
 
 // refused turns a rule of package rights into the answer; path is the field
-// that named the permission.
-func refused(err error, path string) error {
+// that named the permission, and asked what stood in it.
+func refused(err error, path string, asked ...string) error {
 	var r *rights.Refusal
 	if !errors.As(err, &r) {
 		return err
+	}
+	if i := slices.Index(asked, r.Permission); i >= 0 {
+		path = fmt.Sprintf("%s[%d]", path, i)
 	}
 	switch {
 	case errors.Is(err, rights.ErrUnknown):

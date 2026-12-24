@@ -121,14 +121,14 @@ var (
 	kept    = bolttable.Must(schema.Namespace("kept", bolttable.NamespaceOptions{ID: "access"}))
 	passing = bolttable.Must(schema.Namespace("passing", bolttable.NamespaceOptions{ID: "access.passing", Clearable: true}))
 
-	people   = table[int64, person](kept, 'p', "people", bolttable.Int64Key{})
-	keys     = table[int64, key](kept, 'k', "keys", bolttable.Int64Key{})
-	entries  = table[uint64, entry](kept, 'l', "log", bolttable.Uint64Key{})
-	passkeys = table[int64, passkey](kept, 'w', "passkeys", bolttable.Int64Key{})
-	spent    = table[[]byte, ends](passing, 'x', "spent", bolttable.BytesKey{}) // passkey answers already used
-	counts   = table[[]byte, count](passing, 'n', "counts", bolttable.BytesKey{})
-	sessions = table[int64, session](passing, 's', "sessions", bolttable.Int64Key{})
-	codes    = table[[]byte, code](passing, 'c', "codes", bolttable.BytesKey{})
+	people   = table[int64, person](kept, "people", bolttable.Int64Key{})
+	keys     = table[int64, key](kept, "keys", bolttable.Int64Key{})
+	entries  = table[uint64, entry](kept, "log", bolttable.Uint64Key{})
+	passkeys = table[int64, passkey](kept, "passkeys", bolttable.Int64Key{})
+	spent    = table[[]byte, ends](passing, "spent", bolttable.BytesKey{}) // passkey answers already used
+	counts   = table[[]byte, count](passing, "counts", bolttable.BytesKey{})
+	sessions = table[int64, session](passing, "sessions", bolttable.Int64Key{})
+	codes    = table[[]byte, code](passing, "codes", bolttable.BytesKey{})
 
 	peopleByName     = index(people, "name", true, func(p *person) [][]byte { return one([]byte(p.Name)) })
 	keysByHash       = index(keys, "hash", true, func(k *key) [][]byte { return one([]byte(k.Hash)) })
@@ -148,8 +148,8 @@ var (
 	codesByPerson        = index(codes, "person", false, func(c *code) [][]byte { return one(number(c.Person)) })
 )
 
-func table[K, V any](ns *bolttable.Namespace, prefix byte, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {
-	return bolttable.Must(bolttable.DefineTable(ns, prefix, name, k, bolttable.JSON[V](bolttable.JSONOptions{}), bolttable.TableOptions{ID: "access." + name}))
+func table[K, V any](ns *bolttable.Namespace, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {
+	return bolttable.Must(bolttable.DefineTable(ns, name, k, bolttable.JSON[V](bolttable.JSONOptions{}), bolttable.TableOptions{ID: "access." + name}))
 }
 
 func index[K, V any](t *bolttable.Table[K, V], name string, unique bool, keysOf func(*V) [][]byte) *bolttable.Index[K, V] {

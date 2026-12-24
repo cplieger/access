@@ -31,8 +31,8 @@ type Key struct {
 	MadeByKey int64 `json:"made_by_key,omitempty"`
 }
 
-// NewKey is a key to be made. Its rights never change: make another key for
-// others.
+// NewKey is a key to be made. Its rights never change: to do more, it needs
+// another key.
 type NewKey struct {
 	Name  string   `json:"name" min:"1" max:"64"`
 	Holds []string `json:"holds,omitempty" max:"200"` // Ordinary permissions.
@@ -148,8 +148,15 @@ func (d *Door) keysMake(ctx context.Context, in keyNew) (made KeyMade, err error
 				}
 			}
 		}
+		refuse := func(err error) error {
+			var r *rights.Refusal
+			if errors.As(err, &r) && slices.Contains(in.Body.Grave, r.Permission) && !slices.Contains(in.Body.Holds, r.Permission) {
+				return refused(err, "grave", in.Body.Grave...)
+			}
+			return refused(err, "holds", in.Body.Holds...)
+		}
 		if err := c.MayGiveKey(g.rights()); err != nil {
-			return refused(err, "holds")
+			return refuse(err)
 		}
 		owner, err := c.somebody(row.Person)
 		if err != nil {
@@ -157,7 +164,7 @@ func (d *Door) keysMake(ctx context.Context, in keyNew) (made KeyMade, err error
 		}
 		for _, n := range g.all() { // the server holds more than the person
 			if err := d.list.Person(owner.Grant.rights()).MayDo(n); err != nil {
-				return refused(err, "holds")
+				return refuse(err)
 			}
 		}
 		id := newID()

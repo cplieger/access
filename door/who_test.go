@@ -33,6 +33,7 @@ me.keys          GET    /api/me/keys           server ann zoe-twice ann-old mia 
 me.withdraw      DELETE /api/me/keys/1         server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 permissions.list GET    /api/permissions       server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 people.list      GET    /api/people            server ann ann-old mia k-grave
+people.get       GET    /api/people/1          server ann ann-old mia k-grave
 people.first     POST   /api/people/first      server ann k-grave
 people.add       POST   /api/people            server ann mia k-grave
 people.save      PUT    /api/people/1          server ann mia k-grave
