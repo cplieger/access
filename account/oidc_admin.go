@@ -250,9 +250,7 @@ func (s *Service) adminLinkIn(ctx context.Context, tx Tx, j *journal, u *access.
 		return nil
 	}
 	synced, err := s.syncRoleTo(ctx, tx, u, syncTo, "")
-	if synced != nil {
-		j.add(*synced)
-	}
+	j.add(synced...)
 	return err
 }
 

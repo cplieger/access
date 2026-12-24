@@ -1,6 +1,7 @@
 package account_test
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"sync"
@@ -312,6 +313,81 @@ func TestDisableDeletesKeysAndSessions(t *testing.T) {
 	}
 }
 
+// An admin who loses the account or the role keeps no way back in: each such
+// change withdraws every invite no key issued, another admin's included since
+// an invite does not name its issuer, and logs each withdrawal. A change that
+// takes no admin's authority away withdraws none.
+func TestInvitesEndWithAnAdminsAuthority(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		role      access.Role
+		run       func(ctx context.Context, w *adminWorld, id int64) error
+		withdrawn bool
+	}{
+		"disable_admin": {role: access.RoleAdmin, withdrawn: true, run: updateWith(account.UserChange{Enabled: new(false)})},
+		"demote_admin":  {role: access.RoleAdmin, withdrawn: true, run: updateWith(account.UserChange{Role: new(access.RoleUser)})},
+		"delete_admin": {role: access.RoleAdmin, withdrawn: true, run: func(ctx context.Context, w *adminWorld, id int64) error {
+			return w.f.svc.DeleteUser(ctx, w.pr, id)
+		}},
+		"rename_admin": {role: access.RoleAdmin, run: updateWith(account.UserChange{Username: new("renamed")})},
+		"disable_user": {role: access.RoleUser, run: updateWith(account.UserChange{Enabled: new(false)})},
+		"promote_user": {role: access.RoleUser, run: updateWith(account.UserChange{Role: new(access.RoleAdmin)})},
+		"delete_user": {role: access.RoleUser, run: func(ctx context.Context, w *adminWorld, id int64) error {
+			return w.f.svc.DeleteUser(ctx, w.pr, id)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newAdminWorld(t, options{}, nil)
+			target := mustUser(t, w.f.mem, "target", tc.role)
+			issuer := w.pr
+			if tc.role == access.RoleAdmin {
+				issuer = w.f.sessionPrincipal(t, target, time.Now())
+			}
+			own, err := w.f.svc.CreateInvite(t.Context(), issuer, account.NewUser{Username: "own", Role: access.RoleAdmin}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite(own) = %v", err)
+			}
+			if _, err := w.f.svc.CreateInvite(t.Context(), w.pr, account.NewUser{Username: "other"}, 0); err != nil {
+				t.Fatalf("CreateInvite(other) = %v", err)
+			}
+			key := w.f.mint(t, account.As(w.pr), w.root.ID, account.NewKey{Label: uniqueLabel(), Scopes: []string{scopeUsers}})
+			keyed, err := w.f.svc.CreateInvite(t.Context(), key.p, account.NewUser{Username: "keyed"}, 0)
+			if err != nil {
+				t.Fatalf("CreateInvite(keyed) = %v", err)
+			}
+			if err := tc.run(t.Context(), w, target.ID); err != nil {
+				t.Fatalf("%s = %v", name, err)
+			}
+			if _, err := w.f.accept(t, own.Plaintext); errors.Is(err, access.ErrTokenInvalid) != tc.withdrawn || (!tc.withdrawn && err != nil) {
+				t.Errorf("the admin invite after %s = %v, want it withdrawn: %t", name, err, tc.withdrawn)
+			}
+			if _, err := w.f.accept(t, keyed.Plaintext); err != nil {
+				t.Errorf("another admin's key-issued invite after %s = %v, want it accepted", name, err)
+			}
+			var roles []access.Role
+			for _, ev := range eventsOf(w.f.events, account.EventInviteRevoked) {
+				roles = append(roles, ev.Role)
+				if ev.Actor.UserID != w.root.ID {
+					t.Errorf("EventInviteRevoked = %+v, want it by root", ev)
+				}
+			}
+			slices.Sort(roles)
+			if want := []access.Role{access.RoleAdmin, access.RoleUser}; tc.withdrawn && !slices.Equal(roles, want) || !tc.withdrawn && roles != nil {
+				t.Errorf("EventInviteRevoked for roles %v after %s, want one per invite withdrawn: %t", roles, name, tc.withdrawn)
+			}
+		})
+	}
+}
+
+// updateWith is root's UpdateUser with ch.
+func updateWith(ch account.UserChange) func(ctx context.Context, w *adminWorld, id int64) error {
+	return func(ctx context.Context, w *adminWorld, id int64) error {
+		_, err := w.f.svc.UpdateUser(ctx, w.pr, id, ch)
+		return err
+	}
+}
+
 func TestDisableUserRevokesMintedKeys(t *testing.T) {
 	t.Parallel()
 	for _, op := range []string{"disable", "delete"} {
@@ -329,7 +405,7 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			if _, err := w.f.svc.CreateInvite(t.Context(), root.p, account.NewUser{Username: "invitee", Role: access.RoleUser}, 0); err != nil {
 				t.Fatalf("CreateInvite from the root = %v", err)
 			}
-			session := seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
+			seedToken(t, w.f.mem, access.PurposeInvite, 0, time.Hour)
 			w.fs.resetRecord()
 			switch op {
 			case "disable":
@@ -347,8 +423,8 @@ func TestDisableUserRevokesMintedKeys(t *testing.T) {
 			if err != nil {
 				t.Fatalf("LiveOneTimeTokens: %v", err)
 			}
-			if len(live) != 1 || !live[0].Hash.Equal(session.Hash) {
-				t.Errorf("after the %s %d tokens live, want only the session-issued invite", op, len(live))
+			if len(live) != 0 {
+				t.Errorf("after the %s %d invites live, want none, the session-issued one included", op, len(live))
 			}
 			if _, err := w.f.accept(t, invite.Plaintext); !errors.Is(err, access.ErrTokenInvalid) {
 				t.Errorf("the child's invite after the %s = %v, want access.ErrTokenInvalid", op, err)

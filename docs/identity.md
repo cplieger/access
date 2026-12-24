@@ -117,7 +117,7 @@ Acceptance takes no name. `AcceptInvitePassword` (`authInviteAcceptPassword`, bo
 
 ## Offboarding and deletion
 
-Removing a person at the identity provider ends neither their sessions nor their API keys, because back-channel logout is not supported. Disable the account in the app: that blocks every sign-in, SSO included, ends its sessions and deletes its keys. A person removed from the admission group is also refused at their next SSO sign-in, but their sessions live until their idle or absolute limit. For shorter SSO sessions, lower them in `Rules.SessionCaps`, which receives the sign-in method.
+Removing a person at the identity provider ends neither their sessions nor their API keys, because back-channel logout is not supported. Disable the account in the app: that blocks every sign-in, SSO included, ends its sessions and deletes its keys. Disabling, deleting or changing the role of an admin (an account with any role but `RoleUser`) also withdraws every open invite no key issued, in the same write, so the invites that admin made stop working. An invite does not record who made it, so the other admins' open invites go too: issue those again. A person removed from the admission group is also refused at their next SSO sign-in, but their sessions live until their idle or absolute limit. For shorter SSO sessions, lower them in `Rules.SessionCaps`, which receives the sign-in method.
 
 Disabling is the revocation. Delete an account only when the person must lose its ID. Deleting removes the link with it, and under provisioning the next SSO sign-in creates a new account with a new ID. Data your app stored under the username or the identity is not cleared by access, and attaches to that new account.
 
