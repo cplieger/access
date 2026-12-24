@@ -3,14 +3,18 @@ package door
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"net/http"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/onetime"
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const enrolFor = 15 * time.Minute
@@ -82,7 +86,7 @@ func (d *Door) second(ctx context.Context, c *change, pr *proof, in SignIn) erro
 	case in == nil && !d.rules.Load().SecondFactor:
 		return nil // nobody has to have one
 	case in == nil:
-		e, err := d.enrol(pr.id, pr.Name, c.now)
+		e, err := d.enrolAgain(ctx, pr.id, &pr.person, c.now)
 		if err == nil {
 			e.Passkey, err = d.passkeyBegin(ctx, c.tx.Read(), pr.id, &pr.person, c.now)
 		}
@@ -128,16 +132,53 @@ func (d *Door) match(c *change, pr *proof, typed string) error {
 
 // enrol makes a secret. It is kept in the ticket alone until a right code
 // shows that the app has it.
-func (d *Door) enrol(id int64, name string, now time.Time) (Enrolment, error) {
+func (d *Door) enrol(id int64, p *person, now time.Time) (Enrolment, error) {
 	secret, ends := totp.NewSecret(), now.Add(enrolFor)
-	ticket, err := d.sealUntil(enrolPurpose(id), secret, ends)
-	return Enrolment{Secret: totp.Text(secret), URI: totp.URI(d.cookie.Name, name, secret), Ticket: ticket, Ends: ends}, err
+	ticket, err := d.sealUntil(enrolPurpose(id, p), append(binary.BigEndian.AppendUint64(nil, uint64(ends.Unix())), secret...), ends) //nolint:gosec // after 1970
+	return d.shownEnrolment(p, ticket, secret, ends), err
+}
+
+func (d *Door) shownEnrolment(p *person, ticket string, secret []byte, ends time.Time) Enrolment {
+	return Enrolment{Secret: totp.Text(secret), URI: totp.URI(d.cookie.Name, p.Name, secret), Ticket: ticket, Ends: ends}
+}
+
+func (d *Door) openEnrolment(id int64, p *person, ticket string, now time.Time) (secret []byte, ends time.Time, err error) {
+	b, err := d.openUntil(enrolPurpose(id, p), ticket, now)
+	if err != nil {
+		return nil, ends, err
+	}
+	if len(b) != 8+totp.SecretBytes {
+		return nil, ends, sealed.ErrInvalid
+	}
+	return b[8:], time.Unix(int64(binary.BigEndian.Uint64(b)), 0).UTC(), nil //nolint:gosec // written above
+}
+
+// enrolAgain is the enrolment this browser was given already, so that a
+// phone that dropped the page while its owner was in the authenticator app
+// still fits. Another browser gets another secret: whoever else has the
+// one-time code must not learn the one the person is adding.
+func (d *Door) enrolAgain(ctx context.Context, id int64, p *person, now time.Time) (Enrolment, error) {
+	k := d.enrolCookie()
+	ticket := k.ReadCookie(api.Request(ctx))
+	if secret, ends, err := d.openEnrolment(id, p, ticket, now); err == nil {
+		return d.shownEnrolment(p, ticket, secret, ends), nil
+	}
+	return d.enrol(id, p, now)
+}
+
+func (d *Door) enrolCookie() access.CookieConfig {
+	return d.cookie.Derive("enrol", http.SameSiteLaxMode)
+}
+
+func (d *Door) keepEnrolment(ctx context.Context, e *Enrolment) error {
+	k := d.enrolCookie()
+	return api.SetCookie(ctx, k.Cookie(e.Ticket, int(enrolFor/time.Second)))
 }
 
 // take gives p the authenticator app of a ticket and answers the recovery
 // code that goes with it.
 func (d *Door) take(p *person, id int64, e Enrolled, at string, now time.Time) (saved string, err error) {
-	secret, err := d.openUntil(enrolPurpose(id), e.Ticket, now)
+	secret, _, err := d.openEnrolment(id, p, e.Ticket, now)
 	if errors.Is(err, errEnded) {
 		return "", api.Refuse(EnrolmentOver, "")
 	}
@@ -163,7 +204,7 @@ func (p *person) newSaved() string {
 
 func (d *Door) authenticatorBegin(ctx context.Context, _ none) (e Enrolment, err error) {
 	err = d.read(ctx, rights.OwnSignIn, func(_ *bolttable.ReadTx, s *standing) error {
-		e, err = d.enrol(s.id, s.person.Name, d.now())
+		e, err = d.enrol(s.id, &s.person, d.now())
 		return err
 	})
 	return e, err
@@ -183,7 +224,13 @@ func (d *Door) authenticatorRemove(ctx context.Context, _ none) (api.None, error
 		if err != nil {
 			return err
 		}
-		if len(theirs) == 0 && d.rules.Load().SecondFactor {
+		usable, err := d.usablePasskeys(c.tx.Read(), c.id)
+		if err != nil {
+			return err
+		}
+		// A passkey of an older name of the app is still asked for, and works
+		// no more: with the app gone it would lock its owner out.
+		if usable == 0 && (len(theirs) > 0 || d.rules.Load().SecondFactor) {
 			return api.Refuse(LastSecondFactor, "")
 		}
 		p.Authenticator, p.Step = "", 0
@@ -205,22 +252,26 @@ func (d *Door) recoveryCode(ctx context.Context, _ none) (out SavedCode, err err
 // changeOwn changes the caller's own sign-in: what else was open for them
 // ends, and the next such change asks for a sign-in again.
 func (d *Door) changeOwn(ctx context.Context, what string, fn func(*change, *person) error) error {
-	return d.save(ctx, rights.OwnSignIn, func(c *change) error { return d.changeOwnIn(c, what, fn) })
+	var c *change
+	if err := d.save(ctx, rights.OwnSignIn, func(now *change) error { c = now; return d.changeOwnIn(c, what, fn) }); err != nil {
+		return err
+	}
+	return d.remember(ctx, c.id, &c.person, c.now) // this browser stays a known one
 }
 
 func (d *Door) changeOwnIn(c *change, what string, fn func(*change, *person) error) error {
-	p := c.person
-	if err := fn(c, &p); err != nil {
+	p := &c.person
+	if err := fn(c, p); err != nil {
 		return err
 	}
 	p.Revision++
-	if err := c.forgetBrowsers(c.id, &p); err != nil {
+	if err := c.forgetBrowsers(c.id, p); err != nil {
 		return err
 	}
-	if err := people.Put(c.tx, c.id, &p); err != nil {
+	if err := people.Put(c.tx, c.id, p); err != nil {
 		return err
 	}
-	if err := c.signOut(c.id, c.session); err != nil {
+	if err := errors.Join(c.signOut(c.id, c.session), c.dropCodes(c.id)); err != nil {
 		return err
 	}
 	if err := c.usedUp(); err != nil {

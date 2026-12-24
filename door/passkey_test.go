@@ -46,7 +46,7 @@ func TestAPasskeyAloneSignsIn(t *testing.T) {
 	w.step(obj{"passkey": late}).no("wrong_passkey")
 	w.step(obj{"passkey": w.touch(accesstest.NewPasskeyDevice(t))}).no("wrong_passkey") // registered nowhere
 	w.step(obj{"passkey": w.touch(d), "new_password": password("eve")}).no("passkey:stands_alone")
-	w.step(obj{"passkey": w.touch(d), "name": "ann"}).no("password:required")
+	w.step(obj{"passkey": w.touch(d), "name": "ann"}).no("password:missing")
 
 	var l door.PasskeyList
 	w.call(ann, "GET", "/api/me/passkeys", nil).ok(&l)

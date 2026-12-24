@@ -36,12 +36,16 @@ func RestoreFile(ctx context.Context, path, from string, log *slog.Logger) error
 // nobody would notice.
 //
 // A one-time code made on the server wakes its person, and that person wakes
-// the others, one by one or all together.
+// the others, one by one or all together. The login service is switched off
+// until an admin switches it on again.
 func Restored(tx *bolttable.Tx) error {
 	return errors.Join(
 		empty(tx, sessions), empty(tx, codes), empty(tx, counts), empty(tx, spent),
 		each(tx, people, func(p *person) { p.Asleep = true; p.Revision++; p.Browsers++ }),
 		each(tx, keys, func(k *key) { k.Asleep = true }),
+		// A login service that was given up since must not be trusted again,
+		// nor let new people in.
+		signInRules.Rewrite(tx, func(v *SignInRules) error { v.Service.On = false; return nil }),
 	)
 }
 
@@ -82,7 +86,7 @@ func (d *Door) sayAsleep(ctx context.Context) error {
 		})
 	})
 	if err == nil && n > 0 && awake == 0 {
-		d.log.WarnContext(ctx, "the accounts were restored, so nobody can sign in and no key works yet. On the server: call people.list shows the numbers, call people.code '{\"id\": <number>, \"body\": {\"second_factor\": true}}' answers a one-time code for one person, who then wakes the others", "people", n)
+		d.log.WarnContext(ctx, "the accounts were restored, so nobody can sign in and no key works yet. On the server: call people.list shows the numbers, call people.code '{\"id\": <number>, \"body\": {\"second_factor\": true}}' answers a one-time code for one person, who then wakes the others. The login service is off until an admin switches it on", "people", n)
 	}
 	return err
 }

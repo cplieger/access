@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/bolttable/v2/settings"
@@ -76,9 +75,17 @@ type withinKey struct{}
 type rules struct {
 	SignInRules
 	networks []netip.Prefix
+	// service is nil when there is none, and when the one in the settings
+	// cannot be used. The rule that it is the only way holds all the same.
+	service *service
 }
 
-func (d *Door) useRules(v SignInRules) error {
+func (r *rules) onlyService() bool { return r.Service.On && r.Service.Only }
+
+// useRules takes stored settings into use. A login service that cannot be
+// used, say because its secret was sealed with another key, only gets a
+// warning: admins sign in without it and repair it.
+func (d *Door) useRules(ctx context.Context, v SignInRules) error {
 	r := &rules{SignInRules: v}
 	for _, n := range v.Networks {
 		p, err := netip.ParsePrefix(n)
@@ -88,46 +95,39 @@ func (d *Door) useRules(v SignInRules) error {
 		r.networks = append(r.networks, p)
 	}
 	if v.Service.On {
-		if err := d.openService(&v); err != nil {
-			return err
+		err := d.openService(&v)
+		if old := d.rules.Load(); err == nil && old != nil && old.service != nil && sameService(old.service.LoginService, v.Service) {
+			r.service = old.service // whoever is on the way arrives
+		} else if err == nil {
+			r.service, err = d.newService(v.Service)
+		}
+		if err != nil {
+			r.service = nil
+			d.log.WarnContext(ctx, "the login service in the settings cannot be used; an admin can sign in without it", "error", err)
 		}
 	}
-	s := v.Service
-	if !s.On {
-		d.rules.Store(r)
-		return d.UseService(nil)
-	}
-	err := d.UseService(d.serviceOf(s))
-	if err == nil {
-		d.rules.Store(r)
-	}
-	return err
+	d.rules.Store(r)
+	return nil
 }
 
-// readRules takes the stored settings into use. A login service that cannot
-// be used any more, say because the app has no address now, is left out with
-// a warning: admins can sign in without it and repair it.
+func sameService(a, b LoginService) bool {
+	same := a.Secret.Text() == b.Secret.Text()
+	a.Secret, b.Secret = settings.Secret{}, settings.Secret{}
+	return same && a == b
+}
+
 func (d *Door) readRules(ctx context.Context) error {
 	c, err := signInRules.Read(ctx, d.db)
 	if err != nil {
 		return err
 	}
-	if err := d.useRules(c.Value); err != nil {
-		d.log.WarnContext(ctx, "the login service in the settings cannot be used", "error", err)
-		c.Value.Service.On = false
-		return d.useRules(c.Value)
-	}
-	return nil
+	return d.useRules(ctx, c.Value)
 }
 
-func (d *Door) serviceOf(s LoginService) *Service {
-	return &Service{Name: s.Name, Issuer: s.Issuer, ClientID: s.ClientID, Secret: access.NewSecret(s.Secret.Text()), Only: s.Only, NewPeople: s.NewPeople, Client: d.outward}
-}
-
-// near reports whether a request comes from a network an admin named. An
-// address that cannot be told is on none.
-func (r *rules) near(at netip.Addr, ok bool) bool {
-	return ok && slices.ContainsFunc(r.networks, func(p netip.Prefix) bool { return p.Contains(at.Unmap()) })
+// near reports whether an address is on a network an admin named. One that
+// cannot be told, the zero Addr, is on none.
+func (r *rules) near(at netip.Addr) bool {
+	return at.IsValid() && slices.ContainsFunc(r.networks, func(p netip.Prefix) bool { return p.Contains(at.Unmap()) })
 }
 
 func (r *rules) freshFor(near bool) time.Duration {
@@ -213,7 +213,7 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 	}
 	next := in.Body
 	if next.Service.On {
-		if err := d.validService(next.Service); err != nil {
+		if _, err := d.typedService(next.Service); err != nil {
 			return SignInRulesRead{}, err
 		}
 	}
@@ -233,11 +233,13 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 		}
 		return c.note("sign_in.settings", entry{})
 	}
+	d.saving.Lock() // so that the save that came last is the one in use
+	defer d.saving.Unlock()
 	c, err := signInRules.Save(context.WithValue(ctx, withinKey{}, decide), d.db, settings.Save{By: whoText(who), Tag: string(in.Read), KeepSecrets: true}, next)
 	if err != nil {
 		return SignInRulesRead{}, settingsRefused(err)
 	}
-	return d.shownRules(ctx, c), d.useRules(c.Value)
+	return d.shownRules(ctx, c), d.useRules(ctx, c.Value)
 }
 
 // The secret of the login service lies sealed in the file: whoever has only
@@ -262,17 +264,19 @@ func (d *Door) openService(v *SignInRules) error {
 	return err
 }
 
-func (d *Door) validService(s LoginService) error {
+func (d *Door) typedService(s LoginService) (*service, error) {
 	if d.home == "" {
-		return field("service.on", "needs_site")
+		return nil, field("service.on", "needs_site")
 	}
-	if _, err := d.newService(d.serviceOf(s)); err != nil {
-		return field("service.issuer", "no_login_service")
+	n, err := d.newService(s)
+	if err != nil {
+		return nil, field("service.issuer", "no_login_service")
 	}
-	return nil
+	return n, nil
 }
 
-// rulesTry asks the login service whether it works as it is typed in.
+// rulesTry asks the login service, as it is typed in, how it works. Whether
+// it takes the client and its secret shows only at a sign-in.
 func (d *Door) rulesTry(ctx context.Context, in rulesTry) (api.None, error) {
 	if err := d.read(ctx, rights.SignInSettings, func(tx *bolttable.ReadTx, s *standing) error {
 		c, err := signInRules.In(tx)
@@ -293,10 +297,7 @@ func (d *Door) rulesTry(ctx context.Context, in rulesTry) (api.None, error) {
 	if err := d.openService(&v); err != nil {
 		return api.None{}, field("service.secret", "secret_needed") // it was sealed with another key
 	}
-	if err := d.validService(v.Service); err != nil {
-		return api.None{}, err
-	}
-	s, err := d.newService(d.serviceOf(v.Service))
+	s, err := d.typedService(v.Service)
 	if err != nil {
 		return api.None{}, err
 	}

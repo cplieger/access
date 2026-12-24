@@ -15,7 +15,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -91,12 +93,11 @@ type Door struct {
 	now          func() time.Time
 	live         live
 	begun        begun
-	// service is the login service, home the address it sends people back to.
-	service atomic.Pointer[service]
+	// home is the address a login service sends people back to.
 	home    string
 	rules   atomic.Pointer[rules]
 	outward *http.Client
-	flows   *access.Sealer
+	saving  sync.Mutex // held while settings are saved and taken into use
 	// passkeys is nil when there are none.
 	passkeys *wiring.PasskeyOps
 	ctx      context.Context
@@ -139,7 +140,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 		}
 		d.home = at.String()
 	}
-	d.flows, d.outward = access.NewEphemeralSealer(), o.Client
+	d.outward = o.Client
 	if o.Sealer == nil {
 		return nil, errors.New("door: Options.Sealer is missing")
 	}
@@ -186,8 +187,8 @@ type caller struct {
 	session, key int64
 	person       int64 // as admitted; stand reads it anew
 	server       bool
-	near         bool // on a network an admin named
-	unencrypted  bool // anybody on the home network could read the request
+	at           netip.Addr // of a browser; the zero one when it cannot be told
+	unencrypted  bool       // anybody on the home network could read the request
 }
 
 // standing is a caller as stored in one transaction.
@@ -199,6 +200,7 @@ type standing struct {
 	keyRow key
 	fresh  time.Time // a person's sign-in counts as fresh until then
 	again  time.Time // until then they may change their own sign-in, once
+	seen   time.Time // when the session was last used
 }
 
 // credential is the number of the session or key.
@@ -231,7 +233,8 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 		if !found || e.over(now) {
 			return nil, api.Refuse(api.SignInNeeded, "")
 		}
-		s.fresh, s.id = e.Proved.Add(d.rules.Load().freshFor(c.near)), e.Person
+		s.seen = e.Seen
+		s.fresh, s.id = e.Proved.Add(d.rules.Load().freshFor(d.rules.Load().near(c.at))), e.Person
 		if e.Again {
 			s.again = e.Proved.Add(againFor)
 		}
@@ -284,7 +287,7 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 		if !now.Before(until) {
 			return api.Refuse(api.FreshSignInNeeded, "")
 		}
-		if elsewhere := s.fresh.Add(d.rules.Load().freshFor(false) - d.rules.Load().freshFor(true)); s.near && need != rights.OwnSignIn && !now.Before(elsewhere) {
+		if elsewhere := s.fresh.Add(d.rules.Load().freshFor(false) - d.rules.Load().freshFor(true)); d.rules.Load().near(s.at) && need != rights.OwnSignIn && !now.Before(elsewhere) {
 			d.log.Info("a sign-in counted as fresh because it came from a named network", "person", s.id, "permission", need)
 		}
 	}
@@ -297,24 +300,24 @@ func (d *Door) Guard(r *http.Request, need string) (*api.Who, error) {
 	if bearer.Mixed(r, d.cookie.CookieName()) {
 		return nil, api.Refuse(TwoCredentials, "")
 	}
-	var find func(*bolttable.ReadTx) (caller, error)
+	var lookUp func(*bolttable.ReadTx) (caller, error)
 	if scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " "); strings.EqualFold(scheme, "Bearer") {
 		hash := access.APIKeyHash(strings.TrimSpace(token)).Reveal()
-		find = func(tx *bolttable.ReadTx) (caller, error) {
-			id, _, _, err := findRow(tx, keysByHash, hash)
+		lookUp = func(tx *bolttable.ReadTx) (caller, error) {
+			id, _, _, err := find(tx, keysByHash, []byte(hash))
 			return caller{key: id, unencrypted: api.Unencrypted(r)}, err
 		}
 	} else if token := d.cookie.ReadCookie(r); token != "" && !api.Unencrypted(r) {
 		hash := access.SessionHash(token).Reveal()
-		near := d.rules.Load().near(api.ClientAddr(r))
-		find = func(tx *bolttable.ReadTx) (caller, error) {
-			id, _, _, err := findRow(tx, sessionsByHash, hash)
-			return caller{session: id, near: near}, err
+		at, _ := api.ClientAddr(r)
+		lookUp = func(tx *bolttable.ReadTx) (caller, error) {
+			id, _, _, err := find(tx, sessionsByHash, []byte(hash))
+			return caller{session: id, at: at}, err
 		}
 	} else {
-		find = func(*bolttable.ReadTx) (caller, error) { return caller{}, nil }
+		lookUp = func(*bolttable.ReadTx) (caller, error) { return caller{}, nil }
 	}
-	return d.admit(r, find, need)
+	return d.admit(r, lookUp, need)
 }
 
 // ServerGuard is the Guard for a listener only the app's own user on this
@@ -450,6 +453,9 @@ func (d *Door) seen(ctx context.Context, r *http.Request, s *standing, now time.
 			return keys.Put(tx, s.key, &k)
 		})
 	} else {
+		if now.Sub(s.seen) < seenEvery {
+			return
+		}
 		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
 			e, found, err := sessions.Get(tx.Read(), s.session)
 			if err != nil || !found || now.Sub(e.Seen) < seenEvery {
@@ -561,10 +567,6 @@ func noPeople(tx *bolttable.ReadTx) (bool, error) {
 	empty := true
 	err := people.Scan(tx, bolttable.Range{}, func(int64, *person) (bool, error) { empty = false; return false, nil })
 	return empty, err
-}
-
-func findRow[V any](tx *bolttable.ReadTx, ix *bolttable.Index[int64, V], k string) (int64, V, bool, error) {
-	return find(tx, ix, []byte(k))
 }
 
 // newID is a random number a person, key or session keeps for ever. Every

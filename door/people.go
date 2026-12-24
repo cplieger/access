@@ -31,7 +31,7 @@ type Person struct {
 	// What they type to sign in.
 	Name string `json:"name"`
 	PersonEdit
-	Joined   bool      `json:"joined"`  // They have a way to sign in.
+	Joined   bool      `json:"joined"`  // They have chosen a password, or sign in with the login service.
 	Service  bool      `json:"service"` // They sign in with the login service.
 	Asleep   bool      `json:"asleep"`  // Since the accounts were restored, until people.wake or a one-time code.
 	Made     time.Time `json:"made"`
@@ -218,11 +218,14 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 		if err := c.MayGivePerson(g.rights()); err != nil {
 			return refused(err, "holds", in.Body.Holds...)
 		}
+		if g.Admin && !p.Grant.Admin && p.Password == "" && p.Service != (identity{}) {
+			return api.Refuse(AdminNeedsOwn, "")
+		}
 		if in.Body.Off && !p.Off {
 			if err := c.forgetBrowsers(in.ID, &p); err != nil {
 				return err
 			}
-			if err := c.signOut(in.ID, 0); err != nil {
+			if err := errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID)); err != nil {
 				return err
 			}
 		}
@@ -247,7 +250,7 @@ func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error)
 		if err := c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
 			return refused(err, "id")
 		}
-		if err := c.signOut(in.ID, 0); err != nil {
+		if err := errors.Join(c.signOut(in.ID, 0), c.dropCodes(in.ID)); err != nil {
 			return err
 		}
 		theirs, err := under(c.tx.Read(), keysByPerson, number(in.ID))
@@ -258,6 +261,7 @@ func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error)
 			if _, err := keys.Delete(c.tx, k); err != nil {
 				return err
 			}
+			c.over = append(c.over, k)
 		}
 		if err := errors.Join(c.dropPasskeys(in.ID), c.endPauses(in.ID)); err != nil {
 			return err
@@ -278,6 +282,11 @@ func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err e
 		}
 		if err := c.MayTouch(rights.PeopleRecover, p.Grant.rights()); err != nil {
 			return refused(err, "id")
+		}
+		if in.ID == c.id { // it is a change of one's own sign-in, by another door
+			if err := d.may(c.standing, rights.OwnSignIn, c.now); err != nil {
+				return err
+			}
 		}
 		if made, err = c.newCode(in.ID, rights.PeopleRecover, in.Body.SecondFactor); err != nil {
 			return err

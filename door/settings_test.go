@@ -147,15 +147,15 @@ func TestSecretsInTheFileAndANewKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := door.ChangeKey(w.d, w.sealer, file.Sealer()); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Change(t.Context(), func(_ context.Context, both, fresh *sealed.Sealer) error {
-		return door.ChangeKey(w.d, both, fresh)
-	}); err != nil {
-		t.Fatal(err)
-	}
 	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := door.ChangeKey(t.Context(), w.path, w.sealer, file.Sealer(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Change(t.Context(), func(ctx context.Context, both, fresh *sealed.Sealer) error {
+		return door.ChangeKey(ctx, w.path, both, fresh, nil)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(w.path)
@@ -174,7 +174,7 @@ func TestSecretsInTheFileAndANewKey(t *testing.T) {
 	}
 	w.sealer = sealed.NewEphemeral()
 	w.open()
-	w.call(visitor{}, "POST", service, obj{}).no("no_login_service")
+	w.call(visitor{}, "POST", service, obj{}).no("login_service_down")
 }
 
 func TestTryingALoginService(t *testing.T) {

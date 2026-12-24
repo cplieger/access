@@ -91,7 +91,7 @@ func (c *CookieConfig) ReadCookie(r *http.Request) string {
 // session cookie (the device cookie, and the single sign-on flow and
 // pending-identity cookies), the only ones Derive accepts, so Names lists
 // every cookie access sets.
-var companions = []string{"device", "oidc", "oidc_pending"}
+var companions = []string{"device", "enrol", "oidc", "oidc_pending"}
 
 // Names returns the name of every cookie access sets under c, the session
 // cookie's first, then each companion's, as CookieName gives them: the

@@ -7,27 +7,31 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
+	"github.com/cplieger/bolttable/v2/settings"
 )
 
 // idp is a login service with one person signed in.
-func (w *world) idp(subject string, change func(*door.Service), o accesstest.IdPOptions) {
+func (w *world) idp(subject string, change func(*door.LoginService), o accesstest.IdPOptions) {
 	w.t.Helper()
 	o.Now, o.TLS, o.Subject = w.now, true, &subject
 	if o.PreferredUsername == nil {
 		o.PreferredUsername = &subject
 	}
 	p := accesstest.NewIdP(w.t, o)
-	s := &door.Service{Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: access.NewSecret(p.ClientSecret()), Client: &http.Client{Transport: outward{w}}}
-	if change != nil {
-		change(s)
-	}
 	w.http = p.Client()
-	if err := w.d.UseService(s); err != nil {
-		w.t.Fatal(err)
-	}
+	w.setRules(server, func(r *door.SignInRules) {
+		r.Service = door.LoginService{On: true, Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: settings.NewSecret(p.ClientSecret())}
+		if change != nil {
+			change(&r.Service)
+		}
+	}).ok(nil)
+}
+
+func (w *world) noService() {
+	w.t.Helper()
+	w.setRules(server, func(r *door.SignInRules) { r.Service.On = false }).ok(nil)
 }
 
 // through takes the browser to the service and back.
@@ -114,7 +118,7 @@ func TestJoiningWithTheLoginService(t *testing.T) {
 func TestNewPeopleFromTheLoginService(t *testing.T) {
 	w := newWorld(t)
 	w.first()
-	let := func(s *door.Service) { s.NewPeople = true }
+	let := func(s *door.LoginService) { s.NewPeople = true }
 	ann := "ann"
 	w.idp("somebody", let, accesstest.IdPOptions{PreferredUsername: &ann})
 	w.through(visitor{}, service, obj{}).fails("name_taken")
@@ -190,13 +194,13 @@ func TestOnlyTheLoginService(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	bob, _ := w.add(ann, "bob", "titles.read")
-	w.idp("somebody", func(s *door.Service) { s.Only = true }, accesstest.IdPOptions{})
+	w.idp("somebody", func(s *door.LoginService) { s.Only = true }, accesstest.IdPOptions{})
 	w.signIn(visitor{}, "bob", password("bob"), "").no("use_login_service")
 	w.call(bob, "GET", "/api/titles", nil).ok(nil) // who is in stays in
 	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
 	var ways door.SignInWays
 	w.call(visitor{}, "GET", "/api/sign-in", nil).ok(&ways)
-	if ways != (door.SignInWays{SetUp: true, Passkeys: true, Service: "Our login", ServiceOnly: true}) {
+	if ways != (door.SignInWays{SetUp: true, Passkeys: true, Service: "Our login", ServiceOnly: true, PasswordMin: 15}) {
 		t.Errorf("ways: %+v", ways)
 	}
 }
@@ -204,7 +208,7 @@ func TestOnlyTheLoginService(t *testing.T) {
 func TestAReturnIsTakenOnceAndByItsBrowser(t *testing.T) {
 	w := newWorld(t)
 	w.first()
-	w.idp("eve", func(s *door.Service) { s.NewPeople = true }, accesstest.IdPOptions{})
+	w.idp("eve", func(s *door.LoginService) { s.NewPeople = true }, accesstest.IdPOptions{})
 	var g door.ServiceGo
 	begun := w.call(visitor{}, "POST", service, obj{}).ok(&g)
 	way := w.visit(g.URL)
@@ -225,15 +229,12 @@ func TestWithoutALoginService(t *testing.T) {
 	w.first()
 	w.call(visitor{}, "POST", service, obj{}).no("no_login_service")
 	w.back(visitor{}, service+"/return?code=x&state=y").fails("no_login_service")
-	down := &door.Service{Name: "Down", Issuer: "https://127.0.0.1:1", ClientID: "x", Secret: access.NewSecret("y")}
-	if err := w.d.UseService(down); err != nil {
-		t.Fatal(err) // it is asked at its first use
+	down := func(r *door.SignInRules) {
+		r.Service = door.LoginService{On: true, Name: "Down", Issuer: "https://127.0.0.1:1", ClientID: "x", Secret: settings.NewSecret("y")}
 	}
+	w.setRules(server, down).ok(nil) // it is asked at its first use
 	w.call(visitor{}, "POST", service, obj{}).no("login_service_down")
 	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
-	if err := w.d.UseService(&door.Service{Name: "Plain", Issuer: "http://login.example", ClientID: "x"}); err == nil {
-		t.Error("took a service without encryption")
-	}
 }
 
 // The first admin, and every other, must get in while the service is down.
@@ -278,11 +279,9 @@ func TestAFailedReturnLeavesTheSession(t *testing.T) {
 func TestAServiceTakenAwayLetsNobodyIn(t *testing.T) {
 	w := newWorld(t)
 	w.first()
-	w.idp("eve", func(s *door.Service) { s.NewPeople = true }, accesstest.IdPOptions{})
+	w.idp("eve", func(s *door.LoginService) { s.NewPeople = true }, accesstest.IdPOptions{})
 	w.midway = func() {
-		if err := w.d.UseService(nil); err != nil {
-			t.Error(err)
-		}
+		w.noService()
 	}
 	w.through(visitor{}, service, obj{}).fails("login_service_failed")
 	if w.midway != nil {

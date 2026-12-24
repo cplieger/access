@@ -3,6 +3,7 @@ package door
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ func whence(r *http.Request) (from, browser string) {
 
 func (d *Door) sessionsOwn(ctx context.Context, _ none) (SessionList, error) {
 	out := SessionList{Items: []Session{}}
-	return out, d.read(ctx, api.SignedIn, func(tx *bolttable.ReadTx, s *standing) error {
+	err := d.read(ctx, api.SignedIn, func(tx *bolttable.ReadTx, s *standing) error {
 		if s.id == 0 {
 			return nil
 		}
@@ -58,8 +59,10 @@ func (d *Door) sessionsOwn(ctx context.Context, _ none) (SessionList, error) {
 				out.Items = append(out.Items, Session{ID: id, This: id == s.session, SignedIn: e.SignedIn, Seen: e.Seen, From: e.From, Browser: e.Browser})
 			}
 		}
+		slices.SortFunc(out.Items, func(a, b Session) int { return b.SignedIn.Compare(a.SignedIn) })
 		return err
 	})
+	return out, err
 }
 
 func (d *Door) sessionEnd(ctx context.Context, in sessionRef) (api.None, error) {

@@ -1,9 +1,11 @@
 package door
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/cplieger/bolttable/v2"
@@ -18,7 +20,11 @@ func secretPurpose(id int64) sealed.Purpose {
 	return sealed.Purpose(fmt.Sprint("door/authenticator/", id))
 }
 
-func enrolPurpose(id int64) sealed.Purpose { return sealed.Purpose(fmt.Sprint("door/enrol/", id)) }
+// enrolPurpose names the person as they are: whatever changes about them
+// ends an enrolment that is on its way.
+func enrolPurpose(id int64, p *person) sealed.Purpose {
+	return sealed.Purpose(fmt.Sprint("door/enrol/", id, "/", p.Revision))
+}
 
 const (
 	passkeyPurpose sealed.Purpose = "door/passkey"
@@ -55,11 +61,9 @@ func openUntil(s *sealed.Sealer, p sealed.Purpose, value string, now time.Time) 
 	return b[8:], nil
 }
 
-// Reseal is for a change of the key (sealed.KeyFile.Change): inside one save
-// of the accounts file it opens every stored secret with both and seals it
-// with fresh. One that opens with neither stays as it is: a second factor
+// reseal opens every stored secret with both and seals it with fresh. One that opens with neither stays as it is: a second factor
 // stays demanded, and its person needs a one-time code.
-func Reseal(tx *bolttable.Tx, both, fresh *sealed.Sealer) error {
+func reseal(tx *bolttable.Tx, both, fresh *sealed.Sealer) error {
 	again := func(p sealed.Purpose, value string) (string, error) {
 		b, err := both.Open(p, value)
 		if errors.Is(err, sealed.ErrInvalid) {
@@ -97,4 +101,20 @@ func Reseal(tx *bolttable.Tx, both, fresh *sealed.Sealer) error {
 		v.Service.Secret = settings.NewSecret(text)
 		return err
 	})
+}
+
+// ChangeKey seals every stored secret of the accounts file at path anew,
+// while the app is stopped: the accounts' part of sealed.KeyFile.Change.
+// Known browsers are forgotten with the old key.
+func ChangeKey(ctx context.Context, path string, both, fresh *sealed.Sealer, log *slog.Logger) (err error) {
+	db, err := bolttable.Open(ctx, path, schema, storeOptions(log))
+	if err != nil {
+		return err
+	}
+	defer func() {
+		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer stop()
+		err = errors.Join(err, db.Close(ctx))
+	}()
+	return db.Update(ctx, func(tx *bolttable.Tx) error { return reseal(tx, both, fresh) })
 }

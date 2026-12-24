@@ -6,7 +6,6 @@ import (
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -39,8 +38,9 @@ type world struct {
 	started chan struct{} // titles.watch runs
 	typed   chan struct{} // makes titles.watch count as use, when typing
 	typing  bool
-	ended   []int64      // what the app heard of last
-	asker   int64        // who called titles.list last
+	ended   []int64 // what the app heard of last
+	asker   int64   // who called titles.list last
+	logged  syncBuffer
 	http    *http.Client // reaches the login service
 	midway  func()       // runs once, while the login service is asked who somebody is
 	sealer  *sealed.Sealer
@@ -64,7 +64,7 @@ func newWorld(t *testing.T) *world {
 
 func (w *world) open() {
 	w.t.Helper()
-	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	quiet := slog.New(slog.NewTextHandler(&w.logged, nil))
 	changes := api.NewChanges("1.0")
 	d, err := door.Open(w.t.Context(), door.Options{
 		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
@@ -97,7 +97,7 @@ func (w *world) open() {
 			<-ctx.Done()
 			return api.None{}, ctx.Err()
 		})})
-	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Changes: changes, Guard: d.Guard, GuardCodes: door.GuardCodes(), Log: quiet})
+	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Changes: changes, Guard: d.Guard, GuardCodes: door.GuardCodes(), FieldCodes: door.FieldCodes(), Log: quiet})
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -121,6 +121,7 @@ type visitor struct {
 	key, cookie string
 	browser     string // the cookie of a known browser
 	flow        string // the cookie of a login service on its way
+	enrol       string // and of an enrolment
 	server      bool
 	plain       bool // unencrypted, from the home network
 }
@@ -136,6 +137,7 @@ type answer struct {
 	raw             []byte
 	cookie, browser string
 	flow, to        string // the login service's cookie, and where a redirect leads
+	enrol           string // the cookie of an enrolment on its way
 }
 
 // elsewhere is call by a browser that opened the app under another address.
@@ -161,13 +163,20 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 		r.Header.Set("Authorization", "Bearer "+v.key)
 	}
 	if v.cookie != "" || v.key == "" && !v.server {
-		r.Header.Set("Origin", site) // as every browser does
+		if method == "GET" {
+			r.Header.Set("Sec-Fetch-Site", "same-origin") // as every browser does: no Origin to its own site
+		} else {
+			r.Header.Set("Origin", site)
+		}
 	}
 	if v.cookie != "" {
 		r.AddCookie(&http.Cookie{Name: "__Host-trial", Value: v.cookie})
 	}
 	if v.browser != "" {
 		r.AddCookie(&http.Cookie{Name: "__Host-trial_device", Value: v.browser})
+	}
+	if v.enrol != "" {
+		r.AddCookie(&http.Cookie{Name: "__Host-trial_enrol", Value: v.enrol})
 	}
 	if v.flow != "" {
 		r.AddCookie(&http.Cookie{Name: "__Host-trial_oidc", Value: v.flow})
@@ -202,6 +211,8 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 		switch c.Name {
 		case "__Host-trial":
 			a.cookie = c.Value
+		case "__Host-trial_enrol":
+			a.enrol = c.Value
 		case "__Host-trial_device":
 			a.browser = c.Value
 		}
@@ -340,3 +351,21 @@ func (w *world) save(by visitor, id int64, edit func(*door.PersonEdit)) *answer 
 }
 
 func words(s string) []string { return strings.Fields(s) }
+
+// syncBuffer is a log several goroutines write.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}

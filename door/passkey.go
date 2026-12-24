@@ -60,6 +60,7 @@ type begun struct {
 type making struct {
 	ceremony wiring.Ceremony
 	person   int64
+	revision int // of the person: whatever changes about them ends it
 	ends     time.Time
 }
 
@@ -81,7 +82,7 @@ func (b *begun) add(m making, now time.Time) (ticket string) {
 	return secret.Reveal()
 }
 
-func (b *begun) take(ticket string, person int64, now time.Time) (wiring.Ceremony, bool) {
+func (b *begun) take(ticket string, person int64, revision int, now time.Time) (wiring.Ceremony, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	m, ok := b.open[ticket]
@@ -89,7 +90,7 @@ func (b *begun) take(ticket string, person int64, now time.Time) (wiring.Ceremon
 		return wiring.Ceremony{}, false
 	}
 	delete(b.open, ticket)
-	return m.ceremony, now.Before(m.ends)
+	return m.ceremony, m.revision == revision && now.Before(m.ends)
 }
 
 // passkeysFor is how to handle passkeys for a site, off when it is empty.
@@ -118,8 +119,24 @@ func passkeysFor(site, title string) (*wiring.PasskeyOps, error) {
 
 // site is the page's address, when passkeys can work there.
 func (d *Door) site(ctx context.Context) (access.Origin, bool) {
-	o, err := access.ParseOrigin(api.Request(ctx).Header.Get("Origin"))
+	r := api.Request(ctx)
+	origin := r.Header.Get("Origin")
+	if origin == "" && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
+		origin = "https://" + r.Host // browsers name no origin when a page only reads
+	}
+	o, err := access.ParseOrigin(origin)
 	return o, err == nil && d.passkeys != nil && d.passkeys.CheckOrigin(o) == nil
+}
+
+// usablePasskeys counts those that work under the app's name of today.
+func (d *Door) usablePasskeys(tx *bolttable.ReadTx, person int64) (n int, err error) {
+	all, err := passkeysOf(tx, person)
+	for _, k := range all {
+		if d.passkeys != nil && k.RPID == d.passkeys.ID {
+			n++
+		}
+	}
+	return n, err
 }
 
 func (p *person) user(id int64) *access.User {
@@ -236,12 +253,12 @@ func (d *Door) passkeyBegin(ctx context.Context, tx *bolttable.ReadTx, id int64,
 		return nil, err
 	}
 	ends := now.Add(access.PasskeyCeremonyTimeout)
-	return &PasskeyAsk{Options: string(options), Ticket: d.begun.add(making{ceremony, id, ends}, now), Ends: ends}, nil
+	return &PasskeyAsk{Options: string(options), Ticket: d.begun.add(making{ceremony, id, p.Revision, ends}, now), Ends: ends}, nil
 }
 
 // passkeyTake stores the passkey the browser made.
 func (d *Door) passkeyTake(c *change, id int64, p *person, ticket, response string) (int64, *passkey, error) {
-	ceremony, ok := d.begun.take(ticket, id, c.now)
+	ceremony, ok := d.begun.take(ticket, id, p.Revision, c.now)
 	if !ok {
 		return 0, nil, api.Refuse(EnrolmentOver, "")
 	}
@@ -354,7 +371,17 @@ func (d *Door) passkeyRemove(ctx context.Context, in passkeyRef) (api.None, erro
 		if err != nil {
 			return err
 		}
-		if _, err := d.sealer.Open(secretPurpose(c.id), p.Authenticator); err != nil && len(all) == 1 && d.rules.Load().SecondFactor {
+		usable, err := d.usablePasskeys(c.tx.Read(), c.id)
+		if err != nil {
+			return err
+		}
+		if d.passkeys != nil && k.Site == d.passkeys.ID {
+			usable-- // this one goes
+		}
+		if p.Password == "" && p.Service == (identity{}) && usable == 0 {
+			return api.Refuse(LastWayIn, "")
+		}
+		if _, err := d.sealer.Open(secretPurpose(c.id), p.Authenticator); err != nil && usable == 0 && (len(all) > 1 || d.rules.Load().SecondFactor) {
 			return api.Refuse(LastSecondFactor, "") // no app, or one whose secret cannot be read
 		}
 		_, err = passkeys.Delete(c.tx, in.ID)

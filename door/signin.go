@@ -68,9 +68,6 @@ type (
 )
 
 func (d *Door) signIn(ctx context.Context, in signIn) (SignInAnswer, error) {
-	if api.Unencrypted(api.Request(ctx)) {
-		return SignInAnswer{}, api.Refuse(TooStrongForHTTP, "People sign in over HTTPS only.")
-	}
 	if b := in.Body; b.Name == "" || b.Password == "" {
 		if b.Passkey != nil && b.Name == "" && b.Password == "" {
 			return d.signInByPasskey(ctx, b)
@@ -79,7 +76,7 @@ func (d *Door) signIn(ctx context.Context, in signIn) (SignInAnswer, error) {
 		if b.Name == "" {
 			path = "name"
 		}
-		return SignInAnswer{}, field(path, "required")
+		return SignInAnswer{}, field(path, "missing")
 	}
 	name, err := access.NormalizeUsername(in.Body.Name)
 	if err != nil {
@@ -129,15 +126,15 @@ func (d *Door) codeFor(tx *bolttable.ReadTx, digest onetime.Digest, name string,
 }
 
 func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Digest, in SignIn) (SignInAnswer, error) {
-	if in.SecondFactor != "" {
-		if err := d.tryCode(ctx, digest); err != nil {
-			return SignInAnswer{}, err
-		}
-	}
 	var hash access.Hash
 	if in.NewPassword != "" {
 		var err error
 		if hash, err = d.hashNew(ctx, in.NewPassword, name, "new_password"); err != nil {
+			return SignInAnswer{}, err
+		}
+	}
+	if in.SecondFactor != "" {
+		if err := d.tryCode(ctx, digest); err != nil {
 			return SignInAnswer{}, err
 		}
 	}
@@ -152,7 +149,7 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 		p.Asleep = false // the code wakes them
 		pr := &proof{id: id, person: p, changed: true}
 		if row.Whole {
-			pr.Authenticator, pr.Saved = "", nil
+			pr.Authenticator, pr.Saved, pr.Service = "", nil, identity{}
 			if err := c.dropPasskeys(id); err != nil {
 				return nil, err
 			}
@@ -163,8 +160,8 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 		pr.Password = hash.Reveal()
 		return pr, nil
 	})
-	if err == nil && !a.In && in.SecondFactor != "" {
-		err = d.takeBackCode(ctx, digest)
+	if in.SecondFactor != "" && nothingWrong(a, err) {
+		err = errors.Join(err, d.takeBackCode(ctx, digest))
 	}
 	return a, err
 }
@@ -206,10 +203,17 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Si
 		}
 		return &proof{id: id, person: p}, nil
 	})
-	if err == nil && !a.In {
-		err = d.takeBack(ctx, this)
+	if nothingWrong(a, err) {
+		err = errors.Join(err, d.takeBack(ctx, this))
 	}
 	return a, err
+}
+
+// nothingWrong reports whether a sign-in did not come to its end although
+// everything typed was right: more is needed, or it has to go another way.
+func nothingWrong(a SignInAnswer, err error) bool {
+	var e *api.Error
+	return err == nil && !a.In || errors.As(err, &e) && e.Code.Name == UseService.Name
 }
 
 // proof is a person as far as a sign-in has proved and changed them.
@@ -221,9 +225,8 @@ type proof struct {
 	whole   bool // no second factor is needed beside what they showed
 	service bool // the login service says who they are
 	// again and proved are for a service: a sign-in here always proves both.
-	again        bool
-	proved       time.Time
-	dropPasskeys bool
+	again  bool
+	proved time.Time
 	SignInAnswer
 }
 
@@ -241,6 +244,21 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if pr, err = prove(c); err != nil {
 			return err
 		}
+		var before int64
+		var had session
+		live := false // this browser is signed in as the same person
+		if old := d.cookie.ReadCookie(api.Request(ctx)); old != "" {
+			var found bool
+			if before, had, found, err = find(c.tx.Read(), sessionsByHash, []byte(access.SessionHash(old).Reveal())); err != nil {
+				return err
+			}
+			live = found && had.Person == pr.id && !had.over(c.now)
+		}
+		// Whoever is in may prove it once more, so that they can connect
+		// their account with the service.
+		if d.rules.Load().onlyService() && !pr.service && !pr.Grant.Admin && !live {
+			return api.Refuse(UseService, "")
+		}
 		if !pr.whole {
 			if err := d.second(ctx, c, pr, in); err != nil {
 				return err
@@ -249,16 +267,8 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if len(pr.needed) > 0 {
 			return errStill
 		}
-		if s := d.service.Load(); s != nil && s.Only && !pr.service && !pr.Grant.Admin {
-			return api.Refuse(UseService, "")
-		}
 		if !pr.service {
 			pr.again, pr.proved = true, c.now
-		}
-		if pr.dropPasskeys {
-			if err := c.dropPasskeys(pr.id); err != nil {
-				return err
-			}
 		}
 		if err := c.arrived(d, api.Request(ctx), pr.id, &pr.person); err != nil {
 			return err
@@ -268,7 +278,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 			if err := c.forgetBrowsers(pr.id, &pr.person); err != nil {
 				return err
 			}
-			if err := c.signOut(pr.id, 0); err != nil { // a one-time code goes with it
+			if err := errors.Join(c.signOut(pr.id, 0), c.dropCodes(pr.id)); err != nil {
 				return err
 			}
 		}
@@ -277,20 +287,18 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		}
 		from, browser := whence(api.Request(ctx))
 		number, row := newID(), session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Proved: pr.proved, Seen: c.now, From: from, Browser: browser}
-		if old := d.cookie.ReadCookie(api.Request(ctx)); old != "" {
-			before, had, found, err := findRow(c.tx.Read(), sessionsByHash, access.SessionHash(old).Reveal())
-			if err != nil {
+		// Its row may be gone by now: a changed sign-in ends every session.
+		_, there, err := sessions.Get(c.tx.Read(), before)
+		switch {
+		case err != nil:
+			return err
+		case there && live:
+			number, row.Again = before, pr.again // the same session under a new secret
+		case there:
+			if _, err := sessions.Delete(c.tx, before); err != nil {
 				return err
 			}
-			switch {
-			case found && had.Person == pr.id && !had.over(c.now):
-				number, row.Again = before, pr.again // the same session under a new secret
-			case found:
-				if _, err := sessions.Delete(c.tx, before); err != nil {
-					return err
-				}
-				c.ends(before, had.over(c.now))
-			}
+			c.ends(before, had.over(c.now))
 		}
 		if err := sessions.Put(c.tx, number, &row); err != nil {
 			return err
@@ -298,7 +306,11 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		return c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
 	})
 	if errors.Is(err, errStill) {
-		return SignInAnswer{Needed: pr.needed, Enrolment: pr.Enrolment}, nil
+		a := SignInAnswer{Needed: pr.needed, Enrolment: pr.Enrolment}
+		if a.Enrolment == nil {
+			return a, nil
+		}
+		return a, d.keepEnrolment(ctx, a.Enrolment)
 	}
 	if err != nil {
 		return SignInAnswer{}, err

@@ -183,7 +183,7 @@ func TestChangingOnesPasswordEndsTheOtherSessionsAndCodes(t *testing.T) {
 	ann, id := w.first()
 	other := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
 	var made door.CodeMade
-	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
+	w.call(server, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
 	change := func(pass string) *answer { return w.call(ann, "PUT", "/api/me/password", obj{"password": pass}) }
 	change(password("somebody new")).no("fresh_sign_in_needed") // signed in a moment ago is not enough
 	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
@@ -277,7 +277,7 @@ func TestKeysAreMadeByNameAndNeverGrow(t *testing.T) {
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.read")}).no("grave[0]:is_not_grave")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("grave[0]:not_for_keys")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
-	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:required")
+	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:missing")
 
 	bob, bobID := w.add(ann, "bob", "titles.read", "titles.edit", "keys.make")
 	k, _ := w.key(bob, "k", words("titles.read titles.edit"), nil)

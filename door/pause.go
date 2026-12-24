@@ -59,8 +59,7 @@ func (d *Door) browserCookie() access.CookieConfig {
 // Cookies are the names of the cookies a Door sets, for the listener that
 // must refuse them unencrypted.
 func (d *Door) Cookies() []string {
-	b := d.browserCookie()
-	return []string{d.cookie.CookieName(), b.CookieName()}
+	return d.cookie.Names()
 }
 
 // browser is the known browser a request comes from, nil when this person

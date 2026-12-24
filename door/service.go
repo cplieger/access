@@ -21,30 +21,15 @@ import (
 	"github.com/cplieger/go/api"
 )
 
-// Service is a login service of one's own, such as Authentik, that people
-// sign in with (OpenID Connect). Its second factor and its ways back in are
-// its own affair. It says who somebody is, never what they may do: whoever
-// runs it can become anybody it knows, but nobody more.
-type Service struct {
-	Name     string // shown on the button
-	Issuer   string // its https address, as it calls itself
-	ClientID string
-	Secret   access.Secret
-	// Only: people who are no admin sign in with it and in no other way.
-	// Admins keep their own, for the day it is down.
-	Only bool
-	// NewPeople: whoever it knows gets an account, without any permission.
-	NewPeople bool
-	// Client is for the calls to it; nil is an ordinary one.
-	Client *http.Client
-}
-
-// service is the Service in use, found out about at its first use.
+// service is the login service in use, found out about at its first use. It
+// says who somebody is, never what they may do: whoever runs it can become
+// anybody it knows, but nobody more. Its second factor and its ways back in
+// are its own affair.
 type service struct {
-	Service
-	config   oidc.Config
-	mu       sync.Mutex
-	provider *oidc.Provider
+	LoginService // the secret as it is, not sealed
+	config       oidc.Config
+	mu           sync.Mutex
+	provider     *oidc.Provider
 }
 
 const (
@@ -54,30 +39,29 @@ const (
 	maxServiceValue = 4096 // bytes of one value a service sends back
 )
 
-// UseService sets the login service, or none with nil, until the settings
-// say something else. It asks the service nothing yet, so an app starts also
-// while it is down.
-func (d *Door) UseService(s *Service) error {
-	if s == nil {
-		d.service.Store(nil)
-		return nil
-	}
-	n, err := d.newService(s)
-	if err == nil {
-		d.service.Store(n)
-	}
-	return err
-}
-
-func (d *Door) newService(s *Service) (*service, error) {
+// newService is a login service to use. A sign-in begun with one is
+// finished by no other, also not by one with the same settings.
+func (d *Door) newService(s LoginService) (*service, error) {
 	if d.home == "" {
 		return nil, errors.New("door: a login service needs Options.Site, where it sends people back to")
 	}
-	n := &service{Service: *s, config: oidc.Config{
-		Name: s.Name, IssuerURL: s.Issuer, ClientID: s.ClientID, ClientSecret: s.Secret, RedirectURL: d.home + servicePath,
-		HTTPClient: s.Client, FlowSealer: d.flows, Now: d.now, Logger: d.log,
+	n := &service{LoginService: s, config: oidc.Config{
+		Name: s.Name, IssuerURL: s.Issuer, ClientID: s.ClientID, ClientSecret: access.NewSecret(s.Secret.Text()), RedirectURL: d.home + servicePath,
+		HTTPClient: d.outward, FlowSealer: access.NewEphemeralSealer(), Now: d.now, Logger: d.log,
 	}}
 	return n, n.config.Validate()
+}
+
+// inUse is the login service, or why there is none.
+func (d *Door) inUse() (*service, error) {
+	switch r := d.rules.Load(); {
+	case !r.Service.On:
+		return nil, api.Refuse(NoService, "")
+	case r.service == nil:
+		return nil, api.Refuse(ServiceDown, "")
+	default:
+		return r.service, nil
+	}
 }
 
 // ops asks the service how it works, once.
@@ -118,6 +102,7 @@ type SignInWays struct {
 	Service string `json:"service,omitempty"`
 	// Only admins sign in without it.
 	ServiceOnly bool `json:"service_only"`
+	PasswordMin int  `json:"password_min"` // The fewest characters of a new password.
 }
 
 // ServiceBegin begins a sign-in with the login service.
@@ -146,9 +131,10 @@ type (
 func (d *Door) ways(ctx context.Context, _ none) (SignInWays, error) {
 	var w SignInWays
 	_, w.Passkeys = d.site(ctx)
-	if s := d.service.Load(); s != nil {
+	if s := d.rules.Load().Service; s.On {
 		w.Service, w.ServiceOnly = s.Name, s.Only
 	}
+	w.PasswordMin = access.PasswordMinLength
 	return w, d.db.View(ctx, func(tx *bolttable.ReadTx) error {
 		none, err := noPeople(tx)
 		w.SetUp = !none
@@ -172,9 +158,9 @@ func (c cookies) send(ctx context.Context) error {
 }
 
 func (d *Door) serviceGo(ctx context.Context, req wiring.OIDCBegin) (ServiceGo, error) {
-	s := d.service.Load()
-	if s == nil {
-		return ServiceGo{}, api.Refuse(NoService, "")
+	s, err := d.inUse()
+	if err != nil {
+		return ServiceGo{}, err
 	}
 	ops, err := s.ops(ctx)
 	if err != nil {
@@ -264,7 +250,7 @@ func (d *Door) sessionOf(tx *bolttable.ReadTx, ctx context.Context, now time.Tim
 	if token == "" {
 		return numbered{}, api.Refuse(ServiceFailed, "Sign in first.")
 	}
-	id, e, found, err := findRow(tx, sessionsByHash, access.SessionHash(token).Reveal())
+	id, e, found, err := find(tx, sessionsByHash, []byte(access.SessionHash(token).Reveal()))
 	if err == nil && (!found || e.over(now)) {
 		err = api.Refuse(ServiceFailed, "The sign-in has ended meanwhile.")
 	}
@@ -285,15 +271,14 @@ func (d *Door) serviceLink(ctx context.Context, _ none) (ServiceGo, error) {
 
 func (d *Door) serviceUnlink(ctx context.Context, _ none) (api.None, error) {
 	return api.None{}, d.changeOwn(ctx, "service.unlinked", func(c *change, p *person) error {
-		theirs, err := under(c.tx.Read(), passkeysByPerson, number(c.id))
+		usable, err := d.usablePasskeys(c.tx.Read(), c.id)
 		if err != nil {
 			return err
 		}
 		if p.Service == (identity{}) {
 			return api.Refuse(NotLinked, "")
 		}
-		s := d.service.Load()
-		if p.Password == "" && len(theirs) == 0 || s != nil && s.Only && !p.Grant.Admin {
+		if p.Password == "" && usable == 0 || d.rules.Load().onlyService() && !p.Grant.Admin {
 			return api.Refuse(LastWayIn, "")
 		}
 		p.Service = identity{}
@@ -314,9 +299,9 @@ func (d *Door) serviceBack(ctx context.Context, in serviceReturn) (api.Redirect,
 }
 
 func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error) {
-	s := d.service.Load()
-	if s == nil {
-		return "", api.Refuse(NoService, "")
+	s, err := d.inUse()
+	if err != nil {
+		return "", err
 	}
 	ops, err := s.ops(ctx)
 	if err != nil {
@@ -348,8 +333,11 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 	}
 	_, err = d.arrive(ctx, "signed_in.service", SignIn{}, func(c *change) (*proof, error) {
 		pr := &proof{whole: true, service: true}
-		if claims.HasAuthTime && !claims.AuthTime.After(c.now) {
+		if claims.HasAuthTime {
 			pr.proved = claims.AuthTime
+			if pr.proved.After(c.now) { // its clock is a little ahead
+				pr.proved = c.now
+			}
 		}
 		if err := d.once(c, s, back.State); err != nil {
 			return nil, err
@@ -362,10 +350,13 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 		pr.id, pr.person = id, p
 		switch flow.Intent {
 		case wiring.OIDCInvite:
-			if found {
+			if err := d.joinByService(c, pr, onetime.Digest(flow.InviteHash), who); err != nil {
+				return nil, err
+			}
+			if found && id != pr.id { // their own, after a restore, is none
 				return nil, api.Refuse(IdentityTaken, "")
 			}
-			return pr, d.joinByService(tx, pr, onetime.Digest(flow.InviteHash), who, c.now)
+			return pr, nil
 		case wiring.OIDCStepUp:
 			now, err := d.sessionOf(tx, ctx, c.now)
 			if err != nil {
@@ -388,7 +379,8 @@ func (d *Door) serviceDone(ctx context.Context, in serviceReturn) (string, error
 	return flow.Redirect, err
 }
 
-func (d *Door) joinByService(tx *bolttable.ReadTx, pr *proof, digest onetime.Digest, who identity, now time.Time) error {
+func (d *Door) joinByService(c *change, pr *proof, digest onetime.Digest, who identity) error {
+	tx := c.tx.Read()
 	row, found, err := codes.Get(tx, digest[:])
 	if err != nil {
 		return err
@@ -401,7 +393,7 @@ func (d *Door) joinByService(tx *bolttable.ReadTx, pr *proof, digest onetime.Dig
 		}
 	}
 	if ok {
-		if _, _, p, ok, err = d.codeFor(tx, digest, p.Name, now); err != nil {
+		if _, _, p, ok, err = d.codeFor(tx, digest, p.Name, c.now); err != nil {
 			return err
 		}
 	}
@@ -411,8 +403,8 @@ func (d *Door) joinByService(tx *bolttable.ReadTx, pr *proof, digest onetime.Dig
 	pr.id, pr.person, pr.changed = row.Person, p, true
 	pr.Service, pr.Asleep = who, false
 	if row.Whole {
-		pr.dropPasskeys = true
 		pr.Authenticator, pr.Saved, pr.Password = "", nil, ""
+		return c.dropPasskeys(pr.id)
 	}
 	return nil
 }
@@ -437,7 +429,7 @@ func (c *change) newByService(d *Door, pr *proof, who identity, wanted string) e
 // once lets an answer of the service count a single time, and only while s
 // is still the service in use.
 func (d *Door) once(c *change, s *service, state string) error {
-	if d.service.Load() != s {
+	if d.rules.Load().service != s {
 		return api.Refuse(ServiceFailed, "The login service was changed meanwhile.")
 	}
 	err := spent.Insert(c.tx, []byte(access.HexSHA256("service "+state)), &ends{At: c.now.Add(time.Hour)})
@@ -448,7 +440,9 @@ func (d *Door) once(c *change, s *service, state string) error {
 }
 
 func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring.OIDCFlow, who identity) error { //nolint:gocritic // read once
-	return d.change(ctx, func(c *change) error {
+	var own *change
+	if err := d.change(ctx, func(c *change) error {
+		own = c
 		if err := d.once(c, s, state); err != nil {
 			return err
 		}
@@ -462,6 +456,9 @@ func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring
 		if c.standing, err = d.stand(c.tx.Read(), caller{session: now.number}, c.now); err != nil {
 			return err
 		}
+		if err := d.may(c.standing, rights.OwnSignIn, c.now); err != nil {
+			return err // it took longer than the proof lasts
+		}
 		return d.changeOwnIn(c, "service.linked", func(_ *change, p *person) error {
 			_, _, taken, err := find(c.tx.Read(), peopleByService, who.key()[0])
 			if err == nil && taken {
@@ -470,5 +467,8 @@ func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring
 			p.Service = who
 			return err
 		})
-	})
+	}); err != nil {
+		return err
+	}
+	return d.remember(ctx, own.id, &own.person, own.now)
 }

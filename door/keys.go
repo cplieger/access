@@ -125,7 +125,7 @@ func (d *Door) keysMake(ctx context.Context, in keyNew) (made APIKeyMade, err er
 		row := key{Person: c.id, Name: name, Hash: secret.Hash.Reveal(), Hint: secret.DisplayPrefix + "…" + secret.DisplaySuffix, Grant: g, Made: c.now}
 		switch {
 		case c.server && in.Body.Person == 0:
-			return field("person", "required")
+			return field("person", "missing")
 		case c.server:
 			row.Person = in.Body.Person
 		case in.Body.Person != 0 && in.Body.Person != c.id:

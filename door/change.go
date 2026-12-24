@@ -24,7 +24,7 @@ var (
 	NoPasskeys       = api.Code{Name: "passkeys_unavailable", Status: 409, About: "Passkeys work only under the app's own https name."}
 	NoPasskey        = api.Code{Name: "no_such_passkey", Status: 404, About: "You have no passkey with this number."}
 	LastSecondFactor = api.Code{Name: "last_second_factor", Status: 409, About: "It is the only second factor. Add another one first."}
-	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended. After ten wrong tries the account pauses, a minute at first and up to twelve hours, for the right password too; a one-time code always works."}
+	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended. After ten wrong tries the account pauses, for the right password too: a minute at first, then up to twelve hours each time, and after a hundred for good. A one-time code always works."}
 	Busy             = api.Code{Name: "busy", Status: 503, About: "Too many sign-ins at this moment. Try again."}
 	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{"permission": "string"}}
 	LastAdmin        = api.Code{Name: "last_admin", Status: 409, About: "After this no admin could sign in any more. Make another one first."}
@@ -36,7 +36,7 @@ var (
 	ServiceFailed    = api.Code{Name: "login_service_failed", Status: 403, About: "The sign-in with the login service did not come to an end. Begin again."}
 	NotKnown         = api.Code{Name: "not_known_here", Status: 403, About: "The login service knows you, this app does not. Ask for an account."}
 	IdentityTaken    = api.Code{Name: "identity_taken", Status: 409, About: "Somebody here signs in with this account of the login service already."}
-	AdminNeedsOwn    = api.Code{Name: "admin_needs_own_sign_in", Status: 409, About: "An admin must get in while the login service is down. Choose a password and a second factor first, then connect the account."}
+	AdminNeedsOwn    = api.Code{Name: "admin_needs_own_sign_in", Status: 409, About: "An admin must get in while the login service is down, so they need a password of their own first."}
 	NotLinked        = api.Code{Name: "not_linked", Status: 409, About: "Your account is not connected with the login service."}
 	LastWayIn        = api.Code{Name: "last_way_in", Status: 409, About: "It is the only way you sign in. Add a password or a passkey first."}
 	NoPerson         = api.Code{Name: "no_such_person", Status: 404, About: "No person has this number."}
@@ -103,6 +103,9 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 			case d.people == nil:
 			case e.Key != 0:
 				d.keys.Changed()
+			case e.What == "person.removed" || e.What == "everybody.woken": // with their keys
+				d.keys.Changed()
+				d.people.Changed()
 			case e.Person != 0:
 				d.people.Changed(fmt.Sprint(e.Person))
 			}
@@ -167,8 +170,7 @@ func (c *change) somebody(id int64) (person, error) {
 	return p, err
 }
 
-// signOut ends every session of a person, except one, and makes every code
-// for them worthless.
+// signOut ends every session of a person, except one.
 func (c *change) signOut(id, except int64) error {
 	open, err := under(c.tx.Read(), sessionsByPerson, number(id))
 	if err != nil {
@@ -187,6 +189,11 @@ func (c *change) signOut(id, except int64) error {
 		}
 		c.ends(s, e.over(c.now))
 	}
+	return nil
+}
+
+// dropCodes makes every code for a person worthless.
+func (c *change) dropCodes(id int64) error {
 	old, err := under(c.tx.Read(), codesByPerson, number(id))
 	for _, digest := range old {
 		if err == nil {
