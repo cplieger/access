@@ -38,6 +38,7 @@ people.add       POST   /api/people            server ann mia k-grave
 people.save      PUT    /api/people/1          server ann mia k-grave
 people.remove    DELETE /api/people/1          server ann mia k-grave
 people.code      POST   /api/people/1/code     server ann k-grave
+people.unpause     POST   /api/people/1/unpause     server ann k-grave
 keys.list        GET    /api/keys              server ann k-grave
 keys.make        POST   /api/keys              server ann k-grave
 keys.withdraw    DELETE /api/keys/1            server ann k-grave
@@ -104,7 +105,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 		listed[name] = true
 		send := func(v visitor) *answer {
 			var body any
-			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
+			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end people.unpause session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
 				body = obj{"nonsense": true} // let in, it is refused for that
 			}
 			return w.call(v, method, path, body, "If-Match", `"1"`)

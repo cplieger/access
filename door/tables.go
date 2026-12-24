@@ -43,7 +43,9 @@ type person struct {
 	// Saved is the digest of the recovery code they keep.
 	Saved []byte `json:"saved,omitempty"`
 	// Handle names them to a passkey; it never changes and says nothing.
-	Handle   []byte    `json:"handle"`
+	Handle []byte `json:"handle"`
+	// Browsers goes up when the browsers known for them are forgotten.
+	Browsers int       `json:"browsers,omitempty"`
 	MadeBy   maker     `json:"made_by"`
 	Made     time.Time `json:"made"`
 	Revision int       `json:"revision"`
@@ -96,6 +98,8 @@ type code struct {
 	Person int64 `json:"person"`
 	// Whole: it replaces the second factor too, not only the password.
 	Whole bool `json:"whole,omitempty"`
+	// Tries counts the second factors typed beside it.
+	Tries int `json:"tries,omitempty"`
 	// Doing is the permission its maker used; it must still allow it when
 	// the code is typed.
 	Doing  string    `json:"doing"`
@@ -122,6 +126,7 @@ var (
 	entries  = table[uint64, entry](kept, 'l', "log", bolttable.Uint64Key{})
 	passkeys = table[int64, passkey](kept, 'w', "passkeys", bolttable.Int64Key{})
 	spent    = table[[]byte, ends](passing, 'x', "spent", bolttable.BytesKey{}) // passkey answers already used
+	counts   = table[[]byte, count](passing, 'n', "counts", bolttable.BytesKey{})
 	sessions = table[int64, session](passing, 's', "sessions", bolttable.Int64Key{})
 	codes    = table[[]byte, code](passing, 'c', "codes", bolttable.BytesKey{})
 

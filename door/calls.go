@@ -94,6 +94,7 @@ func (d *Door) Calls() []api.Call {
 		row("people.save", "PUT", "/api/people/{id}", rights.PeopleManage, "Changes what a person may do, their shown name, and whether they get in.", api.Do(d.peopleSave), with(NoPerson)...),
 		row("people.remove", "DELETE", "/api/people/{id}", rights.PeopleManage, "Removes a person with their sessions and keys.", api.Do(d.peopleRemove), with(NoPerson)...),
 		row("people.code", "POST", "/api/people/{id}/code", rights.PeopleRecover, "Makes a one-time code for somebody who lost their password, or their second factor too.", api.Do(d.peopleCode), with(NoPerson)...),
+		row("people.unpause", "POST", "/api/people/{id}/unpause", rights.PeopleRecover, "Ends the pause after wrong passwords for somebody.", api.Do(d.peopleWake), with(NoPerson)...),
 		row("keys.list", "GET", "/api/keys", rights.KeysManage, "Lists everybody's keys.", api.Do(d.keysList)),
 		row("keys.make", "POST", "/api/keys", rights.KeysMake, "Makes a key of your own and answers its secret, once.", api.Do(d.keysMake), with(NoPerson, NameTaken)...),
 		row("keys.withdraw", "DELETE", "/api/keys/{id}", rights.KeysManage, "Withdraws anybody's key and every key that came from it.", api.Do(d.keysWithdraw), with(NoKey, NoPerson)...),

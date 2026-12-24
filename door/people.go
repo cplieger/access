@@ -205,6 +205,7 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 			return refused(err, "holds")
 		}
 		if in.Body.Off && !p.Off {
+			p.Browsers++
 			if err := c.signOut(in.ID, 0); err != nil {
 				return err
 			}
@@ -242,7 +243,7 @@ func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error)
 				return err
 			}
 		}
-		if err := c.dropPasskeys(in.ID); err != nil {
+		if err := errors.Join(c.dropPasskeys(in.ID), c.endPauses(in.ID)); err != nil {
 			return err
 		}
 		if _, err := people.Delete(c.tx, in.ID); err != nil {

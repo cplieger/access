@@ -126,6 +126,11 @@ func (d *Door) codeFor(tx *bolttable.ReadTx, digest onetime.Digest, name string,
 }
 
 func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Digest, in SignIn) (Arrival, error) {
+	if in.SecondFactor != "" {
+		if err := d.tryCode(ctx, digest); err != nil {
+			return Arrival{}, err
+		}
+	}
 	var hash access.Hash
 	if in.NewPassword != "" {
 		var err error
@@ -157,25 +162,21 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 }
 
 func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Arrival, error) {
-	var stored string
-	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		_, p, _, err := find(tx, peopleByName, []byte(name))
-		stored = p.Password
-		return err
-	})
-	if err != nil {
-		return Arrival{}, err
-	}
-	hash := d.nobody
-	if stored != "" {
-		hash = access.NewHash(stored)
-	}
 	permit, err := d.hasher.ReserveAnonymous(ctx)
 	if errors.Is(err, access.ErrHashBusy) {
 		return Arrival{}, busy()
 	}
 	if err != nil {
 		return Arrival{}, err
+	}
+	defer permit.Release()
+	stored, key, err := d.try(ctx, name)
+	if err != nil {
+		return Arrival{}, err
+	}
+	hash := d.nobody
+	if stored != "" {
+		hash = access.NewHash(stored)
 	}
 	right, _, err := permit.Verify(in.Password, hash)
 	if err != nil {
@@ -184,7 +185,7 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 	if !right || stored == "" {
 		return Arrival{}, api.Refuse(WrongSignIn, "")
 	}
-	return d.arrive(ctx, "signed_in.password", in, func(c *change) (*proof, error) {
+	a, err := d.arrive(ctx, "signed_in.password", in, func(c *change) (*proof, error) {
 		id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
 		if err != nil {
 			return nil, err
@@ -197,6 +198,10 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 		}
 		return &proof{id: id, person: p}, nil
 	})
+	if err == nil && !a.In {
+		err = d.takeBack(ctx, key)
+	}
+	return a, err
 }
 
 // proof is a person as far as a sign-in has proved and changed them.
@@ -231,8 +236,15 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if len(pr.needed) > 0 {
 			return errStill
 		}
+		if err := c.arrived(d, api.Request(ctx), pr.id, &pr.person); err != nil {
+			return err
+		}
 		if pr.changed {
 			pr.Revision++
+			pr.Browsers++
+			if err := c.endPauses(pr.id); err != nil {
+				return err
+			}
 			if err := c.signOut(pr.id, 0); err != nil { // a one-time code goes with it
 				return err
 			}
@@ -263,6 +275,9 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		return Arrival{Needed: pr.needed, Enrolment: pr.Enrolment}, nil
 	}
 	if err != nil {
+		return Arrival{}, err
+	}
+	if err := d.remember(ctx, pr.id, &pr.person, d.now()); err != nil {
 		return Arrival{}, err
 	}
 	return Arrival{In: true, Needed: []Need{}, RecoveryCode: pr.RecoveryCode}, api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second)))

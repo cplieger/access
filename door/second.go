@@ -194,6 +194,7 @@ func (d *Door) changeOwn(ctx context.Context, what string, fn func(*change, *per
 			return err
 		}
 		p.Revision++
+		p.Browsers++
 		if err := people.Put(c.tx, c.id, &p); err != nil {
 			return err
 		}

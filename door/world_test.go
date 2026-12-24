@@ -99,6 +99,7 @@ func (w *world) later(d time.Duration) {
 // visitor is who sends a request.
 type visitor struct {
 	key, cookie string
+	browser     string // the cookie of a known browser
 	server      bool
 	plain       bool // unencrypted, from the home network
 }
@@ -111,8 +112,8 @@ type answer struct {
 	Fields []struct{ Path, Code string }
 	Detail map[string]any
 	door.Arrival
-	raw    []byte
-	cookie string
+	raw             []byte
+	cookie, browser string
 }
 
 // elsewhere is call by a browser that opened the app under another address.
@@ -143,6 +144,9 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 	if v.cookie != "" {
 		r.AddCookie(&http.Cookie{Name: "__Host-trial", Value: v.cookie})
 	}
+	if v.browser != "" {
+		r.AddCookie(&http.Cookie{Name: "__Host-trial_device", Value: v.browser})
+	}
 	for i := 0; i+1 < len(headers); i += 2 {
 		r.Header.Add(headers[i], headers[i+1])
 	}
@@ -162,8 +166,11 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 		}
 	}
 	for _, c := range rec.Result().Cookies() {
-		if c.Name == "__Host-trial" {
+		switch c.Name {
+		case "__Host-trial":
 			a.cookie = c.Value
+		case "__Host-trial_device":
+			a.browser = c.Value
 		}
 	}
 	if a.status == http.StatusInternalServerError {

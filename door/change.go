@@ -22,7 +22,7 @@ var (
 	NoPasskeys       = api.Code{Name: "passkeys_unavailable", Status: 409, About: "Passkeys work only under the app's own https name."}
 	NoPasskey        = api.Code{Name: "no_such_passkey", Status: 404, About: "You have no passkey with this number."}
 	LastSecondFactor = api.Code{Name: "last_second_factor", Status: 409, About: "It is the only second factor. Add another one first."}
-	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended."}
+	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended. After ten wrong tries the account pauses, a minute at first and up to twelve hours, for the right password too; a one-time code always works."}
 	Busy             = api.Code{Name: "busy", Status: 503, About: "Too many sign-ins at this moment. Try again."}
 	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{"permission": "string"}}
 	LastAdmin        = api.Code{Name: "last_admin", Status: 409, About: "After this no admin could sign in any more. Make another one first."}
