@@ -281,3 +281,22 @@ func TestEveryFieldCodeIsNamed(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+// A passkey being made belongs to one person as they are: neither somebody
+// in the same state nor the same person after a change can finish it.
+func TestAPasskeyBeingMadeIsOnePersonsAndOfNow(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, _ := w.add(ann, "bob")
+	tim, _ := w.add(ann, "tim")
+	bob, tim = w.again(bob, "bob"), w.again(tim, "tim")
+	begin := func(v visitor) obj {
+		var ask door.PasskeyAsk
+		w.call(v, "POST", "/api/me/passkeys/begin", nil).ok(&ask)
+		return obj{"ticket": ask.Ticket, "response": string(accesstest.NewPasskeyDevice(t).Register([]byte(ask.Options)))}
+	}
+	bobs := begin(bob)
+	w.call(tim, "POST", "/api/me/passkeys", bobs).no("enrolment_over")
+	w.call(bob, "PUT", "/api/me/password", obj{"password": password("bob")}).ok(nil)
+	w.call(w.again(bob, "bob"), "POST", "/api/me/passkeys", bobs).no("enrolment_over")
+}
