@@ -152,8 +152,7 @@ func TestUseInsideAConnection(t *testing.T) {
 	w.endsWatch(ann, func() {
 		for range 3 {
 			w.later(29 * time.Minute)
-			w.typed <- struct{}{}
-			<-w.started
+			w.types()
 			if err := door.Tidy(w.d); err != nil {
 				t.Error(err)
 			}
@@ -163,6 +162,23 @@ func TestUseInsideAConnection(t *testing.T) {
 		if err := door.Tidy(w.d); err != nil {
 			t.Error(err)
 		}
+	})
+}
+
+func TestAKeyIsUsedInsideAConnection(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	k, _ := w.key(ann, "k", words("titles.read"), nil)
+	w.typing = true
+	w.endsWatch(k, func() {
+		w.later(20 * time.Minute)
+		w.types()
+		var l api.List[door.APIKey]
+		w.call(server, "GET", "/api/keys", nil).ok(&l)
+		if used := l.Items[0].Used; used == nil || !used.Equal(w.now()) {
+			t.Errorf("last used %v, now is %v", used, w.now())
+		}
+		w.call(server, "DELETE", "/api/keys/"+itoa(l.Items[0].ID), nil).ok(nil)
 	})
 }
 

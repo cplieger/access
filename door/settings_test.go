@@ -133,9 +133,10 @@ func TestLeavingANamedNetwork(t *testing.T) {
 	w.from = "192.168.1.7"
 	w.later(time.Minute)
 	w.call(ann, "POST", "/api/me/alive", nil).ok(nil)
+	w.later(10 * time.Minute)
 	w.from = ""
 	w.endsWatch(ann, func() {
-		w.later(29 * time.Minute)
+		w.later(19 * time.Minute)
 		if err := door.Tidy(w.d); err != nil {
 			t.Error(err)
 		}

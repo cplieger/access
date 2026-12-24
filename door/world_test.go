@@ -51,6 +51,7 @@ type world struct {
 	apps    map[string][]byte // the authenticator app of each person
 	saved   map[string]string // the recovery code each person keeps
 	grown   bool              // titles.edit is grave in this version of the app
+	checks  string            // the permission titles.list asks for once more, with Check
 }
 
 type none struct{}
@@ -79,7 +80,13 @@ func (w *world) open() {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	ok := func(ctx contextT, _ none) (api.None, error) { w.asker = door.PersonOf(ctx); return api.None{}, nil }
+	ok := func(ctx contextT, _ none) (api.None, error) {
+		w.asker = door.PersonOf(ctx)
+		if w.checks != "" {
+			return api.None{}, w.d.Check(ctx, w.checks)
+		}
+		return api.None{}, nil
+	}
 	calls := append(d.Calls(),
 		api.Call{Name: "titles.list", Method: "GET", Path: "/api/titles", Needs: "titles.read", About: "x", Handle: api.Do(ok)},
 		api.Call{Name: "titles.wipe", Method: "DELETE", Path: "/api/titles", Needs: "titles.wipe", About: "x", Handle: api.Do(ok)},

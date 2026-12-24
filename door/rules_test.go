@@ -198,6 +198,9 @@ func TestSensitiveChangesAskOnceInTenMinutes(t *testing.T) {
 		t.Errorf("fresh until %v without a second sign-in", me.FreshUntil)
 	}
 	w.call(ann, "GET", "/api/keys", nil).ok(nil)
+	w.checks = "keys.manage"
+	w.call(ann, "GET", "/api/titles", nil).no("fresh_sign_in_needed") // the app asked for it by itself
+	w.checks = ""
 	w.call(ann, "DELETE", "/api/titles", nil).ok(nil) // grave, not fresh
 	ann = w.again(ann, "ann")
 	until := w.now().Add(10 * time.Minute)
@@ -477,6 +480,21 @@ func TestOpenConnectionsEnd(t *testing.T) {
 		k, id := w.key(ann, "k", words("titles.read"), nil)
 		w.endsWatch(k, func() { w.call(ann, "DELETE", "/api/keys/"+itoa(id), nil).ok(nil) })
 	})
+}
+
+// types makes the open connection count as use.
+func (w *world) types() {
+	w.t.Helper()
+	select {
+	case w.typed <- struct{}{}:
+	case <-time.After(5 * time.Second):
+		w.t.Fatal("the connection has ended")
+	}
+	select {
+	case <-w.started:
+	case <-time.After(5 * time.Second):
+		w.t.Fatal("the connection was not heard")
+	}
 }
 
 func (w *world) endsWatch(v visitor, stop func()) {
