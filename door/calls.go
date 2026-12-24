@@ -74,7 +74,7 @@ func (d *Door) Calls() []api.Call {
 		return api.Call{Name: name, Method: method, Path: path, Needs: needs, About: about, Codes: codes, Handle: h}
 	}
 	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
-	return []api.Call{
+	calls := []api.Call{
 		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, WrongSecond, WrongPasskey, NoPasskeys, EnrolmentOver, Busy, TooStrongForHTTP),
 		row("session.passkey", "POST", "/api/sign-in/passkey", api.Public, "Begins a sign-in with a passkey: answers what the browser needs.", api.Do(d.passkeyAsk), NoPasskeys),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
@@ -107,6 +107,17 @@ func (d *Door) Calls() []api.Call {
 		row("keys.withdraw", "DELETE", "/api/keys/{id}", rights.KeysManage, "Withdraws anybody's key and every key that came from it.", api.Do(d.keysWithdraw), with(NoKey, NoPerson)...),
 		row("log.list", "GET", "/api/log", rights.LogRead, "Reads the security log, newest first.", api.Do(d.logList)),
 	}
+	if d.people != nil {
+		for i := range calls {
+			switch calls[i].Name {
+			case "people.list", "people.get":
+				calls[i].Shows = []string{"people"}
+			case "keys.list":
+				calls[i].Shows = []string{"keys"}
+			}
+		}
+	}
+	return calls
 }
 
 func (d *Door) me(ctx context.Context, _ none) (out Me, err error) {

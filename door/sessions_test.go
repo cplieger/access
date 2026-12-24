@@ -1,11 +1,17 @@
 package door_test
 
 import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access/door"
+	"github.com/cplieger/go/api"
 )
 
 func (w *world) sessions(v visitor) []door.Session {
@@ -148,4 +154,60 @@ func TestUseInsideAConnection(t *testing.T) {
 			t.Error(err)
 		}
 	})
+}
+
+// An open page hears that people and keys changed, if it may read them.
+func TestOpenPagesHearOfPeopleAndKeys(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	all, _ := w.key(ann, "all", words("people.read"), words("keys.manage"))
+	some, _ := w.key(ann, "some", words("titles.read"), nil)
+	srv := httptest.NewServer(w.bare)
+	t.Cleanup(srv.Close)
+	listen := func(v visitor) *bufio.Scanner {
+		ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+		t.Cleanup(stop)
+		r, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/changes", nil)
+		r.Header.Set("Authorization", "Bearer "+v.key)
+		res, err := srv.Client().Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		lines := bufio.NewScanner(res.Body)
+		for lines.Scan() && !strings.Contains(lines.Text(), "ready") {
+		}
+		return lines
+	}
+	hears := func(lines *bufio.Scanner, what string) bool {
+		for lines.Scan() {
+			if strings.Contains(lines.Text(), what) {
+				return true
+			}
+		}
+		return false
+	}
+	may, mayNot := listen(all), listen(some)
+	w.add(ann, "bob")
+	w.key(ann, "new", words("titles.read"), nil)
+	if !hears(may, `"people"`) || !hears(may, `"keys"`) {
+		t.Error("nobody told the page")
+	}
+	w.call(ann, "DELETE", "/api/keys/"+itoa(w.keyID(ann, "some")), nil).ok(nil) // ends its stream
+	if hears(mayNot, `"people"`) {
+		t.Error("told somebody who may not read people")
+	}
+}
+
+func (w *world) keyID(v visitor, name string) int64 {
+	w.t.Helper()
+	var l api.List[door.Key]
+	w.call(v, "GET", "/api/keys", nil).ok(&l)
+	for _, k := range l.Items {
+		if k.Name == name {
+			return k.ID
+		}
+	}
+	w.t.Fatalf("no key %s", name)
+	return 0
 }

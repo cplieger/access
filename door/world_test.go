@@ -61,8 +61,9 @@ func newWorld(t *testing.T) *world {
 func (w *world) open() {
 	w.t.Helper()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	changes := api.NewChanges("1.0")
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
+		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles."},
@@ -92,7 +93,7 @@ func (w *world) open() {
 			<-ctx.Done()
 			return api.None{}, ctx.Err()
 		})})
-	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Guard: d.Guard, GuardCodes: door.GuardCodes(), Log: quiet})
+	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Changes: changes, Guard: d.Guard, GuardCodes: door.GuardCodes(), Log: quiet})
 	if err != nil {
 		w.t.Fatal(err)
 	}

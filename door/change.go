@@ -39,10 +39,11 @@ var (
 // what is stored at that moment.
 type change struct {
 	*standing
-	tx   *bolttable.Tx
-	now  time.Time
-	age  bool    // over ran out of time; nobody did it
-	over []int64 // sessions, keys and people whose connections end after the save
+	tx    *bolttable.Tx
+	now   time.Time
+	age   bool    // over ran out of time; nobody did it
+	noted []entry // written to the log in this save
+	over  []int64 // sessions, keys and people whose connections end after the save
 }
 
 // save is the one way a call changes something: it reads the caller anew,
@@ -88,6 +89,15 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 	})
 	if err == nil || errors.Is(err, bolttable.ErrCommitUnknown) { // unknown: it may stand
 		d.live.end(c.over)
+		for _, e := range c.noted {
+			switch {
+			case d.people == nil:
+			case e.Key != 0:
+				d.keys.Changed()
+			case e.Person != 0:
+				d.people.Changed(fmt.Sprint(e.Person))
+			}
+		}
 		if d.ended != nil && !c.age && len(c.over) > 0 {
 			d.ended(c.over)
 		}
@@ -127,6 +137,7 @@ func (c *change) note(what string, e entry) error {
 			return err
 		}
 	}
+	c.noted = append(c.noted, e)
 	return entries.Insert(c.tx, id, &e)
 }
 

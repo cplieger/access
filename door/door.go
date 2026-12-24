@@ -63,6 +63,9 @@ type Options struct {
 	// were signed out, withdrawn, removed or may do something else now, by
 	// their numbers. What only ran out of time is left out. It must be quick.
 	Ended func(numbers []int64)
+	// Changes, when set, tells open pages that people or keys changed: the
+	// kinds people and keys.
+	Changes *api.Changes
 	// Now is the clock, for tests.
 	Now func() time.Time
 }
@@ -80,9 +83,11 @@ type Door struct {
 	prefix string // of every key
 	log    *slog.Logger
 	ended  func([]int64)
-	now    func() time.Time
-	live   live
-	begun  begun
+	// people and keys are the kinds of change, nil without Options.Changes.
+	people, keys *api.Kind
+	now          func() time.Time
+	live         live
+	begun        begun
 	// passkeys is nil when there are none.
 	passkeys *wiring.PasskeyOps
 	ctx      context.Context
@@ -105,6 +110,9 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	}
 	if d.now == nil {
 		d.now = time.Now
+	}
+	if o.Changes != nil {
+		d.people, d.keys = o.Changes.Kind("people", rights.PeopleRead), o.Changes.Kind("keys", rights.KeysManage)
 	}
 	if o.App == "" {
 		return nil, errors.New("door: Options.App is empty")
