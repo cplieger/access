@@ -217,7 +217,9 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 			return refused(err, "holds", in.Body.Holds...)
 		}
 		if in.Body.Off && !p.Off {
-			p.Browsers++
+			if err := c.forgetBrowsers(in.ID, &p); err != nil {
+				return err
+			}
 			if err := c.signOut(in.ID, 0); err != nil {
 				return err
 			}

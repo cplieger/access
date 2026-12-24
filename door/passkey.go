@@ -355,8 +355,8 @@ func (d *Door) passkeyRemove(ctx context.Context, in passkeyRef) (api.None, erro
 		if err != nil {
 			return err
 		}
-		if len(all) == 1 && p.Authenticator == "" {
-			return api.Refuse(LastSecondFactor, "")
+		if _, _, err := d.sealer.OpenAtRest(secretPurpose(c.id), p.Authenticator); err != nil && len(all) == 1 {
+			return api.Refuse(LastSecondFactor, "") // no app, or one whose secret cannot be read
 		}
 		_, err = passkeys.Delete(c.tx, in.ID)
 		return err

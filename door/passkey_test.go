@@ -77,10 +77,12 @@ func TestJoiningWithAPasskey(t *testing.T) {
 	ann, _ := w.first()
 	var made door.CodeMade
 	w.call(ann, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
-	b := obj{"name": "bob", "password": made.Code, "new_password": password("bob")}
+	b := obj{"name": "bob", "password": made.Code}
 	e := w.step(b).ok(nil).Enrolment
 	d := accesstest.NewPasskeyDevice(t)
 	b["new_second_factor"] = obj{"ticket": e.Passkey.Ticket, "response": string(d.Register([]byte(e.Passkey.Options)))}
+	needs(t, w.step(b), door.NeedNewPassword) // the passkey just made is not lost over that
+	b["new_password"] = password("bob")
 	a := w.step(b).ok(nil)
 	if !a.In || a.RecoveryCode == "" {
 		t.Fatalf("after the passkey: %s", a.raw)

@@ -18,13 +18,13 @@ var NoSession = api.Code{Name: "no_session", Status: 409, About: "A key is not s
 // Me is the caller: a person, a key of theirs, or a command on the server.
 type Me struct {
 	// The person; left out for the server.
-	Person int64    `json:"person,omitempty"`
-	Key    int64    `json:"key,omitempty"` // The key, when one was sent.
-	Name   string   `json:"name"`
-	Shown  string   `json:"shown"`
+	Person int64  `json:"person,omitempty"`
+	Key    int64  `json:"key,omitempty"` // The key, when one was sent.
+	Name   string `json:"name"`
+	Shown  string `json:"shown"`
 	// A key never is, whoever it belongs to.
-	Admin  bool     `json:"admin"`
-	Holds  []string `json:"holds"` // What the caller may do now, by name.
+	Admin bool     `json:"admin"`
+	Holds []string `json:"holds"` // What the caller may do now, by name.
 	// They have an authenticator app.
 	SecondFactor bool `json:"second_factor"`
 	// Until then a sign-in is fresh; null

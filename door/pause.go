@@ -97,14 +97,14 @@ func (d *Door) remember(ctx context.Context, id int64, p *person, now time.Time)
 
 // try counts a sign-in with a password before it is looked at. It answers
 // the stored password of the account, "" when there is none or it waits. A
-// name nobody has costs the same. The key is for takeBack.
-func (d *Door) try(ctx context.Context, name string) (stored string, key []byte, err error) {
+// name nobody has costs the same, and so does a pause.
+func (d *Door) try(ctx context.Context, name string) (stored string, this tried, err error) {
 	err = d.change(ctx, func(c *change) error {
 		id, p, found, err := find(c.tx.Read(), peopleByName, []byte(name))
 		if err != nil {
 			return err
 		}
-		key = number(id) // 0 for all names nobody has
+		key := number(id) // 0 for all names nobody has
 		if found {
 			key = append(key, d.browser(api.Request(ctx), id, &p, c.now)...)
 		}
@@ -113,7 +113,11 @@ func (d *Door) try(ctx context.Context, name string) (stored string, key []byte,
 			return err
 		}
 		if found && n.waits(c.now) {
-			return nil
+			key, found = number(0), false
+			if n, _, err = counts.Get(c.tx.Read(), key); err != nil {
+				return err
+			}
+			p.Password = ""
 		}
 		stored = p.Password
 		n.add(c.now)
@@ -122,24 +126,52 @@ func (d *Door) try(ctx context.Context, name string) (stored string, key []byte,
 				return err
 			}
 		}
+		this = tried{key, n.Until}
 		return counts.Put(c.tx, key, &n)
 	})
-	return stored, key, err
+	return stored, this, err
+}
+
+// tried is one counted try: whose count, and the pause it began.
+type tried struct {
+	key   []byte
+	until time.Time
 }
 
 // takeBack uncounts a try in which nothing was wrong: the password was
 // right, and only something more is needed. Otherwise the first half of a
 // sign-in after a pause would begin the next one.
-func (d *Door) takeBack(ctx context.Context, key []byte) error {
+func (d *Door) takeBack(ctx context.Context, this tried) error {
 	return d.change(ctx, func(c *change) error {
-		n, found, err := counts.Get(c.tx.Read(), key)
+		n, found, err := counts.Get(c.tx.Read(), this.key)
 		if err != nil || !found {
 			return err
 		}
 		n.Tries--
-		n.Until = time.Time{} // no pause ran, or the try had not been looked at
-		return counts.Put(c.tx, key, &n)
+		if n.Until.Equal(this.until) { // not a pause a wrong try began meanwhile
+			n.Until = time.Time{}
+		}
+		return counts.Put(c.tx, this.key, &n)
 	})
+}
+
+// takeBackCode is takeBack for a second factor beside a one-time code.
+func (d *Door) takeBackCode(ctx context.Context, digest onetime.Digest) error {
+	return d.change(ctx, func(c *change) error {
+		row, found, err := codes.Get(c.tx.Read(), digest[:])
+		if err != nil || !found || row.Tries == 0 {
+			return err
+		}
+		row.Tries--
+		return codes.Put(c.tx, digest[:], &row)
+	})
+}
+
+// forgetBrowsers makes every browser known for p unknown, and ends every
+// pause.
+func (c *change) forgetBrowsers(id int64, p *person) error {
+	p.Browsers++
+	return c.endPauses(id)
 }
 
 // arrived sets the count of this browser back.

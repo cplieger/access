@@ -138,7 +138,7 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 			return Arrival{}, err
 		}
 	}
-	return d.arrive(ctx, "signed_in.code", in, func(c *change) (*proof, error) {
+	a, err := d.arrive(ctx, "signed_in.code", in, func(c *change) (*proof, error) {
 		row, id, p, ok, err := d.codeFor(c.tx.Read(), digest, name, c.now)
 		if err != nil {
 			return nil, err
@@ -159,6 +159,10 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 		pr.Password = hash.Reveal()
 		return pr, nil
 	})
+	if err == nil && !a.In && in.SecondFactor != "" {
+		err = d.takeBackCode(ctx, digest)
+	}
+	return a, err
 }
 
 func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Arrival, error) {
@@ -170,7 +174,7 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 		return Arrival{}, err
 	}
 	defer permit.Release()
-	stored, key, err := d.try(ctx, name)
+	stored, this, err := d.try(ctx, name)
 	if err != nil {
 		return Arrival{}, err
 	}
@@ -199,7 +203,7 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 		return &proof{id: id, person: p}, nil
 	})
 	if err == nil && !a.In {
-		err = d.takeBack(ctx, key)
+		err = d.takeBack(ctx, this)
 	}
 	return a, err
 }
@@ -241,8 +245,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		}
 		if pr.changed {
 			pr.Revision++
-			pr.Browsers++
-			if err := c.endPauses(pr.id); err != nil {
+			if err := c.forgetBrowsers(pr.id, &pr.person); err != nil {
 				return err
 			}
 			if err := c.signOut(pr.id, 0); err != nil { // a one-time code goes with it
@@ -269,7 +272,11 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if err := sessions.Insert(c.tx, newID(), &session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Seen: c.now, Again: again}); err != nil {
 			return err
 		}
-		return c.note(how, entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
+		if err := c.note(how, entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
+			return err
+		}
+		// They go out only with a good answer, so also only after the save.
+		return errors.Join(d.remember(ctx, pr.id, &pr.person, c.now), api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second))))
 	})
 	if errors.Is(err, errStill) {
 		return Arrival{Needed: pr.needed, Enrolment: pr.Enrolment}, nil
@@ -277,10 +284,7 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 	if err != nil {
 		return Arrival{}, err
 	}
-	if err := d.remember(ctx, pr.id, &pr.person, d.now()); err != nil {
-		return Arrival{}, err
-	}
-	return Arrival{In: true, Needed: []Need{}, RecoveryCode: pr.RecoveryCode}, api.SetCookie(ctx, d.cookie.Cookie(token.Reveal(), int(sessionWhole/time.Second)))
+	return Arrival{In: true, Needed: []Need{}, RecoveryCode: pr.RecoveryCode}, nil
 }
 
 func busy() error {

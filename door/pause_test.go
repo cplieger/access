@@ -162,6 +162,23 @@ func TestACodeEndsEveryPause(t *testing.T) {
 	}
 }
 
+// Right steps of an unfinished sign-in do not use a code up.
+func TestRightStepsDoNotUseACodeUp(t *testing.T) {
+	w := newWorld(t)
+	_, id := w.first()
+	var made door.CodeMade
+	w.call(server, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
+	b := obj{"name": "ann", "password": made.Code, "second_factor": w.saved["ann"]}
+	for range 15 {
+		needs(t, w.step(b), door.NeedNewPassword, door.NeedNewSecondFactor)
+	}
+	b["new_password"] = password("ann")
+	b["new_second_factor"] = w.enrol("ann", w.step(b).Enrolment)
+	if !w.step(b).ok(nil).In {
+		t.Error("not in")
+	}
+}
+
 func TestNamesNobodyHasNeverSaySo(t *testing.T) {
 	w := newWorld(t)
 	w.first()

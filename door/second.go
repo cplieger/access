@@ -80,6 +80,9 @@ func (d *Door) second(ctx context.Context, c *change, pr *proof, in SignIn) erro
 			return nil
 		}
 	}
+	if in.NewSecondFactor != nil && len(pr.needed) > 0 {
+		return nil // it works once: looked at when the rest is there
+	}
 	switch in := in.NewSecondFactor; {
 	case in == nil:
 		e, err := d.enrol(pr.id, pr.Name, c.now)
@@ -194,7 +197,9 @@ func (d *Door) changeOwn(ctx context.Context, what string, fn func(*change, *per
 			return err
 		}
 		p.Revision++
-		p.Browsers++
+		if err := c.forgetBrowsers(c.id, &p); err != nil {
+			return err
+		}
 		if err := people.Put(c.tx, c.id, &p); err != nil {
 			return err
 		}
