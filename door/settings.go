@@ -39,7 +39,7 @@ type LoginService struct {
 	Name     string          `json:"name" max:"64"` // Shown on the button.
 	Issuer   string          `json:"issuer" max:"512" form:"address"`
 	ClientID string          `json:"client_id" max:"256"`
-	Secret   settings.Secret `json:"secret" for:"issuer"`
+	Secret   settings.Secret `json:"secret,omitempty" for:"issuer"`
 	// People who are no admin sign in with it and in no other way.
 	Only bool `json:"only"`
 	// Whoever it knows gets an account, without any permission.
@@ -194,7 +194,11 @@ func (d *Door) rulesRead(ctx context.Context, _ none) (SignInRulesRead, error) {
 // mayRules refuses a change of the login service to whoever is no admin.
 func mayRules(s *standing, old, next *SignInRules) error {
 	a, b := old.Service, next.Service
-	same := b.Secret.Value == nil && !b.Secret.Clear || a.Secret.Text() == b.Secret.Text() && a.Secret.Text() != ""
+	had := a.Secret.Text()
+	same := b.Secret.Text() == had && !b.Secret.Clear // inside the save, and when there is none
+	if b.Secret.Value == nil && b.Secret.Set && !b.Secret.Clear {
+		same = true // sent back as it was read
+	}
 	a.Secret, b.Secret = settings.Secret{}, settings.Secret{}
 	if same && a == b {
 		return nil
