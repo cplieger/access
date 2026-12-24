@@ -173,8 +173,10 @@ func lineageByUser(records []access.KeyAttribution, f UserFilter) map[int64][]in
 // name is a *UsernameError before any store call, a taken one ErrUsernameTaken.
 // A key acts on RoleUser only (admin_target) and enables only with its current
 // secret (key_retiring); enabling an owner needs its break-glass path. A role
-// change ends the sessions, a disable the keys and their tokens too; a rename
-// keeps every credential. A user left usable loses any Dormant temporary password.
+// change ends the sessions, a disable the keys and their tokens too, and
+// either one on an account above RoleUser every live invite no key issued; a
+// rename keeps every credential. A user left usable loses any Dormant temporary
+// password.
 func (s *Service) UpdateUser(ctx context.Context, p access.Principal, userID int64, ch UserChange) (*access.User, error) { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -226,6 +228,7 @@ type userUpdate struct {
 	user                      *access.User
 	sessions                  []string
 	keys                      []int64
+	invites                   []Event // the EventInviteRevoked of each invite withdrawn
 	roleChanged, enabledMoved bool
 	renamed                   bool
 	approved                  bool // the enable approved a waiting registration
@@ -312,6 +315,7 @@ func (s *Service) authorizeOwned(ctx context.Context, d *Decision) error {
 // break-glass path is refused as a promotion is.
 func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *userAdmin, target *access.User, ch UserChange, res *userUpdate) error { //nolint:gocritic // hugeParam: the operation's one Rules value
 	res.user = target.Clone()
+	was := target.Role
 	if !setChanged(target, ch, res) {
 		return nil
 	}
@@ -327,6 +331,12 @@ func (s *Service) applyUserChange(ctx context.Context, tx Tx, r opRules, ua *use
 	disabled := res.enabledMoved && !target.Enabled
 	if err := revokeForChange(ctx, tx, target.ID, disabled, res); err != nil {
 		return err
+	}
+	if res.roleChanged || disabled {
+		var err error
+		if res.invites, err = s.withdrawInvites(ctx, tx, was, eventActor(ua.actor)); err != nil {
+			return err
+		}
 	}
 	if !res.enabledMoved || ua.key == nil {
 		return nil
@@ -389,8 +399,8 @@ func revokeForChange(ctx context.Context, tx Tx, userID int64, disabled bool, re
 
 // addUserUpdate adds an UpdateUser's entries: the rename, the role change
 // with the new role, then the disable with its sessions and one
-// EventKeyRevoked per key, or the re-enable. A role change alone carries the
-// sessions it revoked.
+// EventKeyRevoked per key, or the re-enable, then the invites it withdrew. A
+// role change alone carries the sessions it revoked.
 func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res *userUpdate) {
 	at := s.now()
 	disabled := res.enabledMoved && !res.user.Enabled
@@ -413,16 +423,18 @@ func (s *Service) addUserUpdate(j *journal, userID int64, actor EventActor, res 
 	case res.enabledMoved:
 		j.add(Event{Kind: EventUserEnabled, At: at, UserID: userID, Actor: actor})
 	}
+	j.add(res.invites...)
 }
 
 // DeleteUser deletes a user (the Policy decides self-deletion) with every
-// session, passkey, key, attribution record and token of theirs, and every
-// token their keys issued, in one Update, for an admin principal or a
-// ManageUsersScope key. The Policy (OpDeleteUser) answers before existence:
-// a refusal is ErrPolicyRefused whether or not userID exists, and an
-// allowed call on a missing user is ErrNotFound. A key deletes RoleUser
-// targets only (admin_target). EventUserDeleted names the deleted
-// sessions; one EventKeyRevoked per key follows.
+// session, passkey, key, attribution record and token of theirs, every token
+// their keys issued and, for an account above RoleUser, every live invite no
+// key issued (withdrawInvites), in one Update, for an admin principal or a
+// ManageUsersScope key. The Policy (OpDeleteUser) answers before existence: a
+// refusal is ErrPolicyRefused whether or not userID exists, and an allowed
+// call on a missing user is ErrNotFound. A key deletes RoleUser targets only
+// (admin_target). EventUserDeleted names the deleted sessions; one
+// EventKeyRevoked per key and withdrawInvites' events follow.
 func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int64) error { //nolint:gocritic // hugeParam: callers pass the Principal Authenticate returned
 	r, err := s.beginOver(p.Secure)
 	if err != nil {
@@ -456,7 +468,9 @@ func (s *Service) DeleteUser(ctx context.Context, p access.Principal, userID int
 		actor := eventActor(As(p))
 		j.add(Event{Kind: EventUserDeleted, At: s.now(), UserID: userID, SessionIDs: sessions, Actor: actor})
 		s.addKeysRevoked(j, userID, keys, actor)
-		return nil
+		withdrawn, inviteErr := s.withdrawInvites(ctx, tx, target.Role, actor)
+		j.add(withdrawn...)
+		return inviteErr
 	})
 	if err == nil {
 		s.pending.dropUser(userID)

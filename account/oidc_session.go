@@ -206,8 +206,6 @@ func (s *Service) stepUpSyncIn(ctx context.Context, tx Tx, j *journal, p *Provis
 		return nil
 	}
 	synced, err := s.syncRoleTo(ctx, tx, u, p.role(*claims), stepped)
-	if synced != nil {
-		j.add(*synced)
-	}
+	j.add(synced...)
 	return err
 }

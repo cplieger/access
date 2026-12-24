@@ -67,8 +67,8 @@ type syncPath func(t *testing.T, raw string) (f *oidcFixture, alice *access.User
 // path that signs a linked account in: a sign-in, the admin link's recovery
 // sign-in and a step-up, the only single sign-on renewal. A claim absent, null,
 // of another shape (OpenID Connect Core 1.0 section 5.1) or without the admin
-// value demotes a linked admin; the admin value keeps the role and every
-// session.
+// value demotes a linked admin, whose demotion withdraws the open admin
+// invite; the admin value keeps the role, every session and the invite.
 func TestRoleSyncOnEveryPath(t *testing.T) {
 	t.Parallel()
 	paths := map[string]syncPath{
@@ -92,12 +92,16 @@ func TestRoleSyncOnEveryPath(t *testing.T) {
 			t.Run(pathName+"/"+tc.name, func(t *testing.T) {
 				t.Parallel()
 				f, alice, phone, signed := path(t, tc.raw)
+				invite := storeInvite(t, f.mem, access.RoleAdmin, nil)
 				mark := len(f.events.all())
 				sess := signed()
 				if got := storedUser(t, f.mem, alice.ID).Role; got != tc.want {
 					t.Errorf("alice's role = %s, want %s", got, tc.want)
 				}
 				demoted := tc.want != access.RoleAdmin
+				if usable := inviteUsable(t, f.mem, invite); usable == demoted {
+					t.Errorf("the open admin invite is usable: %t, want %t", usable, !demoted)
+				}
 				want := []string{sess.ID}
 				if !demoted {
 					want = append(want, phone.ID)

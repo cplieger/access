@@ -101,10 +101,12 @@ func (j *journal) cacheActor(ctx context.Context, tx Tx, a Actor) error { //noli
 	return nil
 }
 
-// add records ev as an entry of this run, stamped now with its class and
-// the change's address.
-func (j *journal) add(ev Event) { //nolint:gocritic // hugeParam: each event is built for this one call
-	j.record(ev, classOf(ev.Kind), "", j.s.stamp())
+// add records each of evs as an entry of this run, stamped now with its
+// class and the change's address.
+func (j *journal) add(evs ...Event) {
+	for i := range evs {
+		j.record(evs[i], classOf(evs[i].Kind), "", j.s.stamp())
+	}
 }
 
 // addDetail is add with a library detail (a LogDetail constant).

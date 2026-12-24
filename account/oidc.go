@@ -247,7 +247,7 @@ func (s *Service) notAdmitted(j *journal, userID int64, actor EventActor) {
 // signInResult is what one run of a sign-in's Update decided besides the
 // user it signs in.
 type signInResult struct {
-	sync        *Event // EventRoleSynced
+	sync        []Event // syncRoleTo's
 	pending     pendingLink
 	created     bool
 	multiFactor bool // Rules.proves under the Rules of the Update
@@ -274,9 +274,7 @@ func (s *Service) oidcSignIn(ctx context.Context, r opRules, c Client, claims wi
 			if res.created {
 				announceCreated(j, u, sess)
 			}
-			if res.sync != nil {
-				j.add(*res.sync)
-			}
+			j.add(res.sync...)
 		},
 	})
 	switch {
@@ -350,7 +348,7 @@ func (s *Service) provisionNamedIn(ctx context.Context, tx Tx, claims *wiring.OI
 
 // syncRoleIn re-applies Rules.Provisioning's role mapping to u inside tx
 // when SyncRole applies to u, before the sign-in's own session is stored,
-// keeping syncRoleTo's event in res.
+// keeping syncRoleTo's events in res.
 func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.User, claims wiring.OIDCClaims, res *signInResult) error { //nolint:gocritic // hugeParam: the operation's one Rules value and claims
 	if !r.Provisioning.syncs(u) {
 		return nil
@@ -361,12 +359,14 @@ func (s *Service) syncRoleIn(ctx context.Context, tx Tx, r opRules, u *access.Us
 }
 
 // syncRoleTo writes role to u inside tx when it differs, deleting every
-// session of u but except, and answers EventRoleSynced naming them; nil
-// when u already holds role.
-func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) (*Event, error) {
+// session of u but except, and answers EventRoleSynced naming them, then the
+// invites withdrawInvites took back from a u above RoleUser; none when u
+// already holds role.
+func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role access.Role, except string) ([]Event, error) {
 	if role == u.Role {
 		return nil, nil
 	}
+	was := u.Role
 	u.Role, u.UpdatedAt = role, s.now()
 	if err := tx.UpdateUser(ctx, u); err != nil {
 		return nil, err
@@ -376,7 +376,11 @@ func (s *Service) syncRoleTo(ctx context.Context, tx Tx, u *access.User, role ac
 		return nil, err
 	}
 	slices.Sort(ended)
-	return &Event{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}, nil
+	withdrawn, err := s.withdrawInvites(ctx, tx, was, EventActor{})
+	if err != nil {
+		return nil, err
+	}
+	return append([]Event{{Kind: EventRoleSynced, At: s.now(), UserID: u.ID, Role: role, SessionIDs: ended}}, withdrawn...), nil
 }
 
 // provisionName is the username provisioning gives claims, and false when
