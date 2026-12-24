@@ -9,7 +9,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/access/totp"
-	"github.com/cplieger/go/core/sealed"
 )
 
 // What the parts promise together: found by the two readers of the whole.
@@ -45,11 +44,7 @@ func TestOnlyTheServiceHoldsWhenItCannotBeUsed(t *testing.T) {
 	ann, _ := w.first()
 	w.add(ann, "bob")
 	w.idp("somebody", only, accesstest.IdPOptions{})
-	if err := w.d.Close(); err != nil {
-		t.Fatal(err)
-	}
-	w.sealer = sealed.NewEphemeral()
-	w.open()
+	w.otherKey()
 	for range 12 { // nothing is wrong with it, so it begins no pause
 		w.step(obj{"name": "bob", "password": password("bob")}).no("use_login_service")
 	}
@@ -344,4 +339,14 @@ func TestAReloadWhileAddingAnotherApp(t *testing.T) {
 	if first.Secret != second.Secret {
 		t.Error("the same browser got another secret")
 	}
+}
+
+// A page made for one person sends nothing as another who signed in in the
+// next tab: package api compares, with the number the Guard gives.
+func TestACallMeantForSomebodyElse(t *testing.T) {
+	w := newWorld(t)
+	ann, id := w.first()
+	bob, _ := w.add(ann, "bob", "titles.read")
+	w.call(ann, "GET", "/api/titles", nil, "Api-Caller", "person:"+itoa(id)).ok(nil)
+	w.call(bob, "GET", "/api/titles", nil, "Api-Caller", "person:"+itoa(id)).no("other_caller")
 }

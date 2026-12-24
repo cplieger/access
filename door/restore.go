@@ -2,17 +2,24 @@ package door
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/bolttable/v2/copies"
 	"github.com/cplieger/go/api"
+	"github.com/cplieger/go/core/sealed"
 )
 
-func storeOptions(log *slog.Logger) bolttable.Options {
-	return bolttable.Options{Name: "accounts", Logger: log, Restored: func(_ context.Context, tx *bolttable.Tx) error { return Restored(tx) }}
+func storeOptions(key *sealed.Sealer, log *slog.Logger) bolttable.Options {
+	return bolttable.Options{
+		Name: "accounts", Logger: log, Key: bolttable.Key{ID: key.ID(), Has: key.Has},
+		Restored: func(_ context.Context, tx *bolttable.Tx) error { return restored(tx, key) },
+		Copied:   func(_ context.Context, tx *bolttable.Tx) error { return copied(tx, key) },
+	}
 }
 
 // Store is the accounts file for the app's copies (copies.Set.Stores). It is
@@ -24,12 +31,13 @@ func (d *Door) Store() copies.Store {
 
 // RestoreFile puts the accounts of a copy, the file at from, in the place of
 // the accounts at path, while the app is stopped. Everybody in them sleeps.
-func RestoreFile(ctx context.Context, path, from string, log *slog.Logger) error {
-	_, err := bolttable.Restore(ctx, path, from, schema, storeOptions(log))
+// It needs no old key: key is the one this app has now.
+func RestoreFile(ctx context.Context, path, from string, key *sealed.Sealer, log *slog.Logger) error {
+	_, err := bolttable.Restore(ctx, path, from, schema, storeOptions(key, log))
 	return err
 }
 
-// Restored prepares an accounts file that was brought back from a copy, or
+// restored prepares an accounts file that was brought back from a copy, or
 // from before an update, before it becomes the live one. Every session, code
 // and pause goes, and every person and key sleeps: otherwise a key withdrawn
 // since, or a password changed because it was stolen, would work again and
@@ -38,7 +46,7 @@ func RestoreFile(ctx context.Context, path, from string, log *slog.Logger) error
 // A one-time code made on the server wakes its person, and that person wakes
 // the others, one by one or all together. The login service is switched off
 // until an admin switches it on again.
-func Restored(tx *bolttable.Tx) error {
+func restored(tx *bolttable.Tx, now *sealed.Sealer) error {
 	return errors.Join(
 		empty(tx, sessions), empty(tx, codes), empty(tx, counts), empty(tx, spent),
 		each(tx, people, func(p *person) { p.Asleep = true; p.Revision++; p.Browsers++ }),
@@ -46,7 +54,33 @@ func Restored(tx *bolttable.Tx) error {
 		// A login service that was given up since must not be trusted again,
 		// nor let new people in.
 		signInRules.Rewrite(tx, func(v *SignInRules) error { v.Service.On = false; return nil }),
+		eachSecret(tx, func(p sealed.Purpose, value string) (string, error) {
+			if text, open := strings.CutPrefix(value, openMark); open {
+				b, err := base64.StdEncoding.DecodeString(text)
+				if err != nil {
+					return "", err
+				}
+				return now.Seal(p, b)
+			}
+			return value, nil // from before an update, of this key
+		}),
 	)
+}
+
+// openMark stands in front of a secret that lies open in a copy. A copy must
+// not need the old key file, because a new machine has none. No sealed value begins like it, and the live file holds none.
+const openMark = "open:"
+
+// copied opens the stored secrets in a copy. One that this key does not open
+// stays as it is, and stays demanded.
+func copied(tx *bolttable.Tx, key *sealed.Sealer) error {
+	return eachSecret(tx, func(p sealed.Purpose, value string) (string, error) {
+		b, err := key.Open(p, value)
+		if errors.Is(err, sealed.ErrInvalid) {
+			return value, nil
+		}
+		return openMark + base64.StdEncoding.EncodeToString(b), err // a secret is bytes, not text
+	})
 }
 
 func empty[K, V any](tx *bolttable.Tx, t *bolttable.Table[K, V]) error {

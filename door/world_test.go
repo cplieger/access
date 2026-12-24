@@ -369,3 +369,20 @@ func (s *syncBuffer) String() string {
 	defer s.mu.Unlock()
 	return s.b.String()
 }
+
+// otherKey starts the app with another key file, the old one being lost.
+func (w *world) otherKey() {
+	w.t.Helper()
+	if err := w.d.Close(); err != nil {
+		w.t.Fatal(err)
+	}
+	w.sealer = sealed.NewEphemeral()
+	if d, err := door.Open(w.t.Context(), door.Options{Path: w.path, App: "trial", Sealer: w.sealer}); err == nil {
+		_ = d.Close()
+		w.t.Fatal("the app started with a key its accounts do not belong to")
+	}
+	if err := door.LostKey(w.t.Context(), w.path, w.sealer, nil); err != nil {
+		w.t.Fatal(err)
+	}
+	w.open()
+}

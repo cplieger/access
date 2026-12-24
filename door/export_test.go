@@ -8,7 +8,7 @@ import (
 
 // Restore does to the open file what a restore does to the new one.
 func Restore(d *Door) error {
-	return d.db.Update(context.Background(), func(tx *bolttable.Tx) error { return Restored(tx) })
+	return d.db.Update(context.Background(), func(tx *bolttable.Tx) error { return restored(tx, d.sealer) })
 }
 
 // Tidy is what runs every minute.

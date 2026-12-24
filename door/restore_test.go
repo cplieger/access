@@ -1,12 +1,15 @@
 package door_test
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/bolttable/v2/copies"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // After a restore nothing old works, until the server lets one person in
@@ -117,7 +120,7 @@ func TestAccountsComeBackOnTheServerOnly(t *testing.T) {
 	if err := w.d.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := door.RestoreFile(t.Context(), w.path, filepath.Join(set.Path(made.Name), "accounts.db"), nil); err != nil {
+	if err := door.RestoreFile(t.Context(), w.path, filepath.Join(set.Path(made.Name), "accounts.db"), w.sealer, nil); err != nil {
 		t.Fatal(err)
 	}
 	w.open()
@@ -127,4 +130,38 @@ func TestAccountsComeBackOnTheServerOnly(t *testing.T) {
 	w.call(server, "GET", "/api/people/"+itoa(bobID), nil).no("no_such_person")
 	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
 	w.signIn(visitor{}, "ann", password("ann"), "").no("wrong_sign_in")
+}
+
+// A dead machine takes its key file along. A copy brings the accounts to a
+// new one all the same, second factor and login service included.
+func TestACopyNeedsNoOldKey(t *testing.T) {
+	w := newWorld(t)
+	_, id := w.first()
+	w.idp("eve", newPeople, accesstest.IdPOptions{})
+	set := copies.Set{App: "trial", Version: "1", Folder: t.TempDir(), Stores: []copies.Store{w.d.Store()}}
+	made, err := set.Make(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	live, err := os.ReadFile(w.path)
+	if err != nil || bytes.Contains(live, []byte("open:")) {
+		t.Errorf("the live file holds a secret open, or %v", err)
+	}
+	w.sealer = sealed.NewEphemeral()
+	w.path = filepath.Join(t.TempDir(), "accounts.db")
+	if err := door.RestoreFile(t.Context(), w.path, filepath.Join(set.Path(made.Name), "accounts.db"), w.sealer, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(w.path); err != nil || bytes.Contains(b, []byte("open:")) {
+		t.Errorf("the restored file holds a secret open, or %v", err)
+	}
+	w.open()
+	var code door.CodeMade
+	w.call(server, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&code)
+	w.signIn(visitor{}, "ann", code.Code, password("ann")).ok(nil) // with the app she had
+	w.setRules(server, func(r *door.SignInRules) { r.Service.On = true }).ok(nil)
+	w.through(visitor{}, service, obj{}).arrives("/")
 }

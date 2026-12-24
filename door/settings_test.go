@@ -169,11 +169,7 @@ func TestSecretsInTheFileAndANewKey(t *testing.T) {
 
 	// With a key that opens nothing, the app starts, and an admin gets in
 	// through a code.
-	if err := w.d.Close(); err != nil {
-		t.Fatal(err)
-	}
-	w.sealer = sealed.NewEphemeral()
-	w.open()
+	w.otherKey()
 	w.call(visitor{}, "POST", service, obj{}).no("login_service_down")
 }
 

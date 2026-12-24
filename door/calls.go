@@ -66,7 +66,9 @@ type logPage struct{ api.Page }
 
 // GuardCodes are the refusals Guard has beside api's own. Every call that is
 // not public can get them: api.Config's GuardCodes.
-func GuardCodes() []api.Code { return []api.Code{NotSetUp, TwoCredentials, TooStrongForHTTP} }
+func GuardCodes() []api.Code {
+	return []api.Code{NotSetUp, TwoCredentials, TooStrongForHTTP}
+}
 
 // FieldCodes are the words door has for a faulty field, beside api's own,
 // with what each means: for api.Config's FieldCodes.

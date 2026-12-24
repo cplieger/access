@@ -153,7 +153,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if d.nobody, err = d.hasher.Hash(ctx, rand.Text()); err != nil {
 		return nil, err
 	}
-	d.db, err = bolttable.Open(ctx, o.Path, schema, storeOptions(d.log))
+	d.db, err = bolttable.Open(ctx, o.Path, schema, storeOptions(d.sealer, d.log))
 	if err != nil {
 		return nil, fmt.Errorf("door: the accounts file: %w", err)
 	}

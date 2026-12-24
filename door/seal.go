@@ -61,19 +61,9 @@ func openUntil(s *sealed.Sealer, p sealed.Purpose, value string, now time.Time) 
 	return b[8:], nil
 }
 
-// reseal opens every stored secret with both and seals it with fresh. One that opens with neither stays as it is: a second factor
-// stays demanded, and its person needs a one-time code.
-func reseal(tx *bolttable.Tx, both, fresh *sealed.Sealer) error {
-	again := func(p sealed.Purpose, value string) (string, error) {
-		b, err := both.Open(p, value)
-		if errors.Is(err, sealed.ErrInvalid) {
-			return value, nil
-		}
-		if err != nil {
-			return "", err
-		}
-		return fresh.Seal(p, b)
-	}
+// eachSecret changes every stored secret: those of authenticator apps and of
+// the login service.
+func eachSecret(tx *bolttable.Tx, change func(p sealed.Purpose, value string) (string, error)) error {
 	all := map[int64]*person{}
 	if err := people.Scan(tx.Read(), bolttable.Range{}, func(id int64, p *person) (bool, error) {
 		if p.Authenticator != "" {
@@ -85,7 +75,7 @@ func reseal(tx *bolttable.Tx, both, fresh *sealed.Sealer) error {
 	}
 	for id, p := range all {
 		var err error
-		if p.Authenticator, err = again(secretPurpose(id), p.Authenticator); err != nil {
+		if p.Authenticator, err = change(secretPurpose(id), p.Authenticator); err != nil {
 			return err
 		}
 		if err := people.Put(tx, id, p); err != nil {
@@ -97,24 +87,45 @@ func reseal(tx *bolttable.Tx, both, fresh *sealed.Sealer) error {
 		if text == "" {
 			return nil
 		}
-		text, err := again(servicePurpose, text)
+		text, err := change(servicePurpose, text)
 		v.Service.Secret = settings.NewSecret(text)
 		return err
 	})
 }
 
 // ChangeKey seals every stored secret of the accounts file at path anew,
-// while the app is stopped: the accounts' part of sealed.KeyFile.Change.
-// Known browsers are forgotten with the old key.
-func ChangeKey(ctx context.Context, path string, both, fresh *sealed.Sealer, log *slog.Logger) (err error) {
-	db, err := bolttable.Open(ctx, path, schema, storeOptions(log))
-	if err != nil {
-		return err
-	}
-	defer func() {
-		ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-		defer stop()
-		err = errors.Join(err, db.Close(ctx))
-	}()
-	return db.Update(ctx, func(tx *bolttable.Tx) error { return reseal(tx, both, fresh) })
+// while the app is stopped: the accounts' part of sealed.KeyFile.Change. The
+// file is written anew and those from before an update are removed, so nothing
+// sealed with the old key is left; copies need none. Known browsers are
+// forgotten with the old key.
+func ChangeKey(ctx context.Context, path string, both, fresh *sealed.Sealer, log *slog.Logger) error {
+	o := storeOptions(fresh, log)
+	o.Key.Has = both.Has
+	return rekey(ctx, path, both, fresh, o)
+}
+
+// LostKey takes the accounts at path into use with another key, when the old
+// key file is lost and there is no copy to bring back. What was sealed with
+// it stays unreadable: a second factor stays demanded, so each person with an
+// authenticator app needs a one-time code that replaces it, and the login
+// service needs its secret again.
+func LostKey(ctx context.Context, path string, key *sealed.Sealer, log *slog.Logger) error {
+	o := storeOptions(key, log)
+	o.Key.Has = func(string) bool { return true }
+	return rekey(ctx, path, key, key, o)
+}
+
+func rekey(ctx context.Context, path string, from, to *sealed.Sealer, o bolttable.Options) error {
+	return bolttable.Rewrite(ctx, path, schema, o, func(_ context.Context, tx *bolttable.Tx) error {
+		return eachSecret(tx, func(p sealed.Purpose, value string) (string, error) {
+			b, err := from.Open(p, value)
+			if errors.Is(err, sealed.ErrInvalid) {
+				return value, nil
+			}
+			if err != nil {
+				return "", err
+			}
+			return to.Seal(p, b)
+		})
+	})
 }

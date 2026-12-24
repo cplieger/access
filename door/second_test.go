@@ -10,7 +10,6 @@ import (
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/access/totp"
-	"github.com/cplieger/go/core/sealed"
 )
 
 func (w *world) step(b obj) *answer {
@@ -158,11 +157,7 @@ func TestChangingOnesOwnSecondFactor(t *testing.T) {
 func TestAnUnreadableSecretStaysDemanded(t *testing.T) {
 	w := newWorld(t)
 	_, id := w.first()
-	if err := w.d.Close(); err != nil {
-		t.Fatal(err)
-	}
-	w.sealer = sealed.NewEphemeral()
-	w.open()
+	w.otherKey()
 	b := obj{"name": "ann", "password": password("ann")}
 	needs(t, w.step(b), door.NeedSecondFactor)
 	b["second_factor"] = w.code("ann")
@@ -184,11 +179,7 @@ func TestAnUnreadableAppIsNoWayIn(t *testing.T) {
 	ann, _ := w.first()
 	d := accesstest.NewPasskeyDevice(t)
 	_, k := w.addPasskey(ann, "ann", d)
-	if err := w.d.Close(); err != nil {
-		t.Fatal(err)
-	}
-	w.sealer = sealed.NewEphemeral()
-	w.open()
+	w.otherKey()
 	v := visitor{cookie: w.step(obj{"passkey": w.touch(d)}).ok(nil).cookie}
 	v.cookie = w.call(v, "POST", "/api/sign-in", obj{"passkey": w.touch(d)}).ok(nil).cookie
 	w.call(v, "DELETE", "/api/me/passkeys/"+itoa(k.ID), nil).no("last_way_in")
