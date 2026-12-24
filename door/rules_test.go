@@ -1,0 +1,445 @@
+package door_test
+
+import (
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access/door"
+	"github.com/cplieger/go/api"
+)
+
+func (w *world) holds(v visitor) []string {
+	w.t.Helper()
+	var me door.Me
+	w.call(v, "GET", "/api/me", nil).ok(&me)
+	return me.Holds
+}
+
+func (w *world) log() []string {
+	w.t.Helper()
+	var l api.List[door.LogLine]
+	w.call(server, "GET", "/api/log?limit=200", nil).ok(&l)
+	var out []string
+	for _, e := range l.Items {
+		out = append(out, e.What)
+	}
+	return out
+}
+
+func TestAFreshAppAnswersNothingButTheFirstStart(t *testing.T) {
+	w := newWorld(t)
+	w.call(visitor{}, "GET", "/api/titles", nil).no("not_set_up")
+	w.call(visitor{key: "trial_00"}, "POST", "/api/people/first", obj{"name": "eve"}).no("not_set_up")
+	w.signIn(visitor{}, "ann", "anything at all, long", "").no("wrong_sign_in")
+
+	ann, _ := w.first()
+	if !slices.Contains(w.holds(ann), "titles.wipe") {
+		t.Error("the first person is no admin")
+	}
+	w.call(server, "POST", "/api/people/first", obj{"name": "eve"}).no("already_set_up")
+	w.call(ann, "POST", "/api/people/first", obj{"name": "eve"}).no("already_set_up")
+}
+
+func TestAccountsSurviveARestart(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	k, _ := w.key(ann, "k", words("titles.read"), nil)
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.open()
+	w.call(ann, "GET", "/api/titles", nil).ok(nil)
+	w.call(k, "GET", "/api/titles", nil).ok(nil)
+	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
+}
+
+func TestACodeWorksOnceForItsPersonAndADay(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	var made door.CodeMade
+	add := func(name string) string {
+		w.call(ann, "POST", "/api/people", obj{"name": name}).ok(&made)
+		return made.Code
+	}
+	code := add("bob")
+	w.signIn(visitor{}, "ann", code, "somebody else's new password").no("wrong_sign_in")
+	var a door.Arrival
+	w.signIn(visitor{}, "bob", code, "").ok(&a)
+	if a.In || !slices.Equal(a.Needed, []door.Need{door.NeedNewPassword}) {
+		t.Fatalf("a code alone: %+v", a)
+	}
+	w.signIn(visitor{}, "bob", code, "short").no("new_password:too_short")
+	w.signIn(visitor{}, "bob", strings.ToLower(strings.ReplaceAll(code, "-", " ")), password("bob")).ok(nil)
+	w.signIn(visitor{}, "bob", code, password("eve")).no("wrong_sign_in")
+
+	code = add("tim")
+	w.call(server, "POST", "/api/people/"+itoa(made.Person)+"/code", nil).ok(nil)
+	w.signIn(visitor{}, "tim", code, password("tim")).no("wrong_sign_in") // the newer one counts
+
+	code = add("tom")
+	w.later(24 * time.Hour)
+	w.signIn(visitor{}, "tom", code, password("tom")).no("wrong_sign_in")
+}
+
+// A code is worth nothing once its maker could not make it any more.
+func TestACodeDiesWithItsMakersRights(t *testing.T) {
+	for name, stop := range map[string]func(w *world, ann visitor, mia, key, bob int64){
+		"maker switched off": func(w *world, ann visitor, mia, _, _ int64) {
+			w.save(ann, mia, func(p *personEdit) { p.Off = true }).ok(nil)
+		},
+		"maker removed": func(w *world, ann visitor, mia, _, _ int64) {
+			w.call(ann, "DELETE", "/api/people/"+itoa(mia), nil).ok(nil)
+		},
+		"maker lost the right": func(w *world, ann visitor, mia, _, _ int64) {
+			w.save(ann, mia, func(p *personEdit) { p.Holds = []string{"titles.read"} }).ok(nil)
+		},
+		"key withdrawn": func(w *world, ann visitor, _, key, _ int64) {
+			w.call(ann, "DELETE", "/api/keys/"+itoa(key), nil).ok(nil)
+		},
+		"key ended": func(w *world, _ visitor, _, _, _ int64) { w.later(time.Hour) },
+		"person became stronger": func(w *world, ann visitor, _, _, bob int64) {
+			w.save(ann, bob, func(p *personEdit) { p.Admin = true }).ok(nil)
+		},
+		"person switched off": func(w *world, ann visitor, _, _, bob int64) {
+			w.save(ann, bob, func(p *personEdit) { p.Off = true }).ok(nil)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ann, _ := w.first()
+			mia, miaID := w.add(ann, "mia", "people.manage", "keys.make", "titles.read")
+			k, keyID := w.key(mia, "k", words("titles.read"), words("people.manage"), "ends", w.now().Add(time.Hour))
+			var made door.CodeMade
+			w.call(k, "POST", "/api/people", obj{"name": "bob", "holds": words("titles.read")}).ok(&made)
+			stop(w, ann, miaID, keyID, made.Person)
+			w.signIn(visitor{}, "bob", made.Code, password("bob")).no("wrong_sign_in")
+		})
+	}
+}
+
+func TestSignInRefusals(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, id := w.add(ann, "bob", "titles.read")
+	w.signIn(visitor{}, "bob", password("ann"), "").no("wrong_sign_in")
+	w.signIn(visitor{}, "nobody", password("bob"), "").no("wrong_sign_in")
+	w.signIn(visitor{}, "bob", password("bob"), "another new password").no("new_password:not_wanted")
+	w.signIn(visitor{}, "BOB", password("bob"), "").ok(nil)
+	w.signIn(visitor{plain: true}, "bob", password("bob"), "").no("key_too_strong_for_http")
+	w.call(ann, "POST", "/api/people", obj{"name": "Bob"}).no("name_taken")
+	w.call(ann, "POST", "/api/people", obj{"name": "tom"}).ok(nil)
+	w.signIn(visitor{}, "tom", "a password nobody chose", "").no("wrong_sign_in") // not joined
+
+	w.save(ann, id, func(p *personEdit) { p.Off = true }).ok(nil)
+	w.signIn(visitor{}, "bob", password("bob"), "").no("wrong_sign_in")
+	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed")
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
+	w.signIn(visitor{}, "bob", made.Code, password("bob")).no("wrong_sign_in")
+	w.save(ann, id, func(p *personEdit) { p.Off = false }).ok(nil)
+	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed") // the old session stays ended
+	w.signIn(visitor{}, "bob", password("bob"), "").ok(nil)
+}
+
+func TestSessionsEnd(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	old := ann
+	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+	w.call(old, "GET", "/api/me", nil).no("sign_in_needed") // signing in again replaced it
+
+	w.later(29 * time.Minute)
+	w.call(ann, "GET", "/api/me", nil).ok(nil)
+	w.later(29 * time.Minute)
+	w.call(ann, "GET", "/api/me", nil).ok(nil)
+	w.later(30 * time.Minute)
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
+
+	ann.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie
+	for range 7*48 - 1 { // used without a break, it still ends after a week
+		w.later(29 * time.Minute)
+		w.call(ann, "GET", "/api/me", nil).ok(nil)
+	}
+	for range 13 {
+		w.later(29 * time.Minute)
+		if w.call(ann, "GET", "/api/me", nil).status != http.StatusOK {
+			return
+		}
+	}
+	t.Error("a session lived longer than a week")
+}
+
+func TestAFreshSignInOpensFreshCallsForTenMinutes(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.later(10*time.Minute - time.Second)
+	w.call(ann, "GET", "/api/keys", nil).ok(nil)
+	w.later(time.Second)
+	w.call(ann, "GET", "/api/keys", nil).no("fresh_sign_in_needed")
+	w.call(ann, "DELETE", "/api/titles", nil).ok(nil) // grave, not fresh
+	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+	w.call(ann, "GET", "/api/keys", nil).ok(nil)
+}
+
+func TestChangingOnesPasswordEndsTheOtherSessionsAndCodes(t *testing.T) {
+	w := newWorld(t)
+	ann, id := w.first()
+	other := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
+	w.call(ann, "PUT", "/api/me/password", obj{"password": "ann"}).no("password:too_short")
+	w.call(ann, "PUT", "/api/me/password", obj{"password": password("somebody new")}).ok(nil)
+	w.call(ann, "GET", "/api/me", nil).ok(nil)
+	w.call(other, "GET", "/api/me", nil).no("sign_in_needed")
+	w.signIn(visitor{}, "ann", made.Code, password("eve")).no("wrong_sign_in")
+	w.signIn(visitor{}, "ann", password("ann"), "").no("wrong_sign_in")
+	w.signIn(visitor{}, "ann", password("somebody new"), "").ok(nil)
+}
+
+// Over the calls: nobody gives what they lack, nor touches somebody stronger.
+// Package rights tries every combination; this shows that the calls ask it.
+func TestTheCallsKeepToTheRights(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	mia, miaID := w.add(ann, "mia", "people.manage", "people.recover", "keys.make", "keys.manage", "titles.read")
+	_, bobID := w.add(ann, "bob", "titles.edit")
+	_, timID := w.add(ann, "tim", "titles.read")
+
+	w.call(mia, "POST", "/api/people", obj{"name": "eve", "holds": words("titles.edit")}).no("more_than_you_hold")
+	w.call(mia, "POST", "/api/people", obj{"name": "eve", "holds": words("people.manage")}).no("more_than_you_hold")
+	w.call(mia, "POST", "/api/people", obj{"name": "eve", "admin": true}).no("more_than_you_hold")
+	w.call(ann, "POST", "/api/people", obj{"name": "eve", "holds": words("titles.gone")}).no("holds:unknown_permission")
+	for _, id := range []int64{annID, bobID, miaID} {
+		w.save(mia, id, func(p *personEdit) { p.Holds, p.Admin = []string{}, false }).no("more_than_you_hold")
+		w.call(mia, "DELETE", "/api/people/"+itoa(id), nil).no("more_than_you_hold")
+		w.call(mia, "POST", "/api/people/"+itoa(id)+"/code", nil).no("more_than_you_hold")
+	}
+	w.save(mia, timID, func(p *personEdit) { p.Holds = append(p.Holds, "titles.edit") }).no("more_than_you_hold")
+	w.save(mia, timID, func(p *personEdit) { p.Shown = "Tim T." }).ok(nil)
+	_, annKey := w.key(ann, "k", words("titles.read"), nil)
+	w.call(mia, "DELETE", "/api/keys/"+itoa(annKey), nil).no("more_than_you_hold")
+	w.call(mia, "DELETE", "/api/me/keys/"+itoa(annKey), nil).no("no_such_key")
+	w.call(mia, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.edit")}).no("more_than_you_hold")
+	w.call(mia, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.read"), "person": annID}).no("person:not_yours")
+}
+
+func TestASaveNeedsWhatWasRead(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	_, id := w.add(ann, "bob", "titles.read")
+	p := w.person(id)
+	w.save(ann, id, func(p *personEdit) { p.Off = true }).ok(nil)
+	w.call(ann, "PUT", "/api/people/"+itoa(id), p.PersonEdit, "If-Match", `"`+p.Tag()+`"`).no("changed")
+	if !w.person(id).Off {
+		t.Error("a save on an old reading switched somebody on again")
+	}
+}
+
+func TestTheLastAdminStays(t *testing.T) {
+	w := newWorld(t)
+	ann, id := w.first()
+	for name, by := range map[string]visitor{"ann": ann, "server": server} {
+		w.save(by, id, func(p *personEdit) { p.Admin = false }).no("last_admin")
+		w.save(by, id, func(p *personEdit) { p.Off = true }).no("last_admin")
+		w.call(by, "DELETE", "/api/people/"+itoa(id), nil).no("last_admin")
+		_ = name
+	}
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people", obj{"name": "ada", "admin": true}).ok(&made)
+	w.save(ann, id, func(p *personEdit) { p.Off = true }).no("last_admin") // ada has not joined
+	ada := w.join("ada", made.Code)
+	w.call(ada, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
+}
+
+func TestKeysAreMadeByNameAndNeverGrow(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.wipe")}).no("holds:is_grave")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("holds:not_for_keys")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
+	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:required")
+
+	bob, bobID := w.add(ann, "bob", "titles.read", "titles.edit", "keys.make")
+	k, _ := w.key(bob, "k", words("titles.read titles.edit"), nil)
+	w.call(bob, "POST", "/api/keys", obj{"name": "k"}).no("name_taken")
+	w.call(server, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.wipe"), "person": bobID}).no("more_than_you_hold")
+	w.save(ann, bobID, func(p *personEdit) { p.Holds = []string{"titles.edit"} }).ok(nil)
+	if got := w.holds(k); !slices.Equal(got, words("titles.edit")) {
+		t.Errorf("a key holds %v after its person lost titles.read", got)
+	}
+	if got := w.holds(w.mustKey(ann, "admin's", "titles.read")); !slices.Equal(got, words("titles.read")) {
+		t.Errorf("a key of an admin holds %v", got)
+	}
+}
+
+func (w *world) mustKey(by visitor, name, holds string) visitor {
+	w.t.Helper()
+	v, _ := w.key(by, name, words(holds), nil)
+	return v
+}
+
+func TestKeysOfKeys(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	ends := w.now().Add(time.Hour)
+	top, topID := w.key(ann, "top", words("titles.read"), words("keys.make people.manage"), "ends", ends)
+	w.call(top, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.edit")}).no("more_than_you_hold")
+	w.call(top, "POST", "/api/keys", obj{"name": "x", "ends": ends.Add(time.Second)}).no("ends:after_the_key_that_makes_it")
+	mid, _ := w.key(top, "mid", words("titles.read"), words("keys.make"))
+	low, lowID := w.key(mid, "low", words("titles.read"), nil)
+	aside, asideID := w.key(ann, "aside", words("titles.read"), nil)
+	var made door.CodeMade
+	w.call(top, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
+
+	var l api.List[door.Key]
+	w.call(mid, "GET", "/api/me/keys", nil).ok(&l)
+	if len(l.Items) != 2 {
+		t.Errorf("a key sees %d keys, want itself and the one it made", len(l.Items))
+	}
+	for _, k := range l.Items {
+		if k.Ends == nil || !k.Ends.Equal(ends) {
+			t.Errorf("%s ends %v, not with the key above", k.Name, k.Ends)
+		}
+	}
+	w.call(low, "DELETE", "/api/me/keys/"+itoa(topID), nil).no("no_such_key")
+	w.call(top, "DELETE", "/api/me/keys/"+itoa(asideID), nil).no("no_such_key")
+
+	var gone door.KeyEnd
+	w.call(ann, "DELETE", "/api/me/keys/"+itoa(topID), nil).ok(&gone)
+	if len(gone.Keys) != 3 || !slices.Contains(gone.Keys, lowID) || !slices.Equal(gone.People, []int64{made.Person}) {
+		t.Errorf("went with the key: %+v", gone)
+	}
+	for _, k := range []visitor{top, mid, low} {
+		w.call(k, "GET", "/api/me", nil).no("sign_in_needed")
+	}
+	w.call(aside, "GET", "/api/titles", nil).ok(nil)
+}
+
+func TestNothingOfARemovedPersonStays(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, id := w.add(ann, "bob", "titles.read", "keys.make")
+	k, _ := w.key(bob, "k", words("titles.read"), nil)
+	w.call(ann, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+	w.call(k, "GET", "/api/titles", nil).no("sign_in_needed")
+	var l api.List[door.Key]
+	w.call(ann, "GET", "/api/keys", nil).ok(&l)
+	if len(l.Items) != 0 {
+		t.Errorf("keys left: %+v", l.Items)
+	}
+}
+
+func TestKeysEndByThemselves(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	k, _ := w.key(ann, "k", words("titles.read"), nil, "ends", w.now().Add(time.Hour))
+	w.later(time.Hour - time.Second)
+	w.call(k, "GET", "/api/titles", nil).ok(nil)
+	w.later(time.Second)
+	w.call(k, "GET", "/api/titles", nil).no("sign_in_needed")
+}
+
+// An open connection ends with the credential and with any change of rights.
+func TestOpenConnectionsEnd(t *testing.T) {
+	for name, stop := range map[string]func(w *world, ann, bob visitor, bobID, key int64){
+		"signed out": func(w *world, _, bob visitor, _, _ int64) { w.call(bob, "POST", "/api/sign-out", nil).ok(nil) },
+		"rights less": func(w *world, ann, _ visitor, id, _ int64) {
+			w.save(ann, id, func(p *personEdit) { p.Holds = []string{} }).ok(nil)
+		},
+		"removed": func(w *world, ann, _ visitor, id, _ int64) {
+			w.call(ann, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+		},
+		"new code used": func(w *world, ann, _ visitor, id, _ int64) {
+			var made door.CodeMade
+			w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
+			w.join("bob", made.Code)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ann, _ := w.first()
+			bob, id := w.add(ann, "bob", "titles.read")
+			w.endsWatch(bob, func() { stop(w, ann, bob, id, 0) })
+		})
+	}
+	t.Run("key withdrawn", func(t *testing.T) {
+		w := newWorld(t)
+		ann, _ := w.first()
+		k, id := w.key(ann, "k", words("titles.read"), nil)
+		w.endsWatch(k, func() { w.call(ann, "DELETE", "/api/keys/"+itoa(id), nil).ok(nil) })
+	})
+}
+
+func (w *world) endsWatch(v visitor, stop func()) {
+	w.t.Helper()
+	done := make(chan *answer, 1)
+	go func() { done <- w.call(v, "GET", "/api/watch", nil) }()
+	<-w.started
+	select {
+	case a := <-done:
+		w.t.Fatalf("ended too early: %s", a.raw)
+	case <-time.After(20 * time.Millisecond):
+	}
+	stop()
+	select {
+	case a := <-done:
+		a.no("sign_in_needed")
+	case <-time.After(5 * time.Second):
+		w.t.Fatal("the connection stayed open")
+	}
+}
+
+func TestTheLogSaysWhoDidWhat(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	k, keyID := w.key(ann, "robot", nil, words("people.manage"))
+	var made door.CodeMade
+	w.call(k, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
+	w.call(k, "POST", "/api/people", obj{"name": "bob"}).no("name_taken") // a refused save leaves no line
+	want := words("person.added key.made signed_in.code person.added")
+	if got := w.log(); !slices.Equal(got, want) {
+		t.Errorf("log %v, want %v", got, want)
+	}
+	var l api.List[door.LogLine]
+	w.call(ann, "GET", "/api/log?limit=1", nil).ok(&l)
+	if e := l.Items[0]; e.By != (door.Maker{Person: annID, Key: keyID}) || e.Person != made.Person || e.Name != "bob" {
+		t.Errorf("newest line %+v", e)
+	}
+	w.call(ann, "GET", "/api/log?limit=3&next="+*l.Next, nil).ok(&l)
+	if len(l.Items) != 3 || l.Items[0].What != "key.made" || l.Next != nil {
+		t.Errorf("the page after the newest: %+v", l)
+	}
+	if by := l.Items[2].By; by != (door.Maker{}) {
+		t.Errorf("the first person was made by %+v, want the server", by)
+	}
+}
+
+func TestPermissionsSayWhatYouMayGive(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	mia, _ := w.add(ann, "mia", "people.manage", "keys.make", "titles.read")
+	give := func(v visitor) (people, keys []string) {
+		var l door.PermissionList
+		w.call(v, "GET", "/api/permissions", nil).ok(&l)
+		for _, p := range l.Items {
+			if p.GivePeople {
+				people = append(people, p.Name)
+			}
+			if p.GiveKeys {
+				keys = append(keys, p.Name)
+			}
+		}
+		return people, keys
+	}
+	p, k := give(mia)
+	if !slices.Equal(p, words("titles.read")) || !slices.Equal(k, words("people.manage keys.make titles.read")) {
+		t.Errorf("mia may give people %v, keys %v", p, k)
+	}
+	if p, k = give(ann); slices.Contains(p, "own.signin") || slices.Contains(k, "own.signin") || len(p) != len(k) || len(p) < 10 {
+		t.Errorf("an admin may give people %v, keys %v", p, k)
+	}
+}

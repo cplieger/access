@@ -1,0 +1,119 @@
+package door_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// who is the written list: who gets past the gate of which call. It is kept
+// by hand beside the calls, so a call whose permission is changed by mistake,
+// or a new one nobody thought about, fails here.
+//
+// The visitors: nobody; server; ann, an admin; ann-old, an admin whose
+// sign-in is an hour old; mia, who manages people; bob, who reads titles;
+// k-read and k-grave, keys of ann that hold titles.read, or everything of
+// access a key can; k-plain, k-read sent unencrypted. Those who must never
+// get in stand in never.
+const who = `
+session.start    POST   /api/sign-in           nobody server ann ann-old mia bob k-read k-grave k-plain
+me.get           GET    /api/me                server ann ann-old mia bob k-read k-grave k-plain
+me.password      PUT    /api/me/password       ann mia bob
+me.keys          GET    /api/me/keys           server ann ann-old mia bob k-read k-grave k-plain
+me.withdraw      DELETE /api/me/keys/1         server ann ann-old mia bob k-read k-grave k-plain
+permissions.list GET    /api/permissions       server ann ann-old mia bob k-read k-grave k-plain
+people.list      GET    /api/people            server ann ann-old mia k-grave
+people.first     POST   /api/people/first      server ann k-grave
+people.add       POST   /api/people            server ann mia k-grave
+people.save      PUT    /api/people/1          server ann mia k-grave
+people.remove    DELETE /api/people/1          server ann mia k-grave
+people.code      POST   /api/people/1/code     server ann k-grave
+keys.list        GET    /api/keys              server ann k-grave
+keys.make        POST   /api/keys              server ann k-grave
+keys.withdraw    DELETE /api/keys/1            server ann k-grave
+log.list         GET    /api/log               server ann ann-old k-grave
+titles.list      GET    /api/titles            server ann ann-old mia bob k-read k-plain
+titles.wipe      DELETE /api/titles            server ann ann-old
+session.end      POST   /api/sign-out          server ann ann-old mia bob k-read k-grave k-plain
+`
+
+// gate is every answer that means: not let in.
+var gate = words("sign_in_needed permission_needed fresh_sign_in_needed not_set_up two_credentials key_too_strong_for_http")
+
+func TestEveryCallWithEveryVisitor(t *testing.T) {
+	w := newWorld(t)
+	v := map[string]visitor{"nobody": {}, "server": server}
+	never := map[string]visitor{"garbage key": {key: "trial_00"}, "garbage session": {cookie: "00"}}
+
+	old, _ := w.first()
+	v["ann-old"] = old
+	gone, _ := w.add(old, "eve", "titles.read")
+	w.call(gone, "POST", "/api/sign-out", nil).ok(nil)
+	never["signed out"] = gone
+	off, offID := w.add(old, "tom", "titles.read")
+	offKey, _ := w.key(server, "tom's", words("titles.read"), nil, "person", offID)
+	w.save(server, offID, func(p *personEdit) { p.Off = true }).ok(nil)
+	never["switched off"], never["key of somebody switched off"] = off, offKey
+	removed, removedID := w.add(old, "ron", "titles.read")
+	w.call(old, "DELETE", "/api/people/"+itoa(removedID), nil).ok(nil)
+	never["removed"] = removed
+	all := words("people.manage people.recover people.admins keys.make keys.manage signin.settings")
+	v["k-grave"], _ = w.key(old, "grave", words("people.read log.read"), all)
+	v["k-read"], _ = w.key(old, "read", words("titles.read"), nil)
+	withdrawn, id := w.key(old, "withdrawn", words("titles.read"), nil)
+	w.call(old, "DELETE", "/api/me/keys/"+itoa(id), nil).ok(nil)
+	never["withdrawn key"] = withdrawn
+	never["ended key"], _ = w.key(old, "ended", words("titles.read"), nil, "ends", w.now().Add(time.Minute))
+	idle, _ := w.add(old, "ida", "titles.read")
+	never["idle session"] = idle
+	w.later(25 * time.Minute)
+	w.call(old, "GET", "/api/me", nil).ok(nil)
+	w.later(25 * time.Minute)
+	w.call(old, "GET", "/api/me", nil).ok(nil)
+	v["ann"] = visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	v["mia"], _ = w.add(v["ann"], "mia", "people.read", "people.manage", "titles.read")
+	v["bob"], _ = w.add(v["ann"], "bob", "titles.read")
+
+	plain := v["k-read"]
+	plain.plain = true
+	v["k-plain"] = plain
+	plain = v["k-grave"]
+	plain.plain = true
+	never["strong key unencrypted"] = plain
+	plain = v["ann"]
+	plain.plain = true
+	never["person unencrypted"] = plain
+	never["key and session"] = visitor{key: v["k-read"].key, cookie: v["ann"].cookie}
+
+	listed := map[string]bool{}
+	for line := range strings.SplitSeq(strings.TrimSpace(who), "\n") {
+		f := words(line)
+		name, method, path, let := f[0], f[1], f[2], f[3:]
+		listed[name] = true
+		send := func(v visitor) *answer {
+			var body any
+			if (method == "POST" || method == "PUT") && name != "people.code" && name != "session.end" {
+				body = obj{"nonsense": true} // let in, it is refused for that
+			}
+			return w.call(v, method, path, body, "If-Match", `"1"`)
+		}
+		for vn, visitor := range v {
+			a := send(visitor)
+			in := !slices.Contains(gate, a.Code)
+			if want := slices.Contains(let, vn); in != want {
+				t.Errorf("%s: %s let in: %v, want %v (%s)", name, vn, in, want, a.raw)
+			}
+		}
+		for vn, visitor := range never {
+			if a := send(visitor); name != "session.start" && !slices.Contains(gate, a.Code) {
+				t.Errorf("%s: %s was let in (%d %s)", name, vn, a.status, a.raw)
+			}
+		}
+	}
+	for _, c := range w.d.Calls() {
+		if !listed[c.Name] {
+			t.Errorf("%s stands in no line of the list", c.Name)
+		}
+	}
+}

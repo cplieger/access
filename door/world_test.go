@@ -1,0 +1,245 @@
+package door_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access/door"
+	"github.com/cplieger/access/rights"
+	"github.com/cplieger/go/api"
+)
+
+// world is an app with this sign-in, called as a page, a program or the
+// server would call it.
+type world struct {
+	t       *testing.T
+	d       *door.Door
+	path    string
+	a       *api.API
+	bare    http.Handler
+	server  http.Handler
+	mu      sync.Mutex
+	at      time.Time
+	started chan struct{} // titles.watch runs
+}
+
+type none struct{}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	w := &world{t: t, at: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "accounts.db"), started: make(chan struct{}, 9)}
+	w.open()
+	t.Cleanup(func() { _ = w.d.Close() })
+	return w
+}
+
+func (w *world) open() {
+	w.t.Helper()
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	d, err := door.Open(w.t.Context(), door.Options{
+		Path: w.path, App: "trial", Log: quiet, Now: w.now,
+		Permissions: []rights.Permission{
+			{Name: "titles.read", About: "See titles."},
+			{Name: "titles.edit", About: "Change titles."},
+			{Name: "titles.wipe", About: "Remove all titles.", Grave: true},
+		},
+	})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ok := func(ctx contextT, _ none) (api.None, error) { return api.None{}, nil }
+	calls := append(d.Calls(),
+		api.Call{Name: "titles.list", Method: "GET", Path: "/api/titles", Needs: "titles.read", About: "x", Codes: door.GuardCodes(), Handle: api.Do(ok)},
+		api.Call{Name: "titles.wipe", Method: "DELETE", Path: "/api/titles", Needs: "titles.wipe", About: "x", Codes: door.GuardCodes(), Handle: api.Do(ok)},
+		api.Call{Name: "titles.watch", Method: "GET", Path: "/api/watch", Needs: "titles.read", About: "x", Hold: 20 * time.Second, Codes: door.GuardCodes(), Handle: api.Do(func(ctx contextT, _ none) (api.None, error) {
+			w.started <- struct{}{}
+			<-ctx.Done()
+			return api.None{}, nil
+		})})
+	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Guard: d.Guard, Log: quiet})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.d, w.a, w.bare, w.server = d, a, door.Front(a.Bare()), door.Front(a.For(d.ServerGuard))
+}
+
+func (w *world) now() time.Time {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.at
+}
+
+func (w *world) later(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.at = w.at.Add(d)
+}
+
+// visitor is who sends a request.
+type visitor struct {
+	key, cookie string
+	server      bool
+	plain       bool // unencrypted, from the home network
+}
+
+type answer struct {
+	w      *world
+	what   string
+	status int
+	Code   string `json:"code"`
+	Fields []struct{ Path, Code string }
+	Detail map[string]any
+	raw    []byte
+	cookie string
+}
+
+func (w *world) call(v visitor, method, path string, body any, headers ...string) *answer {
+	w.t.Helper()
+	var b []byte
+	if body != nil {
+		b, _ = json.Marshal(body)
+	}
+	r := httptest.NewRequestWithContext(w.t.Context(), method, "https://app.example"+path, bytes.NewReader(b))
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	if v.key != "" {
+		r.Header.Set("Authorization", "Bearer "+v.key)
+	}
+	if v.cookie != "" {
+		r.AddCookie(&http.Cookie{Name: "__Host-trial", Value: v.cookie})
+	}
+	for i := 0; i+1 < len(headers); i += 2 {
+		r.Header.Add(headers[i], headers[i+1])
+	}
+	if v.plain {
+		r = api.WithUnencrypted(r)
+	}
+	h := w.bare
+	if v.server {
+		h = w.server
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, r)
+	a := &answer{w: w, what: method + " " + path, status: rec.Code, raw: rec.Body.Bytes()}
+	if len(a.raw) > 0 {
+		if err := json.Unmarshal(a.raw, a); err != nil {
+			w.t.Fatalf("%s: %v in %s", a.what, err, a.raw)
+		}
+	}
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "__Host-trial" {
+			a.cookie = c.Value
+		}
+	}
+	if a.status == http.StatusInternalServerError {
+		w.t.Fatalf("%s: internal error", a.what)
+	}
+	return a
+}
+
+// ok wants a good answer and reads it into out.
+func (a *answer) ok(out any) *answer {
+	a.w.t.Helper()
+	if a.status >= 300 {
+		a.w.t.Fatalf("%s: %d %s", a.what, a.status, a.raw)
+	}
+	if out != nil {
+		if err := json.Unmarshal(a.raw, out); err != nil {
+			a.w.t.Fatalf("%s: %v in %s", a.what, err, a.raw)
+		}
+	}
+	return a
+}
+
+// no wants a refusal: a code, or path:code for a field.
+func (a *answer) no(want string) {
+	a.w.t.Helper()
+	got := a.Code
+	for _, f := range a.Fields {
+		got = f.Path + ":" + f.Code
+	}
+	if a.status < 400 || got != want {
+		a.w.t.Fatalf("%s: got %d %s, want %s", a.what, a.status, a.raw, want)
+	}
+}
+
+type obj = map[string]any
+
+var server = visitor{server: true}
+
+func password(name string) string { return "a long phrase of " + name }
+
+func (w *world) signIn(v visitor, name, pass, fresh string) *answer {
+	w.t.Helper()
+	b := obj{"name": name, "password": pass}
+	if fresh != "" {
+		b["new_password"] = fresh
+	}
+	return w.call(v, "POST", "/api/sign-in", b)
+}
+
+// join uses a code and signs the person in.
+func (w *world) join(name, code string) visitor {
+	w.t.Helper()
+	return visitor{cookie: w.signIn(visitor{}, name, code, password(name)).ok(nil).cookie}
+}
+
+func (w *world) first() (visitor, int64) {
+	w.t.Helper()
+	var made door.CodeMade
+	w.call(server, "POST", "/api/people/first", obj{"name": "ann"}).ok(&made)
+	return w.join("ann", made.Code), made.Person
+}
+
+// add makes a person who has joined.
+func (w *world) add(by visitor, name string, holds ...string) (visitor, int64) {
+	w.t.Helper()
+	var made door.CodeMade
+	w.call(by, "POST", "/api/people", obj{"name": name, "holds": holds}).ok(&made)
+	return w.join(name, made.Code), made.Person
+}
+
+func (w *world) key(by visitor, name string, holds, grave []string, more ...any) (visitor, int64) {
+	w.t.Helper()
+	b := obj{"name": name, "holds": append([]string{}, holds...), "grave": append([]string{}, grave...)}
+	for i := 0; i+1 < len(more); i += 2 {
+		b[more[i].(string)] = more[i+1]
+	}
+	var made door.KeyMade
+	w.call(by, "POST", "/api/keys", b).ok(&made)
+	return visitor{key: made.Secret}, made.Key.ID
+}
+
+func (w *world) person(id int64) door.Person {
+	w.t.Helper()
+	var l api.List[door.Person]
+	w.call(server, "GET", "/api/people", nil).ok(&l)
+	for _, p := range l.Items {
+		if p.ID == id {
+			return p
+		}
+	}
+	w.t.Fatalf("no person %d", id)
+	return door.Person{}
+}
+
+// save changes a person as by.
+func (w *world) save(by visitor, id int64, edit func(*door.PersonEdit)) *answer {
+	w.t.Helper()
+	p := w.person(id)
+	edit(&p.PersonEdit)
+	return w.call(by, "PUT", fmt.Sprint("/api/people/", id), p.PersonEdit, "If-Match", `"`+p.Tag()+`"`)
+}
+
+func words(s string) []string { return strings.Fields(s) }

@@ -1,0 +1,221 @@
+package door
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/cplieger/access/onetime"
+	"github.com/cplieger/access/rights"
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/go/api"
+)
+
+// The refusals of this package, beside api's own.
+var (
+	NotSetUp         = api.Code{Name: "not_set_up", Status: 401, About: "Nobody has an account yet. The first one is made by a command on the server: people.first."}
+	TwoCredentials   = api.Code{Name: "two_credentials", Status: 400, About: "Send a key or a session cookie, one of them."}
+	TooStrongForHTTP = api.Code{Name: "key_too_strong_for_http", Status: 403, About: "This key holds a grave permission and was sent unencrypted, so others may have read it. Withdraw it, and use a new one over HTTPS."}
+	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended."}
+	Busy             = api.Code{Name: "busy", Status: 503, About: "Too many sign-ins at this moment. Try again."}
+	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{"permission": "string"}}
+	LastAdmin        = api.Code{Name: "last_admin", Status: 409, About: "After this no admin could sign in any more. Make another one first."}
+	NameTaken        = api.Code{Name: "name_taken", Status: 409, About: "Somebody or something has this name already."}
+	NoPerson         = api.Code{Name: "no_such_person", Status: 404, About: "No person has this number."}
+	NoKey            = api.Code{Name: "no_such_key", Status: 404, About: "No key has this number, or it is not yours."}
+	AlreadySetUp     = api.Code{Name: "already_set_up", Status: 409, About: "There are accounts already."}
+)
+
+// change is one save made for a caller. Every rule is decided inside it, on
+// what is stored at that moment.
+type change struct {
+	*standing
+	d    *Door
+	tx   *bolttable.Tx
+	now  time.Time
+	over []int64 // sessions, keys and people whose connections end after the save
+}
+
+// save is the one way a call changes something: it reads the caller anew,
+// asks again for need, runs fn, and refuses the whole when it would leave no
+// admin.
+func (d *Door) save(ctx context.Context, need string, fn func(*change) error) error {
+	who, err := callerOf(ctx)
+	if err != nil {
+		return err
+	}
+	return d.change(ctx, func(c *change) error {
+		s, err := d.stand(c.tx.Read(), who, c.now)
+		if err != nil {
+			return err
+		}
+		if err := d.may(s, need, c.now); err != nil {
+			return err
+		}
+		c.standing = s
+		return fn(c)
+	})
+}
+
+func (d *Door) change(ctx context.Context, fn func(*change) error) error {
+	var c *change
+	err := d.db.Update(ctx, func(tx *bolttable.Tx) error {
+		c = &change{d: d, tx: tx, now: d.now()}
+		before, err := countAdmins(tx.Read())
+		if err != nil {
+			return err
+		}
+		if err := fn(c); err != nil {
+			return err
+		}
+		after, err := countAdmins(tx.Read())
+		if err != nil {
+			return err
+		}
+		if before.any > 0 && after.any == 0 || before.joined > 0 && after.joined == 0 {
+			return api.Refuse(LastAdmin, "")
+		}
+		return nil
+	})
+	if c != nil {
+		// Also after a failure: a save whose outcome is unknown may stand.
+		c.d.live.end(c.over)
+	}
+	return err
+}
+
+type admins struct{ any, joined int }
+
+// countAdmins counts the people who are switched on and admin; joined ones
+// have a password of their own.
+func countAdmins(tx *bolttable.ReadTx) (n admins, err error) {
+	err = people.Scan(tx, bolttable.Range{}, func(_ int64, p *person) (bool, error) {
+		if p.Grant.Admin && !p.Off {
+			n.any++
+			if p.Password != "" {
+				n.joined++
+			}
+		}
+		return true, nil
+	})
+	return n, err
+}
+
+// note writes a line of the security log, in the same save.
+func (c *change) note(what string, e entry) error {
+	e.When, e.What = c.now, what
+	if c.standing != nil {
+		e.By = c.by()
+	}
+	id, err := entries.NextID(c.tx)
+	if err != nil {
+		return err
+	}
+	if id > logKeeps {
+		if _, err := entries.Delete(c.tx, id-logKeeps); err != nil {
+			return err
+		}
+	}
+	return entries.Insert(c.tx, id, &e)
+}
+
+func (c *change) somebody(id int64) (person, error) {
+	p, found, err := people.Get(c.tx.Read(), id)
+	if err == nil && !found {
+		err = api.Refuse(NoPerson, "")
+	}
+	return p, err
+}
+
+// signOut ends every session of a person, except one, and makes every code
+// for them worthless.
+func (c *change) signOut(id, except int64) error {
+	open, err := under(c.tx.Read(), sessionsByPerson, number(id))
+	if err != nil {
+		return err
+	}
+	for _, s := range open {
+		if s == except {
+			continue
+		}
+		if _, err := sessions.Delete(c.tx, s); err != nil {
+			return err
+		}
+		c.over = append(c.over, s)
+	}
+	old, err := under(c.tx.Read(), codesByPerson, number(id))
+	for _, digest := range old {
+		if err == nil {
+			_, err = codes.Delete(c.tx, digest)
+		}
+	}
+	return err
+}
+
+// newCode makes the one valid code for a person.
+func (c *change) newCode(id int64, doing string) (CodeMade, error) {
+	old, err := under(c.tx.Read(), codesByPerson, number(id))
+	if err != nil {
+		return CodeMade{}, err
+	}
+	for _, digest := range old {
+		if _, err := codes.Delete(c.tx, digest); err != nil {
+			return CodeMade{}, err
+		}
+	}
+	shown, digest := onetime.New()
+	row := code{Person: id, Doing: doing, MadeBy: c.by(), Ends: c.now.Add(codeLasts)}
+	return CodeMade{Person: id, Code: shown.Reveal(), Ends: row.Ends}, codes.Insert(c.tx, digest[:], &row)
+}
+
+// makerStands reports whether whoever made a code could make it now, for a
+// person who holds g.
+func (d *Door) makerStands(tx *bolttable.ReadTx, m maker, doing string, g grant, now time.Time) (bool, error) {
+	var a rights.Actor
+	if m == (maker{}) {
+		a = d.list.Server()
+	} else {
+		p, found, err := people.Get(tx, m.Person)
+		if err != nil || !found || p.Off {
+			return false, err
+		}
+		a = d.list.Person(p.Grant.rights())
+		if m.Key != 0 {
+			k, found, err := keys.Get(tx, m.Key)
+			if err != nil || !found || k.over(now) {
+				return false, err
+			}
+			a = d.list.Key(k.Grant.rights(), p.Grant.rights())
+		}
+	}
+	return a.MayTouch(doing, g.rights()) == nil, nil
+}
+
+// refused turns a rule of package rights into the answer; path is the field
+// that named the permission.
+func refused(err error, path string) error {
+	var r *rights.Refusal
+	if !errors.As(err, &r) {
+		return err
+	}
+	switch {
+	case errors.Is(err, rights.ErrUnknown):
+		return field(path, "unknown_permission")
+	case errors.Is(err, rights.ErrNotForKeys):
+		return field(path, "not_for_keys")
+	case errors.Is(err, rights.ErrGrave):
+		return field(path, "is_grave")
+	}
+	e := api.Refuse(MoreThanYouHold, "")
+	e.Detail = map[string]any{"permission": r.Permission}
+	if r.Permission == "" {
+		e.Detail["permission"] = "admin"
+	}
+	return e
+}
+
+func field(path, code string) error {
+	e := api.Refuse(api.InvalidRequest, "")
+	e.Fields = []api.Field{{Path: path, Code: code}}
+	return e
+}

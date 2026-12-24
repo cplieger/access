@@ -1,0 +1,147 @@
+package door
+
+import (
+	"encoding/binary"
+	"time"
+
+	"github.com/cplieger/access/rights"
+	"github.com/cplieger/bolttable/v2"
+)
+
+// The accounts file. People, keys and the log are kept by every update;
+// sessions and codes may be emptied by one.
+
+type grant struct {
+	Admin bool     `json:"admin,omitempty"`
+	Names []string `json:"names,omitempty"`
+	Grave []string `json:"grave,omitempty"`
+}
+
+func (g grant) rights() rights.Grant {
+	return rights.Grant{Admin: g.Admin, Names: g.Names, GraveNames: g.Grave}
+}
+
+func (g grant) all() []string { return append(append([]string{}, g.Names...), g.Grave...) }
+
+// maker is who made something: a person, a key of theirs, or, when both are
+// zero, a command on the server.
+type maker struct {
+	Person int64 `json:"person,omitempty"`
+	Key    int64 `json:"key,omitempty"`
+}
+
+type person struct {
+	Name     string    `json:"name"`
+	Shown    string    `json:"shown"`
+	Grant    grant     `json:"grant"`
+	Off      bool      `json:"off,omitempty"`
+	Password string    `json:"password,omitempty"` // empty until they joined
+	MadeBy   maker     `json:"made_by"`
+	Made     time.Time `json:"made"`
+	Revision int       `json:"revision"`
+}
+
+type key struct {
+	Person int64     `json:"person"`
+	Hash   string    `json:"hash"`
+	Name   string    `json:"name"`
+	Hint   string    `json:"hint"`
+	Grant  grant     `json:"grant"`
+	Ends   time.Time `json:"ends"`            // zero: it does not end
+	Used   time.Time `json:"used"`            // zero: never
+	Above  []int64   `json:"above,omitempty"` // the key that made it, before it that one's maker, and so on
+	Made   time.Time `json:"made"`
+}
+
+type session struct {
+	Person   int64     `json:"person"`
+	Hash     string    `json:"hash"`
+	SignedIn time.Time `json:"signed_in"`
+	Seen     time.Time `json:"seen"`
+}
+
+// code is a one-time code, stored under its digest.
+type code struct {
+	Person int64 `json:"person"`
+	// Doing is the permission its maker used; it must still allow it when
+	// the code is typed.
+	Doing  string    `json:"doing"`
+	MadeBy maker     `json:"made_by"`
+	Ends   time.Time `json:"ends"`
+}
+
+type entry struct {
+	When   time.Time `json:"when"`
+	What   string    `json:"what"`
+	By     maker     `json:"by"`
+	Person int64     `json:"person,omitempty"` // whom it is about
+	Key    int64     `json:"key,omitempty"`
+	Name   string    `json:"name,omitempty"` // of that person or key, as it was then
+}
+
+var (
+	schema  = bolttable.Must(bolttable.NewSchema("access"))
+	kept    = bolttable.Must(schema.Namespace("kept", bolttable.NamespaceOptions{ID: "access"}))
+	passing = bolttable.Must(schema.Namespace("passing", bolttable.NamespaceOptions{ID: "access.passing", Clearable: true}))
+
+	people   = table[int64, person](kept, 'p', "people", bolttable.Int64Key{})
+	keys     = table[int64, key](kept, 'k', "keys", bolttable.Int64Key{})
+	entries  = table[uint64, entry](kept, 'l', "log", bolttable.Uint64Key{})
+	sessions = table[int64, session](passing, 's', "sessions", bolttable.Int64Key{})
+	codes    = table[[]byte, code](passing, 'c', "codes", bolttable.BytesKey{})
+
+	peopleByName     = index(people, "name", true, func(p *person) [][]byte { return one([]byte(p.Name)) })
+	keysByHash       = index(keys, "hash", true, func(k *key) [][]byte { return one([]byte(k.Hash)) })
+	keysByPerson     = index(keys, "person", false, func(k *key) [][]byte { return one(number(k.Person)) })
+	keysByPersonName = index(keys, "name", true, func(k *key) [][]byte { return one(append(number(k.Person), k.Name...)) })
+	keysByAbove      = index(keys, "above", false, func(k *key) [][]byte {
+		var out [][]byte
+		for _, id := range k.Above {
+			out = append(out, number(id))
+		}
+		return out
+	})
+	sessionsByHash   = index(sessions, "hash", true, func(s *session) [][]byte { return one([]byte(s.Hash)) })
+	sessionsByPerson = index(sessions, "person", false, func(s *session) [][]byte { return one(number(s.Person)) })
+	codesByPerson    = index(codes, "person", false, func(c *code) [][]byte { return one(number(c.Person)) })
+)
+
+func table[K, V any](ns *bolttable.Namespace, prefix byte, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {
+	return bolttable.Must(bolttable.DefineTable(ns, prefix, name, k, bolttable.JSON[V](bolttable.JSONOptions{}), bolttable.TableOptions{ID: "access." + name}))
+}
+
+func index[K, V any](t *bolttable.Table[K, V], name string, unique bool, keysOf func(*V) [][]byte) *bolttable.Index[K, V] {
+	return bolttable.Must(bolttable.DefineIndex(t, name, bolttable.IndexOptions{Unique: unique, Revision: "1"}, func(_ K, v *V) ([]bolttable.Entry, error) {
+		var out []bolttable.Entry
+		for _, k := range keysOf(v) {
+			out = append(out, bolttable.Entry{Key: k})
+		}
+		return out, nil
+	}))
+}
+
+func one(k []byte) [][]byte { return [][]byte{k} }
+
+func number(id int64) []byte { return binary.BigEndian.AppendUint64(nil, uint64(id)) } //nolint:gosec // never negative
+
+// find is the row a unique index holds under k.
+func find[K, V any](r *bolttable.ReadTx, ix *bolttable.Index[K, V], k []byte) (id K, v V, found bool, err error) {
+	if len(k) == 0 {
+		return id, v, false, nil
+	}
+	hit, found, err := ix.Lookup(r, k)
+	if err != nil || !found {
+		return id, v, false, err
+	}
+	v, found, err = ix.Row(r, hit)
+	return hit.RowKey, v, found, err
+}
+
+// under is the key of every row a non-unique index holds under k.
+func under[K, V any](r *bolttable.ReadTx, ix *bolttable.Index[K, V], k []byte) (ids []K, err error) {
+	err = ix.Scan(r, bolttable.Exact(k), func(hit bolttable.IndexHit[K]) (bool, error) {
+		ids = append(ids, hit.RowKey)
+		return true, nil
+	})
+	return ids, err
+}

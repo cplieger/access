@@ -1,0 +1,491 @@
+// Package door is an app's sign-in: who the people are, what each person and
+// each API key may do, and how somebody gets in. It keeps them in a file of
+// its own, beside the app's.
+//
+// An app opens a Door with its list of permissions, adds Calls to its own
+// calls, and gives Guard to package api. Nothing else decides who may do
+// what.
+package door
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/bearer"
+	"github.com/cplieger/access/rights"
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/go/api"
+)
+
+// How long things last. A session's times move into the settings once a
+// person can name networks.
+const (
+	sessionIdle  = 30 * time.Minute
+	sessionWhole = 7 * 24 * time.Hour
+	freshFor     = 10 * time.Minute // a sign-in is enough for a grave call
+	codeLasts    = 24 * time.Hour
+	seenEvery    = time.Minute // how exactly "last used" is kept
+	logKeeps     = 10_000
+	pastKeys     = 8 // how many keys can stand above one
+)
+
+// Options opens a Door.
+type Options struct {
+	// Path is the accounts file. A missing one is made.
+	Path string
+	// App names the app in its cookie and its keys: letters and digits.
+	App string
+	// Permissions is the app's list; access adds its own.
+	Permissions []rights.Permission
+	Log         *slog.Logger
+	// Now is the clock, for tests.
+	Now func() time.Time
+}
+
+// Door is an app's sign-in. Close it when the app stops.
+type Door struct {
+	db     *bolttable.DB
+	list   *rights.List
+	hasher *access.Hasher
+	// nobody is the hash an unknown name is compared with, so that it
+	// takes as long as a known one.
+	nobody access.Hash
+	cookie access.CookieConfig
+	prefix string // of every key
+	log    *slog.Logger
+	now    func() time.Time
+	live   live
+	ctx    context.Context
+	stop   context.CancelFunc
+	tidied chan struct{}
+}
+
+// Open opens the accounts file and starts serving from it.
+func Open(ctx context.Context, o Options) (*Door, error) {
+	list, err := rights.NewList(o.Permissions...)
+	if err != nil {
+		return nil, err
+	}
+	d := &Door{
+		list: list, log: o.Log, now: o.Now, prefix: o.App + "_", tidied: make(chan struct{}),
+		cookie: access.CookieConfig{Name: o.App, SameSite: http.SameSiteLaxMode},
+	}
+	if d.log == nil {
+		d.log = slog.Default()
+	}
+	if d.now == nil {
+		d.now = time.Now
+	}
+	if o.App == "" {
+		return nil, errors.New("door: Options.App is empty")
+	}
+	if err := errors.Join(d.cookie.Validate(), access.ValidateKeyPrefix(d.prefix)); err != nil {
+		return nil, fmt.Errorf("door: Options.App %q: %w", o.App, err)
+	}
+	if d.hasher, err = access.NewHasher(access.HasherConfig{}); err != nil {
+		return nil, err
+	}
+	if d.nobody, err = d.hasher.Hash(ctx, rand.Text()); err != nil {
+		return nil, err
+	}
+	bo := bolttable.Options{Name: "accounts", Logger: d.log}
+	d.db, err = bolttable.Open(ctx, o.Path, schema, bo)
+	if errors.Is(err, fs.ErrNotExist) {
+		d.db, err = bolttable.Create(ctx, o.Path, schema, bo, nil)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("door: the accounts file: %w", err)
+	}
+	d.ctx, d.stop = context.WithCancel(context.Background())
+	go d.tidyEveryMinute()
+	return d, nil
+}
+
+// Close ends every connection's context and closes the file.
+func (d *Door) Close() error {
+	d.stop()
+	<-d.tidied
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return d.db.Close(ctx)
+}
+
+// Permissions is the whole list, for api.Config.
+func (d *Door) Permissions() []api.Permission {
+	var out []api.Permission
+	for _, p := range d.list.All() {
+		out = append(out, api.Permission{Name: p.Name, About: p.About, Grave: p.Grave, PeopleOnly: p.PeopleOnly})
+	}
+	return out
+}
+
+// caller is who sends a request: a session or a key, by its number, or the
+// server. The zero caller is nobody.
+type caller struct {
+	session, key int64
+	server       bool
+	unencrypted  bool // anybody on the home network could read the request
+}
+
+// standing is a caller as stored in one transaction.
+type standing struct {
+	rights.Actor
+	caller
+	id     int64 // the person; 0 for the server
+	person person
+	keyRow key
+	fresh  time.Time // a person's sign-in counts as fresh until then
+}
+
+// credential is the number of the session or key.
+func (s *standing) credential() int64 { return max(s.session, s.key) }
+
+func (s *standing) by() maker { return maker{Person: s.id, Key: s.key} }
+
+// stand reads what c is now. Whoever has gone, has ended or is switched off
+// gets api.SignInNeeded.
+func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, error) {
+	s := &standing{caller: c}
+	switch {
+	case c.server:
+		s.Actor = d.list.Server()
+		return s, nil
+	case c.key != 0:
+		k, found, err := keys.Get(r, c.key)
+		if err != nil {
+			return nil, err
+		}
+		if !found || k.over(now) {
+			return nil, api.Refuse(api.SignInNeeded, "This key does not exist or has ended.")
+		}
+		s.keyRow, s.id = k, k.Person
+	case c.session != 0:
+		e, found, err := sessions.Get(r, c.session)
+		if err != nil {
+			return nil, err
+		}
+		if !found || e.over(now) {
+			return nil, api.Refuse(api.SignInNeeded, "")
+		}
+		s.fresh, s.id = e.SignedIn.Add(freshFor), e.Person
+	default:
+		return nil, api.Refuse(api.SignInNeeded, "")
+	}
+	p, found, err := people.Get(r, s.id)
+	if err != nil {
+		return nil, err
+	}
+	if !found || p.Off {
+		return nil, api.Refuse(api.SignInNeeded, "")
+	}
+	s.person = p
+	if c.key != 0 {
+		s.Actor = d.list.Key(s.keyRow.Grant.rights(), p.Grant.rights())
+	} else {
+		s.Actor = d.list.Person(p.Grant.rights())
+	}
+	return s, nil
+}
+
+func (k *key) over(now time.Time) bool { return !k.Ends.IsZero() && !now.Before(k.Ends) }
+
+func (e *session) over(now time.Time) bool {
+	return now.Sub(e.Seen) >= sessionIdle || now.Sub(e.SignedIn) >= sessionWhole
+}
+
+// may is nil when s may do what need permits, now.
+func (d *Door) may(s *standing, need string, now time.Time) error {
+	if s.key != 0 && s.unencrypted && len(s.keyRow.Grant.Grave) > 0 {
+		return api.Refuse(TooStrongForHTTP, "")
+	}
+	if need == api.SignedIn {
+		return nil
+	}
+	if !s.Holds(need) {
+		e := api.Refuse(api.PermissionNeeded, "")
+		e.Detail = map[string]any{"permission": need}
+		return e
+	}
+	if p, _ := d.list.Lookup(need); p.Fresh && s.session != 0 && !now.Before(s.fresh) {
+		return api.Refuse(api.FreshSignInNeeded, "")
+	}
+	return nil
+}
+
+// Guard answers who sends r and refuses whoever may not do need. It is
+// api.Config's Guard.
+func (d *Door) Guard(r *http.Request, need string) (*api.Who, error) {
+	if bearer.Mixed(r, d.cookie.CookieName()) {
+		return nil, api.Refuse(TwoCredentials, "")
+	}
+	var find func(*bolttable.ReadTx) (caller, error)
+	if scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " "); strings.EqualFold(scheme, "Bearer") {
+		hash := access.APIKeyHash(strings.TrimSpace(token)).Reveal()
+		find = func(tx *bolttable.ReadTx) (caller, error) {
+			id, _, _, err := findRow(tx, keysByHash, hash)
+			return caller{key: id, unencrypted: api.Unencrypted(r)}, err
+		}
+	} else if token := d.cookie.ReadCookie(r); token != "" && !api.Unencrypted(r) {
+		hash := access.SessionHash(token).Reveal()
+		find = func(tx *bolttable.ReadTx) (caller, error) {
+			id, _, _, err := findRow(tx, sessionsByHash, hash)
+			return caller{session: id}, err
+		}
+	} else {
+		find = func(*bolttable.ReadTx) (caller, error) { return caller{}, nil }
+	}
+	return d.admit(r.Context(), find, need)
+}
+
+// ServerGuard is the Guard for a listener only the app's own user on this
+// machine can reach (api.API.For). Its caller is the server: it may do all
+// an admin may, but nothing that is about a person's own sign-in.
+func (d *Door) ServerGuard(r *http.Request, need string) (*api.Who, error) {
+	return d.admit(r.Context(), func(*bolttable.ReadTx) (caller, error) { return caller{server: true}, nil }, need)
+}
+
+func (d *Door) admit(ctx context.Context, find func(*bolttable.ReadTx) (caller, error), need string) (*api.Who, error) {
+	for {
+		since, now := d.live.now(), d.now()
+		var s *standing
+		err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
+			c, err := find(tx)
+			if err != nil {
+				return err
+			}
+			if c == (caller{}) {
+				if empty, err := noPeople(tx); err != nil {
+					return err
+				} else if empty {
+					return api.Refuse(NotSetUp, "")
+				}
+			}
+			if s, err = d.stand(tx, c, now); err != nil {
+				return err
+			}
+			return d.may(s, need, now)
+		})
+		if err != nil {
+			return nil, err
+		}
+		if s.server {
+			return d.who(s, d.ctx), nil
+		}
+		lives, ok := d.live.context(d.ctx, s.credential(), s.id, since)
+		if !ok {
+			continue // something ended meanwhile: read again
+		}
+		d.seen(ctx, s, now)
+		return d.who(s, lives), nil
+	}
+}
+
+type callerKey struct{}
+
+func (d *Door) who(s *standing, lives context.Context) *api.Who {
+	w := &api.Who{Context: context.WithValue(lives, callerKey{}, s.caller)}
+	switch {
+	case s.server:
+		w.ID, w.Name = "server", "server command"
+	case s.key != 0:
+		w.ID, w.Name = fmt.Sprint("key:", s.key), s.keyRow.Name
+	default:
+		w.ID, w.Name = fmt.Sprint("person:", s.id), s.person.Name
+	}
+	w.Holds = d.holds(s.Actor)
+	return w
+}
+
+func (d *Door) holds(a rights.Actor) []string {
+	held := []string{}
+	for _, p := range d.list.All() {
+		if a.Holds(p.Name) {
+			held = append(held, p.Name)
+		}
+	}
+	return held
+}
+
+// callerOf is the caller a Guard of d admitted.
+func callerOf(ctx context.Context) (caller, error) {
+	if w := api.Caller(ctx); w != nil && w.Context != nil {
+		if c, ok := w.Context.Value(callerKey{}).(caller); ok {
+			return c, nil
+		}
+	}
+	return caller{}, errors.New("door: the call was not admitted by this Door's Guard")
+}
+
+// Check asks again, from inside a call, whether its caller may do need. It
+// reads what is stored now: for a second permission, and before a grave step
+// that comes long after the call began.
+func (d *Door) Check(ctx context.Context, need string) error {
+	return d.read(ctx, need, func(*bolttable.ReadTx, *standing) error { return nil })
+}
+
+// read runs fn on what is stored, for the caller, if they may do need.
+func (d *Door) read(ctx context.Context, need string, fn func(*bolttable.ReadTx, *standing) error) error {
+	c, err := callerOf(ctx)
+	if err != nil {
+		return err
+	}
+	return d.db.View(ctx, func(tx *bolttable.ReadTx) error {
+		now := d.now()
+		s, err := d.stand(tx, c, now)
+		if err != nil {
+			return err
+		}
+		if err := d.may(s, need, now); err != nil {
+			return err
+		}
+		return fn(tx, s)
+	})
+}
+
+// seen notes that a session or key was used. A failure costs nobody a call.
+func (d *Door) seen(ctx context.Context, s *standing, now time.Time) {
+	var err error
+	if s.key != 0 {
+		if now.Sub(s.keyRow.Used) < seenEvery {
+			return
+		}
+		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
+			k, found, err := keys.Get(tx.Read(), s.key)
+			if err != nil || !found || !k.Used.Before(now) {
+				return err
+			}
+			k.Used = now
+			return keys.Put(tx, s.key, &k)
+		})
+	} else {
+		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
+			e, found, err := sessions.Get(tx.Read(), s.session)
+			if err != nil || !found || now.Sub(e.Seen) < seenEvery {
+				return err
+			}
+			e.Seen = now
+			return sessions.Put(tx, s.session, &e)
+		})
+	}
+	if err != nil && ctx.Err() == nil {
+		d.log.WarnContext(ctx, "the last use of a session or key was not saved", "error", err)
+	}
+}
+
+func (d *Door) tidyEveryMinute() {
+	defer close(d.tidied)
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-d.ctx.Done():
+			return
+		case <-t.C:
+			if err := d.tidy(d.ctx); err != nil && d.ctx.Err() == nil {
+				d.log.Error("ended sessions and codes were not removed", "error", err)
+			}
+		}
+	}
+}
+
+// tidy removes ended sessions and codes and ends the contexts of whatever
+// ended by itself. Nothing depends on it for a refusal: stand looks at the
+// time too.
+func (d *Door) tidy(ctx context.Context) error {
+	now := d.now()
+	var over []int64
+	var oldCodes [][]byte
+	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
+		if err := sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
+			if e.over(now) {
+				over = append(over, id)
+			}
+			return true, nil
+		}); err != nil {
+			return err
+		}
+		if err := codes.Scan(tx, bolttable.Range{}, func(digest []byte, c *code) (bool, error) {
+			if !now.Before(c.Ends) {
+				oldCodes = append(oldCodes, digest)
+			}
+			return true, nil
+		}); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if len(over)+len(oldCodes) > 0 {
+		var gone []int64
+		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
+			gone = nil
+			for _, id := range over {
+				e, found, err := sessions.Get(tx.Read(), id)
+				if err != nil {
+					return err
+				}
+				if !found || !e.over(now) { // used meanwhile
+					continue
+				}
+				if _, err := sessions.Delete(tx, id); err != nil {
+					return err
+				}
+				gone = append(gone, id)
+			}
+			for _, digest := range oldCodes {
+				if _, err := codes.Delete(tx, digest); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		d.live.end(gone)
+	}
+	var ended []int64
+	err = d.db.View(ctx, func(tx *bolttable.ReadTx) error {
+		for _, id := range d.live.credentials() {
+			k, found, err := keys.Get(tx, id)
+			if err != nil {
+				return err
+			}
+			if found && k.over(now) {
+				ended = append(ended, id)
+			}
+		}
+		return nil
+	})
+	d.live.end(ended)
+	return err
+}
+
+func noPeople(tx *bolttable.ReadTx) (bool, error) {
+	empty := true
+	err := people.Scan(tx, bolttable.Range{}, func(int64, *person) (bool, error) { empty = false; return false, nil })
+	return empty, err
+}
+
+func findRow[V any](tx *bolttable.ReadTx, ix *bolttable.Index[int64, V], k string) (int64, V, bool, error) {
+	return find(tx, ix, []byte(k))
+}
+
+// newID is a random number a person, key or session keeps for ever. Every
+// JSON reader keeps it exactly.
+func newID() int64 {
+	var b [8]byte
+	_, _ = rand.Read(b[:])                                  // never fails (Go 1.24+)
+	return int64(binary.BigEndian.Uint64(b[:])>>11) | 1<<40 //nolint:gosec // 53 bits; never zero, never short
+}

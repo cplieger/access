@@ -1,0 +1,147 @@
+package door
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/cplieger/access/rights"
+	"github.com/cplieger/bolttable/v2"
+	"github.com/cplieger/go/api"
+)
+
+// NoSession answers a sign-out sent with a key.
+var NoSession = api.Code{Name: "no_session", Status: 409, About: "A key is not signed in, so it cannot sign out. Withdraw it instead."}
+
+// Me is the caller: a person, a key of theirs, or a command on the server.
+type Me struct {
+	// The person; left out for the server.
+	Person int64    `json:"person,omitempty"`
+	Key    int64    `json:"key,omitempty"` // The key, when one was sent.
+	Name   string   `json:"name"`
+	Shown  string   `json:"shown"`
+	Admin  bool     `json:"admin"`
+	Holds  []string `json:"holds"` // What the caller may do now, by name.
+	// Until then a sign-in is fresh; null
+	// when no sign-in is asked for.
+	FreshUntil *time.Time `json:"fresh_until"`
+}
+
+// Permission is one thing somebody can be allowed.
+type Permission struct {
+	Name  string `json:"name"`
+	About string `json:"about"`
+	// A key must have it chosen by name, and is then refused unencrypted.
+	Grave      bool `json:"grave"`
+	Fresh      bool `json:"fresh"`       // A person must have signed in within the last minutes.
+	PeopleOnly bool `json:"people_only"` // No key can hold it.
+	GivePeople bool `json:"give_people"` // The caller may give it to a person.
+	GiveKeys   bool `json:"give_keys"`   // The caller may give it to a key.
+}
+
+// PermissionList is the app's whole list.
+type PermissionList struct {
+	Items []Permission `json:"items"`
+}
+
+// LogLine is one line of the security log.
+type LogLine struct {
+	ID     int64     `json:"id"`
+	When   time.Time `json:"when"`
+	What   string    `json:"what"` // Such as person.added; new ones may come.
+	By     Maker     `json:"by"`
+	Person int64     `json:"person,omitempty"` // Whom it is about.
+	Key    int64     `json:"key,omitempty"`
+	Name   string    `json:"name,omitempty"` // Of that person or key, as it was then.
+}
+
+type logPage struct{ api.Page }
+
+// GuardCodes are the refusals Guard has beside api's own. Every call that is
+// not public can get them.
+func GuardCodes() []api.Code { return []api.Code{NotSetUp, TwoCredentials, TooStrongForHTTP} }
+
+// Calls is the sign-in's part of an app's API.
+func (d *Door) Calls() []api.Call {
+	giving := []api.Code{MoreThanYouHold, LastAdmin}
+	row := func(name, method, path, needs, about string, h api.Handler, codes ...api.Code) api.Call {
+		if needs != api.Public {
+			codes = append(codes, GuardCodes()...)
+		}
+		return api.Call{Name: name, Method: method, Path: path, Needs: needs, About: about, Codes: codes, Handle: h}
+	}
+	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
+	return []api.Call{
+		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, Busy, TooStrongForHTTP),
+		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
+		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
+		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else.", api.Do(d.passwordSave), Busy),
+		row("me.keys", "GET", "/api/me/keys", api.SignedIn, "Lists your own keys; for a key, itself and the keys that came from it.", api.Do(d.keysOwn)),
+		row("me.withdraw", "DELETE", "/api/me/keys/{id}", api.SignedIn, "Withdraws a key of your own and every key that came from it.", api.Do(d.keysWithdrawOwn), NoKey),
+		row("permissions.list", "GET", "/api/permissions", api.SignedIn, "Lists every permission and whether you may give it.", api.Do(d.permissions)),
+		row("people.list", "GET", "/api/people", rights.PeopleRead, "Lists the people with an account.", api.Do(d.peopleList)),
+		row("people.first", "POST", "/api/people/first", rights.PeopleAdmins, "Makes the first account, an admin. Only a command on the server can, and only while there is none.", api.Do(d.peopleFirst), with(AlreadySetUp, NameTaken)...),
+		row("people.add", "POST", "/api/people", rights.PeopleManage, "Adds a person and answers the one-time code they sign in with.", api.Do(d.peopleAdd), with(NameTaken)...),
+		row("people.save", "PUT", "/api/people/{id}", rights.PeopleManage, "Changes what a person may do, their shown name, and whether they get in.", api.Do(d.peopleSave), with(NoPerson)...),
+		row("people.remove", "DELETE", "/api/people/{id}", rights.PeopleManage, "Removes a person with their sessions and keys.", api.Do(d.peopleRemove), with(NoPerson)...),
+		row("people.code", "POST", "/api/people/{id}/code", rights.PeopleRecover, "Makes a one-time code for somebody who lost their password.", api.Do(d.peopleCode), with(NoPerson)...),
+		row("keys.list", "GET", "/api/keys", rights.KeysManage, "Lists everybody's keys.", api.Do(d.keysList)),
+		row("keys.make", "POST", "/api/keys", rights.KeysMake, "Makes a key of your own and answers its secret, once.", api.Do(d.keysMake), with(NoPerson, NameTaken)...),
+		row("keys.withdraw", "DELETE", "/api/keys/{id}", rights.KeysManage, "Withdraws anybody's key and every key that came from it.", api.Do(d.keysWithdraw), with(NoKey, NoPerson)...),
+		row("log.list", "GET", "/api/log", rights.LogRead, "Reads the security log, newest first.", api.Do(d.logList)),
+	}
+}
+
+func (d *Door) me(ctx context.Context, _ none) (out Me, err error) {
+	err = d.read(ctx, api.SignedIn, func(_ *bolttable.ReadTx, s *standing) error {
+		out = Me{Person: s.id, Key: s.key, Name: s.person.Name, Shown: s.person.Shown, Holds: d.holds(s.Actor)}
+		out.Admin = s.server || s.key == 0 && s.person.Grant.Admin
+		if s.server {
+			out.Name, out.Shown = "server", "server command"
+		}
+		if s.session != 0 {
+			out.FreshUntil = &s.fresh
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (d *Door) permissions(ctx context.Context, _ none) (out PermissionList, err error) {
+	err = d.read(ctx, api.SignedIn, func(_ *bolttable.ReadTx, s *standing) error {
+		for _, p := range d.list.All() {
+			g := d.personGrant(false, []string{p.Name}).rights()
+			out.Items = append(out.Items, Permission{
+				Name: p.Name, About: p.About, Grave: p.Grave, Fresh: p.Fresh, PeopleOnly: p.PeopleOnly,
+				GivePeople: s.MayGivePerson(g) == nil, GiveKeys: s.MayGiveKey(g) == nil,
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (d *Door) logList(ctx context.Context, in logPage) (out api.List[LogLine], err error) {
+	rg := bolttable.Range{Reverse: true}
+	if in.Position != "" {
+		before, err := strconv.ParseUint(in.Position, 10, 63)
+		if err != nil {
+			return out, api.Refuse(api.InvalidNext, "")
+		}
+		rg.To = bolttable.Uint64Key{}.AppendKey(nil, before)
+	}
+	err = d.read(ctx, rights.LogRead, func(tx *bolttable.ReadTx, _ *standing) error {
+		return entries.Scan(tx, rg, func(id uint64, e *entry) (bool, error) {
+			if len(out.Items) == in.Limit {
+				next := fmt.Sprint(out.Items[in.Limit-1].ID)
+				out.Next = &next
+				return false, nil
+			}
+			out.Items = append(out.Items, LogLine{ID: int64(id), When: e.When, What: e.What, By: Maker(e.By), Person: e.Person, Key: e.Key, Name: e.Name}) //nolint:gosec // counts from 1
+			return true, nil
+		})
+	})
+	return out, err
+}
