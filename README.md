@@ -31,7 +31,7 @@ An app needs only `door`. The others are its parts; use them alone when you buil
 - An answer never says whether an account exists or pauses.
 - What somebody can do from a page they can do by a call; only a person's own password, second factor and passkeys are for people alone.
 
-It runs on Linux, reads no environment variables and sends nothing anywhere, except to the login service you name. [Non-goals](docs/non-goals.md) says what is left out on purpose.
+It runs on Linux, reads no environment variables and sends nothing anywhere, except to the login service you name. [Non-goals](docs/non-goals.md) says what is left out on purpose. [Security rules for apps](docs/app-security-standard.md) is one page for whoever builds an app on it.
 
 ## Contributing
 
