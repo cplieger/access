@@ -73,13 +73,18 @@ func (d *Door) Calls() []api.Call {
 	}
 	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
 	return []api.Call{
-		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, WrongSecond, EnrolmentOver, Busy, TooStrongForHTTP),
+		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, WrongSecond, WrongPasskey, NoPasskeys, EnrolmentOver, Busy, TooStrongForHTTP),
+		row("session.passkey", "POST", "/api/sign-in/passkey", api.Public, "Begins a sign-in with a passkey: answers what the browser needs.", api.Do(d.passkeyAsk), NoPasskeys),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
 		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
 		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else. Sign in once more before each change, also when you just did.", api.Do(d.passwordSave), Busy),
 		row("me.authenticator", "POST", "/api/me/authenticator", rights.OwnSignIn, "Begins to add or replace your own authenticator app: answers its secret.", api.Do(d.authenticatorBegin)),
 		row("me.authenticator_save", "PUT", "/api/me/authenticator", rights.OwnSignIn, "Takes the new authenticator app once it shows a right code, and answers a new recovery code.", api.Do(d.authenticatorSave), WrongSecond, EnrolmentOver),
 		row("me.recovery_code", "POST", "/api/me/recovery-code", rights.OwnSignIn, "Makes a new recovery code to keep; the one before stops working.", api.Do(d.recoveryCode)),
+		row("me.passkeys", "GET", "/api/me/passkeys", api.SignedIn, "Lists your own passkeys.", api.Do(d.passkeysOwn)),
+		row("me.passkey_begin", "POST", "/api/me/passkeys/begin", rights.OwnSignIn, "Begins to make a passkey of your own: answers what the browser needs.", api.Do(d.passkeyAdd), NoPasskeys),
+		row("me.passkey_save", "POST", "/api/me/passkeys", rights.OwnSignIn, "Stores the passkey the browser made.", api.Do(d.passkeySave), WrongPasskey, NoPasskeys, EnrolmentOver),
+		row("me.passkey_remove", "DELETE", "/api/me/passkeys/{id}", rights.OwnSignIn, "Removes a passkey of your own.", api.Do(d.passkeyRemove), NoPasskey, LastSecondFactor),
 		row("me.keys", "GET", "/api/me/keys", api.SignedIn, "Lists your own keys; for a key, itself and the keys that came from it.", api.Do(d.keysOwn)),
 		row("me.withdraw", "DELETE", "/api/me/keys/{id}", api.SignedIn, "Withdraws a key of your own and every key that came from it.", api.Do(d.keysWithdrawOwn), NoKey),
 		row("permissions.list", "GET", "/api/permissions", api.SignedIn, "Lists every permission and whether you may give it.", api.Do(d.permissions)),

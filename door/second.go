@@ -24,12 +24,16 @@ type Enrolment struct {
 	// Send it back with the first code the app shows.
 	Ticket string    `json:"ticket"`
 	Ends   time.Time `json:"ends"`
+	// Or a passkey instead, where the browser and this address can.
+	Passkey *PasskeyAsk `json:"passkey,omitempty"`
 }
 
 // Enrolled is the answer to an Enrolment.
 type Enrolled struct {
 	Ticket string `json:"ticket" min:"1" max:"4096"`
-	Code   string `json:"code" min:"1" max:"64"` // As the app shows it.
+	Code   string `json:"code,omitempty" max:"64"` // As the app shows it.
+	// The browser's answer, for a new passkey.
+	Response string `json:"response,omitempty" max:"65536"`
 }
 
 // SavedCode is a recovery code to keep on paper. It is shown this once.
@@ -44,35 +48,69 @@ func secretPurpose(id int64) string { return fmt.Sprint("door/authenticator/", i
 
 // second asks for the second factor, inside the closing save: the one the
 // person has, or a new one when they have none or lost it.
-func (d *Door) second(c *change, pr *proof, in SignIn) error {
-	if pr.Authenticator != "" {
-		if in.SecondFactor == "" {
-			pr.needed = append(pr.needed, NeedSecondFactor)
-			return nil
-		}
-		if digest, ok := onetime.Recognise(in.SecondFactor); ok && len(pr.Saved) > 0 && bytes.Equal(digest[:], pr.Saved) {
-			pr.Authenticator, pr.Saved, pr.changed = "", nil, true
-			if err := c.note("recovery_code.used", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
-				return err
-			}
-		} else {
-			return d.match(c, pr, in.SecondFactor)
-		}
-	}
-	if in.NewSecondFactor == nil {
-		e, err := d.enrol(pr.id, pr.Name, c.now)
-		pr.needed, pr.Enrolment = append(pr.needed, NeedNewSecondFactor), &e
-		return err
-	}
-	saved, err := d.take(&pr.person, pr.id, *in.NewSecondFactor, "new_second_factor.", c.now)
+func (d *Door) second(ctx context.Context, c *change, pr *proof, in SignIn) error {
+	theirs, err := under(c.tx.Read(), passkeysByPerson, number(pr.id))
 	if err != nil {
 		return err
 	}
-	pr.changed, pr.RecoveryCode = true, saved
-	return c.note("second_factor.added", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name})
+	if pr.Authenticator != "" || len(theirs) > 0 {
+		digest, isCode := onetime.Recognise(in.SecondFactor)
+		switch {
+		case isCode && len(pr.Saved) > 0 && bytes.Equal(digest[:], pr.Saved):
+			pr.Authenticator, pr.Saved, pr.changed = "", nil, true
+			if err := c.dropPasskeys(pr.id); err != nil {
+				return err
+			}
+			if err := c.note("recovery_code.used", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
+				return err
+			}
+		case in.Passkey != nil:
+			id, _, err := d.prove(ctx, c, *in.Passkey)
+			if err == nil && id != pr.id {
+				err = api.Refuse(WrongPasskey, "")
+			}
+			return err
+		case in.SecondFactor != "":
+			return d.match(c, pr, in.SecondFactor)
+		case pr.Authenticator != "":
+			pr.needed = append(pr.needed, NeedSecondFactor)
+			return nil
+		default:
+			pr.needed = append(pr.needed, NeedPasskey)
+			return nil
+		}
+	}
+	switch in := in.NewSecondFactor; {
+	case in == nil:
+		e, err := d.enrol(pr.id, pr.Name, c.now)
+		if err == nil {
+			e.Passkey, err = d.passkeyBegin(ctx, c.tx.Read(), pr.id, &pr.person, c.now)
+		}
+		pr.needed, pr.Enrolment = append(pr.needed, NeedNewSecondFactor), &e
+		return err
+	case in.Response != "" && d.passkeys == nil:
+		return api.Refuse(NoPasskeys, "")
+	case in.Response != "":
+		if _, _, err := d.passkeyTake(c, pr.id, &pr.person, in.Ticket, in.Response); err != nil {
+			return err
+		}
+		pr.RecoveryCode = pr.newSaved()
+	default:
+		if pr.RecoveryCode, err = d.take(&pr.person, pr.id, *in, "new_second_factor.", c.now); err != nil {
+			return err
+		}
+		if err := c.note("second_factor.added", entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
+			return err
+		}
+	}
+	pr.changed = true
+	return nil
 }
 
 func (d *Door) match(c *change, pr *proof, typed string) error {
+	if pr.Authenticator == "" {
+		return api.Refuse(WrongSecond, "")
+	}
 	secret, _, err := d.sealer.OpenAtRest(secretPurpose(pr.id), pr.Authenticator)
 	if err != nil {
 		// It stays demanded: a secret nobody can read must never count as

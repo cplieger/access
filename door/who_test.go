@@ -19,10 +19,15 @@ import (
 // get in stand in never.
 const who = `
 session.start    POST   /api/sign-in           nobody server ann zoe-twice ann-old mia bob k-read k-grave k-plain
+session.passkey  POST   /api/sign-in/passkey           nobody server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.get           GET    /api/me                server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.password      PUT    /api/me/password       zoe-twice
 me.authenticator POST   /api/me/authenticator  zoe-twice
 me.authenticator_save PUT /api/me/authenticator zoe-twice
+me.passkeys      GET    /api/me/passkeys server ann zoe-twice ann-old mia bob k-read k-grave k-plain
+me.passkey_begin POST   /api/me/passkeys/begin zoe-twice
+me.passkey_save  POST   /api/me/passkeys       zoe-twice
+me.passkey_remove DELETE /api/me/passkeys/1    zoe-twice
 me.recovery_code POST   /api/me/recovery-code  zoe-twice
 me.keys          GET    /api/me/keys           server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.withdraw      DELETE /api/me/keys/1         server ann zoe-twice ann-old mia bob k-read k-grave k-plain
@@ -99,7 +104,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 		listed[name] = true
 		send := func(v visitor) *answer {
 			var body any
-			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end me.authenticator me.recovery_code"), name) {
+			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
 				body = obj{"nonsense": true} // let in, it is refused for that
 			}
 			return w.call(v, method, path, body, "If-Match", `"1"`)
@@ -112,7 +117,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 			}
 		}
 		for vn, visitor := range never {
-			if a := send(visitor); name != "session.start" && !slices.Contains(gate, a.Code) {
+			if a := send(visitor); !strings.HasPrefix(path, "/api/sign-in") && !slices.Contains(gate, a.Code) {
 				t.Errorf("%s: %s was let in (%d %s)", name, vn, a.status, a.raw)
 			}
 		}

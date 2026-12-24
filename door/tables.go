@@ -41,7 +41,9 @@ type person struct {
 	Authenticator string `json:"authenticator,omitempty"`
 	Step          int64  `json:"step,omitempty"`
 	// Saved is the digest of the recovery code they keep.
-	Saved    []byte    `json:"saved,omitempty"`
+	Saved []byte `json:"saved,omitempty"`
+	// Handle names them to a passkey; it never changes and says nothing.
+	Handle   []byte    `json:"handle"`
 	MadeBy   maker     `json:"made_by"`
 	Made     time.Time `json:"made"`
 	Revision int       `json:"revision"`
@@ -67,6 +69,26 @@ type session struct {
 	// Again: the person proved themself once more while signed in, and has
 	// not changed their sign-in since.
 	Again bool `json:"again,omitempty"`
+}
+
+// passkey is a WebAuthn credential record.
+type passkey struct {
+	Person     int64     `json:"person"`
+	Credential []byte    `json:"credential"`
+	Key        []byte    `json:"key"`
+	Model      []byte    `json:"model"`
+	Count      uint32    `json:"count"`
+	Flags      uint8     `json:"flags"`
+	Site       string    `json:"site"`
+	Transport  string    `json:"transport,omitempty"`
+	Name       string    `json:"name"`
+	Made       time.Time `json:"made"`
+	Used       time.Time `json:"used"`
+}
+
+// ends is when a row may go.
+type ends struct {
+	At time.Time `json:"at"`
 }
 
 // code is a one-time code, stored under its digest.
@@ -98,6 +120,8 @@ var (
 	people   = table[int64, person](kept, 'p', "people", bolttable.Int64Key{})
 	keys     = table[int64, key](kept, 'k', "keys", bolttable.Int64Key{})
 	entries  = table[uint64, entry](kept, 'l', "log", bolttable.Uint64Key{})
+	passkeys = table[int64, passkey](kept, 'w', "passkeys", bolttable.Int64Key{})
+	spent    = table[[]byte, ends](passing, 'x', "spent", bolttable.BytesKey{}) // passkey answers already used
 	sessions = table[int64, session](passing, 's', "sessions", bolttable.Int64Key{})
 	codes    = table[[]byte, code](passing, 'c', "codes", bolttable.BytesKey{})
 
@@ -112,9 +136,11 @@ var (
 		}
 		return out
 	})
-	sessionsByHash   = index(sessions, "hash", true, func(s *session) [][]byte { return one([]byte(s.Hash)) })
-	sessionsByPerson = index(sessions, "person", false, func(s *session) [][]byte { return one(number(s.Person)) })
-	codesByPerson    = index(codes, "person", false, func(c *code) [][]byte { return one(number(c.Person)) })
+	passkeysByCredential = index(passkeys, "credential", true, func(k *passkey) [][]byte { return one(k.Credential) })
+	passkeysByPerson     = index(passkeys, "person", false, func(k *passkey) [][]byte { return one(number(k.Person)) })
+	sessionsByHash       = index(sessions, "hash", true, func(s *session) [][]byte { return one([]byte(s.Hash)) })
+	sessionsByPerson     = index(sessions, "person", false, func(s *session) [][]byte { return one(number(s.Person)) })
+	codesByPerson        = index(codes, "person", false, func(c *code) [][]byte { return one(number(c.Person)) })
 )
 
 func table[K, V any](ns *bolttable.Namespace, prefix byte, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {

@@ -15,15 +15,18 @@ import (
 // SignIn is one step of the sign-in conversation. Every step sends
 // everything known so far, so the last one is decided on all of it.
 type SignIn struct {
-	Name string `json:"name" min:"1" max:"256"`
+	// Left out when a passkey says it all.
+	Name string `json:"name,omitempty" max:"256"`
 	// The password, or a one-time code in its place.
-	Password string `json:"password" min:"1" max:"1024"`
+	Password string `json:"password,omitempty" max:"1024"`
 	// Asked for after a one-time code.
 	NewPassword string `json:"new_password,omitempty" max:"1024"`
 	// The code the authenticator app shows, or the saved recovery code in
 	// its place; then a new app is asked for.
 	SecondFactor string `json:"second_factor,omitempty" max:"64"`
-	// A new authenticator app.
+	// A passkey, begun by session.passkey: alone, or as the second factor.
+	Passkey *PasskeyAnswer `json:"passkey,omitempty"`
+	// A new authenticator app or a new passkey.
 	NewSecondFactor *Enrolled `json:"new_second_factor,omitempty"`
 }
 
@@ -34,12 +37,13 @@ type Need string
 const (
 	NeedNewPassword     Need = "new_password"
 	NeedSecondFactor    Need = "second_factor"
+	NeedPasskey         Need = "passkey"
 	NeedNewSecondFactor Need = "new_second_factor"
 )
 
 // Values lists what can be asked for.
 func (Need) Values() []string {
-	return []string{string(NeedNewPassword), string(NeedSecondFactor), string(NeedNewSecondFactor)}
+	return []string{string(NeedNewPassword), string(NeedSecondFactor), string(NeedPasskey), string(NeedNewSecondFactor)}
 }
 
 // Arrival is how far a sign-in came.
@@ -67,6 +71,16 @@ func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
 	if api.Unencrypted(api.Request(ctx)) {
 		return Arrival{}, api.Refuse(TooStrongForHTTP, "People sign in over HTTPS only.")
 	}
+	if b := in.Body; b.Name == "" || b.Password == "" {
+		if b.Passkey != nil && b.Name == "" && b.Password == "" {
+			return d.signInByPasskey(ctx, b)
+		}
+		path := "password"
+		if b.Name == "" {
+			path = "name"
+		}
+		return Arrival{}, field(path, "required")
+	}
 	name, err := access.NormalizeUsername(in.Body.Name)
 	if err != nil {
 		name = "" // nobody's: it goes the same way as a wrong one
@@ -85,6 +99,16 @@ func (d *Door) signIn(ctx context.Context, in signIn) (Arrival, error) {
 		}
 	}
 	return d.signInByPassword(ctx, name, in.Body)
+}
+
+func (d *Door) signInByPasskey(ctx context.Context, in SignIn) (Arrival, error) {
+	if in.NewPassword != "" || in.SecondFactor != "" || in.NewSecondFactor != nil {
+		return Arrival{}, field("passkey", "stands_alone")
+	}
+	return d.arrive(ctx, "signed_in.passkey", in, func(c *change) (*proof, error) {
+		id, p, err := d.prove(ctx, c, *in.Passkey)
+		return &proof{id: id, person: p, whole: true}, err
+	})
 }
 
 // codeFor is the person a code lets in now, under the name they typed.
@@ -120,6 +144,9 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 		pr := &proof{id: id, person: p, changed: true}
 		if row.Whole {
 			pr.Authenticator, pr.Saved = "", nil
+			if err := c.dropPasskeys(id); err != nil {
+				return nil, err
+			}
 		}
 		if hash.IsZero() {
 			pr.needed = append(pr.needed, NeedNewPassword)
@@ -178,6 +205,7 @@ type proof struct {
 	id      int64
 	needed  []Need
 	changed bool // their sign-in changed, so what was open ends
+	whole   bool // no second factor is needed beside what they showed
 	Arrival
 }
 
@@ -195,8 +223,10 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if pr, err = prove(c); err != nil {
 			return err
 		}
-		if err := d.second(c, pr, in); err != nil {
-			return err
+		if !pr.whole {
+			if err := d.second(ctx, c, pr, in); err != nil {
+				return err
+			}
 		}
 		if len(pr.needed) > 0 {
 			return errStill

@@ -18,6 +18,10 @@ var (
 	TooStrongForHTTP = api.Code{Name: "key_too_strong_for_http", Status: 403, About: "This key holds a grave permission and was sent unencrypted, so others may have read it. Withdraw it, and use a new one over HTTPS."}
 	WrongSecond      = api.Code{Name: "wrong_second_factor", Status: 403, About: "The code of the authenticator app is wrong or was used already. Wait for the next one, or use the saved recovery code."}
 	EnrolmentOver    = api.Code{Name: "enrolment_over", Status: 409, About: "Adding the authenticator app took too long. Begin again."}
+	WrongPasskey     = api.Code{Name: "wrong_passkey", Status: 403, About: "This passkey is not known here, or its answer came too late or twice. Begin again."}
+	NoPasskeys       = api.Code{Name: "passkeys_unavailable", Status: 409, About: "Passkeys work only under the app's own https name."}
+	NoPasskey        = api.Code{Name: "no_such_passkey", Status: 404, About: "You have no passkey with this number."}
+	LastSecondFactor = api.Code{Name: "last_second_factor", Status: 409, About: "It is the only second factor. Add another one first."}
 	WrongSignIn      = api.Code{Name: "wrong_sign_in", Status: 403, About: "The name or the password is wrong, or the one-time code has ended."}
 	Busy             = api.Code{Name: "busy", Status: 503, About: "Too many sign-ins at this moment. Try again."}
 	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{"permission": "string"}}

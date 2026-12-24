@@ -169,7 +169,7 @@ func (d *Door) addPerson(ctx context.Context, need string, n NewPerson, first fu
 			return refused(err, "holds")
 		}
 		id := newID()
-		err := people.Insert(c.tx, id, &person{Name: name, Shown: n.Shown, Grant: g, MadeBy: c.by(), Made: c.now, Revision: 1})
+		err := people.Insert(c.tx, id, &person{Name: name, Shown: n.Shown, Grant: g, Handle: access.GenerateWebAuthnHandle(), MadeBy: c.by(), Made: c.now, Revision: 1})
 		if errors.Is(err, bolttable.ErrConflict) {
 			return api.Refuse(NameTaken, "")
 		}
@@ -241,6 +241,9 @@ func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error)
 			if _, err := keys.Delete(c.tx, k); err != nil {
 				return err
 			}
+		}
+		if err := c.dropPasskeys(in.ID); err != nil {
+			return err
 		}
 		if _, err := people.Delete(c.tx, in.ID); err != nil {
 			return err

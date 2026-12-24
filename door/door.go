@@ -21,6 +21,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/bearer"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
@@ -47,6 +48,11 @@ type Options struct {
 	App string
 	// Permissions is the app's list; access adds its own.
 	Permissions []rights.Permission
+	// Site is the https address people open the app under, such as
+	// https://app.example.com or https://app.example.com:8443. Passkeys
+	// belong to its name and work nowhere else, so changing the name loses
+	// them. Empty, or with an IP address, there are none.
+	Site string
 	// Keys seal the secrets that must be read again, such as those of
 	// authenticator apps: the first seals, every one opens. Each has
 	// access.SealerKeySize bytes and is kept apart from the accounts file.
@@ -70,9 +76,12 @@ type Door struct {
 	log    *slog.Logger
 	now    func() time.Time
 	live   live
-	ctx    context.Context
-	stop   context.CancelFunc
-	tidied chan struct{}
+	begun  begun
+	// passkeys is nil when there are none.
+	passkeys *wiring.PasskeyOps
+	ctx      context.Context
+	stop     context.CancelFunc
+	tidied   chan struct{}
 }
 
 // Open opens the accounts file and starts serving from it.
@@ -96,6 +105,9 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	}
 	if err := errors.Join(d.cookie.Validate(), access.ValidateKeyPrefix(d.prefix)); err != nil {
 		return nil, fmt.Errorf("door: Options.App %q: %w", o.App, err)
+	}
+	if d.passkeys, err = passkeysFor(o.Site, o.App); err != nil {
+		return nil, err
 	}
 	if d.sealer, err = access.NewSealer(o.Keys...); err != nil {
 		return nil, fmt.Errorf("door: Options.Keys: %w", err)
@@ -431,15 +443,15 @@ func (d *Door) tidy(ctx context.Context) error {
 	some := false
 	now := d.now()
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		s, k, c, err := ended(tx, now)
-		some = len(s)+len(k)+len(c) > 0
+		s, k, c, x, err := ended(tx, now)
+		some = len(s)+len(k)+len(c)+len(x) > 0
 		return err
 	})
 	if err != nil || !some {
 		return err
 	}
 	return d.change(ctx, func(c *change) error {
-		oldSessions, oldKeys, oldCodes, err := ended(c.tx.Read(), c.now)
+		oldSessions, oldKeys, oldCodes, oldSpent, err := ended(c.tx.Read(), c.now)
 		if err != nil {
 			return err
 		}
@@ -462,12 +474,17 @@ func (d *Door) tidy(ctx context.Context) error {
 				return err
 			}
 		}
+		for _, mark := range oldSpent {
+			if _, err := spent.Delete(c.tx, mark); err != nil {
+				return err
+			}
+		}
 		c.over = append(c.over, oldSessions...)
 		return nil
 	})
 }
 
-func ended(tx *bolttable.ReadTx, now time.Time) (s []int64, k map[int64]*key, c [][]byte, err error) {
+func ended(tx *bolttable.ReadTx, now time.Time) (s []int64, k map[int64]*key, c, x [][]byte, err error) {
 	k = map[int64]*key{}
 	err = errors.Join(
 		sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
@@ -487,8 +504,14 @@ func ended(tx *bolttable.ReadTx, now time.Time) (s []int64, k map[int64]*key, c 
 				c = append(c, digest)
 			}
 			return true, nil
+		}),
+		spent.Scan(tx, bolttable.Range{}, func(mark []byte, e *ends) (bool, error) {
+			if !now.Before(e.At) {
+				x = append(x, mark)
+			}
+			return true, nil
 		}))
-	return s, k, c, err
+	return s, k, c, x, err
 }
 
 func noPeople(tx *bolttable.ReadTx) (bool, error) {

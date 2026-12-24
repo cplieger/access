@@ -2,6 +2,7 @@ package door_test
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
@@ -37,6 +38,8 @@ type world struct {
 	started chan struct{} // titles.watch runs
 	asker   int64         // who called titles.list last
 	keys    [][]byte
+	address string            // Options.Site, when not https://app.example
+	site    string            // of the browser, when it is not the app's name
 	apps    map[string][]byte // the authenticator app of each person
 	saved   map[string]string // the recovery code each person keeps
 }
@@ -55,7 +58,7 @@ func (w *world) open() {
 	w.t.Helper()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Log: quiet, Now: w.now, Keys: w.keys,
+		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Keys: w.keys,
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles."},
@@ -112,21 +115,32 @@ type answer struct {
 	cookie string
 }
 
+// elsewhere is call by a browser that opened the app under another address.
+func (w *world) elsewhere(site, method, path string, body any) *answer {
+	w.t.Helper()
+	w.site = site
+	defer func() { w.site = "" }()
+	return w.call(visitor{}, method, path, body)
+}
+
 func (w *world) call(v visitor, method, path string, body any, headers ...string) *answer {
 	w.t.Helper()
 	var b []byte
 	if body != nil {
 		b, _ = json.Marshal(body)
 	}
-	r := httptest.NewRequestWithContext(w.t.Context(), method, "https://app.example"+path, bytes.NewReader(b))
+	site := cmp.Or(w.site, "https://app.example")
+	r := httptest.NewRequestWithContext(w.t.Context(), method, site+path, bytes.NewReader(b))
 	if body != nil {
 		r.Header.Set("Content-Type", "application/json")
 	}
 	if v.key != "" {
 		r.Header.Set("Authorization", "Bearer "+v.key)
 	}
+	if v.cookie != "" || v.key == "" && !v.server {
+		r.Header.Set("Origin", site) // as every browser does
+	}
 	if v.cookie != "" {
-		r.Header.Set("Origin", "https://app.example") // as every browser does
 		r.AddCookie(&http.Cookie{Name: "__Host-trial", Value: v.cookie})
 	}
 	for i := 0; i+1 < len(headers); i += 2 {
