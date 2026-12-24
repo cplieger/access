@@ -57,7 +57,7 @@ type actor struct {
 
 // actors is every person, and every key of every person.
 func actors(l *rights.List, all []rights.Grant) []actor {
-	var as []actor
+	as := []actor{{l.Server(), true}}
 	for _, owner := range all {
 		as = append(as, actor{l.Person(owner), owner.Admin})
 		for _, key := range all { // stored Admin on a key must count for nothing
@@ -169,8 +169,8 @@ func TestAPermissionThatBecomesGraveLeavesKeysButNotPeople(t *testing.T) {
 func TestAKeyMustBeGivenGraveNamesAsGrave(t *testing.T) {
 	l := list(t)
 	admin := l.Person(rights.Grant{Admin: true})
-	if admin.MayGiveKey(rights.Grant{Names: []string{wipe}}) == nil {
-		t.Error("a grave permission passed as an ordinary one")
+	if err := admin.MayGiveKey(rights.Grant{Names: []string{wipe}}); !errors.Is(err, rights.ErrGrave) {
+		t.Errorf("a grave permission passed as an ordinary one: %v", err)
 	}
 	if err := admin.MayGiveKey(rights.Grant{GraveNames: []string{wipe}}); err != nil {
 		t.Errorf("a grave permission given as grave was refused: %v", err)
@@ -219,6 +219,7 @@ func TestNewListRefuses(t *testing.T) {
 		"access's own":  {Name: rights.PeopleManage, About: "x"},
 		"no sentence":   {Name: "titles.edit"},
 		"empty":         {},
+		"fresh alone":   {Name: "titles.edit", About: "x", Fresh: true},
 		"trailing line": {Name: "titles.edit\n", About: "x"},
 	} {
 		if _, err := rights.NewList(p); err == nil {
@@ -245,6 +246,24 @@ func TestNoKeyHoldsAPeopleOnlyPermission(t *testing.T) {
 		if !l.Person(owner).Holds(n) {
 			t.Errorf("a person does not hold %s", n)
 		}
+	}
+}
+
+func TestTheServerHoldsAllButWhatIsAPersonsOwn(t *testing.T) {
+	l := list(t)
+	for _, p := range l.All() {
+		if l.Server().Holds(p.Name) == p.PeopleOnly {
+			t.Errorf("%s: held %v", p.Name, !p.PeopleOnly)
+		}
+	}
+	if l.Server().Holds("gone.thing") {
+		t.Error("the server holds an unknown permission")
+	}
+	if l.Server().MayGivePerson(rights.Grant{Names: []string{rights.OwnSignIn}}) == nil {
+		t.Error("own.signin was given")
+	}
+	if err := l.Server().MayGivePerson(rights.Grant{Admin: true}); err != nil {
+		t.Errorf("the server cannot give admin: %v", err)
 	}
 }
 

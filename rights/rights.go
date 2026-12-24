@@ -15,9 +15,13 @@ import (
 type Permission struct {
 	Name  string // "titles.edit"
 	About string // one sentence, shown where rights are given
-	// Grave asks a person for a fresh sign-in. A key holds a grave
-	// permission only when it was given as grave.
+	// Grave keeps the permission from a key that was not given it as
+	// grave, by name, and from an unencrypted request. Only a holder of
+	// PeopleAdmins gives it to a person.
 	Grave bool
+	// Fresh asks a person for a sign-in of the last few minutes. It goes
+	// with Grave or PeopleOnly.
+	Fresh bool
 	// PeopleOnly keeps the permission from every key.
 	PeopleOnly bool
 }
@@ -40,14 +44,14 @@ const (
 func builtIn() []Permission {
 	return []Permission{
 		{Name: PeopleRead, About: "See who has an account and what they may do."},
-		{Name: PeopleManage, About: "Add people, change them, switch them off and delete them.", Grave: true},
-		{Name: PeopleRecover, About: "Give somebody a code to replace a lost password or second factor.", Grave: true},
-		{Name: PeopleAdmins, About: "Give grave permissions, and change people who hold one.", Grave: true},
-		{Name: KeysMake, About: "Make API keys of one's own.", Grave: true},
-		{Name: KeysManage, About: "See and withdraw everybody's API keys.", Grave: true},
-		{Name: SignInSettings, About: "Change how people sign in.", Grave: true},
+		{Name: PeopleManage, About: "Add people, change them, switch them off and delete them.", Grave: true, Fresh: true},
+		{Name: PeopleRecover, About: "Give somebody a code to replace a lost password or second factor.", Grave: true, Fresh: true},
+		{Name: PeopleAdmins, About: "Give grave permissions, and change people who hold one.", Grave: true, Fresh: true},
+		{Name: KeysMake, About: "Make API keys of one's own.", Grave: true, Fresh: true},
+		{Name: KeysManage, About: "See and withdraw everybody's API keys.", Grave: true, Fresh: true},
+		{Name: SignInSettings, About: "Change how people sign in.", Grave: true, Fresh: true},
 		{Name: LogRead, About: "Read the security log."},
-		{Name: OwnSignIn, About: "Change one's own password, second factor and passkeys.", Grave: true, PeopleOnly: true},
+		{Name: OwnSignIn, About: "Change one's own password, second factor and passkeys.", Fresh: true, PeopleOnly: true},
 	}
 }
 
@@ -70,6 +74,8 @@ func NewList(app ...Permission) (*List, error) {
 			return nil, fmt.Errorf("rights: permission %q: want words joined by dots, such as titles.edit", p.Name)
 		case taken:
 			return nil, fmt.Errorf("rights: permission %q is named twice", p.Name)
+		case p.Fresh && !p.Grave && !p.PeopleOnly:
+			return nil, fmt.Errorf("rights: permission %q is fresh, so it must be grave or people-only", p.Name)
 		case p.About == "":
 			return nil, fmt.Errorf("rights: permission %q has no sentence", p.Name)
 		}
@@ -110,6 +116,7 @@ type Actor struct {
 	list   *List
 	person Grant
 	key    *Grant
+	server bool
 }
 
 // Person is a signed-in person as the actor.
@@ -118,6 +125,10 @@ func (l *List) Person(g Grant) Actor { return Actor{list: l, person: g} }
 // Key is an API key as the actor; owner is the person it belongs to.
 func (l *List) Key(key, owner Grant) Actor { return Actor{list: l, person: owner, key: &key} }
 
+// Server is a command on the server as the actor: it holds everything but
+// what is about a person's own sign-in.
+func (l *List) Server() Actor { return Actor{list: l, server: true} }
+
 // Holds reports whether a may do what name permits: for a key, what the key
 // and its owner both hold. An unknown name is held by nobody.
 func (a Actor) Holds(name string) bool {
@@ -125,6 +136,9 @@ func (a Actor) Holds(name string) bool {
 		return false
 	}
 	p, known := a.list.byName[name]
+	if a.server {
+		return known && !p.PeopleOnly
+	}
 	if !known || !a.list.personHolds(a.person, p) {
 		return false
 	}
@@ -147,7 +161,7 @@ func keyHolds(g Grant, p Permission) bool {
 	}
 }
 
-func (a Actor) admin() bool { return a.key == nil && a.person.Admin }
+func (a Actor) admin() bool { return a.server || a.key == nil && a.person.Admin }
 
 // The refusals of the giving and touching rules.
 var (
@@ -155,6 +169,7 @@ var (
 	ErrAdminOnly  = errors.New("rights: only an admin may do this")
 	ErrNotForKeys = errors.New("rights: no key may hold this")
 	ErrUnknown    = errors.New("rights: no such permission")
+	ErrGrave      = errors.New("rights: a grave permission must be given as one")
 )
 
 // Refusal is one refused rule and the permission it is about.
@@ -192,6 +207,9 @@ func (a Actor) MayGivePerson(g Grant) error {
 	if g.Admin && !a.admin() {
 		return refuse(ErrAdminOnly, "")
 	}
+	if slices.Contains(slices.Concat(g.Names, g.GraveNames), OwnSignIn) {
+		return refuse(ErrUnknown, OwnSignIn) // everybody has it already
+	}
 	return a.within(g)
 }
 
@@ -217,7 +235,7 @@ func (a Actor) MayGiveKey(g Grant) error {
 	}
 	for _, n := range g.Names {
 		if a.list.byName[n].Grave {
-			return refuse(ErrNotHeld, n)
+			return refuse(ErrGrave, n)
 		}
 	}
 	return nil
