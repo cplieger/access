@@ -26,7 +26,9 @@ type Key struct {
 	Ends *time.Time `json:"ends"`
 	// To the minute; null when it was never used.
 	Used *time.Time `json:"used"`
-	Made time.Time  `json:"made"`
+	// The address it was last used from; left out when it cannot be told.
+	From string    `json:"from,omitempty"`
+	Made time.Time `json:"made"`
 	// The key that made this one; it ends with it.
 	MadeByKey int64 `json:"made_by_key,omitempty"`
 }
@@ -65,7 +67,7 @@ type (
 )
 
 func shownKey(id int64, k *key) Key {
-	out := Key{ID: id, Person: k.Person, Name: k.Name, Hint: k.Hint, Made: k.Made, Holds: append([]string{}, k.Grant.Names...), Grave: append([]string{}, k.Grant.Grave...)}
+	out := Key{ID: id, Person: k.Person, Name: k.Name, Hint: k.Hint, From: k.From, Made: k.Made, Holds: append([]string{}, k.Grant.Names...), Grave: append([]string{}, k.Grant.Grave...)}
 	if !k.Ends.IsZero() {
 		out.Ends = &k.Ends
 	}

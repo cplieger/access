@@ -29,6 +29,7 @@ var (
 	MoreThanYouHold  = api.Code{Name: "more_than_you_hold", Status: 403, About: "You cannot give what you do not hold, nor change somebody who holds more than you. detail names what is missing; admin stands for being one.", Values: map[string]string{"permission": "string"}}
 	LastAdmin        = api.Code{Name: "last_admin", Status: 409, About: "After this no admin could sign in any more. Make another one first."}
 	NameTaken        = api.Code{Name: "name_taken", Status: 409, About: "Somebody or something has this name already."}
+	NoSuchSession    = api.Code{Name: "no_such_session", Status: 404, About: "You have no session with this number."}
 	NoPerson         = api.Code{Name: "no_such_person", Status: 404, About: "No person has this number."}
 	NoKey            = api.Code{Name: "no_such_key", Status: 404, About: "No key has this number, or it is not yours."}
 	AlreadySetUp     = api.Code{Name: "already_set_up", Status: 409, About: "There are accounts already. people.add makes further ones, people.code lets somebody in who cannot sign in."}
@@ -40,6 +41,7 @@ type change struct {
 	*standing
 	tx   *bolttable.Tx
 	now  time.Time
+	age  bool    // over ran out of time; nobody did it
 	over []int64 // sessions, keys and people whose connections end after the save
 }
 
@@ -86,6 +88,9 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 	})
 	if err == nil || errors.Is(err, bolttable.ErrCommitUnknown) { // unknown: it may stand
 		d.live.end(c.over)
+		if d.ended != nil && !c.age && len(c.over) > 0 {
+			d.ended(c.over)
+		}
 	}
 	return err
 }

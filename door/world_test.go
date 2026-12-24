@@ -17,11 +17,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/api"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // world is an app with this sign-in, called as a page, a program or the
@@ -36,8 +36,11 @@ type world struct {
 	mu      sync.Mutex
 	at      time.Time
 	started chan struct{} // titles.watch runs
-	asker   int64         // who called titles.list last
-	keys    [][]byte
+	typed   chan struct{} // makes titles.watch count as use, when typing
+	typing  bool
+	ended   []int64 // what the app heard of last
+	asker   int64   // who called titles.list last
+	sealer  *sealed.Sealer
 	address string            // Options.Site, when not https://app.example
 	site    string            // of the browser, when it is not the app's name
 	apps    map[string][]byte // the authenticator app of each person
@@ -49,7 +52,7 @@ type none struct{}
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	t.Parallel()
-	w := &world{t: t, at: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "accounts.db"), started: make(chan struct{}, 9), keys: [][]byte{bytes.Repeat([]byte{7}, access.SealerKeySize)}, apps: map[string][]byte{}, saved: map[string]string{}}
+	w := &world{t: t, at: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "accounts.db"), started: make(chan struct{}, 9), typed: make(chan struct{}), sealer: sealed.NewEphemeral(), apps: map[string][]byte{}, saved: map[string]string{}}
 	w.open()
 	t.Cleanup(func() { _ = w.d.Close() })
 	return w
@@ -59,7 +62,7 @@ func (w *world) open() {
 	w.t.Helper()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Keys: w.keys,
+		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Ended: func(n []int64) { w.ended = append(w.ended, n...) },
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles."},
@@ -75,6 +78,17 @@ func (w *world) open() {
 		api.Call{Name: "titles.wipe", Method: "DELETE", Path: "/api/titles", Needs: "titles.wipe", About: "x", Handle: api.Do(ok)},
 		api.Call{Name: "titles.watch", Method: "GET", Path: "/api/watch", Needs: "titles.read", About: "x", Hold: 20 * time.Second, Handle: api.Do(func(ctx contextT, _ none) (api.None, error) {
 			w.started <- struct{}{}
+			for w.typing {
+				select {
+				case <-ctx.Done():
+					return api.None{}, ctx.Err()
+				case <-w.typed:
+					if err := w.d.Seen(ctx); err != nil {
+						return api.None{}, err
+					}
+					w.started <- struct{}{}
+				}
+			}
 			<-ctx.Done()
 			return api.None{}, ctx.Err()
 		})})

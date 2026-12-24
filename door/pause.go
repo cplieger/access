@@ -32,9 +32,8 @@ const (
 )
 
 const (
-	browserLasts   = 180 * 24 * time.Hour
-	browserPurpose = "door/browser"
-	browserID      = 16
+	browserLasts = 180 * 24 * time.Hour
+	browserID    = 16
 )
 
 // count is the wrong tries of one account from one known browser, or from
@@ -68,7 +67,7 @@ func (d *Door) Cookies() []string {
 // has not signed in with it since their sign-in changed.
 func (d *Door) browser(r *http.Request, id int64, p *person, now time.Time) []byte {
 	b := d.browserCookie()
-	mark, err := d.sealer.Open(browserPurpose, b.ReadCookie(r), now)
+	mark, err := d.openUntil(browserPurpose, b.ReadCookie(r), now)
 	if err != nil || len(mark) != 16+browserID || !bytes.Equal(mark[:16], p.browsers(id)) {
 		return nil
 	}
@@ -87,7 +86,7 @@ func (d *Door) remember(ctx context.Context, id int64, p *person, now time.Time)
 	if this == nil {
 		this = access.GenerateWebAuthnHandle()[:browserID] // random bytes
 	}
-	sealed, err := d.sealer.Seal(browserPurpose, append(p.browsers(id), this...), now.Add(browserLasts))
+	sealed, err := d.sealUntil(browserPurpose, append(p.browsers(id), this...), now.Add(browserLasts))
 	if err != nil {
 		return err
 	}

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cplieger/access/door"
 )
 
 // who is the written list: who gets past the gate of which call. It is kept
@@ -21,6 +23,8 @@ const who = `
 session.start    POST   /api/sign-in           nobody server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 session.passkey  POST   /api/sign-in/passkey           nobody server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.get           GET    /api/me                server ann zoe-twice ann-old mia bob k-read k-grave k-plain
+me.sessions      GET    /api/me/sessions       server ann zoe-twice ann-old mia bob k-read k-grave k-plain
+me.session_end   DELETE /api/me/sessions/1     server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 me.password      PUT    /api/me/password       zoe-twice
 me.authenticator POST   /api/me/authenticator  zoe-twice
 me.authenticator_save PUT /api/me/authenticator zoe-twice
@@ -38,6 +42,7 @@ people.first     POST   /api/people/first      server ann k-grave
 people.add       POST   /api/people            server ann mia k-grave
 people.save      PUT    /api/people/1          server ann mia k-grave
 people.remove    DELETE /api/people/1          server ann mia k-grave
+people.sign_out  POST   /api/people/1/sign-out server ann mia k-grave
 people.code      POST   /api/people/1/code     server ann k-grave
 people.unpause     POST   /api/people/1/unpause     server ann k-grave
 keys.list        GET    /api/keys              server ann k-grave
@@ -46,6 +51,7 @@ keys.withdraw    DELETE /api/keys/1            server ann k-grave
 log.list         GET    /api/log               server ann ann-old k-grave
 titles.list      GET    /api/titles            server ann zoe-twice ann-old mia bob k-read k-plain
 titles.wipe      DELETE /api/titles            server ann ann-old
+me.sessions_end  DELETE /api/me/sessions       server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 session.end      POST   /api/sign-out          server ann zoe-twice ann-old mia bob k-read k-grave k-plain
 `
 
@@ -82,7 +88,9 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 	w.call(old, "GET", "/api/me", nil).ok(nil)
 	w.later(20 * time.Hour)
 	w.call(old, "GET", "/api/me", nil).ok(nil)
-	v["ann"] = visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	var amy door.CodeMade // stands as ann in the list: each visitor ends only their own sessions
+	w.call(server, "POST", "/api/people", obj{"name": "amy", "admin": true}).ok(&amy)
+	v["ann"] = w.join("amy", amy.Code)
 	zoe, _ := w.add(v["ann"], "zoe", "titles.read")
 	v["zoe-twice"] = visitor{cookie: w.signIn(zoe, "zoe", password("zoe"), "").ok(nil).cookie}
 	v["mia"], _ = w.add(v["ann"], "mia", "people.read", "people.manage", "titles.read")
@@ -106,7 +114,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 		listed[name] = true
 		send := func(v visitor) *answer {
 			var body any
-			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end people.unpause session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
+			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end people.unpause people.sign_out session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
 				body = obj{"nonsense": true} // let in, it is refused for that
 			}
 			return w.call(v, method, path, body, "If-Match", `"1"`)

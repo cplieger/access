@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/onetime"
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/access/totp"
@@ -42,9 +40,6 @@ type SavedCode struct {
 }
 
 type enrolled struct{ Body Enrolled }
-
-func enrolPurpose(id int64) string  { return fmt.Sprint("door/enrol/", id) }
-func secretPurpose(id int64) string { return fmt.Sprint("door/authenticator/", id) }
 
 // second asks for the second factor, inside the closing save: the one the
 // person has, or a new one when they have none or lost it.
@@ -114,7 +109,7 @@ func (d *Door) match(c *change, pr *proof, typed string) error {
 	if pr.Authenticator == "" {
 		return api.Refuse(WrongSecond, "")
 	}
-	secret, _, err := d.sealer.OpenAtRest(secretPurpose(pr.id), pr.Authenticator)
+	secret, err := d.sealer.Open(secretPurpose(pr.id), pr.Authenticator)
 	if err != nil {
 		// It stays demanded: a secret nobody can read must never count as
 		// none. A one-time code that replaces it is the way out.
@@ -133,15 +128,15 @@ func (d *Door) match(c *change, pr *proof, typed string) error {
 // shows that the app has it.
 func (d *Door) enrol(id int64, name string, now time.Time) (Enrolment, error) {
 	secret, ends := totp.NewSecret(), now.Add(enrolFor)
-	ticket, err := d.sealer.Seal(enrolPurpose(id), secret, ends)
+	ticket, err := d.sealUntil(enrolPurpose(id), secret, ends)
 	return Enrolment{Secret: totp.Text(secret), URI: totp.URI(d.cookie.Name, name, secret), Ticket: ticket, Ends: ends}, err
 }
 
 // take gives p the authenticator app of a ticket and answers the recovery
 // code that goes with it.
 func (d *Door) take(p *person, id int64, e Enrolled, at string, now time.Time) (saved string, err error) {
-	secret, err := d.sealer.Open(enrolPurpose(id), e.Ticket, now)
-	if errors.Is(err, access.ErrSealExpired) {
+	secret, err := d.openUntil(enrolPurpose(id), e.Ticket, now)
+	if errors.Is(err, errEnded) {
 		return "", api.Refuse(EnrolmentOver, "")
 	}
 	if err != nil {
@@ -151,7 +146,7 @@ func (d *Door) take(p *person, id int64, e Enrolled, at string, now time.Time) (
 	if result != totp.Matched {
 		return "", api.Refuse(WrongSecond, "")
 	}
-	if p.Authenticator, err = d.sealer.SealAtRest(secretPurpose(id), secret); err != nil {
+	if p.Authenticator, err = d.sealer.Seal(secretPurpose(id), secret); err != nil {
 		return "", err
 	}
 	p.Step = step

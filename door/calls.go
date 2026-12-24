@@ -55,6 +55,7 @@ type LogLine struct {
 	When   time.Time `json:"when"`
 	What   string    `json:"what"` // Such as person.added; new ones may come.
 	By     Maker     `json:"by"`
+	From   string    `json:"from,omitempty"`   // The address of a sign-in.
 	Person int64     `json:"person,omitempty"` // Whom it is about.
 	Key    int64     `json:"key,omitempty"`
 	Name   string    `json:"name,omitempty"` // Of that person or key, as it was then.
@@ -78,6 +79,9 @@ func (d *Door) Calls() []api.Call {
 		row("session.passkey", "POST", "/api/sign-in/passkey", api.Public, "Begins a sign-in with a passkey: answers what the browser needs.", api.Do(d.passkeyAsk), NoPasskeys),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
 		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
+		row("me.sessions", "GET", "/api/me/sessions", api.SignedIn, "Lists where you are signed in.", api.Do(d.sessionsOwn)),
+		row("me.session_end", "DELETE", "/api/me/sessions/{id}", api.SignedIn, "Ends one of your sessions.", api.Do(d.sessionEnd), NoSuchSession),
+		row("me.sessions_end", "DELETE", "/api/me/sessions", api.SignedIn, "Ends every session of yours but this one.", api.Do(d.sessionsEnd), NoSession),
 		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else. Sign in once more before each change, also when you just did.", api.Do(d.passwordSave), Busy),
 		row("me.authenticator", "POST", "/api/me/authenticator", rights.OwnSignIn, "Begins to add or replace your own authenticator app: answers its secret.", api.Do(d.authenticatorBegin)),
 		row("me.authenticator_save", "PUT", "/api/me/authenticator", rights.OwnSignIn, "Takes the new authenticator app once it shows a right code, and answers a new recovery code.", api.Do(d.authenticatorSave), WrongSecond, EnrolmentOver),
@@ -95,6 +99,7 @@ func (d *Door) Calls() []api.Call {
 		row("people.add", "POST", "/api/people", rights.PeopleManage, "Adds a person and answers the one-time code they sign in with.", api.Do(d.peopleAdd), with(NameTaken)...),
 		row("people.save", "PUT", "/api/people/{id}", rights.PeopleManage, "Changes what a person may do, their shown name, and whether they get in.", api.Do(d.peopleSave), with(NoPerson)...),
 		row("people.remove", "DELETE", "/api/people/{id}", rights.PeopleManage, "Removes a person with their sessions and keys.", api.Do(d.peopleRemove), with(NoPerson)...),
+		row("people.sign_out", "POST", "/api/people/{id}/sign-out", rights.PeopleManage, "Ends every session of a person, such as one on a lost phone. Their password and keys stay.", api.Do(d.peopleSignOut), with(NoPerson)...),
 		row("people.code", "POST", "/api/people/{id}/code", rights.PeopleRecover, "Makes a one-time code for somebody who lost their password, or their second factor too.", api.Do(d.peopleCode), with(NoPerson)...),
 		row("people.unpause", "POST", "/api/people/{id}/unpause", rights.PeopleRecover, "Ends the pause after wrong passwords for somebody.", api.Do(d.peopleWake), with(NoPerson)...),
 		row("keys.list", "GET", "/api/keys", rights.KeysManage, "Lists everybody's keys.", api.Do(d.keysList)),
@@ -150,7 +155,7 @@ func (d *Door) logList(ctx context.Context, in logPage) (out api.List[LogLine], 
 				out.Next = &next
 				return false, nil
 			}
-			out.Items = append(out.Items, LogLine{ID: int64(id), When: e.When, What: e.What, By: Maker(e.By), Person: e.Person, Key: e.Key, Name: e.Name}) //nolint:gosec // counts from 1
+			out.Items = append(out.Items, LogLine{ID: int64(id), When: e.When, What: e.What, By: Maker(e.By), From: e.From, Person: e.Person, Key: e.Key, Name: e.Name}) //nolint:gosec // counts from 1
 			return true, nil
 		})
 	})

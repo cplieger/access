@@ -1,0 +1,151 @@
+package door_test
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access/door"
+)
+
+func (w *world) sessions(v visitor) []door.Session {
+	w.t.Helper()
+	var l door.SessionList
+	w.call(v, "GET", "/api/me/sessions", nil).ok(&l)
+	return l.Items
+}
+
+func TestOnesOwnSessions(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, _ := w.add(ann, "bob")
+	phone := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
+	all := w.sessions(ann)
+	if len(all) != 2 || all[0].This == all[1].This {
+		t.Fatalf("sessions: %+v", all)
+	}
+	other := all[0]
+	if other.This {
+		other = all[1]
+	}
+	path := "/api/me/sessions/" + itoa(other.ID)
+	w.call(bob, "DELETE", path, nil).no("no_such_session")
+	k, _ := w.key(server, "k", words("titles.read"), nil, "person", w.me(ann).Person)
+	w.call(k, "DELETE", path, nil).no("no_such_session") // a key ends nobody's session
+	w.call(ann, "DELETE", path, nil).ok(nil)
+	w.call(phone, "GET", "/api/me", nil).no("sign_in_needed")
+
+	phone.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie
+	w.call(ann, "DELETE", "/api/me/sessions", nil).ok(nil)
+	w.call(phone, "GET", "/api/me", nil).no("sign_in_needed")
+	if len(w.sessions(ann)) != 1 || len(w.sessions(bob)) != 1 {
+		t.Error("the wrong sessions ended")
+	}
+	w.later(24 * time.Hour) // not yet tidied away
+	ann.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie
+	if n := len(w.sessions(ann)); n != 1 {
+		t.Errorf("%d sessions, one of them over", n)
+	}
+}
+
+func (w *world) me(v visitor) (m door.Me) {
+	w.t.Helper()
+	w.call(v, "GET", "/api/me", nil).ok(&m)
+	return m
+}
+
+func TestSigningSomebodyElseOut(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	mia, _ := w.add(ann, "mia", "people.manage", "titles.read")
+	bob, bobID := w.add(ann, "bob", "titles.read")
+	w.call(mia, "POST", "/api/people/"+itoa(annID)+"/sign-out", nil).no("more_than_you_hold")
+	w.call(mia, "POST", "/api/people/"+itoa(bobID)+"/sign-out", nil).ok(nil)
+	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed")
+	w.signIn(visitor{}, "bob", password("bob"), "").ok(nil)
+}
+
+// Signing in again keeps the session: its number, and what is open.
+func TestSigningInAgainKeepsTheSession(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	number := w.sessions(ann)[0].ID
+	w.endsWatch(ann, func() {
+		w.ended = nil
+		ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+		if got := w.sessions(ann); len(got) != 1 || got[0].ID != number {
+			t.Errorf("sessions after signing in again: %+v, want %d", got, number)
+		}
+		if door.Living(w.d) != 1 || len(w.ended) != 0 {
+			t.Errorf("the open connection ended, the app heard %v", w.ended)
+		}
+		w.call(ann, "POST", "/api/sign-out", nil).ok(nil)
+	})
+	if !slices.Contains(w.ended, number) {
+		t.Errorf("the app heard %v at the sign-out, not %d", w.ended, number)
+	}
+}
+
+// The app hears what somebody ended, not what ran out of time.
+func TestTheAppHearsWhoLostSomething(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, bobID := w.add(ann, "bob", "titles.read")
+	number := w.sessions(bob)[0].ID
+	w.ended = nil
+	w.save(ann, bobID, func(p *personEdit) { p.Holds = []string{} }).ok(nil)
+	if !slices.Contains(w.ended, bobID) {
+		t.Errorf("other rights: heard %v, want the person %d", w.ended, bobID)
+	}
+	w.ended = nil
+	w.call(ann, "DELETE", "/api/people/"+itoa(bobID), nil).ok(nil)
+	if !slices.Contains(w.ended, bobID) || !slices.Contains(w.ended, number) {
+		t.Errorf("removed: heard %v, want %d and %d", w.ended, bobID, number)
+	}
+	w.ended = nil
+	w.later(8 * 24 * time.Hour)
+	if err := door.Tidy(w.d); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.ended) != 0 {
+		t.Errorf("heard %v of what only ran out of time", w.ended)
+	}
+}
+
+func TestHolders(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	_, bobID := w.add(ann, "bob", "titles.read")
+	_, timID := w.add(ann, "tim", "titles.read")
+	w.add(ann, "eve", "titles.edit")
+	w.save(ann, timID, func(p *personEdit) { p.Off = true }).ok(nil)
+	got, err := w.d.Holders(t.Context(), "titles.read")
+	want := []int64{annID, bobID}
+	slices.Sort(want)
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("holders %v, %v, want %v", got, err, want)
+	}
+}
+
+// Typing in an open connection counts as use, standing open does not.
+func TestUseInsideAConnection(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.typing = true
+	w.endsWatch(ann, func() {
+		for range 3 {
+			w.later(20 * time.Hour)
+			w.typed <- struct{}{}
+			<-w.started
+			if err := door.Tidy(w.d); err != nil {
+				t.Error(err)
+			}
+		}
+		w.call(ann, "GET", "/api/me", nil).ok(nil)
+		w.later(24 * time.Hour)
+		if err := door.Tidy(w.d); err != nil {
+			t.Error(err)
+		}
+	})
+}

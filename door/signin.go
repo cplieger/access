@@ -255,24 +255,27 @@ func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*ch
 		if err := people.Put(c.tx, pr.id, &pr.person); err != nil {
 			return err
 		}
-		again := false
+		from, browser := whence(api.Request(ctx))
+		number, row := newID(), session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Seen: c.now, From: from, Browser: browser}
 		if old := d.cookie.ReadCookie(api.Request(ctx)); old != "" {
 			before, had, found, err := findRow(c.tx.Read(), sessionsByHash, access.SessionHash(old).Reveal())
 			if err != nil {
 				return err
 			}
-			if found {
+			switch {
+			case found && had.Person == pr.id && !had.over(c.now):
+				number, row.Again = before, true // the same session under a new secret
+			case found:
 				if _, err := sessions.Delete(c.tx, before); err != nil {
 					return err
 				}
 				c.over = append(c.over, before)
-				again = had.Person == pr.id && !had.over(c.now)
 			}
 		}
-		if err := sessions.Insert(c.tx, newID(), &session{Person: pr.id, Hash: hash.Reveal(), SignedIn: c.now, Seen: c.now, Again: again}); err != nil {
+		if err := sessions.Put(c.tx, number, &row); err != nil {
 			return err
 		}
-		if err := c.note(how, entry{By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
+		if err := c.note(how, entry{From: from, By: maker{Person: pr.id}, Person: pr.id, Name: pr.Name}); err != nil {
 			return err
 		}
 		// They go out only with a good answer, so also only after the save.

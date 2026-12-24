@@ -57,8 +57,9 @@ type key struct {
 	Name   string    `json:"name"`
 	Hint   string    `json:"hint"`
 	Grant  grant     `json:"grant"`
-	Ends   time.Time `json:"ends"`            // zero: it does not end
-	Used   time.Time `json:"used"`            // zero: never
+	Ends   time.Time `json:"ends"` // zero: it does not end
+	Used   time.Time `json:"used"` // zero: never
+	From   string    `json:"from,omitempty"`
 	Above  []int64   `json:"above,omitempty"` // the key that made it, before it that one's maker, and so on
 	Made   time.Time `json:"made"`
 }
@@ -70,7 +71,9 @@ type session struct {
 	Seen     time.Time `json:"seen"`
 	// Again: the person proved themself once more while signed in, and has
 	// not changed their sign-in since.
-	Again bool `json:"again,omitempty"`
+	Again   bool   `json:"again,omitempty"`
+	From    string `json:"from,omitempty"`
+	Browser string `json:"browser,omitempty"`
 }
 
 // passkey is a WebAuthn credential record.
@@ -109,6 +112,7 @@ type code struct {
 
 type entry struct {
 	When   time.Time `json:"when"`
+	From   string    `json:"from,omitempty"` // of a sign-in
 	What   string    `json:"what"`
 	By     maker     `json:"by"`
 	Person int64     `json:"person,omitempty"` // whom it is about

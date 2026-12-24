@@ -24,6 +24,7 @@ import (
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
+	"github.com/cplieger/go/core/sealed"
 )
 
 // How long things last. freshFor becomes two settings, one for the networks
@@ -53,11 +54,15 @@ type Options struct {
 	// belong to its name and work nowhere else, so changing the name loses
 	// them. Empty, or with an IP address, there are none.
 	Site string
-	// Keys seal the secrets that must be read again, such as those of
-	// authenticator apps: the first seals, every one opens. Each has
-	// access.SealerKeySize bytes and is kept apart from the accounts file.
-	Keys [][]byte
-	Log  *slog.Logger
+	// Sealer seals what must be read again, such as the secrets of
+	// authenticator apps. It comes from the app's key file, which lies apart
+	// from the accounts file.
+	Sealer *sealed.Sealer
+	Log    *slog.Logger
+	// Ended, when set, hears after each save which sessions, keys and people
+	// were signed out, withdrawn, removed or may do something else now, by
+	// their numbers. What only ran out of time is left out. It must be quick.
+	Ended func(numbers []int64)
 	// Now is the clock, for tests.
 	Now func() time.Time
 }
@@ -67,13 +72,14 @@ type Door struct {
 	db     *bolttable.DB
 	list   *rights.List
 	hasher *access.Hasher
-	sealer *access.Sealer
+	sealer *sealed.Sealer
 	// nobody is the hash an unknown name is compared with, so that it
 	// takes as long as a known one.
 	nobody access.Hash
 	cookie access.CookieConfig
 	prefix string // of every key
 	log    *slog.Logger
+	ended  func([]int64)
 	now    func() time.Time
 	live   live
 	begun  begun
@@ -91,7 +97,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 		return nil, err
 	}
 	d := &Door{
-		list: list, log: o.Log, now: o.Now, prefix: o.App + "_", tidied: make(chan struct{}),
+		list: list, log: o.Log, ended: o.Ended, now: o.Now, prefix: o.App + "_", tidied: make(chan struct{}),
 		cookie: access.CookieConfig{Name: o.App, SameSite: http.SameSiteLaxMode},
 	}
 	if d.log == nil {
@@ -109,9 +115,10 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if d.passkeys, err = passkeysFor(o.Site, o.App); err != nil {
 		return nil, err
 	}
-	if d.sealer, err = access.NewSealer(o.Keys...); err != nil {
-		return nil, fmt.Errorf("door: Options.Keys: %w", err)
+	if o.Sealer == nil {
+		return nil, errors.New("door: Options.Sealer is missing")
 	}
+	d.sealer = o.Sealer
 	if d.hasher, err = access.NewHasher(access.HasherConfig{}); err != nil {
 		return nil, err
 	}
@@ -272,17 +279,18 @@ func (d *Door) Guard(r *http.Request, need string) (*api.Who, error) {
 	} else {
 		find = func(*bolttable.ReadTx) (caller, error) { return caller{}, nil }
 	}
-	return d.admit(r.Context(), find, need)
+	return d.admit(r, find, need)
 }
 
 // ServerGuard is the Guard for a listener only the app's own user on this
 // machine can reach (api.API.For). Its caller is the server: it may do all
 // an admin may, but nothing that is about a person's own sign-in.
 func (d *Door) ServerGuard(r *http.Request, need string) (*api.Who, error) {
-	return d.admit(r.Context(), func(*bolttable.ReadTx) (caller, error) { return caller{server: true}, nil }, need)
+	return d.admit(r, func(*bolttable.ReadTx) (caller, error) { return caller{server: true}, nil }, need)
 }
 
-func (d *Door) admit(ctx context.Context, find func(*bolttable.ReadTx) (caller, error), need string) (*api.Who, error) {
+func (d *Door) admit(r *http.Request, find func(*bolttable.ReadTx) (caller, error), need string) (*api.Who, error) {
+	ctx := r.Context()
 	for {
 		since, now := d.live.now(), d.now()
 		var s *standing
@@ -313,7 +321,7 @@ func (d *Door) admit(ctx context.Context, find func(*bolttable.ReadTx) (caller, 
 		if !ok {
 			continue // something ended meanwhile: read again
 		}
-		d.seen(ctx, s, now)
+		d.seen(ctx, r, s, now)
 		return d.who(s, lives), nil
 	}
 }
@@ -391,7 +399,8 @@ func (d *Door) read(ctx context.Context, need string, fn func(*bolttable.ReadTx,
 }
 
 // seen notes that a session or key was used. A failure costs nobody a call.
-func (d *Door) seen(ctx context.Context, s *standing, now time.Time) {
+func (d *Door) seen(ctx context.Context, r *http.Request, s *standing, now time.Time) {
+	from, _ := whence(r)
 	var err error
 	if s.key != 0 {
 		if now.Sub(s.keyRow.Used) < seenEvery {
@@ -402,7 +411,7 @@ func (d *Door) seen(ctx context.Context, s *standing, now time.Time) {
 			if err != nil || !found || !k.Used.Before(now) {
 				return err
 			}
-			k.Used = now
+			k.Used, k.From = now, from
 			return keys.Put(tx, s.key, &k)
 		})
 	} else {
@@ -411,7 +420,7 @@ func (d *Door) seen(ctx context.Context, s *standing, now time.Time) {
 			if err != nil || !found || now.Sub(e.Seen) < seenEvery {
 				return err
 			}
-			e.Seen = now
+			e.Seen, e.From = now, from
 			return sessions.Put(tx, s.session, &e)
 		})
 	}
@@ -450,6 +459,7 @@ func (d *Door) tidy(ctx context.Context) error {
 		return err
 	}
 	return d.change(ctx, func(c *change) error {
+		c.age = true
 		oldSessions, oldKeys, oldCodes, oldSpent, err := ended(c.tx.Read(), c.now)
 		if err != nil {
 			return err

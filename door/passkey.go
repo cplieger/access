@@ -149,8 +149,6 @@ func passkeysOf(tx *bolttable.ReadTx, person int64) (all []access.PasskeyCredent
 	return all, err
 }
 
-const passkeyPurpose = "door/passkey"
-
 // passkeyAsk begins a sign-in with a passkey. It says nothing about who has
 // an account, and nothing is kept for it.
 func (d *Door) passkeyAsk(ctx context.Context, _ none) (PasskeyAsk, error) {
@@ -164,7 +162,7 @@ func (d *Door) passkeyAsk(ctx context.Context, _ none) (PasskeyAsk, error) {
 		return PasskeyAsk{}, err
 	}
 	ends := now.Add(access.PasskeyCeremonyTimeout)
-	ticket, err := d.sealer.Seal(passkeyPurpose, state, ends)
+	ticket, err := d.sealUntil(passkeyPurpose, state, ends)
 	return PasskeyAsk{Options: string(options), Ticket: ticket, Ends: ends}, err
 }
 
@@ -176,7 +174,7 @@ func (d *Door) prove(ctx context.Context, c *change, in PasskeyAnswer) (int64, p
 	if !ok {
 		return 0, person{}, api.Refuse(NoPasskeys, "")
 	}
-	state, err := d.sealer.Open(passkeyPurpose, in.Ticket, c.now)
+	state, err := d.openUntil(passkeyPurpose, in.Ticket, c.now)
 	if err != nil {
 		return no()
 	}
@@ -355,7 +353,7 @@ func (d *Door) passkeyRemove(ctx context.Context, in passkeyRef) (api.None, erro
 		if err != nil {
 			return err
 		}
-		if _, _, err := d.sealer.OpenAtRest(secretPurpose(c.id), p.Authenticator); err != nil && len(all) == 1 {
+		if _, err := d.sealer.Open(secretPurpose(c.id), p.Authenticator); err != nil && len(all) == 1 {
 			return api.Refuse(LastSecondFactor, "") // no app, or one whose secret cannot be read
 		}
 		_, err = passkeys.Delete(c.tx, in.ID)

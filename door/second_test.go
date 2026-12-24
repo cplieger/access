@@ -1,16 +1,15 @@
 package door_test
 
 import (
-	"bytes"
 	"io"
 	"log/slog"
 	"slices"
 	"testing"
 	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/access/totp"
+	"github.com/cplieger/go/core/sealed"
 )
 
 func (w *world) step(b obj) *answer {
@@ -161,7 +160,7 @@ func TestAnUnreadableSecretStaysDemanded(t *testing.T) {
 	if err := w.d.Close(); err != nil {
 		t.Fatal(err)
 	}
-	w.keys = [][]byte{bytes.Repeat([]byte{8}, access.SealerKeySize)}
+	w.sealer = sealed.NewEphemeral()
 	w.open()
 	b := obj{"name": "ann", "password": password("ann")}
 	needs(t, w.step(b), door.NeedSecondFactor)
