@@ -58,6 +58,12 @@ type NewPerson struct {
 	Holds []string `json:"holds,omitempty" max:"200"`
 }
 
+// NewCode says what a one-time code replaces.
+type NewCode struct {
+	// Also the second factor. Left out, the person still needs theirs.
+	SecondFactor bool `json:"second_factor,omitempty"`
+}
+
 // CodeMade is a one-time code. It is shown this once.
 type CodeMade struct {
 	Person int64 `json:"person"`
@@ -78,6 +84,10 @@ type (
 		Body PersonEdit
 	}
 	peoplePage struct{ api.Page }
+	codeNew    struct {
+		ID   int64 `path:"id" min:"1"`
+		Body NewCode
+	}
 )
 
 func (d *Door) shownPerson(id int64, p *person) Person {
@@ -166,7 +176,7 @@ func (d *Door) addPerson(ctx context.Context, need string, n NewPerson, first fu
 		if err != nil {
 			return err
 		}
-		if made, err = c.newCode(id, rights.PeopleManage); err != nil {
+		if made, err = c.newCode(id, rights.PeopleManage, false); err != nil {
 			return err
 		}
 		return c.note("person.added", entry{Person: id, Name: name})
@@ -240,7 +250,7 @@ func (d *Door) peopleRemove(ctx context.Context, in personRef) (api.None, error)
 	})
 }
 
-func (d *Door) peopleCode(ctx context.Context, in personRef) (made CodeMade, err error) {
+func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err error) {
 	err = d.save(ctx, rights.PeopleRecover, func(c *change) error {
 		p, err := c.somebody(in.ID)
 		if err != nil {
@@ -249,7 +259,7 @@ func (d *Door) peopleCode(ctx context.Context, in personRef) (made CodeMade, err
 		if err := c.MayTouch(rights.PeopleRecover, p.Grant.rights()); err != nil {
 			return refused(err, "id")
 		}
-		if made, err = c.newCode(in.ID, rights.PeopleRecover); err != nil {
+		if made, err = c.newCode(in.ID, rights.PeopleRecover, in.Body.SecondFactor); err != nil {
 			return err
 		}
 		return c.note("code.made", entry{Person: in.ID, Name: p.Name})

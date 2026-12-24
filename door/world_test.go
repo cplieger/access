@@ -2,6 +2,7 @@ package door_test
 
 import (
 	"bytes"
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,13 +10,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/cplieger/access"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/access/rights"
+	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/api"
 )
 
@@ -32,13 +36,16 @@ type world struct {
 	at      time.Time
 	started chan struct{} // titles.watch runs
 	asker   int64         // who called titles.list last
+	keys    [][]byte
+	apps    map[string][]byte // the authenticator app of each person
+	saved   map[string]string // the recovery code each person keeps
 }
 
 type none struct{}
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, at: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "accounts.db"), started: make(chan struct{}, 9)}
+	w := &world{t: t, at: time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC), path: filepath.Join(t.TempDir(), "accounts.db"), started: make(chan struct{}, 9), keys: [][]byte{bytes.Repeat([]byte{7}, access.SealerKeySize)}, apps: map[string][]byte{}, saved: map[string]string{}}
 	w.open()
 	t.Cleanup(func() { _ = w.d.Close() })
 	return w
@@ -48,7 +55,7 @@ func (w *world) open() {
 	w.t.Helper()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Log: quiet, Now: w.now,
+		Path: w.path, App: "trial", Log: quiet, Now: w.now, Keys: w.keys,
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles."},
@@ -65,7 +72,7 @@ func (w *world) open() {
 		api.Call{Name: "titles.watch", Method: "GET", Path: "/api/watch", Needs: "titles.read", About: "x", Hold: 20 * time.Second, Handle: api.Do(func(ctx contextT, _ none) (api.None, error) {
 			w.started <- struct{}{}
 			<-ctx.Done()
-			return api.None{}, nil
+			return api.None{}, ctx.Err()
 		})})
 	a, err := api.New(api.Config{Title: "Trial", Version: "1.0", Permissions: d.Permissions(), Calls: calls, Guard: d.Guard, GuardCodes: door.GuardCodes(), Log: quiet})
 	if err != nil {
@@ -100,6 +107,7 @@ type answer struct {
 	Code   string `json:"code"`
 	Fields []struct{ Path, Code string }
 	Detail map[string]any
+	door.Arrival
 	raw    []byte
 	cookie string
 }
@@ -118,6 +126,7 @@ func (w *world) call(v visitor, method, path string, body any, headers ...string
 		r.Header.Set("Authorization", "Bearer "+v.key)
 	}
 	if v.cookie != "" {
+		r.Header.Set("Origin", "https://app.example") // as every browser does
 		r.AddCookie(&http.Cookie{Name: "__Host-trial", Value: v.cookie})
 	}
 	for i := 0; i+1 < len(headers); i += 2 {
@@ -181,13 +190,46 @@ var server = visitor{server: true}
 
 func password(name string) string { return "a long phrase of " + name }
 
+// signIn sends what is known and then, when only that is missing, the second
+// factor.
 func (w *world) signIn(v visitor, name, pass, fresh string) *answer {
 	w.t.Helper()
 	b := obj{"name": name, "password": pass}
 	if fresh != "" {
 		b["new_password"] = fresh
 	}
-	return w.call(v, "POST", "/api/sign-in", b)
+	a := w.call(v, "POST", "/api/sign-in", b)
+	switch {
+	case slices.Equal(a.Needed, []door.Need{door.NeedSecondFactor}):
+		b["second_factor"] = w.code(strings.ToLower(name))
+	case slices.Equal(a.Needed, []door.Need{door.NeedNewSecondFactor}):
+		b["new_second_factor"] = w.enrol(name, a.Enrolment)
+	default:
+		return a
+	}
+	a = w.call(v, "POST", "/api/sign-in", b)
+	if a.RecoveryCode != "" {
+		w.saved[name] = a.RecoveryCode
+	}
+	return a
+}
+
+// code is what the person's app shows next; no code works twice.
+func (w *world) code(name string) string {
+	w.later(totp.Period)
+	return totp.Code(w.apps[name], totp.Step(w.now()))
+}
+
+// enrol puts the secret into the person's app.
+func (w *world) enrol(name string, e *door.Enrolment) obj {
+	w.t.Helper()
+	name = strings.ToLower(name)
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(e.Secret)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.apps[name] = secret
+	return obj{"ticket": e.Ticket, "code": w.code(name)}
 }
 
 // join uses a code and signs the person in.
@@ -207,7 +249,7 @@ func (w *world) first() (visitor, int64) {
 func (w *world) add(by visitor, name string, holds ...string) (visitor, int64) {
 	w.t.Helper()
 	var made door.CodeMade
-	w.call(by, "POST", "/api/people", obj{"name": name, "holds": holds}).ok(&made)
+	w.call(by, "POST", "/api/people", obj{"name": name, "holds": append([]string{}, holds...)}).ok(&made)
 	return w.join(name, made.Code), made.Person
 }
 

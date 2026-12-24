@@ -47,7 +47,11 @@ type Options struct {
 	App string
 	// Permissions is the app's list; access adds its own.
 	Permissions []rights.Permission
-	Log         *slog.Logger
+	// Keys seal the secrets that must be read again, such as those of
+	// authenticator apps: the first seals, every one opens. Each has
+	// access.SealerKeySize bytes and is kept apart from the accounts file.
+	Keys [][]byte
+	Log  *slog.Logger
 	// Now is the clock, for tests.
 	Now func() time.Time
 }
@@ -57,6 +61,7 @@ type Door struct {
 	db     *bolttable.DB
 	list   *rights.List
 	hasher *access.Hasher
+	sealer *access.Sealer
 	// nobody is the hash an unknown name is compared with, so that it
 	// takes as long as a known one.
 	nobody access.Hash
@@ -91,6 +96,9 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	}
 	if err := errors.Join(d.cookie.Validate(), access.ValidateKeyPrefix(d.prefix)); err != nil {
 		return nil, fmt.Errorf("door: Options.App %q: %w", o.App, err)
+	}
+	if d.sealer, err = access.NewSealer(o.Keys...); err != nil {
+		return nil, fmt.Errorf("door: Options.Keys: %w", err)
 	}
 	if d.hasher, err = access.NewHasher(access.HasherConfig{}); err != nil {
 		return nil, err
@@ -417,79 +425,70 @@ func (d *Door) tidyEveryMinute() {
 	}
 }
 
-// tidy removes ended sessions and codes and ends the contexts of whatever
-// ended by itself. Nothing depends on it for a refusal: stand looks at the
-// time too.
+// tidy removes what has ended by itself, sessions, keys and codes, and ends
+// its connections. No refusal waits for it: stand looks at the time too.
 func (d *Door) tidy(ctx context.Context) error {
+	some := false
 	now := d.now()
-	var over []int64
-	var oldCodes [][]byte
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		if err := sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
-			if e.over(now) {
-				over = append(over, id)
-			}
-			return true, nil
-		}); err != nil {
-			return err
-		}
-		if err := codes.Scan(tx, bolttable.Range{}, func(digest []byte, c *code) (bool, error) {
-			if !now.Before(c.Ends) {
-				oldCodes = append(oldCodes, digest)
-			}
-			return true, nil
-		}); err != nil {
-			return err
-		}
-		return nil
+		s, k, c, err := ended(tx, now)
+		some = len(s)+len(k)+len(c) > 0
+		return err
 	})
-	if err != nil {
+	if err != nil || !some {
 		return err
 	}
-	if len(over)+len(oldCodes) > 0 {
-		var gone []int64
-		err = d.db.Update(ctx, func(tx *bolttable.Tx) error {
-			gone = nil
-			for _, id := range over {
-				e, found, err := sessions.Get(tx.Read(), id)
-				if err != nil {
-					return err
-				}
-				if !found || !e.over(now) { // used meanwhile
-					continue
-				}
-				if _, err := sessions.Delete(tx, id); err != nil {
-					return err
-				}
-				gone = append(gone, id)
-			}
-			for _, digest := range oldCodes {
-				if _, err := codes.Delete(tx, digest); err != nil {
-					return err
-				}
-			}
-			return nil
-		})
+	return d.change(ctx, func(c *change) error {
+		oldSessions, oldKeys, oldCodes, err := ended(c.tx.Read(), c.now)
 		if err != nil {
 			return err
 		}
-		d.live.end(gone)
-	}
-	var ended []int64
-	err = d.db.View(ctx, func(tx *bolttable.ReadTx) error {
-		for _, id := range d.live.credentials() {
-			k, found, err := keys.Get(tx, id)
-			if err != nil {
+		for _, id := range oldSessions {
+			if _, err := sessions.Delete(c.tx, id); err != nil {
 				return err
 			}
-			if found && k.over(now) {
-				ended = append(ended, id)
+		}
+		for id, k := range oldKeys { // the keys it made end no later
+			if _, err := keys.Delete(c.tx, id); err != nil {
+				return err
+			}
+			if err := c.note("key.ended", entry{Person: k.Person, Key: id, Name: k.Name}); err != nil {
+				return err
+			}
+			c.over = append(c.over, id)
+		}
+		for _, digest := range oldCodes {
+			if _, err := codes.Delete(c.tx, digest); err != nil {
+				return err
 			}
 		}
+		c.over = append(c.over, oldSessions...)
 		return nil
 	})
-	d.live.end(ended)
-	return err
+}
+
+func ended(tx *bolttable.ReadTx, now time.Time) (s []int64, k map[int64]*key, c [][]byte, err error) {
+	k = map[int64]*key{}
+	err = errors.Join(
+		sessions.Scan(tx, bolttable.Range{}, func(id int64, e *session) (bool, error) {
+			if e.over(now) {
+				s = append(s, id)
+			}
+			return true, nil
+		}),
+		keys.Scan(tx, bolttable.Range{}, func(id int64, e *key) (bool, error) {
+			if e.over(now) {
+				k[id] = e
+			}
+			return true, nil
+		}),
+		codes.Scan(tx, bolttable.Range{}, func(digest []byte, e *code) (bool, error) {
+			if !now.Before(e.Ends) {
+				c = append(c, digest)
+			}
+			return true, nil
+		}))
+	return s, k, c, err
 }
 
 func noPeople(tx *bolttable.ReadTx) (bool, error) {

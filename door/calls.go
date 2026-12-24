@@ -24,6 +24,8 @@ type Me struct {
 	Shown  string   `json:"shown"`
 	Admin  bool     `json:"admin"`
 	Holds  []string `json:"holds"` // What the caller may do now, by name.
+	// They have an authenticator app.
+	SecondFactor bool `json:"second_factor"`
 	// Until then a sign-in is fresh; null
 	// when no sign-in is asked for.
 	FreshUntil *time.Time `json:"fresh_until"`
@@ -71,10 +73,13 @@ func (d *Door) Calls() []api.Call {
 	}
 	with := func(more ...api.Code) []api.Code { return append(slices.Clone(giving), more...) }
 	return []api.Call{
-		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, Busy, TooStrongForHTTP),
+		row("session.start", "POST", "/api/sign-in", api.Public, "Signs a person in, or says what is still needed. Sent again while signed in, it makes the sign-in fresh.", api.Do(d.signIn), WrongSignIn, WrongSecond, EnrolmentOver, Busy, TooStrongForHTTP),
 		row("session.end", "POST", "/api/sign-out", api.SignedIn, "Signs the caller out.", api.Do(d.signOutCall), NoSession),
 		row("me.get", "GET", "/api/me", api.SignedIn, "Says who you are and what you may do.", api.Do(d.me)),
 		row("me.password", "PUT", "/api/me/password", rights.OwnSignIn, "Changes your own password and signs you out everywhere else. Sign in once more before each change, also when you just did.", api.Do(d.passwordSave), Busy),
+		row("me.authenticator", "POST", "/api/me/authenticator", rights.OwnSignIn, "Begins to add or replace your own authenticator app: answers its secret.", api.Do(d.authenticatorBegin)),
+		row("me.authenticator_save", "PUT", "/api/me/authenticator", rights.OwnSignIn, "Takes the new authenticator app once it shows a right code, and answers a new recovery code.", api.Do(d.authenticatorSave), WrongSecond, EnrolmentOver),
+		row("me.recovery_code", "POST", "/api/me/recovery-code", rights.OwnSignIn, "Makes a new recovery code to keep; the one before stops working.", api.Do(d.recoveryCode)),
 		row("me.keys", "GET", "/api/me/keys", api.SignedIn, "Lists your own keys; for a key, itself and the keys that came from it.", api.Do(d.keysOwn)),
 		row("me.withdraw", "DELETE", "/api/me/keys/{id}", api.SignedIn, "Withdraws a key of your own and every key that came from it.", api.Do(d.keysWithdrawOwn), NoKey),
 		row("permissions.list", "GET", "/api/permissions", api.SignedIn, "Lists every permission and whether you may give it.", api.Do(d.permissions)),
@@ -83,7 +88,7 @@ func (d *Door) Calls() []api.Call {
 		row("people.add", "POST", "/api/people", rights.PeopleManage, "Adds a person and answers the one-time code they sign in with.", api.Do(d.peopleAdd), with(NameTaken)...),
 		row("people.save", "PUT", "/api/people/{id}", rights.PeopleManage, "Changes what a person may do, their shown name, and whether they get in.", api.Do(d.peopleSave), with(NoPerson)...),
 		row("people.remove", "DELETE", "/api/people/{id}", rights.PeopleManage, "Removes a person with their sessions and keys.", api.Do(d.peopleRemove), with(NoPerson)...),
-		row("people.code", "POST", "/api/people/{id}/code", rights.PeopleRecover, "Makes a one-time code for somebody who lost their password.", api.Do(d.peopleCode), with(NoPerson)...),
+		row("people.code", "POST", "/api/people/{id}/code", rights.PeopleRecover, "Makes a one-time code for somebody who lost their password, or their second factor too.", api.Do(d.peopleCode), with(NoPerson)...),
 		row("keys.list", "GET", "/api/keys", rights.KeysManage, "Lists everybody's keys.", api.Do(d.keysList)),
 		row("keys.make", "POST", "/api/keys", rights.KeysMake, "Makes a key of your own and answers its secret, once.", api.Do(d.keysMake), with(NoPerson, NameTaken)...),
 		row("keys.withdraw", "DELETE", "/api/keys/{id}", rights.KeysManage, "Withdraws anybody's key and every key that came from it.", api.Do(d.keysWithdraw), with(NoKey, NoPerson)...),
@@ -94,6 +99,7 @@ func (d *Door) Calls() []api.Call {
 func (d *Door) me(ctx context.Context, _ none) (out Me, err error) {
 	err = d.read(ctx, api.SignedIn, func(_ *bolttable.ReadTx, s *standing) error {
 		out = Me{Person: s.id, Key: s.key, Name: s.person.Name, Shown: s.person.Shown, Holds: d.holds(s.Actor)}
+		out.SecondFactor = s.person.Authenticator != ""
 		out.Admin = s.server || s.key == 0 && s.person.Grant.Admin
 		if s.server {
 			out.Name, out.Shown = "server", "server command"

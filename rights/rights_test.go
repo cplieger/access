@@ -175,6 +175,9 @@ func TestAKeyMustBeGivenGraveNamesAsGrave(t *testing.T) {
 	if err := admin.MayGiveKey(rights.Grant{GraveNames: []string{wipe}}); err != nil {
 		t.Errorf("a grave permission given as grave was refused: %v", err)
 	}
+	if err := admin.MayGiveKey(rights.Grant{GraveNames: []string{read}}); !errors.Is(err, rights.ErrNotGrave) {
+		t.Errorf("an ordinary permission given as grave: %v", err)
+	}
 	for _, g := range []rights.Grant{{Admin: true}, {GraveNames: []string{rights.OwnSignIn}}} {
 		if err := admin.MayGiveKey(g); !errors.Is(err, rights.ErrNotForKeys) {
 			t.Errorf("%+v: got %v", g, err)

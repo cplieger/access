@@ -65,9 +65,8 @@ func TestACodeWorksOnceForItsPersonAndADay(t *testing.T) {
 	}
 	code := add("bob")
 	w.signIn(visitor{}, "ann", code, "somebody else's new password").no("wrong_sign_in")
-	var a door.Arrival
-	w.signIn(visitor{}, "bob", code, "").ok(&a)
-	if a.In || !slices.Equal(a.Needed, []door.Need{door.NeedNewPassword}) {
+	a := w.signIn(visitor{}, "bob", code, "").ok(nil)
+	if a.In || !slices.Equal(a.Needed, []door.Need{door.NeedNewPassword, door.NeedNewSecondFactor}) {
 		t.Fatalf("a code alone: %+v", a)
 	}
 	w.signIn(visitor{}, "bob", code, "short").no("new_password:too_short")
@@ -75,7 +74,7 @@ func TestACodeWorksOnceForItsPersonAndADay(t *testing.T) {
 	w.signIn(visitor{}, "bob", code, password("eve")).no("wrong_sign_in")
 
 	code = add("tim")
-	w.call(server, "POST", "/api/people/"+itoa(made.Person)+"/code", nil).ok(nil)
+	w.call(server, "POST", "/api/people/"+itoa(made.Person)+"/code", obj{}).ok(nil)
 	w.signIn(visitor{}, "tim", code, password("tim")).no("wrong_sign_in") // the newer one counts
 
 	code = add("tom")
@@ -136,8 +135,9 @@ func TestSignInRefusals(t *testing.T) {
 	w.signIn(visitor{}, "bob", password("bob"), "").no("wrong_sign_in")
 	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed")
 	var made door.CodeMade
-	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
 	w.signIn(visitor{}, "bob", made.Code, password("bob")).no("wrong_sign_in")
+	w.signIn(visitor{}, "bob", password("bob"), "another new password").no("wrong_sign_in") // not: right, but switched off
 	w.save(ann, id, func(p *personEdit) { p.Off = false }).ok(nil)
 	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed") // the old session stays ended
 	w.signIn(visitor{}, "bob", password("bob"), "").ok(nil)
@@ -183,7 +183,7 @@ func TestChangingOnesPasswordEndsTheOtherSessionsAndCodes(t *testing.T) {
 	ann, id := w.first()
 	other := visitor{cookie: w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie}
 	var made door.CodeMade
-	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
 	change := func(pass string) *answer { return w.call(ann, "PUT", "/api/me/password", obj{"password": pass}) }
 	change(password("somebody new")).no("fresh_sign_in_needed") // signed in a moment ago is not enough
 	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
@@ -213,7 +213,7 @@ func TestTheCallsKeepToTheRights(t *testing.T) {
 	for _, id := range []int64{annID, bobID, miaID} {
 		w.save(mia, id, func(p *personEdit) { p.Holds, p.Admin = []string{}, false }).no("more_than_you_hold")
 		w.call(mia, "DELETE", "/api/people/"+itoa(id), nil).no("more_than_you_hold")
-		w.call(mia, "POST", "/api/people/"+itoa(id)+"/code", nil).no("more_than_you_hold")
+		w.call(mia, "POST", "/api/people/"+itoa(id)+"/code", obj{}).no("more_than_you_hold")
 	}
 	w.save(mia, timID, func(p *personEdit) { p.Holds = append(p.Holds, "titles.edit") }).no("more_than_you_hold")
 	w.save(mia, timID, func(p *personEdit) { p.Shown = "Tim T." }).ok(nil)
@@ -273,6 +273,7 @@ func TestKeysAreMadeByNameAndNeverGrow(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.wipe")}).no("holds:is_grave")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.read")}).no("holds:is_not_grave")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("holds:not_for_keys")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
 	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:required")
@@ -347,6 +348,44 @@ func TestNothingOfARemovedPersonStays(t *testing.T) {
 	}
 }
 
+// What has ended by itself goes: its connections, its row, its name.
+func TestWhatEndedIsTidiedUp(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	k, id := w.key(ann, "k", words("titles.read"), nil, "ends", w.now().Add(time.Hour))
+	w.endsWatch(k, func() {
+		w.later(time.Hour)
+		if err := door.Tidy(w.d); err != nil {
+			t.Error(err)
+		}
+	})
+	w.call(ann, "DELETE", "/api/me/keys/"+itoa(id), nil).no("no_such_key")
+	ann.cookie = w.signIn(ann, "ann", password("ann"), "").ok(nil).cookie
+	w.key(ann, "k", words("titles.read"), nil)
+	if log := w.log(); !slices.Contains(log, "key.ended") {
+		t.Errorf("log %v does not say that the key ended", log)
+	}
+	w.endsWatch(ann, func() {
+		w.later(24 * time.Hour)
+		if err := door.Tidy(w.d); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// A refused save ends nobody's connection.
+func TestARefusedSaveEndsNothing(t *testing.T) {
+	w := newWorld(t)
+	ann, id := w.first()
+	w.endsWatch(ann, func() {
+		w.save(ann, id, func(p *personEdit) { p.Off = true }).no("last_admin")
+		if n := door.Living(w.d); n != 1 {
+			t.Errorf("%d credentials have a living context, want 1", n)
+		}
+		w.call(ann, "POST", "/api/sign-out", nil).ok(nil)
+	})
+}
+
 func TestAnAppLearnsWhoIsBehindACall(t *testing.T) {
 	w := newWorld(t)
 	ann, id := w.first()
@@ -385,7 +424,7 @@ func TestOpenConnectionsEnd(t *testing.T) {
 		},
 		"new code used": func(w *world, ann, _ visitor, id, _ int64) {
 			var made door.CodeMade
-			w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", nil).ok(&made)
+			w.call(ann, "POST", "/api/people/"+itoa(id)+"/code", obj{}).ok(&made)
 			w.join("bob", made.Code)
 		},
 	} {
@@ -430,7 +469,7 @@ func TestTheLogSaysWhoDidWhat(t *testing.T) {
 	var made door.CodeMade
 	w.call(k, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
 	w.call(k, "POST", "/api/people", obj{"name": "bob"}).no("name_taken") // a refused save leaves no line
-	want := words("person.added key.made signed_in.code person.added")
+	want := words("person.added key.made signed_in.code second_factor.added person.added")
 	if got := w.log(); !slices.Equal(got, want) {
 		t.Errorf("log %v, want %v", got, want)
 	}
@@ -439,11 +478,11 @@ func TestTheLogSaysWhoDidWhat(t *testing.T) {
 	if e := l.Items[0]; e.By != (door.Maker{Person: annID, Key: keyID}) || e.Person != made.Person || e.Name != "bob" {
 		t.Errorf("newest line %+v", e)
 	}
-	w.call(ann, "GET", "/api/log?limit=3&next="+*l.Next, nil).ok(&l)
-	if len(l.Items) != 3 || l.Items[0].What != "key.made" || l.Next != nil {
+	w.call(ann, "GET", "/api/log?limit=4&next="+*l.Next, nil).ok(&l)
+	if len(l.Items) != 4 || l.Items[0].What != "key.made" || l.Next != nil {
 		t.Errorf("the page after the newest: %+v", l)
 	}
-	if by := l.Items[2].By; by != (door.Maker{}) {
+	if by := l.Items[3].By; by != (door.Maker{}) {
 		t.Errorf("the first person was made by %+v, want the server", by)
 	}
 }

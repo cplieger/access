@@ -31,11 +31,17 @@ type maker struct {
 }
 
 type person struct {
-	Name     string    `json:"name"`
-	Shown    string    `json:"shown"`
-	Grant    grant     `json:"grant"`
-	Off      bool      `json:"off,omitempty"`
-	Password string    `json:"password,omitempty"` // empty until they joined
+	Name     string `json:"name"`
+	Shown    string `json:"shown"`
+	Grant    grant  `json:"grant"`
+	Off      bool   `json:"off,omitempty"`
+	Password string `json:"password,omitempty"` // empty until they joined
+	// Authenticator is the secret of their authenticator app, sealed; Step
+	// is the last one whose code was used, so no code works twice.
+	Authenticator string `json:"authenticator,omitempty"`
+	Step          int64  `json:"step,omitempty"`
+	// Saved is the digest of the recovery code they keep.
+	Saved    []byte    `json:"saved,omitempty"`
 	MadeBy   maker     `json:"made_by"`
 	Made     time.Time `json:"made"`
 	Revision int       `json:"revision"`
@@ -66,6 +72,8 @@ type session struct {
 // code is a one-time code, stored under its digest.
 type code struct {
 	Person int64 `json:"person"`
+	// Whole: it replaces the second factor too, not only the password.
+	Whole bool `json:"whole,omitempty"`
 	// Doing is the permission its maker used; it must still allow it when
 	// the code is typed.
 	Doing  string    `json:"doing"`

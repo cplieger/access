@@ -170,6 +170,7 @@ var (
 	ErrNotForKeys = errors.New("rights: no key may hold this")
 	ErrUnknown    = errors.New("rights: no such permission")
 	ErrGrave      = errors.New("rights: a grave permission must be given as one")
+	ErrNotGrave   = errors.New("rights: only a grave permission can be given as one")
 )
 
 // Refusal is one refused rule and the permission it is about.
@@ -236,6 +237,11 @@ func (a Actor) MayGiveKey(g Grant) error {
 	for _, n := range g.Names {
 		if a.list.byName[n].Grave {
 			return refuse(ErrGrave, n)
+		}
+	}
+	for _, n := range g.GraveNames {
+		if !a.list.byName[n].Grave { // else it would outlive the key above, once it becomes grave
+			return refuse(ErrNotGrave, n)
 		}
 	}
 	return nil

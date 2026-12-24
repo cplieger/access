@@ -62,13 +62,3 @@ func (l *live) end(ids []int64) {
 		}
 	}
 }
-
-func (l *live) credentials() []int64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	ids := make([]int64, 0, len(l.open))
-	for id := range l.open {
-		ids = append(ids, id)
-	}
-	return ids
-}
