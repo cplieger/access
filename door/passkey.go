@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/netip"
 	"strings"
 	"sync"
@@ -121,22 +122,11 @@ func passkeysFor(site, title string) (*wiring.PasskeyOps, error) {
 func (d *Door) site(ctx context.Context) (access.Origin, bool) {
 	r := api.Request(ctx)
 	origin := r.Header.Get("Origin")
-	if origin == "" && r.Header.Get("Sec-Fetch-Site") == "same-origin" {
-		origin = "https://" + r.Host // browsers name no origin when a page only reads
+	if origin == "" && r.Method == http.MethodGet {
+		origin = "https://" + r.Host // browsers name none when a page only reads
 	}
 	o, err := access.ParseOrigin(origin)
 	return o, err == nil && d.passkeys != nil && d.passkeys.CheckOrigin(o) == nil
-}
-
-// usablePasskeys counts those that work under the app's name of today.
-func (d *Door) usablePasskeys(tx *bolttable.ReadTx, person int64) (n int, err error) {
-	all, err := passkeysOf(tx, person)
-	for _, k := range all {
-		if d.passkeys != nil && k.RPID == d.passkeys.ID {
-			n++
-		}
-	}
-	return n, err
 }
 
 func (p *person) user(id int64) *access.User {
@@ -367,24 +357,9 @@ func (d *Door) passkeyRemove(ctx context.Context, in passkeyRef) (api.None, erro
 		if !found || k.Person != c.id {
 			return api.Refuse(NoPasskey, "")
 		}
-		all, err := under(c.tx.Read(), passkeysByPerson, number(c.id))
-		if err != nil {
+		if _, err := passkeys.Delete(c.tx, in.ID); err != nil {
 			return err
 		}
-		usable, err := d.usablePasskeys(c.tx.Read(), c.id)
-		if err != nil {
-			return err
-		}
-		if d.passkeys != nil && k.Site == d.passkeys.ID {
-			usable-- // this one goes
-		}
-		if p.Password == "" && p.Service == (identity{}) && usable == 0 {
-			return api.Refuse(LastWayIn, "")
-		}
-		if _, err := d.sealer.Open(secretPurpose(c.id), p.Authenticator); err != nil && usable == 0 && (len(all) > 1 || d.rules.Load().SecondFactor) {
-			return api.Refuse(LastSecondFactor, "") // no app, or one whose secret cannot be read
-		}
-		_, err = passkeys.Delete(c.tx, in.ID)
-		return err
+		return d.staysIn(c, p)
 	})
 }

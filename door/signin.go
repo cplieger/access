@@ -238,6 +238,8 @@ var errStill = errors.New("door: the sign-in needs more")
 // this browser had, and begins the new one. When something is still needed it
 // keeps nothing.
 func (d *Door) arrive(ctx context.Context, how string, in SignIn, prove func(*change) (*proof, error)) (SignInAnswer, error) {
+	d.saving.RLock()
+	defer d.saving.RUnlock()
 	token, hash := access.GenerateSessionToken()
 	var pr *proof
 	err := d.change(ctx, func(c *change) (err error) {

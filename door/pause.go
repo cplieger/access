@@ -195,7 +195,7 @@ func (c *change) endPauses(id int64) error {
 }
 
 // tryCode counts a second factor typed beside a one-time code, before it is
-// looked at. After too many the code is gone.
+// looked at. After too many no other is looked at.
 func (d *Door) tryCode(ctx context.Context, digest onetime.Digest) error {
 	gone := false
 	err := d.change(ctx, func(c *change) error {
@@ -204,8 +204,7 @@ func (d *Door) tryCode(ctx context.Context, digest onetime.Digest) error {
 			return err
 		}
 		if gone = !found || row.Tries >= codeTries; gone {
-			_, err := codes.Delete(c.tx, digest[:])
-			return err
+			return nil // it stays until its day is over: a try on its way may be taken back
 		}
 		row.Tries++
 		return codes.Put(c.tx, digest[:], &row)

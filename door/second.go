@@ -203,11 +203,13 @@ func (p *person) newSaved() string {
 }
 
 func (d *Door) authenticatorBegin(ctx context.Context, _ none) (e Enrolment, err error) {
-	err = d.read(ctx, rights.OwnSignIn, func(_ *bolttable.ReadTx, s *standing) error {
-		e, err = d.enrol(s.id, &s.person, d.now())
+	if err := d.read(ctx, rights.OwnSignIn, func(_ *bolttable.ReadTx, s *standing) error {
+		e, err = d.enrolAgain(ctx, s.id, &s.person, d.now())
 		return err
-	})
-	return e, err
+	}); err != nil {
+		return e, err
+	}
+	return e, d.keepEnrolment(ctx, &e)
 }
 
 func (d *Door) authenticatorSave(ctx context.Context, in enrolled) (out SavedCode, err error) {
@@ -224,20 +226,11 @@ func (d *Door) authenticatorRemove(ctx context.Context, _ none) (api.None, error
 		if err != nil {
 			return err
 		}
-		usable, err := d.usablePasskeys(c.tx.Read(), c.id)
-		if err != nil {
-			return err
-		}
-		// A passkey of an older name of the app is still asked for, and works
-		// no more: with the app gone it would lock its owner out.
-		if usable == 0 && (len(theirs) > 0 || d.rules.Load().SecondFactor) {
-			return api.Refuse(LastSecondFactor, "")
-		}
 		p.Authenticator, p.Step = "", 0
 		if len(theirs) == 0 {
 			p.Saved = nil
 		}
-		return nil
+		return d.staysIn(c, p)
 	})
 }
 

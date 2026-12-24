@@ -218,8 +218,12 @@ func (d *Door) peopleSave(ctx context.Context, in personSave) (out Person, err e
 		if err := c.MayGivePerson(g.rights()); err != nil {
 			return refused(err, "holds", in.Body.Holds...)
 		}
-		if g.Admin && !p.Grant.Admin && p.Password == "" && p.Service != (identity{}) {
-			return api.Refuse(AdminNeedsOwn, "")
+		if g.Admin && !p.Grant.Admin && (p.Password != "" || p.Service != (identity{})) { // else they have not joined
+			if here, _, err := d.getsIn(c.tx.Read(), in.ID, &p); err != nil {
+				return err
+			} else if !here {
+				return api.Refuse(AdminNeedsOwn, "")
+			}
 		}
 		if in.Body.Off && !p.Off {
 			if err := c.forgetBrowsers(in.ID, &p); err != nil {
@@ -285,6 +289,9 @@ func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err e
 		}
 		if in.ID == c.id { // it is a change of one's own sign-in, by another door
 			if err := d.may(c.standing, rights.OwnSignIn, c.now); err != nil {
+				return err
+			}
+			if err := c.usedUp(); err != nil {
 				return err
 			}
 		}

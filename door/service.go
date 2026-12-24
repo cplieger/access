@@ -271,18 +271,11 @@ func (d *Door) serviceLink(ctx context.Context, _ none) (ServiceGo, error) {
 
 func (d *Door) serviceUnlink(ctx context.Context, _ none) (api.None, error) {
 	return api.None{}, d.changeOwn(ctx, "service.unlinked", func(c *change, p *person) error {
-		usable, err := d.usablePasskeys(c.tx.Read(), c.id)
-		if err != nil {
-			return err
-		}
 		if p.Service == (identity{}) {
 			return api.Refuse(NotLinked, "")
 		}
-		if p.Password == "" && usable == 0 || d.rules.Load().onlyService() && !p.Grant.Admin {
-			return api.Refuse(LastWayIn, "")
-		}
 		p.Service = identity{}
-		return nil
+		return d.staysIn(c, p)
 	})
 }
 
@@ -440,6 +433,8 @@ func (d *Door) once(c *change, s *service, state string) error {
 }
 
 func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring.OIDCFlow, who identity) error { //nolint:gocritic // read once
+	d.saving.RLock()
+	defer d.saving.RUnlock()
 	var own *change
 	if err := d.change(ctx, func(c *change) error {
 		own = c

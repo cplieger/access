@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
 	"github.com/cplieger/access/totp"
 	"github.com/cplieger/go/core/sealed"
@@ -175,4 +176,20 @@ func TestAnUnreadableSecretStaysDemanded(t *testing.T) {
 	if _, err := door.Open(t.Context(), door.Options{Path: w.path + "2", App: "trial", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}); err == nil {
 		t.Error("opened without a key")
 	}
+}
+
+// An app whose secret cannot be read is no reason to give the passkey up.
+func TestAnUnreadableAppIsNoWayIn(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	d := accesstest.NewPasskeyDevice(t)
+	_, k := w.addPasskey(ann, "ann", d)
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.sealer = sealed.NewEphemeral()
+	w.open()
+	v := visitor{cookie: w.step(obj{"passkey": w.touch(d)}).ok(nil).cookie}
+	v.cookie = w.call(v, "POST", "/api/sign-in", obj{"passkey": w.touch(d)}).ok(nil).cookie
+	w.call(v, "DELETE", "/api/me/passkeys/"+itoa(k.ID), nil).no("last_way_in")
 }

@@ -97,7 +97,9 @@ type Door struct {
 	home    string
 	rules   atomic.Pointer[rules]
 	outward *http.Client
-	saving  sync.Mutex // held while settings are saved and taken into use
+	// saving is held while settings are saved and taken into use. A sign-in
+	// holds it for reading, so it is decided on settings that are in force.
+	saving sync.RWMutex
 	// passkeys is nil when there are none.
 	passkeys *wiring.PasskeyOps
 	ctx      context.Context
@@ -195,12 +197,13 @@ type caller struct {
 type standing struct {
 	rights.Actor
 	caller
-	id     int64 // the person; 0 for the server
-	person person
-	keyRow key
-	fresh  time.Time // a person's sign-in counts as fresh until then
-	again  time.Time // until then they may change their own sign-in, once
-	seen   time.Time // when the session was last used
+	id        int64 // the person; 0 for the server
+	person    person
+	keyRow    key
+	fresh     time.Time // a person's sign-in counts as fresh until then
+	elsewhere time.Time // and until then on every other network
+	again     time.Time // until then they may change their own sign-in, once
+	seen      time.Time // when the session was last used
 }
 
 // credential is the number of the session or key.
@@ -234,7 +237,8 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 			return nil, api.Refuse(api.SignInNeeded, "")
 		}
 		s.seen = e.Seen
-		s.fresh, s.id = e.Proved.Add(d.rules.Load().freshFor(d.rules.Load().near(c.at))), e.Person
+		r := d.rules.Load() // one state of them for the whole answer
+		s.fresh, s.elsewhere, s.id = e.Proved.Add(r.freshFor(r.near(c.at))), e.Proved.Add(r.freshFor(false)), e.Person
 		if e.Again {
 			s.again = e.Proved.Add(againFor)
 		}
@@ -287,7 +291,7 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 		if !now.Before(until) {
 			return api.Refuse(api.FreshSignInNeeded, "")
 		}
-		if elsewhere := s.fresh.Add(d.rules.Load().freshFor(false) - d.rules.Load().freshFor(true)); d.rules.Load().near(s.at) && need != rights.OwnSignIn && !now.Before(elsewhere) {
+		if need != rights.OwnSignIn && !now.Before(s.elsewhere) {
 			d.log.Info("a sign-in counted as fresh because it came from a named network", "person", s.id, "permission", need)
 		}
 	}

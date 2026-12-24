@@ -86,7 +86,9 @@ func TestACodeForOneselfAsksAgain(t *testing.T) {
 	ann, id := w.first()
 	path := "/api/people/" + itoa(id) + "/code"
 	w.call(ann, "POST", path, obj{"second_factor": true}).no("fresh_sign_in_needed")
-	w.call(w.again(ann, "ann"), "POST", path, obj{}).ok(nil)
+	ann = w.again(ann, "ann")
+	w.call(ann, "POST", path, obj{}).ok(nil)
+	w.call(ann, "POST", path, obj{}).no("fresh_sign_in_needed") // once per proof
 	mia, miaID := w.add(server, "mia", "people.recover", "people.admins", "keys.make")
 	k, _ := w.key(mia, "k", nil, words("people.recover people.admins keys.make"))
 	w.call(k, "POST", "/api/people/"+itoa(miaID)+"/code", obj{}).no("permission_needed")
@@ -126,10 +128,22 @@ func TestPasskeysOfAnOlderNameDoNotCount(t *testing.T) {
 	if err := w.d.Close(); err != nil {
 		t.Fatal(err)
 	}
-	w.address = "https://new.example"
+	w.address, w.site = "https://new.example", "https://new.example"
 	w.open()
 	ann = w.again(ann, "ann")
-	w.call(ann, "DELETE", "/api/me/authenticator", nil).no("last_second_factor")
+	w.call(ann, "DELETE", "/api/me/authenticator", nil).no("last_way_in")
+
+	// With a password and nothing but an old passkey nobody becomes admin.
+	bob, id := w.add(ann, "bob")
+	bob, _ = w.addPasskey(bob, "bob", accesstest.NewPasskeyDevice(t))
+	bob = w.again(bob, "bob")
+	w.call(bob, "DELETE", "/api/me/authenticator", nil).ok(nil)
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.address, w.site = "https://third.example", "https://third.example"
+	w.open()
+	w.save(server, id, func(p *personEdit) { p.Admin = true }).no("admin_needs_own_sign_in")
 }
 
 func TestNobodyBecomesAdminWithoutTheirOwnSignIn(t *testing.T) {
@@ -299,4 +313,35 @@ func TestAPasskeyBeingMadeIsOnePersonsAndOfNow(t *testing.T) {
 	w.call(tim, "POST", "/api/me/passkeys", bobs).no("enrolment_over")
 	w.call(bob, "PUT", "/api/me/password", obj{"password": password("bob")}).ok(nil)
 	w.call(w.again(bob, "bob"), "POST", "/api/me/passkeys", bobs).no("enrolment_over")
+}
+
+// A service that is switched off is no way in: what is left must be enough.
+func TestAServiceSwitchedOffIsNoWayIn(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.idp("bob", nil, accesstest.IdPOptions{})
+	var made door.CodeMade
+	w.call(ann, "POST", "/api/people", obj{"name": "bob"}).ok(&made)
+	bob := w.through(visitor{}, service, obj{"name": "bob", "code": made.Code}).arrives("/")
+	bob = w.through(bob, service, obj{"again": true}).arrives("/")
+	d := accesstest.NewPasskeyDevice(t)
+	var ask door.PasskeyAsk
+	w.call(bob, "POST", "/api/me/passkeys/begin", nil).ok(&ask)
+	var k door.Passkey
+	w.call(bob, "POST", "/api/me/passkeys", obj{"ticket": ask.Ticket, "response": string(d.Register([]byte(ask.Options)))}).ok(&k)
+	w.noService()
+	bob.cookie = w.call(bob, "POST", "/api/sign-in", obj{"passkey": w.touch(d)}).ok(nil).cookie
+	w.call(bob, "DELETE", "/api/me/passkeys/"+itoa(k.ID), nil).no("last_way_in")
+}
+
+func TestAReloadWhileAddingAnotherApp(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	ann = w.again(ann, "ann")
+	var first, second door.Enrolment
+	ann.enrol = w.call(ann, "POST", "/api/me/authenticator", nil).ok(&first).enrol
+	w.call(ann, "POST", "/api/me/authenticator", nil).ok(&second)
+	if first.Secret != second.Secret {
+		t.Error("the same browser got another secret")
+	}
 }
