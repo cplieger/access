@@ -1,12 +1,18 @@
 package door_test
 
 import (
+	"bytes"
+	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/cplieger/access/accesstest"
 	"github.com/cplieger/access/door"
+	"github.com/cplieger/bolttable/v2/settings"
+	"github.com/cplieger/go/core/sealed"
 )
 
 const rules = "/api/settings/sign-in"
@@ -91,17 +97,17 @@ func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 	mia, _ := w.add(ann, "mia", "signin.settings", "titles.read")
 	p := accesstest.NewIdP(t, accesstest.IdPOptions{Now: w.now, TLS: true})
 	w.http = p.Client()
-	service := func(r *door.SignInRules) {
+	ours := func(r *door.SignInRules) {
 		secret := p.ClientSecret()
 		r.Service.On, r.Service.Name, r.Service.Issuer, r.Service.ClientID = true, "Our login", p.Issuer(), p.ClientID()
 		r.Service.Secret.Value = &secret
 	}
 	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 5 }).ok(nil)
-	w.setRules(mia, service).no("more_than_you_hold")
+	w.setRules(mia, ours).no("more_than_you_hold")
 	k, _ := w.key(ann, "k", nil, words("signin.settings"))
-	w.setRules(k, service).no("more_than_you_hold") // no key is an admin
-	w.setRules(ann, func(r *door.SignInRules) { service(r); r.Service.Issuer = "http://plain.example" }).no("service.issuer:no_login_service")
-	w.setRules(ann, service).ok(nil)
+	w.setRules(k, ours).no("more_than_you_hold") // no key is an admin
+	w.setRules(ann, func(r *door.SignInRules) { ours(r); r.Service.Issuer = "http://plain.example" }).no("service.issuer:no_login_service")
+	w.setRules(ann, ours).ok(nil)
 	r := w.rules(ann)
 	if r.Service.Secret.Value != nil || !r.Service.Secret.Set {
 		t.Error("the secret can be read, or was not kept")
@@ -121,6 +127,52 @@ func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 	w.call(visitor{}, "POST", "/api/sign-in/service", obj{}).ok(nil)
 	w.setRules(ann, func(r *door.SignInRules) { r.Service.On = false }).ok(nil)
 	w.call(visitor{}, "POST", "/api/sign-in/service", obj{}).no("no_login_service")
+}
+
+// A copy of the file alone gives away neither secret, and a new key reads
+// both.
+func TestSecretsInTheFileAndANewKey(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	p := accesstest.NewIdP(t, accesstest.IdPOptions{Now: w.now, TLS: true})
+	w.http = p.Client()
+	secret := p.ClientSecret()
+	w.setRules(ann, func(r *door.SignInRules) {
+		r.Service = door.LoginService{On: true, Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: settings.NewSecret(secret), NewPeople: true}
+	}).ok(nil)
+	path := filepath.Join(t.TempDir(), "app.key")
+	file, err := sealed.CreateKeyFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := door.ChangeKey(w.d, w.sealer, file.Sealer()); err != nil {
+		t.Fatal(err)
+	}
+	if err := file.Change(t.Context(), func(_ context.Context, both, fresh *sealed.Sealer) error {
+		return door.ChangeKey(w.d, both, fresh)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(w.path)
+	if err != nil || bytes.Contains(b, []byte(secret)) || bytes.Contains(b, w.apps["ann"]) {
+		t.Errorf("a secret lies open in the file, or %v", err)
+	}
+	w.sealer = file.Sealer()
+	w.open()
+	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
+	w.through(visitor{}, service, obj{}).arrives("/")
+
+	// With a key that opens nothing, the app starts, and an admin gets in
+	// through a code.
+	if err := w.d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.sealer = sealed.NewEphemeral()
+	w.open()
+	w.call(visitor{}, "POST", service, obj{}).no("no_login_service")
 }
 
 func TestTryingALoginService(t *testing.T) {

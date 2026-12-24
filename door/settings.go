@@ -59,8 +59,18 @@ var (
 			}
 			return bad
 		},
+		Within: func(ctx context.Context, tx *bolttable.Tx, old, next *SignInRules) error {
+			decide, ok := ctx.Value(withinKey{}).(func(tx *bolttable.Tx, old, next *SignInRules) error)
+			if !ok {
+				return errors.New("door: the settings are saved by a call only")
+			}
+			return decide(tx, old, next)
+		},
 	}))
 )
+
+// withinKey carries what rulesSave decides inside the save.
+type withinKey struct{}
 
 // rules are the settings as they are used.
 type rules struct {
@@ -76,6 +86,11 @@ func (d *Door) useRules(v SignInRules) error {
 			return err
 		}
 		r.networks = append(r.networks, p)
+	}
+	if v.Service.On {
+		if err := d.openService(&v); err != nil {
+			return err
+		}
 	}
 	s := v.Service
 	if !s.On {
@@ -177,20 +192,14 @@ func (d *Door) rulesRead(ctx context.Context, _ none) (SignInRulesRead, error) {
 }
 
 // mayRules refuses a change of the login service to whoever is no admin.
-func (d *Door) mayRules(ctx context.Context, next *SignInRules) error {
-	return d.read(ctx, rights.SignInSettings, func(tx *bolttable.ReadTx, s *standing) error {
-		c, err := signInRules.In(tx)
-		if err != nil {
-			return err
-		}
-		old, now := c.Value.Service, next.Service
-		sent := now.Secret.Value != nil || now.Secret.Clear
-		old.Secret, now.Secret = settings.Secret{}, settings.Secret{}
-		if !sent && old.On == now.On && old.Name == now.Name && old.Issuer == now.Issuer && old.ClientID == now.ClientID && old.Only == now.Only && old.NewPeople == now.NewPeople {
-			return nil
-		}
-		return refused(s.MayGivePerson(rights.Grant{Admin: true}), "service")
-	})
+func mayRules(s *standing, old, next *SignInRules) error {
+	a, b := old.Service, next.Service
+	same := b.Secret.Value == nil && !b.Secret.Clear || a.Secret.Text() == b.Secret.Text() && a.Secret.Text() != ""
+	a.Secret, b.Secret = settings.Secret{}, settings.Secret{}
+	if same && a == b {
+		return nil
+	}
+	return refused(s.MayGivePerson(rights.Grant{Admin: true}), "service")
 }
 
 func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, error) {
@@ -199,22 +208,54 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 		return SignInRulesRead{}, err
 	}
 	next := in.Body
-	if err := d.mayRules(ctx, &next); err != nil {
-		return SignInRulesRead{}, err
-	}
 	if next.Service.On {
 		if err := d.validService(next.Service); err != nil {
 			return SignInRulesRead{}, err
 		}
 	}
-	c, err := signInRules.Save(ctx, d.db, settings.Save{By: whoText(who), Tag: string(in.Read), KeepSecrets: true}, next)
+	if err := d.sealService(&next); err != nil {
+		return SignInRulesRead{}, err
+	}
+	decide := func(tx *bolttable.Tx, old, next *SignInRules) error {
+		c := &change{tx: tx, now: d.now()}
+		if c.standing, err = d.stand(tx.Read(), who, c.now); err != nil {
+			return err
+		}
+		if err := d.may(c.standing, rights.SignInSettings, c.now); err != nil {
+			return err
+		}
+		if err := mayRules(c.standing, old, next); err != nil {
+			return err
+		}
+		return c.note("sign_in.settings", entry{})
+	}
+	c, err := signInRules.Save(context.WithValue(ctx, withinKey{}, decide), d.db, settings.Save{By: whoText(who), Tag: string(in.Read), KeepSecrets: true}, next)
 	if err != nil {
 		return SignInRulesRead{}, settingsRefused(err)
 	}
-	if err := d.useRules(c.Value); err != nil {
-		return SignInRulesRead{}, err
+	return d.shownRules(ctx, c), d.useRules(c.Value)
+}
+
+// The secret of the login service lies sealed in the file: whoever has only
+// a copy of the accounts must not be able to speak for this app.
+func (d *Door) sealService(v *SignInRules) error {
+	text := v.Service.Secret.Text()
+	if text == "" {
+		return nil
 	}
-	return d.shownRules(ctx, c), d.save(ctx, api.SignedIn, func(c *change) error { return c.note("sign_in.settings", entry{}) })
+	sealed, err := d.sealer.Seal(servicePurpose, []byte(text))
+	v.Service.Secret = settings.NewSecret(sealed)
+	return err
+}
+
+func (d *Door) openService(v *SignInRules) error {
+	sealed := v.Service.Secret.Text()
+	if sealed == "" {
+		return nil
+	}
+	text, err := d.sealer.Open(servicePurpose, sealed)
+	v.Service.Secret = settings.NewSecret(string(text))
+	return err
 }
 
 func (d *Door) validService(s LoginService) error {
@@ -229,12 +270,24 @@ func (d *Door) validService(s LoginService) error {
 
 // rulesTry asks the login service whether it works as it is typed in.
 func (d *Door) rulesTry(ctx context.Context, in rulesTry) (api.None, error) {
-	if err := d.mayRules(ctx, &in.Body); err != nil {
+	if err := d.read(ctx, rights.SignInSettings, func(tx *bolttable.ReadTx, s *standing) error {
+		c, err := signInRules.In(tx)
+		if err != nil {
+			return err
+		}
+		return mayRules(s, &c.Value, &in.Body)
+	}); err != nil {
+		return api.None{}, err
+	}
+	if err := d.sealService(&in.Body); err != nil {
 		return api.None{}, err
 	}
 	v, err := signInRules.Try(ctx, d.db, settings.Save{KeepSecrets: true}, in.Body)
 	if err != nil {
 		return api.None{}, settingsRefused(err)
+	}
+	if err := d.openService(&v); err != nil {
+		return api.None{}, field("service.secret", "secret_needed") // it was sealed with another key
 	}
 	if err := d.validService(v.Service); err != nil {
 		return api.None{}, err
