@@ -146,5 +146,9 @@ func (o outward) RoundTrip(r *http.Request) (*http.Response, error) {
 	if o.w.http == nil {
 		return http.DefaultTransport.RoundTrip(r)
 	}
+	if do := o.w.midway; do != nil && r.Method == http.MethodPost { // the exchange of the code
+		o.w.midway = nil
+		do()
+	}
 	return o.w.http.Transport.RoundTrip(r)
 }

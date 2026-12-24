@@ -38,7 +38,11 @@ func TestOnesOwnSessions(t *testing.T) {
 	w.call(bob, "DELETE", path, nil).no("no_such_session")
 	k, _ := w.key(server, "k", words("titles.read"), nil, "person", w.me(ann).Person)
 	w.call(k, "DELETE", path, nil).no("no_such_session") // a key ends nobody's session
+	w.ended = nil
 	w.call(ann, "DELETE", path, nil).ok(nil)
+	if !slices.Equal(w.ended, []int64{other.ID}) {
+		t.Errorf("the app heard %v, want %d", w.ended, other.ID)
+	}
 	w.call(phone, "GET", "/api/me", nil).no("sign_in_needed")
 
 	phone.cookie = w.signIn(visitor{}, "ann", password("ann"), "").ok(nil).cookie

@@ -42,6 +42,7 @@ type world struct {
 	ended   []int64      // what the app heard of last
 	asker   int64        // who called titles.list last
 	http    *http.Client // reaches the login service
+	midway  func()       // runs once, while the login service is asked who somebody is
 	sealer  *sealed.Sealer
 	address string            // Options.Site, when not https://app.example
 	site    string            // of the browser, when it is not the app's name

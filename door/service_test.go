@@ -20,7 +20,7 @@ func (w *world) idp(subject string, change func(*door.Service), o accesstest.IdP
 		o.PreferredUsername = &subject
 	}
 	p := accesstest.NewIdP(w.t, o)
-	s := &door.Service{Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: access.NewSecret(p.ClientSecret()), Client: p.Client()}
+	s := &door.Service{Name: "Our login", Issuer: p.Issuer(), ClientID: p.ClientID(), Secret: access.NewSecret(p.ClientSecret()), Client: &http.Client{Transport: outward{w}}}
 	if change != nil {
 		change(s)
 	}
@@ -271,4 +271,21 @@ func TestAFailedReturnLeavesTheSession(t *testing.T) {
 	way = w.visit(g.URL)
 	w.idp("bob@service", nil, accesstest.IdPOptions{}) // another service meanwhile
 	w.back(visitor{cookie: bob.cookie, flow: begun.flow}, way).fails("login_service_failed")
+}
+
+// An admin who takes the login service away takes it away at once, also for
+// whoever is on the way.
+func TestAServiceTakenAwayLetsNobodyIn(t *testing.T) {
+	w := newWorld(t)
+	w.first()
+	w.idp("eve", func(s *door.Service) { s.NewPeople = true }, accesstest.IdPOptions{})
+	w.midway = func() {
+		if err := w.d.UseService(nil); err != nil {
+			t.Error(err)
+		}
+	}
+	w.through(visitor{}, service, obj{}).fails("login_service_failed")
+	if w.midway != nil {
+		t.Error("the service was never asked")
+	}
 }
