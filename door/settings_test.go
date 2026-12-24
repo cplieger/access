@@ -114,6 +114,8 @@ func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {
 	}
 	w.setRules(mia, func(r *door.SignInRules) { r.FreshElsewhere = 6 }).ok(nil) // the secret is sent back as it was read
 	w.setRules(mia, func(r *door.SignInRules) { r.Service.NewPeople = true }).no("more_than_you_hold")
+	w.setRules(mia, func(r *door.SignInRules) { r.Service.Secret = settings.NewSecret("another") }).no("more_than_you_hold")
+	w.setRules(mia, func(r *door.SignInRules) { r.Service.Secret.Clear = true }).no("more_than_you_hold")
 
 	var ways door.SignInWays
 	w.call(visitor{}, "GET", "/api/sign-in", nil).ok(&ways)
