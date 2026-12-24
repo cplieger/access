@@ -162,7 +162,7 @@ var (
 )
 
 func table[K, V any](ns *bolttable.Namespace, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {
-	return bolttable.Must(bolttable.DefineTable(ns, name, k, bolttable.JSON[V](bolttable.JSONOptions{}), bolttable.TableOptions{ID: "access." + name}))
+	return bolttable.Must(bolttable.DefineTable(ns, name, k, bolttable.JSON[V](), bolttable.TableOptions{ID: "access." + name}))
 }
 
 func index[K, V any](t *bolttable.Table[K, V], name string, unique bool, keysOf func(*V) [][]byte) *bolttable.Index[K, V] {

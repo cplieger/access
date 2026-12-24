@@ -167,7 +167,7 @@ func (d *Door) enrolAgain(ctx context.Context, id int64, p *person, now time.Tim
 }
 
 func (d *Door) enrolCookie() access.CookieConfig {
-	return d.cookie.Derive("enrol", http.SameSiteLaxMode)
+	return access.CookieConfig{Name: d.cookie.Name + "_enrol", SameSite: http.SameSiteLaxMode}
 }
 
 func (d *Door) keepEnrolment(ctx context.Context, e *Enrolment) error {
