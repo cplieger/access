@@ -19,9 +19,10 @@ type Key struct {
 	ID     int64    `json:"id"`
 	Person int64    `json:"person"` // Whose key it is.
 	Name   string   `json:"name"`
-	Hint   string   `json:"hint"`  // Its first and last characters.
-	Holds  []string `json:"holds"` // Ordinary permissions.
-	Grave  []string `json:"grave"` // Grave permissions, each chosen by name.
+	Hint   string   `json:"hint"`   // Its first and last characters.
+	Asleep bool     `json:"asleep"` // Since the accounts were restored, until keys.wake.
+	Holds  []string `json:"holds"`  // Ordinary permissions.
+	Grave  []string `json:"grave"`  // Grave permissions, each chosen by name.
 	// When it ends; null when it does not.
 	Ends *time.Time `json:"ends"`
 	// To the minute; null when it was never used.
@@ -67,7 +68,7 @@ type (
 )
 
 func shownKey(id int64, k *key) Key {
-	out := Key{ID: id, Person: k.Person, Name: k.Name, Hint: k.Hint, From: k.From, Made: k.Made, Holds: append([]string{}, k.Grant.Names...), Grave: append([]string{}, k.Grant.Grave...)}
+	out := Key{ID: id, Person: k.Person, Name: k.Name, Hint: k.Hint, Asleep: k.Asleep, From: k.From, Made: k.Made, Holds: append([]string{}, k.Grant.Names...), Grave: append([]string{}, k.Grant.Grave...)}
 	if !k.Ends.IsZero() {
 		out.Ends = &k.Ends
 	}

@@ -32,6 +32,7 @@ type Person struct {
 	Name string `json:"name"`
 	PersonEdit
 	Joined   bool      `json:"joined"` // They have chosen a password.
+	Asleep   bool      `json:"asleep"` // Since the accounts were restored, until people.wake or a one-time code.
 	Made     time.Time `json:"made"`
 	MadeBy   Maker     `json:"made_by"`
 	Revision int       `json:"revision"` // Goes up with every change.
@@ -94,7 +95,7 @@ func (d *Door) shownPerson(id int64, p *person) Person {
 	holds := slices.DeleteFunc(p.Grant.all(), func(n string) bool { _, known := d.list.Lookup(n); return !known })
 	slices.Sort(holds)
 	return Person{
-		ID: id, Name: p.Name, Joined: p.Password != "", Made: p.Made, MadeBy: Maker(p.MadeBy), Revision: p.Revision,
+		ID: id, Name: p.Name, Joined: p.Password != "", Asleep: p.Asleep, Made: p.Made, MadeBy: Maker(p.MadeBy), Revision: p.Revision,
 		PersonEdit: PersonEdit{Shown: p.Shown, Admin: p.Grant.Admin, Holds: holds, Off: p.Off},
 	}
 }

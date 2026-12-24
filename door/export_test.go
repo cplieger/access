@@ -1,5 +1,16 @@
 package door
 
+import (
+	"context"
+
+	"github.com/cplieger/bolttable/v2"
+)
+
+// Restore does to the open file what a restore does to the new one.
+func Restore(d *Door) error {
+	return d.db.Update(context.Background(), func(tx *bolttable.Tx) error { return Restored(tx) })
+}
+
 // Tidy is what runs every minute.
 func Tidy(d *Door) error { return d.tidy(d.ctx) }
 

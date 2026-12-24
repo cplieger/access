@@ -111,7 +111,7 @@ type admins struct{ any, joined int }
 // have a password of their own.
 func countAdmins(tx *bolttable.ReadTx) (n admins, err error) {
 	err = people.Scan(tx, bolttable.Range{}, func(_ int64, p *person) (bool, error) {
-		if p.Grant.Admin && !p.Off {
+		if p.Grant.Admin && !p.Off && !p.Asleep {
 			n.any++
 			if p.Password != "" {
 				n.joined++
@@ -198,13 +198,13 @@ func (d *Door) makerStands(tx *bolttable.ReadTx, m maker, doing string, g grant,
 		a = d.list.Server()
 	} else {
 		p, found, err := people.Get(tx, m.Person)
-		if err != nil || !found || p.Off {
+		if err != nil || !found || p.Off || p.Asleep {
 			return false, err
 		}
 		a = d.list.Person(p.Grant.rights())
 		if m.Key != 0 {
 			k, found, err := keys.Get(tx, m.Key)
-			if err != nil || !found || k.over(now) {
+			if err != nil || !found || k.over(now) || k.Asleep {
 				return false, err
 			}
 			a = d.list.Key(k.Grant.rights(), p.Grant.rights())

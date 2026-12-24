@@ -137,6 +137,9 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if err != nil {
 		return nil, fmt.Errorf("door: the accounts file: %w", err)
 	}
+	if err := d.sayAsleep(ctx); err != nil {
+		return nil, errors.Join(err, d.db.Close(ctx))
+	}
 	d.ctx, d.stop = context.WithCancel(context.Background())
 	go d.tidyEveryMinute()
 	return d, nil
@@ -198,8 +201,8 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 		if err != nil {
 			return nil, err
 		}
-		if !found || k.over(now) {
-			return nil, api.Refuse(api.SignInNeeded, "This key does not exist or has ended.")
+		if !found || k.over(now) || k.Asleep {
+			return nil, api.Refuse(api.SignInNeeded, "This key does not exist, has ended, or sleeps since the accounts were restored.")
 		}
 		s.keyRow, s.id = k, k.Person
 	case c.session != 0:
@@ -221,7 +224,7 @@ func (d *Door) stand(r *bolttable.ReadTx, c caller, now time.Time) (*standing, e
 	if err != nil {
 		return nil, err
 	}
-	if !found || p.Off {
+	if !found || p.Off || p.Asleep {
 		return nil, api.Refuse(api.SignInNeeded, "")
 	}
 	s.person = p

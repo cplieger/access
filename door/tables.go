@@ -31,10 +31,12 @@ type maker struct {
 }
 
 type person struct {
-	Name     string `json:"name"`
-	Shown    string `json:"shown"`
-	Grant    grant  `json:"grant"`
-	Off      bool   `json:"off,omitempty"`
+	Name  string `json:"name"`
+	Shown string `json:"shown"`
+	Grant grant  `json:"grant"`
+	Off   bool   `json:"off,omitempty"`
+	// Asleep since a restore, until somebody wakes them.
+	Asleep   bool   `json:"asleep,omitempty"`
 	Password string `json:"password,omitempty"` // empty until they joined
 	// Authenticator is the secret of their authenticator app, sealed; Step
 	// is the last one whose code was used, so no code works twice.
@@ -56,6 +58,7 @@ type key struct {
 	Hash   string    `json:"hash"`
 	Name   string    `json:"name"`
 	Hint   string    `json:"hint"`
+	Asleep bool      `json:"asleep,omitempty"`
 	Grant  grant     `json:"grant"`
 	Ends   time.Time `json:"ends"` // zero: it does not end
 	Used   time.Time `json:"used"` // zero: never

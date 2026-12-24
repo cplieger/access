@@ -146,6 +146,7 @@ func (d *Door) signInByCode(ctx context.Context, name string, digest onetime.Dig
 		if !ok {
 			return nil, api.Refuse(WrongSignIn, "")
 		}
+		p.Asleep = false // the code wakes them
 		pr := &proof{id: id, person: p, changed: true}
 		if row.Whole {
 			pr.Authenticator, pr.Saved = "", nil
@@ -194,7 +195,7 @@ func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (Ar
 		if err != nil {
 			return nil, err
 		}
-		if !found || p.Off || p.Password != stored {
+		if !found || p.Off || p.Asleep || p.Password != stored {
 			return nil, api.Refuse(WrongSignIn, "")
 		}
 		if in.NewPassword != "" {

@@ -45,6 +45,9 @@ people.remove    DELETE /api/people/1          server ann mia k-grave
 people.sign_out  POST   /api/people/1/sign-out server ann mia k-grave
 people.code      POST   /api/people/1/code     server ann k-grave
 people.unpause     POST   /api/people/1/unpause     server ann k-grave
+people.wake      POST   /api/people/1/wake     server ann mia k-grave
+keys.wake        POST   /api/keys/1/wake       server ann k-grave
+people.wake_all  POST   /api/people/wake       server ann k-grave
 keys.list        GET    /api/keys              server ann k-grave
 keys.make        POST   /api/keys              server ann k-grave
 keys.withdraw    DELETE /api/keys/1            server ann k-grave
@@ -114,7 +117,7 @@ func TestEveryCallWithEveryVisitor(t *testing.T) {
 		listed[name] = true
 		send := func(v visitor) *answer {
 			var body any
-			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end people.unpause people.sign_out session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
+			if (method == "POST" || method == "PUT") && !slices.Contains(words("session.end people.wake keys.wake people.wake_all people.unpause people.sign_out session.passkey me.authenticator me.recovery_code me.passkey_begin"), name) {
 				body = obj{"nonsense": true} // let in, it is refused for that
 			}
 			return w.call(v, method, path, body, "If-Match", `"1"`)

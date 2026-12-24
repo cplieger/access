@@ -205,7 +205,7 @@ func (d *Door) prove(ctx context.Context, c *change, in PasskeyAnswer) (int64, p
 	if errors.Is(err, access.ErrAuthBackend) {
 		return 0, person{}, err
 	}
-	if err != nil || p.Off {
+	if err != nil || p.Off || p.Asleep {
 		return no()
 	}
 	row.Count, row.Flags, row.Used = got.Update.SignCount, got.Update.RawFlags, c.now

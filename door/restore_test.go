@@ -1,0 +1,68 @@
+package door_test
+
+import (
+	"testing"
+
+	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/door"
+)
+
+// After a restore nothing old works, until the server lets one person in
+// and that person wakes the others.
+func TestAfterARestoreEverybodySleeps(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	_, bobID := w.add(ann, "bob", "titles.read")
+	device := accesstest.NewPasskeyDevice(t)
+	ann, _ = w.addPasskey(ann, "ann", device)
+	k, keyID := w.key(ann, "k", words("titles.read"), nil)
+	var old door.CodeMade
+	w.call(ann, "POST", "/api/people/"+itoa(bobID)+"/code", obj{}).ok(&old)
+
+	if err := door.Restore(w.d); err != nil {
+		t.Fatal(err)
+	}
+	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
+	w.call(k, "GET", "/api/me", nil).no("sign_in_needed")
+	w.signIn(visitor{}, "ann", password("ann"), "").no("wrong_sign_in")
+	w.signIn(visitor{}, "bob", old.Code, password("bob")).no("wrong_sign_in")
+	w.step(obj{"passkey": w.touch(device)}).no("wrong_passkey")
+	if ids, err := w.d.Holders(t.Context(), "titles.read"); err != nil || len(ids) != 0 {
+		t.Errorf("sleeping people hold: %v, %v", ids, err)
+	}
+
+	var made door.CodeMade
+	w.call(server, "POST", "/api/people/"+itoa(annID)+"/code", obj{}).ok(&made)
+	ann = visitor{cookie: w.signIn(visitor{}, "ann", made.Code, password("new ann")).ok(nil).cookie}
+	w.call(k, "GET", "/api/me", nil).no("sign_in_needed") // her key sleeps on
+	if p := w.person(bobID); !p.Asleep || w.person(annID).Asleep {
+		t.Errorf("bob asleep: %v", p.Asleep)
+	}
+	w.call(ann, "POST", "/api/keys/"+itoa(keyID)+"/wake", nil).ok(nil)
+	w.call(k, "GET", "/api/titles", nil).ok(nil)
+	w.signIn(visitor{}, "bob", password("bob"), "").no("wrong_sign_in")
+	w.call(ann, "POST", "/api/people/"+itoa(bobID)+"/wake", nil).ok(nil)
+	w.signIn(visitor{}, "bob", password("bob"), "").ok(nil)
+}
+
+func TestWakingKeepsToTheRights(t *testing.T) {
+	w := newWorld(t)
+	ann, annID := w.first()
+	_, miaID := w.add(ann, "mia", "people.manage", "people.admins", "keys.manage")
+	_, keyID := w.key(ann, "k", words("titles.read"), nil)
+	if err := door.Restore(w.d); err != nil {
+		t.Fatal(err)
+	}
+	var made door.CodeMade
+	w.call(server, "POST", "/api/people/"+itoa(miaID)+"/code", obj{}).ok(&made)
+	mia := visitor{cookie: w.signIn(visitor{}, "mia", made.Code, password("mia")).ok(nil).cookie}
+	w.call(mia, "POST", "/api/people/"+itoa(annID)+"/wake", nil).no("more_than_you_hold")
+	w.call(mia, "POST", "/api/keys/"+itoa(keyID)+"/wake", nil).no("more_than_you_hold")
+	w.call(mia, "POST", "/api/people/wake", nil).no("more_than_you_hold")
+	var n door.Woken
+	w.call(server, "POST", "/api/people/wake", nil).ok(&n)
+	if n != (door.Woken{People: 1, Keys: 1}) {
+		t.Errorf("woken: %+v", n)
+	}
+	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
+}

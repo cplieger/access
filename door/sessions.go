@@ -136,7 +136,7 @@ func (d *Door) Holders(ctx context.Context, need string) ([]int64, error) {
 	var ids []int64
 	err := d.db.View(ctx, func(tx *bolttable.ReadTx) error {
 		return people.Scan(tx, bolttable.Range{}, func(id int64, p *person) (bool, error) {
-			if !p.Off && d.list.Person(p.Grant.rights()).Holds(need) {
+			if !p.Off && !p.Asleep && d.list.Person(p.Grant.rights()).Holds(need) {
 				ids = append(ids, id)
 			}
 			return true, nil
