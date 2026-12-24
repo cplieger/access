@@ -11,6 +11,9 @@ func Restore(d *Door) error {
 	return d.db.Update(context.Background(), func(tx *bolttable.Tx) error { return restored(tx, d.sealer) })
 }
 
+// Answer solves a puzzle of d without work.
+func Answer(d *Door, task string) string { return d.puzzles.Answer(task) }
+
 // Tidy is what runs every minute.
 func Tidy(d *Door) error { return d.tidy(d.ctx) }
 

@@ -66,12 +66,39 @@ func (d *Door) Cookies() []string {
 // browser is the known browser a request comes from, nil when this person
 // has not signed in with it since their sign-in changed.
 func (d *Door) browser(r *http.Request, id int64, p *person, now time.Time) []byte {
-	b := d.browserCookie()
-	mark, err := d.openUntil(browserPurpose, b.ReadCookie(r), now)
-	if err != nil || len(mark) != 16+browserID || !bytes.Equal(mark[:16], p.browsers(id)) {
+	mark := d.browserMark(r, now)
+	if mark == nil || !bytes.Equal(mark[:16], p.browsers(id)) {
 		return nil
 	}
 	return mark[16:]
+}
+
+// browserMark is what this browser keeps of the last person who signed in
+// with it, nil when it keeps nothing of ours.
+func (d *Door) browserMark(r *http.Request, now time.Time) []byte {
+	b := d.browserCookie()
+	mark, err := d.openUntil(browserPurpose, b.ReadCookie(r), now)
+	if err != nil || len(mark) != 16+browserID {
+		return nil
+	}
+	return mark
+}
+
+// knownAs reports whether this browser is a known one of the person with a
+// name. It looks the person up by what the browser keeps, never by the name,
+// so the answer tells nobody which names there are.
+func (d *Door) knownAs(ctx context.Context, name string) (known bool, err error) {
+	mark := d.browserMark(api.Request(ctx), d.now())
+	if mark == nil {
+		return false, nil
+	}
+	id := int64(binary.BigEndian.Uint64(mark)) //nolint:gosec // never negative
+	err = d.db.View(ctx, func(tx *bolttable.ReadTx) (err error) {
+		p, found, err := people.Get(tx, id)
+		known = found && p.Name == name && bytes.Equal(mark[:16], p.browsers(id))
+		return err
+	})
+	return known, err
 }
 
 // browsers names the browsers known for a person: raising p.Browsers makes

@@ -85,6 +85,7 @@ func FieldCodes() map[string]string {
 		"is_not_grave":                "This permission is not grave: give it in the list holds.",
 		"needs_site":                  "The app has to know its own https address first.",
 		"no_login_service":            "This cannot be a login service: an https address, a client and a name are needed.",
+		"shorter_than_elsewhere":      "On named networks people stay signed in at least as long as elsewhere.",
 		"no_network":                  "A network looks like 192.168.1.0/24, and is not the whole internet.",
 		"not_for_keys":                "No key can hold this permission.",
 		"not_wanted":                  "It is asked for only after a one-time code.",

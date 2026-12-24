@@ -24,6 +24,7 @@ import (
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/bearer"
 	"github.com/cplieger/access/internal/wiring"
+	"github.com/cplieger/access/puzzle"
 	"github.com/cplieger/access/rights"
 	"github.com/cplieger/bolttable/v2"
 	"github.com/cplieger/go/api"
@@ -91,6 +92,7 @@ type Door struct {
 	now          func() time.Time
 	live         live
 	begun        begun
+	puzzles      *puzzle.Puzzles
 	// home is the address a login service sends people back to.
 	home    string
 	rules   atomic.Pointer[rules]
@@ -144,7 +146,7 @@ func Open(ctx context.Context, o Options) (*Door, error) {
 	if o.Sealer == nil {
 		return nil, errors.New("door: Options.Sealer is missing")
 	}
-	d.sealer, d.passing = o.Sealer, sealed.NewEphemeral()
+	d.sealer, d.passing, d.puzzles = o.Sealer, sealed.NewEphemeral(), puzzle.New(d.now)
 	if d.hasher, err = access.NewHasher(access.HasherConfig{}); err != nil {
 		return nil, err
 	}
@@ -206,6 +208,7 @@ type standing struct {
 	sure   time.Time // until then a sensitive change does not ask for the sign-in
 	ends   time.Time // then the session is over if nobody does anything
 	seen   time.Time // when somebody last did
+	left   bool      // it was last on a named network and is not now
 }
 
 // credential is the number of the session or key.
@@ -269,6 +272,7 @@ func (s *standing) readSession(tx *bolttable.ReadTx, r *rules, now time.Time) er
 		return api.Refuse(api.SignInNeeded, "")
 	}
 	s.id, s.seen, s.ends, s.sure = e.Person, e.Seen, r.ends(&e, s.at), e.Sure.Add(sureFor)
+	s.left = r.near(e.from()) && !r.near(s.at)
 	return nil
 }
 
@@ -344,7 +348,7 @@ func (d *Door) admit(r *http.Request, find func(*bolttable.ReadTx) (caller, erro
 		if !ok {
 			continue // something ended meanwhile: read again
 		}
-		if s.key != 0 {
+		if s.key != 0 || s.left {
 			d.used(ctx, r, s, now)
 		}
 		return d.who(lives, s), nil
@@ -462,22 +466,29 @@ func (d *Door) readFor(ctx context.Context, c caller, need string, fn func(*bolt
 	})
 }
 
-// used notes that a session or key was used. A failure costs nobody a call.
+// used notes that a key was used, or that a session has left the named
+// networks: from then on the shorter time holds, also for what is open. A
+// failure costs nobody a call.
 func (d *Door) used(ctx context.Context, r *http.Request, s *standing, now time.Time) {
-	last := s.seen
-	if s.key != 0 {
-		last = s.keyRow.Used
-	}
-	if now.Sub(last) < seenEvery {
+	if s.key != 0 && now.Sub(s.keyRow.Used) < seenEvery {
 		return
 	}
 	from, _ := whence(r)
-	err := d.db.Update(ctx, func(tx *bolttable.Tx) error {
+	d.noted(ctx, func(tx *bolttable.Tx) error {
 		if s.key != 0 {
 			return keyUsed(tx, s.key, from, now)
 		}
-		return sessionUsed(tx, s.session, from, now)
+		e, found, err := sessions.Get(tx.Read(), s.session)
+		if err != nil || !found {
+			return err
+		}
+		e.From = from
+		return sessions.Put(tx, s.session, &e)
 	})
+}
+
+func (d *Door) noted(ctx context.Context, save func(*bolttable.Tx) error) {
+	err := d.db.Update(ctx, save)
 	if err != nil && ctx.Err() == nil {
 		d.log.WarnContext(ctx, "the last use of a session or key was not saved", "error", err)
 	}
@@ -492,13 +503,16 @@ func keyUsed(tx *bolttable.Tx, id int64, from string, now time.Time) error {
 	return keys.Put(tx, id, &k)
 }
 
-func sessionUsed(tx *bolttable.Tx, id int64, from string, now time.Time) error {
-	e, found, err := sessions.Get(tx.Read(), id)
-	if err != nil || !found || now.Sub(e.Seen) < seenEvery {
+// sessionAlive notes that somebody did something in a session that has not
+// ended meanwhile.
+func (d *Door) sessionAlive(tx *bolttable.Tx, s *standing, from string) error {
+	now := d.now()
+	e, found, err := sessions.Get(tx.Read(), s.session)
+	if err != nil || !found || now.Sub(e.Seen) < seenEvery || d.rules.Load().over(&e, s.at, now) {
 		return err
 	}
 	e.Seen, e.From = now, from
-	return sessions.Put(tx, id, &e)
+	return sessions.Put(tx, s.session, &e)
 }
 
 func (d *Door) tidyEveryMinute() {

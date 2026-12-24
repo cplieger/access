@@ -76,6 +76,7 @@ func TestNamedNetworks(t *testing.T) {
 		defer func() { w.from = "" }()
 		return w.call(ann, method, path, body)
 	}
+	w.setRules(server, func(r *door.SignInRules) { r.IdleThere = 29 }).no("idle_there:shorter_than_elsewhere")
 	home("POST", "/api/me/alive", nil).ok(nil) // within a minute of the sign-in: nothing is saved
 	w.later(29 * time.Minute)
 	home("POST", "/api/me/alive", nil).ok(nil)
@@ -93,6 +94,32 @@ func TestNamedNetworks(t *testing.T) {
 	w.call(ann, "POST", "/api/me/alive", nil).ok(nil) // last used away from home: the shorter time, also when back
 	w.later(30 * time.Minute)
 	home("GET", "/api/me", nil).no("sign_in_needed")
+}
+
+// Whoever leaves a named network has the shorter time from their next call
+// on, also for what they opened there and although it was no sign of life.
+func TestLeavingANamedNetwork(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{"192.168.1.0/24"} }).ok(nil)
+	w.from = "192.168.1.7"
+	w.later(time.Minute)
+	w.call(ann, "POST", "/api/me/alive", nil).ok(nil)
+	w.from = ""
+	w.endsWatch(ann, func() {
+		w.later(29 * time.Minute)
+		if err := door.Tidy(w.d); err != nil {
+			t.Error(err)
+		}
+		w.from = "192.168.1.7"
+		if me := w.me(ann); !me.SignInEnds.Equal(w.now().Add(time.Minute)) {
+			t.Errorf("back at home it ends at %v, now is %v", me.SignInEnds, w.now())
+		}
+		w.later(time.Minute)
+		if err := door.Tidy(w.d); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 func TestOnlyAnAdminChangesTheLoginService(t *testing.T) {

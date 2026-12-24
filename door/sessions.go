@@ -149,9 +149,13 @@ func (d *Door) alive(ctx context.Context, _ none) (still Still, err error) {
 	if err = d.read(ctx, api.SignedIn, look); err != nil || s.server {
 		return still, err
 	}
-	d.used(ctx, api.Request(ctx), s, d.now())
 	if s.key != 0 {
+		d.used(ctx, api.Request(ctx), s, d.now())
 		return still, nil
+	}
+	if d.now().Sub(s.seen) >= seenEvery {
+		from, _ := whence(api.Request(ctx))
+		d.noted(ctx, func(tx *bolttable.Tx) error { return d.sessionAlive(tx, s, from) })
 	}
 	err = d.read(ctx, api.SignedIn, look)
 	still.Ends = &s.ends

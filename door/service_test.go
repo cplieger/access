@@ -222,6 +222,7 @@ func TestFreshThroughTheLoginService(t *testing.T) {
 	w.call(bob, "DELETE", "/api/me/service", nil).no("fresh_sign_in_needed")
 	bob = w.through(bob, service, obj{"again": true}).arrives("/")
 	w.call(bob, "POST", "/api/people", obj{"name": "tim"}).ok(nil)
+	bob = w.through(bob, service, obj{}).arrives("/") // an ordinary return takes nothing away
 	w.call(bob, "DELETE", "/api/me/service", nil).no("last_way_in")
 
 	var g door.ServiceGo // the ten minutes count from the proof at the service, not from the way back
@@ -260,6 +261,7 @@ func TestOnlyTheLoginService(t *testing.T) {
 	w.signIn(visitor{}, "ann", password("ann"), "").ok(nil)
 	var ways door.SignInWays
 	w.call(visitor{}, "GET", "/api/sign-in", nil).ok(&ways)
+	ways.Puzzle = ""
 	if ways != (door.SignInWays{SetUp: true, Passkeys: true, Service: "Our login", ServiceOnly: true, PasswordMin: 15}) {
 		t.Errorf("ways: %+v", ways)
 	}

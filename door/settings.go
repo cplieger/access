@@ -72,6 +72,9 @@ var (
 					bad = append(bad, settings.Fault{Path: "networks[" + strconv.Itoa(i) + "]", Code: "no_network"})
 				}
 			}
+			if next.IdleThere < next.IdleElsewhere {
+				bad = append(bad, settings.Fault{Path: "idle_there", Code: "shorter_than_elsewhere"})
+			}
 			return bad
 		},
 		Within: func(ctx context.Context, tx *bolttable.Tx, old, next *SignInRules) error {

@@ -105,6 +105,9 @@ type SignInWays struct {
 	// Only admins sign in without it.
 	ServiceOnly bool `json:"service_only"`
 	PasswordMin int  `json:"password_min"` // The fewest characters of a new password.
+	// A puzzle to solve while the person types; left out for a browser that
+	// somebody signed in with before. Its answer goes beside the password.
+	Puzzle string `json:"puzzle,omitempty"`
 }
 
 // ServiceBegin begins a sign-in with the login service.
@@ -137,6 +140,9 @@ func (d *Door) ways(ctx context.Context, _ none) (SignInWays, error) {
 		w.Service, w.ServiceOnly = s.Name, s.Only
 	}
 	w.PasswordMin = access.PasswordMinLength
+	if d.browserMark(api.Request(ctx), d.now()) == nil {
+		w.Puzzle, _ = d.puzzles.Task() // in a second with too many the sign-in asks for one
+	}
 	return w, d.db.View(ctx, func(tx *bolttable.ReadTx) error {
 		none, err := noPeople(tx)
 		w.SetUp = !none

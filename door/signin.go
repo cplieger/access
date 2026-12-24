@@ -28,6 +28,8 @@ type SignIn struct {
 	Passkey *PasskeyAnswer `json:"passkey,omitempty"`
 	// A new authenticator app or a new passkey.
 	NewSecondFactor *Enrolled `json:"new_second_factor,omitempty"`
+	// The answer to the last puzzle, beside a password. Each counts once.
+	Puzzle string `json:"puzzle,omitempty" max:"64"`
 }
 
 // SignInNeed is something the sign-in still asks for.
@@ -39,17 +41,21 @@ const (
 	NeedSecondFactor    SignInNeed = "second_factor"
 	NeedPasskey         SignInNeed = "passkey"
 	NeedNewSecondFactor SignInNeed = "new_second_factor"
+	NeedPuzzle          SignInNeed = "puzzle"
 )
 
 // Values lists what can be asked for.
 func (SignInNeed) Values() []string {
-	return []string{string(NeedNewPassword), string(NeedSecondFactor), string(NeedPasskey), string(NeedNewSecondFactor)}
+	return []string{string(NeedNewPassword), string(NeedSecondFactor), string(NeedPasskey), string(NeedNewSecondFactor), string(NeedPuzzle)}
 }
 
 // SignInAnswer is how far a sign-in came.
 type SignInAnswer struct {
 	In     bool         `json:"in"`
 	Needed []SignInNeed `json:"needed"` // Send these too, with the rest again.
+	// A puzzle for the next step, from a browser that is not known yet: some
+	// work before a password is looked at, so that trying many costs much.
+	Puzzle string `json:"puzzle,omitempty"`
 	// What to put into the authenticator app, when a new one is needed.
 	Enrolment *Enrolment `json:"enrolment,omitempty"`
 	// With a new authenticator app: the code to keep on paper. It is shown
@@ -173,6 +179,29 @@ func (d *Door) useCode(c *change, digest onetime.Digest, name string, hash acces
 }
 
 func (d *Door) signInByPassword(ctx context.Context, name string, in SignIn) (SignInAnswer, error) {
+	known, err := d.knownAs(ctx, name)
+	if err != nil {
+		return SignInAnswer{}, err
+	}
+	if !known && d.puzzles.Check(in.Puzzle) != nil { // before anything is looked up or hashed
+		return d.askPuzzle()
+	}
+	a, err := d.passwordIn(ctx, name, in)
+	if err == nil && !known && !a.In {
+		a.Puzzle, _ = d.puzzles.Task() // in a second with too many it is asked for in the next step
+	}
+	return a, err
+}
+
+func (d *Door) askPuzzle() (SignInAnswer, error) {
+	task, err := d.puzzles.Task()
+	if err != nil {
+		return SignInAnswer{}, busy()
+	}
+	return SignInAnswer{Needed: []SignInNeed{NeedPuzzle}, Puzzle: task}, nil
+}
+
+func (d *Door) passwordIn(ctx context.Context, name string, in SignIn) (SignInAnswer, error) {
 	permit, err := d.hasher.ReserveAnonymous(ctx)
 	if errors.Is(err, access.ErrHashBusy) {
 		return SignInAnswer{}, busy()
@@ -341,7 +370,7 @@ func (c *change) beginSession(had earlier, row *session, sure time.Time) error {
 	number := newID()
 	switch {
 	case there && had.live:
-		number, row.Sure = had.number, sure // the same session under a new secret
+		number, row.Sure = had.number, latest(sure, had.Sure) // the same session under a new secret
 	case there:
 		if _, err = sessions.Delete(c.tx, had.number); err != nil {
 			return err
@@ -349,6 +378,13 @@ func (c *change) beginSession(had earlier, row *session, sure time.Time) error {
 		c.ends(had.number, c.rules.over(&had.session, had.from(), c.now))
 	}
 	return sessions.Put(c.tx, number, row)
+}
+
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
 }
 
 func busy() error {

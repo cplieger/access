@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -149,7 +150,20 @@ func (w *world) elsewhere(site, method, path string, body any) *answer {
 	return w.call(visitor{}, method, path, body)
 }
 
+// call sends a request. A sign-in that is asked for a puzzle solves it, as
+// every page does.
 func (w *world) call(v visitor, method, path string, body any, headers ...string) *answer {
+	w.t.Helper()
+	a := w.send(v, method, path, body, headers...)
+	if b, ok := body.(obj); ok && slices.Equal(a.Needed, []door.SignInNeed{door.NeedPuzzle}) {
+		b = maps.Clone(b)
+		b["puzzle"] = door.Answer(w.d, a.Puzzle)
+		a = w.send(v, method, path, b, headers...)
+	}
+	return a
+}
+
+func (w *world) send(v visitor, method, path string, body any, headers ...string) *answer {
 	w.t.Helper()
 	var b []byte
 	if body != nil {

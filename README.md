@@ -15,6 +15,7 @@ access is the sign-in of a self-hosted Go app: people and API keys, one list of 
 | [`door`](door/README.md) | The sign-in of an app, whole: accounts, permissions, keys, sessions, settings, the log |
 | `rights` | Who may do what, and who may give it to whom. It stores nothing |
 | `onetime` | One-time codes that are typed into the password field |
+| `puzzle` | A little work for unknown browsers before a password is looked at |
 | `access` | Password hashing (Argon2id), random secrets, cookies, names, origins |
 | `totp` | Codes of authenticator apps (RFC 6238) |
 | `webauthn` | Passkeys, as the relying party ([what is checked](docs/webauthn.md)) |
