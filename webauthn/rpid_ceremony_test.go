@@ -88,9 +88,13 @@ func TestCeremonyKeepsRPID(t *testing.T) {
 		t.Parallel()
 		dev := device(t, origin)
 		cred := enrolUnder(t, before, r, origin, dev)
-		options, c, err := before.BeginReauthentication(r.alice, []access.PasskeyCredential{cred}, origin, r.begun)
+		options, state, err := before.BeginLogin(origin, r.begun)
 		if err != nil {
-			t.Fatalf("BeginReauthentication: %v", err)
+			t.Fatalf("BeginLogin: %v", err)
+		}
+		c, err := before.OpenLogin(state, origin)
+		if err != nil {
+			t.Fatalf("OpenLogin: %v", err)
 		}
 		body := dev.Assert(renamed(t, options, after.ID, "rpId"))
 		f := &records{users: []*access.User{r.alice}, creds: map[int64][]access.PasskeyCredential{r.alice.ID: {cred}}}

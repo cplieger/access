@@ -72,11 +72,7 @@ func TestOptions_WebAuthn5_4_7_noAttestationOrHints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BeginLogin: %v", err)
 	}
-	reauth, _, err := set.BeginReauthentication(user, []access.PasskeyCredential{{CredentialID: []byte{1, 2, 3}}}, exampleOrigin(t), now)
-	if err != nil {
-		t.Fatalf("BeginReauthentication: %v", err)
-	}
-	for name, options := range map[string]json.RawMessage{"creation": creation, "login": login, "reauthentication": reauth} {
+	for name, options := range map[string]json.RawMessage{"creation": creation, "login": login} {
 		dict := dictionary(t, options)
 		for _, member := range []string{"attestation", "attestationFormats", "hints"} {
 			if v, present := dict[member]; present {
@@ -248,46 +244,17 @@ func TestCreationOptions_WebAuthn5_4_members(t *testing.T) {
 	}`)
 }
 
-// TestRequestOptions_WebAuthn5_5_members checks each request options
-// document against WebAuthn §5.5's member names and access's values:
-// rpId, required user verification and a 300000 ms timeout; no
-// allowCredentials for a discoverable login and the user's passkeys for a
-// reauthentication (WebAuthn §5.5, §5.8.3); and no mediation, which the page
+// TestRequestOptions_WebAuthn5_5_members checks the request options document
+// against WebAuthn §5.5's member names and access's values: rpId, required
+// user verification and a 300000 ms timeout; no allowCredentials, since the
+// sign-in is discoverable (WebAuthn §5.5); and no mediation, which the page
 // sets (Credential Management Level 1 §2.3.1).
 func TestRequestOptions_WebAuthn5_5_members(t *testing.T) {
 	t.Parallel()
-	set, now := testSet(t, testRelyingParty(t)), time.Now()
-	u, creds := optionsUser()
-	const common = `"rpId": "example.com", "userVerification": "required", "challenge": "CHALLENGE", "timeout": 300000`
-	tests := []struct {
-		begin func() (json.RawMessage, wiring.Ceremony, error)
-		name  string
-		want  string
-	}{
-		{
-			name:  "login",
-			begin: func() (json.RawMessage, wiring.Ceremony, error) { return beginLogin(t, set, exampleOrigin(t), now) },
-			want:  `{` + common + `}`,
-		},
-		{
-			name: "reauthentication",
-			begin: func() (json.RawMessage, wiring.Ceremony, error) {
-				return set.BeginReauthentication(u, creds, exampleOrigin(t), now)
-			},
-			want: `{` + common + `, "allowCredentials": [
-				{"type": "public-key", "id": "AQID", "transports": ["internal", "hybrid"]},
-				{"type": "public-key", "id": "BAUG"}
-			]}`,
-		},
+	options, _, err := testSet(t, testRelyingParty(t)).BeginLogin(exampleOrigin(t), time.Now())
+	if err != nil {
+		t.Fatalf("BeginLogin: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			options, _, err := tt.begin()
-			if err != nil {
-				t.Fatalf("Begin: %v", err)
-			}
-			wantDoc(t, tt.name+" options", jsonDoc(t, options), tt.want)
-		})
-	}
+	wantDoc(t, "request options", jsonDoc(t, options),
+		`{"rpId": "example.com", "userVerification": "required", "challenge": "CHALLENGE", "timeout": 300000}`)
 }

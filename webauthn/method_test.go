@@ -105,28 +105,14 @@ func (f *records) find(_ context.Context, handle, credID []byte) (*access.User, 
 	return nil, access.PasskeyCredential{}, false, nil
 }
 
-// heldBy is a step-up's finder: the user identified before the ceremony and
-// its record credID, whatever handle is asked.
-func heldBy(u *access.User, creds ...access.PasskeyCredential) wiring.PasskeyFinder {
-	return func(_ context.Context, _, credID []byte) (*access.User, access.PasskeyCredential, bool, error) {
-		for _, c := range creds {
-			if bytes.Equal(c.CredentialID, credID) {
-				return u, c, true, nil
-			}
-		}
-		return nil, access.PasskeyCredential{}, false, nil
-	}
-}
-
 // TestMethod_nilIsTheZeroValue checks that a nil func wires nothing: Method
 // answers the carrier's zero value (The Go Programming Language
-// Specification, The zero value), which reads unwired and resolves to no
-// set.
+// Specification, The zero value), which resolves to no set.
 func TestMethod_nilIsTheZeroValue(t *testing.T) {
 	t.Parallel()
 	m := webauthn.Method(nil)
-	if !reflect.DeepEqual(m, wiring.Passkeys{}) || wiring.PasskeysWired(m) {
-		t.Errorf("Method(nil) = %+v, wired %t; want the zero value, unwired", m, wiring.PasskeysWired(m))
+	if !reflect.DeepEqual(m, wiring.Passkeys{}) {
+		t.Errorf("Method(nil) = %+v, want the zero value", m)
 	}
 	if _, ok := wiring.ResolvePasskeys(m); ok {
 		t.Error("ResolvePasskeys(Method(nil)) = true, want false")
@@ -135,8 +121,8 @@ func TestMethod_nilIsTheZeroValue(t *testing.T) {
 
 // TestMethod_resolvesCurrentOnce checks that each resolution calls current
 // once and builds the set over the relying party it answered, and that a nil
-// *RelyingParty is off now: wired, resolving to no set, never boxed into a
-// set that reads as on (Go FAQ, "Why is my nil error value not equal to
+// *RelyingParty is off now, resolving to no set, never boxed into a set that
+// reads as on (Go FAQ, "Why is my nil error value not equal to
 // nil?").
 func TestMethod_resolvesCurrentOnce(t *testing.T) {
 	t.Parallel()
@@ -165,8 +151,8 @@ func TestMethod_resolvesCurrentOnce(t *testing.T) {
 				calls++
 				return c.rp
 			})
-			if !wiring.PasskeysWired(m) || calls != 0 {
-				t.Fatalf("PasskeysWired = %t after %d calls, want wired without a call", wiring.PasskeysWired(m), calls)
+			if calls != 0 {
+				t.Fatalf("Method called current %d times, want it left for the resolution", calls)
 			}
 			for i := 1; i <= 2; i++ {
 				set, ok := wiring.ResolvePasskeys(m)
@@ -214,8 +200,7 @@ func TestMethod_WebAuthn7_1_registration(t *testing.T) {
 	}
 }
 
-// TestMethod_WebAuthn7_2_assertion runs both assertion kinds through the
-// set: FinishAssertion identifies the credential through the finder alone,
+// TestMethod_WebAuthn7_2_assertion runs sign-ins through the set: FinishAssertion identifies the credential through the finder alone,
 // called once (WebAuthn L3 §7.2's identification step), stores nothing, and
 // answers the custody update at the now it was handed, with the asserted
 // count and flags and the signCount step's clone signal.
@@ -229,7 +214,7 @@ func TestMethod_WebAuthn7_2_assertion(t *testing.T) {
 		{name: "an advancing count"},
 		{name: "a count not above the stored one", stored: 1000, regressed: true},
 	} {
-		t.Run("login "+c.name, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := newMethodRig(t)
 			dev := accesstest.NewPasskeyDevice(t)
@@ -242,9 +227,6 @@ func TestMethod_WebAuthn7_2_assertion(t *testing.T) {
 			if err != nil {
 				t.Fatalf("FinishAssertion: %v", err)
 			}
-			if a.User != r.alice || !bytes.Equal(a.CredentialID, dev.CredentialID) {
-				t.Errorf("assertion = %+v, want alice's credential", a)
-			}
 			want := access.PasskeyLoginUpdate{At: at, SignCount: dev.SignCount, RawFlags: 0x1d, CloneWarning: c.regressed}
 			if a.Update != want {
 				t.Errorf("Update = %+v, want %+v", a.Update, want)
@@ -254,24 +236,6 @@ func TestMethod_WebAuthn7_2_assertion(t *testing.T) {
 			}
 		})
 	}
-	t.Run("reauthentication", func(t *testing.T) {
-		t.Parallel()
-		r := newMethodRig(t)
-		dev := accesstest.NewPasskeyDevice(t)
-		cred := r.enrol(t, r.alice, dev)
-		options, cer, err := r.set.BeginReauthentication(r.alice, []access.PasskeyCredential{cred}, r.origin, r.begun)
-		if err != nil {
-			t.Fatalf("BeginReauthentication: %v", err)
-		}
-		f := &records{users: []*access.User{r.alice}, creds: map[int64][]access.PasskeyCredential{r.alice.ID: {cred}}}
-		a, err := r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), f.find, r.begun)
-		if err != nil {
-			t.Fatalf("FinishAssertion: %v", err)
-		}
-		if a.User != r.alice || !bytes.Equal(a.CredentialID, dev.CredentialID) || f.calls != 1 || !bytes.Equal(f.asked, r.alice.WebAuthnHandle) {
-			t.Errorf("assertion = %+v after %d finder calls for %q, want alice's, found once by her handle", a, f.calls, f.asked)
-		}
-	})
 }
 
 // TestMethod_WebAuthn7_ceremonyArms checks that every finish refuses a
@@ -309,17 +273,6 @@ func TestMethod_WebAuthn7_ceremonyArms(t *testing.T) {
 			_, err = r.set.FinishRegistration(r.bob, cer, bytes.NewReader(body), r.begun)
 			return err
 		}},
-		{name: "a reauthentication begun for another user", run: func(t *testing.T, r *methodRig) error {
-			dev := accesstest.NewPasskeyDevice(t)
-			cred := r.enrol(t, r.alice, dev)
-			options, cer, err := r.set.BeginReauthentication(r.alice, []access.PasskeyCredential{cred}, r.origin, r.begun)
-			if err != nil {
-				t.Fatalf("BeginReauthentication: %v", err)
-			}
-			dev.UserHandle = []byte{}
-			_, err = r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), heldBy(r.bob, cred), r.begun)
-			return err
-		}},
 		{name: "a registration at its expiry", run: func(t *testing.T, r *methodRig) error {
 			options, cer, err := r.set.BeginRegistration(r.alice, nil, r.origin, r.begun)
 			if err != nil {
@@ -345,11 +298,11 @@ func TestMethod_WebAuthn7_ceremonyArms(t *testing.T) {
 			return err
 		}},
 		{name: "another engine's state to FinishRegistration", run: func(t *testing.T, r *methodRig) error {
-			_, err := r.set.FinishRegistration(r.alice, wiring.SealCeremony("state", r.begun), strings.NewReader("{}"), r.begun)
+			_, err := r.set.FinishRegistration(r.alice, wiring.SealCeremony("state"), strings.NewReader("{}"), r.begun)
 			return err
 		}},
 		{name: "another engine's state to FinishAssertion", run: func(t *testing.T, r *methodRig) error {
-			_, err := r.set.FinishAssertion(t.Context(), wiring.SealCeremony("state", r.begun), strings.NewReader("{}"), failFinder(t), r.begun)
+			_, err := r.set.FinishAssertion(t.Context(), wiring.SealCeremony("state"), strings.NewReader("{}"), failFinder(t), r.begun)
 			return err
 		}},
 	} {
@@ -407,7 +360,7 @@ func TestMethod_WebAuthn7_2_identification(t *testing.T) {
 			r.enrol(t, r.alice, dev)
 			options, cer := r.beginLogin(t)
 			a, err := r.set.FinishAssertion(t.Context(), cer, bytes.NewReader(dev.Assert(options)), c.find, r.begun)
-			if !errors.Is(err, c.want) || a.User != nil {
+			if !errors.Is(err, c.want) || a != (wiring.PasskeyAssertion{}) {
 				t.Errorf("FinishAssertion = %+v, %v; want %v", a, err, c.want)
 			}
 			if errors.Is(c.want, errDown) && !errors.Is(err, access.ErrAuthBackend) {
@@ -427,13 +380,9 @@ func TestMethod_WebAuthn13_4_9_beginOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	held := []access.PasskeyCredential{{CredentialID: []byte("credential")}}
 	for name, begin := range map[string]func() (json.RawMessage, wiring.Ceremony, error){
 		"BeginRegistration": func() (json.RawMessage, wiring.Ceremony, error) {
 			return r.set.BeginRegistration(r.alice, nil, evil, r.begun)
-		},
-		"BeginReauthentication": func() (json.RawMessage, wiring.Ceremony, error) {
-			return r.set.BeginReauthentication(r.alice, held, evil, r.begun)
 		},
 		"BeginLogin": func() (json.RawMessage, wiring.Ceremony, error) {
 			options, state, err := r.set.BeginLogin(evil, r.begun)
@@ -448,34 +397,6 @@ func TestMethod_WebAuthn13_4_9_beginOrigin(t *testing.T) {
 			options, c, err := begin()
 			if oe, ok := errors.AsType[*access.OriginError](err); !ok || oe.Reason != access.OriginRejectHostNotCovered || options != nil || c != (wiring.Ceremony{}) {
 				t.Errorf("%s(%v) = %s, %+v, %v; want an *access.OriginError %q and nothing else", name, evil, options, c, err, access.OriginRejectHostNotCovered)
-			}
-		})
-	}
-}
-
-// TestMethod_WebAuthn5_1_10_signals checks that Signals answers the
-// payloads for the user and credentials it is handed alone: rpId the set's
-// ID, every credential ID listed (WebAuthn L3 §5.1.10.3), the names
-// registration sent (WebAuthn L3 §5.1.10.4), and an empty list as [], which
-// tells the credential manager to forget every passkey.
-func TestMethod_WebAuthn5_1_10_signals(t *testing.T) {
-	t.Parallel()
-	r := newMethodRig(t)
-	creds := []access.PasskeyCredential{{CredentialID: []byte("one")}, {CredentialID: []byte("two")}}
-	for _, c := range []struct {
-		name  string
-		want  string
-		creds []access.PasskeyCredential
-	}{
-		{name: "two passkeys", creds: creds, want: `{"currentUserDetails":{"rpId":"example.com","name":"alice","displayName":"alice","userId":"YWxpY2UncyB1c2VyIGhhbmRsZQ"},` +
-			`"allAcceptedCredentials":{"rpId":"example.com","userId":"YWxpY2UncyB1c2VyIGhhbmRsZQ","allAcceptedCredentialIds":["b25l","dHdv"]}}`},
-		{name: "none", want: `{"currentUserDetails":{"rpId":"example.com","name":"alice","displayName":"alice","userId":"YWxpY2UncyB1c2VyIGhhbmRsZQ"},` +
-			`"allAcceptedCredentials":{"rpId":"example.com","userId":"YWxpY2UncyB1c2VyIGhhbmRsZQ","allAcceptedCredentialIds":[]}}`},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			if got := r.set.Signals(r.alice, c.creds); string(got) != c.want {
-				t.Errorf("Signals =\n%s\nwant\n%s", got, c.want)
 			}
 		})
 	}

@@ -24,7 +24,7 @@ func vectorCredential(t testing.TB, section string) access.PasskeyCredential {
 }
 
 // TestAssert_WebAuthn16_asPublished runs every §16 authentication half
-// through both assertion kinds as published, against its registration's record:
+// as published, against its registration's record:
 // WebAuthn §16.6, §16.7 and §16.13 sign in, and every other half stops at its
 // first refusal in WebAuthn §7.2's step order.
 func TestAssert_WebAuthn16_asPublished(t *testing.T) {
@@ -44,43 +44,39 @@ func TestAssert_WebAuthn16_asPublished(t *testing.T) {
 		t.Fatalf("%d vectors, want %d", len(vectors), len(refusals)+3)
 	}
 	for section, v := range vectors {
-		for _, k := range bothKinds {
-			t.Run(section+" "+k.name, func(t *testing.T) {
-				t.Parallel()
-				c := assertCase(t, k.kind, v.Authentication, vectorCredential(t, section))
-				a, err := c.finish(t)
-				if want, refused := refusals[section]; refused {
-					wantNoLogin(t, a, err, want)
-					return
-				}
-				wantLoggedIn(t, c, a, err)
-				if a.Update.CloneWarning {
-					t.Error("CloneWarning set with both counts the published 0")
-				}
-			})
-		}
+		t.Run(section, func(t *testing.T) {
+			t.Parallel()
+			c := assertCase(t, v.Authentication, vectorCredential(t, section))
+			a, err := c.finish(t)
+			if want, refused := refusals[section]; refused {
+				wantNoLogin(t, a, err, want)
+				return
+			}
+			wantLoggedIn(t, c, a, err)
+			if a.Update.CloneWarning {
+				t.Error("CloneWarning set with both counts the published 0")
+			}
+		})
 	}
 }
 
 // TestAssert_WebAuthn16_resigned signs in the ES256 credentials of
 // WebAuthn §16.2 and §16.3, the RS256 of WebAuthn §16.10 and the Ed25519 of
-// WebAuthn §16.11 through both assertion kinds, against the records
+// WebAuthn §16.11, against the records
 // register stored: each authentication half with UV set and BE as
 // registered, signed anew with the vector's private key.
 func TestAssert_WebAuthn16_resigned(t *testing.T) {
 	t.Parallel()
 	for _, section := range []string{"16.2", "16.3", "16.10", "16.11"} {
-		for _, k := range bothKinds {
-			t.Run(section+" "+k.name, func(t *testing.T) {
-				t.Parallel()
-				c := resigned(t, k.kind, section)
-				a, err := c.finish(t)
-				wantLoggedIn(t, c, a, err)
-				if got := a.Update; got.RawFlags != c.authData[32] || got.SignCount != 0 {
-					t.Errorf("Update = %+v, want RawFlags %#x and the published 0", got, c.authData[32])
-				}
-			})
-		}
+		t.Run(section, func(t *testing.T) {
+			t.Parallel()
+			c := resigned(t, section)
+			a, err := c.finish(t)
+			wantLoggedIn(t, c, a, err)
+			if got := a.Update; got.RawFlags != c.authData[32] || got.SignCount != 0 {
+				t.Errorf("Update = %+v, want RawFlags %#x and the published 0", got, c.authData[32])
+			}
+		})
 	}
 }
 
@@ -144,42 +140,40 @@ func TestAssert_RFC9964_mldsa(t *testing.T) {
 		{name: "ML-DSA-65", alg: -49, params: mldsa.MLDSA65(), seed: 65},
 		{name: "ML-DSA-87", alg: -50, params: mldsa.MLDSA87(), seed: 87},
 	} {
-		for _, k := range bothKinds {
-			for _, c := range []struct {
-				sign func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte
-				want error
-				name string
-			}{
-				{name: "signed", sign: func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte { return signM(t, sk, m) }},
-				{name: "signed over authData alone", sign: func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte {
-					return signM(t, sk, m[:len(m)-sha256.Size])
-				}, want: errAssertionSignature},
-				{name: "signed under a context", sign: func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte {
-					sig, err := sk.Sign(nil, m, &mldsa.Options{Context: "webauthn"})
-					if err != nil {
-						t.Fatal(err)
-					}
-					return sig
-				}, want: errAssertionSignature},
-			} {
-				t.Run(p.name+" "+k.name+" "+c.name, func(t *testing.T) {
-					t.Parallel()
-					sk, cred := mldsaCredential(t, p.alg, p.params, p.seed)
-					challenge := bytes.Repeat([]byte{^p.seed}, 32)
-					lc := assertCase(t, k.kind, vectorHalf{"challenge": "00", "clientDataJSON": "00", "authenticatorData": "00", "signature": "00"}, cred)
-					lc.st.challenge = challenge
-					lc.clientData = clientDataJSON("webauthn.get", b64(challenge), vectorOrigin, "")
-					rpIDHash := sha256.Sum256([]byte(vectorRPID))
-					lc.authData = append(rpIDHash[:], 0x05, 0, 0, 0, 1)
-					lc.sig = c.sign(t, sk, signedMessage(lc.authData, lc.clientData))
-					a, err := lc.finish(t)
-					if c.want != nil {
-						wantNoLogin(t, a, err, c.want)
-						return
-					}
-					wantLoggedIn(t, lc, a, err)
-				})
-			}
+		for _, c := range []struct {
+			sign func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte
+			want error
+			name string
+		}{
+			{name: "signed", sign: func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte { return signM(t, sk, m) }},
+			{name: "signed over authData alone", sign: func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte {
+				return signM(t, sk, m[:len(m)-sha256.Size])
+			}, want: errAssertionSignature},
+			{name: "signed under a context", sign: func(t *testing.T, sk *mldsa.PrivateKey, m []byte) []byte {
+				sig, err := sk.Sign(nil, m, &mldsa.Options{Context: "webauthn"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return sig
+			}, want: errAssertionSignature},
+		} {
+			t.Run(p.name+" "+c.name, func(t *testing.T) {
+				t.Parallel()
+				sk, cred := mldsaCredential(t, p.alg, p.params, p.seed)
+				challenge := bytes.Repeat([]byte{^p.seed}, 32)
+				lc := assertCase(t, vectorHalf{"challenge": "00", "clientDataJSON": "00", "authenticatorData": "00", "signature": "00"}, cred)
+				lc.st.challenge = challenge
+				lc.clientData = clientDataJSON("webauthn.get", b64(challenge), vectorOrigin, "")
+				rpIDHash := sha256.Sum256([]byte(vectorRPID))
+				lc.authData = append(rpIDHash[:], 0x05, 0, 0, 0, 1)
+				lc.sig = c.sign(t, sk, signedMessage(lc.authData, lc.clientData))
+				a, err := lc.finish(t)
+				if c.want != nil {
+					wantNoLogin(t, a, err, c.want)
+					return
+				}
+				wantLoggedIn(t, lc, a, err)
+			})
 		}
 	}
 }

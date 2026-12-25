@@ -537,7 +537,7 @@ func TestDecode_trailingBytes(t *testing.T) {
 		t.Errorf("rest = %x, want 02", rest)
 	}
 	empty, rest, err := Decode(nil)
-	if !errors.Is(err, errTruncated) || empty.kind != kindInvalid || rest != nil {
+	if !errors.Is(err, errTruncated) || empty.kind != 0 || rest != nil {
 		t.Errorf("Decode(nil) = %v, %x, %v; want errTruncated", empty.kind, rest, err)
 	}
 }

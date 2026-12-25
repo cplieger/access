@@ -1,8 +1,6 @@
 package oidc
 
 import (
-	"crypto/sha256"
-
 	"github.com/cplieger/access/internal/wiring"
 )
 
@@ -26,17 +24,5 @@ func Method(current func() *Provider) wiring.OIDC {
 }
 
 func (p *Provider) ops() wiring.OIDCOps {
-	return wiring.OIDCOps{Issuer: p.cfg.IssuerURL, Name: p.cfg.Name, Binding: p.binding, Begin: p.begin, Finish: p.finish}
-}
-
-// bindingOf is the SHA-256 over cfg's issuer, client ID and redirect URL,
-// each length-prefixed: the three values openFlow requires a flow cookie to
-// carry.
-func bindingOf(cfg *Config) []byte {
-	var b []byte
-	for _, v := range []string{cfg.IssuerURL, cfg.ClientID, cfg.RedirectURL} {
-		b = appendString(b, v)
-	}
-	sum := sha256.Sum256(b)
-	return sum[:]
+	return wiring.OIDCOps{Begin: p.begin, Finish: p.finish}
 }

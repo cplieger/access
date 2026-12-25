@@ -39,21 +39,21 @@ func encodeLogin(st *ceremonyState, issued time.Time) []byte {
 }
 
 // decodeLogin is the sign-in ceremony encodeLogin wrote into b, finished by
-// rp at origin, and its issue time: errLoginState for any other bytes,
+// rp at origin: errLoginState for any other bytes,
 // errCeremonyRP for one begun under another relying-party ID (WebAuthn §7.2
 // step 15) and errLoginOrigin for one begun at another origin.
-func decodeLogin(b []byte, rp *RelyingParty, origin access.Origin) (*ceremonyState, time.Time, error) {
+func decodeLogin(b []byte, rp *RelyingParty, origin access.Origin) (*ceremonyState, error) {
 	if len(b) != loginStateLen || b[0] != loginStateVersion {
-		return nil, time.Time{}, errLoginState
+		return nil, errLoginState
 	}
 	issued := time.Unix(0, int64(binary.BigEndian.Uint64(b[1:9]))) //nolint:gosec // G115: encodeLogin wrote an int64's bits
 	challenge, digests := b[9:9+challengeBytes], b[9+challengeBytes:]
 	rpID, at := sha256.Sum256([]byte(rp.id)), sha256.Sum256([]byte(origin.String()))
 	switch {
 	case !bytes.Equal(digests[:sha256.Size], rpID[:]):
-		return nil, time.Time{}, errCeremonyRP
+		return nil, errCeremonyRP
 	case !bytes.Equal(digests[sha256.Size:], at[:]):
-		return nil, time.Time{}, errLoginOrigin
+		return nil, errLoginOrigin
 	}
 	return &ceremonyState{
 		kind:      ceremonyLogin,
@@ -61,5 +61,5 @@ func decodeLogin(b []byte, rp *RelyingParty, origin access.Origin) (*ceremonySta
 		rpID:      rp.id,
 		challenge: bytes.Clone(challenge),
 		expires:   issued.Add(access.PasskeyCeremonyTimeout),
-	}, issued, nil
+	}, nil
 }
