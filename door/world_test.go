@@ -42,6 +42,7 @@ type world struct {
 	typing  bool
 	ended   []int64    // what the app heard of last
 	out     [][2]int64 // who was signed out everywhere, and the session that stayed
+	deaf    error      // the app cannot take such news
 	asker   int64      // who called titles.list last
 	logged  syncBuffer
 	http    *http.Client // reaches the login service
@@ -73,7 +74,19 @@ func (w *world) open() {
 	quiet := slog.New(slog.NewTextHandler(&w.logged, nil))
 	changes := api.NewChanges("1.0")
 	d, err := door.Open(w.t.Context(), door.Options{
-		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes, Ended: func(n []int64) { w.ended = append(w.ended, n...) }, SignedOut: func(person, except int64) { w.out = append(w.out, [2]int64{person, except}) },
+		Path: w.path, App: "trial", Site: cmp.Or(w.address, "https://app.example"), Log: quiet, Now: w.now, Sealer: w.sealer, Client: &http.Client{Transport: outward{w}}, Changes: changes,
+		Ended: func(n []int64) error {
+			if w.deaf == nil {
+				w.ended = append(w.ended, n...)
+			}
+			return w.deaf
+		},
+		SignedOut: func(person, except int64) error {
+			if w.deaf == nil {
+				w.out = append(w.out, [2]int64{person, except})
+			}
+			return w.deaf
+		},
 		Permissions: []rights.Permission{
 			{Name: "titles.read", About: "See titles."},
 			{Name: "titles.edit", About: "Change titles.", Grave: w.grown},

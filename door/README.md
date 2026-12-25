@@ -118,7 +118,7 @@ A copy can hold a key that was withdrawn since, or a password that was changed b
 | `d.Holders(ctx, "titles.read")` | the people who may do it now |
 | `d.Alive(ctx)` | says that the person is still there, so they stay signed in |
 | `Options.Ended` | hears which sessions, keys and people ended or changed |
-| `Options.SignedOut` | hears who was signed out everywhere, also when no session was left. An app that sends messages to phones forgets their devices then |
+| `Options.SignedOut` | hears who was signed out everywhere, also when no session was left. An app that sends messages to phones forgets their devices then. Answer an error if you could not: this and `Ended` are told again every minute until you have heard, also after a crash, so either may come twice |
 | `Options.Changes` | tells open pages that people or keys changed |
 
 A call's `api.Caller(ctx).Context` ends as soon as the session or key ends or may do something else. Tie long work and open connections to it, unless the work is meant to go on.
