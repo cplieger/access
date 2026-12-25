@@ -109,4 +109,12 @@ A call's `api.Caller(ctx).Context` ends as soon as the session or key ends or ma
 
 ## What it does not do
 
-No pages, no e-mail, no groups, no rights per object, no rules language, and it is no login service for others. It does not protect the home network or the machine: whoever can run programs as the app's user can read its files. An app that runs foreign code must run it as another user, and it gets no command socket; there the commands above run while the app is stopped.
+No pages, no e-mail, no groups, no rights per object, no rules language, and it is no login service for others. It does not protect the home network or the machine: whoever can run programs as the app's user can read its files.
+
+**An app that runs foreign code,** such as agents or terminals, keeps it in a container of its own, away from the accounts:
+
+- One container has this package, the accounts, the key file, the copies, the proxy's secret and the ports. It runs nothing foreign.
+- The other has the foreign code. It has a network of its own without the first container in it, no port, no mount of the first one's folders or of a folder above them, and none of its secrets in its environment.
+- Whoever holds a key that is root on the server, or may use Docker there, walks around this wall. Do not leave such a key with the foreign code.
+
+An app that keeps both in one container runs the foreign code as another user than itself, gives it no way to read those files, and opens no command socket: there the commands above run while the app is stopped.
