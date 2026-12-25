@@ -5,7 +5,8 @@ door is the sign-in of a self-hosted app: who the people are, what each person a
 **Early test version: names, behaviour and the stored file still change. No person outside the project has examined it yet, so put nothing real behind it.**
 
 ```go
-key, err := sealed.CreateKeyFile("/data/keys/app.key")     // github.com/cplieger/go/core/sealed
+// The key file, made only while the app has no data yet: github.com/cplieger/go/core/sealed
+key, err := sealed.KeyFileFor("/data/keys/app.key", "/data/accounts.db", "/data/app.db")
 d, err := door.Open(ctx, door.Options{
 	Path:   "/data/accounts.db",
 	App:    "myapp",                                       // names its cookie and its keys
@@ -51,7 +52,7 @@ An agent needs a key instead of a password. The server can make one at once, als
 myapp call keys.make '{"name": "agent", "holds": ["titles.read"]}'
 ```
 
-It belongs to the first admin; `"person": <number>` names somebody else. An app that has nobody yet gets an admin called `admin` with its first key. A one-time code (`people.code`) lets them in, should anybody ever want to.
+`holds` names what it may do, at least one permission; grave ones go under `grave`. It belongs to the first admin; `"person": <number>` names somebody else. An app that has nobody yet gets an admin called `admin` with its first key. A one-time code (`people.code`) lets them in, should anybody ever want to.
 
 ## Who may do what
 
@@ -105,7 +106,7 @@ A copy can hold a key that was withdrawn since, or a password that was changed b
 
 ## A new key file
 
-`door.ChangeKey(ctx, path, both, fresh, log)` is the accounts' part of `sealed.KeyFile.Change`, while the app is stopped. Browsers count as unknown afterwards. With a key file the accounts do not belong to, the app does not start: bring the right one back. If it is lost, restore a copy. Without a copy `door.LostKey` takes the accounts into use with another key; whoever has an authenticator app then needs a one-time code that replaces it.
+`door.ChangeKey(ctx, path, both, fresh, log)` is the accounts' part of `sealed.KeyFile.Change`, while the app is stopped. Browsers count as unknown afterwards. With a key file the accounts do not belong to, the app does not start: bring the right one back. The same when the file is gone, because `sealed.KeyFileFor` never makes a second one beside data. If it is lost, restore a copy; the command for that makes the new one with `sealed.CreateKeyFile`. Without a copy `door.LostKey` takes the accounts into use with another key; whoever has an authenticator app then needs a one-time code that replaces it.
 
 ## For the app's own code
 

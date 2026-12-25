@@ -314,12 +314,14 @@ func TestKeysAreMadeByName(t *testing.T) {
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.wipe")}).no("holds[0]:is_grave")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.read")}).no("grave[0]:is_not_grave")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("grave[0]:not_for_keys")
-	w.call(ann, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.read"), "ends": w.now()}).no("ends:in_the_past")
+	w.call(ann, "POST", "/api/keys", obj{"name": "x"}).no("holds:holds_nothing")
+	w.call(server, "POST", "/api/keys", obj{"name": "x", "holds": words(""), "grave": words("")}).no("holds:holds_nothing")
 
 	bob, bobID := w.add(ann, "bob", "titles.read", "titles.edit", "keys.make")
 	k, _ := w.key(bob, "k", words("titles.read titles.edit"), nil)
-	w.call(bob, "POST", "/api/keys", obj{"name": "k"}).no("name_taken")
-	w.call(ann, "POST", "/api/keys", obj{"name": "k"}).no("name_taken") // once in the whole app
+	w.call(bob, "POST", "/api/keys", obj{"name": "k", "holds": words("titles.read")}).no("name_taken")
+	w.call(ann, "POST", "/api/keys", obj{"name": "k", "holds": words("titles.read")}).no("name_taken") // once in the whole app
 	w.call(server, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.wipe"), "person": bobID}).no("more_than_you_hold")
 	w.save(ann, bobID, func(p *personEdit) { p.Holds = []string{"titles.edit"} }).ok(nil)
 	if got := w.holds(k); !slices.Equal(got, words("titles.edit")) {
@@ -342,7 +344,7 @@ func TestKeysOfKeys(t *testing.T) {
 	ends := w.now().Add(time.Hour)
 	top, topID := w.key(ann, "top", words("titles.read"), words("keys.make people.manage"), "ends", ends)
 	w.call(top, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.edit")}).no("more_than_you_hold")
-	w.call(top, "POST", "/api/keys", obj{"name": "x", "ends": ends.Add(time.Second)}).no("ends:after_the_key_that_makes_it")
+	w.call(top, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.read"), "ends": ends.Add(time.Second)}).no("ends:after_the_key_that_makes_it")
 	mid, _ := w.key(top, "mid", words("titles.read"), words("keys.make"))
 	low, lowID := w.key(mid, "low", words("titles.read"), nil)
 	aside, asideID := w.key(ann, "aside", words("titles.read"), nil)
