@@ -3,6 +3,7 @@ package door_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -170,6 +171,54 @@ func TestTheAppHearsWhoIsSignedOutEverywhere(t *testing.T) {
 	hears("a code used", [2]int64{annID, 0})
 	w.call(ann, "POST", "/api/sign-out", nil).ok(nil)
 	hears("signed out here alone")
+}
+
+// A full disk or a crash right after "sign out everywhere" must not leave a
+// lost phone with its messages: the app is told again until it has heard.
+func TestTheAppHearsOfASignOutLater(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, bobID := w.add(ann, "bob", "titles.read")
+	tidy := func() {
+		t.Helper()
+		if err := door.Tidy(w.d); (err != nil) != (w.deaf != nil) {
+			t.Fatalf("tidy: %v", err)
+		}
+	}
+	tidy()
+	w.ended, w.out = nil, nil
+	number := w.sessions(bob)[0].ID
+	w.deaf = errors.New("the disk is full")
+	w.call(ann, "POST", "/api/people/"+itoa(bobID)+"/sign-out", nil).ok(nil)
+	w.call(bob, "GET", "/api/me", nil).no("sign_in_needed") // signed out all the same
+	tidy()
+	if err := w.d.Close(); err != nil { // and the app starts anew
+		t.Fatal(err)
+	}
+	w.open()
+	w.deaf = nil
+	for range 2 { // told once more, not twice
+		tidy()
+		if !slices.Equal(w.out, [][2]int64{{bobID, 0}}) || !slices.Equal(w.ended, []int64{number}) {
+			t.Errorf("heard %v and %v, want %d and %d", w.out, w.ended, bobID, number)
+		}
+	}
+	if n := door.Untold(w.d); n != 0 {
+		t.Errorf("%d news still written down", n)
+	}
+	w.deaf = errors.New("never")
+	w.call(ann, "POST", "/api/people/"+itoa(bobID)+"/sign-out", nil).ok(nil)
+	tidy()
+	w.later(8 * 24 * time.Hour)
+	_ = door.Tidy(w.d)
+	w.deaf = nil
+	tidy()
+	if n := door.Untold(w.d); n != 0 {
+		t.Errorf("%d news still written down after a week", n)
+	}
+	if w.out = w.out[1:]; len(w.out) != 0 {
+		t.Errorf("heard %v after a week", w.out)
+	}
 }
 
 func TestHolders(t *testing.T) {

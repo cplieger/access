@@ -183,6 +183,7 @@ var (
 	counts   = table[[]byte, count](passing, "counts", bolttable.BytesKey{})
 	sessions = table[int64, session](passing, "sessions", bolttable.Int64Key{})
 	codes    = table[[]byte, code](passing, "codes", bolttable.BytesKey{})
+	untold   = table[int64, news](passing, "news", bolttable.Int64Key{}) // what the app has not taken yet
 
 	peopleByName    = index(people, "name", true, func(p *person) [][]byte { return one([]byte(p.Name)) })
 	peopleByService = index(people, "service", true, func(p *person) [][]byte { return p.Service.key() })
