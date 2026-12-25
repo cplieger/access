@@ -330,7 +330,7 @@ func (d *Door) may(s *standing, need string, now time.Time) error {
 	if !s.Holds(need) {
 		e := api.Refuse(api.PermissionNeeded, "You lack the permission named in detail.permission.")
 		if s.key != 0 && d.list.Person(s.person.Grant.rights()).Holds(need) {
-			e.Message = "This key lacks the permission named in detail.permission; the person it belongs to has it. A key's rights never change: ask them for another key."
+			e.Message = "This key lacks the permission named in detail.permission; the person it belongs to has it. Ask them to add it to this key."
 		}
 		e.Detail = map[string]any{detailPermission: need}
 		return e
