@@ -23,11 +23,6 @@ var (
 	ErrSealTooLarge = errors.New("access: payload too large to seal")
 )
 
-// atRestPrefix starts the additional data of every at-rest value. Seal and
-// Open panic on a purpose holding its NUL, so no cookie value and no
-// at-rest value share additional data, whatever the purpose strings.
-const atRestPrefix = "access/at-rest\x00"
-
 // SealerKeySize is the length of every Sealer key: AES-256.
 const SealerKeySize = 32
 

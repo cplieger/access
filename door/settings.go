@@ -200,7 +200,7 @@ type (
 	rulesTry struct{ Body SignInRules }
 )
 
-func (d *Door) shownRules(ctx context.Context, c settings.Current[SignInRules]) SignInRulesRead {
+func shownRules(ctx context.Context, c settings.Current[SignInRules]) SignInRulesRead {
 	out := SignInRulesRead{SignInRules: c.Shown(), Version: c.Tag, Public: []string{}}
 	if at, ok := api.ClientAddr(api.Request(ctx)); ok {
 		bits := 24
@@ -228,7 +228,7 @@ func (d *Door) rulesRead(ctx context.Context, _ none) (SignInRulesRead, error) {
 		return SignInRulesRead{}, err
 	}
 	c, err := signInRules.Read(ctx, d.db)
-	return d.shownRules(ctx, c), err
+	return shownRules(ctx, c), err
 }
 
 // mayRules refuses a change of the login service to whoever is no admin, and
@@ -291,7 +291,7 @@ func (d *Door) rulesSave(ctx context.Context, in rulesSave) (SignInRulesRead, er
 	if err := errors.Join(d.useRules(ctx, c.Value), d.tidy(ctx)); err != nil { // a shorter time ends sessions now, and for good
 		return SignInRulesRead{}, err
 	}
-	return d.shownRules(ctx, c), nil
+	return shownRules(ctx, c), nil
 }
 
 // The secret of the login service lies sealed in the file: whoever has only

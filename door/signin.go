@@ -351,7 +351,7 @@ func (d *Door) hadBefore(ctx context.Context, c *change, person int64) (had earl
 	if old == "" {
 		return had, nil
 	}
-	found := false
+	var found bool
 	had.number, had.session, found, err = find(c.tx.Read(), sessionsByHash, []byte(access.SessionHash(old).Reveal()))
 	at, _ := api.ClientAddr(api.Request(ctx))
 	had.live = found && had.Person == person && !c.rules.over(&had.session, at, c.now)

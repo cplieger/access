@@ -36,8 +36,8 @@ func TestEncodeSymbolTable(t *testing.T) {
 			if got := Encode(b); got != v.want {
 				t.Errorf("Encode(%s) = %q, want %q", v.hex, got, v.want)
 			}
-			if got, ok := Decode(v.want); !ok || !bytes.Equal(got, b) {
-				t.Errorf("Decode(%q) = %x, %t, want %s, true", v.want, got, ok, v.hex)
+			if got, ok := decode(v.want); !ok || !bytes.Equal(got, b) {
+				t.Errorf("decode(%q) = %x, %t, want %s, true", v.want, got, ok, v.hex)
 			}
 		})
 	}
@@ -89,34 +89,6 @@ func TestEncodePadding(t *testing.T) {
 	}
 }
 
-// TestDecodeRefuses is Decode accepting only what Encode returns.
-func TestDecodeRefuses(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"letter_I":         "I000000000000000",
-		"letter_L":         "L000000000000000",
-		"letter_O":         "O000000000000000",
-		"letter_U":         "U000000000000000",
-		"lower_case":       "a000000000000000",
-		"dash":             "0000-00000000000",
-		"space":            "0000 00000000000",
-		"one_symbol":       "0",
-		"three_symbols":    "000",
-		"six_symbols":      "000000",
-		"padding_bit_set":  "ZX",
-		"padding_bits_set": "ZZZZ",
-		"non_ascii":        "000000000000000ß",
-	}
-	for name, s := range cases {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			if b, ok := Decode(s); ok || b != nil {
-				t.Errorf("Decode(%q) = %x, %t, want nil, false", s, b, ok)
-			}
-		})
-	}
-}
-
 // TestNormalize checks the reading of crockford.com/base32.html's decode
 // table: hyphens dropped (the spec), spaces dropped, case folded, O to 0
 // and I and L to 1 (the spec); nothing outside ASCII is mapped. The
@@ -151,8 +123,8 @@ func TestNormalize(t *testing.T) {
 	for _, in := range []string{"ABCD-EFGH-JKMN-PQRß", "ABCD-EFGH-JKMN-PQRı", "ABCD-EFGH-JKMN-PQRſ", "ABCD-EFGH-JKMN-PQR１"} {
 		t.Run("refused_"+in[len(in)-2:], func(t *testing.T) {
 			t.Parallel()
-			if b, ok := Decode(Normalize(in)); ok {
-				t.Errorf("Decode(Normalize(%q)) = %x, true, want false", in, b)
+			if b, ok := decode(Normalize(in)); ok {
+				t.Errorf("decode(Normalize(%q)) = %x, true, want false", in, b)
 			}
 		})
 	}
@@ -160,9 +132,52 @@ func TestNormalize(t *testing.T) {
 		t.Parallel()
 		want, _ := hex.DecodeString("00443214c74254b635cf")
 		for _, in := range []string{"0123-4567-89ab-cdef", "o123 4567 89AB CDEF", "0123456789abcdef"} {
-			if got, ok := Decode(Normalize(in)); !ok || !bytes.Equal(got, want) {
-				t.Errorf("Decode(Normalize(%q)) = %x, %t, want %x, true", in, got, ok, want)
+			if got, ok := decode(Normalize(in)); !ok || !bytes.Equal(got, want) {
+				t.Errorf("decode(Normalize(%q)) = %x, %t, want %x, true", in, got, ok, want)
 			}
 		}
 	})
+}
+
+// decodeTable maps an encode symbol to its value, and every other byte to
+// 0xFF.
+var decodeTable = func() [256]byte {
+	var t [256]byte
+	for i := range t {
+		t[i] = 0xFF
+	}
+	for i := range len(alphabet) {
+		t[alphabet[i]] = byte(i)
+	}
+	return t
+}()
+
+// decode is Encode backwards, to check it by. It accepts only what Encode returns:
+// encode symbols alone, no symbol beyond the bytes' last bit, and zero
+// padding bits, so Encode(decode(s)) == s whenever ok. Run Normalize first
+// for typed input.
+func decode(s string) (b []byte, ok bool) {
+	n := len(s) * 5 / 8
+	if (n*8+4)/5 != len(s) {
+		return nil, false
+	}
+	out := make([]byte, 0, n)
+	var acc uint
+	bits := 0
+	for i := range len(s) {
+		v := decodeTable[s[i]]
+		if v == 0xFF {
+			return nil, false
+		}
+		acc = acc<<5 | uint(v)
+		bits += 5
+		if bits >= 8 {
+			bits -= 8
+			out = append(out, byte(acc>>bits)) //nolint:gosec // G115: the conversion keeps the low eight bits, the byte just completed
+		}
+	}
+	if acc&(1<<bits-1) != 0 {
+		return nil, false
+	}
+	return out, true
 }

@@ -145,7 +145,6 @@ type answer struct {
 	status int
 	Code   string `json:"code"`
 	Fields []struct{ Path, Code string }
-	Detail map[string]any
 	door.SignInAnswer
 	raw             []byte
 	cookie, browser string

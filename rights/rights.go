@@ -139,13 +139,13 @@ func (a Actor) Holds(name string) bool {
 	if a.server {
 		return known && !p.PeopleOnly
 	}
-	if !known || !a.list.personHolds(a.person, p) {
+	if !known || !personHolds(a.person, p) {
 		return false
 	}
 	return a.key == nil || keyHolds(*a.key, p)
 }
 
-func (l *List) personHolds(g Grant, p Permission) bool {
+func personHolds(g Grant, p Permission) bool {
 	return p.Name == OwnSignIn || g.Admin || slices.Contains(g.Names, p.Name) || slices.Contains(g.GraveNames, p.Name)
 }
 
