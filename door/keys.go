@@ -49,7 +49,8 @@ type KeySecret struct {
 	From string `json:"from,omitempty"`
 }
 
-// NewAPIKey is a key to be made: one for each program.
+// NewAPIKey is a key to be made: one for each program. It names at least one
+// permission, in holds or in grave.
 type NewAPIKey struct {
 	Name  string   `json:"name" min:"1" max:"64"`
 	Holds []string `json:"holds,omitempty" max:"200"` // Ordinary permissions.
@@ -225,6 +226,9 @@ func (d *Door) keysMake(ctx context.Context, in keyNew) (made APIKeyMade, err er
 	name, err := access.NormalizeDisplayName(in.Body.Name, maxShown)
 	if err != nil {
 		return made, field("name", "invalid")
+	}
+	if len(in.Body.Holds)+len(in.Body.Grave) == 0 {
+		return made, field("holds", "holds_nothing")
 	}
 	err = d.save(ctx, rights.KeysMake, func(c *change) (err error) {
 		row := key{Name: name, Grant: keyGrant(in.Body.Holds, in.Body.Grave), Made: c.now, MadeBy: c.by(), Revision: 1}

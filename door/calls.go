@@ -97,6 +97,7 @@ func FieldCodes() map[string]string {
 		"no_login_service":            "This cannot be a login service: an https address, a client and a name are needed.",
 		"shorter_than_elsewhere":      "On named networks people stay signed in at least as long as elsewhere.",
 		"no_network":                  "A network looks like 192.168.1.0/24, and is not the whole internet.",
+		"holds_nothing":               "This key could do nothing. Name at least one permission: here, or under grave if it is a grave one.",
 		"inherits_from_themself":      "The keys would go to the person who is removed. Take them over for somebody else first.",
 		"not_held_above":              "The key it came from does not hold this. Give it to that one first, or take this one over.",
 		"not_for_keys":                "No key can hold this permission.",
