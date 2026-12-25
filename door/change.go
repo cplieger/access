@@ -68,10 +68,10 @@ type change struct {
 	over  []int64 // sessions, keys and people whose connections end after the save
 	aged  []int64 // the same, of what ran out of time: nobody ended it
 	out   []signedOut
+	// What the app hears of this save, and its number; 0 for nothing.
+	news   news
+	newsID int64
 }
-
-// signedOut is a person signed out everywhere, except in one session.
-type signedOut struct{ person, except int64 }
 
 // save is the one way a call changes something: it reads the caller anew,
 // asks again for need, runs fn, and refuses the whole when it would leave no
@@ -113,7 +113,7 @@ func (d *Door) change(ctx context.Context, fn func(*change) error) error {
 		if before.any > 0 && after.any == 0 || before.joined > 0 && after.joined == 0 {
 			return api.Refuse(LastAdmin, "")
 		}
-		return nil
+		return c.write(d)
 	})
 	if err == nil || errors.Is(err, bolttable.ErrCommitUnknown) { // unknown: it may stand
 		d.tell(c)
@@ -137,12 +137,9 @@ func (d *Door) tell(c *change) {
 			d.people.Changed(strconv.FormatInt(e.Person, 10))
 		}
 	}
-	if d.ended != nil && len(c.over) > 0 {
-		d.ended(c.over)
-	}
-	for _, o := range c.out {
-		if d.out != nil {
-			d.out(o.person, o.except)
+	if c.newsID != 0 {
+		if err := d.say(c.newsID, &c.news); err != nil {
+			d.log.Warn("the app could not take the news of a sign-out; it is told again every minute", "error", err)
 		}
 	}
 }

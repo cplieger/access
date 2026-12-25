@@ -66,14 +66,17 @@ type Options struct {
 	// Ended, when set, hears after each save which sessions, keys and people
 	// were signed out, withdrawn, removed or may do something else now, by
 	// their numbers. What only ran out of time is left out. It must be quick.
-	Ended func(numbers []int64)
+	// With an error it hears the same again a minute later, also after a
+	// crash; so it may hear something twice.
+	Ended func(numbers []int64) error
 	// SignedOut, when set, hears after each save that signed a person out
 	// everywhere, also when no session was open any more: by hand, or because
 	// their sign-in changed, or they were switched off or removed. except is
 	// the session that stays, 0 for none. An app that sends messages to a
 	// phone forgets every device of theirs but that one: a lost phone has
-	// often no session left that Ended could name. It must be quick.
-	SignedOut func(person, except int64)
+	// often no session left that Ended could name. It must be quick, and an
+	// error does the same as with Ended.
+	SignedOut func(person, except int64) error
 	// Changes, when set, tells open pages that people or keys changed: the
 	// kinds people and keys.
 	Changes *api.Changes
@@ -95,8 +98,9 @@ type Door struct {
 	cookie access.CookieConfig
 	prefix string // of every key
 	log    *slog.Logger
-	ended  func([]int64)
-	out    func(person, except int64)
+	ended  func([]int64) error
+	out    func(person, except int64) error
+	heard  heard
 	// people and keys are the kinds of change, nil without Options.Changes.
 	people, keys *api.Kind
 	now          func() time.Time
@@ -571,6 +575,9 @@ func (d *Door) tidyEveryMinute() {
 		case <-t.C:
 			if err := d.tidy(d.ctx); err != nil && d.ctx.Err() == nil {
 				d.log.Error("ended sessions and codes were not removed", "error", err)
+			}
+			if err := d.sayAgain(d.ctx); err != nil && d.ctx.Err() == nil {
+				d.log.Warn("the app could not take the news of a sign-out; it is told again every minute", "error", err)
 			}
 		}
 	}
