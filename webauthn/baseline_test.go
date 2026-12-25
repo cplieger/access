@@ -24,12 +24,12 @@ type baselineCase struct {
 	begunAt  string         // the origin the ceremony began at; vectorOrigin when empty
 	origin   string         // the client data's origin; begunAt when empty
 	extra    string         // members appended to the client data
-	kinds    []ceremonyKind // the finishes the case applies to; nil: all three
+	kinds    []ceremonyKind // the finishes the case applies to; nil: both
 	clone    bool           // an accepted assertion's CloneWarning
 }
 
 // TestPasskeyBaseline pins WebAuthn Level 3's relying-party checks of
-// registration (WebAuthn §7.1), sign-in and step-up (WebAuthn §7.2): the exact
+// registration (WebAuthn §7.1) and sign-in (WebAuthn §7.2): the exact
 // origin (WebAuthn §13.4.9) and a subdomain only when listed, the rpIdHash,
 // UP, the UV access always requires, BS only with BE and BE unchanged
 // (WebAuthn §6.1.3), attested data on a registration alone (WebAuthn §6.1), no
@@ -39,7 +39,7 @@ func TestPasskeyBaseline(t *testing.T) {
 	t.Parallel()
 	const sub = "https://login.example.org"
 	cred := registered(t, "16.2")
-	assertions := []ceremonyKind{ceremonyLogin, ceremonyReauthentication}
+	assertions := []ceremonyKind{ceremonyLogin}
 	flags := func(edit func(f byte) byte) func([]byte) []byte {
 		return func(a []byte) []byte {
 			a[32] = edit(a[32])
@@ -86,7 +86,7 @@ func TestPasskeyBaseline(t *testing.T) {
 	} {
 		kinds := c.kinds
 		if kinds == nil {
-			kinds = []ceremonyKind{ceremonyRegistration, ceremonyLogin, ceremonyReauthentication}
+			kinds = []ceremonyKind{ceremonyRegistration, ceremonyLogin}
 		}
 		for _, kind := range kinds {
 			t.Run(c.name+"_"+baselineKindName[kind], func(t *testing.T) {
@@ -134,30 +134,22 @@ func TestPasskeyBaseline(t *testing.T) {
 		if err := json.Unmarshal(creation, &c); err != nil || c.AuthenticatorSelection.UserVerification != "required" {
 			t.Errorf("creation options' authenticatorSelection.userVerification = %q (%v), want required", c.AuthenticatorSelection.UserVerification, err)
 		}
-		login, _, loginErr := set.BeginLogin(origin, now)
-		reauth, _, reauthErr := set.BeginReauthentication(regUser(), []access.PasskeyCredential{cred}, origin, now)
-		for name, got := range map[string]struct {
-			err     error
-			options json.RawMessage
-		}{"login": {loginErr, login}, "reauthentication": {reauthErr, reauth}} {
-			var r struct {
-				UserVerification string `json:"userVerification"`
-			}
-			if got.err != nil {
-				t.Errorf("%s begin = %v", name, got.err)
-				continue
-			}
-			if err := json.Unmarshal(got.options, &r); err != nil || r.UserVerification != "required" {
-				t.Errorf("%s request options' userVerification = %q (%v), want required", name, r.UserVerification, err)
-			}
+		login, _, err := set.BeginLogin(origin, now)
+		if err != nil {
+			t.Fatalf("BeginLogin = %v", err)
+		}
+		var r struct {
+			UserVerification string `json:"userVerification"`
+		}
+		if err := json.Unmarshal(login, &r); err != nil || r.UserVerification != "required" {
+			t.Errorf("request options' userVerification = %q (%v), want required", r.UserVerification, err)
 		}
 	})
 }
 
 var baselineKindName = map[ceremonyKind]string{
-	ceremonyRegistration:     "registration",
-	ceremonyLogin:            "login",
-	ceremonyReauthentication: "reauthentication",
+	ceremonyRegistration: "registration",
+	ceremonyLogin:        "login",
 }
 
 // run finishes c as a ceremony of kind and checks its answer.
@@ -187,7 +179,7 @@ func (c *baselineCase) run(t *testing.T, kind ceremonyKind) {
 		}
 		return
 	}
-	lc := resigned(t, kind, section)
+	lc := resigned(t, section)
 	if c.rp != nil {
 		lc.rp = c.rp
 	}

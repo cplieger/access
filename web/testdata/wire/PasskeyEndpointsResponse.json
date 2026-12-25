@@ -1,1 +1,0 @@
-{"capabilities":{"pubKeyCredParams":[{"type":"public-key","alg":-7},{"type":"public-key","alg":-257}]},"enroll":"https://app.example.com/account/passkeys/new","manage":"https://app.example.com/account/passkeys"}

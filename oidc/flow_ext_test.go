@@ -1340,11 +1340,9 @@ func TestProviderPrinting(t *testing.T) {
 				// The caller's own transport and jar, the SSRF guard among them.
 				"http.Client.Transport", "http.Client.Jar",
 				// The discovered public endpoint URLs and algorithm rows.
-				"oidc.Provider.endpoint", "oidc.Provider.algs",
+				"oidc.Provider.endpoint", "oidc.Provider.userInfo", "oidc.Provider.algs",
 				// The discovered jwks_uri and the public keys fetched from it.
 				"oidc.Provider.keys",
-				// The SHA-256 of the issuer, client ID and redirect URL above.
-				"oidc.Provider.binding",
 			},
 		}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*oidc.Provider](), reflect.TypeFor[oidc.Config]()) {

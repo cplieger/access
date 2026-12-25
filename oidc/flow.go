@@ -258,7 +258,20 @@ func (p *Provider) complete(ctx context.Context, st *flowState, cb access.OIDCCa
 	case err != nil:
 		return wiring.OIDCClaims{}, fmt.Errorf("%w: %w", access.ErrOIDCTokenInvalid, err)
 	}
-	return checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
+	return p.claims(ctx, st, tok, payload)
+}
+
+// claims checks a verified ID token and, at a sign-in, asks for what it
+// leaves out.
+func (p *Provider) claims(ctx context.Context, st *flowState, tok *oauth2.Token, payload []byte) (wiring.OIDCClaims, error) {
+	claims, err := checkIDToken(payload, &claimRules{now: p.cfg.Now(), issuer: p.cfg.IssuerURL, clientID: p.cfg.ClientID, nonce: st.nonce, flow: st.flow})
+	if err != nil {
+		return wiring.OIDCClaims{}, err
+	}
+	if st.flow.Intent == wiring.OIDCSignIn && p.cfg.UserInfo {
+		err = p.addUserInfo(ctx, tok, &claims)
+	}
+	return claims, err
 }
 
 // tokenErrorCodes are RFC 6749 §5.2's error codes.

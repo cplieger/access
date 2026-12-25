@@ -497,7 +497,7 @@ func TestKeySet_FailedRefetchKeepsSet(t *testing.T) {
 	}
 }
 
-// The security standard's rule 10.2 and the OWASP Logging Cheat Sheet,
+// The OWASP Logging Cheat Sheet,
 // "Data to exclude": no key-set WARN holds a URL from the provider's
 // document, whose path or query may carry a tenant secret, or a kid, the
 // provider's own text (RFC 7517 section 4.5). Each names the configured
@@ -847,7 +847,7 @@ func TestKeySet_RefetchWarnOmitsErrorText(t *testing.T) {
 // A JWK Set fetch that fails is an *access.OIDCDiscoveryError holding the
 // answer's status, a redirect's included, and 0 when no answer came, at the
 // first fetch and at a refetch, whose WARN names the status beside the
-// error's class (the security standard's rule 10.2: no upstream text).
+// error's class (no upstream text).
 // Only a 200 answer is read (OpenID Connect Discovery 1.0 §4.2).
 func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
 	t.Parallel()
@@ -893,7 +893,7 @@ func TestKeySet_FetchErrorCarriesStatus(t *testing.T) {
 	}
 }
 
-// docs/oidc.md "The key cache" and the security standard's rule 12.5: when a
+// docs/oidc.md "The key cache": when a
 // token's kid needs a refetch and the provider answers 503, every verify
 // that waited for that refetch, the one that started it and one that joined
 // it, answers the refetch's *access.OIDCDiscoveryError, never a key miss

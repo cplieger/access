@@ -25,10 +25,6 @@ type Passkeys struct {
 // resolve.
 func NewPasskeys(resolve func() (PasskeyOps, bool)) Passkeys { return Passkeys{resolve: resolve} }
 
-// PasskeysWired reports whether p is non-zero, without resolving it, so a
-// relying party that is off now still reads as wired.
-func PasskeysWired(p Passkeys) bool { return p.resolve != nil }
-
 // ResolvePasskeys answers the operation set p's engine builds now, and false
 // when p is zero or the engine is off now.
 func ResolvePasskeys(p Passkeys) (PasskeyOps, bool) {
@@ -48,10 +44,6 @@ type OIDC struct {
 // resolve.
 func NewOIDC(resolve func() (OIDCOps, bool)) OIDC { return OIDC{resolve: resolve} }
 
-// OIDCWired reports whether o is non-zero, without resolving it, so a
-// provider that is off now still reads as wired.
-func OIDCWired(o OIDC) bool { return o.resolve != nil }
-
 // ResolveOIDC answers the operation set o's engine builds now, and false when
 // o is zero or the engine is off now.
 func ResolveOIDC(o OIDC) (OIDCOps, bool) {
@@ -63,21 +55,10 @@ func ResolveOIDC(o OIDC) (OIDCOps, bool) {
 
 // Ceremony is a begun passkey ceremony, opaque outside the engine that sealed
 // it.
-type Ceremony struct {
-	issued time.Time
-	state  any
-}
+type Ceremony struct{ state any }
 
-// SealCeremony wraps an engine's ceremony state, its challenge issued at
-// issued.
-func SealCeremony(state any, issued time.Time) Ceremony {
-	return Ceremony{state: state, issued: issued}
-}
-
-// Issued is when c's challenge was issued, the earliest the user can have
-// been verified in answer to it (WebAuthn L3 §13.4.3); zero for the zero
-// Ceremony.
-func (c Ceremony) Issued() time.Time { return c.issued }
+// SealCeremony wraps an engine's ceremony state.
+func SealCeremony(state any) Ceremony { return Ceremony{state: state} }
 
 // OpenCeremony answers c's state and true when it was sealed as an S, and
 // false for any other state and for the zero Ceremony.
@@ -93,9 +74,6 @@ type PasskeyOps struct {
 	// BeginRegistration answers the PublicKeyCredentialCreationOptionsJSON
 	// dictionary (WebAuthn L3 §5.1) for u, excluding creds.
 	BeginRegistration func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
-	// BeginReauthentication answers the PublicKeyCredentialRequestOptionsJSON
-	// dictionary allowing creds.
-	BeginReauthentication func(u *access.User, creds []access.PasskeyCredential, origin access.Origin, now time.Time) (options json.RawMessage, c Ceremony, err error)
 	// BeginLogin answers a PublicKeyCredentialRequestOptionsJSON dictionary
 	// for a discoverable credential and the ceremony as versioned bytes of
 	// one fixed size, far below access.MaxSealPayload, which the caller holds
@@ -107,46 +85,32 @@ type PasskeyOps struct {
 	OpenLogin func(state []byte, origin access.Origin) (Ceremony, error)
 	// FinishRegistration answers the new credential, its Name empty.
 	FinishRegistration func(u *access.User, c Ceremony, response io.Reader, now time.Time) (access.PasskeyCredential, error)
-	// FinishAssertion verifies a login or a reauthentication, reaching the
-	// credential only through find, and stores nothing.
+	// FinishAssertion verifies a login, reaching the credential only through
+	// find, and stores nothing.
 	FinishAssertion func(ctx context.Context, c Ceremony, response io.Reader, find PasskeyFinder, now time.Time) (PasskeyAssertion, error)
 	// Name answers an authenticator's friendly name, unique among existing.
 	Name func(aaguid []byte, existing []string) string
-	// Signals answers the Signal API payloads for u and creds, which the
-	// caller filters to ID; it reads nothing else.
-	Signals func(u *access.User, creds []access.PasskeyCredential) json.RawMessage
 	// CheckOrigin is the relying party's origin rule, which every ceremony
 	// start applies: account offers a passkey only where it passes.
 	CheckOrigin func(access.Origin) error
 	// ID is the relying party's ID.
 	ID string
-	// Algorithms are the COSE algorithm identifiers BeginRegistration
-	// offers, in its order.
-	Algorithms []int
 }
 
 // PasskeyFinder answers the account an assertion is for and its credential
-// record credentialID (WebAuthn L3 §7.2, the identification step): for a
-// login, the account whose WebAuthn user handle is userHandle; for a
-// reauthentication, the user identified before the ceremony. Found means a
-// non-nil user and its record whose ID is credentialID, and found false that
-// either is unknown. FinishAssertion answers any other found answer as
-// access.ErrAuthBackend, and a reauthentication's user of another handle
-// than the ceremony's as access.ErrCeremonyInvalid.
+// record credentialID (WebAuthn L3 §7.2, the identification step): the
+// account whose WebAuthn user handle is userHandle. Found means a non-nil
+// user and its record whose ID is credentialID, and found false that either
+// is unknown. FinishAssertion answers any other found answer as
+// access.ErrAuthBackend.
 type PasskeyFinder func(ctx context.Context, userHandle, credentialID []byte) (user *access.User, cred access.PasskeyCredential, found bool, err error)
 
-// PasskeyAssertion is a verified assertion and the custody update account
-// writes for it. RecordID, CredentialID and PublicKey name the credential
-// record the signature verified against, which account requires still
-// stored when it commits what the assertion proves.
+// PasskeyAssertion is what a verified assertion changes in the record find
+// answered.
 type PasskeyAssertion struct {
 	// Update.CloneWarning reports the sign count's regression
 	// (WebAuthn L3 §7.2, the signCount step).
-	Update       access.PasskeyLoginUpdate
-	User         *access.User
-	CredentialID []byte
-	PublicKey    []byte
-	RecordID     int64
+	Update access.PasskeyLoginUpdate
 }
 
 // SignCountRegressed is WebAuthn L3 §7.2's signCount step's clone signal:
@@ -167,14 +131,6 @@ type OIDCOps struct {
 	// cookie config the caller validated, and answers the flow and the ID
 	// token's claims.
 	Finish func(w http.ResponseWriter, r *http.Request, session access.CookieConfig, cb access.OIDCCallback) (OIDCFlow, OIDCClaims, error)
-	// Issuer is the provider's issuer identifier.
-	Issuer string
-	// Name is the provider's display name in its RFC 8266 enforced form.
-	Name string
-	// Binding is the SHA-256 over the issuer, client ID and redirect URL,
-	// equal for two providers exactly when a flow one began finishes on the
-	// other.
-	Binding []byte
 }
 
 // OIDCIntent is what a single sign-on flow is for. The flow cookie seals its

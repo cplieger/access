@@ -27,8 +27,14 @@ type Document struct {
 	AuthorizationEndpoint string
 	TokenEndpoint         string
 	JWKSURI               string
+	// UserInfoEndpoint is empty when the document has none (Discovery 1.0 §3
+	// only recommends it), or one outside the https rule.
+	UserInfoEndpoint string
 	// Algs is the provider's set of accepted rows, distinct and never empty.
 	Algs []jwk.Alg
+	// Scopes is scopes_supported (Discovery 1.0 §3), which a provider may
+	// leave out; nil also when it is no array of strings.
+	Scopes []string
 }
 
 // Fetch GETs issuer's document from the issuer less one terminating "/"
@@ -79,6 +85,10 @@ func Parse(issuer string, data []byte) (Document, error) {
 	if d.Algs, err = algs(m); err != nil {
 		return Document{}, fmt.Errorf("%w: id_token_signing_alg_values_supported %w", ErrDocument, err)
 	}
+	if raw, ok := jsonmember.String(m["userinfo_endpoint"]); ok && endpointAllowed(raw, loopbackIssuer) {
+		d.UserInfoEndpoint = raw
+	}
+	d.Scopes, _ = jsonmember.Strings(m["scopes_supported"])
 	return d, nil
 }
 

@@ -54,7 +54,14 @@ func (c *CookieConfig) CookieName() string {
 // SetCookie sets the cookie and sends Cache-Control: no-store. A negative
 // maxAge (a clear) sends Max-Age=0.
 func (c *CookieConfig) SetCookie(w http.ResponseWriter, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{ //nolint:gosec // G124: SameSite is effectiveSameSite's Lax or Strict, which gosec cannot read
+	http.SetCookie(w, c.Cookie(value, maxAge))
+	// Cache-Control: no-store on any response with Set-Cookie (OWASP Session Mgmt CS)
+	w.Header().Set("Cache-Control", "no-store")
+}
+
+// Cookie is the cookie SetCookie sends, for a caller that sends it itself.
+func (c *CookieConfig) Cookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{ //nolint:gosec // G124: SameSite is effectiveSameSite's Lax or Strict, which gosec cannot read
 		Name:     c.CookieName(),
 		Value:    value,
 		Path:     "/",
@@ -62,9 +69,7 @@ func (c *CookieConfig) SetCookie(w http.ResponseWriter, value string, maxAge int
 		HttpOnly: true,
 		Secure:   true,
 		SameSite: c.effectiveSameSite(),
-	})
-	// Cache-Control: no-store on any response with Set-Cookie (OWASP Session Mgmt CS)
-	w.Header().Set("Cache-Control", "no-store")
+	}
 }
 
 // ClearCookie clears the cookie.
