@@ -51,7 +51,7 @@ An agent needs a key instead of a password. The server can make one at once, als
 myapp call keys.make '{"name": "agent", "holds": ["titles.read"]}'
 ```
 
-It belongs to the first admin; `"person": <number>` names somebody else. An app that has nobody yet gets an admin called `admin` with its first key. A one-time code (`people.code`) lets them in, should anybody ever want to.
+`holds` names what it may do, at least one permission; grave ones go under `grave`. It belongs to the first admin; `"person": <number>` names somebody else. An app that has nobody yet gets an admin called `admin` with its first key. A one-time code (`people.code`) lets them in, should anybody ever want to.
 
 ## Who may do what
 

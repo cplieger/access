@@ -283,7 +283,7 @@ func TestRemovingSomebodyTellsOfTheirKeys(t *testing.T) {
 func TestEveryFieldCodeIsNamed(t *testing.T) {
 	w := newWorld(t)
 	w.first()
-	w.call(server, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
+	w.call(server, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.read"), "ends": w.now()}).no("ends:in_the_past")
 	w.setRules(server, func(r *door.SignInRules) { r.Networks = []string{"home"} }).no("networks[0]:no_network")
 	if s := w.logged.String(); strings.Contains(s, "does not name this word") {
 		t.Error(s)

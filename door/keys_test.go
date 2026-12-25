@@ -82,7 +82,7 @@ func TestAKeyChangesAndStaysTheSame(t *testing.T) {
 	}
 	e := door.KeyEdit{Name: "old", Holds: []string{}, Grave: []string{}}
 	w.call(ann, "PUT", "/api/keys/"+itoa(id), e, "If-Match", `"3"`).no("changed")
-	w.key(ann, "other", nil, nil)
+	w.key(ann, "other", words("titles.read"), nil)
 	w.edit(ann, id, func(e *door.KeyEdit) { e.Name = "other" }).no("name_taken")
 	w.edit(ann, id, holds("titles.wipe")).no("holds[0]:is_grave")
 	w.edit(ann, id, holds("titles.none")).no("holds[0]:unknown_permission")
@@ -254,8 +254,8 @@ func TestAKeyChangesOnlyWhatCameFromIt(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	k, id := w.key(ann, "robot", words("titles.read"), words("keys.make keys.manage"))
-	_, childID := w.key(k, "child", nil, nil)
-	_, otherID := w.key(ann, "other", nil, nil)
+	_, childID := w.key(k, "child", words("titles.read"), nil)
+	_, otherID := w.key(ann, "other", words("titles.read"), nil)
 	w.edit(k, childID, holds("titles.read")).ok(nil)
 	w.edit(k, childID, holds("titles.read", "titles.edit")).no("more_than_you_hold")
 	w.renew(k, childID, false).ok(nil)
@@ -423,14 +423,14 @@ func TestTheFirstKeyMakesTheFirstAdmin(t *testing.T) {
 	if me := w.me(admin); !me.Admin || me.Person != w.asker {
 		t.Errorf("the first one is %+v", me)
 	}
-	_, second := w.key(server, "second", nil, nil)
+	_, second := w.key(server, "second", words("titles.read"), nil)
 	if w.keyNow(second).Person != w.asker {
 		t.Error("the second key belongs to somebody else")
 	}
 	if err := door.Restore(w.d); err != nil {
 		t.Fatal(err)
 	}
-	w.call(server, "POST", "/api/keys", obj{"name": "third"}).no("person:missing") // there is somebody, but asleep
+	w.call(server, "POST", "/api/keys", obj{"name": "third", "holds": words("titles.read")}).no("person:missing") // there is somebody, but asleep
 }
 
 // A line still says who it was when nobody has that number any more, and
@@ -440,7 +440,7 @@ func TestTheLogKeepsNamesAndRights(t *testing.T) {
 	ann, _ := w.first()
 	bob, bobID := w.add(ann, "bob", "titles.read", "titles.edit", "keys.make")
 	k, id := w.key(bob, "robot", words("titles.read"), words("keys.make"))
-	w.key(k, "child", nil, nil)
+	w.key(k, "child", nil, words("keys.make"))
 	w.edit(bob, id, holds("titles.edit")).ok(nil)
 	w.save(ann, bobID, func(p *personEdit) { p.Admin = true }).ok(nil)
 	var l api.List[door.LogLine]
