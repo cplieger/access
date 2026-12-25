@@ -90,18 +90,27 @@ type APIKeySaved struct {
 
 // NewSecret asks for another secret of a key.
 type NewSecret struct {
-	// The present one works for one more day, so that nothing breaks. Left
-	// out, it ends at once.
+	// The one that was used last works for one more day, so that nothing
+	// breaks. Left out, every one ends at once.
 	KeepOld bool `json:"keep_old,omitempty"`
 }
 
 // TakeOver makes somebody's key the caller's own.
 type TakeOver struct {
-	// Whoever knows the old secret acts in your name from now on. With this
-	// it ends, and the answer holds a new one.
+	// Whoever knows the old secrets, of this key and of those that came from
+	// it, acts in your name from now on. With this they end, and the answer
+	// holds new ones.
 	NewSecret bool `json:"new_secret,omitempty"`
 	// Only a command on the server names somebody.
 	Person int64 `json:"person,omitempty"`
+}
+
+// APIKeyTaken is a key that belongs to somebody else now.
+type APIKeyTaken struct {
+	Key APIKey `json:"key"`
+	// With new_secret: the key and every key that came from it, each with
+	// its new secret, shown this once.
+	Secrets []APIKeyMade `json:"secrets"`
 }
 
 // APIKeyEnd is what went with a key.
@@ -122,11 +131,13 @@ type (
 		Body KeyEdit
 	}
 	keyRenew struct {
-		ID   int64 `path:"id" min:"1"`
+		ID   int64       `path:"id" min:"1"`
+		Read api.IfMatch `from:"revision"`
 		Body NewSecret
 	}
 	keyTake struct {
-		ID   int64 `path:"id" min:"1"`
+		ID   int64       `path:"id" min:"1"`
+		Read api.IfMatch `from:"revision"`
 		Body TakeOver
 	}
 	keyPage struct{ api.Page }
@@ -189,8 +200,9 @@ func keyGrant(holds, grave []string) grant {
 	return grant{Names: sorted(holds), Grave: sorted(grave)}
 }
 
-// renew gives k a new secret and answers it. The present one works for a day
-// more with keepOld; every other ends. ended reports whether one did.
+// renew gives k a new secret and answers it. With keepOld the one used last
+// works for a day more: the newest may never have reached the program. Every
+// other ends. ended reports whether one did.
 func (d *Door) renew(k *key, keepOld bool, now time.Time) (shown string, ended bool, err error) {
 	s, err := access.GenerateAPIKey(d.prefix)
 	if err != nil {
@@ -200,6 +212,7 @@ func (d *Door) renew(k *key, keepOld bool, now time.Time) (shown string, ended b
 	old := slices.DeleteFunc(slices.Clone(k.Secrets), func(s secret) bool { return s.over(now) })
 	k.Secrets = []secret{{Hash: s.Hash.Reveal(), Hint: s.DisplayPrefix + "…" + s.DisplaySuffix, Made: now}}
 	if keepOld && len(old) > 0 {
+		slices.SortStableFunc(old, func(a, b secret) int { return b.Used.Compare(a.Used) })
 		if last := now.Add(oldSecretLasts); old[0].Ends.IsZero() || old[0].Ends.After(last) {
 			old[0].Ends = last
 		}
@@ -379,8 +392,9 @@ func (d *Door) keysSave(ctx context.Context, in keySave) (out APIKeySaved, err e
 		if err != nil {
 			return err
 		}
-		if string(in.Read) != strconv.Itoa(k.Revision) {
-			return api.Refuse(api.Changed, "")
+		err = k.asRead(in.Read)
+		if err != nil {
+			return err
 		}
 		was := k
 		k.Name = name
@@ -407,6 +421,14 @@ func (d *Door) saveKey(c *change, id int64, was, k *key, in *KeyEdit, theirs boo
 	}
 	out.Key = shownKey(id, k)
 	return out, c.narrowBelow(id, k, k.Off && !was.Off)
+}
+
+// asRead is nil when the key is still as somebody read it.
+func (k *key) asRead(read api.IfMatch) error {
+	if string(read) != strconv.Itoa(k.Revision) {
+		return api.Refuse(api.Changed, "")
+	}
+	return nil
 }
 
 // mayWiden gives k its end, and is nil when the caller may leave the key with
@@ -485,7 +507,15 @@ func (c *change) putKey(id int64, was, k *key) error {
 	case !k.Off && was.Off:
 		what = "key.switched_on"
 	}
-	return c.note(what, entry{Person: k.Person, Key: id, Name: k.Name, Gained: gained, Lost: lost})
+	e := entry{Person: k.Person, Key: id, Name: k.Name, Gained: gained, Lost: lost}
+	if k.Person != was.Person {
+		before, err := c.somebody(was.Person)
+		if err != nil {
+			return err
+		}
+		e.WasPerson, e.WasName = was.Person, before.Name
+	}
+	return c.note(what, e)
 }
 
 // narrowBelow takes from every key that came from id what id does not hold
@@ -537,6 +567,11 @@ func (d *Door) keysRenew(ctx context.Context, in keyRenew) (made APIKeyMade, err
 		if !theirs { // it would act in somebody else's name
 			return api.Refuse(NotYourKey, "")
 		}
+		err = k.asRead(in.Read)
+		if err != nil {
+			return err
+		}
+		k.Revision++
 		var ended bool
 		if made.Secret, ended, err = d.renew(&k, in.Body.KeepOld, c.now); err != nil {
 			return err
@@ -553,9 +588,13 @@ func (d *Door) keysRenew(ctx context.Context, in keyRenew) (made APIKeyMade, err
 	return made, err
 }
 
-func (d *Door) keysTakeOver(ctx context.Context, in keyTake) (out APIKeySaved, err error) {
+func (d *Door) keysTakeOver(ctx context.Context, in keyTake) (out APIKeyTaken, err error) {
 	err = d.save(ctx, rights.KeysMake, func(c *change) (err error) {
 		k, _, err := d.keyOf(c, in.ID)
+		if err != nil {
+			return err
+		}
+		err = k.asRead(in.Read)
 		if err != nil {
 			return err
 		}
@@ -572,7 +611,8 @@ func (d *Door) keysTakeOver(ctx context.Context, in keyTake) (out APIKeySaved, e
 // takeOver makes a key belong to a person and to no key any more. It keeps
 // only what it could do until now, as do the keys that came from it, which go
 // along.
-func (d *Door) takeOver(c *change, id int64, k *key, to int64, fresh bool) (out APIKeySaved, err error) {
+func (d *Door) takeOver(c *change, id int64, k *key, to int64, fresh bool) (out APIKeyTaken, err error) {
+	out.Secrets = []APIKeyMade{}
 	if c.key != 0 {
 		return out, api.Refuse(PersonOnly, "")
 	}
@@ -584,28 +624,17 @@ func (d *Door) takeOver(c *change, id int64, k *key, to int64, fresh bool) (out 
 	if err != nil {
 		return out, err
 	}
-	could := func(g grant) grant {
-		a := d.list.Key(g.rights(), owner.Grant.rights())
-		cannot := func(n string) bool { return !a.Holds(n) }
-		return grant{Names: slices.DeleteFunc(slices.Clone(g.Names), cannot), Grave: slices.DeleteFunc(slices.Clone(g.Grave), cannot)}
-	}
-	was := *k
 	off, err := k.offAbove(c.tx.Read())
 	if err != nil {
 		return out, err
 	}
+	was := *k
 	k.Off = k.Off || off // it did not work, so it does not begin to
-	k.Person, k.Above, k.Grant = to, nil, could(k.Grant)
-	if err = d.mayGive(c, to, k.Grant); err != nil {
+	k.Person, k.Above, k.Grant = to, nil, d.could(k.Grant, owner.Grant)
+	if err := d.mayGive(c, to, k.Grant); err != nil {
 		return out, refused(err, "id")
 	}
-	if fresh {
-		if out.Secret, _, err = d.renew(k, false, c.now); err != nil {
-			return out, err
-		}
-		c.over = append(c.over, id)
-	}
-	if err := c.putKey(id, &was, k); err != nil {
+	if err := d.handOver(c, id, &was, k, fresh, &out.Secrets); err != nil {
 		return out, err
 	}
 	for _, b := range below {
@@ -614,14 +643,39 @@ func (d *Door) takeOver(c *change, id int64, k *key, to int64, fresh bool) (out 
 			return out, err
 		}
 		now := was
-		now.Person, now.Grant = to, could(was.Grant)
+		now.Person, now.Grant = to, d.could(was.Grant, owner.Grant)
 		now.Above = slices.Clone(was.Above[:slices.Index(was.Above, id)+1])
-		if err := c.putKey(b, &was, &now); err != nil {
+		if err := d.handOver(c, b, &was, &now, fresh, &out.Secrets); err != nil {
 			return out, err
 		}
 	}
 	out.Key = shownKey(id, k)
 	return out, nil
+}
+
+// could is what a key with g can do for its owner today.
+func (d *Door) could(g, owner grant) grant {
+	a := d.list.Key(g.rights(), owner.rights())
+	cannot := func(n string) bool { return !a.Holds(n) }
+	return grant{Names: slices.DeleteFunc(slices.Clone(g.Names), cannot), Grave: slices.DeleteFunc(slices.Clone(g.Grave), cannot)}
+}
+
+// handOver stores a key that belongs to somebody else now, with a new secret
+// if it shall have one.
+func (d *Door) handOver(c *change, id int64, was, k *key, fresh bool, made *[]APIKeyMade) error {
+	if !fresh {
+		return c.putKey(id, was, k)
+	}
+	shown, _, err := d.renew(k, false, c.now)
+	if err != nil {
+		return err
+	}
+	c.over = append(c.over, id)
+	if err := c.putKey(id, was, k); err != nil {
+		return err
+	}
+	*made = append(*made, APIKeyMade{Secret: shown, Key: shownKey(id, k)})
+	return nil
 }
 
 func (d *Door) keysWithdraw(ctx context.Context, in keyRef) (APIKeyEnd, error) {

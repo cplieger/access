@@ -68,9 +68,9 @@ It belongs to the first admin; `"person": <number>` names somebody else. An app 
 A key has a name, its own ticks, and a secret that the program sends. Its number stands for the program, so store that (`api.Caller(ctx).ID` is `key:<number>`): it stays when the secret changes.
 
 - **Change it** with `keys.save`: name, permissions, end, on or off. What is taken from a key is taken from every key that came from it, in the same save. The first grave permission brings a new secret and ends the old ones, because until then somebody may have read it on the way.
-- **A new secret** (`keys.new_secret`) leaves everything else as it is. With `keep_old` the present one works for one more day, so nothing breaks; `keys.list` shows when each was last used.
+- **A new secret** (`keys.new_secret`) leaves everything else as it is. With `keep_old` the one used last works for one more day, so nothing breaks; `keys.list` shows when each was last used.
 - **Who may do that:** the person the key belongs to, and the server. Another person with `keys.manage` can only make it less: take permissions, switch it off and on again, withdraw it. A secret acts in the name of its person, so whoever wants more takes the key over first.
-- **Take it over** (`keys.take_over`): it is yours then, with the keys that came from it, and keeps only what it could do until now. It also frees a key from the one that made it. The person before may still know the secret; `new_secret` ends it.
+- **Take it over** (`keys.take_over`): it is yours then, with the keys that came from it, and keeps only what it could do until now. It also frees a key from the one that made it. The person before may still know the secrets; `new_secret` ends them, those of the keys that came from it too, and answers a new one for each.
 - **A key changes only keys that came from it,** never itself, and takes none over.
 - **Removing a person who has keys** is refused until you say for each what becomes of it: `ends`, `goes_on` or `goes_on_with_new_secret`. What goes on is yours.
 

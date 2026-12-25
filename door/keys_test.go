@@ -30,17 +30,23 @@ func (w *world) edit(by visitor, id int64, change func(*door.KeyEdit)) *answer {
 	k := w.keyNow(id)
 	e := door.KeyEdit{Name: k.Name, Holds: k.Holds, Grave: k.Grave, Ends: k.Ends, Off: k.Off}
 	change(&e)
-	return w.call(by, "PUT", "/api/keys/"+itoa(id), e, "If-Match", strconv.Quote(strconv.Itoa(k.Revision)))
+	return w.call(by, "PUT", "/api/keys/"+itoa(id), e, "If-Match", w.asRead(id))
 }
 
 func (w *world) renew(by visitor, id int64, keepOld bool) *answer {
 	w.t.Helper()
-	return w.call(by, "POST", "/api/keys/"+itoa(id)+"/secret", obj{"keep_old": keepOld})
+	return w.call(by, "POST", "/api/keys/"+itoa(id)+"/secret", obj{"keep_old": keepOld}, "If-Match", w.asRead(id))
 }
 
 func (w *world) take(by visitor, id int64, b obj) *answer {
 	w.t.Helper()
-	return w.call(by, "POST", "/api/keys/"+itoa(id)+"/take-over", b)
+	return w.call(by, "POST", "/api/keys/"+itoa(id)+"/take-over", b, "If-Match", w.asRead(id))
+}
+
+// asRead is the If-Match for a key as it is now.
+func (w *world) asRead(id int64) string {
+	w.t.Helper()
+	return strconv.Quote(strconv.Itoa(w.keyNow(id).Revision))
 }
 
 func holds(names ...string) func(*door.KeyEdit) {
@@ -106,6 +112,54 @@ func TestTheFirstGravePermissionBringsANewSecret(t *testing.T) {
 	}
 }
 
+// The answer with the newest secret can get lost: then the one before it is
+// what the program still sends.
+func TestTheSecretInUseIsKept(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	used, id := w.key(ann, "robot", words("titles.read"), nil)
+	read := w.asRead(id)
+	w.call(used, "GET", "/api/titles", nil).ok(nil)
+	lost := secretOf(w.renew(ann, id, true))
+	w.call(ann, "POST", "/api/keys/"+itoa(id)+"/secret", obj{"keep_old": true}, "If-Match", read).no("changed")
+	third := secretOf(w.renew(ann, id, true))
+	w.call(used, "GET", "/api/titles", nil).ok(nil)
+	w.call(third, "GET", "/api/titles", nil).ok(nil)
+	w.call(lost, "GET", "/api/titles", nil).no("sign_in_needed")
+	w.later(24 * time.Hour)
+	w.call(used, "GET", "/api/titles", nil).no("sign_in_needed") // a day from the last time somebody asked
+}
+
+// Whoever knew the secret of a key may know those it was given for others.
+func TestNewSecretsReachTheKeysBelow(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	bob, bobID := w.add(ann, "bob", "titles.read", "keys.make")
+	agent, id := w.key(bob, "agent", words("titles.read"), words("keys.make"))
+	child, childID := w.key(agent, "child", words("titles.read"), nil)
+	read := w.asRead(id)
+	w.edit(bob, id, func(e *door.KeyEdit) { e.Name = "the agent" }).ok(nil)
+	w.call(ann, "POST", "/api/keys/"+itoa(id)+"/take-over", obj{}, "If-Match", read).no("changed")
+	var out door.APIKeyTaken
+	w.take(ann, id, obj{"new_secret": true}).ok(&out)
+	if len(out.Secrets) != 2 || out.Secrets[0].Key.ID != id || out.Secrets[1].Key.ID != childID {
+		t.Fatalf("new secrets: %+v", out)
+	}
+	for _, old := range []visitor{agent, child} {
+		w.call(old, "GET", "/api/titles", nil).no("sign_in_needed")
+	}
+	for _, s := range out.Secrets {
+		w.call(visitor{key: s.Secret}, "GET", "/api/titles", nil).ok(nil)
+	}
+	var l api.List[door.LogLine]
+	w.call(ann, "GET", "/api/log?limit=2", nil).ok(&l)
+	for _, e := range l.Items {
+		if e.What != "key.taken_over" || e.WasPerson != bobID || e.WasName != "bob" || e.ByName != "ann" {
+			t.Errorf("the log says %+v", e)
+		}
+	}
+}
+
 func TestTheOldSecretWorksForADay(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
@@ -133,6 +187,7 @@ func TestTheOldSecretWorksForADay(t *testing.T) {
 	ann = w.again(visitor{}, "ann")
 	ann = w.again(ann, "ann")
 	third := secretOf(w.renew(ann, id, true))
+	w.call(third, "GET", "/api/titles", nil).ok(nil)
 	fourth := secretOf(w.renew(ann, id, true)) // never more than two
 	w.call(second, "GET", "/api/titles", nil).no("sign_in_needed")
 	w.call(third, "GET", "/api/titles", nil).ok(nil)
@@ -249,7 +304,9 @@ func TestSomebodyElsesKeyOnlyGetsLess(t *testing.T) {
 	if w.asker != annID {
 		t.Errorf("it acts for %d, want %d", w.asker, annID)
 	}
-	fresh := secretOf(w.take(ann, id, obj{"new_secret": true}))
+	var taken door.APIKeyTaken
+	w.take(ann, id, obj{"new_secret": true}).ok(&taken)
+	fresh := visitor{key: taken.Secrets[0].Secret}
 	w.call(k, "GET", "/api/titles", nil).no("sign_in_needed")
 	w.call(fresh, "GET", "/api/titles", nil).ok(nil)
 	w.edit(bob, id, holds()).no("no_such_key")
@@ -315,18 +372,18 @@ func TestRemovingSomebodyWithKeys(t *testing.T) {
 	ann, annID := w.first()
 	bob, bobID := w.add(ann, "bob", "titles.read", "titles.edit", "keys.make")
 	path := "/api/people/" + itoa(bobID) + "/remove"
-	ends, _ := w.key(bob, "a", words("titles.read"), nil)
+	ends, endsID := w.key(bob, "a", words("titles.read"), nil)
 	stays, staysID := w.key(bob, "b", words("titles.read"), words("keys.make"))
 	child, childID := w.key(stays, "child", words("titles.read"), nil)
 	fresh, freshID := w.key(bob, "c", words("titles.edit"), nil)
 
-	a := w.call(ann, "POST", path, obj{"keys": []obj{{"name": "a", "then": "ends"}, {"name": "child", "then": "ends"}}})
+	a := w.call(ann, "POST", path, obj{"keys": []obj{{"key": endsID, "then": "ends"}, {"key": childID, "then": "ends"}}})
 	a.no("has_keys")
-	if got := fmt.Sprint(a.Detail["keys"]); got != "[b c]" {
+	if got, want := fmt.Sprint(a.Detail["keys"], a.Detail["ids"]), fmt.Sprintf("[b c] [%d %d]", staysID, freshID); got != want {
 		t.Errorf("to be decided on: %v", got)
 	}
 	w.call(bob, "GET", "/api/me", nil).ok(nil) // nothing was done
-	all := obj{"keys": []obj{{"name": "a", "then": "ends"}, {"name": "b", "then": "goes_on"}, {"name": "c", "then": "goes_on_with_new_secret"}}}
+	all := obj{"keys": []obj{{"key": endsID, "then": "ends"}, {"key": staysID, "then": "goes_on"}, {"key": freshID, "then": "goes_on_with_new_secret"}}}
 
 	mia, _ := w.add(ann, "mia", "titles.read", "titles.edit", "people.manage")
 	w.call(mia, "POST", path, all).no("more_than_you_hold") // bob makes keys, she does not
@@ -341,10 +398,10 @@ func TestRemovingSomebodyWithKeys(t *testing.T) {
 	w.call(stays, "GET", "/api/titles", nil).ok(nil)
 	w.call(child, "GET", "/api/titles", nil).ok(nil)
 	w.call(fresh, "GET", "/api/me", nil).no("sign_in_needed")
-	if len(out.Keys) != 1 || out.Keys[0].Key.ID != freshID {
+	if len(out.Secrets) != 1 || out.Secrets[0].Key.ID != freshID {
 		t.Fatalf("new secrets: %+v", out)
 	}
-	w.call(visitor{key: out.Keys[0].Secret}, "GET", "/api/me", nil).ok(nil)
+	w.call(visitor{key: out.Secrets[0].Secret}, "GET", "/api/me", nil).ok(nil)
 	for _, id := range []int64{staysID, childID, freshID} {
 		if w.keyNow(id).Person != annID {
 			t.Errorf("the key %d belongs to somebody else than who removed the person", id)

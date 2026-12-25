@@ -273,7 +273,7 @@ func TestRemovingSomebodyTellsOfTheirKeys(t *testing.T) {
 	_, id := w.add(ann, "bob", "titles.read")
 	_, key := w.key(server, "k", words("titles.read"), nil, "person", id)
 	w.ended = nil
-	w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{"keys": []obj{{"name": "k", "then": "ends"}}}).ok(nil)
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{"keys": []obj{{"key": key, "then": "ends"}}}).ok(nil)
 	if !slices.Contains(w.ended, key) {
 		t.Errorf("the app heard %v, not of the key %d", w.ended, key)
 	}

@@ -165,6 +165,9 @@ type entry struct {
 	// Permissions somebody or a key got or lost by it.
 	Gained []string `json:"gained,omitempty"`
 	Lost   []string `json:"lost,omitempty"`
+	// Whose key it was before somebody took it over.
+	WasPerson int64  `json:"was_person,omitempty"`
+	WasName   string `json:"was_name,omitempty"`
 }
 
 var (

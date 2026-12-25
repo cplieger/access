@@ -43,7 +43,7 @@ var (
 	NoPerson         = api.Code{Name: "no_such_person", Status: 404, About: "No person has this number."}
 	NotYourKey       = api.Code{Name: "not_your_key", Status: 403, About: "Only the person a key belongs to, or a command on the server, gives it more, a later end or a new secret: the secret acts in their name. Take the key over first."}
 	PersonOnly       = api.Code{Name: "person_only", Status: 403, About: "Only a person can take a key over, not another key."}
-	HasKeys          = api.Code{Name: "has_keys", Status: 409, About: "This person has keys, named in detail.keys. Say for each in keys what becomes of it: ends, goes_on, or goes_on_with_new_secret. Keys that came from one of them follow it.", Values: map[string]string{detailKeys: "strings"}}
+	HasKeys          = api.Code{Name: "has_keys", Status: 409, About: "This person has keys, named in detail.keys, with their numbers in detail.ids in the same order. Say for each number in keys what becomes of it: ends, goes_on, or goes_on_with_new_secret. Keys that came from one of them follow it.", Values: map[string]string{detailKeys: "strings", detailIDs: "strings"}}
 	NoKey            = api.Code{Name: "no_such_key", Status: 404, About: "No key has this number, or it is not yours."}
 	AlreadySetUp     = api.Code{Name: "already_set_up", Status: 409, About: "There are accounts already. people.add makes further ones, people.code lets somebody in who cannot sign in."}
 )
@@ -51,7 +51,7 @@ var (
 // detailPermission is where a refusal names a permission in its detail.
 const detailPermission = "permission"
 
-const detailKeys = "keys" // the names of keys to decide on
+const detailKeys, detailIDs = "keys", "ids" // the names and numbers of keys to decide on
 
 // adminWord stands for being an admin where permissions are named, and is the
 // name of the admin who is made with an app's first key.

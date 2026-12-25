@@ -88,8 +88,8 @@ func TestACodeDiesWithItsMakersRights(t *testing.T) {
 		"maker switched off": func(w *world, ann visitor, mia, _, _ int64) {
 			w.save(ann, mia, func(p *personEdit) { p.Off = true }).ok(nil)
 		},
-		"maker removed": func(w *world, ann visitor, mia, _, _ int64) {
-			w.call(ann, "POST", "/api/people/"+itoa(mia)+"/remove", obj{"keys": []obj{{"name": "k", "then": "ends"}}}).ok(nil)
+		"maker removed": func(w *world, ann visitor, mia, key, _ int64) {
+			w.call(ann, "POST", "/api/people/"+itoa(mia)+"/remove", obj{"keys": []obj{{"key": key, "then": "ends"}}}).ok(nil)
 		},
 		"maker lost the right": func(w *world, ann visitor, mia, _, _ int64) {
 			w.save(ann, mia, func(p *personEdit) { p.Holds = []string{"titles.read"} }).ok(nil)
@@ -377,8 +377,8 @@ func TestNothingOfARemovedPersonStays(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	bob, id := w.add(ann, "bob", "titles.read", "keys.make")
-	k, _ := w.key(bob, "k", words("titles.read"), nil)
-	w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{"keys": []obj{{"name": "k", "then": "ends"}}}).ok(nil)
+	k, key := w.key(bob, "k", words("titles.read"), nil)
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{"keys": []obj{{"key": key, "then": "ends"}}}).ok(nil)
 	w.call(k, "GET", "/api/titles", nil).no("sign_in_needed")
 	var l api.List[door.APIKey]
 	w.call(ann, "GET", "/api/keys", nil).ok(&l)

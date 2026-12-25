@@ -68,6 +68,9 @@ type LogLine struct {
 	// What somebody or a key may do since then, and what no more.
 	Gained []string `json:"gained,omitempty"`
 	Lost   []string `json:"lost,omitempty"`
+	// Whose key it was before somebody took it over.
+	WasPerson int64  `json:"was_person,omitempty"`
+	WasName   string `json:"was_name,omitempty"`
 }
 
 type logPage struct{ api.Page }
@@ -235,7 +238,7 @@ func (d *Door) logList(ctx context.Context, in logPage) (out api.List[LogLine], 
 				out.Next = &next
 				return false, nil
 			}
-			out.Items = append(out.Items, LogLine{ID: int64(id), When: e.When, What: e.What, By: Maker(e.By), From: e.From, Person: e.Person, Key: e.Key, Name: e.Name, ByName: e.ByName, ByKey: e.ByKey, Gained: e.Gained, Lost: e.Lost}) //nolint:gosec // counts from 1
+			out.Items = append(out.Items, LogLine{ID: int64(id), When: e.When, What: e.What, By: Maker(e.By), From: e.From, Person: e.Person, Key: e.Key, Name: e.Name, ByName: e.ByName, ByKey: e.ByKey, Gained: e.Gained, Lost: e.Lost, WasPerson: e.WasPerson, WasName: e.WasName}) //nolint:gosec // counts from 1
 			return true, nil
 		})
 	})

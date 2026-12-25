@@ -3,9 +3,9 @@ package door
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/cplieger/access"
@@ -284,7 +284,7 @@ func (KeyThen) Values() []string {
 
 // KeyFate says what becomes of one key.
 type KeyFate struct {
-	Name string `json:"name" min:"1" max:"64"` // Of the key.
+	Key int64 `json:"key" min:"1"` // Its number: a name may mean another key by now.
 	// A key that goes on belongs to whoever removes the person, and keeps
 	// only what it could do. The person may still know its secret, so a new
 	// one is better.
@@ -299,12 +299,13 @@ type RemovePerson struct {
 
 // PersonRemoved is what is left of a person.
 type PersonRemoved struct {
-	// The keys that got a new secret, each shown this once.
-	Keys []APIKeyMade `json:"keys"`
+	// The keys that got a new secret, with those that came from them, each
+	// shown this once.
+	Secrets []APIKeyMade `json:"secrets"`
 }
 
 func (d *Door) peopleRemove(ctx context.Context, in personGone) (out PersonRemoved, err error) {
-	out.Keys = []APIKeyMade{}
+	out.Secrets = []APIKeyMade{}
 	err = d.save(ctx, rights.PeopleManage, func(c *change) (err error) {
 		p, err := c.somebody(in.ID)
 		if err != nil {
@@ -313,7 +314,7 @@ func (d *Door) peopleRemove(ctx context.Context, in personGone) (out PersonRemov
 		if err = c.MayTouch(rights.PeopleManage, p.Grant.rights()); err != nil {
 			return refused(err, "id")
 		}
-		if out.Keys, err = d.settleKeys(c, in.ID, in.Body.Keys); err != nil {
+		if out.Secrets, err = d.settleKeys(c, in.ID, in.Body.Keys); err != nil {
 			return err
 		}
 		theirs, err := under(c.tx.Read(), keysByPerson, number(in.ID))
@@ -341,11 +342,11 @@ func (d *Door) settleKeys(c *change, person int64, fates []KeyFate) ([]APIKeyMad
 	if err != nil {
 		return made, err
 	}
-	then := map[string]KeyThen{}
+	then := map[int64]KeyThen{}
 	for _, f := range fates {
-		then[f.Name] = f.Then
+		then[f.Key] = f.Then
 	}
-	going, open := map[int64]key{}, []string{}
+	going, open := []int64{}, map[string]string{}
 	for _, id := range theirs {
 		k, _, err := keys.Get(c.tx.Read(), id)
 		if err != nil {
@@ -354,39 +355,38 @@ func (d *Door) settleKeys(c *change, person int64, fates []KeyFate) ([]APIKeyMad
 		if len(k.Above) > 0 {
 			continue // it follows
 		}
-		switch then[k.Name] {
+		switch then[id] {
 		case KeyEnds:
 		case KeyGoesOn, KeyGoesOnNewSecret:
-			going[id] = k
+			going = append(going, id)
 		default:
-			open = append(open, k.Name)
+			open[k.Name] = strconv.FormatInt(id, 10)
 		}
 	}
 	if len(open) > 0 {
-		slices.Sort(open)
-		e := api.Refuse(HasKeys, "")
-		e.Detail = map[string]any{detailKeys: open}
+		e, names, ids := api.Refuse(HasKeys, ""), slices.Sorted(maps.Keys(open)), []string{}
+		for _, n := range names {
+			ids = append(ids, open[n])
+		}
+		e.Detail = map[string]any{detailKeys: names, detailIDs: ids}
 		return made, e
 	}
-	for id, k := range going {
-		one, err := d.inherit(c, person, id, &k, then[k.Name] == KeyGoesOnNewSecret)
+	for _, id := range going {
+		one, err := d.inherit(c, person, id, then[id] == KeyGoesOnNewSecret)
 		if err != nil {
 			return made, err
 		}
-		if one.Secret != "" {
-			made = append(made, APIKeyMade{Secret: one.Secret, Key: one.Key})
-		}
+		made = append(made, one.Secrets...)
 	}
-	slices.SortFunc(made, func(a, b APIKeyMade) int { return strings.Compare(a.Key.Name, b.Key.Name) })
 	return made, nil
 }
 
 // inherit is takeOver by whoever removes a person: it needs what taking a key
 // over needs.
-func (d *Door) inherit(c *change, from, id int64, k *key, fresh bool) (APIKeySaved, error) {
+func (d *Door) inherit(c *change, from, id int64, fresh bool) (APIKeyTaken, error) {
 	for _, need := range []string{rights.KeysMake, rights.KeysManage} {
 		if err := d.may(c.standing, need, c.now); err != nil {
-			return APIKeySaved{}, err
+			return APIKeyTaken{}, err
 		}
 	}
 	to, err := c.keyFor(0)
@@ -394,9 +394,13 @@ func (d *Door) inherit(c *change, from, id int64, k *key, fresh bool) (APIKeySav
 		err = field("id", "inherits_from_themself")
 	}
 	if err != nil {
-		return APIKeySaved{}, err
+		return APIKeyTaken{}, err
 	}
-	return d.takeOver(c, id, k, to, fresh)
+	k, _, err := keys.Get(c.tx.Read(), id)
+	if err != nil {
+		return APIKeyTaken{}, err
+	}
+	return d.takeOver(c, id, &k, to, fresh)
 }
 
 func (d *Door) peopleCode(ctx context.Context, in codeNew) (made CodeMade, err error) {
