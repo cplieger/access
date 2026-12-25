@@ -3,9 +3,9 @@ module github.com/cplieger/access
 go 1.27.5
 
 require (
-	github.com/cplieger/bolttable/v2 v2.0.0-dev.32
-	github.com/cplieger/go/api v1.0.0-dev.1
-	github.com/cplieger/go/core v1.0.0-dev.1
+	github.com/cplieger/bolttable/v2 v2.0.0-dev.34
+	github.com/cplieger/go/api v1.0.0-dev.5
+	github.com/cplieger/go/core v1.0.0-dev.3
 	golang.org/x/crypto v0.62.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
