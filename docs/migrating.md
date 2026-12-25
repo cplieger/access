@@ -302,7 +302,7 @@ A passkey sign-in's ceremony is now sealed into its `ceremony` value, so the beg
 
 A full table of passkey registration ceremonies (`RegisterPasskeyBegin`) or of registration drafts (`RegisterPassword` under `Rules.RequireSecondFactor`) now refuses a newcomer with 429 `rate_limited`, retrying when its earliest entry expires. Before, it dropped its oldest entry, which voided a registration already under way. Show the refusal as a busy registration that can be retried.
 
-## Upgrading to v1.0.0-dev.30
+## Session policy changes reach existing sessions, and single sign-on starts with a POST
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -371,7 +371,7 @@ The single sign-on key-set warnings name the provider as `issuer`, the configure
 - A token whose key needed a fetch of the key set that failed answers that fetch's error, an `*access.OIDCDiscoveryError` matching `access.ErrOIDCDiscovery` or, for a key set the provider served and access refuses, an error matching `access.ErrOIDCProviderInvalid`, where it answered `access.ErrOIDCTokenInvalid`; the callback lands on `auth_error=auth_oidc_unavailable` where it landed on `auth_error=auth_oidc_failed` with reason `token_invalid`.
 - `accesshttp.Config.Audit`'s event for a refused API key, an expired or retired one included, names its `Method` and `KeyID`, where it named neither ([HTTP handlers](configuration.md#http-handlers)).
 
-## Upgrading to v1.0.0-dev.29
+## Every write proves its origin, and account recovery runs on your admin channel
 
 This release closes more gaps the security standard names. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -526,7 +526,7 @@ End every session and void every unused temporary password when you upgrade from
 - A `gate.forbidden` event for a session, and an `accesshttp` refusal event on a signed-in request, name the session by `SessionID`, beside the `UserID` they already carried.
 - `oidc.NewProvider` fails for a provider that could not be reached with an `*access.OIDCDiscoveryError`, which still matches `access.ErrOIDCDiscovery`: read its `Status` with `errors.As` (the HTTP status of the discovery or key-set answer, 0 when none came) in place of parsing the error's text, which no longer holds the transport's error, the address or `answer <status>, want 200`. The key set's refetch warnings name the same `status`.
 
-## Upgrading to v1.0.0-dev.24
+## access takes no credential over plain HTTP
 
 This release closes security and correctness gaps in the sign-in paths. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
@@ -667,7 +667,7 @@ A single sign-on link or step-up commits only under the session it began on, wit
 - A pending link lapses with its cookie: a create or link that waited past the cookie's 10 minutes on a name lock, the hash budget or your store answers `auth_not_found` and clears the cookie, writing nothing.
 - The resolver mapping in [Authenticator configuration](configuration.md#authenticator-configuration) sets `Secure` from `ForwardedHTTPS` alone for a peer you trust, and from `r.TLS` only for any other peer. The mapping it replaces, `r.TLS != nil || res.ForwardedHTTPS`, read a plain request as secure whenever your proxy reached the app over TLS, so a temporary password sent over plain HTTP could be kept live, or shown in a plain answer. If your resolver uses that form, replace it, and make every proxy you trust set `X-Forwarded-Proto` itself: a trusted proxy that sends none, or sends `http`, now reads as plain.
 
-## Upgrading to v1.0.0-dev.20
+## An app links only the sign-in methods it wires
 
 An app now links only the sign-in methods it wires. `account` and `accesshttp` import neither the `webauthn` nor the `oidc` package, and `webauthn.Method` and `oidc.Method` are the only way to wire one. Passkey ceremonies and single sign-on flows run only through `account`'s operations. Every name a person reads follows RFC 8266's Nickname profile, and the sign-in state names the single sign-on provider. Work through the steps below in order; a step that names an API you do not use needs nothing.
 
