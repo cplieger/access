@@ -89,7 +89,7 @@ func TestACodeDiesWithItsMakersRights(t *testing.T) {
 			w.save(ann, mia, func(p *personEdit) { p.Off = true }).ok(nil)
 		},
 		"maker removed": func(w *world, ann visitor, mia, _, _ int64) {
-			w.call(ann, "DELETE", "/api/people/"+itoa(mia), nil).ok(nil)
+			w.call(ann, "POST", "/api/people/"+itoa(mia)+"/remove", obj{"keys": []obj{{"name": "k", "then": "ends"}}}).ok(nil)
 		},
 		"maker lost the right": func(w *world, ann visitor, mia, _, _ int64) {
 			w.save(ann, mia, func(p *personEdit) { p.Holds = []string{"titles.read"} }).ok(nil)
@@ -250,7 +250,7 @@ func TestTheCallsKeepToTheRights(t *testing.T) {
 	w.call(ann, "POST", "/api/people", obj{"name": "eve", "holds": words("titles.gone")}).no("holds[0]:unknown_permission")
 	for _, id := range []int64{annID, bobID, miaID} {
 		w.save(mia, id, func(p *personEdit) { p.Holds, p.Admin = []string{}, false }).no("more_than_you_hold")
-		w.call(mia, "DELETE", "/api/people/"+itoa(id), nil).no("more_than_you_hold")
+		w.call(mia, "POST", "/api/people/"+itoa(id)+"/remove", obj{}).no("more_than_you_hold")
 		w.call(mia, "POST", "/api/people/"+itoa(id)+"/code", obj{}).no("more_than_you_hold")
 	}
 	w.save(mia, timID, func(p *personEdit) { p.Holds = append(p.Holds, "titles.edit") }).no("more_than_you_hold")
@@ -297,29 +297,29 @@ func TestTheLastAdminStays(t *testing.T) {
 	for name, by := range map[string]visitor{"ann": ann, "server": server} {
 		w.save(by, id, func(p *personEdit) { p.Admin = false }).no("last_admin")
 		w.save(by, id, func(p *personEdit) { p.Off = true }).no("last_admin")
-		w.call(by, "DELETE", "/api/people/"+itoa(id), nil).no("last_admin")
+		w.call(by, "POST", "/api/people/"+itoa(id)+"/remove", obj{}).no("last_admin")
 		_ = name
 	}
 	var made door.CodeMade
 	w.call(ann, "POST", "/api/people", obj{"name": "ada", "admin": true}).ok(&made)
 	w.save(ann, id, func(p *personEdit) { p.Off = true }).no("last_admin") // ada has not joined
 	ada := w.join("ada", made.Code)
-	w.call(ada, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+	w.call(ada, "POST", "/api/people/"+itoa(id)+"/remove", obj{}).ok(nil)
 	w.call(ann, "GET", "/api/me", nil).no("sign_in_needed")
 }
 
-func TestKeysAreMadeByNameAndNeverGrow(t *testing.T) {
+func TestKeysAreMadeByName(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "holds": words("titles.wipe")}).no("holds[0]:is_grave")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.read")}).no("grave[0]:is_not_grave")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "grave": words("own.signin")}).no("grave[0]:not_for_keys")
 	w.call(ann, "POST", "/api/keys", obj{"name": "x", "ends": w.now()}).no("ends:in_the_past")
-	w.call(server, "POST", "/api/keys", obj{"name": "x"}).no("person:missing")
 
 	bob, bobID := w.add(ann, "bob", "titles.read", "titles.edit", "keys.make")
 	k, _ := w.key(bob, "k", words("titles.read titles.edit"), nil)
 	w.call(bob, "POST", "/api/keys", obj{"name": "k"}).no("name_taken")
+	w.call(ann, "POST", "/api/keys", obj{"name": "k"}).no("name_taken") // once in the whole app
 	w.call(server, "POST", "/api/keys", obj{"name": "x", "grave": words("titles.wipe"), "person": bobID}).no("more_than_you_hold")
 	w.save(ann, bobID, func(p *personEdit) { p.Holds = []string{"titles.edit"} }).ok(nil)
 	if got := w.holds(k); !slices.Equal(got, words("titles.edit")) {
@@ -378,7 +378,7 @@ func TestNothingOfARemovedPersonStays(t *testing.T) {
 	ann, _ := w.first()
 	bob, id := w.add(ann, "bob", "titles.read", "keys.make")
 	k, _ := w.key(bob, "k", words("titles.read"), nil)
-	w.call(ann, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+	w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{"keys": []obj{{"name": "k", "then": "ends"}}}).ok(nil)
 	w.call(k, "GET", "/api/titles", nil).no("sign_in_needed")
 	var l api.List[door.APIKey]
 	w.call(ann, "GET", "/api/keys", nil).ok(&l)
@@ -459,7 +459,7 @@ func TestOpenConnectionsEnd(t *testing.T) {
 			w.save(ann, id, func(p *personEdit) { p.Holds = []string{} }).ok(nil)
 		},
 		"removed": func(w *world, ann, _ visitor, id, _ int64) {
-			w.call(ann, "DELETE", "/api/people/"+itoa(id), nil).ok(nil)
+			w.call(ann, "POST", "/api/people/"+itoa(id)+"/remove", obj{}).ok(nil)
 		},
 		"new code used": func(w *world, ann, _ visitor, id, _ int64) {
 			var made door.CodeMade
@@ -501,7 +501,11 @@ func (w *world) endsWatch(v visitor, stop func()) {
 	w.t.Helper()
 	done := make(chan *answer, 1)
 	go func() { done <- w.call(v, "GET", "/api/watch", nil) }()
-	<-w.started
+	select {
+	case <-w.started:
+	case a := <-done:
+		w.t.Fatalf("not even begun: %s", a.raw)
+	}
 	select {
 	case a := <-done:
 		w.t.Fatalf("ended too early: %s", a.raw)

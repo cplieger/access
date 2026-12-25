@@ -108,7 +108,7 @@ func TestTheAppHearsWhoLostSomething(t *testing.T) {
 		t.Errorf("other rights: heard %v, want the person %d", w.ended, bobID)
 	}
 	w.ended = nil
-	w.call(ann, "DELETE", "/api/people/"+itoa(bobID), nil).ok(nil)
+	w.call(ann, "POST", "/api/people/"+itoa(bobID)+"/remove", obj{}).ok(nil)
 	if !slices.Contains(w.ended, bobID) || !slices.Contains(w.ended, number) {
 		t.Errorf("removed: heard %v, want %d and %d", w.ended, bobID, number)
 	}
@@ -155,7 +155,7 @@ func TestTheAppHearsWhoIsSignedOutEverywhere(t *testing.T) {
 	hears("another name")
 	w.save(ann, bobID, func(p *personEdit) { p.Off = true }).ok(nil)
 	hears("switched off", [2]int64{bobID, 0})
-	w.call(ann, "DELETE", bob, nil).ok(nil)
+	w.call(ann, "POST", bob+"/remove", obj{}).ok(nil)
 	hears("removed", [2]int64{bobID, 0})
 	w.call(ann, "DELETE", "/api/me/sessions", nil).ok(nil)
 	hears("all others ended", [2]int64{annID, here})
@@ -238,7 +238,7 @@ func TestAKeyIsUsedInsideAConnection(t *testing.T) {
 		w.types()
 		var l api.List[door.APIKey]
 		w.call(server, "GET", "/api/keys", nil).ok(&l)
-		if used := l.Items[0].Used; used == nil || !used.Equal(w.now()) {
+		if used := l.Items[0].Secrets[0].Used; used == nil || !used.Equal(w.now()) {
 			t.Errorf("last used %v, now is %v", used, w.now())
 		}
 		w.call(server, "DELETE", "/api/keys/"+itoa(l.Items[0].ID), nil).ok(nil)

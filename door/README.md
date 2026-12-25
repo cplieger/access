@@ -48,18 +48,33 @@ It answers a one-time code. Ann opens the app and types her name and the code; t
 An agent needs a key instead of a password. The server can make one at once, also before Ann has signed in:
 
 ```sh
-myapp call keys.make '{"name": "agent", "person": <number of ann>, "holds": ["titles.read"]}'
+myapp call keys.make '{"name": "agent", "holds": ["titles.read"]}'
 ```
+
+It belongs to the first admin; `"person": <number>` names somebody else. An app that has nobody yet gets an admin called `admin` with its first key. A one-time code (`people.code`) lets them in, should anybody ever want to.
 
 ## Who may do what
 
 - People and keys get their permissions from one list: the app's, and door's own such as `people.manage`. Nothing is given unless somebody gives it.
 - **An admin** may do everything, also what later versions add. Only an admin makes another. A key is never one.
 - **Nobody gives what they do not hold,** and nobody changes, removes or resets somebody who holds more.
-- **A key** does what is on its own list and its person may do. Its rights never change. A key made by a key gets at most the same, and ends with it.
+- **A key** does what is on its own list and its person may do. A key made by a key gets at most the same, and ends with it.
 - **Grave** permissions, such as managing people, must be given to a key by name. Such a key is refused without encryption, because whoever listens would get the whole key. Other keys work over plain HTTP from the home network.
 - **Fresh** permissions decide who gets in and how, such as managing people. A change asks the person to sign in once more, also when they just signed in; then nothing asks again for ten minutes. Calls that only read (`GET`) do not ask, and keys are never asked.
 - At least one admin who can sign in always remains.
+
+## Keys: one for each program
+
+A key has a name, its own ticks, and a secret that the program sends. Its number stands for the program, so store that (`api.Caller(ctx).ID` is `key:<number>`): it stays when the secret changes.
+
+- **Change it** with `keys.save`: name, permissions, end, on or off. What is taken from a key is taken from every key that came from it, in the same save. The first grave permission brings a new secret and ends the old ones, because until then somebody may have read it on the way.
+- **A new secret** (`keys.new_secret`) leaves everything else as it is. With `keep_old` the present one works for one more day, so nothing breaks; `keys.list` shows when each was last used.
+- **Who may do that:** the person the key belongs to, and the server. Another person with `keys.manage` can only make it less: take permissions, switch it off and on again, withdraw it. A secret acts in the name of its person, so whoever wants more takes the key over first.
+- **Take it over** (`keys.take_over`): it is yours then, with the keys that came from it, and keeps only what it could do until now. It also frees a key from the one that made it. The person before may still know the secret; `new_secret` ends it.
+- **A key changes only keys that came from it,** never itself, and takes none over.
+- **Removing a person who has keys** is refused until you say for each what becomes of it: `ends`, `goes_on` or `goes_on_with_new_secret`. What goes on is yours.
+
+After a restore a key takes the secrets it had when the copy was made. `keys.list` says when each was made.
 
 ## Getting in, and getting back in
 
