@@ -36,7 +36,8 @@ const (
 type kind uint8
 
 const (
-	kindInt kind = iota + 1
+	kindInvalid kind = iota
+	kindInt
 	kindBytes
 	kindText
 	kindArray

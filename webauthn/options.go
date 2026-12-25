@@ -112,5 +112,6 @@ type credentialRequestOptions struct {
 	RelyingPartyID   string                      `json:"rpId,omitempty"`
 	UserVerification userVerificationRequirement `json:"userVerification,omitempty"`
 	Challenge        base64URL                   `json:"challenge"`
+	AllowCredentials []credentialDescriptor      `json:"allowCredentials,omitempty"`
 	Timeout          int                         `json:"timeout,omitempty"`
 }

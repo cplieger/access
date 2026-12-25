@@ -1,8 +1,13 @@
 package access
 
 import (
+	"context"
 	"errors"
+	"time"
 )
+
+// ErrInvalidAPIKey is returned when an API key cannot be verified.
+var ErrInvalidAPIKey = errors.New("invalid API key")
 
 // ErrInvalidKeyPrefix is returned by [ValidateKeyPrefix] and
 // [GenerateAPIKey] for a prefix that is not 0 to 16 ASCII letters, digits or
@@ -58,6 +63,25 @@ func ValidateKeyPrefix(prefix string) error {
 	return nil
 }
 
+// parseAPIKey reports whether key has the shape [GenerateAPIKey] returns: a
+// valid prefix followed by the lowercase hex of apiKeyRandomBytes bytes. The
+// API-key verifier looks up no value this refuses.
+func parseAPIKey(key string) bool {
+	n := len(key) - 2*apiKeyRandomBytes
+	return n >= 0 && validKeyPrefix(key[:n]) && isLowerHex(key[n:])
+}
+
+// isLowerHex reports whether every byte of s is one [encoding/hex] emits.
+func isLowerHex(s string) bool {
+	for i := range len(s) {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 func validKeyPrefix(prefix string) bool {
 	if len(prefix) > maxKeyPrefixLength {
 		return false
@@ -69,6 +93,25 @@ func validKeyPrefix(prefix string) bool {
 		}
 	}
 	return true
+}
+
+// VerifyAPIKey hashes key, looks it up in the store, and returns the
+// matching record. It returns ErrInvalidAPIKey when the store finds no key,
+// answers found with a nil key, or holds a key with neither the computed
+// hash as its KeyHash nor as its PreviousHash; for a key whose ExpiresAt is
+// set and not after now, as the [Authenticator] does; and for a previous
+// secret unless [Key.PreviousSecretUsable]. It never touches, so a previous
+// secret lasts until PreviousUntil. A store error is returned as is.
+func VerifyAPIKey(ctx context.Context, store APIKeyReader, key string) (*Key, error) {
+	k, previous, err := findAPIKey(ctx, store, APIKeyHash(key))
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	if keyExpired(k, now) || (previous && !k.PreviousSecretUsable(now)) {
+		return nil, ErrInvalidAPIKey
+	}
+	return k, nil
 }
 
 // APIKeyHash returns the hex-encoded SHA-256 hash of a key string.

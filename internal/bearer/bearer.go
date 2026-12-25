@@ -9,10 +9,10 @@ import (
 	"strings"
 )
 
-// sent reports whether h holds an Authorization line of the Bearer scheme,
+// Sent reports whether h holds an Authorization line of the Bearer scheme,
 // in any position and with any token; RFC 9110 sec. 11.1 makes the scheme
 // case-insensitive.
-func sent(h http.Header) bool {
+func Sent(h http.Header) bool {
 	for _, v := range h.Values("Authorization") {
 		if scheme, _, _ := strings.Cut(v, " "); strings.EqualFold(scheme, "Bearer") {
 			return true
@@ -32,7 +32,7 @@ func Mixed(r *http.Request, cookieName string) bool {
 	if n := len(r.Header.Values("Authorization")); n != 1 {
 		return n > 1
 	}
-	return sent(r.Header) && cookieNamed(r.Header, cookieName)
+	return Sent(r.Header) && cookieNamed(r.Header, cookieName)
 }
 
 // cookieNamed reports whether h's Cookie lines hold a pair named name,

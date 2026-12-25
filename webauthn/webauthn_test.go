@@ -187,8 +187,8 @@ func TestPasskeyFriendlyName_single_numbered_entry(t *testing.T) {
 // returns the challenge its options carry and the ceremony it sealed.
 type beginFunc func(t *testing.T, o access.Origin) (challenge []byte, c wiring.Ceremony, err error)
 
-// begins is every begin of rp's operation set at now, for u and
-// creds.
+// begins is every begin of rp's operation set at now, for u and creds (which
+// must hold a passkey for the reauthentication).
 func begins(t *testing.T, rp *RelyingParty, u *access.User, creds []access.PasskeyCredential, now time.Time) map[string]beginFunc {
 	t.Helper()
 	set := testSet(t, rp)
@@ -217,14 +217,17 @@ func begins(t *testing.T, rp *RelyingParty, u *access.User, creds []access.Passk
 			return set.BeginRegistration(u, creds, o, now)
 		}),
 		"login": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) { return beginLogin(t, set, o, now) }),
+		"reauthentication": read(func(o access.Origin) (json.RawMessage, wiring.Ceremony, error) {
+			return set.BeginReauthentication(u, creds, o, now)
+		}),
 	}
 }
 
 // TestBegin_WebAuthn13_4_3_challenge checks that every begin sends a fresh
 // 32-byte challenge (WebAuthn §13.4.3 asks for at least 16 random bytes), the
 // one its ceremony verifies, expiring access.PasskeyCeremonyTimeout after the
-// now it was handed, and that the ceremony shares no byte with the user it
-// was handed, who therefore cannot change it after the begin.
+// now it was handed, and that the ceremony shares no byte with the user or
+// the passkeys it was handed, so neither can change it after the begin.
 func TestBegin_WebAuthn13_4_3_challenge(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
@@ -255,21 +258,46 @@ func TestBegin_WebAuthn13_4_3_challenge(t *testing.T) {
 	t.Run("user_handle_copied", func(t *testing.T) {
 		t.Parallel()
 		u, creds := optionsUser()
-		_, c, err := begins(t, testRelyingParty(t), u, creds, now)["registration"](t, exampleOrigin(t))
-		st := opened(c)
-		if err != nil || st == nil {
-			t.Fatalf("Begin = %+v, %v; want a ceremony", st, err)
+		bs := begins(t, testRelyingParty(t), u, creds, now)
+		for _, name := range []string{"registration", "reauthentication"} {
+			_, c, err := bs[name](t, exampleOrigin(t))
+			st := opened(c)
+			if err != nil || st == nil {
+				t.Fatalf("%s Begin = %+v, %v; want a ceremony", name, st, err)
+			}
+			handle := slices.Clone(u.WebAuthnHandle)
+			u.WebAuthnHandle[0] ^= 0xff
+			if !bytes.Equal(st.userHandle, handle) {
+				t.Errorf("%s ceremony's user handle %x moved with the user's, want %x", name, st.userHandle, handle)
+			}
+			u.WebAuthnHandle[0] ^= 0xff
 		}
-		handle := slices.Clone(u.WebAuthnHandle)
-		u.WebAuthnHandle[0] ^= 0xff
-		if !bytes.Equal(st.userHandle, handle) {
-			t.Errorf("the ceremony's user handle %x moved with the user's, want %x", st.userHandle, handle)
+		_, c, err := bs["reauthentication"](t, exampleOrigin(t))
+		if err != nil {
+			t.Fatalf("BeginReauthentication: %v", err)
+		}
+		creds[0].CredentialID[0] ^= 0xff
+		if st := opened(c); len(st.allowed) != 2 || !bytes.Equal(st.allowed[0], []byte{1, 2, 3}) {
+			t.Errorf("reauthentication ceremony's allowed IDs %x moved with the user's passkeys, want 010203 first", st.allowed)
 		}
 	})
 }
 
-// TestBegin_WebAuthn5_4_3_userHandle checks that a registration, which carries a user
-// handle, refuses one outside 1 to 64 bytes (WebAuthn §5.4.3: "maximum size of 64
+// TestBeginReauthentication_WebAuthn5_5_noPasskeys checks that a user holding
+// no passkey cannot begin a reauthentication: its allowCredentials would be
+// empty, which WebAuthn §5.5 reads as a discoverable ceremony any credential
+// answers.
+func TestBeginReauthentication_WebAuthn5_5_noPasskeys(t *testing.T) {
+	t.Parallel()
+	u, _ := optionsUser()
+	options, c, err := testSet(t, testRelyingParty(t)).BeginReauthentication(u, nil, exampleOrigin(t), time.Now())
+	if !errors.Is(err, errNoPasskeys) || options != nil || c != (wiring.Ceremony{}) {
+		t.Errorf("BeginReauthentication(no passkeys) = %s, %+v, %v; want errNoPasskeys and no ceremony", options, c, err)
+	}
+}
+
+// TestBegin_WebAuthn5_4_3_userHandle checks that the begins that carry a user
+// handle refuse one outside 1 to 64 bytes (WebAuthn §5.4.3: "maximum size of 64
 // bytes", and not empty).
 func TestBegin_WebAuthn5_4_3_userHandle(t *testing.T) {
 	t.Parallel()
@@ -277,20 +305,22 @@ func TestBegin_WebAuthn5_4_3_userHandle(t *testing.T) {
 		u, creds := optionsUser()
 		u.WebAuthnHandle = bytes.Repeat([]byte{7}, size)
 		refused := size == 0 || size > 64
-		begin := begins(t, testRelyingParty(t), u, creds, time.Now())["registration"]
-		t.Run(strconv.Itoa(size)+"_bytes", func(t *testing.T) {
-			t.Parallel()
-			_, _, err := begin(t, exampleOrigin(t))
-			if refused != errors.Is(err, errUserHandleSize) || (!refused && err != nil) {
-				t.Errorf("Begin with a %d-byte user handle = %v, want refused %v", size, err, refused)
-			}
-		})
+		bs := begins(t, testRelyingParty(t), u, creds, time.Now())
+		for _, name := range []string{"registration", "reauthentication"} {
+			t.Run(name+"_"+strconv.Itoa(size)+"_bytes", func(t *testing.T) {
+				t.Parallel()
+				_, _, err := bs[name](t, exampleOrigin(t))
+				if refused != errors.Is(err, errUserHandleSize) || (!refused && err != nil) {
+					t.Errorf("Begin with a %d-byte user handle = %v, want refused %v", size, err, refused)
+				}
+			})
+		}
 	}
 }
 
 // TestFinish_WebAuthn7_ceremonyKind checks that each finish takes only the
-// ceremony kind it answers (WebAuthn §7.1, §7.2 pkOptions): a registration
-// for FinishRegistration, a login for FinishAssertion.
+// ceremony kinds it answers (WebAuthn §7.1, §7.2 pkOptions): a registration
+// for FinishRegistration, a login or a reauthentication for FinishAssertion.
 // A matching kind passes on to the response, which "{}" fails at its type
 // (WebAuthn §5.1) before the finder is asked.
 func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
@@ -310,8 +340,9 @@ func TestFinish_WebAuthn7_ceremonyKind(t *testing.T) {
 		},
 	}
 	takes := map[string]string{
-		"registration": "FinishRegistration",
-		"login":        "FinishAssertion",
+		"registration":     "FinishRegistration",
+		"login":            "FinishAssertion",
+		"reauthentication": "FinishAssertion",
 	}
 	for kind, begin := range begins(t, rp, u, creds, now) {
 		_, c, err := begin(t, exampleOrigin(t))

@@ -1,10 +1,10 @@
-# What a passkey checks
+# Passkeys
 
-Package `webauthn` is a WebAuthn Level 3 relying party. This page lists where a passkey can be used, what a registration and a sign-in check, and where the package is stricter than the specification.
+The `webauthn` package is a [WebAuthn Level 3](https://www.w3.org/TR/webauthn-3/) relying party written on Go's standard library, its CBOR decoder and COSE key parser included. You configure it and wire it into `account`, whose operations run passkey registration, sign-in and step-up. This page explains how a ceremony checks the browser's origin, what registration and sign-in check, where access departs from the specification, and which errors you can branch on. Read it before you wire passkeys.
 
 ## The relying party
 
-`webauthn.New` takes an `RPConfig` with an `ID`, a `DisplayName`, and optionally `Origins` or `AllowSubdomains`, and returns a `*RelyingParty`. `ID()` reports the relying-party ID it was built with. `door` builds one from `Options.Site`.
+`webauthn.New` takes an `RPConfig` with an `ID`, a `DisplayName`, and optionally `Origins` or `AllowSubdomains`, and returns a `*RelyingParty`. `ID()` reports the relying-party ID it was built with. `webauthn.Method(current)` wires it into `account.Config.Passkeys`, where `current` answers the relying party each operation runs on ([Configuration](configuration.md)).
 
 `ValidateRPID` decides whether a value can be a relying-party ID, a valid domain in the [WHATWG URL](https://url.spec.whatwg.org/#valid-domain) sense spelled in lowercase:
 
@@ -14,6 +14,16 @@ Package `webauthn` is a WebAuthn Level 3 relying party. This page lists where a 
 - a single label only as `localhost`.
 
 An `xn--` label is accepted as written and not decoded, the one place access admits more than WHATWG's strict rule; a wrong one fails at the browser. Every refusal matches `ErrIllegalRPID` and states its reason. `New` refuses an empty ID, and an illegal one with the same `ErrIllegalRPID` error.
+
+## The origin a ceremony expects
+
+A ceremony expects the origin it was begun at: the request's page origin, `account.Client.Origin`, which the `account` begin operation reads from the `Client` you pass, the same origin a passkey offer reads. `accesshttp` builds it from the request's Host and transport: `https://` and the Host, or `http://` for a loopback page served over plain HTTP that your resolver marks secure. The `origin` member of the response's client data must then equal that origin's serialization, `access.Origin.String()`, byte for byte, so you never list the expected origins in advance. A response made at another origin is refused, even one your origin policy also admits.
+
+A reverse proxy must therefore pass the browser's Host unchanged, its port included. A proxy that rewrites the Host or drops a non-default port gives the request another page origin than the browser's: no passkey is offered there, and `accesshttp`'s passkey begins refuse the browser's request with 403 `auth_cross_origin`, since a begin whose `Origin` header names another page than the request's page origin is refused before `account` runs. A client that sends no `Origin` header begins at the page origin, and its finish fails when its client data names another origin. A begin needs no `Origin` header.
+
+`access.ParseOrigin` refuses rather than repairs. It folds ASCII case and drops a default port, as a browser does when it serializes an origin, so `String()` is the form the client data carries. It refuses a trailing dot, an empty label and a non-ASCII host, each with its own `access.OriginRejection`.
+
+It refuses as malformed a host that is neither a hostname nor an IP address. A hostname is dot-separated labels of letters, digits, `-` and `_`, and its last label is not a number, because a browser reads such a host as an IPv4 address. An IP address has no zone and is spelled as a browser serializes it, so `[::ffff:102:304]` is accepted and `[::ffff:1.2.3.4]` is refused. An invalid port, a path other than `/`, a query, a fragment, user information and any scheme other than `http` or `https` are malformed too. The error is an `*access.OriginError`.
 
 ## The origin policy
 
@@ -36,6 +46,40 @@ The origin set, which an origin that passes the host rule must also be in:
 Set `RPConfig.Origins` when your service answers on an origin other than `https://<ID>`, such as a subdomain, a non-default port behind a proxy, or several hosts. An origin must then pass the host rule and also equal one listed origin on scheme, host and port, compared in `access.ParseOrigin`'s form. A miss is `access.OriginRejectNotAllowlisted`.
 
 `New` parses every entry. When an entry is not a usable origin, or the host rule would refuse it, `New` refuses the relying party with an `*OriginsError` that names the entry, its index and the reason, so a list never widens the host rule. `New` also refuses `Origins` and `AllowSubdomains` set together.
+
+## Running a ceremony
+
+`account` runs every ceremony through the operation set `Method` builds. An app holding a `*RelyingParty` configures it, passes `Method` the `current` func that returns it, and runs no ceremony with it. Each begin operation takes the request's `account.Client`, binds the ceremony to its page origin, and answers an `account.PendingCeremony`. The begins are `PasskeyLoginBegin` for a sign-in, `PasskeyRegisterBegin` to add a passkey, `StepUpPasskeyBegin` for a step-up, and the setup, registration, pending-enrolment, set-credential and second-factor begins.
+
+Its `Options` are the WebAuthn dictionary of section 5.1 for the browser, and its `ID` names the ceremony for five minutes. A ceremony holds a 32-byte random challenge, the time it was issued, the origin and the relying-party ID. A ceremony for a known user also holds its user handle and, for a step-up, the user's credential IDs. A user handle outside 1 to 64 bytes is refused. A ceremony finishes only under the relying-party ID it was begun under: once `current` answers a relying party with another ID, its finish is `access.ErrCeremonyInvalid`, whatever the response hashed.
+
+A sign-in's ceremony is sealed into its `ID` under a key only that process holds, with digests of its relying-party ID and origin, so the begin keeps nothing. A flood of begins cannot void a sign-in ceremony already handed out, and a restart voids every one begun before it. It finishes only at the page origin it began at.
+
+A finish uses the `ID` once its assertion verifies inside the ceremony's five minutes and the user has a free use, before `account` records the passkey's new sign count and flags. A finish refused before that leaves the `ID` open for another try, and a failed write of that record after it does not. A key seals the ceremonies begun in its first five minutes. `account` keeps each use with that key and drops both five minutes later, so a used `ID` never opens unused again, whatever the clock does.
+
+One user holds at most 100 uses at a time. Past that, the user's next finish answers a `*ratelimit.RefusedError` (`rate_limited`, 429) and leaves the ceremony open. Its `RetryAfter` is when the key holding that user's oldest uses goes, at most ten minutes away. That can be after the ceremony expires, so a retry may need a new begin. Every other ceremony is an in-memory entry `account` keeps ([In-flight entries](configuration.md#in-flight-entries)).
+
+One sign-in begin serves the passkey dialog and the autofill form of sign-in (conditional mediation) alike, since the page chooses the mediation when it calls the browser.
+
+A browser runs a ceremony only on a host that is the relying-party ID or a name under it (WebAuthn Level 3, RP ID), and the relying party accepts only the origins its `RPConfig` lists (by default its own exact origin). `account` offers a passkey only where both hold, by the same `CheckOrigin` every ceremony start makes on the same page origin: `State.Passkeys`, `Methods.PasskeysAvailable` and `Service.RelyingParty`'s ok are false, and a pending sign-in's `Methods` and `Methods.StepUp` leave out `passkey`, unless the request is secure and its page origin, `Client.Origin`, passes it: `https://` and the request's Host, or `http://` for a loopback page served over plain HTTP that your resolver marks secure. A forwarding header never makes a request secure by itself; only your `ClientAddr` resolver does. A host that is an IP address or ends in a dot never does. The step-up asks the signed-in user for one of their own passkeys, and refuses a user who holds none.
+
+A ceremony begun to add a passkey or to step up, a step-up's ceremony sent as a second-factor proof included, finishes only on the session that began it, as a TOTP enrolment does. On any other session, even one of the same user, its finish is `access.ErrCeremonyInvalid` and spends the ceremony: no passkey is stored, no assertion is verified, so the credential's sign count stays as it was, and neither session is rotated. The session that began it begins again, and a ceremony begun on a session that is then revoked can no longer finish.
+
+The user verified in answer to a ceremony no earlier than its challenge was issued, so that time, not the response's arrival, is the passkey's sign-in time (WebAuthn section 13.4.3). Every session a passkey ceremony signs in carries it as its `AuthTime`, a passkey step-up, a full sign-in, rotates the session's `AuthTime` and `StepUpTime` to it, and a sign-in is never refused for it: its session reads as not recent once the time leaves `Rules.RecentAuth`. A step-up, and a step-up's ceremony sent as a second-factor proof, whose challenge was issued longer than `Rules.RecentAuth` ago answers `access.ErrCeremonyInvalid` and spends the ceremony, storing and rotating nothing; the user begins again. Under the default 10-minute window a five-minute ceremony never reaches it.
+
+A registration's finish stores the new passkey under a name that repeats none of the user's existing names. A known passkey provider is named from its AAGUID, such as `Chrome on Mac`, numbered from the second passkey of that provider (`Chrome on Mac 2`), and every other passkey is numbered, from `Passkey 1`.
+
+The provider names come from the [passkey authenticator AAGUID list](https://github.com/passkeydeveloper/passkey-authenticator-aaguids), which the passkey developer community maintains. The package ships a copy, adds three authenticators the list lacks, and reads nothing over the network. A monthly job proposes a pull request when the list changes, and each copy names the commit of the list it came from.
+
+A sign-in's or step-up's finish verifies the assertion with no store access of its own: `account` finds the credential for it, then records the custody in one transaction: it keeps the larger of the stored and the new sign count, sets the clone warning when the new count is not above the one stored at that moment, keeps a warning already stored, and stores the new flags and time, so two concurrent sign-ins never lower the count, clear a warning or hide a repeated count. The assertion names the credential record it verified against, and the transaction that writes the session, the rotated step-up session or a second step's session writes it only while that record is still stored for the user under the relying party's ID, with the same credential ID and public key. A passkey removed in between, by the user or by an administrator's recovery that also ends every session, answers `access.ErrUnknownCredential` and signs no one in. A step-up's assertion sent as a second-factor proof writes its custody in the transaction of the change it authorises, under the same check, so a refused change leaves the sign count as it was.
+
+A change a session authorises to the user's authenticators commits only while the user is enabled and the session is still stored, with the token it presented, within its idle and absolute limits. Otherwise it answers `account.ErrSessionGone` and stores nothing. These changes are adding or removing a passkey, removing TOTP, enrolling TOTP and replacing the recovery code.
+
+A passkey add's finish checks again, in its own transaction, the second factor its begin proved, while the user holds one. A begin that took no proof, because the user then held none, answers `account.ErrSecondFactorProofRequired` when the user has bound a second factor since. So does a proof that no longer stands: the proving passkey removed, or the TOTP record the code matched removed or enrolled again. A proving passkey the rules no longer allow answers `account.ErrPasskeysUnavailable`. Each stores nothing, and the add begins again with a current proof.
+
+A user who holds no second factor any more needs no proof, as at a begin: whoever holds the live session is the user. Ending a stolen session is then the removal's opt-in `EndOtherSessions`, below.
+
+Removing a passkey (`RemovePasskey`, `authPasskeyRemove`) can remove and end all other sessions: with `account.Removal.EndOtherSessions` (`end_other_sessions` in the body, `{ endOtherSessions: true }` in the client) the write that deletes the passkey also ends every other session of the user, so either both happen or neither does, and the session that removed it stays signed in. `RemoveTOTP` takes the same option.
 
 ## The algorithms offered
 
@@ -76,7 +120,7 @@ A sign-in's and a step-up's finish follow the assertion steps of WebAuthn sectio
 - the client data has the type `webauthn.get`, the ceremony's challenge and its origin;
 - the authenticator data names the relying-party ID's hash, reports the user present and verified, attests no new credential, and reports the same backup eligibility as the stored flags octet, so a store that dropped the octet fails here;
 - the signature verifies under the stored key, parsed again by the rules above at every sign-in;
-- a sign count that does not rise above the one stored when the custody is recorded, when either count is non-zero, sets the stored passkey's clone warning, which stays set. `door` writes it to its log as `passkey.count_went_back`. The warning is advisory and the sign-in succeeds: an authenticator that keeps no count, or two sign-ins processed at once, also repeat a count (WebAuthn section 6.1.1).
+- a sign count that does not rise above the one stored when the custody is recorded, when either count is non-zero, sets the stored passkey's clone warning, which stays set. A sign-in's `account.SignedIn.CloneWarning`, a second step's included, reports the passkey's warning as recorded, so it stays true once set. The warning is advisory and the sign-in succeeds: an authenticator that keeps no count, or two sign-ins processed at once, also repeat a count (WebAuthn section 6.1.1).
 
 ## Strict response checks
 
@@ -91,3 +135,16 @@ Each response is read so that it has one meaning:
 - **CBOR's canonical form.** WebAuthn section 2.4 says a relying party SHOULD refuse CBOR not in the CTAP2 canonical form, shortest integers and lengths with map keys in length-first order. access refuses duplicate map keys, the other half of that rule, but does not check the encoding's form: it stores and verifies the bytes as received and compares decoded values, so a loose encoding still has one reading, and refusing it would refuse a working authenticator.
 - **RSA's leading zero.** RFC 8230 section 4 forbids a leading zero byte in an RSA key's modulus or exponent. access reads each as the integer it encodes and accepts the zero, for the same reason.
 - **Extension outputs.** WebAuthn sections 7.1 and 7.2 allow a relying party to ignore client extension outputs it did not request, or to refuse the response. access reads only `credProps.rk` at registration and ignores every other output, at registration and at sign-in. Authenticator extension outputs are checked to be well-formed CBOR and not read.
+
+## Errors you can branch on
+
+- `access.ErrUnknownCredential` reports a sign-in with a passkey you deleted on the server, or one the account does not hold, also when it was deleted after the assertion verified. Use it to tell the client to forget that passkey. It wraps nothing.
+- `access.ErrNotDiscoverable` reports a registration that cannot be used to sign in.
+- `access.ErrCeremonyInvalid` reports a ceremony that is unknown, past its five minutes, or begun for another kind of finish, for another user, on another session or under another relying-party ID, and a step-up or second-factor proof whose challenge was issued outside `Rules.RecentAuth`.
+- `access.ErrPasskeyResponseTooLarge` reports a response over `access.MaxPasskeyResponseBytes`, 64 KiB.
+- `*access.OriginError` reports a refused origin, and its `Reason` field names why.
+- A store failure in the lookup or the custody write matches `access.ErrAuthBackend`.
+
+## Keeping the credential manager in step
+
+`account.Service.WebAuthnSignals` answers, as the passkey engine encodes them, the WebAuthn Signal API payloads a client sends to keep a password manager's passkey list in step with the server. An empty accepted-credential list tells the credential manager to remove every passkey for the account, so it always serializes as `[]` and never as `null`.

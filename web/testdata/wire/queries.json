@@ -1,0 +1,23 @@
+{
+  "authAdminSSOReadiness": [
+    "mode"
+  ],
+  "authAdminSecurityLog": [
+    "actor",
+    "actor_key",
+    "after",
+    "before",
+    "kinds",
+    "limit",
+    "oldest_first",
+    "user"
+  ],
+  "authAdminUsers": [
+    "key"
+  ],
+  "authOIDCCallback": [
+    "code",
+    "error",
+    "state"
+  ]
+}

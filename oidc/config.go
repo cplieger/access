@@ -45,22 +45,12 @@ type Config struct {
 	RedirectURL  string
 	// Name is the provider's display name, which sign-in screens show, as
 	// in "Continue with Authelia". It is required: Validate refuses one
-	// access.NormalizeDisplayName refuses at 64 code points.
+	// access.NormalizeDisplayName refuses at 64 code points, and the
+	// provider keeps its enforced form.
 	Name string
 	// Scopes is the requested scope list, which must include "openid"; nil
 	// means openid, profile and email.
 	Scopes []string
-	// Groups asks for the scope "groups" too, if the provider's document
-	// lists it: some providers name a person's groups only then, and some
-	// refuse a scope they do not know. The groups are the claim "groups".
-	Groups bool
-	// UserInfo asks the provider's UserInfo endpoint (OpenID Connect Core 1.0
-	// §5.3) at a sign-in when the ID token leaves out preferred_username, or,
-	// with Groups, groups: many providers put them only there. What the ID
-	// token says always counts first. When the endpoint is missing or does
-	// not answer as it should, the Logger says so and the sign-in goes on
-	// without; an answer about another person ends it.
-	UserInfo bool
 }
 
 const (
@@ -72,10 +62,7 @@ const (
 // Connect Core 1.0 §3.1.2.1).
 const scopeOpenID = "openid"
 
-// scopeGroups is no standard scope; the providers that have it agree on it.
-const scopeGroups = "groups"
-
-var defaultScopes = []string{scopeOpenID, "profile", claimEmail}
+var defaultScopes = []string{scopeOpenID, "profile", "email"}
 
 // maxNameRunes bounds Config.Name's enforced form, in code points.
 const maxNameRunes = 64
@@ -92,7 +79,8 @@ func (c Config) Validate() error { //nolint:gocritic // hugeParam: a value recei
 	return err
 }
 
-// checked is c as NewProvider keeps it, its defaults filled, or Validate's refusal.
+// checked is c as NewProvider keeps it, its Name enforced and its defaults
+// filled, or Validate's refusal.
 func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: returns a checked copy, leaving c the caller's
 	if err := checkSettingURL("IssuerURL", c.IssuerURL, true); err != nil {
 		return Config{}, err
@@ -103,9 +91,11 @@ func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: retu
 	if err := checkSettingURL("RedirectURL", c.RedirectURL, false); err != nil {
 		return Config{}, err
 	}
-	if _, err := access.NormalizeDisplayName(c.Name, maxNameRunes); err != nil {
+	name, err := access.NormalizeDisplayName(c.Name, maxNameRunes)
+	if err != nil {
 		return Config{}, fmt.Errorf("%w: Name: %w", ErrConfigInvalid, err)
 	}
+	c.Name = name
 	if c.Scopes != nil && !slices.Contains(c.Scopes, scopeOpenID) {
 		return Config{}, fmt.Errorf("%w: Scopes must include %q", ErrConfigInvalid, scopeOpenID)
 	}
@@ -160,7 +150,7 @@ type Provider struct {
 	keys     *discovery.KeySet
 	endpoint oauth2.Endpoint
 	algs     []jwk.Alg
-	userInfo string // its endpoint, empty when there is none
+	binding  []byte
 	cfg      Config
 }
 
@@ -182,9 +172,6 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 	if err != nil {
 		return nil, providerFailure(err)
 	}
-	if cfg.Groups && slices.Contains(doc.Scopes, scopeGroups) && !slices.Contains(cfg.Scopes, scopeGroups) {
-		cfg.Scopes = append(cfg.Scopes, scopeGroups)
-	}
 	keys, err := discovery.NewKeySet(ctx, cfg.HTTPClient, cfg.IssuerURL, doc, cfg.Now, cfg.Logger)
 	if err != nil {
 		return nil, providerFailure(err)
@@ -193,7 +180,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 		keys:     keys,
 		algs:     doc.Algs,
 		endpoint: oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
-		userInfo: doc.UserInfoEndpoint,
+		binding:  bindingOf(&cfg),
 		cfg:      cfg,
 	}, nil
 }

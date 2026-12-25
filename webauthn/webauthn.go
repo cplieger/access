@@ -244,20 +244,23 @@ func (rp *RelyingParty) listedOrigin(entry string) (access.Origin, *access.Origi
 	return o, rp.policy(o)
 }
 
-// errUserHandleSize is the refusal of a registration's user handle.
-var errUserHandleSize = errors.New("access/webauthn: the user handle is not 1 to 64 bytes")
+// The begins' refusals.
+var (
+	errUserHandleSize = errors.New("access/webauthn: the user handle is not 1 to 64 bytes")
+	errNoPasskeys     = errors.New("access/webauthn: the user holds no passkey to reauthenticate with")
+)
 
 // challengeBytes is each ceremony's challenge size, above WebAuthn §13.4.3's
 // floor of 16 random bytes.
 const challengeBytes = 32
 
 // newCeremony starts a ceremony of kind under rp at origin, expiring
-// access.PasskeyCeremonyTimeout after now. It copies userHandle, so the state
-// never changes after the begin.
-func (rp *RelyingParty) newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, now time.Time) *ceremonyState {
+// access.PasskeyCeremonyTimeout after now. It copies userHandle and each
+// allowed ID, so the state never changes after the begin.
+func (rp *RelyingParty) newCeremony(kind ceremonyKind, origin access.Origin, userHandle []byte, allowed [][]byte, now time.Time) *ceremonyState {
 	challenge := make([]byte, challengeBytes)
 	rand.Read(challenge) // never returns an error (Go 1.24+); it crashes instead
-	return &ceremonyState{
+	st := &ceremonyState{
 		kind:       kind,
 		origin:     origin,
 		rpID:       rp.id,
@@ -265,6 +268,10 @@ func (rp *RelyingParty) newCeremony(kind ceremonyKind, origin access.Origin, use
 		userHandle: slices.Clone(userHandle),
 		expires:    now.Add(access.PasskeyCeremonyTimeout),
 	}
+	for _, id := range allowed {
+		st.allowed = append(st.allowed, slices.Clone(id))
+	}
+	return st
 }
 
 // checkUserHandle applies WebAuthn §5.4.3's bound on a user handle.
@@ -289,8 +296,9 @@ func displayName(u *access.User) string {
 	return u.Username
 }
 
-// credentialDescriptors lists creds for excludeCredentials (WebAuthn
-// §5.8.3), each with the transports its record holds.
+// credentialDescriptors lists creds for excludeCredentials or
+// allowCredentials (WebAuthn §5.8.3), each with the transports its record
+// holds.
 func credentialDescriptors(creds []access.PasskeyCredential) []credentialDescriptor {
 	if len(creds) == 0 {
 		return nil
@@ -322,7 +330,7 @@ func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.Passk
 	if err := checkUserHandle(u.WebAuthnHandle); err != nil {
 		return nil, nil, err
 	}
-	st := rp.newCeremony(ceremonyRegistration, origin, u.WebAuthnHandle, now)
+	st := rp.newCeremony(ceremonyRegistration, origin, u.WebAuthnHandle, nil, now)
 	offered := cose.Offered()
 	params := make([]credentialParameter, len(offered))
 	for i, alg := range offered {
@@ -348,18 +356,33 @@ func (rp *RelyingParty) registrationOptions(u *access.User, creds []access.Passk
 	}, st, nil
 }
 
-// loginOptions starts a login at origin, at now: WebAuthn §5.5's request
-// options and their state. It names no passkey, for nobody knows yet who
-// signs in.
-func (rp *RelyingParty) loginOptions(origin access.Origin, now time.Time) (*credentialRequestOptions, *ceremonyState, error) {
+// assertionOptions starts an assertion ceremony of kind at origin, at now:
+// WebAuthn §5.5's request options and their state. u and allow, the passkeys
+// it may answer with, are a reauthentication's user and nil for a login.
+func (rp *RelyingParty) assertionOptions(origin access.Origin, kind ceremonyKind, u *access.User, allow []access.PasskeyCredential, now time.Time) (*credentialRequestOptions, *ceremonyState, error) {
 	if err := rp.CheckOrigin(origin); err != nil {
 		return nil, nil, err
 	}
-	st := rp.newCeremony(ceremonyLogin, origin, nil, now)
+	var handle []byte
+	var allowed [][]byte
+	if u != nil {
+		handle = u.WebAuthnHandle
+		if err := checkUserHandle(handle); err != nil {
+			return nil, nil, err
+		}
+		if len(allow) == 0 {
+			return nil, nil, errNoPasskeys
+		}
+		for i := range allow {
+			allowed = append(allowed, allow[i].CredentialID)
+		}
+	}
+	st := rp.newCeremony(kind, origin, handle, allowed, now)
 	return &credentialRequestOptions{
 		RelyingPartyID:   rp.id,
 		UserVerification: verificationRequired,
 		Challenge:        slices.Clone(st.challenge),
+		AllowCredentials: credentialDescriptors(allow),
 		Timeout:          timeoutMillis(),
 	}, st, nil
 }

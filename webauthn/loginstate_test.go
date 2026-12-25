@@ -35,9 +35,9 @@ func TestLoginState(t *testing.T) {
 	rp := mustNew(t, RPConfig{ID: vectorRPID})
 	origin := mustParseOrigin(t, vectorOrigin)
 	now := time.Date(2026, 3, 1, 12, 0, 0, 123, time.UTC)
-	_, st, err := rp.loginOptions(origin, now)
+	_, st, err := rp.assertionOptions(origin, ceremonyLogin, nil, nil, now)
 	if err != nil {
-		t.Fatalf("loginOptions = %v", err)
+		t.Fatalf("assertionOptions = %v", err)
 	}
 	encoded := encodeLogin(st, now)
 	t.Run("round_trip", func(t *testing.T) {
@@ -45,14 +45,14 @@ func TestLoginState(t *testing.T) {
 		if len(encoded) != loginStateLen || loginStateLen > access.MaxSealPayload {
 			t.Errorf("encoded %d bytes, want the fixed %d, at most access.MaxSealPayload", len(encoded), loginStateLen)
 		}
-		got, err := decodeLogin(encoded, rp, origin)
+		got, issued, err := decodeLogin(encoded, rp, origin)
 		if err != nil {
 			t.Fatalf("decodeLogin = %v", err)
 		}
-		if !got.expires.Equal(st.expires) {
-			t.Errorf("expires %s, want %s", got.expires, st.expires)
+		if !issued.Equal(now) || !got.expires.Equal(st.expires) {
+			t.Errorf("issued %s, expires %s; want %s and %s", issued, got.expires, now, st.expires)
 		}
-		if got.kind != ceremonyLogin || got.origin != st.origin || got.rpID != st.rpID || !bytes.Equal(got.challenge, st.challenge) || got.userHandle != nil {
+		if got.kind != ceremonyLogin || got.origin != st.origin || got.rpID != st.rpID || !bytes.Equal(got.challenge, st.challenge) || got.userHandle != nil || got.allowed != nil {
 			t.Errorf("decoded %+v, want the begun %+v", got, st)
 		}
 	})
@@ -63,8 +63,8 @@ func TestLoginState(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BeginLogin = %v", err)
 		}
-		if c, err := set.OpenLogin(state, origin); err != nil || opened(c) == nil || opened(c).kind != ceremonyLogin || !opened(c).expires.Equal(st.expires) {
-			t.Errorf("OpenLogin = %+v, %v; want the login ceremony begun at %s", c, err, now)
+		if c, err := set.OpenLogin(state, origin); err != nil || !c.Issued().Equal(now) || opened(c) == nil || opened(c).kind != ceremonyLogin {
+			t.Errorf("OpenLogin = %+v, %v; want the login ceremony issued at %s", c, err, now)
 		}
 		if _, err := set.OpenLogin([]byte("{}"), origin); !errors.Is(err, access.ErrCeremonyInvalid) {
 			t.Errorf("OpenLogin of other bytes = %v, want ErrCeremonyInvalid", err)
@@ -73,13 +73,13 @@ func TestLoginState(t *testing.T) {
 	t.Run("another_rp_id", func(t *testing.T) {
 		t.Parallel()
 		other := mustNew(t, RPConfig{ID: "sub." + vectorRPID})
-		if _, err := decodeLogin(encoded, other, origin); !errors.Is(err, errCeremonyRP) {
+		if _, _, err := decodeLogin(encoded, other, origin); !errors.Is(err, errCeremonyRP) {
 			t.Errorf("decodeLogin under %s = %v, want errCeremonyRP", other.id, err)
 		}
 	})
 	t.Run("another_origin", func(t *testing.T) {
 		t.Parallel()
-		if _, err := decodeLogin(encoded, rp, mustParseOrigin(t, "https://sub."+vectorRPID)); !errors.Is(err, errLoginOrigin) {
+		if _, _, err := decodeLogin(encoded, rp, mustParseOrigin(t, "https://sub."+vectorRPID)); !errors.Is(err, errLoginOrigin) {
 			t.Errorf("decodeLogin at another origin = %v, want errLoginOrigin", err)
 		}
 	})
@@ -91,7 +91,7 @@ func TestLoginState(t *testing.T) {
 	} {
 		t.Run("refuses_"+name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := decodeLogin(edit(slices.Clone(encoded)), rp, origin); !errors.Is(err, access.ErrCeremonyInvalid) {
+			if _, _, err := decodeLogin(edit(slices.Clone(encoded)), rp, origin); !errors.Is(err, access.ErrCeremonyInvalid) {
 				t.Errorf("decodeLogin = %v, want ErrCeremonyInvalid", err)
 			}
 		})

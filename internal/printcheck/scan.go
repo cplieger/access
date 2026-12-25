@@ -2,6 +2,7 @@ package printcheck
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -119,4 +120,28 @@ func Records(tb testing.TB, recs ...*capture.Recorder) []string {
 		}
 	}
 	return out
+}
+
+// JSON is v marshalled, for a scan of a value's JSON form.
+func JSON(tb testing.TB, v any) string {
+	tb.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		tb.Fatalf("json.Marshal: %v", err)
+	}
+	return string(b)
+}
+
+// Tampered is v with its middle byte replaced by another letter, so a
+// sealed, signed or checksummed value no longer opens while most of its
+// text stays as it was.
+func Tampered(v string) string {
+	b := []byte(v)
+	i := len(b) / 2
+	if b[i] == 'A' {
+		b[i] = 'B'
+	} else {
+		b[i] = 'A'
+	}
+	return string(b)
 }

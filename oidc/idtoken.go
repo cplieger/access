@@ -184,7 +184,7 @@ func validSubject(sub string) bool {
 // decodeClaims reads the profile claims account reads, and auth_time, from
 // m, each null reading as absent, and fills Strings (stringClaims).
 func decodeClaims(m map[string]jsontext.Value) (c wiring.OIDCClaims, _ error) {
-	for claim, dst := range map[string]*string{claimEmail: &c.Email, "preferred_username": &c.PreferredUsername} {
+	for claim, dst := range map[string]*string{"email": &c.Email, "preferred_username": &c.PreferredUsername} {
 		v, present := nonNull(m, claim)
 		var ok bool
 		if *dst, ok = jsonmember.String(v); present && !ok {
