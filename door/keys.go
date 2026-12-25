@@ -357,7 +357,7 @@ func refusedKey(err error, holds, grave []string) error {
 // keyOf is a key the caller may change, and whether it is theirs, so that
 // they may give it more too. For a key that is only what came from it, never
 // itself: two keys could else give each other what each holds.
-func (d *Door) keyOf(c *change, id int64) (k key, theirs bool, err error) {
+func keyOf(c *change, id int64) (k key, theirs bool, err error) {
 	k, found, err := keys.Get(c.tx.Read(), id)
 	if err != nil {
 		return k, false, err
@@ -388,7 +388,7 @@ func (d *Door) keysSave(ctx context.Context, in keySave) (out APIKeySaved, err e
 		return out, field("name", "invalid")
 	}
 	err = d.save(ctx, rights.KeysMake, func(c *change) (err error) {
-		k, theirs, err := d.keyOf(c, in.ID)
+		k, theirs, err := keyOf(c, in.ID)
 		if err != nil {
 			return err
 		}
@@ -560,7 +560,7 @@ func (g grant) within(above grant) grant {
 
 func (d *Door) keysRenew(ctx context.Context, in keyRenew) (made APIKeyMade, err error) {
 	err = d.save(ctx, rights.KeysMake, func(c *change) (err error) {
-		k, theirs, err := d.keyOf(c, in.ID)
+		k, theirs, err := keyOf(c, in.ID)
 		if err != nil {
 			return err
 		}
@@ -590,7 +590,7 @@ func (d *Door) keysRenew(ctx context.Context, in keyRenew) (made APIKeyMade, err
 
 func (d *Door) keysTakeOver(ctx context.Context, in keyTake) (out APIKeyTaken, err error) {
 	err = d.save(ctx, rights.KeysMake, func(c *change) (err error) {
-		k, _, err := d.keyOf(c, in.ID)
+		k, _, err := keyOf(c, in.ID)
 		if err != nil {
 			return err
 		}

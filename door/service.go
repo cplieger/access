@@ -153,9 +153,9 @@ func (d *Door) ways(ctx context.Context, _ none) (SignInWays, error) {
 // cookies hands the engine's cookies to package api.
 type cookies struct{ h http.Header }
 
-func (c cookies) Header() http.Header         { return c.h }
-func (c cookies) Write(b []byte) (int, error) { return len(b), nil }
-func (c cookies) WriteHeader(int)             {}
+func (c cookies) Header() http.Header       { return c.h }
+func (cookies) Write(b []byte) (int, error) { return len(b), nil }
+func (cookies) WriteHeader(int)             {}
 
 func (c cookies) send(ctx context.Context) error {
 	set := (&http.Response{Header: c.h}).Cookies()
@@ -202,7 +202,7 @@ func (d *Door) serviceStart(ctx context.Context, in serviceBegin) (ServiceGo, er
 			if err != nil {
 				return err
 			}
-			return d.mayJoinByService(tx, &row, &p, ok)
+			return mayJoinByService(tx, &row, &p, ok)
 		}); err != nil {
 			return ServiceGo{}, err
 		}
@@ -219,7 +219,7 @@ func (d *Door) serviceStart(ctx context.Context, in serviceBegin) (ServiceGo, er
 
 // mayJoinByService: a code that replaces only the password must not lead
 // around the second factor somebody has.
-func (d *Door) mayJoinByService(tx *bolttable.ReadTx, row *code, p *person, ok bool) error {
+func mayJoinByService(tx *bolttable.ReadTx, row *code, p *person, ok bool) error {
 	if !ok {
 		return api.Refuse(WrongSignIn, "")
 	}
@@ -423,7 +423,7 @@ func (d *Door) joinByService(c *change, pr *proof, digest onetime.Digest, who id
 			return err
 		}
 	}
-	if err := d.mayJoinByService(tx, &row, &p, ok); err != nil {
+	if err := mayJoinByService(tx, &row, &p, ok); err != nil {
 		return err
 	}
 	pr.id, pr.person, pr.changed = row.Person, p, true
@@ -499,7 +499,7 @@ func (d *Door) linked(ctx context.Context, s *service, state string, flow wiring
 		if err := d.maySaveLink(ctx, c, &flow); err != nil {
 			return err
 		}
-		return d.changeOwnIn(c, "service.linked", func(_ *change, p *person) error {
+		return c.changeOwnIn("service.linked", func(_ *change, p *person) error {
 			_, _, taken, err := find(c.tx.Read(), peopleByService, who.key()[0])
 			if err == nil && taken {
 				err = api.Refuse(IdentityTaken, "")

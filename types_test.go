@@ -22,16 +22,3 @@ func TestDecodePasskeyFlags(t *testing.T) {
 		t.Errorf("DecodePasskeyFlags(0x1D) = (%t, %t, %t, %t), want all true", up, uv, be, bs)
 	}
 }
-
-// recordFields are the stored records' fields that hold text and no secret:
-// names, labels, enums, identifiers, the shown parts of a key, and a
-// passkey's user handle, which opens nothing, and a TOTP record's sealed
-// secret, which opens only under the Sealer's key.
-var recordFields = []string{
-	"access.User.Username", "access.User.Email", "access.User.DisplayName", "access.User.Role",
-	"access.User.WebAuthnHandle", "access.OIDCIdentity.Issuer", "access.OIDCIdentity.Subject",
-	"access.Session.ID", "access.Session.AuthMethod", "access.Session.UserAgent",
-	"access.Session.Label", "access.Session.LastIP",
-	"access.Key.KeyPrefix", "access.Key.KeySuffix", "access.Key.Label", "access.Key.Scopes", "access.Key.LineageIDs",
-	"access.OneTimeToken.ID", "access.OneTimeToken.Purpose", "access.OneTimeToken.Role", "access.OneTimeToken.Username", "access.TOTP.Sealed",
-}

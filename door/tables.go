@@ -194,7 +194,6 @@ var (
 		return out
 	})
 	keysByPerson = index(keys, "person", false, func(k *key) [][]byte { return one(number(k.Person)) })
-	keysByName   = index(keys, "name", true, func(k *key) [][]byte { return one([]byte(k.Name)) })
 	keysByAbove  = index(keys, "above", false, func(k *key) [][]byte {
 		out := make([][]byte, 0, len(k.Above))
 		for _, id := range k.Above {
@@ -208,6 +207,9 @@ var (
 	sessionsByPerson     = index(sessions, "person", false, func(s *session) [][]byte { return one(number(s.Person)) })
 	codesByPerson        = index(codes, "person", false, func(c *code) [][]byte { return one(number(c.Person)) })
 )
+
+// A key's name is taken once in the whole app. Nothing is looked up by it.
+var _ = index(keys, "name", true, func(k *key) [][]byte { return one([]byte(k.Name)) })
 
 func table[K, V any](ns *bolttable.Namespace, name string, k bolttable.KeyCodec[K]) *bolttable.Table[K, V] {
 	return bolttable.Must(bolttable.DefineTable(ns, name, k, bolttable.JSON[V](), bolttable.TableOptions{ID: "access." + name}))

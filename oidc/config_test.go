@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/cplieger/access/accesstest"
-	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
 )
 
@@ -84,20 +83,5 @@ func TestConfigName_RFC8266(t *testing.T) {
 				t.Errorf("Validate with Name %+q = %v, want nil", tc.value, err)
 			}
 		})
-	}
-}
-
-// TestConfigName_enforcedForm checks that the provider keeps the name
-// enforced as RFC 8266 §2.3 states, here with RFC 8266 §2.1 rule 2b's spaces
-// removed, and gives it to account through the operation set.
-func TestConfigName_enforcedForm(t *testing.T) {
-	t.Parallel()
-	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-	cfg := configFor(idp)
-	cfg.Name = "  Authelia  "
-	p := mustProvider(t, cfg)
-	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
-	if !ok || set.Name != "Authelia" {
-		t.Errorf("the set's Name = %+q, %t; want \"Authelia\", true", set.Name, ok)
 	}
 }

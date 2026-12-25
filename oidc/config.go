@@ -45,8 +45,7 @@ type Config struct {
 	RedirectURL  string
 	// Name is the provider's display name, which sign-in screens show, as
 	// in "Continue with Authelia". It is required: Validate refuses one
-	// access.NormalizeDisplayName refuses at 64 code points, and the
-	// provider keeps its enforced form.
+	// access.NormalizeDisplayName refuses at 64 code points.
 	Name string
 	// Scopes is the requested scope list, which must include "openid"; nil
 	// means openid, profile and email.
@@ -93,8 +92,7 @@ func (c Config) Validate() error { //nolint:gocritic // hugeParam: a value recei
 	return err
 }
 
-// checked is c as NewProvider keeps it, its Name enforced and its defaults
-// filled, or Validate's refusal.
+// checked is c as NewProvider keeps it, its defaults filled, or Validate's refusal.
 func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: returns a checked copy, leaving c the caller's
 	if err := checkSettingURL("IssuerURL", c.IssuerURL, true); err != nil {
 		return Config{}, err
@@ -105,11 +103,9 @@ func (c Config) checked() (Config, error) { //nolint:gocritic // hugeParam: retu
 	if err := checkSettingURL("RedirectURL", c.RedirectURL, false); err != nil {
 		return Config{}, err
 	}
-	name, err := access.NormalizeDisplayName(c.Name, maxNameRunes)
-	if err != nil {
+	if _, err := access.NormalizeDisplayName(c.Name, maxNameRunes); err != nil {
 		return Config{}, fmt.Errorf("%w: Name: %w", ErrConfigInvalid, err)
 	}
-	c.Name = name
 	if c.Scopes != nil && !slices.Contains(c.Scopes, scopeOpenID) {
 		return Config{}, fmt.Errorf("%w: Scopes must include %q", ErrConfigInvalid, scopeOpenID)
 	}
@@ -164,7 +160,6 @@ type Provider struct {
 	keys     *discovery.KeySet
 	endpoint oauth2.Endpoint
 	algs     []jwk.Alg
-	binding  []byte
 	userInfo string // its endpoint, empty when there is none
 	cfg      Config
 }
@@ -198,7 +193,6 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) { //nolint:
 		keys:     keys,
 		algs:     doc.Algs,
 		endpoint: oauth2.Endpoint{AuthURL: doc.AuthorizationEndpoint, TokenURL: doc.TokenEndpoint},
-		binding:  bindingOf(&cfg),
 		userInfo: doc.UserInfoEndpoint,
 		cfg:      cfg,
 	}, nil

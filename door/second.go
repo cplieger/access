@@ -269,13 +269,13 @@ func (d *Door) recoveryCode(ctx context.Context, _ none) (out SavedCode, err err
 // ends.
 func (d *Door) changeOwn(ctx context.Context, what string, fn func(*change, *person) error) error {
 	var c *change
-	if err := d.save(ctx, rights.OwnSignIn, func(now *change) error { c = now; return d.changeOwnIn(c, what, fn) }); err != nil {
+	if err := d.save(ctx, rights.OwnSignIn, func(now *change) error { c = now; return c.changeOwnIn(what, fn) }); err != nil {
 		return err
 	}
 	return d.remember(ctx, c.id, &c.person, c.now) // this browser stays a known one
 }
 
-func (d *Door) changeOwnIn(c *change, what string, fn func(*change, *person) error) error {
+func (c *change) changeOwnIn(what string, fn func(*change, *person) error) error {
 	p := &c.person
 	if err := fn(c, p); err != nil {
 		return err

@@ -2,8 +2,6 @@ package oidc_test
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -19,13 +17,12 @@ import (
 
 // TestMethod_nilIsTheZeroValue checks that a nil func wires nothing: Method
 // answers the carrier's zero value (The Go Programming Language
-// Specification, The zero value), which reads unwired and resolves to no
-// set.
+// Specification, The zero value), which resolves to no set.
 func TestMethod_nilIsTheZeroValue(t *testing.T) {
 	t.Parallel()
 	m := oidc.Method(nil)
-	if !reflect.DeepEqual(m, wiring.OIDC{}) || wiring.OIDCWired(m) {
-		t.Errorf("Method(nil) = %+v, wired %t; want the zero value, unwired", m, wiring.OIDCWired(m))
+	if !reflect.DeepEqual(m, wiring.OIDC{}) {
+		t.Errorf("Method(nil) = %+v, want the zero value", m)
 	}
 	if _, ok := wiring.ResolveOIDC(m); ok {
 		t.Error("ResolveOIDC(Method(nil)) = true, want false")
@@ -34,15 +31,14 @@ func TestMethod_nilIsTheZeroValue(t *testing.T) {
 
 // TestMethod_resolvesCurrentOnce checks that each resolution calls current
 // once and builds the set over the provider it answers then, and that a nil
-// *Provider reads wired and resolves to no set, the set being built only
+// *Provider resolves to no set, the set being built only
 // after the nil check (The Go Programming Language Specification, Selectors:
 // evaluating a field of a nil pointer panics).
 func TestMethod_resolvesCurrentOnce(t *testing.T) {
 	t.Parallel()
 	idpA, idpB := accesstest.NewIdP(t, accesstest.IdPOptions{}), accesstest.NewIdP(t, accesstest.IdPOptions{})
-	cfgB := configFor(idpB)
-	cfgB.Name = "Keycloak"
-	a, b := mustProvider(t, configFor(idpA)), mustProvider(t, cfgB)
+	a, b := mustProvider(t, configFor(idpA)), mustProvider(t, configFor(idpB))
+	app := newBrowser(t)
 	var current *oidc.Provider
 	calls := 0
 	m := oidc.Method(func() *oidc.Provider {
@@ -52,22 +48,24 @@ func TestMethod_resolvesCurrentOnce(t *testing.T) {
 	for i, step := range []struct {
 		provider *oidc.Provider
 		issuer   string
-		name     string
-		on       bool
 	}{
-		{a, idpA.Issuer(), "Authelia", true},
-		{b, idpB.Issuer(), "Keycloak", true},
-		{nil, "", "", false},
+		{a, idpA.Issuer()},
+		{b, idpB.Issuer()},
+		{nil, ""},
 	} {
 		current = step.provider
 		before := calls
 		set, ok := wiring.ResolveOIDC(m)
-		if !wiring.OIDCWired(m) || ok != step.on || set.Issuer != step.issuer || set.Name != step.name || calls != before+1 {
-			t.Errorf("resolution %d = issuer %q, name %q, %t after %d calls, wired %t; want issuer %q, name %q, %t after 1, wired",
-				i+1, set.Issuer, set.Name, ok, calls-before, wiring.OIDCWired(m), step.issuer, step.name, step.on)
+		if on := step.provider != nil; ok != on || on != (set.Begin != nil && set.Finish != nil) || calls != before+1 {
+			t.Errorf("resolution %d = %t with Begin set %t and Finish set %t after %d calls; want %t after 1", i+1, ok, set.Begin != nil, set.Finish != nil, calls-before, on)
 		}
-		if ok != (set.Begin != nil && set.Finish != nil) {
-			t.Errorf("resolution %d answered %t with Begin set %t and Finish set %t", i+1, ok, set.Begin != nil, set.Finish != nil)
+		if !ok {
+			continue
+		}
+		start := httptest.NewRequest(http.MethodPost, app.app.String()+"auth/start", nil)
+		url, err := set.Begin(httptest.NewRecorder(), start, app.session, wiring.OIDCBegin{Intent: wiring.OIDCSignIn, Redirect: "/"})
+		if err != nil || !strings.HasPrefix(url, step.issuer) {
+			t.Errorf("resolution %d begins at %q (%v), want at %s", i+1, url, err, step.issuer)
 		}
 	}
 }
@@ -121,40 +119,5 @@ func TestMethod_OIDCCore3_1_intents(t *testing.T) {
 				t.Errorf("Strings[sub] = %q, want the IdP's subject", got)
 			}
 		})
-	}
-}
-
-// TestMethod_binding: the binding is the SHA-256 over the issuer, client ID
-// and redirect URL, each length-prefixed, the three values a flow cookie must
-// carry (RFC 9700 §4.4, mix-up: a response is tied to the client and the
-// provider it was requested from). It moves with each and not with the
-// display name.
-func TestMethod_binding(t *testing.T) {
-	t.Parallel()
-	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
-	base := configFor(idp)
-	bindingOf := func(edit func(*oidc.Config)) []byte {
-		cfg := base
-		edit(&cfg)
-		return opsOf(t, mustProvider(t, cfg)).Binding
-	}
-	got := bindingOf(func(*oidc.Config) {})
-	var frame []byte
-	for _, v := range []string{base.IssuerURL, base.ClientID, base.RedirectURL} {
-		frame = binary.AppendUvarint(frame, uint64(len(v)))
-		frame = append(frame, v...)
-	}
-	if want := sha256.Sum256(frame); !bytes.Equal(got, want[:]) {
-		t.Errorf("Binding = %x, want %x", got, want)
-	}
-	for name, edit := range map[string]func(*oidc.Config){
-		"client ID":    func(c *oidc.Config) { c.ClientID += "-b" },
-		"redirect URL": func(c *oidc.Config) { c.RedirectURL += "?b" },
-		"name kept":    func(c *oidc.Config) { c.Name = "Other" },
-	} {
-		other := bindingOf(edit)
-		if same := bytes.Equal(other, got); same != (name == "name kept") {
-			t.Errorf("%s: binding equal = %t", name, same)
-		}
 	}
 }

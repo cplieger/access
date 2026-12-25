@@ -1343,8 +1343,6 @@ func TestProviderPrinting(t *testing.T) {
 				"oidc.Provider.endpoint", "oidc.Provider.userInfo", "oidc.Provider.algs",
 				// The discovered jwks_uri and the public keys fetched from it.
 				"oidc.Provider.keys",
-				// The SHA-256 of the issuer, client ID and redirect URL above.
-				"oidc.Provider.binding",
 			},
 		}
 		for _, line := range printcheck.Unmasked(allow, reflect.TypeFor[*oidc.Provider](), reflect.TypeFor[oidc.Config]()) {

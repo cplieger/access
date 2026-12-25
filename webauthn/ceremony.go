@@ -3,7 +3,6 @@ package webauthn
 import (
 	"bytes"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/cplieger/access"
@@ -16,7 +15,6 @@ type ceremonyKind uint8
 const (
 	ceremonyRegistration ceremonyKind = iota + 1
 	ceremonyLogin
-	ceremonyReauthentication
 )
 
 // The ceremony's refusals, each an access.ErrCeremonyInvalid.
@@ -38,23 +36,19 @@ type ceremonyState struct {
 	// party must still hold and the authenticator data must hash.
 	rpID      string
 	challenge []byte
-	// userHandle is the user's WebAuthn ID, for registration and
-	// reauthentication.
+	// userHandle is the user's WebAuthn ID, for a registration.
 	userHandle []byte
-	// allowed is the reauthentication's allowCredentials, the user's
-	// credential IDs at the begin.
-	allowed [][]byte
-	kind    ceremonyKind
+	kind       ceremonyKind
 }
 
-// check refuses st unless it came from a begin of one of kinds and
+// check refuses st unless it came from a begin of kind and
 // its challenge has not outlived the ceremony timeout at now
 // (WebAuthn §13.4.3).
-func (st *ceremonyState) check(now time.Time, kinds ...ceremonyKind) error {
+func (st *ceremonyState) check(now time.Time, kind ceremonyKind) error {
 	switch {
 	case st == nil:
 		return access.ErrCeremonyInvalid
-	case !slices.Contains(kinds, st.kind):
+	case st.kind != kind:
 		return errCeremonyKind
 	case !now.Before(st.expires):
 		return errCeremonyExpired

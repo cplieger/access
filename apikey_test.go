@@ -54,17 +54,6 @@ func TestProperty_APIKeyFormatAndUniqueness(t *testing.T) {
 	})
 }
 
-// mustAPIKey generates an "ak_" key and returns the four parts a test stores
-// or presents.
-func mustAPIKey(tb testing.TB) (plaintext string, hash Hash, prefix, suffix string) {
-	tb.Helper()
-	k, err := GenerateAPIKey("ak_")
-	if err != nil {
-		tb.Fatalf("GenerateAPIKey(ak_) error = %v", err)
-	}
-	return k.Plaintext.Reveal(), k.Hash, k.DisplayPrefix, k.DisplaySuffix
-}
-
 func TestGenerateAPIKeyPrefix(t *testing.T) {
 	t.Parallel()
 	for _, prefix := range []string{"", "ak_", "AZaz09_", "Abcd_0123456789x"} {

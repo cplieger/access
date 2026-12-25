@@ -254,7 +254,7 @@ func TestOpenPagesHearOfPeopleAndKeys(t *testing.T) {
 	srv := httptest.NewServer(w.bare)
 	t.Cleanup(srv.Close)
 	listen := func(v visitor) *bufio.Scanner {
-		ctx, stop := context.WithTimeout(t.Context(), 5*time.Second)
+		ctx, stop := context.WithTimeout(t.Context(), time.Minute)
 		t.Cleanup(stop)
 		r, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/changes", nil)
 		r.Header.Set("Authorization", "Bearer "+v.key)

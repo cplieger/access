@@ -268,7 +268,3 @@ func TestCookieConfig_NameBound(t *testing.T) {
 		}
 	}
 }
-
-// defaultNameWarnMsg is the default-cookie-name WARN's message, matched by
-// substring.
-const defaultNameWarnMsg = "session cookie keeps the default name"
