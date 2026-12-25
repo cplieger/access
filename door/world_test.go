@@ -3,6 +3,7 @@ package door_test
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/base32"
 	"encoding/json"
 	"fmt"
@@ -53,6 +54,7 @@ type world struct {
 	saved   map[string]string // the recovery code each person keeps
 	grown   bool              // titles.edit is grave in this version of the app
 	checks  string            // the permission titles.list asks for once more, with Check
+	kept    context.Context   // of the last call of titles.list, after its end
 }
 
 type none struct{}
@@ -83,6 +85,7 @@ func (w *world) open() {
 	}
 	ok := func(ctx contextT, _ none) (api.None, error) {
 		w.asker = door.PersonOf(ctx)
+		w.kept = context.WithoutCancel(ctx)
 		if w.checks != "" {
 			return api.None{}, w.d.Check(ctx, w.checks)
 		}

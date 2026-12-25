@@ -80,6 +80,8 @@ Half an hour after they last did something, twelve hours on networks an admin na
 - the page sends `POST /api/me/alive` when somebody presses, types or opens it, at most once a minute. The pages of `@cplieger/ui` do that by themselves. The answer says when the sign-in ends, so the page can warn before; `GET /api/me` says it too.
 - the server calls `d.Alive(ctx)` with the context of the person's call, for what it knows better: a film that plays, typing in a terminal, an agent that works for them.
 
+Work can go on while a phone has cut its connection. Keep `context.WithoutCancel(ctx)` of the call that started it or watched it, and give the signal with that, for as long as the work really runs and no longer than some hours. It ends by itself when the person signs out.
+
 Do not give it on a timer alone: a forgotten page would stay signed in until the week is over. The signal is no proof of who is there and opens no fresh permission.
 
 ## After a restore

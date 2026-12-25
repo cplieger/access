@@ -209,6 +209,25 @@ func TestUseInsideAConnection(t *testing.T) {
 	})
 }
 
+// An agent works on while the phone that started it has no connection: the
+// app says for the person that they are still there, until they sign out.
+func TestAliveAfterTheConnectionHasGone(t *testing.T) {
+	w := newWorld(t)
+	ann, _ := w.first()
+	w.call(ann, "GET", "/api/titles", nil).ok(nil)
+	for range 3 {
+		w.later(29 * time.Minute)
+		if err := w.d.Alive(w.kept); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.call(ann, "GET", "/api/me", nil).ok(nil)
+	w.call(ann, "POST", "/api/sign-out", nil).ok(nil)
+	if err := w.d.Alive(w.kept); err == nil {
+		t.Error("alive after the sign-out")
+	}
+}
+
 func TestAKeyIsUsedInsideAConnection(t *testing.T) {
 	w := newWorld(t)
 	ann, _ := w.first()
