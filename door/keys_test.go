@@ -150,6 +150,7 @@ func TestAKeySwitchedOff(t *testing.T) {
 	off := func(e *door.KeyEdit) { e.Off = true }
 	w.endsWatch(child, func() { w.edit(ann, id, off).ok(nil) })
 	w.call(k, "GET", "/api/me", nil).no("sign_in_needed")
+	w.call(child, "GET", "/api/me", nil).no("sign_in_needed")
 	w.signIn(visitor{}, "bob", code.Code, password("bob")).no("wrong_sign_in") // its codes neither
 	w.edit(ann, id, func(e *door.KeyEdit) { e.Off = false }).ok(nil)
 	w.call(k, "GET", "/api/me", nil).ok(nil)
