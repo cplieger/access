@@ -23,6 +23,11 @@ var (
 	ErrSealTooLarge = errors.New("access: payload too large to seal")
 )
 
+// atRestPrefix starts the additional data of every at-rest value. Seal and
+// Open panic on a purpose holding its NUL, so no cookie value and no
+// at-rest value share additional data, whatever the purpose strings.
+const atRestPrefix = "access/at-rest\x00"
+
 // SealerKeySize is the length of every Sealer key: AES-256.
 const SealerKeySize = 32
 
@@ -160,6 +165,36 @@ func (s *Sealer) Seal(purpose string, payload []byte, expires time.Time) (string
 		return "", ErrSealTooLarge
 	}
 	return sealWith(s.aead(0), purpose, payload, expires), nil
+}
+
+// SealAtRest returns base64url(nonce || ciphertext) of payload under the
+// first key, for a value a store keeps: no expiry is sealed inside, and the
+// additional data is "access/at-rest\x00" + purpose, so it never opens
+// with Open and a Seal value never opens with OpenAtRest. A payload longer
+// than MaxSealPayload is refused with ErrSealTooLarge.
+func (s *Sealer) SealAtRest(purpose string, payload []byte) (string, error) {
+	if len(payload) > MaxSealPayload {
+		return "", ErrSealTooLarge
+	}
+	sealed := s.aead(0).Seal(nil, nil, payload, []byte(atRestPrefix+purpose)) //nolint:gosec // G407: a nil nonce is the API; newAEAD's AEAD draws one per call
+	return sealEncoding.EncodeToString(sealed), nil
+}
+
+// OpenAtRest returns the payload of a value SealAtRest made for purpose,
+// trying each key in ring order, and current, which reports that the
+// ring's first key opened it, so a false answer marks a value to re-seal.
+// It returns ErrSealInvalid for anything it cannot authenticate.
+func (s *Sealer) OpenAtRest(purpose, sealed string) (payload []byte, current bool, err error) {
+	raw, ok := decodeSealed(sealed, sealOverhead)
+	if !ok {
+		return nil, false, ErrSealInvalid
+	}
+	for i := range s.ring {
+		if plain, err := s.aead(i).Open(nil, nil, raw, []byte(atRestPrefix+purpose)); err == nil {
+			return plain, i == 0, nil
+		}
+	}
+	return nil, false, ErrSealInvalid
 }
 
 // checkSealPurpose panics on a Seal or Open purpose holding a NUL byte.

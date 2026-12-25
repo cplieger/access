@@ -1,0 +1,347 @@
+package accesshttp
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/account"
+	"github.com/cplieger/access/internal/failreason"
+)
+
+func TestAuditRefusalCarriesIP(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	cases := []struct {
+		name, route, kind, reason, body string
+		cookies                         []*http.Cookie
+	}{
+		{"guard_refusal", "authStepUpPassword", "stepup.failure", "session_unknown", jsonBody(t, PasswordRequest{Password: testPassword}), []*http.Cookie{e.cookie(access.NewSecret("no-such-session"))}},
+		{"operation_refusal", "authLoginPassword", "login.failure", "invalid_credentials", jsonBody(t, LoginRequest{Username: "nobody", Password: testPassword}), nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(e.audits.all())
+			rt := e.route(t, tc.route)
+			do(rt, request(rt, tc.body, tc.cookies...))
+			events := e.audits.all()[before:]
+			if len(events) != 1 || events[0].Kind != tc.kind || events[0].Reason != tc.reason || events[0].IP != "192.0.2.1" {
+				t.Errorf("events %+v, want one %s %s from 192.0.2.1", events, tc.kind, tc.reason)
+			}
+		})
+	}
+}
+
+func TestAuditNoRawText(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	agent := "Agent/" + strings.Repeat("u", 1<<20)
+	rt := e.route(t, "authLoginPassword")
+	cases := []struct {
+		name, username, wantUsername string
+	}{
+		{"refused_username", "bad\x00name-raw", ""},
+		{"wrong_password", "Alice", "alice"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before := len(e.audits.all())
+			r := request(rt, jsonBody(t, LoginRequest{Username: tc.username, Password: "wrong-password-for-alice"}))
+			r.Header.Set("User-Agent", agent)
+			if w := do(rt, r); w.Code == http.StatusOK {
+				t.Fatalf("status 200, want a refusal")
+			}
+			events := e.audits.all()[before:]
+			if len(events) != 1 || events[0].Kind != "login.failure" || events[0].Username != tc.wantUsername {
+				t.Fatalf("events %+v, want one login.failure naming %q", events, tc.wantUsername)
+			}
+			printed := fmt.Sprintf("%+v", events[0])
+			// A provider's error_description reaches only the OIDC callback; that route's audit test owns it.
+			for _, raw := range []string{"uuuuuuuu", "Agent/", "name-raw"} {
+				if strings.Contains(printed, raw) {
+					t.Errorf("audit event holds raw request text %q", raw)
+				}
+			}
+		})
+	}
+}
+
+// Standard rule 10.5: a refusal on a signed-in session names that session
+// beside its user, so the record ties the attempt to one sign-in.
+func TestAuditRefusalNamesSession(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	cookie := e.sessionCookie(t, "alice")
+	s, found, err := e.mem.SessionByHash(t.Context(), access.SessionHash(cookie.Value))
+	if err != nil || !found {
+		t.Fatalf("SessionByHash = %v, %t", err, found)
+	}
+	before := len(e.audits.all())
+	rt := e.route(t, "authStepUpPassword")
+	if w := do(rt, request(rt, jsonBody(t, PasswordRequest{Password: "wrong-password-for-alice"}), cookie)); w.Code == http.StatusOK {
+		t.Fatal("status 200, want the wrong password refused")
+	}
+	events := e.audits.all()[before:]
+	if len(events) != 1 || events[0].Kind != "stepup.failure" || events[0].UserID != s.UserID || events[0].SessionID != s.ID {
+		t.Errorf("events %+v, want one stepup.failure naming user %d and session %q", events, s.UserID, s.ID)
+	}
+}
+
+// lockedAccount answers every password check as a locked password does:
+// invalid credentials carrying the internal reason method_locked.
+type lockedAccount struct{ accountAPI }
+
+var errLocked = failreason.Wrap(account.ErrInvalidCredentials, failreason.MethodLocked)
+
+func (lockedAccount) PasswordLogin(context.Context, account.Client, account.Credentials) (account.LoginResult, error) {
+	return account.LoginResult{}, errLocked
+}
+
+func (lockedAccount) StepUpPassword(context.Context, account.Client, access.Principal, access.Secret) (account.Issued, error) {
+	return account.Issued{}, errLocked
+}
+
+func TestAuditInternalReason(t *testing.T) {
+	e := newEnv(t, envOptions{wrap: func(_ *env, s *account.Service) accountAPI { return lockedAccount{s} }})
+	e.createUser(t, "alice", access.RoleUser)
+	session := e.sessionCookie(t, "alice")
+	cases := []struct {
+		name, route, kind, body string
+		cookie                  *http.Cookie
+	}{
+		{"login", "authLoginPassword", "login.failure", jsonBody(t, LoginRequest{Username: "alice", Password: testPassword}), nil},
+		{"step_up", "authStepUpPassword", "stepup.failure", jsonBody(t, PasswordRequest{Password: testPassword}), session},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			errsBefore, auditsBefore := len(e.errs.all()), len(e.audits.all())
+			rt := e.route(t, tc.route)
+			var cookies []*http.Cookie
+			if tc.cookie != nil {
+				cookies = append(cookies, tc.cookie)
+			}
+			do(rt, request(rt, tc.body, cookies...))
+			errs, events := e.errs.all()[errsBefore:], e.audits.all()[auditsBefore:]
+			if len(errs) != 1 || errs[0].Code != access.CodeInvalidCredentials || errs[0].Reason != "" {
+				t.Errorf("errors %+v, want one auth_invalid_credentials with no Reason", errs)
+			}
+			if len(events) != 1 || events[0].Kind != tc.kind || events[0].Reason != "method_locked" {
+				t.Errorf("events %+v, want one %s with Reason method_locked", events, tc.kind)
+			}
+		})
+	}
+}
+
+// ASVS 5.0 V16.3.1 and V16.3.2 and the standard's rule 10.5: every refusal
+// of a request whose credential was read is recorded. On every route, an
+// operation that refuses a signed-in admin reaches Config.Audit as one
+// failure event, named for the route's shared audit name where it has one
+// and for the route otherwise.
+func TestEveryRouteAudits(t *testing.T) {
+	c := newCensus(t, true, false)
+	c.stub.Store(true)
+	for _, rt := range c.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
+			c.passing(t, rt).send(r)
+			before := len(c.audits.all())
+			do(rt, r)
+			events := c.audits.all()[before:]
+			want := routeFailureKinds[rt.Name]
+			if want == "" {
+				if len(events) != 0 {
+					t.Errorf("events %+v, want none", events)
+				}
+				return
+			}
+			if len(events) != 1 || events[0].Kind != want || events[0].IP != "192.0.2.1" {
+				t.Errorf("events %+v, want one %s from 192.0.2.1", events, want)
+			}
+		})
+	}
+}
+
+// routeFailureKinds is each route's refusal kind as docs/configuration.md
+// "HTTP handlers" names it: the routes of one flow share setup, login,
+// stepup, register, invite.accept, password.set, password.remove,
+// oidc.start, oidc.invite, oidc.callback, oidc.create and oidc.admin_link,
+// and every other route uses its own name.
+var routeFailureKinds = map[string]string{
+	"authState":                    "authState.failure",
+	"authSetupPassword":            "setup.failure",
+	"authLoginPassword":            "login.failure",
+	"authLoginCode":                "login.failure",
+	"authLoginSecondPasskeyBegin":  "authLoginSecondPasskeyBegin.failure",
+	"authLoginSecondPasskeyFinish": "login.failure",
+	"authLoginRecoveryCode":        "login.failure",
+	"authLoginSetPassword":         "login.failure",
+	"authLoginSetPasskeyBegin":     "authLoginSetPasskeyBegin.failure",
+	"authLoginSetPasskeyFinish":    "login.failure",
+	"authPendingTOTPBegin":         "authPendingTOTPBegin.failure",
+	"authPendingTOTPFinish":        "login.failure",
+	"authPendingPasskeyBegin":      "authPendingPasskeyBegin.failure",
+	"authPendingPasskeyFinish":     "login.failure",
+	"authLoginPasskeyBegin":        "authLoginPasskeyBegin.failure",
+	"authLoginPasskeyFinish":       "login.failure",
+	"authLogout":                   "authLogout.failure",
+	"authOIDCStartSignIn":          "oidc.start.failure",
+	"authOIDCStartLink":            "authOIDCStartLink.failure",
+	"authOIDCStartStepUp":          "authOIDCStartStepUp.failure",
+	"authOIDCStartConfirm":         "authOIDCStartConfirm.failure",
+	"authOIDCStartRecover":         "authOIDCStartRecover.failure",
+	"authInviteAcceptOIDC":         "oidc.invite.failure",
+	"authOIDCCallback":             "oidc.callback.failure",
+	"authOIDCPending":              "authOIDCPending.failure",
+	"authOIDCCreatePending":        "oidc.create.failure",
+	"authOIDCLinkByAdmin":          "oidc.admin_link.failure",
+	"authOIDCLinkPending":          "authOIDCLinkPending.failure",
+	"authOIDCUnlink":               "authOIDCUnlink.failure",
+	"authInviteAcceptPassword":     "invite.accept.failure",
+	"authRegisterPassword":         "register.failure",
+	"authRegisterPasskeyBegin":     "register.failure",
+	"authRegisterPasskeyFinish":    "register.failure",
+	"authMe":                       "authMe.failure",
+	"authProfile":                  "authProfile.failure",
+	"authStepUpPassword":           "stepup.failure",
+	"authStepUpPasskeyBegin":       "authStepUpPasskeyBegin.failure",
+	"authStepUpPasskeyFinish":      "stepup.failure",
+	"authStepUpCode":               "stepup.failure",
+	"authPasswordSet":              "password.set.failure",
+	"authPasswordRemove":           "password.remove.failure",
+	"authTOTPBegin":                "authTOTPBegin.failure",
+	"authTOTPFinish":               "authTOTPFinish.failure",
+	"authRecoveryCodeRegenerate":   "authRecoveryCodeRegenerate.failure",
+	"authTOTPRemove":               "authTOTPRemove.failure",
+	"authPasskeys":                 "authPasskeys.failure",
+	"authPasskeyRegisterBegin":     "authPasskeyRegisterBegin.failure",
+	"authPasskeyRegisterFinish":    "authPasskeyRegisterFinish.failure",
+	"authPasskeyRename":            "authPasskeyRename.failure",
+	"authPasskeyRemove":            "authPasskeyRemove.failure",
+	"authWebAuthnSignals":          "authWebAuthnSignals.failure",
+	"authSessions":                 "authSessions.failure",
+	"authSessionRename":            "authSessionRename.failure",
+	"authSessionRevoke":            "authSessionRevoke.failure",
+	"authSessionsRevokeOthers":     "authSessionsRevokeOthers.failure",
+	"authKeys":                     "authKeys.failure",
+	"authKeyCreate":                "authKeyCreate.failure",
+	"authKeyRename":                "authKeyRename.failure",
+	"authKeyRotate":                "authKeyRotate.failure",
+	"authKeyRevoke":                "authKeyRevoke.failure",
+	"authAdminUsers":               "authAdminUsers.failure",
+	"authAdminUserCreate":          "authAdminUserCreate.failure",
+	"authAdminUserUpdate":          "authAdminUserUpdate.failure",
+	"authAdminOwner":               "authAdminOwner.failure",
+	"authAdminSSOReadiness":        "authAdminSSOReadiness.failure",
+	"authAdminSSOApply":            "authAdminSSOApply.failure",
+	"authAdminUserDelete":          "authAdminUserDelete.failure",
+	"authAdminOIDCUnlink":          "authAdminOIDCUnlink.failure",
+	"authAdminInvite":              "authAdminInvite.failure",
+	"authAdminInviteRevoke":        "authAdminInviteRevoke.failure",
+	"authAdminKeys":                "authAdminKeys.failure",
+	"authAdminKeyRevoke":           "authAdminKeyRevoke.failure",
+	"authAdminTokens":              "authAdminTokens.failure",
+	"authAdminSecurityLog":         "authAdminSecurityLog.failure",
+	// The standard's rule 10.5: a route reading no credential sends none.
+	"authWellKnownChangePassword":   "",
+	"authWellKnownPasskeyEndpoints": "",
+}
+
+// Every route Routes serves has a refusal kind in routeFailureKinds, and
+// the table names no route it does not serve.
+func TestAuditTableCoversEveryRoute(t *testing.T) {
+	c := newCensus(t, true, false)
+	served := map[string]bool{}
+	for _, rt := range c.h.Routes() {
+		served[rt.Name] = true
+		if _, ok := routeFailureKinds[rt.Name]; !ok {
+			t.Errorf("route %s has no routeFailureKinds entry", rt.Name)
+		}
+	}
+	for name := range routeFailureKinds {
+		if !served[name] {
+			t.Errorf("routeFailureKinds names %s, which Routes does not serve", name)
+		}
+	}
+}
+
+// The standard's rule 10.5 and ASVS 5.0 V16.3.2: the event for a refused
+// API key names the attempted method and the key's internal ID, an expired
+// key included, though the refusal leaves no principal.
+func TestExpiredKeyEventNamesTheKey(t *testing.T) {
+	minted := time.Now().Add(-time.Hour)
+	e := newEnv(t, with(allScopes, envOptions{edit: func(c *account.Config) { c.Now = func() time.Time { return minted } }}))
+	e.createUser(t, "root", access.RoleAdmin)
+	key := e.mintKey(t, "root", account.NewKey{Label: "reader", Scopes: []string{scopeAdminName}, ExpiresIn: time.Minute})
+	rt := e.route(t, "authAdminKeys")
+	before := len(e.audits.all())
+	if w := do(rt, withBearer(request(rt, ""), key.Plaintext)); w.Code != http.StatusUnauthorized {
+		t.Fatalf("status %d, want 401 for the expired key", w.Code)
+	}
+	events := e.audits.all()[before:]
+	if len(events) != 1 || events[0].Kind != routeFailureKinds[rt.Name] || events[0].Reason != "key_expired" || events[0].Method != access.MethodAPIKey || events[0].KeyID != key.Key.ID {
+		t.Errorf("events %+v, want one %s, key_expired, naming method %s and key %d", events, routeFailureKinds[rt.Name], access.MethodAPIKey, key.Key.ID)
+	}
+}
+
+// The standard's rule 10.5: a refusal made before any credential is read
+// goes to the request log with its status and code, never to Config.Audit:
+// a wrong method, a plain request, a cross-origin one, one with no
+// credential, and a malformed one on a public route, whose credential is in
+// the body it could not read. Once a session was read, a malformed request
+// and a stale session are recorded.
+func TestRefusalBeforeCredentialNotAudited(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.createUser(t, "alice", access.RoleUser)
+	session, stale := e.sessionCookie(t, "alice"), e.cookie(access.NewSecret("no-such-session"))
+	type refusal struct {
+		name    string
+		edit    func(*http.Request)
+		code    access.Code
+		audited bool
+	}
+	for _, rt := range e.h.Routes() {
+		t.Run(rt.Name, func(t *testing.T) {
+			public, hasBody := rt.Class == ClassPublic, bodyLimit(specNamed(t, rt.Name)) > 0
+			cases := []refusal{{"wrong_method", func(r *http.Request) { r.Method = http.MethodPatch }, access.CodeMethodNotAllowed, false}}
+			if rt.Name != "authState" {
+				cases = append(cases, refusal{"plain", func(r *http.Request) { r.TLS = nil; r.AddCookie(session) }, access.CodeHTTPSRequired, false})
+			}
+			if rt.Method != http.MethodGet {
+				cases = append(cases, refusal{"cross_origin", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site"); r.AddCookie(session) }, access.CodeCrossOrigin, false})
+			}
+			if hasBody && public {
+				cases = append(cases, refusal{"malformed", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }, access.CodeUnsupportedMediaType, false})
+			}
+			if !public {
+				cases = append(cases,
+					refusal{"no_credential", func(*http.Request) {}, access.CodeAuthRequired, false},
+					refusal{"stale_session", func(r *http.Request) { r.AddCookie(stale) }, access.CodeSessionExpired, true})
+			}
+			if hasBody && !public {
+				cases = append(cases, refusal{"malformed_after_session", func(r *http.Request) { r.Header.Set("Content-Type", "text/plain"); r.AddCookie(session) }, access.CodeUnsupportedMediaType, true})
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					r := requestFor(rt, censusPathValue(t, rt), censusBody(t, rt))
+					tc.edit(r)
+					errsBefore, auditsBefore := len(e.errs.all()), len(e.audits.all())
+					w := do(rt, r)
+					errs, events := e.errs.all()[errsBefore:], e.audits.all()[auditsBefore:]
+					if len(errs) != 1 || errs[0].Code != tc.code {
+						t.Fatalf("status %d errors %+v, want one %s", w.Code, errs, tc.code)
+					}
+					want := routeFailureKinds[rt.Name]
+					switch {
+					case tc.audited && (len(events) != 1 || events[0].Kind != want):
+						t.Errorf("events %+v, want one %s", events, want)
+					case !tc.audited && len(events) != 0:
+						t.Errorf("events %+v, want none: the request log records this refusal", events)
+					}
+				})
+			}
+		})
+	}
+}

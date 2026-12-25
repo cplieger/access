@@ -16,6 +16,7 @@ import (
 
 	"github.com/cplieger/access"
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/account"
 	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/webauthn"
 )
@@ -23,12 +24,12 @@ import (
 const passkeyRPID = "example.com"
 
 // relyingParty is access's relying party at https://example.com, through its
-// operation set, over one user and their passkeys: the device's counterpart
+// operation set, over a MemStore holding one user: the device's counterpart
 // in every round trip.
 type relyingParty struct {
 	t      *testing.T
 	set    wiring.PasskeyOps
-	have   []access.PasskeyCredential
+	store  *accesstest.MemStore
 	user   *access.User
 	origin access.Origin
 }
@@ -47,12 +48,22 @@ func newRelyingParty(t *testing.T) *relyingParty {
 	if err != nil {
 		t.Fatalf("ParseOrigin: %v", err)
 	}
-	r := &relyingParty{t: t, set: set, origin: origin}
-	r.user = &access.User{ID: 1, Username: "alice", WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	r := &relyingParty{t: t, set: set, store: accesstest.NewMemStore(), origin: origin}
+	r.user = &access.User{Username: "alice", Enabled: true, Role: access.RoleUser, WebAuthnHandle: access.GenerateWebAuthnHandle()}
+	if err := r.store.CreateUser(t.Context(), r.user); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
 	return r
 }
 
-func (r *relyingParty) creds() []access.PasskeyCredential { return slices.Clone(r.have) }
+func (r *relyingParty) creds() []access.PasskeyCredential {
+	r.t.Helper()
+	creds, err := r.store.PasskeysByUserID(r.t.Context(), r.user.ID)
+	if err != nil {
+		r.t.Fatalf("PasskeysByUserID: %v", err)
+	}
+	return creds
+}
 
 // register runs a registration ceremony on dev and stores the record
 // FinishRegistration builds.
@@ -72,7 +83,9 @@ func (r *relyingParty) register(dev *accesstest.PasskeyDevice) (*access.PasskeyC
 	if err != nil {
 		return nil, body, err
 	}
-	r.have = append(r.have, cred)
+	if err := r.store.CreatePasskey(r.t.Context(), &cred); err != nil {
+		r.t.Fatalf("CreatePasskey: %v", err)
+	}
 	return &cred, body, nil
 }
 
@@ -101,6 +114,16 @@ func (r *relyingParty) login(dev *accesstest.PasskeyDevice) (wiring.PasskeyAsser
 	return a, r.assertionBody(raw), err
 }
 
+// reauthenticate runs an assertion bound to the user's credentials on dev.
+func (r *relyingParty) reauthenticate(dev *accesstest.PasskeyDevice) (wiring.PasskeyAssertion, error) {
+	r.t.Helper()
+	options, ceremony, err := r.set.BeginReauthentication(r.user, r.creds(), r.origin, time.Now())
+	if err != nil {
+		r.t.Fatalf("BeginReauthentication: %v", err)
+	}
+	return r.finish(ceremony, dev.Assert(options))
+}
+
 // finish verifies raw against ceremony, finding the credential in the store,
 // and writes the assertion's custody update as given: account's merge with
 // a concurrent update is account's to test.
@@ -111,20 +134,30 @@ func (r *relyingParty) finish(ceremony wiring.Ceremony, raw []byte) (wiring.Pass
 	if err != nil {
 		return a, err
 	}
-	i := slices.IndexFunc(r.have, func(c access.PasskeyCredential) bool { return bytes.Equal(c.CredentialID, r.assertionBody(raw).rawID) })
-	r.have[i].SignCount, r.have[i].RawFlags, r.have[i].CloneWarning = a.Update.SignCount, a.Update.RawFlags, a.Update.CloneWarning
+	if err := r.store.Update(ctx, func(tx account.Tx) error {
+		return tx.UpdatePasskeyAfterLogin(ctx, a.User.ID, a.CredentialID, a.Update)
+	}); err != nil {
+		r.t.Fatalf("UpdatePasskeyAfterLogin: %v", err)
+	}
 	return a, nil
 }
 
 // find is the finder account hands a login: the account the handle names
 // and its record credentialID.
-func (r *relyingParty) find(_ context.Context, handle, id []byte) (*access.User, access.PasskeyCredential, bool, error) {
-	for _, c := range r.have {
-		if bytes.Equal(c.CredentialID, id) && bytes.Equal(r.user.WebAuthnHandle, handle) {
-			return r.user, c, true, nil
-		}
+func (r *relyingParty) find(ctx context.Context, handle, credentialID []byte) (*access.User, access.PasskeyCredential, bool, error) {
+	u, found, err := r.store.UserByWebAuthnHandle(ctx, handle)
+	if err != nil || !found {
+		return nil, access.PasskeyCredential{}, false, err
 	}
-	return nil, access.PasskeyCredential{}, false, nil
+	creds, err := r.store.PasskeysByUserID(ctx, u.ID)
+	if err != nil {
+		return nil, access.PasskeyCredential{}, false, err
+	}
+	i := slices.IndexFunc(creds, func(c access.PasskeyCredential) bool { return bytes.Equal(c.CredentialID, credentialID) })
+	if i < 0 {
+		return nil, access.PasskeyCredential{}, false, nil
+	}
+	return u, creds[i], true, nil
 }
 
 func (r *relyingParty) passkey(credID []byte) access.PasskeyCredential {
@@ -244,8 +277,8 @@ func TestPasskeyDeviceRoundTrip(t *testing.T) {
 		if stored := r.passkey(dev.CredentialID); stored.SignCount != 1 || res.Update.CloneWarning || stored.CloneWarning {
 			t.Errorf("sign count %d, clone warning %v (stored %v); want 1 and false", stored.SignCount, res.Update.CloneWarning, stored.CloneWarning)
 		}
-		if !bytes.Equal(got.userHandle, r.user.WebAuthnHandle) {
-			t.Errorf("userHandle = %x, want the registered %x", got.userHandle, r.user.WebAuthnHandle)
+		if !bytes.Equal(got.userHandle, r.user.WebAuthnHandle) || res.User == nil || res.User.ID != r.user.ID {
+			t.Errorf("userHandle = %x signing in %+v, want the registered %x", got.userHandle, res.User, r.user.WebAuthnHandle)
 		}
 		if flags(got.authData) != 0x1D {
 			t.Errorf("assertion flags = %#x, want 0x1d", flags(got.authData))
@@ -261,6 +294,19 @@ func TestPasskeyDeviceRoundTrip(t *testing.T) {
 		digest := sha256.Sum256(append(bytes.Clone(got.authData), clientHash[:]...))
 		if !ecdsa.VerifyASN1(key, digest[:], got.signature) {
 			t.Error("the assertion signature does not verify under the registered key")
+		}
+	})
+
+	t.Run("user_bound_login", func(t *testing.T) {
+		r := newRelyingParty(t)
+		dev := accesstest.NewPasskeyDevice(t)
+		r.mustRegister(dev)
+		res, err := r.reauthenticate(dev)
+		if err != nil {
+			t.Fatalf("FinishAssertion: %v", err)
+		}
+		if res.User == nil || res.User.ID != r.user.ID || !bytes.Equal(res.CredentialID, dev.CredentialID) {
+			t.Errorf("assertion = %+v, want the user's credential %x", res, dev.CredentialID)
 		}
 	})
 
@@ -286,9 +332,9 @@ func TestPasskeyDeviceKnobs(t *testing.T) {
 		if !bytes.Equal(cred.CredentialID, dev.CredentialID) {
 			t.Errorf("credential ID = %x, want %x", cred.CredentialID, dev.CredentialID)
 		}
-		_, got, err := r.login(dev)
-		if err != nil || !bytes.Equal(got.rawID, dev.CredentialID) {
-			t.Errorf("login rawId = %x, %v; want %x", got.rawID, err, dev.CredentialID)
+		res, got, err := r.login(dev)
+		if err != nil || !bytes.Equal(got.rawID, dev.CredentialID) || !bytes.Equal(res.CredentialID, dev.CredentialID) {
+			t.Errorf("login rawId = %x, signed in with %x, %v; want %x", got.rawID, res.CredentialID, err, dev.CredentialID)
 		}
 	})
 

@@ -1,11 +1,10 @@
 package wiring_test
 
 import (
-	"net/http"
 	"reflect"
 	"testing"
+	"time"
 
-	"github.com/cplieger/access"
 	"github.com/cplieger/access/internal/wiring"
 )
 
@@ -14,11 +13,34 @@ import (
 // funcs are equal and a non-nil func equals nothing.
 func TestNilResolveIsTheZeroValue(t *testing.T) {
 	t.Parallel()
-	if p := wiring.NewPasskeys(nil); !reflect.DeepEqual(p, wiring.Passkeys{}) {
-		t.Errorf("NewPasskeys(nil) = %+v, want the zero value", p)
+	if p := wiring.NewPasskeys(nil); !reflect.DeepEqual(p, wiring.Passkeys{}) || wiring.PasskeysWired(p) {
+		t.Errorf("NewPasskeys(nil) = %+v, wired %t; want the zero value, unwired", p, wiring.PasskeysWired(p))
 	}
-	if o := wiring.NewOIDC(nil); !reflect.DeepEqual(o, wiring.OIDC{}) {
-		t.Errorf("NewOIDC(nil) = %+v, want the zero value", o)
+	if o := wiring.NewOIDC(nil); !reflect.DeepEqual(o, wiring.OIDC{}) || wiring.OIDCWired(o) {
+		t.Errorf("NewOIDC(nil) = %+v, wired %t; want the zero value, unwired", o, wiring.OIDCWired(o))
+	}
+	if wiring.PasskeysWired(wiring.Passkeys{}) || wiring.OIDCWired(wiring.OIDC{}) {
+		t.Error("a zero carrier reads as wired")
+	}
+}
+
+// Go spec, Function types: a non-nil resolve wires the method, and reading
+// that never calls it, so a method that is off now still reads as wired.
+func TestWiredDoesNotResolve(t *testing.T) {
+	t.Parallel()
+	p := wiring.NewPasskeys(func() (wiring.PasskeyOps, bool) {
+		t.Error("PasskeysWired called resolve")
+		return wiring.PasskeyOps{}, false
+	})
+	if !wiring.PasskeysWired(p) || reflect.DeepEqual(p, wiring.Passkeys{}) {
+		t.Error("NewPasskeys over a resolve reads unwired or zero")
+	}
+	o := wiring.NewOIDC(func() (wiring.OIDCOps, bool) {
+		t.Error("OIDCWired called resolve")
+		return wiring.OIDCOps{}, false
+	})
+	if !wiring.OIDCWired(o) || reflect.DeepEqual(o, wiring.OIDC{}) {
+		t.Error("NewOIDC over a resolve reads unwired or zero")
 	}
 }
 
@@ -58,13 +80,11 @@ func TestResolve(t *testing.T) {
 				if !on {
 					return wiring.OIDCOps{}, false
 				}
-				return wiring.OIDCOps{Begin: func(http.ResponseWriter, *http.Request, access.CookieConfig, wiring.OIDCBegin) (string, error) {
-					return "", nil
-				}}, true
+				return wiring.OIDCOps{Issuer: "https://idp.example", Name: "Authelia"}, true
 			})
 			ops, ok := wiring.ResolveOIDC(o)
-			if ok != on || (ops.Begin != nil) != on || calls != 1 {
-				t.Errorf("on %t: ResolveOIDC = Begin set %t, %t after %d calls; want %t after 1", on, ops.Begin != nil, ok, calls, on)
+			if ok != on || (on && (ops.Issuer != "https://idp.example" || ops.Name != "Authelia")) || calls != 1 {
+				t.Errorf("on %t: ResolveOIDC = %q %q, %t after %d calls; want %t after 1", on, ops.Issuer, ops.Name, ok, calls, on)
 			}
 		}
 	})
@@ -79,12 +99,16 @@ type otherState struct{ n int }
 func TestCeremonySeal(t *testing.T) {
 	t.Parallel()
 	st := &engineState{n: 7}
-	c := wiring.SealCeremony(st)
+	issued := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	c := wiring.SealCeremony(st, issued)
 	got, ok := wiring.OpenCeremony[*engineState](c)
 	if !ok || got != st {
 		t.Errorf("OpenCeremony(SealCeremony(st)) = %p, %t; want %p, true", got, ok, st)
 	}
-	if got, ok := wiring.OpenCeremony[*engineState](wiring.SealCeremony(&otherState{n: 7})); ok || got != nil {
+	if !c.Issued().Equal(issued) || !(wiring.Ceremony{}).Issued().IsZero() {
+		t.Errorf("Issued() = %v and %v for the zero Ceremony, want %v and zero", c.Issued(), (wiring.Ceremony{}).Issued(), issued)
+	}
+	if got, ok := wiring.OpenCeremony[*engineState](wiring.SealCeremony(&otherState{n: 7}, issued)); ok || got != nil {
 		t.Errorf("a ceremony sealed as another type opened as %v, %t", got, ok)
 	}
 	if got, ok := wiring.OpenCeremony[*engineState](wiring.Ceremony{}); ok || got != nil {

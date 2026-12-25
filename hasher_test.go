@@ -489,7 +489,7 @@ func TestReservePermitLifecycle(t *testing.T) {
 // parameters under the share Reserve took and is refused, even for the right
 // password, whatever the rest of the budget holds. At its own parameters its
 // time would tell it apart (RFC 9106 §3.1: a derivation's work follows m, t
-// and p).
+// and p; app security standard 1.7).
 func TestPermitUnlistedStoredHash(t *testing.T) {
 	t.Parallel()
 	costly := DefaultArgon2Params()
@@ -583,7 +583,7 @@ func TestPermitHoldsItsShare(t *testing.T) {
 // stored hash holds, and verifies only a hash of a set it runs. An account
 // whose hash predates a change of parameters, an unknown name and a refused
 // attempt then do the same work (RFC 9106 §3.1: a derivation's work follows
-// m, t and p; OWASP Password Storage Cheat Sheet,
+// m, t and p; app security standard 1.7; OWASP Password Storage Cheat Sheet,
 // "Upgrading the Work Factor").
 func TestVerifyScheduleAcrossProfiles(t *testing.T) {
 	t.Parallel()

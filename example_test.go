@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/cplieger/access"
+	"github.com/cplieger/access/accesstest"
 )
 
 func ExampleHasher() {
@@ -78,6 +79,47 @@ func ExampleGenerateAPIKey() {
 	shown := key.Plaintext.Reveal() // reveal only into the one-time display
 	fmt.Println(key.Plaintext, shown[:3], len(key.Hash.Reveal()) == 64, key.DisplayPrefix == shown[:8], len(key.DisplaySuffix) == 4)
 	// Output: [redacted] ak_ true true true
+}
+
+func ExampleVerifyAPIKey() {
+	ctx := context.Background()
+	store := accesstest.NewMemStore()
+	bot := &access.User{
+		Username: "bot",
+		Role:     access.RoleUser,
+		Enabled:  true,
+	}
+	if err := store.CreateUser(ctx, bot); err != nil {
+		panic(err)
+	}
+
+	generated, err := access.GenerateAPIKey("ak_")
+	if err != nil {
+		panic(err)
+	}
+	if err := store.CreateAPIKey(ctx, &access.Key{
+		UserID:    bot.ID,
+		KeyHash:   generated.Hash,
+		KeyPrefix: generated.DisplayPrefix,
+		KeySuffix: generated.DisplaySuffix,
+		Label:     "ci",
+	}); err != nil {
+		panic(err)
+	}
+
+	key, err := access.VerifyAPIKey(ctx, store, generated.Plaintext.Reveal())
+	fmt.Println(key != nil, err == nil)
+	// Output: true true
+}
+
+func ExampleHasRole() {
+	admin := &access.User{Role: access.RoleAdmin}
+	user := &access.User{Role: access.RoleUser}
+	fmt.Println(access.HasRole(admin, access.RoleUser))
+	fmt.Println(access.HasRole(user, access.RoleAdmin))
+	// Output:
+	// true
+	// false
 }
 
 func ExampleValidateRedirectURI() {

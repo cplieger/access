@@ -145,6 +145,7 @@ func TestFinishRegistration_WebAuthn7_1_ceremony(t *testing.T) {
 	}{
 		{name: "no ceremony", edit: func(c *regCase) { c.st = nil }, want: access.ErrCeremonyInvalid},
 		{name: "a login ceremony", edit: func(c *regCase) { c.st.kind = ceremonyLogin }, want: errCeremonyKind},
+		{name: "a reauthentication ceremony", edit: func(c *regCase) { c.st.kind = ceremonyReauthentication }, want: errCeremonyKind},
 		{name: "a ceremony of no kind", edit: func(c *regCase) { c.st.kind = 0 }, want: errCeremonyKind},
 		{name: "at its expiry", edit: func(c *regCase) { c.now = c.st.expires }, want: errCeremonyExpired},
 		{name: "no expiry", edit: func(c *regCase) { c.st.expires = time.Time{} }, want: errCeremonyExpired},

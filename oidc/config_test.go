@@ -8,37 +8,9 @@ import (
 	"testing"
 
 	"github.com/cplieger/access/accesstest"
+	"github.com/cplieger/access/internal/wiring"
 	"github.com/cplieger/access/oidc"
 )
-
-// TestGroupsScope: the scope groups is asked for only when it is wanted and
-// the provider lists it (Discovery 1.0 §3, scopes_supported), because a
-// provider may refuse a scope it does not know (RFC 6749 §4.1.2.1).
-func TestGroupsScope(t *testing.T) {
-	t.Parallel()
-	for name, tc := range map[string]struct {
-		groups any
-		want   string
-		asked  bool
-	}{
-		"wanted and listed":     {asked: true, groups: []string{"a"}, want: "openid profile email groups"},
-		"wanted and not listed": {asked: true, want: "openid profile email"},
-		"listed and not wanted": {groups: []string{"a"}, want: "openid profile email"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			idp := accesstest.NewIdP(t, accesstest.IdPOptions{Groups: tc.groups})
-			cfg := configFor(idp)
-			cfg.Groups = tc.asked
-			if f := newBrowser(t).run(idp, mustProvider(t, cfg), signIn); f.err != nil {
-				t.Fatal(f.err)
-			}
-			if got := idp.Authorizations()[0].Get("scope"); got != tc.want {
-				t.Errorf("scope = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
 
 // TestConfigName_RFC8266 checks Config.Name, the provider's display name,
 // against RFC 8266 §2.3's enforcement of the Nickname profile over RFC 8264's
@@ -83,5 +55,20 @@ func TestConfigName_RFC8266(t *testing.T) {
 				t.Errorf("Validate with Name %+q = %v, want nil", tc.value, err)
 			}
 		})
+	}
+}
+
+// TestConfigName_enforcedForm checks that the provider keeps the name
+// enforced as RFC 8266 §2.3 states, here with RFC 8266 §2.1 rule 2b's spaces
+// removed, and gives it to account through the operation set.
+func TestConfigName_enforcedForm(t *testing.T) {
+	t.Parallel()
+	idp := accesstest.NewIdP(t, accesstest.IdPOptions{})
+	cfg := configFor(idp)
+	cfg.Name = "  Authelia  "
+	p := mustProvider(t, cfg)
+	set, ok := wiring.ResolveOIDC(oidc.Method(func() *oidc.Provider { return p }))
+	if !ok || set.Name != "Authelia" {
+		t.Errorf("the set's Name = %+q, %t; want \"Authelia\", true", set.Name, ok)
 	}
 }

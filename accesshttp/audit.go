@@ -1,0 +1,127 @@
+package accesshttp
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/cplieger/access"
+	"github.com/cplieger/access/internal/failreason"
+)
+
+// The suffixes of an access.AuditEvent kind, after the route's audit name.
+const (
+	AuditFailure       = "failure"
+	AuditRateLimited   = "rate_limited"
+	AuditSuccess       = "success"
+	AuditPending       = "pending"
+	AuditCredentialSet = "credential_set" //nolint:gosec // G101: an event name, not a credential
+	AuditWaiting       = "waiting"
+)
+
+// AuditKinds returns every access.AuditEvent kind a route can send, each
+// once, in route order: the route's audit name, then a suffix its answer
+// type admits. A refusal is failure, or rate_limited on a route that can
+// answer it; a .well-known route sends none.
+func AuditKinds() []string {
+	var kinds []string
+	for i := range specs {
+		s := &specs[i]
+		if s.wellKnown {
+			continue
+		}
+		for _, suffix := range s.auditSuffixes() {
+			if k := cmp.Or(s.audit, s.name) + "." + suffix; !slices.Contains(kinds, k) {
+				kinds = append(kinds, k)
+			}
+		}
+	}
+	return kinds
+}
+
+// auditSuffixes is every suffix s's events can carry.
+func (s *routeSpec) auditSuffixes() []string {
+	out := []string{AuditFailure}
+	if slices.ContainsFunc(s.answers(s.class), func(a answer) bool { return a.code == access.CodeRateLimited }) {
+		out = append(out, AuditRateLimited)
+	}
+	switch s.response {
+	case typeOf[SignInOutcome](), typeOf[RegistrationOutcome]():
+		out = append(out, AuditSuccess, AuditPending)
+	case typeOf[EnrolmentOutcome](), typeOf[SignedInResponse]():
+		out = append(out, AuditSuccess)
+	}
+	if s.audit == auditStepUp || s.name == routeOIDCCallback {
+		out = append(out, AuditSuccess)
+	}
+	// Only a sign-in replaces a temporary password; an enrolment or a
+	// registration can leave the account waiting for approval.
+	if s.audit == auditLogin && (s.response == typeOf[SignInOutcome]() || s.response == typeOf[EnrolmentOutcome]()) {
+		out = append(out, AuditCredentialSet)
+	}
+	if s.response == typeOf[RegistrationOutcome]() || s.response == typeOf[EnrolmentOutcome]() {
+		out = append(out, AuditWaiting)
+	}
+	return out
+}
+
+// emit prefixes the event's kind with the route's audit prefix, or its
+// name where it has none, fills its address from the request's Client and
+// hands it to Config.Audit.
+func (h *Handler) emit(c *call, e access.AuditEvent) { //nolint:gocritic // hugeParam: one event, built per request
+	if h.audit == nil {
+		return
+	}
+	e.Kind = cmp.Or(c.spec.audit, c.spec.name) + "." + e.Kind
+	if ip := c.client.IP(); ip.IsValid() {
+		e.IP = ip.String()
+	}
+	h.audit(c.r, e)
+}
+
+// auditFailure emits a refusal: Reason is the internal failure reason when
+// account carried one (method_locked), else the answer's Reason, else its
+// code without the prefix. A refused credential leaves no principal, so its
+// method and key ID come from the *access.InvalidCredentialError.
+func (h *Handler) auditFailure(c *call, err error, e access.Error) { //nolint:gocritic // hugeParam: the answer just mapped
+	kind := AuditFailure
+	if e.Code == access.CodeRateLimited {
+		kind = AuditRateLimited
+	}
+	reason := failreason.Of(err)
+	if reason == "" {
+		reason = e.Reason
+	}
+	if reason == "" {
+		reason = strings.TrimPrefix(string(e.Code), "auth_")
+	}
+	method, keyID := c.p.Method, c.p.KeyID
+	if ice, ok := errors.AsType[*access.InvalidCredentialError](err); ok && method == "" {
+		method, keyID = ice.Method, ice.KeyID
+	}
+	h.emit(c, access.AuditEvent{Kind: kind, Username: c.username, Method: method, Reason: reason, UserID: principalUser(c.p), SessionID: c.p.SessionID, KeyID: keyID})
+}
+
+// auditSuccess emits a sign-in or a step-up that account committed; u,
+// when known, names the user.
+func (h *Handler) auditSuccess(c *call, u *access.User, s access.Session) { //nolint:gocritic // hugeParam: account's committed session, read once
+	e := access.AuditEvent{Kind: AuditSuccess, Success: true, SessionID: s.ID, UserID: s.UserID, Method: s.AuthMethod}
+	if u != nil {
+		e.Username = u.Username
+	}
+	h.emit(c, e)
+}
+
+// auditWaiting reports an account a registration created that waits for
+// approval, signed in nowhere.
+func (h *Handler) auditWaiting(c *call, u *access.User) {
+	h.emit(c, access.AuditEvent{Kind: AuditWaiting, Username: u.Username, UserID: u.ID})
+}
+
+func principalUser(p access.Principal) int64 { //nolint:gocritic // hugeParam: the Principal Authenticate returned
+	if p.User == nil {
+		return 0
+	}
+	return p.User.ID
+}

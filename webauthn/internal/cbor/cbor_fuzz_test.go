@@ -74,7 +74,7 @@ func checkTree(t *testing.T, v Value, depth int, items *int) {
 		if depth > maxDepth {
 			t.Fatalf("a container at depth %d, bound is %d", depth, maxDepth)
 		}
-	case 0:
+	case kindInvalid:
 		t.Fatal("an accepted tree holds an invalid value")
 	case kindInt, kindBytes, kindText, kindOther:
 	}
